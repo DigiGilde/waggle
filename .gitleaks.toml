@@ -1,0 +1,45 @@
+# gitleaks configuration for waggle.
+#
+# Extends the default rule-set (community + entropy) with project-specific
+# allowlists for known-fake test fixtures and design artifacts.
+#
+# To run locally:
+#   gitleaks detect --config .gitleaks.toml
+# Pre-commit invokes the lightweight `protect` mode which only scans staged
+# changes; CI may run `detect` against the full history.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Project-wide false-positive suppressions"
+
+# Pre-baked fake credentials that appear in test fixtures and integration
+# helpers. None of these are real - they document expected wire-formats or
+# round-trip encryption helpers that need any input.
+regexes = [
+    # Test passwords that ruff S105/S106 already permit in tests/.
+    '''(?i)(correct-password-foo|right-secret-baz|test-password|wrong-password)''',
+    # Synthetic OIDC tokens we round-trip through encrypt/decrypt helpers.
+    '''(?i)(test-(refresh|access|id)-token|original-(refresh|access|id)-token|new-(refresh|access|id)-token|rt-(old|new|plain|abc|xyz)|at-(old|new|plain|abc|xyz)|it-(old|new|plain)|access-(abc|xyz)|refresh-(abc|xyz)|id-(abc|xyz))''',
+    # Fake Mattermost tokens used as encryption-helper inputs.
+    '''(?i)(valid-mm-token|some-extension-token)''',
+    # OIDC client secret placeholders in test config / fixtures.
+    '''(?i)(client-secret-123|shh)''',
+]
+
+# Paths that may contain test-only secrets, generated keys, or pre-rendered
+# screenshots that confuse the entropy detector.
+paths = [
+    # Test suites are full of fake credentials and round-trip fixtures.
+    '''backend/tests/.*''',
+    # PNG / image diffs are binary noise to the entropy detector.
+    '''.*\.(png|jpg|jpeg|gif|webp|pdf)$''',
+    # Frontend lock-files contain integrity hashes that look like tokens.
+    '''frontend/(package-lock\.json|node_modules/.*)''',
+    # Backend lock-file similarly carries hash-shaped strings.
+    '''backend/uv\.lock''',
+    # Plan / spec markdown intentionally describes shapes of secrets without
+    # being one (e.g. "the cookie carries {user_id, oidc_session_id}").
+    '''\.claude/(plans|specs)/.*\.md''',
+]

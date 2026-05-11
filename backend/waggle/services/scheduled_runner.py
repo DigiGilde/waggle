@@ -1,0 +1,658 @@
+"""Tick-loop that fires scheduled MM replies once their scheduled_at is reached.
+
+Mirrors the cleanup_runner pattern (claim-via-state, race-guard against
+cancel via DB-status, own asyncio.Lock) but with MM upload + post-create
+on the wire side.
+
+Per-card sequencing: rows for the same card are processed in
+(scheduled_at, sequence) order with a 1-2 s gap between sends to avoid MM
+rate-limits. Cross-card work runs in parallel up to a small cap.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import structlog
+from sqlalchemy import and_, select
+
+from .. import crypto
+from ..config import get_settings
+from ..db import session_scope
+from ..integrations import MattermostClient, MattermostTokenInvalidError
+from ..integrations.mattermost import MattermostError
+from ..models import Card, ConnectedAccount, OutgoingPost
+from ..models.base import utcnow
+from ..models.outgoing_post import (
+    REASON_MM_FAILURE,
+    REASON_THREAD_CHANGED,
+    REASON_TOKEN_EXPIRED,
+    STATE_CANCELLED,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+    STATE_SENDING,
+    STATE_SENT,
+)
+from ..security import validate_base_url_safe
+from . import account_service, outgoing_files
+from .sync_service import _sanitize_error
+
+log = structlog.get_logger(__name__)
+
+# Tick interval. 60s gives minute-precision; lower bound to fire-after-deadline
+# is tick + ~60s.
+SCHEDULED_TICK_SECONDS = 60
+
+# Backoff schedule for transient failures (5 attempts, then state=failed).
+BACKOFF_MINUTES = (1, 2, 5, 15, 30)
+MAX_ATTEMPTS = 5
+
+# Per-card serialization gap to avoid hammering MM.
+PER_CARD_SEND_GAP_SECONDS = 1.0
+
+# Max concurrent cards processed in one tick.
+MAX_PARALLEL_CARDS = 4
+
+# Own lock - explicitly NOT shared with sync_runner so a slow full-sync can't
+# block a scheduled send (and vice-versa).
+_scheduled_lock = asyncio.Lock()
+
+
+def _ensure_aware(dt: datetime | None) -> datetime | None:
+    """SQLite drops tzinfo on read; treat naive datetimes as UTC."""
+    if dt is None:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+# ---------- Phase 1: claim due rows ----------------------------------------
+
+
+async def _claim_due_rows() -> list[str]:
+    """Find rows past scheduled_at, flip them to state='sending', commit.
+
+    After commit, /api/scheduled-posts/{id} DELETE returns 410 because the
+    cancel service refuses to act on state='sending'.
+    """
+    async with session_scope() as s:
+        now = utcnow()
+        q = (
+            select(OutgoingPost)
+            .where(
+                and_(
+                    OutgoingPost.state == STATE_SCHEDULED,
+                    OutgoingPost.scheduled_at.isnot(None),
+                    OutgoingPost.scheduled_at <= now,
+                )
+            )
+            .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
+        )
+        due = list((await s.execute(q)).scalars().all())
+        if not due:
+            return []
+        ids = [op.id for op in due]
+        for op in due:
+            op.state = STATE_SENDING
+            op.updated_at = utcnow()
+        # session_scope commits on context exit.
+    return ids
+
+
+# ---------- Phase 2: per-row send -------------------------------------------
+
+
+async def _process_due_rows() -> None:
+    ids = await _claim_due_rows()
+    if not ids:
+        return
+
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
+
+    # Group by card_id so we can serialize within a card.
+    rows_by_card = await _group_rows_by_card(ids)
+    sem = asyncio.Semaphore(MAX_PARALLEL_CARDS)
+
+    async def _worker(card_id: str, op_ids: list[str]) -> None:
+        async with sem:
+            # Resolve the MM account for this card's owning user.
+            client_or_none = await _build_mm_client_for_card(card_id, secret)
+            if client_or_none is None:
+                # No usable account - mark these rows failed.
+                for op_id in op_ids:
+                    await _settle_failed(
+                        op_id, "geen Mattermost-account gekoppeld", REASON_TOKEN_EXPIRED
+                    )
+                return
+            client = client_or_none
+            for i, op_id in enumerate(op_ids):
+                if i > 0:
+                    await asyncio.sleep(PER_CARD_SEND_GAP_SECONDS)
+                await _process_one(client, card_id, op_id)
+
+    await asyncio.gather(
+        *[_worker(card_id, op_ids) for card_id, op_ids in rows_by_card.items()],
+        return_exceptions=True,
+    )
+
+
+async def _build_mm_client_for_card(card_id: str, secret: str) -> MattermostClient | None:
+    """Return an MattermostClient for the card's owning user, or None if unavailable."""
+    async with session_scope() as s:
+        from ..models import Card as _Card
+
+        card = await s.get(_Card, card_id)
+        if card is None or not card.user_id:
+            return None
+        user_id = card.user_id
+
+    async with session_scope() as s:
+        account = (
+            await s.execute(
+                select(ConnectedAccount).where(
+                    ConnectedAccount.user_id == user_id,
+                    ConnectedAccount.provider == "mattermost",
+                )
+            )
+        ).scalar_one_or_none()
+
+    if account is None or account.status != "ok":
+        return None
+    meta = account.meta or {}
+    base_url = meta.get("base_url")
+    if not base_url:
+        return None
+    try:
+        validate_base_url_safe(base_url)
+    except ValueError:
+        return None
+    token = crypto.decrypt_token(
+        account.token_encrypted,
+        secret,
+        secret_legacy=get_settings().secret_key_legacy.get_secret_value() or None,
+    )
+    return MattermostClient(base_url, token)
+
+
+async def _group_rows_by_card(ids: list[str]) -> dict[str, list[str]]:
+    """Return ids grouped by card_id, preserving (scheduled_at, sequence) order."""
+    out: dict[str, list[str]] = {}
+    async with session_scope() as s:
+        for op_id in ids:
+            op = await s.get(OutgoingPost, op_id)
+            if op is None:
+                continue
+            out.setdefault(op.card_id, []).append(op_id)
+    return out
+
+
+async def _mark_all_failed(ids: list[str], reason: str, detail: str) -> None:
+    async with session_scope() as s:
+        for op_id in ids:
+            op = await s.get(OutgoingPost, op_id)
+            if op is None or op.state != STATE_SENDING:
+                continue
+            op.state = STATE_FAILED
+            op.cancellation_reason = reason
+            op.cancellation_detail = detail
+            op.last_attempt_at = utcnow()
+            op.updated_at = utcnow()
+
+
+# ---------- One-row pipeline ------------------------------------------------
+
+
+async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> None:
+    """Run abort-check, file uploads, post-create for a single claimed row."""
+    # Re-load fresh so we see the latest attempts/error counters.
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        card = await s.get(Card, card_id)
+        if op is None or op.state != STATE_SENDING or card is None:
+            return
+        # Snapshot the bits we need outside the session.
+        content = op.content
+        files = list(op.files or [])
+        abort_on_change = op.abort_on_thread_change
+        baseline = op.thread_baseline
+        attempts = op.sending_attempts
+        channel_id = (card.source_data or {}).get("channel_id")
+        if not channel_id:
+            await _settle_failed(op_id, "kaart mist kanaal-id", REASON_MM_FAILURE)
+            return
+
+    # Abort-on-thread-change: compare baseline to live thread.
+    if abort_on_change and baseline is not None:
+        try:
+            changed = await _detect_thread_change(client, baseline)
+        except MattermostTokenInvalidError:
+            await _handle_token_invalid([op_id])
+            return
+        except Exception as exc:  # noqa: BLE001 - any verify failure routes to retry path
+            # Treat any other error as "can't verify" -> retry path.
+            await _settle_retry(op_id, _sanitize_error(exc))
+            return
+        if changed is not None:
+            await _settle_cancelled(op_id, REASON_THREAD_CHANGED, changed)
+            return
+
+    # Upload files to MM (lazy: may have been done partially in a prior attempt).
+    try:
+        file_ids = await _upload_files_for_post(client, channel_id, files)
+    except MattermostTokenInvalidError:
+        await _handle_token_invalid([op_id])
+        return
+    except FileMissingOnDiskError as exc:
+        await _settle_failed(op_id, f"lokaal bestand niet meer aanwezig: {exc}", REASON_MM_FAILURE)
+        return
+    except MattermostError as exc:
+        await _settle_retry(op_id, _sanitize_error(exc))
+        return
+
+    # Resolve thread root and create the post.
+    try:
+        root_id = await _resolve_thread_root_for_send(client, card_id)
+    except MattermostTokenInvalidError:
+        await _handle_token_invalid([op_id])
+        return
+    except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
+        await _settle_retry(op_id, _sanitize_error(exc))
+        return
+
+    try:
+        post = await client.create_post(
+            channel_id=channel_id,
+            message=content,
+            root_id=root_id,
+            file_ids=file_ids,
+        )
+    except MattermostTokenInvalidError:
+        await _handle_token_invalid([op_id])
+        return
+    except MattermostError as exc:
+        # Retry; max-attempts check happens in _settle_retry.
+        await _settle_retry(op_id, _sanitize_error(exc))
+        return
+    except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
+        await _settle_retry(op_id, _sanitize_error(exc))
+        return
+
+    # Success.
+    await _settle_sent(op_id, post.id, post.update_at_ms, files)
+    log.info("scheduled_post_sent", op_id=op_id, post_id=post.id, attempt=attempts + 1)
+
+
+# ---------- Settle helpers --------------------------------------------------
+
+
+async def _settle_sent(
+    op_id: str,
+    sent_post_id: str,
+    sent_update_at_ms: int,
+    files: list[dict[str, Any]],
+) -> None:
+    """Mark sent + clean up local files + optionally complete the card.
+
+    Also patches thread_baseline of peer scheduled posts on the same card so
+    that abort_on_thread_change does not cancel them just because this post
+    added a reply they didn't see at scheduling time. See
+    `_patch_peer_baselines_after_send`.
+    """
+    mark_done = False
+    card_id = None
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
+            return
+        op.state = STATE_SENT
+        op.sent_at = utcnow()
+        op.sent_post_id = sent_post_id
+        op.last_error = None
+        op.last_attempt_at = utcnow()
+        op.updated_at = utcnow()
+        mark_done = bool(op.mark_card_done_on_send)
+        card_id = op.card_id
+        await _patch_peer_baselines_after_send(
+            s,
+            card_id=card_id,
+            sent_op_id=op_id,
+            sent_post_id=sent_post_id,
+            sent_update_at_ms=sent_update_at_ms,
+        )
+    for entry in files:
+        ref = entry.get("ref")
+        if ref:
+            outgoing_files.delete_ref(ref)
+    if mark_done and card_id is not None:
+        await _mark_card_done_after_send(card_id)
+
+
+async def _patch_peer_baselines_after_send(
+    session,
+    *,
+    card_id: str,
+    sent_op_id: str,
+    sent_post_id: str,
+    sent_update_at_ms: int,
+) -> None:
+    """Append the just-sent post to peer baselines so they don't see it as a
+    new external reply.
+
+    A user can schedule multiple posts on the same card. When the first one
+    fires, the live thread gains its reply. The second post's baseline still
+    reflects the pre-send thread, so its abort_on_thread_change check would
+    detect "1 nieuwe reactie sinds inplannen" and cancel - even though the
+    "new" reply is one we just posted ourselves on this card's behalf.
+
+    Patch peers (state in scheduled/sending, abort_on_thread_change=true,
+    thread_baseline pointing at the same root) by extending reply_ids and
+    reply_update_at_ms with the new post.
+    """
+    q = select(OutgoingPost).where(
+        and_(
+            OutgoingPost.card_id == card_id,
+            OutgoingPost.id != sent_op_id,
+            OutgoingPost.state.in_((STATE_SCHEDULED, STATE_SENDING)),
+            OutgoingPost.abort_on_thread_change.is_(True),
+            OutgoingPost.thread_baseline.isnot(None),
+        )
+    )
+    peers = list((await session.execute(q)).scalars().all())
+    for peer in peers:
+        baseline = dict(peer.thread_baseline or {})
+        reply_ids = list(baseline.get("reply_ids") or [])
+        reply_updates = list(baseline.get("reply_update_at_ms") or [])
+        if sent_post_id in reply_ids:
+            # Idempotent: already patched in a prior send (e.g. retry of this
+            # row that ended up succeeding twice in different ticks).
+            continue
+        reply_ids.append(sent_post_id)
+        reply_updates.append(int(sent_update_at_ms or 0))
+        baseline["reply_ids"] = reply_ids
+        baseline["reply_update_at_ms"] = reply_updates
+        peer.thread_baseline = baseline
+        peer.updated_at = utcnow()
+
+
+async def _mark_card_done_after_send(card_id: str) -> None:
+    """Mark a card as 'completed' after a successful send.
+
+    Branches on card.track:
+      - reading_list -> set completed_at=now() (matches the user's manual
+        'Markeer als gelezen' action; reading-list cards have no cleanup
+        flow).
+      - inbox        -> set completed_at=now() + cleanup_status='pending' with a
+        10s undo window, mirroring the manual Voltooi button.
+
+    Idempotent: cards that are already in their target state are left alone.
+    """
+    import json as _json
+    from datetime import timedelta as _td
+
+    async with session_scope() as s:
+        card = await s.get(Card, card_id)
+        if card is None:
+            return
+        if card.track == "reading_list":
+            if card.completed_at is not None:
+                return
+            card.completed_at = utcnow()
+            card.viewed_at = utcnow()
+            card.updated_at = utcnow()
+            return
+        if card.completed_at is not None:
+            return
+        pre_snap = {
+            "track": card.track,
+            "started_at": card.started_at.isoformat() if card.started_at else None,
+        }
+        card.cleanup_undo_state = _json.dumps(pre_snap)
+        card.completed_at = utcnow()
+        card.bubble_up_at = None
+        card.viewed_at = utcnow()
+        card.cleanup_status = "pending"
+        card.cleanup_scheduled_at = utcnow() + _td(seconds=10)
+        card.updated_at = utcnow()
+
+
+async def _settle_cancelled(op_id: str, reason: str, detail: str) -> None:
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
+            return
+        op.state = STATE_CANCELLED
+        op.cancellation_reason = reason
+        op.cancellation_detail = detail
+        op.updated_at = utcnow()
+
+
+async def _settle_failed(op_id: str, detail: str, reason: str) -> None:
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
+            return
+        op.state = STATE_FAILED
+        op.cancellation_reason = reason
+        op.cancellation_detail = detail
+        op.last_attempt_at = utcnow()
+        op.updated_at = utcnow()
+
+
+async def _settle_retry(op_id: str, error: str) -> None:
+    """Bump attempt counter; backoff into the future or mark failed if exhausted."""
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
+            return
+        op.sending_attempts += 1
+        op.last_error = error
+        op.last_attempt_at = utcnow()
+        if op.sending_attempts >= MAX_ATTEMPTS:
+            op.state = STATE_FAILED
+            op.cancellation_reason = REASON_MM_FAILURE
+            op.cancellation_detail = error
+        else:
+            backoff = BACKOFF_MINUTES[min(op.sending_attempts - 1, len(BACKOFF_MINUTES) - 1)]
+            op.state = STATE_SCHEDULED
+            op.scheduled_at = utcnow() + timedelta(minutes=backoff)
+        op.updated_at = utcnow()
+
+
+async def _handle_token_invalid(op_ids: list[str]) -> None:
+    """401 path: mark account expired + every affected row as failed.
+
+    Each op carries user_id - use it to scope the account status update.
+    """
+    async with session_scope() as s:
+        for op_id in op_ids:
+            op = await s.get(OutgoingPost, op_id)
+            if op is None or op.state != STATE_SENDING:
+                continue
+            # Mark the user's MM account as expired.
+            if op.user_id:
+                await account_service.mark_account_status(
+                    s, op.user_id, "mattermost", "expired", "token invalid"
+                )
+            op.state = STATE_FAILED
+            op.cancellation_reason = REASON_TOKEN_EXPIRED
+            op.cancellation_detail = "Mattermost-sessie verlopen"
+            op.last_attempt_at = utcnow()
+            op.updated_at = utcnow()
+
+
+# ---------- File upload + thread-root resolution ----------------------------
+
+
+class FileMissingOnDiskError(Exception):
+    pass
+
+
+async def _upload_files_for_post(
+    client: MattermostClient, channel_id: str, files: list[dict[str, Any]]
+) -> list[str]:
+    """Upload each local file to MM, return MM file_ids in original order."""
+    out: list[str] = []
+    for entry in files:
+        if entry.get("mm_file_id"):
+            # Already uploaded in a prior attempt; reuse.
+            out.append(entry["mm_file_id"])
+            continue
+        ref = entry.get("ref")
+        if not ref:
+            continue
+        try:
+            name, content = outgoing_files.read_file_bytes(ref)
+        except outgoing_files.FileNotFoundLocalError as exc:
+            raise FileMissingOnDiskError(ref) from exc
+        info = await client.upload_file(channel_id=channel_id, filename=name, content=content)
+        # Persist mm_file_id so a later retry doesn't re-upload (and risks
+        # creating duplicate files in MM).
+        entry["mm_file_id"] = info.id
+        out.append(info.id)
+    return out
+
+
+async def _resolve_thread_root_for_send(client: MattermostClient, card_id: str) -> str:
+    """Return cached card.thread_root_id; fetch + persist if missing.
+
+    Mirrors api.cards._resolve_thread_root, kept local so the runner does not
+    import from the API layer.
+    """
+    async with session_scope() as s:
+        card = await s.get(Card, card_id)
+        if card is None:
+            raise FileMissingOnDiskError("card disappeared mid-tick")
+        if card.thread_root_id:
+            return card.thread_root_id
+        source_id = card.source_id
+
+    thread = await client.get_thread(source_id)
+    order = thread.get("order") or []
+    posts = thread.get("posts") or {}
+    root_id: str | None = None
+    for pid in order:
+        p = posts.get(pid) or {}
+        if not p.get("root_id"):
+            root_id = pid
+            break
+    if root_id is None:
+        root_id = source_id
+
+    async with session_scope() as s:
+        card = await s.get(Card, card_id)
+        if card is not None:
+            card.thread_root_id = root_id
+            card.updated_at = utcnow()
+    return root_id
+
+
+async def _detect_thread_change(client: MattermostClient, baseline: dict[str, Any]) -> str | None:
+    """Compare live thread to the baseline snapshot. Return change-detail or None.
+
+    Returned strings are surfaced in the UI (Verzendproblemen banner +
+    QueuedRow detail), so they're Dutch and self-contained.
+    """
+    root_id = baseline.get("root_post_id")
+    if not root_id:
+        return None
+    thread = await client.get_thread(root_id)
+    posts = thread.get("posts") or {}
+    root = posts.get(root_id) or {}
+
+    baseline_root_at = baseline.get("root_update_at_ms") or 0
+    if int(root.get("update_at") or 0) != baseline_root_at:
+        return "het hoofdbericht is gewijzigd"
+
+    baseline_replies = list(baseline.get("reply_ids") or [])
+    baseline_reply_updates = list(baseline.get("reply_update_at_ms") or [])
+    live_replies = [
+        pid for pid, p in posts.items() if pid != root_id and (p.get("root_id") == root_id)
+    ]
+    diff = len(live_replies) - len(baseline_replies)
+    if diff > 0:
+        return f"{diff} nieuwe reactie{'s' if diff != 1 else ''} sinds inplannen"
+    if diff < 0:
+        return f"{-diff} reactie{'s' if -diff != 1 else ''} verwijderd sinds inplannen"
+    # Same count: compare each baseline id is still present + update_at unchanged.
+    for idx, rid in enumerate(baseline_replies):
+        if rid not in posts:
+            return "een eerdere reactie is verwijderd"
+        live_update = int((posts.get(rid) or {}).get("update_at") or 0)
+        if idx < len(baseline_reply_updates) and live_update != baseline_reply_updates[idx]:
+            return "een eerdere reactie is bewerkt"
+    return None
+
+
+# ---------- Lifespan helpers ------------------------------------------------
+
+
+async def run_one_tick() -> None:
+    """One-shot for tests + manual triggers; serialized via lock."""
+    async with _scheduled_lock:
+        await _process_due_rows()
+
+
+async def recover_interrupted_sends() -> None:
+    """Reset rows orphaned in state='sending' from a crashed runner.
+
+    A row enters 'sending' when the runner claims it and stays there until
+    _settle_sent / _settle_retry / _settle_failed runs. If the process dies
+    in between, the row sticks and never gets picked up again (the tick-loop
+    only scans 'scheduled' rows).
+
+    On startup we don't know whether the MM POST went through before the
+    crash (the kill could have happened between the API call returning and
+    the DB write). The safe action is to mark these rows 'failed' with
+    cancellation_reason='mm_failure' so the user sees them in
+    Verzendproblemen and can decide whether to recover via 'Bewerk +
+    opnieuw plannen'. Auto-rescheduling would risk a double-send.
+    """
+    async with session_scope() as s:
+        q = select(OutgoingPost).where(OutgoingPost.state == STATE_SENDING)
+        rows = list((await s.execute(q)).scalars().all())
+        if not rows:
+            return
+        for op in rows:
+            op.state = STATE_FAILED
+            op.cancellation_reason = REASON_MM_FAILURE
+            op.cancellation_detail = "onderbroken door herstart"
+            op.last_error = "onderbroken door herstart"
+            op.last_attempt_at = utcnow()
+            op.updated_at = utcnow()
+        log.info("scheduled_recover_interrupted", rows=len(rows))
+
+
+async def scheduled_loop() -> None:
+    """Background loop, started from sync_runner.lifespan."""
+    if get_settings().dry_run:
+        log.info("scheduled_loop_disabled_dry_run")
+        return
+    log.info("scheduled_loop_started", interval=SCHEDULED_TICK_SECONDS)
+    try:
+        await recover_interrupted_sends()
+    except Exception as exc:
+        log.exception("scheduled_recover_failed", error=str(exc))
+    while True:
+        try:
+            await run_one_tick()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.exception("scheduled_loop_error", error=str(exc))
+        # CancelledError from sleep propagates to the caller and stops the loop.
+        await asyncio.sleep(SCHEDULED_TICK_SECONDS)
+
+
+__all__ = [
+    "BACKOFF_MINUTES",
+    "MAX_ATTEMPTS",
+    "MAX_PARALLEL_CARDS",
+    "PER_CARD_SEND_GAP_SECONDS",
+    "SCHEDULED_TICK_SECONDS",
+    "FileMissingOnDiskError",
+    "recover_interrupted_sends",
+    "run_one_tick",
+    "scheduled_loop",
+]

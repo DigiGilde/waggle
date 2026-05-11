@@ -1,0 +1,120 @@
+"""Reactions-endpoints: add/remove emoji reactions on Mattermost posts in card threads."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config import get_settings
+from ..integrations.mattermost import (
+    MattermostClient,
+    MattermostTokenInvalidError,
+)
+from ..models import Card, User
+from .auth import limiter
+from .deps import db_session, get_mm_client_for_user, require_user
+
+router = APIRouter(prefix="/api/cards", tags=["reactions"])
+
+# MM emoji-name charset: alphanumeric + `_`, `+`, `-`. Enforced both on the
+# POST body and the DELETE path segment to prevent path-traversal via the
+# URL that the MM client builds.
+_EMOJI_NAME_PATTERN = r"^[A-Za-z0-9_+-]+$"
+
+
+class AddReactionRequest(BaseModel):
+    emoji: str = Field(min_length=1, max_length=64, pattern=_EMOJI_NAME_PATTERN)
+
+
+class AddReactionResponse(BaseModel):
+    emoji: str
+
+
+async def _assert_post_in_card_thread(
+    mm: MattermostClient, card_source_id: str, post_id: str
+) -> None:
+    """Fetch the thread and verify post_id is a member. Raise 403 otherwise."""
+    thread = await mm.get_thread(card_source_id)
+    order: list[str] = thread.get("order") or []
+    if post_id not in order:
+        raise HTTPException(status_code=403, detail="post is not part of this card's thread")
+
+
+async def _load_mm_card_or_404(session: AsyncSession, card_id: str, user_id: str) -> Card:
+    """Load a card by id, verifying it belongs to user_id. Raises 404 on mismatch."""
+    card = await session.get(Card, card_id)
+    if card is None or card.user_id != user_id:
+        raise HTTPException(status_code=404, detail="card not found")
+    if card.source != "mattermost":
+        raise HTTPException(status_code=400, detail="card is not a Mattermost card")
+    return card
+
+
+@router.post(
+    "/{card_id}/reactions/{post_id}",
+    response_model=AddReactionResponse,
+    status_code=201,
+)
+@limiter.limit("60/minute")
+async def add_reaction(
+    request: Request,
+    card_id: str,
+    post_id: str,
+    payload: AddReactionRequest,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    waggle_user: Annotated[User, Depends(require_user)],
+    mm: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+) -> AddReactionResponse:
+    if get_settings().dry_run:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
+                "Mattermost write operations are disabled."
+            ),
+        )
+    card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
+    await _assert_post_in_card_thread(mm, card.source_id, post_id)
+    user = await mm.verify_token()
+
+    try:
+        await mm.add_reaction(user_id=user.id, post_id=post_id, emoji_name=payload.emoji)
+    except MattermostTokenInvalidError as exc:
+        raise HTTPException(status_code=401, detail="Mattermost token invalid") from exc
+
+    # MM's add-reaction response doesn't include a count. Waggle's frontend
+    # runs its own optimistic update and refetches the thread on settle; this
+    # response only confirms the mutation reached MM.
+    return AddReactionResponse(emoji=payload.emoji)
+
+
+@router.delete("/{card_id}/reactions/{post_id}/{emoji}", status_code=204)
+@limiter.limit("60/minute")
+async def remove_reaction(
+    request: Request,
+    card_id: str,
+    post_id: str,
+    emoji: Annotated[str, Path(min_length=1, max_length=64, pattern=_EMOJI_NAME_PATTERN)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    waggle_user: Annotated[User, Depends(require_user)],
+    mm: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+) -> None:
+    if get_settings().dry_run:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
+                "Mattermost write operations are disabled."
+            ),
+        )
+    card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
+    await _assert_post_in_card_thread(mm, card.source_id, post_id)
+    user = await mm.verify_token()
+
+    try:
+        await mm.remove_reaction(user_id=user.id, post_id=post_id, emoji_name=emoji)
+    except MattermostTokenInvalidError as exc:
+        raise HTTPException(status_code=401, detail="Mattermost token invalid") from exc

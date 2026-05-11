@@ -1,0 +1,181 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { useRouter } from 'vue-router';
+
+import { useLogout } from '../../api/hooks';
+import { useSearchOverlay } from '../../stores/searchOverlay';
+
+defineProps<{
+  /** Whether to include the "Zoeken" item in the dropdown. Pages without
+   *  searchable content (Settings) should pass `false`. */
+  showSearch?: boolean;
+}>();
+
+const router = useRouter();
+const overlay = useSearchOverlay();
+const logout = useLogout();
+
+const triggerRef = ref<HTMLButtonElement | null>(null);
+const menuRef = ref<(HTMLElement & {
+  anchorElement: Element | null;
+  showPopover: () => void;
+  hidePopover: () => void;
+}) | null>(null);
+const open = ref(false);
+
+function toggle() {
+  const menu = menuRef.value;
+  if (!menu || !triggerRef.value) return;
+  if (open.value) {
+    menu.hidePopover();
+  } else {
+    menu.anchorElement = triggerRef.value;
+    menu.showPopover();
+  }
+}
+
+function onMenuToggle(e: Event) {
+  const ev = e as ToggleEvent;
+  open.value = ev.newState === 'open';
+}
+
+function onMenuSelect(e: Event) {
+  // nldd-menu-item's `select` event has no detail; identify the clicked
+  // item via e.target (composed=true re-targets to the host).
+  const target = e.target;
+  if (!(target instanceof HTMLElement)) return;
+  const value = target.getAttribute('value');
+  if (!value) return;
+  switch (value) {
+    case 'inbox':
+      router.push('/');
+      break;
+    case 'leeslijst':
+      router.push('/leeslijst');
+      break;
+    case 'instellingen':
+      router.push('/instellingen');
+      break;
+    case 'search':
+      overlay.open();
+      break;
+    case 'logout':
+      // Navigation happens inside the mutation's onSettled — see useLogout.
+      logout.mutate();
+      break;
+  }
+}
+
+onMounted(() => {
+  menuRef.value?.addEventListener('toggle', onMenuToggle);
+});
+onBeforeUnmount(() => {
+  menuRef.value?.removeEventListener('toggle', onMenuToggle);
+});
+</script>
+
+<template>
+  <header :class="$style.header">
+    <button
+      ref="triggerRef"
+      type="button"
+      :class="$style.trigger"
+      :aria-expanded="open"
+      aria-haspopup="menu"
+      aria-label="Waggle-menu"
+      @click="toggle"
+    >
+      <span :class="$style.logo" aria-hidden="true">W</span>
+      <span :class="$style.wordmark" aria-hidden="true">aggle</span>
+      <nldd-icon
+        name="chevron-down"
+        :class="[$style.chevron, open ? $style.chevronOpen : '']"
+        size="md"
+        aria-hidden="true"
+      />
+    </button>
+    <nldd-menu
+      ref="menuRef"
+      placement="bottom"
+      @select="onMenuSelect"
+    >
+      <nldd-menu-item value="inbox" text="Inbox" icon="inbox" />
+      <nldd-menu-item value="leeslijst" text="Leeslijst" icon="rectangle-stack" />
+      <nldd-menu-divider />
+      <nldd-menu-item
+        v-if="showSearch"
+        value="search"
+        text="Zoeken"
+        icon="magnifier"
+        details="/"
+      />
+      <nldd-menu-divider v-if="showSearch" />
+      <nldd-menu-item value="instellingen" text="Instellingen" icon="gear" />
+      <nldd-menu-item value="logout" text="Uitloggen" icon="square-arrow-right-top" />
+    </nldd-menu>
+  </header>
+</template>
+
+<style module>
+.header {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: var(--space-3) var(--space-6);
+  background: var(--semantics-surfaces-background-color);
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  /* W-block flows into "aggle" as one wordmark ([W]aggle). */
+  gap: 4px;
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  margin: -4px;
+  border-radius: var(--radius-sm);
+  color: var(--semantics-content-color);
+  cursor: pointer;
+  font-family: inherit;
+}
+.trigger:hover .chevron {
+  color: var(--semantics-content-color);
+}
+.trigger:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  background: var(--semantics-links-color);
+  color: var(--color-primary-fg);
+  border-radius: var(--radius-md);
+  font-size: var(--text-lg);
+  font-weight: var(--font-weight-bold);
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.wordmark {
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-bold);
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+
+.chevron {
+  color: var(--semantics-content-secondary-color);
+  transition: transform var(--transition-fast), color var(--transition-fast);
+  margin-left: 2px;
+}
+.chevronOpen {
+  transform: rotate(180deg);
+  color: var(--semantics-content-color);
+}
+</style>

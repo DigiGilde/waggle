@@ -1,0 +1,1251 @@
+"""Extended scheduled-runner tests targeting branches the main suite skips.
+
+Covers:
+- `_ensure_aware` helper (naive + aware + None inputs).
+- `_build_mm_client_for_card` rejection paths (no user, account not ok,
+  meta missing base_url, base_url unsafe).
+- `_group_rows_by_card` skipping a missing op id.
+- `_mark_all_failed` (currently unused-helper but kept for symmetry).
+- `_process_one` early returns: missing channel_id, op flipped out of
+  state='sending' mid-tick.
+- `_detect_thread_change` token-invalid + transient-error paths during the
+  abort_on_thread_change check.
+- `_upload_files_for_post` token-invalid + missing-file + MattermostError
+  paths, plus already-uploaded reuse and ref-less entry skipping.
+- `_resolve_thread_root_for_send` token-invalid + transient + card-gone
+  branches, plus the cache-miss fetch+persist path.
+- Generic exception during create_post.
+- `_settle_sent` / `_settle_failed` / `_settle_cancelled` / `_settle_retry`
+  / `_handle_token_invalid` early-returns when op vanishes mid-tick.
+- `_mark_card_done_after_send` no-op branches (card gone, already done,
+  reading_list already done).
+- `_patch_peer_baselines_after_send` idempotency on re-send.
+- `_detect_thread_change` no-baseline / replies-removed / reply-deleted /
+  reply-edited returns.
+- `recover_interrupted_sends` no-op branch on empty DB.
+- `scheduled_loop` dry-run-disabled, recover-failure swallowing, generic
+  tick-error swallowing, and cancellation handling.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import pytest_asyncio
+
+from waggle.crypto import encrypt_token
+from waggle.db import get_session_factory, reset_engine_for_tests
+from waggle.integrations import mattermost as mm_module
+from waggle.integrations.mattermost import MMPost
+from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
+from waggle.models.outgoing_post import (
+    REASON_MM_FAILURE,
+    REASON_TOKEN_EXPIRED,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+    STATE_SENDING,
+    STATE_SENT,
+)
+from waggle.services import outgoing_files, scheduled_runner
+
+
+@pytest_asyncio.fixture
+async def shared_session(tmp_path, monkeypatch):
+    """Engine + session shared with the runner's session_scope() calls."""
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WAGGLE_ALLOWED_ORIGINS", "http://localhost:5173")
+
+    from waggle.config import get_settings
+
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+
+    from waggle.db import get_engine
+
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    factory = get_session_factory()
+    async with factory() as s:
+        yield s
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await engine.dispose()
+    reset_engine_for_tests()
+
+
+@pytest_asyncio.fixture
+async def user_id(shared_session) -> str:
+    from sqlalchemy import select
+
+    from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB
+    from waggle.models import User
+    from waggle.models.base import utcnow
+
+    existing = (
+        await shared_session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing.id
+    user = User(
+        oidc_sub=DEV_SYNTHETIC_OIDC_SUB,
+        email=DEV_SYNTHETIC_EMAIL,
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    shared_session.add(user)
+    await shared_session.flush()
+    return user.id
+
+
+# ---------- helpers ---------------------------------------------------------
+
+
+async def _seed_account(
+    session,
+    user_id: str,
+    *,
+    base_url: str = "https://mm.example/api/v4",
+    status: str = "ok",
+    meta: dict | None = None,
+) -> ConnectedAccount:
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    if meta is None:
+        meta = {"user_id": "u1", "base_url": base_url}
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        token_encrypted=encrypt_token("placeholder-token-12345", secret),
+        status=status,
+        meta=meta,
+    )
+    session.add(account)
+    await session.flush()
+    return account
+
+
+async def _seed_card(
+    session,
+    user_id: str,
+    *,
+    source_id: str = "p-card",
+    thread_root_id=...,
+    source_data: dict | None = None,
+) -> Card:
+    """Default thread_root_id == source_id so _resolve_thread_root_for_send
+    short-circuits. Pass thread_root_id=None to force the fetch path.
+    """
+    if thread_root_id is ...:
+        thread_root_id = source_id
+    card = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id=source_id,
+        track="inbox",
+        position=100,
+        thread_root_id=thread_root_id,
+        source_data=source_data if source_data is not None else {"channel_id": "chan-1"},
+    )
+    session.add(card)
+    await session.flush()
+    return card
+
+
+async def _seed_op(session, card, **kwargs) -> OutgoingPost:
+    defaults = dict(
+        card_id=card.id,
+        user_id=card.user_id,
+        state=STATE_SCHEDULED,
+        content="msg",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        sequence=0,
+        files=[],
+    )
+    defaults.update(kwargs)
+    op = OutgoingPost(**defaults)
+    session.add(op)
+    await session.flush()
+    return op
+
+
+# ---------- _ensure_aware --------------------------------------------------
+
+
+def test_ensure_aware_passthrough_paths() -> None:
+    """Cover the helper for None / aware / naive inputs (lines 65-67)."""
+    assert scheduled_runner._ensure_aware(None) is None
+    aware = datetime(2026, 1, 1, tzinfo=UTC)
+    assert scheduled_runner._ensure_aware(aware) is aware
+    # Naive datetime is exactly the input the helper exists to fix; tzinfo intentional.
+    naive = datetime(2026, 1, 1)  # noqa: DTZ001
+    out = scheduled_runner._ensure_aware(naive)
+    assert out is not None
+    assert out.tzinfo is UTC
+
+
+# ---------- _build_mm_client_for_card --------------------------------------
+
+
+async def test_build_mm_client_returns_none_when_card_has_no_user(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Hit the `not card.user_id` branch on line 148.
+
+    FK constraints prevent setting user_id='' via a normal UPDATE, so
+    disable enforcement for this single statement (dialect-portable).
+    """
+    from sqlalchemy import update
+
+    from tests.conftest import fk_checks_disabled
+    from waggle.models import Card as CardModel
+
+    card = await _seed_card(shared_session, user_id)
+    await shared_session.commit()
+
+    async with fk_checks_disabled(shared_session):
+        await shared_session.execute(
+            update(CardModel).where(CardModel.id == card.id).values(user_id="")
+        )
+        await shared_session.commit()
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await scheduled_runner._build_mm_client_for_card(card.id, secret)
+    assert client is None
+
+
+async def test_build_mm_client_returns_none_for_missing_card(shared_session) -> None:
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await scheduled_runner._build_mm_client_for_card("does-not-exist", secret)
+    assert client is None
+
+
+async def test_build_mm_client_returns_none_for_meta_without_base_url(
+    shared_session,
+    user_id,
+) -> None:
+    """Account meta is missing base_url -> line 166."""
+    await _seed_account(shared_session, user_id, meta={"user_id": "u1"})
+    card = await _seed_card(shared_session, user_id)
+    await shared_session.commit()
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await scheduled_runner._build_mm_client_for_card(card.id, secret)
+    assert client is None
+
+
+async def test_build_mm_client_returns_none_for_unsafe_base_url(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """validate_base_url_safe raises ValueError -> line 169-170."""
+    from waggle.services import scheduled_runner as sr
+
+    def _raise(_url):
+        raise ValueError("unsafe")
+
+    monkeypatch.setattr(sr, "validate_base_url_safe", _raise)
+
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    await shared_session.commit()
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await sr._build_mm_client_for_card(card.id, secret)
+    assert client is None
+
+
+async def test_build_mm_client_returns_none_when_account_status_not_ok(
+    shared_session,
+    user_id,
+) -> None:
+    await _seed_account(shared_session, user_id, status="expired")
+    card = await _seed_card(shared_session, user_id)
+    await shared_session.commit()
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await scheduled_runner._build_mm_client_for_card(card.id, secret)
+    assert client is None
+
+
+# ---------- _group_rows_by_card --------------------------------------------
+
+
+async def test_group_rows_skips_missing_id(shared_session, user_id) -> None:
+    """An id passed in but no row in DB -> the loop body continues (line 182)."""
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    out = await scheduled_runner._group_rows_by_card([op.id, "missing-id"])
+    assert list(out.keys()) == [card.id]
+    assert out[card.id] == [op.id]
+
+
+# ---------- _mark_all_failed (currently unused helper) ---------------------
+
+
+async def test_mark_all_failed_only_flips_sending_rows(shared_session, user_id) -> None:
+    """Cover lines 187-197: helper is unused in production but reachable."""
+    card = await _seed_card(shared_session, user_id)
+    op_sending = await _seed_op(shared_session, card, state=STATE_SENDING, content="a")
+    op_scheduled = await _seed_op(shared_session, card, state=STATE_SCHEDULED, content="b")
+    await shared_session.commit()
+
+    await scheduled_runner._mark_all_failed(
+        [op_sending.id, op_scheduled.id, "missing-id"],
+        "reason-x",
+        "detail-x",
+    )
+
+    await shared_session.refresh(op_sending)
+    await shared_session.refresh(op_scheduled)
+    assert op_sending.state == STATE_FAILED
+    assert op_sending.cancellation_reason == "reason-x"
+    assert op_sending.cancellation_detail == "detail-x"
+    # Non-sending row left alone.
+    assert op_scheduled.state == STATE_SCHEDULED
+
+
+# ---------- _process_one early-returns ------------------------------------
+
+
+async def test_process_one_no_channel_id_marks_failed(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """source_data missing channel_id -> _settle_failed via REASON_MM_FAILURE
+    (lines 219-220)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_data={})
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert "kanaal" in (op.cancellation_detail or "")
+
+
+async def test_process_one_returns_when_op_not_in_sending(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover line 210: op.state has been changed away from 'sending' mid-tick.
+
+    We invoke _process_one directly with a row that's still in 'scheduled'
+    so the early-return triggers without going through _claim_due_rows.
+    """
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card, state=STATE_SCHEDULED)
+    await shared_session.commit()
+
+    class _DummyClient:  # type: ignore[no-untyped-def]
+        pass
+
+    # Should be a no-op since op.state != STATE_SENDING.
+    await scheduled_runner._process_one(_DummyClient(), card.id, op.id)
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+
+
+async def test_process_one_returns_when_card_missing(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover line 210: card is None mid-tick (deleted between phase 1 and 2)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card, state=STATE_SENDING)
+    await shared_session.commit()
+    cid = card.id
+    op_id = op.id
+
+    # Delete the card directly via SQL.
+    from sqlalchemy import delete
+
+    await shared_session.execute(delete(OutgoingPost).where(OutgoingPost.id == op_id))
+    await shared_session.execute(delete(Card).where(Card.id == cid))
+    await shared_session.commit()
+
+    class _DummyClient:
+        pass
+
+    # No row exists; should silently return.
+    await scheduled_runner._process_one(_DummyClient(), cid, op_id)
+
+
+# ---------- _detect_thread_change failure paths ----------------------------
+
+
+async def test_abort_check_token_invalid_marks_failed(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """get_thread() raises MattermostTokenInvalidError during abort check
+    -> _handle_token_invalid path (lines 226-228)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": [],
+        "reply_update_at_ms": [],
+    }
+    op = await _seed_op(
+        shared_session,
+        card,
+        abort_on_thread_change=True,
+        thread_baseline=baseline,
+    )
+    await shared_session.commit()
+
+    async def boom(self, post_id):
+        raise mm_module.MattermostTokenInvalidError("nope")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", boom)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+async def test_abort_check_generic_error_retries(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Non-MM exception during abort check -> _settle_retry (lines 229-232)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": [],
+        "reply_update_at_ms": [],
+    }
+    op = await _seed_op(
+        shared_session,
+        card,
+        abort_on_thread_change=True,
+        thread_baseline=baseline,
+    )
+    await shared_session.commit()
+
+    async def kaboom(self, post_id):
+        raise RuntimeError("network blip")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", kaboom)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+
+
+# ---------- file upload failure paths --------------------------------------
+
+
+async def test_file_upload_token_invalid(shared_session, user_id, monkeypatch) -> None:
+    """upload_file raises MattermostTokenInvalidError -> lines 240-242."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    stored = outgoing_files.store_upload(filename="a.txt", content=b"a", mime="text/plain")
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[{"ref": stored.ref, "name": stored.name, "mime": stored.mime, "size": stored.size}],
+    )
+    await shared_session.commit()
+
+    async def fake_upload(self, *, channel_id, filename, content):
+        raise mm_module.MattermostTokenInvalidError("expired")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", fake_upload)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+async def test_file_upload_missing_on_disk(shared_session, user_id, monkeypatch) -> None:
+    """outgoing_files.read_file_bytes raises FileNotFoundLocalError ->
+    FileMissingOnDiskError -> _settle_failed (lines 243-245, 503-504)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[{"ref": "no-such-ref", "name": "a.txt", "mime": "text/plain", "size": 1}],
+    )
+    await shared_session.commit()
+
+    async def never_called(self, *, channel_id, filename, content):
+        raise AssertionError("upload should not be reached")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", never_called)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert "lokaal bestand" in (op.cancellation_detail or "")
+
+
+async def test_file_upload_mm_error_retries(shared_session, user_id, monkeypatch) -> None:
+    """upload_file raises MattermostError -> _settle_retry (lines 246-248)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    stored = outgoing_files.store_upload(filename="b.txt", content=b"b", mime="text/plain")
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[{"ref": stored.ref, "name": stored.name, "mime": stored.mime, "size": stored.size}],
+    )
+    await shared_session.commit()
+
+    async def fake_upload(self, *, channel_id, filename, content):
+        raise mm_module.MattermostError("upload failed: HTTP 500")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", fake_upload)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+
+
+async def test_file_upload_reuses_existing_mm_file_id(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """File entry already has mm_file_id from a prior attempt - reuse, do
+    not re-upload (lines 494-497)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[
+            {
+                "ref": "ignored",
+                "name": "x.txt",
+                "mime": "text/plain",
+                "size": 1,
+                "mm_file_id": "already-uploaded",
+            }
+        ],
+    )
+    await shared_session.commit()
+
+    async def never_called(self, *, channel_id, filename, content):
+        raise AssertionError("upload_file should not be called when mm_file_id is set")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", never_called)
+
+    captured: dict = {}
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["file_ids"] = list(file_ids or [])
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    # Stub thread fetch too in case the card has no cached thread_root_id.
+    async def fake_thread(self, post_id):
+        return {
+            "order": [post_id],
+            "posts": {post_id: {"id": post_id, "root_id": "", "update_at": 1}},
+        }
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT, (op.last_error, op.cancellation_detail)
+    assert captured["file_ids"] == ["already-uploaded"]
+
+
+async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monkeypatch) -> None:
+    """A file entry without `ref` and without `mm_file_id` is skipped silently
+    (line 500). The post still goes out with no file_ids."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[{"name": "no-ref.txt", "mime": "text/plain", "size": 1}],
+    )
+    await shared_session.commit()
+
+    captured: dict = {}
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["file_ids"] = list(file_ids or [])
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+    assert captured["file_ids"] == []
+
+
+# ---------- _resolve_thread_root_for_send ----------------------------------
+
+
+async def test_resolve_thread_root_token_invalid(shared_session, user_id, monkeypatch) -> None:
+    """No cached thread_root_id, get_thread raises token-invalid -> _handle_token_invalid
+    (lines 253-255)."""
+    await _seed_account(shared_session, user_id)
+    # No thread_root_id cached -> runner must fetch.
+    card = await _seed_card(shared_session, user_id, thread_root_id=None)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    async def boom(self, post_id):
+        raise mm_module.MattermostTokenInvalidError("nope")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", boom)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+async def test_resolve_thread_root_generic_error_retries(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """get_thread raises a non-MM error -> _settle_retry (lines 256-258)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, thread_root_id=None)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    async def kaboom(self, post_id):
+        raise RuntimeError("dns blip")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", kaboom)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+
+
+async def test_resolve_thread_root_fetch_and_persist(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """thread_root_id is None -> fetch + persist on the card (lines 525-544)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(
+        shared_session, user_id, thread_root_id=None, source_id="orig-source-id"
+    )
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    async def fake_thread(self, post_id):
+        # Order with one root + one reply; root has no root_id.
+        return {
+            "order": ["root-x", "reply-y"],
+            "posts": {
+                "root-x": {"id": "root-x", "root_id": "", "update_at": 1},
+                "reply-y": {"id": "reply-y", "root_id": "root-x", "update_at": 2},
+            },
+        }
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    captured: dict = {}
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["root_id"] = root_id
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    await shared_session.refresh(card)
+    assert op.state == STATE_SENT
+    assert captured["root_id"] == "root-x"
+    assert card.thread_root_id == "root-x"
+
+
+async def test_resolve_thread_root_falls_back_to_source_id_when_no_root_in_order(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """All posts in `order` have a root_id -> fallback to source_id (line 537)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, thread_root_id=None, source_id="my-source-id")
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    async def fake_thread(self, post_id):
+        return {
+            "order": ["only-reply"],
+            "posts": {
+                "only-reply": {"id": "only-reply", "root_id": "phantom", "update_at": 5},
+            },
+        }
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    captured: dict = {}
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["root_id"] = root_id
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+    assert captured["root_id"] == "my-source-id"
+
+
+async def test_resolve_thread_root_card_disappeared(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover line 522: card is None inside _resolve_thread_root_for_send."""
+
+    class _Client:
+        pass
+
+    with pytest.raises(scheduled_runner.FileMissingOnDiskError):
+        await scheduled_runner._resolve_thread_root_for_send(_Client(), "no-such-card")
+
+
+async def test_resolve_thread_root_card_deleted_between_fetch_and_persist(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Branch 541->544: card disappears between the get_thread call and the
+    re-open of session_scope() to persist the resolved root.
+    """
+    from sqlalchemy import delete
+
+    card = await _seed_card(shared_session, user_id, source_id="orig", thread_root_id=None)
+    await shared_session.commit()
+    cid = card.id
+
+    async def fake_thread(self, post_id):
+        # Delete the card mid-tick.
+        from waggle.db import session_scope as ss
+
+        async with ss() as s:
+            await s.execute(delete(Card).where(Card.id == cid))
+        return {
+            "order": ["root-x"],
+            "posts": {"root-x": {"id": "root-x", "root_id": "", "update_at": 1}},
+        }
+
+    class _Client:
+        async def get_thread(self, post_id):
+            return await fake_thread(self, post_id)
+
+    out = await scheduled_runner._resolve_thread_root_for_send(_Client(), cid)
+    assert out == "root-x"  # Function still returns root_id even though card was deleted.
+
+
+# ---------- create_post generic exception ----------------------------------
+
+
+async def test_create_post_generic_exception_retries(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """create_post raises a non-MM, non-token exception (lines 274-276)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    async def kaboom(self, *, channel_id, message, root_id=None, file_ids=None):
+        raise RuntimeError("connection reset")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", kaboom)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+    assert "connection reset" in (op.last_error or "") or op.last_error  # sanitized
+
+
+# ---------- _settle_* op-missing branches ----------------------------------
+
+
+async def test_settle_sent_returns_when_op_missing(shared_session) -> None:
+    """Cover line 304."""
+    await scheduled_runner._settle_sent("does-not-exist", "p", 1, [])
+
+
+async def test_settle_cancelled_returns_when_op_missing(shared_session) -> None:
+    """Cover line 420."""
+    await scheduled_runner._settle_cancelled("does-not-exist", "r", "d")
+
+
+async def test_settle_failed_returns_when_op_missing(shared_session) -> None:
+    """Cover line 431."""
+    await scheduled_runner._settle_failed("does-not-exist", "d", "r")
+
+
+async def test_settle_retry_returns_when_op_missing(shared_session) -> None:
+    """Cover line 444."""
+    await scheduled_runner._settle_retry("does-not-exist", "err")
+
+
+async def test_settle_sent_skips_files_without_ref(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover the falsy-ref branch in the post-success file-cleanup loop
+    (322->320 i.e. continue the loop without delete_ref)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[
+            {"name": "no-ref.txt", "mime": "text/plain", "size": 1},  # no ref -> skip delete
+        ],
+    )
+    await shared_session.commit()
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    deleted: list[str] = []
+    real_delete = outgoing_files.delete_ref
+
+    def tracking_delete(ref):
+        deleted.append(ref)
+        return real_delete(ref)
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+    monkeypatch.setattr(outgoing_files, "delete_ref", tracking_delete)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+    assert deleted == []
+
+
+# ---------- _patch_peer_baselines_after_send idempotency -------------------
+
+
+async def test_patch_peer_baselines_idempotent_when_post_id_already_present(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover line 366: peer baseline already contains the sent post id."""
+    from waggle.db import session_scope
+
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    peer = await _seed_op(
+        shared_session,
+        card,
+        state=STATE_SCHEDULED,
+        content="peer",
+        abort_on_thread_change=True,
+        thread_baseline={
+            "root_post_id": "root-1",
+            "root_update_at_ms": 100,
+            "reply_ids": ["already-there"],
+            "reply_update_at_ms": [42],
+        },
+    )
+    sender = await _seed_op(shared_session, card, state=STATE_SENDING, content="sender")
+    await shared_session.commit()
+
+    async with session_scope() as s:
+        await scheduled_runner._patch_peer_baselines_after_send(
+            s,
+            card_id=card.id,
+            sent_op_id=sender.id,
+            sent_post_id="already-there",
+            sent_update_at_ms=999,
+        )
+        await s.commit()
+
+    await shared_session.refresh(peer)
+    # Baseline unchanged because already-there was already in reply_ids.
+    assert peer.thread_baseline["reply_ids"] == ["already-there"]
+    assert peer.thread_baseline["reply_update_at_ms"] == [42]
+
+
+# ---------- _mark_card_done_after_send no-op branches ----------------------
+
+
+async def test_mark_card_done_returns_when_card_missing(shared_session) -> None:
+    """Cover line 393."""
+    await scheduled_runner._mark_card_done_after_send("missing")
+
+
+def _to_aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+async def test_mark_card_done_reading_list_already_completed(shared_session, user_id) -> None:
+    """Cover line 396: reading_list card already has completed_at."""
+    from waggle.models.base import utcnow
+
+    card = await _seed_card(shared_session, user_id)
+    card.track = "reading_list"
+    already = utcnow()
+    card.completed_at = already
+    await shared_session.commit()
+
+    await scheduled_runner._mark_card_done_after_send(card.id)
+
+    await shared_session.refresh(card)
+    # Idempotent: completed_at unchanged (modulo SQLite tzinfo drop).
+    assert _to_aware(card.completed_at) == _to_aware(already)
+
+
+async def test_mark_card_done_inbox_already_completed(shared_session, user_id) -> None:
+    """Cover line 402: inbox card already completed - early-return, no
+    cleanup-status mutation."""
+    from waggle.models.base import utcnow
+
+    card = await _seed_card(shared_session, user_id)
+    already = utcnow()
+    card.completed_at = already
+    card.cleanup_status = "succeeded"
+    await shared_session.commit()
+
+    await scheduled_runner._mark_card_done_after_send(card.id)
+
+    await shared_session.refresh(card)
+    assert _to_aware(card.completed_at) == _to_aware(already)
+    assert card.cleanup_status == "succeeded"
+
+
+# ---------- _handle_token_invalid branches ---------------------------------
+
+
+async def test_handle_token_invalid_skips_op_not_in_sending(shared_session, user_id) -> None:
+    """Cover line 468: op state already not 'sending'."""
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card, state=STATE_SCHEDULED)
+    await shared_session.commit()
+
+    await scheduled_runner._handle_token_invalid([op.id, "missing-id"])
+
+    await shared_session.refresh(op)
+    # Untouched because op.state != STATE_SENDING.
+    assert op.state == STATE_SCHEDULED
+
+
+async def test_handle_token_invalid_op_without_user_id(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover branch 470->474: op.user_id is falsy so account-status update is
+    skipped, but row is still flipped to failed."""
+    from sqlalchemy import update
+
+    from tests.conftest import fk_checks_disabled
+
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card, state=STATE_SENDING)
+    await shared_session.commit()
+
+    # Force user_id to '' on the op row across the FK boundary.
+    async with fk_checks_disabled(shared_session):
+        await shared_session.execute(
+            update(OutgoingPost).where(OutgoingPost.id == op.id).values(user_id="")
+        )
+        await shared_session.commit()
+
+    await scheduled_runner._handle_token_invalid([op.id])
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+# ---------- _detect_thread_change extra branches ---------------------------
+
+
+async def test_detect_thread_change_no_baseline_root_returns_none(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover line 555: baseline.root_post_id missing -> returns None (no abort)."""
+
+    class _Client:
+        async def get_thread(self, post_id):  # pragma: no cover - never reached
+            raise AssertionError("get_thread should not be called")
+
+    out = await scheduled_runner._detect_thread_change(_Client(), {})
+    assert out is None
+
+
+async def test_detect_thread_change_replies_removed(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """Cover line 573: live thread has fewer replies than baseline."""
+
+    class _Client:
+        async def get_thread(self, post_id):
+            # Baseline has 2 replies but the live thread has 0.
+            return {
+                "order": ["root-1"],
+                "posts": {"root-1": {"id": "root-1", "root_id": "", "update_at": 100}},
+            }
+
+    out = await scheduled_runner._detect_thread_change(
+        _Client(),
+        {
+            "root_post_id": "root-1",
+            "root_update_at_ms": 100,
+            "reply_ids": ["a", "b"],
+            "reply_update_at_ms": [200, 300],
+        },
+    )
+    assert out is not None
+    assert "verwijderd" in out
+
+
+async def test_detect_thread_change_baseline_reply_missing_in_live(
+    shared_session,
+    user_id,
+) -> None:
+    """Cover line 577: same-count replies but a baseline id is missing."""
+
+    class _Client:
+        async def get_thread(self, post_id):
+            # Baseline has reply 'a'; live has 'c' (different id).
+            return {
+                "order": ["root-1", "c"],
+                "posts": {
+                    "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
+                    "c": {"id": "c", "root_id": "root-1", "update_at": 999},
+                },
+            }
+
+    out = await scheduled_runner._detect_thread_change(
+        _Client(),
+        {
+            "root_post_id": "root-1",
+            "root_update_at_ms": 100,
+            "reply_ids": ["a"],
+            "reply_update_at_ms": [200],
+        },
+    )
+    assert out == "een eerdere reactie is verwijderd"
+
+
+async def test_detect_thread_change_reply_edited(shared_session, user_id) -> None:
+    """Cover line 580: reply still present but update_at changed."""
+
+    class _Client:
+        async def get_thread(self, post_id):
+            return {
+                "order": ["root-1", "a"],
+                "posts": {
+                    "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
+                    "a": {"id": "a", "root_id": "root-1", "update_at": 999},
+                },
+            }
+
+    out = await scheduled_runner._detect_thread_change(
+        _Client(),
+        {
+            "root_post_id": "root-1",
+            "root_update_at_ms": 100,
+            "reply_ids": ["a"],
+            "reply_update_at_ms": [200],
+        },
+    )
+    assert out == "een eerdere reactie is bewerkt"
+
+
+# ---------- recover_interrupted_sends + scheduled_loop ---------------------
+
+
+async def test_recover_interrupted_sends_no_rows(shared_session) -> None:
+    """Cover line 612 - empty DB returns without logging."""
+    await scheduled_runner.recover_interrupted_sends()
+    # No exception, no rows touched.
+
+
+async def test_scheduled_loop_disabled_when_dry_run_set(monkeypatch) -> None:
+    """Cover lines 625-627."""
+    from waggle.config import get_settings
+
+    monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
+    get_settings.cache_clear()
+    try:
+        # Should return promptly without entering the while-True loop.
+        await asyncio.wait_for(scheduled_runner.scheduled_loop(), timeout=2.0)
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_scheduled_loop_swallows_recover_failure_and_runs_tick(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    """Cover lines 629-643 (recover-error catch + tick error-catch + cancel).
+
+    We run the loop with dry_run=False (to get past the early-return),
+    inject failures into recover_interrupted_sends and run_one_tick, then
+    cancel the loop to exercise the asyncio.CancelledError re-raise via the
+    sleep branch.
+    """
+    from waggle.config import get_settings
+
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
+    monkeypatch.setenv("WAGGLE_ALLOWED_ORIGINS", "http://localhost:5173")
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+
+    # Make recover fail (line 632) and tick fail (line 639); shorten sleep.
+    async def boom_recover():
+        raise RuntimeError("recover boom")
+
+    tick_calls = {"n": 0}
+
+    async def boom_tick():
+        tick_calls["n"] += 1
+        raise RuntimeError("tick boom")
+
+    monkeypatch.setattr(scheduled_runner, "recover_interrupted_sends", boom_recover)
+    monkeypatch.setattr(scheduled_runner, "run_one_tick", boom_tick)
+    monkeypatch.setattr(scheduled_runner, "SCHEDULED_TICK_SECONDS", 0)
+
+    task = asyncio.create_task(scheduled_runner.scheduled_loop())
+    # Yield until at least one tick has been attempted.
+    for _ in range(50):
+        await asyncio.sleep(0)
+        if tick_calls["n"] >= 1:
+            break
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert tick_calls["n"] >= 1
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+
+
+async def test_scheduled_loop_propagates_cancel_during_tick(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    """Cover line 637: run_one_tick raises CancelledError -> re-raised."""
+    from waggle.config import get_settings
+
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
+    monkeypatch.setenv("WAGGLE_ALLOWED_ORIGINS", "http://localhost:5173")
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+
+    async def noop_recover():
+        return None
+
+    async def cancelling_tick():
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(scheduled_runner, "recover_interrupted_sends", noop_recover)
+    monkeypatch.setattr(scheduled_runner, "run_one_tick", cancelling_tick)
+    monkeypatch.setattr(scheduled_runner, "SCHEDULED_TICK_SECONDS", 0)
+
+    with pytest.raises(asyncio.CancelledError):
+        await scheduled_runner.scheduled_loop()
+
+    get_settings.cache_clear()
+    reset_engine_for_tests()

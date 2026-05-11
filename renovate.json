@@ -1,0 +1,63 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "schedule": ["before 6am on sunday"],
+  "timezone": "Europe/Amsterdam",
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "matchManagers": ["npm"],
+      "groupName": "npm dependencies",
+      "groupSlug": "npm"
+    },
+    {
+      "matchManagers": ["uv"],
+      "groupName": "Python dependencies",
+      "groupSlug": "python"
+    },
+    {
+      "matchDepTypes": ["devDependencies"],
+      "groupName": "npm dev dependencies",
+      "groupSlug": "npm-dev"
+    },
+    {
+      "matchManagers": ["github-actions", "dockerfile"],
+      "groupName": "CI images and actions",
+      "groupSlug": "ci"
+    },
+    {
+      "description": "SHA-pin GitHub Actions (supply-chain hardening). Renovate raises PRs that update both the SHA and the version-comment. The Forgejo runner allows `@<sha>` refs for actions/* mirror (verified with actions/checkout@v4 -> SHA migration).",
+      "matchManagers": ["github-actions"],
+      "pinDigests": true
+    },
+    {
+      "description": "Pin container images and CI tools to specific tags so we never silently pull `latest` from a compromised image. Renovate raises PRs for new versions. Image digests are also pinned where the runtime supports it (podman accepts both `<repo>:<tag>` and `<repo>@sha256:...`).",
+      "matchPackageNames": [
+        "docker.io/aquasec/trivy",
+        "docker.io/anchore/syft",
+        "ghcr.io/astral-sh/uv",
+        "python",
+        "node",
+        "nginxinc/nginx-unprivileged"
+      ],
+      "pinDigests": true,
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "Custom datasource for trivy + syft binary versions referenced via shell-install with `# renovate:` marker comments in workflow YAML.",
+      "matchDatasources": ["github-releases"],
+      "matchPackageNames": ["aquasecurity/trivy", "anchore/syft"],
+      "extractVersion": "^v?(?<version>.+)$"
+    }
+  ],
+  "customManagers": [
+    {
+      "description": "Pick up `TRIVY_VERSION: x.y.z` and `SYFT_VERSION: x.y.z` env-vars in Forgejo Actions YAML (the binary-install pattern, since the runner cannot reach third-party action mirrors).",
+      "customType": "regex",
+      "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\s+[A-Z_]+:\\s*(?<currentValue>[^\\s]+)"
+      ]
+    }
+  ]
+}

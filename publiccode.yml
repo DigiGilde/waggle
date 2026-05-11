@@ -1,0 +1,67 @@
+# This repository adheres to the publiccode.yml standard by including this
+# metadata file that makes public software easily discoverable.
+# More info at https://github.com/publiccodeyml/publiccode.yml
+
+publiccodeYmlVersion: "0.5"
+
+name: Waggle
+
+softwareType: standalone/web
+
+platforms:
+  - web
+
+categories:
+  - collaboration
+  - knowledge-management
+  - task-management
+
+developmentStatus: concept
+
+description:
+  nl:
+    shortDescription: >
+      Experimenteel persoonlijk command-centrum voor bewaarde
+      Mattermost-berichten — individueel onderzoek, niet productieklaar.
+    longDescription: >
+      LET OP: Waggle is een individueel experiment binnen de Rijksoverheid
+      en is bekend niet te voldoen aan de vereisten en standaarden die de
+      Rijksoverheid stelt aan productie-software (BIO/ISO 27001, DPIA/AVG,
+      WCAG 2.2, NeRDS, Forum Standaardisatie). Geen formeel beheer, geen
+      SLA, single-user single-tenant architectuur.
+
+      Waggle importeert jouw gevlagde Mattermost-posts in één kanban-bord met
+      kolommen backlog → bezig → voltooid plus een aparte leeslijst. Het bevat
+      bidirectionele sync met Mattermost (voltooien in Waggle unsaved
+      automatisch in Mattermost; extern un-savede posts verhuizen automatisch
+      naar voltooid), rich preview van berichten met markdown-rendering,
+      bijlagen, thread-context en privé-notities. Bubble-up om kaarten uit te
+      stellen, blocked-flag voor wachten op anderen, volledige
+      toetsenbord-navigatie.
+    features:
+      - Mattermost-sync van gevlagde berichten
+      - Kanban-bord (backlog, bezig, voltooid)
+      - Leeslijst
+      - Bubble-up / uitstellen
+      - Markdown-rendering + emoji + thread-context
+      - Privé-notities per kaart
+      - Donker/licht thema, toetsenbord-navigatie
+
+legal:
+  license: EUPL-1.2
+
+intendedAudience:
+  scope:
+    - government
+
+localisation:
+  availableLanguages:
+    - nl
+  localisationReady: false
+
+maintenance:
+  type: internal
+  contacts:
+    - name: Robbert Bos
+      email: robbert.bos@rijksoverheid.nl
+      affiliation: Rijksoverheid

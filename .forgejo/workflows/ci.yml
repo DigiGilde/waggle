@@ -1,0 +1,189 @@
+name: CI
+
+"on":
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ forgejo.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync backend deps (ruff)
+        working-directory: backend
+        run: uv sync
+
+      - name: Run pre-commit
+        run: uvx pre-commit run --all-files --show-diff-on-failure
+
+  backend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync deps
+        run: uv sync
+
+      - name: ty (type-check production code)
+        run: uv run ty check
+
+      - name: Pytest (SQLite, in-memory, parallel) with 100% coverage gate
+        # fail_under=100 lives in pyproject.toml [tool.coverage.report].
+        # Coverage drops below 100% -> the job fails.
+        # -v prints test names + outcomes so a CI failure shows the offending
+        # test in the log even when the runner UI doesn't expose stderr.
+        run: |
+          uv run pytest -n auto -v --tb=short \
+            --cov=waggle --cov-report=term --cov-report=xml \
+            --junitxml=junit.xml
+
+      - name: Upload coverage XML
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: warn
+
+      - name: Upload junit XML (failure diagnostics)
+        uses: actions/upload-artifact@v3
+        if: always()
+        with:
+          name: backend-junit
+          path: backend/junit.xml
+          if-no-files-found: warn
+
+  backend-test-postgres:
+    # Same suite as backend-test but with a real Postgres backend, to catch
+    # SQLite-only behaviour (datetime tz coercion, JSON column quirks, partial
+    # indexes etc). Runs sequentially because tests share a single DB and
+    # create/drop the schema in setup/teardown.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      # Install postgresql server natively on the runner. We tried both
+      # services: (health-check times out - Forgejo runner's network bridging
+      # for service containers does not seem to wire up reliably) and
+      # `docker run` (cannot reach docker socket from the job). Native install
+      # works on the ubuntu-latest runner image and avoids the docker layer.
+      #
+      # Random high port because the runner shares network=host with concurrent
+      # jobs, and 5432 is already used by a sibling postgres container on the
+      # host machine.
+      - name: Install + start Postgres on random port
+        run: |
+          PG_PORT=$((15500 + RANDOM % 500))
+          echo "PG_PORT=$PG_PORT" >> $GITHUB_ENV
+          apt-get update -qq
+          apt-get install -y -qq postgresql
+          PG_VERSION=$(ls /etc/postgresql)
+          sed -i "s/^port = .*/port = $PG_PORT/" /etc/postgresql/$PG_VERSION/main/postgresql.conf
+          pg_ctlcluster $PG_VERSION main restart
+          for _ in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p "$PG_PORT" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE USER waggle WITH PASSWORD 'waggle' SUPERUSER;\""
+          su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE DATABASE waggle OWNER waggle;\""
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync deps
+        run: uv sync
+
+      - name: Pytest (Postgres, sequential)
+        env:
+          WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
+        run: uv run pytest
+
+  frontend-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Vite 8 requires node 20.19+ or 22.12+; pinning to 22 to avoid
+          # patch-version drift on cached runner installs.
+          node-version: '22'
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Typecheck + build
+        run: npm run build
+
+      - name: Vitest (unit tests)
+        run: npm run test
+
+      - name: ESLint
+        run: npm run lint
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: [frontend-test]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Sync backend deps
+        working-directory: backend
+        run: uv sync
+
+      - name: Install frontend deps
+        run: npm ci
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Build frontend (needed by start-stack.sh)
+        run: npm run build
+
+      - name: Run Playwright e2e tests
+        # Pick a port unique to this job so concurrent CI runs (the runner
+        # uses network=host with capacity=2) don't collide on the default
+        # 18190 - that produced "address already in use" failures whenever
+        # two PRs were CI'd in parallel.
+        run: WAGGLE_E2E_PORT=$((18000 + RANDOM % 1000)) npx playwright test

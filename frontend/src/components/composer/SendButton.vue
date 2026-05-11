@@ -1,0 +1,140 @@
+<!--
+  Split-button: primary "Verzend" + chevron-dropdown with "Inplannen...".
+
+  Custom implementation rather than nldd-split-button because NLDD's
+  split-button-styling for variant="primary" renders the inner button +
+  icon-button as two separately-rounded pills, not as one unified pill.
+  Only the neutral-tinted variant has the unified-shell rule. We need
+  primary (send is a high-prominence action) so we keep custom styling.
+
+  The chevron is absolute-positioned over the right side of the primary
+  button, with transparent background, so disabled-state opacity doesn't
+  stack visually.
+-->
+<script setup lang="ts">
+import { ref } from 'vue';
+
+import SchedulePopover from '../scheduling/SchedulePopover.vue';
+
+export interface SendButtonProps {
+  onSend: () => void;
+  onSchedule: (args: {
+    iso: string;
+    abortOnThreadChange: boolean;
+    markCardDoneOnSend: boolean;
+  }) => void;
+  disabled?: boolean;
+  scheduleDisabledReason?: string;
+  isSending?: boolean;
+  /** Forwarded to SchedulePopover - 'gelezen' for reading-list cards. */
+  cardCompletionStyle?: 'voltooid' | 'gelezen';
+}
+
+const props = defineProps<SendButtonProps>();
+
+const showMenu = ref(false);
+const chevronRef = ref<HTMLElement | null>(null);
+
+function handleSchedule(args: {
+  iso: string;
+  abortOnThreadChange: boolean;
+  markCardDoneOnSend: boolean;
+}) {
+  props.onSchedule(args);
+  showMenu.value = false;
+}
+</script>
+
+<template>
+  <div :class="$style.wrapper">
+    <button
+      type="button"
+      :class="$style.primary"
+      :disabled="disabled"
+      title="Verzenden (⌘/Ctrl + Enter)"
+      @click="onSend"
+    >
+      <nldd-icon name="paper-plane" size="sm" aria-hidden="true" />
+      <span>{{ isSending ? 'Verzenden…' : 'Verzend' }}</span>
+    </button>
+    <button
+      ref="chevronRef"
+      type="button"
+      :class="$style.chevron"
+      :disabled="disabled || !!scheduleDisabledReason"
+      :title="scheduleDisabledReason ?? 'Inplannen voor later'"
+      aria-label="Inplannen voor later"
+      :aria-expanded="showMenu"
+      @click="showMenu = !showMenu"
+    >
+      <nldd-icon name="chevron-down" size="sm" aria-hidden="true" />
+    </button>
+    <SchedulePopover
+      v-if="showMenu"
+      anchor="below-right"
+      :card-completion-style="cardCompletionStyle"
+      :trigger-ref="chevronRef"
+      @schedule="handleSchedule"
+      @close="showMenu = false"
+    />
+  </div>
+</template>
+
+<style module>
+.wrapper {
+  position: relative;
+  display: inline-block;
+}
+
+.primary,
+.chevron {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--semantics-links-color);
+  color: var(--color-primary-fg);
+  border: 0;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+/* Primary takes the full pill width; chevron is overlaid on the right.
+   This places the visible "Verzend" right edge at the wrapper right edge,
+   mirroring "Bijlage" on the left side of the composer. */
+.primary {
+  padding: var(--space-2) calc(var(--space-3) + 28px) var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+
+/* Chevron is overlaid on the right of primary. Background is transparent
+   so it inherits primary's appearance underneath - prevents double-opacity
+   stacking when both are disabled. */
+.chevron {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  padding: 0 var(--space-2);
+  background: transparent;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border-left: 1px solid color-mix(in srgb, var(--color-primary-fg) 20%, transparent);
+}
+
+.primary:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+.chevron:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-primary-fg) 10%, transparent);
+}
+
+.primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* Chevron disabled: no own opacity stack on primary's, transparent bg
+   means primary's faded color shows through. */
+.chevron:disabled {
+  cursor: not-allowed;
+  border-left-color: transparent;
+}
+</style>

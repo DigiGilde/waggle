@@ -1,0 +1,169 @@
+<!--
+  Reaction bar: shows existing emoji reactions as badge-buttons and an
+  add-reaction button that opens the EmojiPicker. Optimistic updates with
+  rollback on server error.
+-->
+<script setup lang="ts">
+import { ref, watch } from 'vue';
+
+import { useAddReaction, useRemoveReaction } from '../../api/hooks';
+import { emojiFromName } from '../../lib/emojiLookup';
+import type { ReactionGroup } from '../../types/api';
+import EmojiPicker from './EmojiPicker.vue';
+
+export type { ReactionGroup };
+
+const props = defineProps<{
+  cardId: string;
+  postId: string;
+  reactions: ReactionGroup[];
+  disabled?: boolean;
+}>();
+
+const local = ref<ReactionGroup[]>(props.reactions);
+const pickerOpen = ref(false);
+
+// Sync optimistic state with server truth when parent refetches the thread.
+watch(
+  () => props.reactions,
+  (next) => {
+    local.value = next;
+  },
+);
+
+const { mutate: addReaction } = useAddReaction();
+const { mutate: removeReaction } = useRemoveReaction();
+
+function apply(emoji: string, mineNext: boolean) {
+  const existing = local.value.find((r) => r.emoji === emoji);
+  if (mineNext) {
+    if (existing) {
+      local.value = local.value.map((r) =>
+        r.emoji === emoji ? { ...r, count: r.count + 1, mine: true } : r,
+      );
+    } else {
+      local.value = [...local.value, { emoji, count: 1, mine: true }];
+    }
+  } else {
+    if (!existing) return;
+    const nextCount = existing.count - 1;
+    if (nextCount <= 0) {
+      local.value = local.value.filter((r) => r.emoji !== emoji);
+    } else {
+      local.value = local.value.map((r) =>
+        r.emoji === emoji ? { ...r, count: nextCount, mine: false } : r,
+      );
+    }
+  }
+}
+
+function handleToggle(emoji: string) {
+  if (props.disabled) return;
+  const existing = local.value.find((r) => r.emoji === emoji);
+  const willBeMine = !existing?.mine;
+  apply(emoji, willBeMine);
+  const mutate = willBeMine ? addReaction : removeReaction;
+  mutate(
+    { cardId: props.cardId, postId: props.postId, emoji },
+    {
+      onError: () => {
+        apply(emoji, !willBeMine);
+      },
+    },
+  );
+}
+
+function handlePickerSelect(e: { name: string }) {
+  pickerOpen.value = false;
+  handleToggle(e.name);
+}
+</script>
+
+<template>
+  <div :class="$style.bar">
+    <button
+      v-for="r in local"
+      :key="r.emoji"
+      type="button"
+      :class="$style.badge"
+      :data-mine="r.mine || undefined"
+      :disabled="disabled"
+      :aria-label="`${r.emoji} ${r.count}`"
+      @click="handleToggle(r.emoji)"
+    >
+      <span :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
+      <span :class="$style.count">{{ r.count }}</span>
+    </button>
+    <button
+      type="button"
+      :class="$style.addBtn"
+      aria-label="Voeg reactie toe"
+      :disabled="disabled"
+      @click="pickerOpen = !pickerOpen"
+    >
+      <nldd-icon name="face-smiling-badge-plus" size="sm" aria-hidden="true" />
+    </button>
+    <EmojiPicker
+      v-if="pickerOpen"
+      @select="handlePickerSelect"
+      @close="pickerOpen = false"
+    />
+  </div>
+</template>
+
+<style module>
+.bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.badge,
+.addBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border: 1px solid var(--semantics-dividers-color);
+  border-radius: var(--radius-sm);
+  background: var(--semantics-surfaces-background-color);
+  font-size: 0.8rem;
+  cursor: pointer;
+  color: var(--semantics-content-color);
+}
+
+.badge[data-mine] {
+  background: color-mix(in oklab, var(--semantics-links-color) 15%, var(--semantics-surfaces-background-color));
+  border-color: var(--semantics-links-color);
+}
+
+.badge:hover:not(:disabled),
+.addBtn:hover:not(:disabled) {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+}
+
+.badge:disabled,
+.addBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.glyph {
+  font-size: 0.95rem;
+  line-height: 1;
+  transform: translateY(1px);
+}
+
+.count {
+  color: var(--semantics-content-secondary-color);
+}
+
+.addBtn {
+  opacity: 0.7;
+}
+
+.addBtn:hover:not(:disabled) {
+  opacity: 1;
+}
+</style>

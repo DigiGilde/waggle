@@ -1,0 +1,200 @@
+"""Integration tests for mm_file proxy endpoint (Content-Disposition policy)."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+
+import httpx
+
+from waggle.api import mm_avatar as mm_avatar_module
+from waggle.crypto import encrypt_token
+from waggle.models import ConnectedAccount
+
+
+async def _seed_mm_account(session, user_id: str) -> None:
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        token_encrypted=encrypt_token("placeholder-token-12345", secret),
+        status="ok",
+        meta={"user_id": "u1", "base_url": "https://chat.example.com"},
+    )
+    session.add(account)
+    await session.flush()
+
+
+def _patch_upstream(monkeypatch, handler: Callable[[httpx.Request], httpx.Response]) -> None:
+    """Replace mm_avatar._make_http_client so upstream calls go to a MockTransport."""
+
+    def _factory(base_url: str, token: str, timeout: float) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=base_url.rstrip("/"),
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=timeout,
+            transport=httpx.MockTransport(handler),
+        )
+
+    monkeypatch.setattr(mm_avatar_module, "_make_http_client", _factory)
+
+
+async def test_mm_file_inline_for_png(logged_in_client, session, user_id, monkeypatch) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"\x89PNG\r\n\x1a\n",
+            headers={
+                "content-type": "image/png",
+                "content-disposition": 'attachment; filename="pic.png"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/file/abc123")
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"] == "image/png"
+    assert r.headers["content-disposition"] == "inline"
+
+
+async def test_mm_file_attachment_for_docx(logged_in_client, session, user_id, monkeypatch) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"PK\x03\x04",
+            headers={
+                "content-type": (
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                ),
+                "content-disposition": 'attachment; filename="report.docx"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/file/abc123")
+    assert r.status_code == 200
+    cd = r.headers["content-disposition"]
+    assert cd.startswith("attachment;")
+    assert 'filename="report.docx"' in cd
+    assert "filename*=UTF-8''report.docx" in cd
+
+
+async def test_mm_file_attachment_for_svg(logged_in_client, session, user_id, monkeypatch) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+            headers={
+                "content-type": "image/svg+xml",
+                "content-disposition": 'attachment; filename="logo.svg"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/file/abc123")
+    assert r.status_code == 200
+    cd = r.headers["content-disposition"]
+    assert cd.startswith("attachment;")
+    assert "logo.svg" in cd
+
+
+async def test_mm_file_html_served_as_attachment(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"<script>alert(1)</script>",
+            headers={
+                "content-type": "text/html",
+                "content-disposition": 'attachment; filename="page.html"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/file/abc123")
+    assert r.status_code == 200
+    cd = r.headers["content-disposition"]
+    assert cd.startswith("attachment;")
+    assert "page.html" in cd
+    # nosniff + attachment disposition prevent the browser from rendering it.
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+async def test_mm_file_filename_sanitization(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"PK",
+            headers={
+                "content-type": "application/zip",
+                "content-disposition": 'attachment; filename="../../etc/passwd"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/file/abc123")
+    assert r.status_code == 200
+    cd = r.headers["content-disposition"]
+    assert "../" not in cd
+    assert "..\\" not in cd
+    # Sanitized form: slashes replaced, no traversal sequences.
+    assert ".._.._etc_passwd" in cd
+
+
+async def test_mm_avatar_passes_png(logged_in_client, session, user_id, monkeypatch) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"\x89PNG\r\n\x1a\n",
+            headers={"content-type": "image/png"},
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/avatar/u1")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+    assert r.content == b"\x89PNG\r\n\x1a\n"
+
+
+async def test_mm_avatar_replaces_svg_with_placeholder(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"<svg/>",
+            headers={"content-type": "image/svg+xml"},
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get("/api/mm/avatar/u1")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "image/png"
+    # Short cache for placeholder so the browser retries soon.
+    assert "max-age=60" in r.headers["cache-control"]
+    # Content is the transparent PNG, not the SVG bytes we returned.
+    assert r.content.startswith(b"\x89PNG")

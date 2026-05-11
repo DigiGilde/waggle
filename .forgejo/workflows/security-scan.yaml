@@ -1,0 +1,109 @@
+# NeRDS 6.1: SAST + SCA + SBOM in CI/CD.
+# Runs on push to main + weekly cron (catches new CVEs in vendored deps).
+#
+# The feature-branch `zad-deploy-readiness-issue-11` is included as a trigger
+# during the launch-prep so we can exercise the security-scans before merging.
+# Remove it from the list once the branch is merged.
+#
+# Binaries (trivy, syft) are installed via the official upstream tarballs
+# rather than third-party actions. The Forgejo runner only mirrors the
+# `actions/*` namespace from data.forgejo.org; `aquasecurity/*` and
+# `anchore/*` are not reachable. Versions are pinned with the
+# `# renovate:`-marker so Renovate (datasource=github-releases) raises PRs.
+
+name: security-scan
+
+on:
+  push:
+    branches: [main, zad-deploy-readiness-issue-11]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 4 * * 0'  # Sunday 04:00 UTC
+  workflow_dispatch: {}
+
+env:
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_VERSION: 0.70.0
+  # renovate: datasource=github-releases depName=anchore/syft
+  SYFT_VERSION: 1.44.0
+
+jobs:
+  python-sca:
+    name: Python SCA (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Sync deps
+        run: cd backend && uv sync --frozen
+      - name: pip-audit
+        run: cd backend && uv run pip-audit --strict --vulnerability-service osv
+
+  python-sast:
+    name: Python SAST (bandit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        run: |
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Run bandit
+        run: |
+          cd backend && uv run --with bandit bandit -r waggle/ \
+            -ll \
+            --skip B101  # B101 = assert; pytest-style asserts are fine
+
+  js-sca:
+    name: JS SCA (npm audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: npm ci
+        run: cd frontend && npm ci --no-audit --no-fund
+      - name: npm audit
+        run: cd frontend && npm audit --audit-level=high --production
+
+  fs-scan:
+    name: Filesystem scan (trivy fs)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install trivy
+        run: |
+          curl -sL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            | tar xz -C /usr/local/bin trivy
+      - name: Trivy filesystem scan
+        run: |
+          trivy fs . \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --skip-dirs node_modules,.venv
+
+  sbom:
+    name: SBOM (syft)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install syft
+        run: |
+          curl -sL "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" \
+            | tar xz -C /usr/local/bin syft
+      - name: Generate SBOMs
+        run: |
+          syft . -o spdx-json=sbom.spdx.json -o cyclonedx-json=sbom.cyclonedx.json
+      - name: Upload SBOM artifacts
+        # v3 (not v4): the Forgejo runner emulates GHES, where
+        # upload-artifact@v4+ is unsupported (uses a different transport).
+        # v3 is deprecated upstream but works on Forgejo.
+        uses: actions/upload-artifact@v3
+        with:
+          name: sbom
+          path: |
+            sbom.spdx.json
+            sbom.cyclonedx.json

@@ -1,0 +1,53 @@
+import { describe, it, expect } from 'vitest';
+import { useSortable } from './useSortable';
+import { isRef } from "vue";
+
+describe('useSortable composable', () => {
+  it('returns the expected shape', () => {
+    const result = useSortable({ id: 'item-1' });
+
+    expect(isRef(result.elRef)).toBe(true);
+    expect(isRef(result.isDragging)).toBe(true);
+    expect(isRef(result.transform)).toBe(true);
+    expect(isRef(result.transformStyle)).toBe(true);
+    expect(isRef(result.attributes)).toBe(true);
+    expect(typeof result.listeners.pointerdown).toBe('function');
+    expect(typeof result.listeners.keydown).toBe('function');
+  });
+
+  it('starts with isDragging=false and transform=null', () => {
+    const { isDragging, transform } = useSortable({ id: 'item-1' });
+    expect(isDragging.value).toBe(false);
+    expect(transform.value).toBeNull();
+  });
+
+  it('transformStyle is empty when transform is null', () => {
+    const { transformStyle } = useSortable({ id: 'item-1' });
+    expect(transformStyle.value).toEqual({});
+  });
+
+  it('transformStyle reflects translate3d when transform is set', () => {
+    const { transform, transformStyle } = useSortable({ id: 'item-1' });
+    transform.value = { x: 10, y: 20 };
+    expect(transformStyle.value).toEqual({ transform: 'translate3d(10px, 20px, 0)' });
+  });
+
+  it('attributes include aria-disabled=false when not disabled', () => {
+    const { attributes } = useSortable({ id: 'item-1' });
+    expect(attributes.value['aria-disabled']).toBe(false);
+    expect(attributes.value.tabindex).toBe(0);
+  });
+
+  it('attributes include aria-disabled and tabindex=-1 when disabled', () => {
+    const { attributes } = useSortable({ id: 'item-1', disabled: true });
+    expect(attributes.value['aria-disabled']).toBe(true);
+    expect(attributes.value.tabindex).toBe(-1);
+  });
+
+  it('pointerdown listener is a no-op when disabled', () => {
+    const { listeners, isDragging } = useSortable({ id: 'item-1', disabled: true });
+    // Should not throw
+    listeners.pointerdown(new PointerEvent('pointerdown'));
+    expect(isDragging.value).toBe(false);
+  });
+});

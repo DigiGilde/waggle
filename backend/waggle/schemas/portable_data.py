@@ -1,0 +1,179 @@
+"""Pydantic schemas for the export/import bundle format.
+
+Two bundle variants discriminated by the top-level `encrypted` field:
+- PlainBundle: full data inline (format_version=1)
+- EncryptedBundle: ciphertext + nonce fields with AES-256-GCM-encrypted plain bundle
+
+Records inside the bundle use extra="ignore" for forward-compatibility:
+unknown fields in card or settings records are silently dropped. Top-level
+and BundleData use extra="forbid" so a typo in the wrapper surfaces as a
+400 error.
+"""
+
+from datetime import datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+class CardRecord(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    source: Literal["mattermost"]
+    source_id: str
+
+    track: Literal["inbox", "reading_list"]
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+
+    position: int = Field(ge=0, le=2_000_000)
+    bubble_up_at: datetime | None = None
+    viewed_at: datetime | None = None
+    source_data: dict[str, Any] = Field(default_factory=dict)
+    notes: str = ""
+    created_at: datetime
+    updated_at: datetime
+
+
+class SettingsRecord(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    sync_interval_seconds: int = Field(ge=60, le=3600)
+    theme: Literal["system", "light", "dark"]
+    open_links_in_desktop_app: bool
+
+
+class OutgoingPostRecord(BaseModel):
+    """Portable representation of a draft or scheduled MM reply.
+
+    Excluded fields (runtime/cache/binary):
+      sent_at, sent_post_id, sending_attempts, last_error, last_attempt_at,
+      idempotency_key, thread_baseline, files, cancellation_reason,
+      cancellation_detail.
+
+    files is excluded because physical attachments live under
+    WAGGLE_DATA_DIR/outgoing-files/{outgoing_id}/ and would bloat the bundle.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    card_id: str
+    state: Literal["draft", "scheduled", "sent", "cancelled", "failed"]  # "sending" is excluded
+    content: str = ""
+    scheduled_at: datetime | None = None
+    sequence: int = 0
+    abort_on_thread_change: bool = False
+    mark_card_done_on_send: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+class BundleData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    cards: list[CardRecord]
+    settings: SettingsRecord
+    # default_factory=list keeps older bundles (without outgoing_posts) parseable.
+    outgoing_posts: list[OutgoingPostRecord] = Field(default_factory=list)
+
+
+class PlainBundle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format_version: Literal[1]
+    exported_at: datetime
+    data: BundleData
+    encrypted: Literal[False] = False  # discriminator value
+
+
+class EncryptedBundle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    format_version: Literal[1]
+    encrypted: Literal[True]
+    cipher: Literal["aes-256-gcm"]
+    nonce: str  # URL-safe base64 of 12-byte AES-GCM nonce
+    ciphertext: str  # URL-safe base64 of (ciphertext + 16-byte authentication tag)
+
+
+Bundle = Annotated[
+    PlainBundle | EncryptedBundle,
+    Field(discriminator="encrypted"),
+]
+
+
+def _coerce_bundle(v: Any) -> Any:
+    """If the incoming dict has no `encrypted` field, default it to False so
+    the discriminated union resolves to PlainBundle."""
+    if isinstance(v, dict) and "encrypted" not in v:
+        v = dict(v, encrypted=False)
+    return v
+
+
+class ImportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["replace", "merge"]
+    bundle: Bundle
+    recovery_key: str | None = None
+    apply_settings: list[str] = Field(default_factory=list)
+
+    @field_validator("bundle", mode="before")
+    @classmethod
+    def _coerce_encrypted_default(cls, v: Any) -> Any:
+        """If the incoming dict has no `encrypted` field, default it to False
+        so the discriminated union resolves to PlainBundle."""
+        if isinstance(v, dict) and "encrypted" not in v:
+            return dict(v, encrypted=False)
+        return v
+
+
+class SettingsDiffEntry(BaseModel):
+    key: str
+    current: Any
+    in_bundle: Any
+
+
+class CardCounts(BaseModel):
+    added: int
+    skipped_existing: int
+
+
+class OutgoingStateCounts(BaseModel):
+    added: int
+    skipped_existing: int  # id already in DB (re-import dedup)
+    schedule_expired: int = 0  # only meaningful for scheduled; 0 for drafts
+
+
+class ReplacedCounts(BaseModel):
+    cards: int
+    drafts: int
+    scheduled: int
+    notes: int  # count of existing cards where notes != ""
+    settings: int
+
+
+class ImportResponse(BaseModel):
+    dry_run: bool
+    mode: Literal["replace", "merge"]
+    cards: CardCounts
+    drafts: OutgoingStateCounts
+    scheduled: OutgoingStateCounts
+    notes: int  # count of bundle cards where notes != ""
+    settings_diff: list[SettingsDiffEntry]
+    settings_applied: list[str]
+    replaced_existing: ReplacedCounts | None
+
+
+class ExportRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    encrypt: bool = False
+
+
+class ExportResponse(BaseModel):
+    filename: str
+    bundle: dict[str, Any]
+    recovery_key: str | None = None

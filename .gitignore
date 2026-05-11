@@ -1,0 +1,75 @@
+.superpowers/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+.coverage
+.coverage.*
+coverage.xml
+junit.xml
+htmlcov/
+
+# Node
+node_modules/
+dist/
+.vite/
+
+# Local dev
+.env
+.env.prod
+.env.local
+data/
+backups/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# IDE
+.vscode/
+.idea/
+*.swp
+.DS_Store
+
+# Playwright
+playwright-report/
+test-results/
+playwright/.cache/
+.playwright-mcp/
+
+# Git worktrees
+.worktrees/
+
+# Local preview test-environments (own .env, db-snapshot, server.log)
+test-env-*/
+
+# Claude Code / dev-tooling
+.claude/
+# …maar project-instructies, reviews, specs en skill-defs wél committen.
+!.claude/CLAUDE.md
+!.claude/reviews/
+!.claude/reviews/**
+!.claude/specs/
+!.claude/specs/**
+!.claude/plans/
+!.claude/plans/**
+!.claude/skills/
+!.claude/skills/**
+!.claude/rules/
+!.claude/rules/**
+!.claude/hooks/
+!.claude/hooks/**
+!.claude/settings.json
+
+# Dev-only screenshots en tijdelijke notities in de repo-root
+/*.png
+/*.jpg
+/mobile-audit/
+/snap*.md
+HANDOVER*.md

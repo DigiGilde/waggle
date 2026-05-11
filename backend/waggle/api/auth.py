@@ -1,0 +1,466 @@
+"""Auth endpoints: OIDC login redirect, callback, logout, and /me.
+
+Production uses the Keycloak OIDC code-flow exclusively. A password-login
+fallback is exposed at POST /api/auth/login but only when
+WAGGLE_DEV_SYNTHETIC_AUTH=1; this lets developers run the app locally
+without spinning up a Keycloak instance.
+"""
+
+from __future__ import annotations
+
+import logging
+import secrets
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi.responses import RedirectResponse
+from slowapi import Limiter
+from slowapi.util import get_remote_address
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..auth import sign_session
+from ..config import Settings, get_settings
+from ..integrations.oidc import get_jwks, get_oauth, validate_id_token, validate_logout_token
+from ..models import OidcSession, User
+from ..services import audit_service, auth_service, oidc_jti_service
+from .deps import _ip_hash, db_session, require_session, settings_dep
+
+router = APIRouter(prefix="/api/auth", tags=["auth"])
+limiter = Limiter(key_func=get_remote_address)
+
+logger = logging.getLogger(__name__)
+
+
+def get_public_host(request: Request, settings: Settings) -> str:
+    """Return the configured public host, or auto-detect from the request."""
+    if settings.public_host:
+        return settings.public_host.rstrip("/")
+    # Auto-detect: use request's base URL (scheme + host).
+    return str(request.base_url).rstrip("/")
+
+
+async def build_keycloak_end_session_url(
+    request: Request,
+    settings: Settings,
+    oidc_session: OidcSession,
+    extra_params: dict[str, str] | None = None,
+) -> str | None:
+    """Construct the Keycloak end-session URL for redirect-after-logout.
+
+    Returns None when discovery metadata is unavailable or no end-session
+    endpoint is configured. Decryption failures of the id_token degrade
+    gracefully (URL built without id_token_hint).
+    """
+    from urllib.parse import urlencode
+
+    from ..crypto import decrypt_oidc_token
+    from ..integrations.oidc import get_oidc_metadata
+
+    metadata = await get_oidc_metadata(settings)
+    if metadata is None:
+        return None
+    end_session_endpoint = metadata.get("end_session_endpoint", "")
+    if not end_session_endpoint:
+        return None
+
+    public_host = get_public_host(request, settings)
+    params: dict[str, str] = {"post_logout_redirect_uri": public_host or "/"}
+    if extra_params:
+        params.update(extra_params)
+    try:
+        id_token_str = decrypt_oidc_token(
+            oidc_session.id_token_encrypted, settings.secret_key.get_secret_value()
+        )
+        if id_token_str:
+            params["id_token_hint"] = id_token_str
+    except Exception as exc:  # noqa: BLE001 - degrade gracefully, URL still usable
+        logger.warning("end-session id_token decrypt failed: %s", exc)
+    return f"{end_session_endpoint}?{urlencode(params)}"
+
+
+@router.get("/login")
+async def login(
+    request: Request,
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Response:
+    """Redirect the browser to Keycloak for OIDC authentication.
+
+    Returns 501 when OIDC is not configured (oidc_issuer is empty).
+    """
+    oauth = get_oauth(settings)
+    if oauth is None or not settings.oidc_issuer:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="OIDC is not configured on this instance",
+        )
+    public_host = get_public_host(request, settings)
+    redirect_uri = f"{public_host}/api/auth/callback"
+
+    extra_kwargs: dict[str, str] = {}
+    if settings.oidc_required_acr:
+        extra_kwargs["acr_values"] = settings.oidc_required_acr
+
+    nonce = secrets.token_urlsafe(32)
+    request.session["nonce"] = nonce
+    extra_kwargs["nonce"] = nonce
+
+    return await oauth.keycloak.authorize_redirect(
+        request,
+        redirect_uri,
+        **extra_kwargs,
+    )
+
+
+@router.get("/callback")
+@limiter.limit(
+    "10/minute",
+    exempt_when=lambda: get_settings().environment != "production",
+)
+async def callback(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    response: Response,
+) -> Response:
+    """Exchange the authorization code for tokens and establish a session.
+
+    authlib validates state, PKCE, and nonce internally during
+    authorize_access_token. Validates id_token claims via validate_id_token.
+    Creates/updates the User and OidcSession, then sets the session cookie.
+
+    Redirects to /welkom for new users (terms not yet accepted) or / otherwise.
+    """
+    oauth = get_oauth(settings)
+    if oauth is None:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="OIDC is not configured on this instance",
+        )
+
+    try:
+        token_data = await oauth.keycloak.authorize_access_token(request)
+    except Exception as exc:
+        logger.warning("OIDC callback error during token exchange: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"OIDC callback failed: {exc}",
+        ) from exc
+
+    id_token_str = token_data.get("id_token", "")
+    if not id_token_str:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No id_token in token response",
+        )
+
+    jwks = await get_jwks(settings)
+    if jwks is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="JWKS unavailable - cannot validate id_token",
+        )
+
+    # Pop nonce from session - single-use; absence is treated as None (no check).
+    expected_nonce = request.session.pop("nonce", None)
+    claims = validate_id_token(id_token_str, jwks, settings, expected_nonce=expected_nonce)
+    if claims is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="id_token validation failed",
+        )
+
+    user = await auth_service.upsert_user_from_claims(session, claims)
+
+    # Parse expires_in from token response to derive expires_at.
+    from datetime import UTC, datetime, timedelta
+
+    expires_in = int(token_data.get("expires_in", 300))
+    expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
+
+    # Extract the Keycloak session ID for backchannel-logout matching.
+    keycloak_sid = claims.get("sid")
+
+    oidc_session = await auth_service.create_oidc_session(
+        session=session,
+        user=user,
+        refresh_token=token_data.get("refresh_token", ""),
+        access_token=token_data.get("access_token", ""),
+        id_token=id_token_str,
+        expires_at=expires_at,
+        secret_key=settings.secret_key.get_secret_value(),
+        keycloak_sid=keycloak_sid,
+    )
+
+    await audit_service.emit_event(
+        session,
+        "account_login",
+        user_id=user.id,
+        ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
+    )
+    await session.commit()
+
+    cookie_payload = {"user_id": user.id, "oidc_session_id": oidc_session.id}
+    cookie_value = sign_session(settings.secret_key.get_secret_value(), cookie_payload)
+
+    # Determine redirect target: new users go to /welkom (terms page), others to /.
+    public_host = get_public_host(request, settings)
+    redirect_to = f"{public_host}/welkom" if user.terms_accepted_at is None else public_host or "/"
+
+    redirect_response = RedirectResponse(url=redirect_to, status_code=302)
+    redirect_response.set_cookie(
+        key=settings.cookie_name,
+        value=cookie_value,
+        max_age=settings.cookie_max_age,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return redirect_response
+
+
+@router.post("/logout")
+async def logout(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    _session_payload: Annotated[dict, Depends(require_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    response: Response,
+) -> Response:
+    """Revoke OIDC tokens, clear the session cookie, redirect to Keycloak end-session.
+
+    Best-effort: revocation failures are logged but do not block logout.
+    The local OidcSession row is always deleted.
+    """
+    payload = _session_payload
+    oidc_session_id = payload.get("oidc_session_id")
+
+    keycloak_end_session_url: str | None = None
+
+    if oidc_session_id:
+        result = await session.execute(select(OidcSession).where(OidcSession.id == oidc_session_id))
+        oidc_session = result.scalar_one_or_none()
+
+        if oidc_session:
+            keycloak_end_session_url = await build_keycloak_end_session_url(
+                request, settings, oidc_session
+            )
+            await auth_service.revoke_oidc_session(oidc_session, settings)
+            await audit_service.emit_event(
+                session,
+                "account_logout",
+                user_id=oidc_session.user_id,
+                ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
+            )
+            await session.delete(oidc_session)
+            await session.commit()
+
+    redirect_response = RedirectResponse(
+        url=keycloak_end_session_url or settings.public_host or "/",
+        status_code=302,
+    )
+    redirect_response.delete_cookie(key=settings.cookie_name, path="/")
+    return redirect_response
+
+
+@router.post("/backchannel-logout")
+async def backchannel_logout(
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    logout_token: Annotated[str, Form()],
+) -> Response:
+    """Handle OIDC Back-Channel Logout requests from Keycloak.
+
+    Keycloak calls this endpoint (POST, form-encoded) when a session is
+    terminated server-side (admin logout, password change, session timeout).
+    We validate the logout_token JWT and delete the matching OidcSession row
+    immediately, without waiting for the user's next /me poll.
+
+    This endpoint is exempt from Origin-based CSRF validation (see middleware.py)
+    because it is a server-to-server call from Keycloak - no browser Origin header.
+
+    Spec: https://openid.net/specs/openid-connect-backchannel-1_0.html
+    """
+    # Fetch JWKS - needed for signature validation.
+    jwks = await get_jwks(settings)
+    if jwks is None:
+        logger.warning("backchannel_logout: JWKS unavailable, rejecting token")
+        return Response(status_code=400, headers={"Cache-Control": "no-store"})
+
+    claims = validate_logout_token(logout_token, jwks, settings)
+    if claims is None:
+        logger.warning("backchannel_logout: logout_token validation failed")
+        return Response(status_code=400, headers={"Cache-Control": "no-store"})
+
+    # Replay protection: each jti may only be processed once.
+    jti = claims["jti"]
+    if not await oidc_jti_service.check_and_store_jti(session, jti):
+        logger.warning("backchannel_logout: replay detected for jti=%s", jti)
+        return Response(status_code=400, headers={"Cache-Control": "no-store"})
+
+    sid = claims.get("sid")
+    sub = claims.get("sub")
+
+    if sid:
+        # Preferred path: match by Keycloak session ID (one specific session).
+        result = await session.execute(select(OidcSession).where(OidcSession.keycloak_sid == sid))
+        oidc_session = result.scalar_one_or_none()
+        if oidc_session is None:
+            logger.info("backchannel_logout_no_session sid=%s", sid)
+        else:
+            await session.delete(oidc_session)
+            await session.commit()
+            logger.info(
+                "backchannel_logout_processed user_id=%s sid=%s",
+                oidc_session.user_id,
+                sid,
+            )
+    else:
+        # Fallback: match by user subject - deletes all sessions for that user
+        # (covers multi-device scenarios where all sessions must be invalidated).
+        # validate_logout_token guarantees at least one of sid/sub is present,
+        # so reaching here implies sub is set.
+        assert sub is not None  # noqa: S101 - invariant from validate_logout_token
+        result = await session.execute(select(OidcSession).join(User).where(User.oidc_sub == sub))
+        sessions_to_delete = result.scalars().all()
+        count = len(sessions_to_delete)
+        for s in sessions_to_delete:
+            await session.delete(s)
+        if count:
+            await session.commit()
+        logger.info(
+            "backchannel_logout_processed sub=%s deleted=%d sessions",
+            sub,
+            count,
+        )
+
+    return Response(
+        status_code=200,
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.get("/me")
+async def me(
+    session: Annotated[AsyncSession, Depends(db_session)],
+    _session_payload: Annotated[dict, Depends(require_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> dict:
+    """Return the current user's identity, refreshing the OIDC session if nearly expired.
+
+    Reads user_id and oidc_session_id from the cookie payload.
+    When the access token is within 60s of expiry, performs a background token
+    refresh. On invalid_grant, deletes the session and returns 401.
+
+    For legacy synthetic-dev cookies ({"sub": "waggle-user"}) and when
+    WAGGLE_DEV_SYNTHETIC_AUTH=1, returns basic auth info without OIDC refresh.
+    """
+    payload = _session_payload
+
+    # Legacy synthetic-auth path for dev/tests.
+    if payload.get("sub") == "waggle-user":
+        if not settings.dev_synthetic_auth:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="legacy session - re-login via OIDC",
+            )
+        # Include terms_accepted=True so the frontend router guard does not
+        # redirect to /welkom. The synthetic dev-user always has terms accepted
+        # (set in _ensure_schema). Look up the row to expose user_id + email
+        # so the frontend (e.g. AccountDeletePanel) has the same shape as the
+        # production OIDC path.
+        from ..config import DEV_SYNTHETIC_OIDC_SUB
+
+        synth_user = (
+            await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+        ).scalar_one_or_none()
+        result: dict = {
+            "authenticated": True,
+            "terms_accepted": True,
+        }
+        if synth_user is not None:
+            result["user_id"] = synth_user.id
+            result["email"] = synth_user.email
+        if settings.dry_run:
+            result["dry_run"] = True
+        return result
+
+    user_id = payload.get("user_id")
+    oidc_session_id = payload.get("oidc_session_id")
+
+    if not user_id or not oidc_session_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session payload"
+        )
+
+    # Load user.
+    user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not found")
+
+    # Load OIDC session and refresh if due.
+    oidc_session = (
+        await session.execute(select(OidcSession).where(OidcSession.id == oidc_session_id))
+    ).scalar_one_or_none()
+
+    if oidc_session is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="session not found")
+
+    if settings.oidc_issuer:
+        ok = await auth_service.refresh_session_if_due(session, oidc_session, settings)
+        if not ok:
+            await session.delete(oidc_session)
+            await session.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="session expired - please log in again",
+            )
+        await session.commit()
+
+    result: dict = {
+        "authenticated": True,
+        "user_id": user.id,
+        "email": user.email,
+        "terms_accepted": user.terms_accepted_at is not None,
+    }
+    if settings.dry_run:
+        result["dry_run"] = True
+    return result
+
+
+@router.post("/login")
+async def dev_password_login(
+    response: Response,
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> dict:
+    """Dev-only login - mints a synthetic-user cookie without a password.
+
+    Active only when WAGGLE_DEV_SYNTHETIC_AUTH=1. Production uses the OIDC
+    code-flow via GET /api/auth/login. This POST exists so the e2e suite and
+    local-dev (without a running Keycloak) can mint a session cookie. Issues
+    the legacy {"sub": "waggle-user"} payload which require_user resolves to
+    the synthetic dev-user via the same dev-fallback path.
+
+    Returns 404 in production so the endpoint is invisible there.
+    """
+    if not settings.dev_synthetic_auth:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="not found",
+        )
+    token = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
+    response.set_cookie(
+        key=settings.cookie_name,
+        value=token,
+        max_age=settings.cookie_max_age,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return {"authenticated": True}
+
+
+def _reset_lockout_for_tests() -> None:
+    """No-op kept for backward-compat with the integration test conftest."""

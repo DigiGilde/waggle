@@ -1,0 +1,82 @@
+{
+  "realm": "waggle-dev",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": false,
+  "clients": [
+    {
+      "clientId": "waggle",
+      "name": "Waggle",
+      "description": "Waggle dev client for local OIDC testing",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "dev-not-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "redirectUris": [
+        "*"
+      ],
+      "webOrigins": [
+        "*"
+      ],
+      "protocol": "openid-connect",
+      "attributes": {
+        "post.logout.redirect.uris": "*",
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "sam@example.com",
+      "email": "sam@example.com",
+      "firstName": "Sam",
+      "lastName": "Example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "welkom123",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "noor@example.com",
+      "email": "noor@example.com",
+      "firstName": "Noor",
+      "lastName": "Example",
+      "emailVerified": true,
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "welkom123",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

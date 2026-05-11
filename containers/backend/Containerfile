@@ -1,0 +1,82 @@
+# syntax=docker/dockerfile:1
+
+# ---- Stage 1: build the venv with uv ----
+FROM python:3.13-slim AS build
+
+# uv is delivered as a single static binary; copy from its official image
+# to avoid a curl|sh step. Pin the uv version for reproducibility.
+COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /usr/local/bin/
+
+# Avoid bytecode + pip cache writes during install.
+ENV UV_LINK_MODE=copy \
+    UV_NO_CACHE=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+# Copy lockfile + manifest first for build-cache reuse on dep-only changes.
+COPY backend/pyproject.toml backend/uv.lock backend/README.md ./
+
+# Sync only deps (not the project itself) for layer-cache efficiency.
+RUN uv sync --frozen --no-dev --no-install-project
+
+# Now copy the application source and install the project.
+COPY backend/waggle ./waggle
+COPY backend/alembic.ini ./alembic.ini
+COPY backend/alembic ./alembic
+
+RUN uv sync --frozen --no-dev
+
+# ---- Stage 2: minimal runtime ----
+FROM python:3.13-slim AS runtime
+
+# Non-root user; uid chosen above the typical "system" range so it doesn't
+# clash with anything inherited from the base image.
+RUN groupadd --system --gid 10001 waggle \
+    && useradd --system --uid 10001 --gid waggle --no-create-home waggle
+
+WORKDIR /app
+
+# Copy venv + app from build-stage.
+COPY --from=build --chown=waggle:waggle /app /app
+
+# Runtime data directory for SQLite and outgoing-files. Created here (as root)
+# then chowned so the non-root waggle user can write to it at runtime.
+# ZAD mounts an external volume at /app/data; this ensures the directory
+# exists for local smoke-tests that do not use a volume.
+RUN mkdir -p /app/data && chown waggle:waggle /app/data
+
+# Make the venv binaries available without `uv run`.
+ENV PATH="/app/.venv/bin:${PATH}"
+
+# Defaults; ZAD overrides via Operations Manager UI. WAGGLE_FORWARDED_ALLOW_IPS
+# must be set to the ingress-controller CIDR in production so slowapi sees the
+# real client IP for rate-limiting (see docs/deployment.md).
+ENV WAGGLE_ENVIRONMENT=production \
+    WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1
+
+USER waggle
+
+EXPOSE 8000
+
+# Healthcheck hits the task-aware /api/health endpoint. ZAD's own probes will
+# do this too; this HEALTHCHECK directive helps `podman ps` and `docker ps`
+# show status during local smoke-testing.
+HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
+  CMD python -c "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=2); sys.exit(0 if r.status==200 else 1)"
+
+# Single worker is the right choice for this app:
+#   - Python's GIL means extra workers don't add CPU throughput; this code is
+#     async (FastAPI + asyncpg + httpx) so I/O-concurrency is already handled
+#     inside one process.
+#   - Background loops (sync, cleanup, scheduled, audit_purge, jti_purge)
+#     would duplicate across workers and race on Mattermost-API + DB-queue.
+#   - Memory: each worker forks a full Python interpreter with its venv,
+#     Alembic state, JWKS-cache etc. Doubling that buys nothing on a
+#     single-pod single-user deployment.
+# Bump only if a real load profile justifies it (and after auditing the
+# background-loops for multi-worker safety).
+#
+# uvicorn reads --forwarded-allow-ips from env via shell expansion. Quoting
+# inside the JSON-array form would prevent expansion, so we use the shell form.
+CMD uvicorn waggle.main:app --host 0.0.0.0 --port 8000 --workers 1 --forwarded-allow-ips "$WAGGLE_FORWARDED_ALLOW_IPS"

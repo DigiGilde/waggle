@@ -1,0 +1,41 @@
+# Build context exclusions for the frontend image. Backend, docs, runtime
+# data and dev tooling are not needed inside the SPA build.
+
+# VCS + node build artifacts
+**/.git
+**/.gitignore
+**/.gitattributes
+**/node_modules
+**/.cache
+**/dist
+**/coverage
+
+# Backend (separate image), docs, runtime data
+backend/
+docs/
+data/
+
+# Container/compose configs (no need to ship into the image we are building)
+containers/
+compose*.yaml
+
+# Markdown notes + screenshots in the repo root
+*.md
+*.png
+
+# CI + tooling configs the runtime doesn't need
+.forgejo/
+.github/
+.gitlab/
+.claude/
+.superpowers/
+.playwright-mcp/
+.pre-commit-config.yaml
+.gitleaks.toml
+.editorconfig
+renovate.json
+
+# Secrets / local-only env
+.env
+.env.*
+!.env.example

@@ -1,0 +1,749 @@
+"""Integration tests for the scheduled-posts tick-loop."""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime, timedelta
+
+import pytest_asyncio
+
+from waggle.crypto import encrypt_token
+from waggle.db import get_session_factory, reset_engine_for_tests
+from waggle.integrations import mattermost as mm_module
+from waggle.integrations.mattermost import MMFileUploaded, MMPost
+from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
+from waggle.models.outgoing_post import (
+    REASON_MM_FAILURE,
+    REASON_THREAD_CHANGED,
+    REASON_TOKEN_EXPIRED,
+    STATE_CANCELLED,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+    STATE_SENT,
+)
+from waggle.models.outgoing_post import (
+    STATE_SCHEDULED as _SS,  # alias to keep line lengths short
+)
+from waggle.services import outgoing_files, scheduled_runner
+
+assert _SS  # silence linter
+
+
+@pytest_asyncio.fixture
+async def shared_session(tmp_path, monkeypatch):
+    """Engine + session shared across the runner's own session_scope() calls.
+
+    Same pattern as test_cleanup_runner.shared_session.
+    """
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WAGGLE_ALLOWED_ORIGINS", "http://localhost:5173")
+
+    from waggle.config import get_settings
+
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+
+    from waggle.db import get_engine
+
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    factory = get_session_factory()
+    async with factory() as s:
+        yield s
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await engine.dispose()
+    reset_engine_for_tests()
+
+
+@pytest_asyncio.fixture
+async def user_id(shared_session) -> str:
+    """Local user_id fixture scoped to shared_session (not the top-level session)."""
+    from sqlalchemy import select
+
+    from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB
+    from waggle.models import User
+    from waggle.models.base import utcnow
+
+    existing = (
+        await shared_session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one_or_none()
+    if existing is not None:
+        return existing.id
+    user = User(
+        oidc_sub=DEV_SYNTHETIC_OIDC_SUB,
+        email=DEV_SYNTHETIC_EMAIL,
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    shared_session.add(user)
+    await shared_session.flush()
+    return user.id
+
+
+async def _seed_account(session, user_id: str) -> ConnectedAccount:
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        token_encrypted=encrypt_token("placeholder-token-12345", secret),
+        status="ok",
+        meta={"user_id": "u1", "base_url": "https://mm.example/api/v4"},
+    )
+    session.add(account)
+    await session.flush()
+    return account
+
+
+async def _seed_card(session, user_id: str, source_id: str = "p-card") -> Card:
+    card = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id=source_id,
+        track="inbox",
+        position=100,
+        thread_root_id=source_id,
+        source_data={"channel_id": "chan-1"},
+    )
+    session.add(card)
+    await session.flush()
+    return card
+
+
+async def _seed_op(
+    session,
+    card,
+    *,
+    state: str = STATE_SCHEDULED,
+    scheduled_at: datetime | None = None,
+    content: str = "msg",
+    sequence: int = 0,
+    abort_on_thread_change: bool = False,
+    thread_baseline=None,
+    files=None,
+) -> OutgoingPost:
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        state=state,
+        content=content,
+        scheduled_at=scheduled_at or (datetime.now(UTC) - timedelta(seconds=1)),
+        sequence=sequence,
+        abort_on_thread_change=abort_on_thread_change,
+        thread_baseline=thread_baseline,
+        files=files or [],
+    )
+    session.add(op)
+    await session.flush()
+    return op
+
+
+def _install_create_post_stub(
+    monkeypatch, *, post_id: str = "post-1", error: Exception | None = None
+):
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        if error is not None:
+            raise error
+        return MMPost(
+            id=post_id,
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=int(datetime.now(UTC).timestamp() * 1000),
+            root_id=root_id or "",
+            update_at_ms=int(datetime.now(UTC).timestamp() * 1000),
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+
+def _install_upload_file_stub(monkeypatch, *, file_id: str = "file-x"):
+    async def fake_upload(self, *, channel_id, filename, content):
+        return MMFileUploaded(id=file_id, name=filename, mime_type="text/plain", size=len(content))
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", fake_upload)
+
+
+def _install_get_thread_stub(monkeypatch, thread_payload: dict):
+    async def fake_thread(self, post_id):
+        return thread_payload
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+
+# ---------- Happy paths ----------------------------------------------------
+
+
+async def test_due_row_is_sent(shared_session, user_id, monkeypatch) -> None:
+    """scheduled_at in the past -> create_post called -> state=sent."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card, content="hello")
+    await shared_session.commit()
+
+    _install_create_post_stub(monkeypatch, post_id="p-sent")
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+    assert op.sent_post_id == "p-sent"
+    assert op.sent_at is not None
+    # Default: card untouched after send (track stays inbox, no completed_at).
+    await shared_session.refresh(card)
+    assert card.track == "inbox"
+    assert card.completed_at is None
+
+
+async def test_mark_card_done_on_send_transitions_card(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """Inbox cards with mark_card_done_on_send=True get completed_at set
+    with cleanup_status='pending' after successful send."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        state=STATE_SCHEDULED,
+        content="x",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        mark_card_done_on_send=True,
+    )
+    shared_session.add(op)
+    await shared_session.commit()
+
+    _install_create_post_stub(monkeypatch, post_id="p-mark-done")
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    await shared_session.refresh(card)
+    assert op.state == STATE_SENT
+    assert card.completed_at is not None
+    assert card.cleanup_status == "pending"
+    assert card.cleanup_scheduled_at is not None
+
+
+async def test_recover_interrupted_sends_marks_them_failed(shared_session, user_id) -> None:
+    """A row stuck in 'sending' (e.g. process killed mid-send) must be
+    rescued on next startup; otherwise it stays invisible to the tick-loop
+    forever. Recovery marks the row failed with reason='mm_failure' so the
+    user sees it in Verzendproblemen and can recover via 'Bewerk + opnieuw
+    plannen'."""
+    card = await _seed_card(shared_session, user_id)
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        state="sending",
+        content="hangt vast",
+        scheduled_at=datetime.now(UTC) - timedelta(minutes=5),
+    )
+    shared_session.add(op)
+    await shared_session.commit()
+
+    await scheduled_runner.recover_interrupted_sends()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert "onderbroken" in (op.cancellation_detail or "")
+
+
+async def test_mark_card_done_on_send_marks_reading_list_as_read(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """Reading-list cards: same flag sets completed_at (no cleanup flow)."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    card.track = "reading_list"
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        state=STATE_SCHEDULED,
+        content="x",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        mark_card_done_on_send=True,
+    )
+    shared_session.add(op)
+    await shared_session.commit()
+
+    _install_create_post_stub(monkeypatch, post_id="p-read")
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    await shared_session.refresh(card)
+    assert op.state == STATE_SENT
+    assert card.track == "reading_list"
+    assert card.completed_at is not None
+    assert card.cleanup_status == "not_applicable"  # no cleanup flow for reading-list
+
+
+async def test_future_row_is_not_picked_up(shared_session, user_id, monkeypatch) -> None:
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card, scheduled_at=datetime.now(UTC) + timedelta(hours=1))
+    await shared_session.commit()
+
+    _install_create_post_stub(monkeypatch)
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+
+
+async def test_no_account_marks_failed_token_expired(shared_session, user_id, monkeypatch) -> None:
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+# ---------- Failure paths ---------------------------------------------------
+
+
+async def test_token_invalid_marks_failed(shared_session, user_id, monkeypatch) -> None:
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    _install_create_post_stub(
+        monkeypatch, error=mm_module.MattermostTokenInvalidError("unauthorized")
+    )
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+async def test_transient_failure_retries_with_backoff(shared_session, user_id, monkeypatch) -> None:
+    """5xx-class error: row goes back to scheduled with a future scheduled_at,
+    sending_attempts incremented."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    _install_create_post_stub(
+        monkeypatch, error=mm_module.MattermostError("create_post failed: HTTP 503")
+    )
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+    assert op.last_error == "create_post failed: HTTP 503"
+    # scheduled_at moved into the future
+    sched = op.scheduled_at
+    if sched.tzinfo is None:
+        sched = sched.replace(tzinfo=UTC)
+    assert sched > datetime.now(UTC)
+
+
+async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -> None:
+    """5 failures -> state=failed."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        state=STATE_SCHEDULED,
+        content="x",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        sending_attempts=scheduled_runner.MAX_ATTEMPTS - 1,
+    )
+    shared_session.add(op)
+    await shared_session.commit()
+
+    _install_create_post_stub(
+        monkeypatch, error=mm_module.MattermostError("create_post failed: HTTP 500")
+    )
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_MM_FAILURE
+
+
+# ---------- Abort-on-thread-change ----------------------------------------
+
+
+async def test_abort_on_thread_change_new_reply_cancels(
+    shared_session, user_id, monkeypatch
+) -> None:
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": ["r-a"],
+        "reply_update_at_ms": [200],
+    }
+    op = await _seed_op(
+        shared_session,
+        card,
+        abort_on_thread_change=True,
+        thread_baseline=baseline,
+    )
+    await shared_session.commit()
+
+    # Live thread now has 2 replies, baseline saw 1.
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "order": ["root-1", "r-a", "r-b"],
+            "posts": {
+                "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
+                "r-a": {"id": "r-a", "root_id": "root-1", "update_at": 200},
+                "r-b": {"id": "r-b", "root_id": "root-1", "update_at": 300},
+            },
+        },
+    )
+    _install_create_post_stub(monkeypatch)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_CANCELLED
+    assert op.cancellation_reason == REASON_THREAD_CHANGED
+    assert "reactie" in (op.cancellation_detail or "").lower()
+
+
+async def test_abort_on_thread_change_unchanged_sends(shared_session, user_id, monkeypatch) -> None:
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": ["r-a"],
+        "reply_update_at_ms": [200],
+    }
+    op = await _seed_op(
+        shared_session,
+        card,
+        abort_on_thread_change=True,
+        thread_baseline=baseline,
+    )
+    await shared_session.commit()
+
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "order": ["root-1", "r-a"],
+            "posts": {
+                "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
+                "r-a": {"id": "r-a", "root_id": "root-1", "update_at": 200},
+            },
+        },
+    )
+    _install_create_post_stub(monkeypatch, post_id="ok")
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+
+
+async def test_abort_on_thread_change_root_edited_cancels(
+    shared_session, user_id, monkeypatch
+) -> None:
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": [],
+        "reply_update_at_ms": [],
+    }
+    op = await _seed_op(
+        shared_session,
+        card,
+        abort_on_thread_change=True,
+        thread_baseline=baseline,
+    )
+    await shared_session.commit()
+
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "order": ["root-1"],
+            "posts": {"root-1": {"id": "root-1", "root_id": "", "update_at": 200}},
+        },
+    )
+    _install_create_post_stub(monkeypatch)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_CANCELLED
+    assert "hoofdbericht" in (op.cancellation_detail or "").lower()
+
+
+# ---------- Files -----------------------------------------------------------
+
+
+async def test_files_uploaded_then_attached_to_post(shared_session, user_id, monkeypatch) -> None:
+    """Local file gets uploaded to MM at send-time, mm_file_id is attached."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+
+    stored = outgoing_files.store_upload(
+        filename="hello.txt",
+        content=b"hello",
+        mime="text/plain",
+    )
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[
+            {
+                "ref": stored.ref,
+                "name": stored.name,
+                "mime": stored.mime,
+                "size": stored.size,
+            }
+        ],
+    )
+    await shared_session.commit()
+
+    captured: dict = {}
+
+    async def fake_upload(self, *, channel_id, filename, content):
+        captured["upload"] = {"channel_id": channel_id, "filename": filename, "size": len(content)}
+        return MMFileUploaded(
+            id="mm-file-1", name=filename, mime_type="text/plain", size=len(content)
+        )
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["create"] = {"file_ids": list(file_ids or [])}
+        return MMPost(
+            id="post-x",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", fake_upload)
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+    assert captured["upload"]["filename"] == "hello.txt"
+    assert captured["create"]["file_ids"] == ["mm-file-1"]
+
+
+# ---------- Multi-per-card sequencing --------------------------------------
+
+
+async def test_multi_per_card_sequence_order(shared_session, user_id, monkeypatch) -> None:
+    """Two scheduled posts on the same card with identical scheduled_at fire
+    in (sequence asc) order."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id)
+    same_time = datetime.now(UTC) - timedelta(seconds=1)
+    await _seed_op(shared_session, card, content="first", sequence=0, scheduled_at=same_time)
+    await _seed_op(shared_session, card, content="second", sequence=1, scheduled_at=same_time)
+    await shared_session.commit()
+
+    sent_messages: list[str] = []
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        sent_messages.append(message)
+        return MMPost(
+            id=f"p-{len(sent_messages)}",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+    # Make the inter-send gap effectively zero so the test stays fast.
+    monkeypatch.setattr(scheduled_runner, "PER_CARD_SEND_GAP_SECONDS", 0.0)
+
+    await scheduled_runner.run_one_tick()
+
+    assert sent_messages == ["first", "second"]
+
+
+async def test_abort_on_thread_change_ignores_own_in_batch_replies(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """Two scheduled posts on the same card, both abort_on_thread_change=true,
+    same baseline. The first send adds a reply to the live thread; the second
+    must not be cancelled with thread_changed for that reason - the runner
+    patches peer baselines after each successful send.
+    """
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": [],
+        "reply_update_at_ms": [],
+    }
+    same_time = datetime.now(UTC) - timedelta(seconds=1)
+    op1 = await _seed_op(
+        shared_session,
+        card,
+        content="first",
+        sequence=0,
+        scheduled_at=same_time,
+        abort_on_thread_change=True,
+        thread_baseline=dict(baseline),
+    )
+    op2 = await _seed_op(
+        shared_session,
+        card,
+        content="second",
+        sequence=1,
+        scheduled_at=same_time,
+        abort_on_thread_change=True,
+        thread_baseline=dict(baseline),
+    )
+    await shared_session.commit()
+
+    # Thread state mutates as posts are created. fake_thread reflects the
+    # currently-known live thread.
+    posts_state: dict[str, dict] = {
+        "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
+    }
+
+    async def fake_thread(self, post_id):
+        # Order: root first, then replies in insertion order.
+        order = ["root-1"] + [pid for pid in posts_state if pid != "root-1"]
+        return {"order": order, "posts": dict(posts_state)}
+
+    sent_counter = {"n": 0}
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        sent_counter["n"] += 1
+        n = sent_counter["n"]
+        post_id = f"p-{n}"
+        update_at = 1000 + n
+        posts_state[post_id] = {
+            "id": post_id,
+            "root_id": "root-1",
+            "update_at": update_at,
+        }
+        return MMPost(
+            id=post_id,
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=update_at,
+            root_id=root_id or "",
+            update_at_ms=update_at,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+    monkeypatch.setattr(scheduled_runner, "PER_CARD_SEND_GAP_SECONDS", 0.0)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op1)
+    await shared_session.refresh(op2)
+    assert op1.state == STATE_SENT, op1.cancellation_detail
+    assert op2.state == STATE_SENT, op2.cancellation_detail
+    assert sent_counter["n"] == 2
+
+
+async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monkeypatch) -> None:
+    """Same-card peers in state='scheduled' (e.g. a future-scheduled second
+    post) get their baseline patched with the sent post's id + update_at, so
+    the next tick's abort-on-thread-change check passes."""
+    await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1")
+
+    baseline = {
+        "root_post_id": "root-1",
+        "root_update_at_ms": 100,
+        "reply_ids": ["r-a"],
+        "reply_update_at_ms": [200],
+    }
+    # First fires now; second fires later but already has the same baseline.
+    await _seed_op(
+        shared_session,
+        card,
+        content="now",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        abort_on_thread_change=True,
+        thread_baseline=dict(baseline),
+    )
+    op_later = await _seed_op(
+        shared_session,
+        card,
+        content="later",
+        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
+        abort_on_thread_change=True,
+        thread_baseline=dict(baseline),
+    )
+    # An unrelated card's peer must not be touched.
+    other_card = await _seed_card(shared_session, user_id, source_id="root-2")
+    other_baseline = {
+        "root_post_id": "root-2",
+        "root_update_at_ms": 50,
+        "reply_ids": [],
+        "reply_update_at_ms": [],
+    }
+    op_other = await _seed_op(
+        shared_session,
+        other_card,
+        content="other",
+        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
+        abort_on_thread_change=True,
+        thread_baseline=dict(other_baseline),
+    )
+    await shared_session.commit()
+
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "order": ["root-1", "r-a"],
+            "posts": {
+                "root-1": {"id": "root-1", "root_id": "", "update_at": 100},
+                "r-a": {"id": "r-a", "root_id": "root-1", "update_at": 200},
+            },
+        },
+    )
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        return MMPost(
+            id="p-now",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=999,
+            root_id=root_id or "",
+            update_at_ms=999,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op_later)
+    assert op_later.state == STATE_SCHEDULED  # untouched by tick
+    assert op_later.thread_baseline["reply_ids"] == ["r-a", "p-now"]
+    assert op_later.thread_baseline["reply_update_at_ms"] == [200, 999]
+
+    await shared_session.refresh(op_other)
+    assert op_other.thread_baseline == other_baseline

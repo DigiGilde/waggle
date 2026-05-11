@@ -1,0 +1,114 @@
+import shortcodes from 'emojibase-data/en/shortcodes/github.json' with { type: 'json' };
+
+const nameToEmoji = new Map<string, string>();
+const emojiToName = new Map<string, string>();
+
+/** All distinct shortcode -> emoji entries, useful for autocomplete listings. */
+export interface EmojiEntry {
+  /** Primary shortcode (no surrounding colons), e.g. "smile". */
+  shortcode: string;
+  /** Unicode emoji, e.g. "\u{1F600}". */
+  emoji: string;
+  /** All known aliases for this emoji, primary shortcode first. */
+  aliases: string[];
+}
+
+const allEntries: EmojiEntry[] = [];
+
+for (const [hex, value] of Object.entries(shortcodes as Record<string, string | string[]>)) {
+  const codepoints = hex.split('-').map((h) => Number.parseInt(h, 16));
+  const emoji = String.fromCodePoint(...codepoints);
+  const names = Array.isArray(value) ? value : [value];
+  emojiToName.set(emoji, names[0]);
+  for (const name of names) {
+    if (!nameToEmoji.has(name)) nameToEmoji.set(name, emoji);
+  }
+  allEntries.push({ shortcode: names[0], emoji, aliases: names });
+}
+
+/** Mattermost / Slack-style skin-tone modifier names mapped to Unicode codepoints. */
+const SKIN_TONE_MODIFIERS: Record<string, string> = {
+  light_skin_tone: '\u{1F3FB}',
+  medium_light_skin_tone: '\u{1F3FC}',
+  medium_skin_tone: '\u{1F3FD}',
+  medium_dark_skin_tone: '\u{1F3FE}',
+  dark_skin_tone: '\u{1F3FF}',
+};
+
+/** Pre-sorted longest-first so `medium_light_skin_tone` matches before `light_skin_tone`. */
+const SKIN_TONE_SUFFIXES = Object.keys(SKIN_TONE_MODIFIERS).sort((a, b) => b.length - a.length);
+
+export function emojiFromName(name: string): string {
+  const direct = nameToEmoji.get(name);
+  if (direct) return direct;
+
+  // Bare skin-tone modifier (Mattermost reaction can be just the modifier).
+  const bareTone = SKIN_TONE_MODIFIERS[name];
+  if (bareTone) return bareTone;
+
+  // Compound name: "<base>_<skin_tone>", e.g. "wave_medium_light_skin_tone".
+  // The github.json dataset doesn't include these, so we synthesize the
+  // emoji by combining the base emoji's codepoints with the skin-tone
+  // modifier codepoint (RGI emoji sequence). Variation Selector-16 is
+  // skipped if the base emoji already includes one - skin tone replaces it.
+  for (const suffix of SKIN_TONE_SUFFIXES) {
+    const sep = `_${suffix}`;
+    if (name.endsWith(sep)) {
+      const base = name.slice(0, -sep.length);
+      const baseEmoji = nameToEmoji.get(base);
+      if (baseEmoji) {
+        const tone = SKIN_TONE_MODIFIERS[suffix];
+        // Strip any trailing VS-16 (U+FE0F) on the base before appending the
+        // tone modifier - skin-tone emoji sequences don't include VS-16.
+        const stripped = baseEmoji.replace(/️$/, '');
+        return stripped + tone;
+      }
+    }
+  }
+
+  return `:${name}:`;
+}
+
+export function nameFromEmoji(emoji: string): string | undefined {
+  return emojiToName.get(emoji);
+}
+
+/**
+ * Returns all emoji entries (one per emoji), primary shortcode first.
+ * Used by the composer's `:shortcode:` autocomplete to filter candidates.
+ */
+export function getAllEmojiEntries(): readonly EmojiEntry[] {
+  return allEntries;
+}
+
+/**
+ * Filter entries by substring match against any alias. Case-insensitive,
+ * results sorted with prefix-matches first then alphabetical-by-shortcode.
+ * Returns at most `limit` entries.
+ */
+export function searchEmojiByShortcode(query: string, limit = 10): EmojiEntry[] {
+  const q = query.toLowerCase();
+  if (!q) return [];
+  const prefix: EmojiEntry[] = [];
+  const substring: EmojiEntry[] = [];
+  for (const entry of allEntries) {
+    let matchedPrefix = false;
+    let matchedSubstring = false;
+    for (const alias of entry.aliases) {
+      const a = alias.toLowerCase();
+      if (a.startsWith(q)) {
+        matchedPrefix = true;
+        break;
+      }
+      if (a.includes(q)) {
+        matchedSubstring = true;
+      }
+    }
+    if (matchedPrefix) prefix.push(entry);
+    else if (matchedSubstring) substring.push(entry);
+    if (prefix.length >= limit) break;
+  }
+  prefix.sort((a, b) => a.shortcode.localeCompare(b.shortcode));
+  substring.sort((a, b) => a.shortcode.localeCompare(b.shortcode));
+  return [...prefix, ...substring].slice(0, limit);
+}

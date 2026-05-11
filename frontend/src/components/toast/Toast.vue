@@ -1,0 +1,214 @@
+<script setup lang="ts">
+import { computed, onUnmounted, useTemplateRef, watchEffect } from 'vue';
+
+import type { ToastSpec } from './useToast';
+
+const props = defineProps<{
+  toast: ToastSpec;
+  onDismiss: (id: string) => void;
+}>();
+
+let timerId: ReturnType<typeof window.setTimeout> | undefined;
+
+// watchEffect re-runs whenever toast.durationMs changes, clearing the
+// previous timer first - matching the React useEffect([durationMs]) pattern.
+watchEffect(() => {
+  clearTimeout(timerId);
+  const { id, durationMs } = props.toast;
+  if (durationMs && durationMs > 0) {
+    timerId = window.setTimeout(() => props.onDismiss(id), durationMs);
+  }
+});
+
+onUnmounted(() => clearTimeout(timerId));
+
+function handleAction() {
+  clearTimeout(timerId);
+  timerId = undefined;
+  props.toast.onAction?.();
+  props.onDismiss(props.toast.id);
+}
+
+function handleDismiss() {
+  clearTimeout(timerId);
+  timerId = undefined;
+  props.onDismiss(props.toast.id);
+}
+
+// CSS variable drives the countdown-bar animation duration.
+// Set via setProperty to comply with strict CSP (style-src 'none').
+const toastRef = useTemplateRef<HTMLDivElement>('toastRef');
+
+watchEffect(() => {
+  const el = toastRef.value;
+  if (!el) return;
+  const ms = props.toast.durationMs;
+  if (ms && ms > 0) {
+    el.style.setProperty('--toast-duration', `${ms}ms`);
+  } else {
+    el.style.removeProperty('--toast-duration');
+  }
+});
+
+// Map toast variant to an NLDD-icon name shown inline next to the message.
+const VARIANT_ICON: Record<NonNullable<ToastSpec['variant']>, string> = {
+  success: 'success',
+  error: 'error',
+  warning: 'warning',
+  info: 'info',
+};
+
+const variantIcon = computed<string | null>(() =>
+  props.toast.variant ? VARIANT_ICON[props.toast.variant] : null,
+);
+</script>
+
+<template>
+  <div
+    ref="toastRef"
+    :class="[$style.toast, toast.variant && $style[`variant-${toast.variant}`]]"
+    role="status"
+    aria-live="polite"
+  >
+    <div :class="$style.body">
+      <nldd-icon
+        v-if="variantIcon"
+        :name="variantIcon"
+        size="md"
+        :class="$style.icon"
+        aria-hidden="true"
+      />
+      <span :class="$style.message">{{ toast.message }}</span>
+      <div :class="$style.actions">
+        <nldd-button
+          v-if="toast.actionLabel && toast.onAction"
+          variant="secondary"
+          size="sm"
+          :text="toast.actionLabel"
+          @click="handleAction"
+        />
+        <button
+          type="button"
+          :class="$style.dismissBtn"
+          aria-label="Sluit melding"
+          @click="handleDismiss"
+        >
+          <nldd-icon name="dismiss" size="sm" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+    <div v-if="toast.durationMs && toast.durationMs > 0" :class="$style.countdown" aria-hidden="true">
+      <div :class="$style.countdownFill" />
+    </div>
+  </div>
+</template>
+
+<style module>
+.toast {
+  pointer-events: auto;
+  background: var(--semantics-surfaces-background-color);
+  color: var(--semantics-content-color);
+  border: 1px solid var(--semantics-dividers-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+  width: 360px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-size: var(--text-sm);
+}
+
+/* Variant accent colors: 4px stripe on the left + matching inline-icon
+ * color so the visual signal carries across both edges of the toast. */
+.variant-success { border-left: 4px solid var(--color-success); }
+.variant-error   { border-left: 4px solid var(--semantics-content-error-color); }
+.variant-warning { border-left: 4px solid var(--color-warning); }
+.variant-info    { border-left: 4px solid var(--semantics-links-color); }
+
+.variant-success .icon { color: var(--color-success); }
+.variant-error   .icon { color: var(--semantics-content-error-color); }
+.variant-warning .icon { color: var(--color-warning); }
+.variant-info    .icon { color: var(--semantics-links-color); }
+
+.body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+
+.icon {
+  flex-shrink: 0;
+  color: var(--semantics-content-secondary-color);
+}
+
+.message {
+  flex: 1;
+  min-width: 0;
+  color: var(--semantics-content-color);
+  font-size: var(--text-base);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-tight);
+  word-wrap: break-word;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.dismissBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  padding: var(--space-1);
+  border-radius: var(--radius-sm);
+  color: var(--semantics-content-secondary-color);
+  cursor: pointer;
+}
+.dismissBtn:hover {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  color: var(--semantics-content-color);
+}
+.dismissBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Countdown bar - shrinks from 100% to 0% over durationMs. The animation is
+ * keyframe-driven so Vue doesn't need to tick state every frame. */
+.countdown {
+  height: 3px;
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  position: relative;
+  overflow: hidden;
+}
+
+.countdownFill {
+  position: absolute;
+  inset: 0 0 0 0;
+  background: var(--semantics-links-color);
+  transform-origin: left center;
+  animation: shrink linear forwards;
+  animation-duration: var(--toast-duration, 10000ms);
+}
+
+@keyframes shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .countdownFill {
+    animation: none;
+    /* Keep the bar visible at full width for non-animated users; the toast
+     * still auto-dismisses via the JS timer. */
+    transform: scaleX(1);
+  }
+}
+</style>

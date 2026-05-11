@@ -1,0 +1,215 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { mount, type ComponentMountingOptions } from '@vue/test-utils';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import ImportPanel from './ImportPanel.vue';
+import * as meApi from '../../api/me';
+
+// ImportPanel calls useQueryClient() to invalidate queries after a successful
+// import. Tests need to provide a QueryClient via VueQueryPlugin.
+function mountPanel(options: ComponentMountingOptions<typeof ImportPanel> = {}) {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return mount(ImportPanel, {
+    ...options,
+    global: {
+      ...(options.global ?? {}),
+      plugins: [
+        ...(options.global?.plugins ?? []),
+        [VueQueryPlugin, { queryClient }],
+      ],
+    },
+  });
+}
+
+describe('ImportPanel', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('renders step 1 with file input and mode radios', () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    expect(wrapper.find('input[type="file"]').exists()).toBe(true);
+    // Two nldd-radio-button-field elements for merge/replace
+    const radios = wrapper.findAll('nldd-radio-button-field');
+    expect(radios.length).toBe(2);
+    expect(radios[0].attributes('value')).toBe('merge');
+    expect(radios[1].attributes('value')).toBe('replace');
+  });
+
+  it('selecting plain bundle file then "Start import" calls dry-run import', async () => {
+    vi.spyOn(meApi, 'importData').mockResolvedValue({
+      dry_run: true, mode: 'merge',
+      cards: { added: 2, skipped_existing: 0 },
+      drafts: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      scheduled: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      notes: 0,
+      settings_diff: [], settings_applied: [], replaced_existing: null,
+    });
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'waggle-export.json',
+      { type: 'application/json' },
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+
+    // Select merge (already default, but be explicit) - dispatch on the group
+    const group = wrapper.find('nldd-radio-button-group');
+    group.element.dispatchEvent(
+      new CustomEvent('change', { detail: { value: 'merge' }, bubbles: true }),
+    );
+    await wrapper.vm.$nextTick();
+
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    await startBtn.trigger('click');
+
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(meApi.importData).toHaveBeenCalledWith(
+      expect.objectContaining({ dryRun: true, mode: 'merge' }),
+    );
+  });
+
+  it('shows recovery-key field when bundle is encrypted', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: true, cipher: 'aes-256-gcm', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'abc' })],
+      'waggle-encrypted.json',
+      { type: 'application/json' },
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('input[type="password"]').exists()).toBe(true);
+  });
+
+  it('shows preview counts in step 2 after successful dry-run', async () => {
+    vi.spyOn(meApi, 'importData').mockResolvedValue({
+      dry_run: true, mode: 'merge',
+      cards: { added: 47, skipped_existing: 3 },
+      drafts: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      scheduled: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      notes: 0,
+      settings_diff: [{ key: 'theme', current: 'system', in_bundle: 'dark' }],
+      settings_applied: [], replaced_existing: null,
+    });
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'f.json',
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    await startBtn.trigger('click');
+
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain('47 kaarten worden toegevoegd');
+    expect(wrapper.text()).toContain('3 bestaan al');
+    // Setting-keys worden gehumaniseerd: theme -> Thema, light -> Licht, dark -> Donker.
+    expect(wrapper.text()).toContain('Thema');
+    expect(wrapper.text()).toContain('Donker');
+  });
+
+  it('replace mode shows warning in preview', async () => {
+    vi.spyOn(meApi, 'importData').mockResolvedValue({
+      dry_run: true, mode: 'replace',
+      cards: { added: 47, skipped_existing: 0 },
+      drafts: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      scheduled: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      notes: 0,
+      settings_diff: [], settings_applied: [],
+      replaced_existing: { cards: 12, drafts: 0, scheduled: 0, notes: 0, settings: 1 },
+    });
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'f.json',
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+
+    const group = wrapper.find('nldd-radio-button-group');
+    group.element.dispatchEvent(
+      new CustomEvent('change', { detail: { value: 'replace' }, bubbles: true }),
+    );
+    await wrapper.vm.$nextTick();
+
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    await startBtn.trigger('click');
+
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    const alert = wrapper.find('[role="alert"]');
+    expect(alert.exists()).toBe(true);
+    expect(alert.text()).toMatch(/12.*items/i);
+  });
+
+  it('replace step 2 keeps Importeer disabled until VERVANG ALLES typed', async () => {
+    vi.spyOn(meApi, 'importData').mockResolvedValue({
+      dry_run: true, mode: 'replace',
+      cards: { added: 1, skipped_existing: 0 },
+      drafts: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      scheduled: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      notes: 0,
+      settings_diff: [], settings_applied: [],
+      replaced_existing: { cards: 0, drafts: 0, scheduled: 0, notes: 0, settings: 1 },
+    });
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'f.json',
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+
+    const group = wrapper.find('nldd-radio-button-group');
+    group.element.dispatchEvent(
+      new CustomEvent('change', { detail: { value: 'replace' }, bubbles: true }),
+    );
+    await wrapper.vm.$nextTick();
+
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    await startBtn.trigger('click');
+
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    // Find the Importeer button - it's the destructive variant
+    const importBtn = wrapper.find('nldd-button[variant="destructive"]');
+    // disabled should be truthy ("" or "true")
+    const disabledAttr = importBtn.attributes('disabled');
+    expect(disabledAttr === '' || disabledAttr === 'true').toBe(true);
+
+    // Type the confirm text. nldd-text-field is a Lit web-component;
+    // dispatch a CustomEvent on the host so the @input handler reads
+    // detail.value (matches the production binding).
+    const confirmInput = wrapper.find('#replace-confirm-input');
+    confirmInput.element.dispatchEvent(
+      new CustomEvent('input', { detail: { value: 'VERVANG ALLES' }, bubbles: true }),
+    );
+    await wrapper.vm.$nextTick();
+
+    // After typing, disabled should be absent or "false"
+    const disabledAfter = wrapper.find('nldd-button[variant="destructive"]').attributes('disabled');
+    expect(disabledAfter === undefined || disabledAfter === 'false').toBe(true);
+  });
+});

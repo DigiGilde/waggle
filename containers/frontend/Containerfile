@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+
+# ---- Stage 1: build SPA bundle ----
+FROM docker.io/node:20-alpine AS build
+
+WORKDIR /app
+
+# Copy manifest + lockfile first for build-cache on dep-only changes.
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+# Copy source and build.
+COPY frontend/ ./
+RUN npm run build
+
+# ---- Stage 2: nginx-unprivileged runtime ----
+# `stable-alpine-slim` is the smallest official tag: ~10MB smaller image,
+# faster cold-start, fewer attack-surface packages. Renovate bumps this
+# (see renovate.json).
+FROM docker.io/nginxinc/nginx-unprivileged:stable-alpine-slim AS runtime
+
+# Built bundle.
+COPY --from=build /app/dist /usr/share/nginx/html
+
+# Top-level nginx config (overrides default).
+COPY containers/frontend/nginx.conf /etc/nginx/nginx.conf
+
+# Server-block template, rendered by entrypoint.
+COPY containers/frontend/default.conf.template /etc/nginx/templates/default.conf.template
+
+# Entrypoint that envsubst's the template then execs nginx.
+COPY --chown=101:101 containers/frontend/entrypoint.sh /entrypoint.sh
+
+# nginx-unprivileged runs as uid 101 already.
+USER 101
+
+EXPOSE 8080
+
+# We invoke entrypoint.sh via `/bin/sh` rather than relying on its executable
+# bit. The COPY-layer preserves the host file mode but a misconfigured CI
+# checkout could drop it; `sh <script>` works either way.
+ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]

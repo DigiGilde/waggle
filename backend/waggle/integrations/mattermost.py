@@ -1,0 +1,494 @@
+"""Mattermost API client (async, httpx).
+
+Endpoints based on the Mattermost v4 REST API:
+- GET /users/me                                — verify token, user info
+- GET /users/{user_id}/preferences/{category}  — list preferences (flagged_post)
+- POST /posts/ids                              — bulk-fetch posts
+- GET /channels/{channel_id}                   — channel metadata
+- GET /teams/{team_id}                         — team metadata
+- POST /users/{user_id}/preferences/delete     — delete preferences (unsave)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from time import time
+from typing import Any
+
+import httpx
+
+
+class MattermostError(Exception):
+    pass
+
+
+class MattermostTokenInvalidError(MattermostError):
+    pass
+
+
+class MattermostFileTooLargeError(MattermostError):
+    pass
+
+
+@dataclass
+class MMUser:
+    id: str
+    username: str
+    display_name: str
+
+
+@dataclass
+class MMFile:
+    """Attachment metadata as available in MM post metadata.files[].
+    Only fields we use frontend-side — rest is ignored."""
+
+    id: str
+    name: str
+    mime_type: str
+    width: int | None = None
+    height: int | None = None
+    size: int | None = None
+    kind: str = "other"  # 'image' | 'pdf' | 'other'
+
+
+@dataclass
+class MMPost:
+    id: str
+    channel_id: str
+    user_id: str
+    message: str
+    create_at_ms: int
+    root_id: str | None
+    files: list[MMFile] = field(default_factory=list)
+    # Number of replies in the thread this post is the root of. MM populates
+    # this only for root-posts; replies themselves have reply_count = 0. Used
+    # in the UI to decide whether to show a "show thread" button.
+    reply_count: int = 0
+    # Last edit timestamp (ms) from MM. Used by sync to detect message edits
+    # for already-imported cards. 0 = never edited or missing from the payload.
+    update_at_ms: int = 0
+
+
+@dataclass
+class MMChannel:
+    id: str
+    name: str
+    display_name: str
+    team_id: str
+    type: str  # "O"=open, "P"=private, "D"=direct, "G"=group
+
+
+@dataclass
+class MMUserShort:
+    id: str
+    username: str
+    display_name: str
+
+
+@dataclass
+class MMFileUploaded:
+    """Subset of the MM POST /files response used for upload tracking."""
+
+    id: str
+    name: str
+    mime_type: str
+    size: int | None = None
+
+
+class MattermostClient:
+    def __init__(
+        self, base_url: str, token: str, *, transport: httpx.AsyncBaseTransport | None = None
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._token = token
+        self._transport = transport
+        self._channel_cache: dict[str, tuple[MMChannel, float]] = {}
+        self._team_cache: dict[str, tuple[str, float]] = {}
+        self._user_cache: dict[str, tuple[MMUserShort, float]] = {}
+        self._first_team_name: str | None = None
+        self._first_team_fetched_at: float = 0.0
+
+    def _client(self) -> httpx.AsyncClient:
+        return httpx.AsyncClient(
+            base_url=self.base_url,
+            headers={
+                "Authorization": f"Bearer {self._token}",
+                "Accept": "application/json",
+            },
+            timeout=30.0,
+            transport=self._transport,
+        )
+
+    async def verify_token(self) -> MMUser:
+        async with self._client() as client:
+            r = await client.get("/users/me")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json()
+            return MMUser(
+                id=data["id"],
+                username=data.get("username", ""),
+                display_name=(
+                    f"{data.get('first_name', '')} {data.get('last_name', '')}".strip()
+                    or data.get("username", "")
+                ),
+            )
+
+    async def list_flagged_post_ids(self, user_id: str) -> list[str]:
+        # MM v4: GET /users/{user_id}/preferences/{category} — no /category/ in the path.
+        async with self._client() as client:
+            r = await client.get(f"/users/{user_id}/preferences/flagged_post")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            prefs = r.json() or []
+            return [p["name"] for p in prefs if p.get("category") == "flagged_post"]
+
+    async def get_posts_bulk(self, post_ids: list[str]) -> dict[str, MMPost]:
+        if not post_ids:
+            return {}
+        async with self._client() as client:
+            r = await client.post("/posts/ids", json=post_ids)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json() or {}
+            # MM v4 /posts/ids returns a PostList: {"order": [...], "posts": {id: post}}
+            # Older forks / servers may return a flat list — support both.
+            if isinstance(data, dict):
+                posts_map = data.get("posts") or {}
+                iterable = list(posts_map.values())
+            elif isinstance(data, list):
+                iterable = data
+            else:
+                iterable = []
+            return {
+                p["id"]: MMPost(
+                    id=p["id"],
+                    channel_id=p["channel_id"],
+                    user_id=p["user_id"],
+                    message=p.get("message", ""),
+                    create_at_ms=p.get("create_at", 0),
+                    root_id=p.get("root_id") or None,
+                    files=_extract_files(p),
+                    reply_count=int(p.get("reply_count") or 0),
+                    update_at_ms=int(p.get("update_at") or 0),
+                )
+                for p in iterable
+            }
+
+    async def get_thread(self, post_id: str) -> dict[str, Any]:
+        """Fetch the full thread for `post_id`.
+
+        Returns the raw MM-PostList: `{"order": [ids], "posts": {id: {...}}}`.
+        Root and replies are both in `posts`; `order` reflects MM's own
+        ordering (not necessarily chronological, which is why we sort
+        server-side on `create_at` ms when building the API response).
+        """
+        async with self._client() as client:
+            r = await client.get(f"/posts/{post_id}/thread")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json() or {}
+            if not isinstance(data, dict):
+                return {"order": [], "posts": {}}
+            return data
+
+    async def get_users_by_ids(self, user_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Bulk-fetch user info for `user_ids` via POST /users/ids.
+
+        Returns a mapping `{user_id: {username, first_name, last_name, ...}}`.
+        Unknown IDs are simply omitted from the response.
+        """
+        if not user_ids:
+            return {}
+        async with self._client() as client:
+            r = await client.post("/users/ids", json=user_ids)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json() or []
+            if not isinstance(data, list):
+                return {}
+            out: dict[str, dict[str, Any]] = {}
+            for u in data:
+                if not isinstance(u, dict):
+                    continue
+                uid = u.get("id")
+                if isinstance(uid, str) and uid:
+                    out[uid] = u
+            return out
+
+    async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
+        now = time()
+        cached = self._channel_cache.get(channel_id)
+        if cached and (now - cached[1]) < ttl:
+            return cached[0]
+        async with self._client() as client:
+            r = await client.get(f"/channels/{channel_id}")
+            r.raise_for_status()
+            d = r.json()
+            channel = MMChannel(
+                id=d["id"],
+                name=d.get("name", ""),
+                display_name=d.get("display_name", ""),
+                team_id=d.get("team_id", ""),
+                type=d.get("type", "O"),
+            )
+        self._channel_cache[channel_id] = (channel, now)
+        return channel
+
+    async def get_team_name(self, team_id: str, ttl: float = 3600.0) -> str:
+        if not team_id:
+            return ""
+        now = time()
+        cached = self._team_cache.get(team_id)
+        if cached and (now - cached[1]) < ttl:
+            return cached[0]
+        async with self._client() as client:
+            r = await client.get(f"/teams/{team_id}")
+            r.raise_for_status()
+            name = r.json().get("name", "")
+        self._team_cache[team_id] = (name, now)
+        return name
+
+    async def get_user_short(self, user_id: str, ttl: float = 3600.0) -> MMUserShort:
+        now = time()
+        cached = self._user_cache.get(user_id)
+        if cached and (now - cached[1]) < ttl:
+            return cached[0]
+        async with self._client() as client:
+            r = await client.get(f"/users/{user_id}")
+            r.raise_for_status()
+            d = r.json()
+            user = MMUserShort(
+                id=d["id"],
+                username=d.get("username", ""),
+                display_name=(
+                    f"{d.get('first_name', '')} {d.get('last_name', '')}".strip()
+                    or d.get("username", "")
+                ),
+            )
+        self._user_cache[user_id] = (user, now)
+        return user
+
+    async def get_my_first_team_name(self, ttl: float = 3600.0) -> str:
+        """First team the user is in — fallback for permalinks of DM/GM channels
+        that have no team_id of their own. MM-web UI routes on /{team}/pl/{id}, so a
+        valid team path is required; DM routes resolve within that team context.
+        """
+        now = time()
+        if self._first_team_name and (now - self._first_team_fetched_at) < ttl:
+            return self._first_team_name
+        async with self._client() as client:
+            r = await client.get("/users/me/teams")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            teams = r.json() or []
+            name = teams[0].get("name", "") if teams else ""
+        self._first_team_name = name
+        self._first_team_fetched_at = now
+        return name
+
+    async def unsave_post(self, user_id: str, post_id: str) -> None:
+        """Delete a flagged_post preference = unsave.
+
+        404 is treated as success: MM returns it when the preference doesn't
+        exist anymore (user unsaved it externally, e.g. via the MM UI or on
+        mobile). That's exactly the state we wanted to reach, so there's no
+        reason to surface it as a cleanup failure.
+        """
+        body: list[dict[str, Any]] = [
+            {
+                "user_id": user_id,
+                "category": "flagged_post",
+                "name": post_id,
+                "value": "true",
+            }
+        ]
+        async with self._client() as client:
+            r = await client.post(f"/users/{user_id}/preferences/delete", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 404:
+                return
+            r.raise_for_status()
+
+    async def post_exists(self, post_id: str) -> bool:
+        """Return True if the post exists (200), False if it was deleted (404).
+
+        Any other status (401, 5xx, network errors) raises — callers should
+        not interpret those as "deleted" since the post could still exist.
+        """
+        async with self._client() as client:
+            r = await client.get(f"/posts/{post_id}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 404:
+                return False
+            r.raise_for_status()
+            return True
+
+    async def upload_file(
+        self, *, channel_id: str, filename: str, content: bytes
+    ) -> MMFileUploaded:
+        """Upload a single file for later attachment to a post.
+
+        Wraps `POST /files`. Raises `MattermostTokenInvalidError` on 401,
+        `MattermostFileTooLargeError` on 413, and `MattermostError` otherwise.
+        """
+        async with self._client() as client:
+            files = {"files": (filename, content)}
+            data = {"channel_id": channel_id}
+            r = await client.post("/files", data=data, files=files)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 413:
+                try:
+                    detail = r.json().get("message", "file too large")
+                except (ValueError, AttributeError):
+                    # ValueError: body not valid JSON.
+                    # AttributeError: body is a JSON list or scalar (no .get).
+                    detail = "file too large"
+                raise MattermostFileTooLargeError(detail)
+            if r.status_code >= 400:
+                # Do not embed r.text in the exception: the message may end up
+                # stored in card.cleanup_last_error and surfaced via the API.
+                raise MattermostError(f"upload failed: HTTP {r.status_code}")
+            payload = r.json() or {}
+            infos = payload.get("file_infos") or []
+            if not infos:
+                raise MattermostError("upload response missing file_infos")
+            info = infos[0]
+            return MMFileUploaded(
+                id=info["id"],
+                name=info.get("name", filename),
+                mime_type=info.get("mime_type", "application/octet-stream"),
+                size=info.get("size"),
+            )
+
+    async def create_post(
+        self,
+        *,
+        channel_id: str,
+        message: str,
+        root_id: str | None = None,
+        file_ids: list[str] | None = None,
+    ) -> MMPost:
+        """Create a post via `POST /posts`.
+
+        Mirrors the first-party MM UI limit of 5 file_ids per post (server
+        hard-limit is ~10). Rejects >5 client-side to fail fast and keep posts
+        consistent with what MM's own clients produce.
+        """
+        if file_ids and len(file_ids) > 5:
+            raise ValueError(f"max 5 file_ids per post, got {len(file_ids)}")
+        body: dict[str, Any] = {"channel_id": channel_id, "message": message}
+        if root_id:
+            body["root_id"] = root_id
+        if file_ids:
+            body["file_ids"] = list(file_ids)
+        async with self._client() as client:
+            r = await client.post("/posts", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text — see upload_file for rationale.
+                raise MattermostError(f"create_post failed: HTTP {r.status_code}")
+            p = r.json() or {}
+            return MMPost(
+                id=p["id"],
+                channel_id=p["channel_id"],
+                user_id=p["user_id"],
+                message=p.get("message", ""),
+                create_at_ms=p.get("create_at", 0),
+                root_id=p.get("root_id") or None,
+                files=[],
+                reply_count=int(p.get("reply_count") or 0),
+                update_at_ms=int(p.get("update_at") or 0),
+            )
+
+    async def add_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
+        body = {"user_id": user_id, "post_id": post_id, "emoji_name": emoji_name}
+        async with self._client() as client:
+            r = await client.post("/reactions", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text — see upload_file for rationale.
+                raise MattermostError(f"add_reaction failed: HTTP {r.status_code}")
+
+    async def remove_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
+        async with self._client() as client:
+            r = await client.delete(f"/users/{user_id}/posts/{post_id}/reactions/{emoji_name}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code not in (200, 204):
+                # Do not embed r.text — see upload_file for rationale.
+                raise MattermostError(f"remove_reaction failed: HTTP {r.status_code}")
+
+    def build_permalink(self, team_name: str, post_id: str) -> str:
+        # base_url is /api/v4; strip to reach the web UI. Without a team (DM/GM)
+        # MM web uses /pl/{id} — the resolver picks the correct channel itself.
+        web_base = self.base_url.removesuffix("/api/v4")
+        if team_name:
+            return f"{web_base}/{team_name}/pl/{post_id}"
+        return f"{web_base}/pl/{post_id}"
+
+
+# MIME types we treat as "image" — shown inline in Waggle.
+# Do not include SVG: may contain embedded scripts and is rare as an MM attachment.
+IMAGE_MIME_TYPES: frozenset[str] = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "image/svg+xml",
+    }
+)
+
+
+def _classify_kind(mime: str) -> str:
+    """Derived `kind` field — drives UI rendering (image thumbnail / pdf-chip / generic)."""
+    if mime == "application/pdf":
+        return "pdf"
+    if mime.startswith("image/"):
+        return "image"
+    return "other"
+
+
+def _extract_files(post: dict[str, Any]) -> list[MMFile]:
+    """Parse metadata.files from an MM post-dict.
+
+    MM provides per post a `metadata.files: [{id, name, mime_type, width, height, size, ...}]`.
+    All attachments are included; `kind` is derived from the MIME type so the
+    frontend renders images inline and shows PDFs/other files as links.
+    """
+    meta = post.get("metadata") or {}
+    files = meta.get("files") or []
+    if not isinstance(files, list):
+        return []
+    out: list[MMFile] = []
+    for f in files:
+        if not isinstance(f, dict):
+            continue
+        fid = f.get("id")
+        if not isinstance(fid, str) or not fid:
+            continue
+        mime = f.get("mime_type") or ""
+        out.append(
+            MMFile(
+                id=fid,
+                name=f.get("name") or "",
+                mime_type=mime,
+                width=f.get("width") if isinstance(f.get("width"), int) else None,
+                height=f.get("height") if isinstance(f.get("height"), int) else None,
+                size=f.get("size") if isinstance(f.get("size"), int) else None,
+                kind=_classify_kind(mime),
+            )
+        )
+    return out

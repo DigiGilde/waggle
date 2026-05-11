@@ -1,0 +1,401 @@
+"""Endpoints for drafts, scheduled posts, and outgoing-file uploads.
+
+All mutating verbs are protected by the existing Origin-CSRF middleware. Per-IP
+rate-limits via slowapi (auth.limiter).
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config import get_settings
+from ..crypto import decrypt_token
+from ..integrations import MattermostClient, MattermostTokenInvalidError
+from ..models import Card, ConnectedAccount, User
+from ..schemas.outgoing_post import (
+    DraftRead,
+    DraftWrite,
+    OutgoingFileUpload,
+    ScheduledPostCreate,
+    ScheduledPostList,
+    ScheduledPostPatch,
+    ScheduledPostRead,
+    WipeDoneResponse,
+)
+from ..services import outgoing_files
+from ..services import outgoing_post_service as ops
+from .auth import limiter
+from .deps import db_session, require_user
+
+router = APIRouter(tags=["outgoing-posts"])
+
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # MM cap; matches outgoing_files.PER_FILE_BYTES_LIMIT
+
+
+def _serialize_draft(op) -> DraftRead:
+    return DraftRead(
+        card_id=op.card_id,
+        content=op.content,
+        files=ops.to_files_schema(op),
+        updated_at=op.updated_at,
+    )
+
+
+def _serialize_scheduled(op) -> ScheduledPostRead:
+    return ScheduledPostRead(
+        id=op.id,
+        card_id=op.card_id,
+        state=op.state,
+        content=op.content,
+        scheduled_at=op.scheduled_at,
+        sequence=op.sequence,
+        abort_on_thread_change=op.abort_on_thread_change,
+        mark_card_done_on_send=op.mark_card_done_on_send,
+        cancellation_reason=op.cancellation_reason,
+        cancellation_detail=op.cancellation_detail,
+        files=ops.to_files_schema(op),
+        sent_post_id=op.sent_post_id,
+        sending_attempts=op.sending_attempts,
+        last_error=op.last_error,
+        last_attempt_at=op.last_attempt_at,
+        created_at=op.created_at,
+        updated_at=op.updated_at,
+    )
+
+
+async def _ensure_card(session: AsyncSession, user_id: str, card_id: str) -> Card:
+    from sqlalchemy import select as _select
+
+    card = (
+        await session.execute(_select(Card).where(Card.id == card_id, Card.user_id == user_id))
+    ).scalar_one_or_none()
+    if card is None:
+        raise HTTPException(status_code=404, detail="card not found")
+    return card
+
+
+# ---------- Drafts ----------------------------------------------------------
+
+
+@router.get("/api/cards/{card_id}/draft")
+async def get_draft(
+    card_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftRead:
+    await _ensure_card(session, user.id, card_id)
+    op = await ops.get_draft(session, user.id, card_id)
+    if op is None:
+        raise HTTPException(status_code=404, detail="no draft")
+    return _serialize_draft(op)
+
+
+@router.put("/api/cards/{card_id}/draft")
+@limiter.limit("60/minute")
+async def put_draft(
+    request: Request,
+    card_id: str,
+    body: DraftWrite,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftRead:
+    await _ensure_card(session, user.id, card_id)
+    try:
+        op = await ops.upsert_draft(session, user.id, card_id, body.content, body.file_refs)
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_draft(op)
+
+
+@router.delete("/api/cards/{card_id}/draft", status_code=204)
+async def delete_draft(
+    card_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    await _ensure_card(session, user.id, card_id)
+    await ops.delete_draft(session, user.id, card_id)
+    await session.commit()
+
+
+# ---------- Scheduled posts -------------------------------------------------
+
+
+@router.post(
+    "/api/cards/{card_id}/scheduled-posts",
+    status_code=201,
+)
+@limiter.limit("30/hour")
+async def create_scheduled_post(
+    request: Request,
+    card_id: str,
+    body: ScheduledPostCreate,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> ScheduledPostRead:
+    if not body.content.strip() and not body.file_refs:
+        raise HTTPException(status_code=400, detail="content or files required")
+    card = await _ensure_card(session, user.id, card_id)
+
+    # Snapshot the thread now so the runner has something to compare to at
+    # fire-time. Without this, abort_on_thread_change is a no-op: the runner
+    # exits early when baseline is null. Snapshot failures are non-fatal
+    # (token expired etc) - the post is still scheduled, but abort-on-change
+    # won't fire. The user sees a successful schedule either way.
+    thread_baseline = None
+    if body.abort_on_thread_change:
+        mm = await _maybe_build_mm_client(session, user.id)
+        if mm is not None:
+            try:
+                thread_baseline = await _snapshot_thread_baseline(mm, card)
+            except MattermostTokenInvalidError:
+                # Don't fail the schedule for an expired token at create-time;
+                # tick-loop will surface it as state=failed when fire-time hits.
+                thread_baseline = None
+            except Exception:  # noqa: BLE001 - baseline snapshot is best-effort, never block schedule
+                thread_baseline = None
+
+    try:
+        op = await ops.create_scheduled(
+            session,
+            user.id,
+            card_id,
+            content=body.content,
+            scheduled_at=body.scheduled_at,
+            abort_on_thread_change=body.abort_on_thread_change,
+            mark_card_done_on_send=body.mark_card_done_on_send,
+            file_refs=body.file_refs,
+            sequence=body.sequence,
+            idempotency_key=body.idempotency_key,
+            thread_baseline=thread_baseline,
+        )
+    except ops.ScheduledAtInPastError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_scheduled(op)
+
+
+async def _maybe_build_mm_client(session: AsyncSession, user_id: str) -> MattermostClient | None:
+    """Build an MM client from the user's connected account, or None if no
+    usable account is connected. We mirror get_mm_client_for_user but make
+    it non-fatal: schedule-create works even without an MM account
+    (abort-on-change is best-effort)."""
+    settings = get_settings()
+    q = select(ConnectedAccount).where(
+        ConnectedAccount.provider == "mattermost",
+        ConnectedAccount.user_id == user_id,
+    )
+    account = (await session.execute(q)).scalar_one_or_none()
+    if account is None or account.status != "ok":
+        return None
+    meta = account.meta or {}
+    base_url = meta.get("base_url")
+    if not base_url:
+        return None
+    token = decrypt_token(account.token_encrypted, settings.secret_key.get_secret_value())
+    return MattermostClient(base_url, token)
+
+
+async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | None:
+    """Resolve the card's thread root and snapshot reply ids + update_at.
+
+    The runner (`scheduled_runner._detect_thread_change`) compares this
+    snapshot to the live thread on tick-time. Shape:
+      {
+        "root_post_id": str,
+        "root_update_at_ms": int,
+        "reply_ids": list[str],            # in MM's reported order
+        "reply_update_at_ms": list[int],   # parallel to reply_ids
+      }
+    """
+    sd = card.source_data or {}
+    root_id = card.thread_root_id or sd.get("thread_root_id") or card.source_id
+    if not root_id:
+        return None
+    thread = await mm.get_thread(root_id)
+    posts = thread.get("posts") or {}
+    order = thread.get("order") or list(posts.keys())
+    root = posts.get(root_id) or {}
+    if not root:
+        return None
+    reply_ids = [
+        pid for pid in order if pid != root_id and (posts.get(pid) or {}).get("root_id") == root_id
+    ]
+    reply_updates = [int((posts.get(pid) or {}).get("update_at") or 0) for pid in reply_ids]
+    return {
+        "root_post_id": root_id,
+        "root_update_at_ms": int(root.get("update_at") or 0),
+        "reply_ids": reply_ids,
+        "reply_update_at_ms": reply_updates,
+    }
+
+
+@router.get("/api/scheduled-posts")
+async def list_scheduled_posts(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    state: Annotated[str | None, Query(pattern=r"^(pending|cancelled|failed|sent|all)$")] = None,
+) -> ScheduledPostList:
+    rows = await ops.list_all_scheduled(session, user.id, state_filter=state)
+    return ScheduledPostList(items=[_serialize_scheduled(r) for r in rows])
+
+
+@router.get("/api/cards/{card_id}/scheduled-posts")
+async def list_scheduled_for_card(
+    card_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    include_terminal: Annotated[bool, Query()] = False,
+) -> ScheduledPostList:
+    await _ensure_card(session, user.id, card_id)
+    rows = await ops.list_scheduled_for_card(
+        session, user.id, card_id, include_terminal=include_terminal
+    )
+    return ScheduledPostList(items=[_serialize_scheduled(r) for r in rows])
+
+
+@router.delete("/api/scheduled-posts/{op_id}", status_code=204)
+async def cancel_scheduled_post(
+    op_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    try:
+        await ops.cancel_scheduled(session, user.id, op_id)
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="scheduled post not found") from exc
+    except ops.ScheduledPostLockedError as exc:
+        raise HTTPException(status_code=410, detail="post is being sent") from exc
+    await session.commit()
+
+
+@router.patch("/api/scheduled-posts/{op_id}")
+async def patch_scheduled_post(
+    op_id: str,
+    body: ScheduledPostPatch,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> ScheduledPostRead:
+    try:
+        op = await ops.patch_scheduled(
+            session,
+            user.id,
+            op_id,
+            content=body.content,
+            scheduled_at=body.scheduled_at,
+            sequence=body.sequence,
+            file_refs=body.file_refs,
+            abort_on_thread_change=body.abort_on_thread_change,
+        )
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="scheduled post not found") from exc
+    except ops.ScheduledPostLockedError as exc:
+        raise HTTPException(status_code=410, detail="post is being sent or terminal") from exc
+    except ops.ScheduledAtInPastError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_scheduled(op)
+
+
+@router.post("/api/scheduled-posts/{op_id}/send-now")
+async def send_scheduled_now(
+    op_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> ScheduledPostRead:
+    try:
+        op = await ops.schedule_now(session, user.id, op_id)
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="scheduled post not found") from exc
+    except ops.ScheduledPostLockedError as exc:
+        raise HTTPException(status_code=410, detail="post is being sent") from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_scheduled(op)
+
+
+@router.post("/api/scheduled-posts/wipe-done")
+async def wipe_done(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> WipeDoneResponse:
+    deleted = await ops.wipe_done(session, user.id)
+    await session.commit()
+    return WipeDoneResponse(deleted=deleted)
+
+
+# ---------- Outgoing-file uploads -------------------------------------------
+
+
+@router.post(
+    "/api/cards/{card_id}/outgoing-files",
+    status_code=201,
+)
+@limiter.limit("30/minute")
+async def upload_outgoing_file(
+    request: Request,
+    card_id: str,
+    file: Annotated[UploadFile, File(...)],
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> OutgoingFileUpload:
+    await _ensure_card(session, user.id, card_id)
+
+    # Reject oversized uploads at the boundary (header first, then size, then
+    # post-read final guard) so a malicious client cannot force a 100 MB buffer.
+    cl_header = request.headers.get("content-length")
+    if cl_header is not None:
+        try:
+            if int(cl_header) > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="file exceeds 100 MB limit")
+        except ValueError:
+            pass
+    if file.size is not None and file.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="file exceeds 100 MB limit")
+
+    content = await file.read()
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="file exceeds 100 MB limit")
+
+    try:
+        stored = outgoing_files.store_upload(
+            filename=file.filename or "upload.bin",
+            content=content,
+            mime=file.content_type or "application/octet-stream",
+        )
+    except outgoing_files.FileTooLargeError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except outgoing_files.DiskFullError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE, detail=str(exc)
+        ) from exc
+    return OutgoingFileUpload(ref=stored.ref, name=stored.name, mime=stored.mime, size=stored.size)
+
+
+@router.delete("/api/outgoing-files/{ref}", status_code=204)
+async def delete_outgoing_file(
+    ref: str,
+    _user: Annotated[User, Depends(require_user)],
+) -> None:
+    """Delete a not-yet-attached upload. Idempotent: 204 even if the ref is gone.
+
+    We don't check whether the ref is referenced by a row - that would force
+    the client to coordinate composer state with deletes. Instead, attached
+    refs are protected because the row's `files` JSON keeps them; a delete on
+    an attached ref only removes the on-disk bytes, which the tick-loop will
+    detect and fail the row with a clear error.
+    """
+    try:
+        outgoing_files.delete_ref(ref)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

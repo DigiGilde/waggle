@@ -1,0 +1,259 @@
+# Security architectuur
+
+Overzicht van de security-primitieven en design-keuzes in Waggle. Bedoeld
+voor reviewers (interne audit, NCSC, externe consultancy) en voor
+ontwikkelaars die nieuwe security-relevante code toevoegen. Voor
+productie-deploy-stappen en environment-variabelen: zie
+[`deployment.md`](deployment.md).
+
+## Threat model
+
+Single-user single-tenant SaaS-app gehost op de Nederlandse overheids-
+cloud (ZAD / `rijksapp.nl`). De primaire schermwaarde:
+
+- Mattermost-tokens voor het persoonlijke account van de gebruiker
+- OIDC refresh-tokens voor Keycloak-sessie
+- Cookies + sessie-data tijdens login-flow
+- Inhoud van bewaarde Mattermost-berichten (privacy)
+
+De primaire aanvalsvectoren:
+
+- Token-exfiltratie via SQL-injection of file-read
+- XSS / CSRF tegen de SPA
+- Replay-aanvallen op login-tokens
+- Man-in-the-middle op de transport-laag (ZAD-ingress regelt TLS)
+- Compromittering van de ZAD-Keycloak-realm (out-of-scope; aanname:
+  ZAD-platform veiliger dan onze app)
+
+Wat **buiten** scope valt: multi-tenant-isolatie (we zijn single-user),
+geavanceerde DoS-bescherming (ZAD-ingress regelt rate-limiting op
+netwerk-niveau), en gerichte aanvallen op ZAD-infrastructuur.
+
+## Crypto-primitieven
+
+### HKDF-domain-separation
+
+De rauwe `WAGGLE_SECRET_KEY` wordt **nooit** direct gebruikt. Elke
+crypto-context derives een eigen key via HKDF-SHA256 met een unieke
+domein-string. Vier domeinen:
+
+| Domein | Gebruik |
+|---|---|
+| `waggle-fernet-v1` | Fernet-key voor Mattermost-token-encryptie at rest |
+| `waggle-cookie-v1` | itsdangerous `TimedSerializer`-key voor sessie-cookie |
+| `waggle-oidc-refresh-v1` | Fernet-key voor OIDC refresh/access/id-tokens at rest |
+| `waggle-oidc-state-v1` | Starlette `SessionMiddleware`-key voor PKCE-state-cookie |
+
+Bron: `backend/waggle/crypto.py`.
+
+**Waarom**: compromittering van één domein-key impliceert geen toegang tot
+de andere. Bij toevoegen van een nieuw crypto-domein altijd een **nieuwe
+versioned string** (`waggle-<naam>-v1`) gebruiken, nooit een bestaande
+hergebruiken.
+
+### HKDF non-zero salt
+
+`_derive_key` gebruikt `salt=b"waggle-2026"` (vast applicatie-niveau,
+niet rotation-proof). Voorkomt zero-salt-fallback uit RFC 5869.
+Functioneel werkt het ook met `salt=None` mits `WAGGLE_SECRET_KEY` goed
+entropie-rijk is, maar non-zero salt is best-practice.
+
+Bron: `backend/waggle/crypto.py:HKDF_SALT`.
+
+### MultiFernet-rotation
+
+`fernet_for_tokens()` en `_fernet_for_oidc()` returnen optioneel een
+`MultiFernet([new, legacy])` wanneer `secret_legacy` wordt meegegeven.
+Encrypt-pad gebruikt altijd de eerste key (= nieuw), decrypt-pad probeert
+beide in volgorde. Tijdens een sleutelrotatie kan zo elke bestaande
+ciphertext nog gelezen worden terwijl alle nieuwe writes met de nieuwe
+key encrypten.
+
+Operationeel: `WAGGLE_SECRET_KEY_LEGACY` wordt **alleen** gezet tijdens
+het rotation-window (~24u). De `waggle rotate-keys`-CLI re-encrypt alle
+DB-rows in batch; daarna kan `WAGGLE_SECRET_KEY_LEGACY` weg.
+
+Bron: `backend/waggle/crypto.py:fernet_for_tokens` +
+`backend/waggle/admin_cli.py:rotate_keys`.
+
+Cookie-signing volgt hetzelfde pattern via itsdangerous's
+list-of-keys-API in `backend/waggle/auth.py:_serializer`.
+
+### Fernet TTL op OIDC-refresh-tokens
+
+`decrypt_oidc_token` accepteert `ttl_seconds`-parameter. Refresh-tokens
+decrypten alleen als de Fernet-timestamp binnen `oidc_session.expires_at
++ 7 dagen` ligt. Beperkt de window voor stolen-token-replay als een
+backup of DB-dump van een verre datum opduikt.
+
+Bron: `backend/waggle/services/auth_service.py:_refresh_token_ttl`.
+
+## OIDC-validatie (NL GOV profile)
+
+`backend/waggle/integrations/oidc.py:validate_id_token` voert per
+id-token de volgende checks uit:
+
+1. **Signature**: tegen Keycloak's JWKS (60-min cache, stale-fallback bij
+   network-error op JWKS-fetch).
+2. **`iss`**: exact match met `WAGGLE_OIDC_ISSUER`.
+3. **`aud` / `azp`**: client-id moet in `aud`-list of als `azp`.
+4. **`exp`**: authlib-built-in (claim.validate()).
+5. **`iat`**: max 5 min in de toekomst (clock-skew-tolerance).
+6. **`jti`-replay**: in-memory `TTLCache` (default 10000 entries / 600s)
+   houdt eerder geziene `jti`-waarden bij. Hergebruik = reject.
+   Configureerbaar via `WAGGLE_OIDC_JTI_CACHE_MAXSIZE` +
+   `_TTL_SECONDS`.
+7. **`acr`** (optioneel): wanneer `WAGGLE_OIDC_REQUIRED_ACR` gezet is,
+   moet `claims["acr"]` exact matchen. Tegelijk wordt het niveau
+   aangevraagd in de authorization-request (`acr_values=`).
+8. **`nonce`** (optioneel): wanneer de caller een `expected_nonce`
+   meegeeft, moet `claims["nonce"]` matchen. Voor refresh-flow waar geen
+   nonce is, wordt deze check overgeslagen.
+
+Login-init genereert per request een verse nonce via
+`secrets.token_urlsafe(32)`, slaat het op in de PKCE-state-cookie en
+stuurt het mee in `authorize_redirect()`. Bij callback wordt de
+opgeslagen nonce vergeleken met de `nonce`-claim in het id-token.
+
+Bron: `backend/waggle/api/auth.py:login` + `callback`.
+
+## Transport + middleware
+
+### Origin-validatie (CSRF)
+
+Alle muterende verbs (POST/PUT/PATCH/DELETE) checken `Origin` tegen
+`WAGGLE_ALLOWED_ORIGINS`. Mismatched origin = 403. Servicepaden
+(backchannel-logout, etc.) zijn in `CSRF_EXEMPT_PATHS` uitgesloten.
+
+Bron: `backend/waggle/api/middleware.py:make_origin_middleware`.
+
+### Sec-Fetch-Site (CSRF defense-in-depth)
+
+Voor moderne browsers wordt de `Sec-Fetch-Site` request-header
+gecheckt: `cross-site` op een muterend verb → 403. Niet-spoofable
+vanuit JavaScript, dus betrouwbaarder dan Origin alleen. Missing header
+(oudere clients) valt door naar de Origin-check.
+
+Bron: `backend/waggle/api/middleware.py` (zelfde middleware-functie).
+
+### Rate-limiting (per-IP)
+
+`slowapi` met `key_func=get_remote_address` op:
+
+- `/api/auth/login`: 20/hour
+- `/api/me` DELETE: 3/hour
+- Export: 5/hour
+- Import: 10/hour
+
+Vereist `--forwarded-allow-ips` op uvicorn zodat het echte client-IP uit
+`X-Forwarded-For` (gezet door ZAD-ingress) wordt gebruikt - anders zou
+elke request hetzelfde proxy-pod-IP zien en zouden alle clients één
+rate-limit-bucket delen.
+
+Configureerbaar via `WAGGLE_FORWARDED_ALLOW_IPS` env-var.
+
+### Logging PII-redactie
+
+Een `RedactingFilter` op de root logger redact tokens, Cookie-values,
+Set-Cookie, en `Authorization`-headers in alle log-records. Patterns:
+
+- `Authorization: Bearer <token>` → `Authorization: Bearer REDACTED`
+- `Cookie: name=value` → `Cookie: name=REDACTED`
+- `token=value` / `token: value` → `token=REDACTED`
+
+Filter swallows regex-errors zonder de log-record te droppen.
+
+Bron: `backend/waggle/logging_config.py:RedactingFilter`.
+
+## Sessie-cookies
+
+`SessionMiddleware` (Starlette) voor PKCE-state tijdens OIDC-redirect:
+
+- 10 minuten TTL
+- `HttpOnly`, `SameSite=Lax`
+- `Secure` flag automatisch in productie (`WAGGLE_ENVIRONMENT=production`)
+- Signed met `oidc_state_signing_key(secret)` - eigen HKDF-domein
+
+Post-auth-sessie (`waggle_session`):
+
+- 30 dagen TTL (configureerbaar via `WAGGLE_COOKIE_MAX_AGE`)
+- `HttpOnly`, `SameSite=Lax`, `Secure` in prod
+- itsdangerous `TimedSerializer` met `cookie_signing_key(secret)`
+
+## Frontend-side CSP
+
+Nginx serveert de SPA met strict CSP (geen `'unsafe-inline'`):
+
+```
+default-src 'self';
+script-src 'self';
+style-src 'self';
+img-src 'self' data:;
+font-src 'self' data:;
+connect-src 'self' ${OIDC_ISSUER};
+frame-ancestors 'none';
+frame-src 'none';
+object-src 'none';
+media-src 'none';
+worker-src 'self';
+base-uri 'self';
+form-action 'self' ${OIDC_ISSUER};
+upgrade-insecure-requests
+```
+
+Plus zeven andere security-headers: HSTS met preload-token, X-Frame,
+X-Content-Type, Referrer-Policy, Permissions-Policy, COOP, CORP. Zie
+`containers/frontend/default.conf.template`.
+
+## Sleutelrotatie
+
+Stap-voor-stap-procedure: zie `docs/deployment.md` sectie
+"Sleutelrotatie".
+
+## Coordinated Vulnerability Disclosure
+
+`/.well-known/security.txt` redirect naar
+`https://www.ncsc.nl/.well-known/security.txt` (NCSC voert het
+CVD-proces uit voor Rijksoverheid). Configuratie in
+`containers/frontend/default.conf.template` (nginx) +
+`backend/waggle/main.py` (FastAPI-route, fallback voor lokale dev). Zie
+`SECURITY.md` voor disclosure-policy.
+
+## Security-scanning in CI
+
+`.forgejo/workflows/security-scan.yaml` draait op elke push + PR +
+weekly cron:
+
+- `pip-audit`: Python SCA via OSV
+- `bandit`: Python SAST
+- `npm audit`: JS SCA
+- `trivy fs`: filesystem CVE-scan
+- `syft`: SBOM-generatie (SPDX + CycloneDX als artifact)
+
+Plus `trivy image` in de build-containers-workflow op de gebouwde
+images, vóór de push naar de registry.
+
+Tool-versies zijn gepind met `# renovate:`-markers; Renovate raised
+weekly PRs voor versie-bumps.
+
+## Audit-trail
+
+`audit_events` SQL-tabel logt:
+
+- Login / logout
+- Token-encryptie / decryptie (slechts metadata, niet content)
+- Account-deletes
+- Failed auth-pogingen (rate-limit-trigger)
+
+Retentie: 90 dagen (configureerbaar via `WAGGLE_AUDIT_RETENTION_DAYS`).
+Nightly `audit_purge`-background-loop verwijdert oudere rijen.
+
+## Verdere referenties
+
+- `docs/deployment.md` - operationele go-live-checklist
+- `SECURITY.md` - CVD-policy
+- `CONTRIBUTING.md` - secure-coding-conventies
+- `.forgejo/workflows/security-scan.yaml` - CI-scans
+- `backend/waggle/crypto.py` - alle crypto-primitieven
+- `backend/waggle/integrations/oidc.py` - OIDC-validatie
+- `containers/frontend/default.conf.template` - frontend CSP + headers

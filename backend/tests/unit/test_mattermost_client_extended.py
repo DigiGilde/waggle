@@ -1,0 +1,780 @@
+"""Extended tests for waggle.integrations.mattermost.
+
+Covers branches and helpers not exercised by test_mattermost_client.py:
+- verify_token (success / 401 / 5xx)
+- list_flagged_post_ids (filter by category / 401)
+- get_posts_bulk (empty input, dict / list / unexpected payload, 401)
+- get_thread (success, non-dict payload, 401)
+- get_users_by_ids (empty input, list/non-list payload, 401, skip non-dict items, missing/empty id)
+- get_channel (success + cache hit / cache miss after expiry)
+- get_team_name (empty team_id, success + cache, expired cache)
+- get_user_short (success + cache, fallback display_name)
+- get_my_first_team_name (empty / first team, cache, 401)
+- upload_file (413 with non-JSON body, generic >=400)
+- create_post / add_reaction / remove_reaction (>=400 paths)
+- build_permalink (with/without team)
+- _classify_kind / _extract_files (image/pdf/other, malformed inputs)
+"""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+
+from waggle.integrations.mattermost import (
+    IMAGE_MIME_TYPES,
+    MattermostClient,
+    MattermostError,
+    MattermostTokenInvalidError,
+    MMFile,
+    _classify_kind,
+    _extract_files,
+)
+
+
+def _make_client(handler) -> MattermostClient:
+    transport = httpx.MockTransport(handler)
+    return MattermostClient("https://mm.example.org/api/v4", "tok", transport=transport)
+
+
+# --------------------------------------------------------------------------- #
+# verify_token
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_verify_token_returns_user_with_full_name() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v4/users/me"
+        return httpx.Response(
+            200,
+            json={
+                "id": "u1",
+                "username": "alice",
+                "first_name": "Alice",
+                "last_name": "Adams",
+            },
+        )
+
+    client = _make_client(handler)
+    user = await client.verify_token()
+    assert user.id == "u1"
+    assert user.username == "alice"
+    assert user.display_name == "Alice Adams"
+
+
+@pytest.mark.asyncio
+async def test_verify_token_falls_back_to_username_when_names_empty() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"id": "u1", "username": "bob"})
+
+    client = _make_client(handler)
+    user = await client.verify_token()
+    assert user.display_name == "bob"
+
+
+@pytest.mark.asyncio
+async def test_verify_token_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.verify_token()
+
+
+@pytest.mark.asyncio
+async def test_verify_token_raises_on_500() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.verify_token()
+
+
+# --------------------------------------------------------------------------- #
+# list_flagged_post_ids
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_list_flagged_post_ids_filters_by_category() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v4/users/u1/preferences/flagged_post"
+        return httpx.Response(
+            200,
+            json=[
+                {"category": "flagged_post", "name": "p1"},
+                {"category": "other", "name": "p2"},
+                {"category": "flagged_post", "name": "p3"},
+            ],
+        )
+
+    client = _make_client(handler)
+    ids = await client.list_flagged_post_ids("u1")
+    assert ids == ["p1", "p3"]
+
+
+@pytest.mark.asyncio
+async def test_list_flagged_post_ids_handles_null_body() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        # The MM server can return `null` when the user has zero preferences.
+        return httpx.Response(200, content=b"null", headers={"content-type": "application/json"})
+
+    client = _make_client(handler)
+    assert await client.list_flagged_post_ids("u1") == []
+
+
+@pytest.mark.asyncio
+async def test_list_flagged_post_ids_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.list_flagged_post_ids("u1")
+
+
+# --------------------------------------------------------------------------- #
+# get_posts_bulk
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_posts_bulk_empty_short_circuits() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("HTTP must not be called when post_ids is empty")
+
+    client = _make_client(handler)
+    assert await client.get_posts_bulk([]) == {}
+
+
+@pytest.mark.asyncio
+async def test_get_posts_bulk_supports_flat_list_payload() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "p1",
+                    "channel_id": "c1",
+                    "user_id": "u1",
+                    "message": "hi",
+                    "create_at": 1,
+                    "root_id": "",
+                }
+            ],
+        )
+
+    client = _make_client(handler)
+    posts = await client.get_posts_bulk(["p1"])
+    assert "p1" in posts
+    assert posts["p1"].message == "hi"
+
+
+@pytest.mark.asyncio
+async def test_get_posts_bulk_unexpected_payload_returns_empty() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        # Neither dict nor list — exercises the `iterable = []` fallback.
+        return httpx.Response(200, json="oops")
+
+    client = _make_client(handler)
+    assert await client.get_posts_bulk(["p1"]) == {}
+
+
+@pytest.mark.asyncio
+async def test_get_posts_bulk_dict_with_no_posts_key() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"order": []})
+
+    client = _make_client(handler)
+    assert await client.get_posts_bulk(["p1"]) == {}
+
+
+@pytest.mark.asyncio
+async def test_get_posts_bulk_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.get_posts_bulk(["p1"])
+
+
+@pytest.mark.asyncio
+async def test_get_posts_bulk_extracts_files_and_reply_count() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "order": ["p1"],
+                "posts": {
+                    "p1": {
+                        "id": "p1",
+                        "channel_id": "c1",
+                        "user_id": "u1",
+                        "message": "msg",
+                        "create_at": 1,
+                        "root_id": "",
+                        "reply_count": 3,
+                        "metadata": {
+                            "files": [
+                                {
+                                    "id": "f1",
+                                    "name": "pic.png",
+                                    "mime_type": "image/png",
+                                    "width": 10,
+                                    "height": 20,
+                                    "size": 30,
+                                }
+                            ]
+                        },
+                    }
+                },
+            },
+        )
+
+    client = _make_client(handler)
+    posts = await client.get_posts_bulk(["p1"])
+    p = posts["p1"]
+    assert p.reply_count == 3
+    assert len(p.files) == 1
+    assert p.files[0].kind == "image"
+
+
+# --------------------------------------------------------------------------- #
+# get_thread
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_thread_returns_full_payload() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v4/posts/p1/thread"
+        return httpx.Response(200, json={"order": ["p1"], "posts": {"p1": {}}})
+
+    client = _make_client(handler)
+    data = await client.get_thread("p1")
+    assert data == {"order": ["p1"], "posts": {"p1": {}}}
+
+
+@pytest.mark.asyncio
+async def test_get_thread_returns_empty_skeleton_for_non_dict() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[1, 2, 3])
+
+    client = _make_client(handler)
+    data = await client.get_thread("p1")
+    assert data == {"order": [], "posts": {}}
+
+
+@pytest.mark.asyncio
+async def test_get_thread_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.get_thread("p1")
+
+
+# --------------------------------------------------------------------------- #
+# get_users_by_ids
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_users_by_ids_empty_short_circuits() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("must not call HTTP when input is empty")
+
+    client = _make_client(handler)
+    assert await client.get_users_by_ids([]) == {}
+
+
+@pytest.mark.asyncio
+async def test_get_users_by_ids_returns_mapping_skips_invalid() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path == "/api/v4/users/ids"
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "u1", "username": "alice"},
+                "not-a-dict",
+                {"id": "", "username": "ghost"},
+                {"id": 123, "username": "wrong-type"},
+                {"username": "no-id"},
+                {"id": "u2", "username": "bob"},
+            ],
+        )
+
+    client = _make_client(handler)
+    out = await client.get_users_by_ids(["u1", "u2"])
+    assert set(out) == {"u1", "u2"}
+
+
+@pytest.mark.asyncio
+async def test_get_users_by_ids_returns_empty_when_payload_not_list() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"unexpected": True})
+
+    client = _make_client(handler)
+    assert await client.get_users_by_ids(["u1"]) == {}
+
+
+@pytest.mark.asyncio
+async def test_get_users_by_ids_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.get_users_by_ids(["u1"])
+
+
+# --------------------------------------------------------------------------- #
+# get_channel + cache
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_channel_caches_result() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "id": "c1",
+                "name": "general",
+                "display_name": "General",
+                "team_id": "t1",
+                "type": "O",
+            },
+        )
+
+    client = _make_client(handler)
+    a = await client.get_channel("c1")
+    b = await client.get_channel("c1")
+    assert calls["n"] == 1  # second call hit the cache
+    assert a is b
+    assert a.name == "general"
+
+
+@pytest.mark.asyncio
+async def test_get_channel_refreshes_when_cache_expired() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "id": "c1",
+                "name": f"general-{calls['n']}",
+                "display_name": "G",
+                "team_id": "t1",
+                "type": "P",
+            },
+        )
+
+    client = _make_client(handler)
+    await client.get_channel("c1", ttl=0)  # ttl=0 means always expired
+    await client.get_channel("c1", ttl=0)
+    assert calls["n"] == 2
+
+
+# --------------------------------------------------------------------------- #
+# get_team_name + cache
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_team_name_returns_empty_when_team_id_empty() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("must not hit HTTP when team_id is empty")
+
+    client = _make_client(handler)
+    assert await client.get_team_name("") == ""
+
+
+@pytest.mark.asyncio
+async def test_get_team_name_caches() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={"id": "t1", "name": "engineering"})
+
+    client = _make_client(handler)
+    n1 = await client.get_team_name("t1")
+    n2 = await client.get_team_name("t1")
+    assert n1 == "engineering"
+    assert n2 == "engineering"
+    assert calls["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_get_team_name_refreshes_when_expired() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={"id": "t1", "name": "engineering"})
+
+    client = _make_client(handler)
+    await client.get_team_name("t1", ttl=0)
+    await client.get_team_name("t1", ttl=0)
+    assert calls["n"] == 2
+
+
+# --------------------------------------------------------------------------- #
+# get_user_short + cache
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_user_short_caches_and_builds_display_name() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "id": "u1",
+                "username": "alice",
+                "first_name": "Alice",
+                "last_name": "Adams",
+            },
+        )
+
+    client = _make_client(handler)
+    a = await client.get_user_short("u1")
+    b = await client.get_user_short("u1")
+    assert calls["n"] == 1
+    assert a is b
+    assert a.display_name == "Alice Adams"
+
+
+@pytest.mark.asyncio
+async def test_get_user_short_falls_back_to_username() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"id": "u1", "username": "carol"})
+
+    client = _make_client(handler)
+    user = await client.get_user_short("u1")
+    assert user.display_name == "carol"
+
+
+@pytest.mark.asyncio
+async def test_get_user_short_refreshes_when_expired() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json={"id": "u1", "username": "alice"})
+
+    client = _make_client(handler)
+    await client.get_user_short("u1", ttl=0)
+    await client.get_user_short("u1", ttl=0)
+    assert calls["n"] == 2
+
+
+# --------------------------------------------------------------------------- #
+# get_my_first_team_name
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_get_my_first_team_name_returns_first_and_caches() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json=[
+                {"id": "t1", "name": "engineering"},
+                {"id": "t2", "name": "sales"},
+            ],
+        )
+
+    client = _make_client(handler)
+    a = await client.get_my_first_team_name()
+    b = await client.get_my_first_team_name()
+    assert a == "engineering"
+    assert b == "engineering"
+    assert calls["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_get_my_first_team_name_returns_empty_when_no_teams() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[])
+
+    client = _make_client(handler)
+    assert await client.get_my_first_team_name() == ""
+
+
+@pytest.mark.asyncio
+async def test_get_my_first_team_name_refreshes_on_expiry() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(200, json=[{"id": "t1", "name": f"team-{calls['n']}"}])
+
+    client = _make_client(handler)
+    a = await client.get_my_first_team_name(ttl=0)
+    b = await client.get_my_first_team_name(ttl=0)
+    assert a == "team-1"
+    assert b == "team-2"
+
+
+@pytest.mark.asyncio
+async def test_get_my_first_team_name_handles_null_body() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"null", headers={"content-type": "application/json"})
+
+    client = _make_client(handler)
+    assert await client.get_my_first_team_name() == ""
+
+
+@pytest.mark.asyncio
+async def test_get_my_first_team_name_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.get_my_first_team_name()
+
+
+# --------------------------------------------------------------------------- #
+# upload_file edge cases
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_upload_file_413_with_non_json_body_uses_default_message() -> None:
+    """When MM returns 413 with a body that isn't JSON, fall back to a default."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        # Plain text -> r.json() raises -> the except branch fires.
+        return httpx.Response(413, text="payload too large")
+
+    from waggle.integrations.mattermost import MattermostFileTooLargeError
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostFileTooLargeError) as exc:
+        await client.upload_file(channel_id="c", filename="x.bin", content=b"x")
+    assert "file too large" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_upload_file_500_raises_generic_error() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"message": "boom"})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostError) as exc:
+        await client.upload_file(channel_id="c", filename="x.bin", content=b"x")
+    msg = str(exc.value)
+    assert "HTTP 500" in msg
+    # Don't leak server-side detail.
+    assert "boom" not in msg
+
+
+# --------------------------------------------------------------------------- #
+# create_post error path
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_create_post_raises_on_500_without_leaking_body() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"message": "kaboom"})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostError) as exc:
+        await client.create_post(channel_id="c", message="hi")
+    msg = str(exc.value)
+    assert "create_post failed" in msg
+    assert "kaboom" not in msg
+
+
+# --------------------------------------------------------------------------- #
+# add_reaction error paths
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_add_reaction_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.add_reaction(user_id="u", post_id="p", emoji_name="x")
+
+
+@pytest.mark.asyncio
+async def test_add_reaction_raises_on_500() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostError) as exc:
+        await client.add_reaction(user_id="u", post_id="p", emoji_name="x")
+    assert "add_reaction failed" in str(exc.value)
+
+
+# --------------------------------------------------------------------------- #
+# remove_reaction error paths
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_raises_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.remove_reaction(user_id="u", post_id="p", emoji_name="x")
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_raises_on_500() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={})
+
+    client = _make_client(handler)
+    with pytest.raises(MattermostError) as exc:
+        await client.remove_reaction(user_id="u", post_id="p", emoji_name="x")
+    assert "remove_reaction failed" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_accepts_204() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(204)
+
+    client = _make_client(handler)
+    # Must not raise.
+    await client.remove_reaction(user_id="u", post_id="p", emoji_name="x")
+
+
+# --------------------------------------------------------------------------- #
+# build_permalink
+# --------------------------------------------------------------------------- #
+
+
+def test_build_permalink_strips_api_v4_and_uses_team() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(500))
+    client = MattermostClient("https://mm.example.org/api/v4", "tok", transport=transport)
+    assert client.build_permalink("eng", "p1") == "https://mm.example.org/eng/pl/p1"
+
+
+def test_build_permalink_without_team_uses_pl_route() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(500))
+    client = MattermostClient("https://mm.example.org/api/v4", "tok", transport=transport)
+    assert client.build_permalink("", "p1") == "https://mm.example.org/pl/p1"
+
+
+def test_build_permalink_when_base_url_has_no_api_suffix() -> None:
+    transport = httpx.MockTransport(lambda r: httpx.Response(500))
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    # `/api/v4` is absent so removesuffix is a no-op; team route should still build.
+    assert client.build_permalink("eng", "p1") == "https://mm.example.org/eng/pl/p1"
+
+
+# --------------------------------------------------------------------------- #
+# _classify_kind / _extract_files
+# --------------------------------------------------------------------------- #
+
+
+def test_classify_kind_pdf() -> None:
+    assert _classify_kind("application/pdf") == "pdf"
+
+
+def test_classify_kind_image() -> None:
+    assert _classify_kind("image/png") == "image"
+
+
+def test_classify_kind_other() -> None:
+    assert _classify_kind("application/zip") == "other"
+
+
+def test_classify_kind_empty() -> None:
+    assert _classify_kind("") == "other"
+
+
+def test_image_mime_types_constants() -> None:
+    # Ensure the public set mirrors what _classify_kind would call "image".
+    assert "image/png" in IMAGE_MIME_TYPES
+    assert "image/svg+xml" in IMAGE_MIME_TYPES
+
+
+def test_extract_files_no_metadata() -> None:
+    assert _extract_files({}) == []
+
+
+def test_extract_files_files_not_a_list() -> None:
+    assert _extract_files({"metadata": {"files": "oops"}}) == []
+
+
+def test_extract_files_skips_non_dict_entries() -> None:
+    out = _extract_files({"metadata": {"files": ["x", 42, None]}})
+    assert out == []
+
+
+def test_extract_files_skips_entries_without_id() -> None:
+    out = _extract_files(
+        {
+            "metadata": {
+                "files": [
+                    {"name": "no-id.png", "mime_type": "image/png"},
+                    {"id": "", "name": "empty.png", "mime_type": "image/png"},
+                    {"id": 123, "name": "wrong-type.png", "mime_type": "image/png"},
+                ]
+            }
+        }
+    )
+    assert out == []
+
+
+def test_extract_files_keeps_valid_entry_and_classifies() -> None:
+    out = _extract_files(
+        {
+            "metadata": {
+                "files": [
+                    {
+                        "id": "f1",
+                        "name": "doc.pdf",
+                        "mime_type": "application/pdf",
+                        "size": 100,
+                        "width": "ignored-string",  # not int -> dropped to None
+                        "height": 30,
+                    }
+                ]
+            }
+        }
+    )
+    assert len(out) == 1
+    f = out[0]
+    assert isinstance(f, MMFile)
+    assert f.kind == "pdf"
+    assert f.width is None  # non-int dropped
+    assert f.height == 30
+    assert f.size == 100
+
+
+def test_extract_files_handles_missing_mime_type() -> None:
+    out = _extract_files({"metadata": {"files": [{"id": "f1", "name": "x.bin"}]}})
+    assert len(out) == 1
+    assert out[0].mime_type == ""
+    assert out[0].kind == "other"

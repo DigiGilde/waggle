@@ -1,0 +1,133 @@
+[project]
+name = "waggle"
+version = "0.1.0"
+description = "Waggle — persoonlijk command-centrum voor Mattermost-saved-posts"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "sqlalchemy[asyncio]>=2.0.35",
+    "aiosqlite>=0.20.0",
+    "asyncpg>=0.30.0",
+    "alembic>=1.13.3",
+    "pydantic>=2.9.0",
+    "pydantic-settings>=2.6.0",
+    "httpx>=0.27.0",
+    "cryptography>=43.0.0",
+    "itsdangerous>=2.2.0",
+    "slowapi>=0.1.9",
+    "structlog>=24.4.0",
+    "typer>=0.12.5",
+    "python-multipart>=0.0.27",
+    "authlib>=1.6.0",
+    "cachetools>=5.3.0,<6.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.3",
+    "pytest-asyncio>=0.24.0",
+    "pytest-cov>=5.0.0",
+    "pytest-xdist>=3.6.1",
+    "ruff>=0.7.0",
+    "anyio>=4.6.0",
+    "ty>=0.0.34",
+    "pip-audit>=2.7.0,<3.0",
+]
+
+[project.scripts]
+waggle = "waggle.admin_cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+addopts = "-ra --tb=short"
+pythonpath = ["."]
+filterwarnings = [
+    # authlib.jose is deprecated in authlib 1.7+ in favour of joserfc,
+    # but still supported until 2.0. The starlette OAuth integration still
+    # depends on it internally, so suppress in tests.
+    "ignore:authlib.jose module is deprecated:DeprecationWarning",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["alembic/versions"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",     # pyflakes + pycodestyle
+    "I",               # isort
+    "N",               # pep8-naming
+    "UP",              # pyupgrade
+    "B",               # bugbear
+    "C4",              # comprehensions
+    "SIM",             # simplify
+    "FAST",            # FastAPI-specific
+    "ASYNC",           # async/await
+    "S",               # bandit
+    "RUF",             # ruff-specifiek
+    "DTZ",             # timezone-aware datetime
+    "A",               # builtin shadowing
+    "PIE",             # misc cleanup
+    "BLE",             # blind-except (silent error swallowing is a security smell)
+    "LOG",             # logging API misuse (no f-strings, no .format())
+    "G",               # logging-format-string hygiene (LogRecord %s args)
+    "TRY",             # try/except hygiene
+    "T20",             # no print() in production code
+    "ERA",             # no commented-out code
+    "PT",              # pytest conventions
+    "RET",             # return-statement smells
+    "PTH",             # prefer pathlib
+]
+ignore = [
+    "B008",            # Depends() in function defaults — FastAPI idiom
+    "TRY003",          # long messages on raise; clearer than custom exception classes
+    "TRY300",          # else-after-return-in-try; wraps try/except in a cosmetic else
+    "TRY301",          # raise-within-try; the FastAPI HTTPException pattern relies on it
+]
+
+[tool.ruff.lint.per-file-ignores]
+# S101/S105/S106: assert + hardcoded passwords are normal in tests.
+# C408/SIM105: stylistic preferences that hurt clarity in fixtures.
+# PT011: pytest.raises(X) without `match=`; tests have explicit assertions on
+#   raised state. This rule is test-only - keep it scoped to the tests dir.
+"tests/**/*.py" = ["S101", "S105", "S106", "C408", "SIM105", "PT011"]
+
+[tool.ty.src]
+# ty checks production code only. Tests are linted by ruff but skipped here
+# because the test-suite legitimately accesses post-assert nullable values
+# and feeds None into edge-case fixtures, both of which read as type errors.
+include = ["waggle"]
+
+[tool.coverage.run]
+source = ["waggle"]
+branch = true
+parallel = true
+data_file = ".coverage"
+# SQLAlchemy async + httpx ASGI client run hot paths under a greenlet shim; without
+# this, coverage.py's default thread-tracer misses the final return statements of
+# async route handlers (e.g. waggle.api.sync.sync_status). Adding "greenlet"
+# alongside "thread" makes those measurements stable.
+concurrency = ["thread", "greenlet"]
+
+[tool.coverage.paths]
+source = ["waggle", "*/waggle"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 100
+precision = 2
+exclude_also = [
+    "if TYPE_CHECKING:",
+    'if __name__ == .__main__.:',
+    "pragma: no cover",
+]

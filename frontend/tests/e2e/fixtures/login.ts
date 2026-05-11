@@ -1,0 +1,41 @@
+import type { APIRequestContext, Page } from '@playwright/test';
+
+/**
+ * Dev-mode login helper for e2e tests.
+ *
+ * Phase 3 removed the password form from Login.vue (production uses OIDC).
+ * POST /api/auth/login still exists as a dev-only sign-cookie endpoint when
+ * WAGGLE_DEV_SYNTHETIC_AUTH=1 (set by start-stack.sh); it takes no body and
+ * mints a synthetic-user session.
+ */
+export async function login(page: Page): Promise<void> {
+  const res = await page.request.post('/api/auth/login');
+  if (!res.ok()) {
+    throw new Error(`dev-login failed: ${res.status()} ${await res.text()}`);
+  }
+  await page.goto('/');
+}
+
+/**
+ * Look up the DB card-id (UUID) by the source_id that was sent in an import
+ * bundle. Import generates fresh UUIDs for inserted cards (so the same
+ * bundle can be imported by multiple users without colliding on the global
+ * UNIQUE id), so tests cannot rely on the bundle's `id` matching what ends
+ * up in the rendered DOM or the API.
+ */
+export async function findCardIdBySourceId(
+  request: APIRequestContext,
+  sourceId: string,
+): Promise<string> {
+  // Reading-list cards are returned by a separate endpoint, so check both.
+  for (const url of ['/api/cards?limit=200', '/api/cards/reading-list']) {
+    const resp = await request.get(url);
+    if (!resp.ok()) {
+      throw new Error(`${url} lookup failed: ${resp.status()} ${await resp.text()}`);
+    }
+    const body = (await resp.json()) as { items: Array<{ id: string; source_id: string }> };
+    const card = body.items.find((c) => c.source_id === sourceId);
+    if (card) return card.id;
+  }
+  throw new Error(`no card found with source_id=${sourceId}`);
+}

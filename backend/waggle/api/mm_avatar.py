@@ -1,0 +1,215 @@
+"""Mattermost avatar and file proxy.
+
+Proxies avatars/files via the linked MM token so the frontend never has to.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated
+from urllib.parse import quote, unquote
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Response
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config import Settings
+from ..crypto import decrypt_token
+from ..models import ConnectedAccount, User
+from ..security import validate_base_url_safe
+from .deps import db_session, require_user, settings_dep
+
+router = APIRouter(prefix="/api/mm", tags=["mattermost"])
+
+_AVATAR_CACHE_SECONDS = 86400
+# MM file ids are immutable, so a 24h cache never serves stale content.
+_FILE_CACHE_SECONDS = 86400
+_PLACEHOLDER_AVATAR_CACHE_SECONDS = 60
+
+# 1x1 transparent PNG, used as a placeholder when an avatar response has an
+# unsupported content-type.
+_TRANSPARENT_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000d49444154789c63000100000005000100"
+    "0d0a2db40000000049454e44ae426082"
+)
+
+_AVATAR_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+_INLINE_MIMES = frozenset(
+    {
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "application/pdf",
+        "text/plain",
+    }
+)
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+async def _require_mm_account(
+    session: AsyncSession, settings: Settings, user_id: str
+) -> tuple[str, str]:
+    """Return (base_url, decrypted_token) for the user's linked MM account, or raise."""
+    q = select(ConnectedAccount).where(
+        ConnectedAccount.provider == "mattermost",
+        ConnectedAccount.user_id == user_id,
+    )
+    account = (await session.execute(q)).scalar_one_or_none()
+    if account is None or account.status != "ok":
+        raise HTTPException(status_code=404, detail="mattermost not linked")
+    meta = account.meta or {}
+    base_url = meta.get("base_url")
+    if not base_url:
+        raise HTTPException(status_code=500, detail="base_url missing")
+    try:
+        validate_base_url_safe(base_url)
+    except ValueError as exc:
+        # Defense-in-depth: do not echo the URL back in the response.
+        raise HTTPException(status_code=500, detail="base_url invalid") from exc
+    token = decrypt_token(account.token_encrypted, settings.secret_key.get_secret_value())
+    return base_url, token
+
+
+def _make_http_client(base_url: str, token: str, timeout: float) -> httpx.AsyncClient:
+    """Build the upstream httpx client. Tests monkeypatch this to inject MockTransport."""
+    return httpx.AsyncClient(
+        base_url=base_url.rstrip("/"),
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=timeout,
+    )
+
+
+def _sanitize_filename(name: str | None) -> str:
+    if not name:
+        return "download"
+    cleaned = name.replace("/", "_").replace("\\", "_").replace("\x00", "")
+    cleaned = _CONTROL_CHARS_RE.sub("", cleaned)
+    cleaned = cleaned.strip()
+    # Reject all-dot names (".", "..") — they would be valid path components.
+    if not cleaned or set(cleaned) <= {"."}:
+        return "download"
+    if len(cleaned) > 255:
+        cleaned = cleaned[:255]
+    return cleaned
+
+
+def _ascii_fallback_filename(name: str) -> str:
+    encoded = name.encode("ascii", errors="replace").decode("ascii")
+    # ?-substituted chars + quotes/backslashes break the legacy quoted-string.
+    return encoded.replace("?", "_").replace('"', "_").replace("\\", "_")
+
+
+def _content_disposition(mime: str, filename: str | None) -> str:
+    if mime in _INLINE_MIMES:
+        return "inline"
+    safe = _sanitize_filename(filename)
+    ascii_name = _ascii_fallback_filename(safe)
+    quoted = quote(safe, safe="")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
+
+
+def _extract_upstream_filename(headers: httpx.Headers) -> str | None:
+    raw = headers.get("content-disposition", "")
+    if not raw:
+        return None
+    # Prefer RFC 5987 filename*= when present. unquote uses errors="replace"
+    # by default, so it never raises on malformed input.
+    m = re.search(r"filename\*\s*=\s*[^']*''([^;]+)", raw)
+    if m:
+        return unquote(m.group(1).strip())
+    m = re.search(r'filename\s*=\s*"([^"]+)"', raw)
+    if m:
+        return m.group(1)
+    m = re.search(r"filename\s*=\s*([^;]+)", raw)
+    if m:
+        return m.group(1).strip()
+    return None
+
+
+@router.get("/avatar/{user_id}")
+async def mm_avatar(
+    user_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Response:
+    # Restrict user_id to alphanumerics to prevent URL injection upstream.
+    if not user_id.isalnum() or len(user_id) > 32:
+        raise HTTPException(status_code=400, detail="invalid user_id")
+
+    base_url, token = await _require_mm_account(session, settings, user.id)
+
+    async with _make_http_client(base_url, token, 15.0) as client:
+        r = await client.get(f"/users/{user_id}/image")
+        if r.status_code == 401:
+            raise HTTPException(status_code=401, detail="token invalid")
+        if r.status_code == 404:
+            raise HTTPException(status_code=404, detail="user not found")
+        r.raise_for_status()
+
+    content_type = r.headers.get("content-type", "image/png").split(";")[0].strip().lower()
+    if content_type not in _AVATAR_MIMES:
+        # Placeholder PNG instead of 404 so the UI never shows a broken-image
+        # icon. Short cache so a real avatar appears soon after upload.
+        return Response(
+            content=_TRANSPARENT_PNG,
+            media_type="image/png",
+            headers={
+                "Cache-Control": f"public, max-age={_PLACEHOLDER_AVATAR_CACHE_SECONDS}",
+            },
+        )
+
+    return Response(
+        content=r.content,
+        media_type=content_type,
+        headers={
+            "Cache-Control": f"private, max-age={_AVATAR_CACHE_SECONDS}",
+        },
+    )
+
+
+@router.get("/file/{file_id}")
+async def mm_file(
+    file_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Response:
+    # MM file_ids are alphanumeric 26-char strings; strict filtering blocks
+    # URL injection / path traversal in the upstream call.
+    if not file_id.isalnum() or len(file_id) > 32:
+        raise HTTPException(status_code=400, detail="invalid file_id")
+
+    base_url, token = await _require_mm_account(session, settings, user.id)
+
+    async with _make_http_client(base_url, token, 30.0) as client:
+        r = await client.get(f"/files/{file_id}")
+        if r.status_code == 401:
+            raise HTTPException(status_code=401, detail="token invalid")
+        if r.status_code == 404:
+            raise HTTPException(status_code=404, detail="file not found")
+        r.raise_for_status()
+
+    content_type = r.headers.get("content-type", "application/octet-stream").split(";")[0].strip()
+
+    # Inline-safe MIMEs render in a tab; everything else (incl. svg/html/js,
+    # office docs, archives) is forced to download. Combined with nosniff +
+    # CSP, attachment disposition prevents the browser from executing the
+    # bytes as same-origin active content.
+    upstream_filename = _extract_upstream_filename(r.headers)
+    disposition = _content_disposition(content_type, upstream_filename)
+
+    return Response(
+        content=r.content,
+        media_type=content_type,
+        headers={
+            "Cache-Control": f"private, max-age={_FILE_CACHE_SECONDS}",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": disposition,
+        },
+    )

@@ -1,0 +1,254 @@
+import { expect, test } from '@playwright/test';
+
+import { MAX_VISIBLE_ATTACHMENTS } from '../../src/components/attachments/attachmentLimits';
+import { login } from './fixtures/login';
+// Mirror the env var that playwright.config.ts uses; defaults to the same 18190.
+const BASE_URL = `http://127.0.0.1:${process.env.WAGGLE_E2E_PORT ?? '18190'}`;
+
+// 1x1 transparent PNG (smallest valid PNG).
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+const PNG_BUFFER = Buffer.from(PNG_BASE64, 'base64');
+
+// Fake connected-account response so Inbox.vue renders cards instead of EmptyState.
+const FAKE_ACCOUNTS = JSON.stringify({
+  accounts: [
+    {
+      provider: 'mattermost',
+      connected: true,
+      status: 'ok',
+      status_detail: null,
+      username: 'tester',
+      last_verified_at: new Date().toISOString(),
+    },
+  ],
+});
+
+interface AttachmentSeed {
+  id: string;
+  name: string;
+  mime_type: string;
+  kind?: 'image' | 'pdf' | 'other';
+}
+
+function makeImageAttachments(n: number, prefix: string): AttachmentSeed[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `${prefix}-img-${i}`,
+    name: `image-${i}.png`,
+    mime_type: 'image/png',
+    kind: 'image' as const,
+  }));
+}
+
+function makePdfAttachments(n: number, prefix: string): AttachmentSeed[] {
+  return Array.from({ length: n }, (_, i) => ({
+    id: `${prefix}-pdf-${i}`,
+    name: `doc-${i}.pdf`,
+    mime_type: 'application/pdf',
+    kind: 'pdf' as const,
+  }));
+}
+
+function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: string }) {
+  const now = new Date().toISOString();
+  return {
+    id: opts.id,
+    source: 'mattermost',
+    source_id: `post-${opts.id}`,
+    track: 'inbox',
+    position: 100,
+    created_at: now,
+    updated_at: now,
+    source_data: {
+      post_id: `post-${opts.id}`,
+      channel_id: 'chan-1',
+      channel_name: 'general',
+      channel_display_name: 'General',
+      team_name: 'team1',
+      permalink: `https://mm.example/team1/pl/post-${opts.id}`,
+      author_username: 'tester',
+      author_display_name: 'Tester',
+      message: opts.message,
+      posted_at: now,
+      thread_root_id: null,
+      attachments: opts.attachments,
+    },
+  };
+}
+
+// IDs that the bundle uses internally; the import-service stores cards with
+// fresh UUIDs (so cross-user imports cannot collide on global UNIQUE id),
+// so callers must translate via the cardIdMap below before driving the DOM.
+const BUNDLE_CARD_IDS = ['c4', 'c12', 'p6', 'p9', 'narrow'] as const;
+const cardIdMap = new Map<string, string>();
+
+// Seed all test cards via the REST API (no import wizard UI, no bcrypt overhead per test).
+async function seedAllCards(request: import('@playwright/test').APIRequestContext): Promise<void> {
+  // Login via API - no CSRF needed (origin header is absent from node requests).
+  const loginResp = await request.post(`${BASE_URL}/api/auth/login`, {
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!loginResp.ok()) {
+    throw new Error(`Login failed: ${loginResp.status()} ${await loginResp.text()}`);
+  }
+
+  // Extract the session cookie from the Set-Cookie header.
+  const setCookie = loginResp.headers()['set-cookie'] ?? '';
+  const sessionCookie = setCookie.split(';')[0]; // "waggle_session=<value>"
+
+  const bundle = {
+    format_version: 1,
+    exported_at: new Date().toISOString(),
+    encrypted: false,
+    data: {
+      cards: [
+        makeCard({ id: 'c4',     attachments: makeImageAttachments(4,  'c4'),     message: '4 images' }),
+        makeCard({ id: 'c12',    attachments: makeImageAttachments(12, 'c12'),    message: '12 images' }),
+        makeCard({ id: 'p6',     attachments: makePdfAttachments(6,   'p6'),     message: '6 pdfs' }),
+        makeCard({ id: 'p9',     attachments: makePdfAttachments(9,   'p9'),     message: '9 pdfs' }),
+        makeCard({ id: 'narrow', attachments: makeImageAttachments(8,  'narrow'), message: 'narrow' }),
+      ],
+      settings: {
+        sync_interval_seconds: 600,
+        theme: 'dark',
+        open_links_in_desktop_app: false,
+      },
+    },
+  };
+
+  const importResp = await request.post(`${BASE_URL}/api/me/import`, {
+    data: { mode: 'merge', bundle, apply_settings: [] },
+    headers: {
+      'Content-Type': 'application/json',
+      Cookie: sessionCookie,
+    },
+  });
+  if (!importResp.ok()) {
+    throw new Error(`Import failed: ${importResp.status()} ${await importResp.text()}`);
+  }
+
+  // Resolve bundle-id -> DB id via /api/cards (filters by source_id).
+  const listResp = await request.get(`${BASE_URL}/api/cards?limit=200`, {
+    headers: { Cookie: sessionCookie },
+  });
+  if (!listResp.ok()) {
+    throw new Error(`/api/cards lookup failed: ${listResp.status()}`);
+  }
+  const list = (await listResp.json()) as { items: Array<{ id: string; source_id: string }> };
+  cardIdMap.clear();
+  for (const bundleId of BUNDLE_CARD_IDS) {
+    const card = list.items.find((c) => c.source_id === `post-${bundleId}`);
+    if (!card) {
+      throw new Error(`seeded card not found: bundleId=${bundleId}`);
+    }
+    cardIdMap.set(bundleId, card.id);
+  }
+}
+
+function dbId(bundleId: string): string {
+  const id = cardIdMap.get(bundleId);
+  if (!id) {
+    throw new Error(`cardIdMap not yet populated for ${bundleId} - call seedAllCards first`);
+  }
+  return id;
+}
+
+// Wipes seeded cards so this spec doesn't pollute the shared test DB
+// for sibling specs that run after it.
+async function wipeAllCards(request: import('@playwright/test').APIRequestContext): Promise<void> {
+  const loginResp = await request.post(`${BASE_URL}/api/auth/login`, {
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!loginResp.ok()) return;
+  const sessionCookie = (loginResp.headers()['set-cookie'] ?? '').split(';')[0];
+  await request.post(`${BASE_URL}/api/me/import`, {
+    data: {
+      mode: 'replace',
+      bundle: {
+        format_version: 1,
+        exported_at: new Date().toISOString(),
+        encrypted: false,
+        data: {
+          cards: [],
+          settings: { sync_interval_seconds: 600, theme: 'system', open_links_in_desktop_app: false },
+        },
+      },
+      apply_settings: [],
+    },
+    headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+  });
+}
+
+// All cards are seeded once in beforeAll, then each test just navigates to / and asserts.
+test.describe('AttachmentPreview multi-attachment rendering', () => {
+  // Seeded once for the whole suite; subsequent beforeEach uses a login.
+  test.beforeAll(async ({ request }) => {
+    await seedAllCards(request);
+  });
+
+  test.afterAll(async ({ request }) => {
+    await wipeAllCards(request);
+  });
+
+  test.beforeEach(async ({ page }) => {
+    // Mock file proxy so <img> elements resolve without a real MM server.
+    await page.route('**/api/mm/file/**', (route) =>
+      route.fulfill({ contentType: 'image/png', body: PNG_BUFFER }),
+    );
+    // Mock accounts so the Inbox renders cards instead of the EmptyState welcome screen.
+    await page.route('**/api/accounts', (route) =>
+      route.fulfill({ contentType: 'application/json', body: FAKE_ACCOUNTS }),
+    );
+    // Pre-answer /api/settings so TanStack Query doesn't retry 401s during the
+    // login→navigate transition (those retries would fire notifyAuthExpired and
+    // cancel the in-flight navigation, causing a race condition back to /inloggen).
+    await page.route('**/api/settings', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ sync_interval_seconds: 600, theme: 'dark', open_links_in_desktop_app: false }),
+      }),
+    );
+    // Mint a dev-session cookie via the API helper; Phase 3 removed the
+    // password form from Login.vue so we cannot fill it from the page anymore.
+    await login(page);
+  });
+
+  test('4 images: alle thumbs zichtbaar, geen +N-chip', async ({ page }) => {
+    // Target nldd-card specifically to avoid strict-mode conflict with the <li> sortable wrapper.
+    const card = page.locator(`nldd-card[data-card-id="${dbId('c4')}"]`);
+    await expect(card).toBeVisible();
+    await expect(card.locator('img[src*="/api/mm/file/"]')).toHaveCount(4);
+    await expect(card.getByText(/^\+\d+$/)).toHaveCount(0);
+  });
+
+  test('12 images: 7 thumbs + +5-chip', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('c12')}"]`);
+    await expect(card).toBeVisible();
+    await expect(card.locator('img[src*="/api/mm/file/"]')).toHaveCount(MAX_VISIBLE_ATTACHMENTS - 1);
+    await expect(card.getByRole('button', { name: /verborgen afbeeldingen/i })).toContainText('+5');
+  });
+
+  test('6 PDFs: alle file-chips zichtbaar, geen +N', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('p6')}"]`);
+    await expect(card).toBeVisible();
+    await expect(card.locator('a[href*="/api/mm/file/"]')).toHaveCount(6);
+    await expect(card.getByText(/^\+\d+$/)).toHaveCount(0);
+  });
+
+  test('9 PDFs: 7 chips + +2', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('p9')}"]`);
+    await expect(card).toBeVisible();
+    await expect(card.locator('a[href*="/api/mm/file/"]')).toHaveCount(MAX_VISIBLE_ATTACHMENTS - 1);
+    await expect(card.getByText('+2', { exact: true })).toBeVisible();
+  });
+
+  test('smalle viewport (500x900): kaart heeft geen horizontal-overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 500, height: 900 });
+    // Navigate again after viewport change so the layout recalculates from scratch.
+    await page.goto('/');
+    const card = page.locator(`nldd-card[data-card-id="${dbId('narrow')}"]`);
+    await expect(card).toBeVisible();
+    const overflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+});

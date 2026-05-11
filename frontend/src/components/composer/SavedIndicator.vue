@@ -1,0 +1,40 @@
+<!--
+  Save-error badge - rendered only when an auto-save fails. The absence of
+  the badge during normal operation is itself the confirmation that the save
+  succeeded; we deliberately don't show a transient "Opgeslagen" flash.
+-->
+<script setup lang="ts">
+export interface SavedIndicatorProps {
+  /** Error message from the last failed save. null = no problem. */
+  error: string | null;
+}
+
+defineProps<SavedIndicatorProps>();
+</script>
+
+<template>
+  <span v-if="error" :class="$style.error" role="alert">
+    Opslaan mislukt: {{ error }}
+  </span>
+</template>
+
+<style module>
+.error {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-2);
+  transform: translateX(-50%);
+  font-size: var(--text-xs);
+  color: var(--color-danger-fg);
+  background: var(--semantics-content-error-color);
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
+  font-weight: var(--font-weight-medium);
+  pointer-events: auto;
+  z-index: 2;
+  max-width: calc(100% - var(--space-4) * 2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+</style>

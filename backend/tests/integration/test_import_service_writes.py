@@ -1,0 +1,646 @@
+"""Integration tests for import_service phase 2 (atomic write)."""
+
+import json
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import select
+
+from waggle.models import AuditEvent, Card, OutgoingPost, SettingsRow
+from waggle.models.outgoing_post import REASON_SCHEDULE_EXPIRED
+from waggle.schemas.portable_data import (
+    BundleData,
+    CardRecord,
+    OutgoingPostRecord,
+    PlainBundle,
+    SettingsRecord,
+)
+from waggle.services.import_service import perform_import
+
+
+def _bundle(
+    cards: list[dict] | None = None,
+    theme: str = "dark",
+    outgoing_posts: list[dict] | None = None,
+) -> PlainBundle:
+    return PlainBundle(
+        format_version=1,
+        exported_at=datetime.now(UTC),
+        data=BundleData(
+            cards=[CardRecord.model_validate(c) for c in (cards or [])],
+            settings=SettingsRecord(
+                sync_interval_seconds=600,
+                theme=theme,
+                open_links_in_desktop_app=False,
+            ),
+            outgoing_posts=[OutgoingPostRecord.model_validate(p) for p in (outgoing_posts or [])],
+        ),
+    )
+
+
+def _card_dict(**overrides):
+    base = {
+        "id": "uuid-x",
+        "source": "mattermost",
+        "source_id": "post-x",
+        "track": "inbox",
+        "position": 100,
+        "source_data": {},
+        "notes": "",
+        "created_at": datetime.now(UTC),
+        "updated_at": datetime.now(UTC),
+    }
+    base.update(overrides)
+    return base
+
+
+def _post_dict(**overrides):
+    now = datetime.now(UTC)
+    base = {
+        "id": "post-uuid-x",
+        "card_id": "uuid-x",
+        "state": "draft",
+        "content": "hello",
+        "created_at": now,
+        "updated_at": now,
+    }
+    base.update(overrides)
+    return base
+
+
+async def test_dry_run_writes_nothing(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[_card_dict(source_id="post-1")]).model_dump_json()),
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=True)
+
+    cards = (await session.execute(select(Card))).scalars().all()
+    audits = (await session.execute(select(AuditEvent))).scalars().all()
+    assert cards == []
+    assert audits == []
+
+
+async def test_real_run_merge_inserts_new_cards(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(
+                _bundle(
+                    cards=[
+                        _card_dict(id="a", source_id="post-1"),
+                        _card_dict(id="b", source_id="post-2"),
+                    ]
+                ).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    assert result.dry_run is False
+    cards = (await session.execute(select(Card))).scalars().all()
+    assert len(cards) == 2
+    audits = (await session.execute(select(AuditEvent))).scalars().all()
+    assert len(audits) == 1
+    assert audits[0].event_type == "data_import_merge"
+
+
+async def test_real_run_merge_skips_existing(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    session.add(
+        Card(
+            user_id=user_id,
+            source="mattermost",
+            source_id="post-1",
+            track="inbox",
+            completed_at=now,
+            position=100,
+            notes="kept",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(
+                _bundle(
+                    cards=[
+                        _card_dict(id="a", source_id="post-1", notes="overwrite"),
+                        _card_dict(id="b", source_id="post-2"),
+                    ]
+                ).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    cards = (await session.execute(select(Card).order_by(Card.source_id))).scalars().all()
+    assert len(cards) == 2
+    by_source = {c.source_id: c for c in cards}
+    # Existing card kept its data.
+    assert by_source["post-1"].notes == "kept"
+    # New card inserted.
+    assert by_source["post-2"].notes == ""
+
+
+async def test_real_run_replace_deletes_existing(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    session.add(
+        Card(
+            user_id=user_id,
+            source="mattermost",
+            source_id="old-1",
+            track="inbox",
+            completed_at=now,
+            position=100,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "replace",
+            "bundle": json.loads(_bundle(cards=[_card_dict(source_id="new-1")]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    cards = (await session.execute(select(Card))).scalars().all()
+    assert len(cards) == 1
+    assert cards[0].source_id == "new-1"
+    assert result.replaced_existing.cards == 1
+    audits = (await session.execute(select(AuditEvent))).scalars().all()
+    assert audits[0].event_type == "data_import_replace"
+
+
+async def test_apply_settings_filters_to_listed_keys(session, user_id) -> None:
+    session.add(
+        SettingsRow(
+            user_id=user_id,
+            sync_interval_seconds=300,
+            theme="system",
+            open_links_in_desktop_app=True,
+        )
+    )
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(theme="dark").model_dump_json()),
+            "apply_settings": ["theme"],
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    settings = (await session.execute(select(SettingsRow))).scalar_one()
+    assert settings.theme == "dark"  # applied
+    assert settings.sync_interval_seconds == 300  # NOT applied
+    assert settings.open_links_in_desktop_app is True  # NOT applied
+
+
+async def test_apply_settings_empty_keeps_current(session, user_id) -> None:
+    session.add(
+        SettingsRow(
+            user_id=user_id,
+            sync_interval_seconds=300,
+            theme="system",
+            open_links_in_desktop_app=True,
+        )
+    )
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(theme="dark").model_dump_json()),
+            "apply_settings": [],
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    settings = (await session.execute(select(SettingsRow))).scalar_one()
+    assert settings.theme == "system"
+    assert settings.sync_interval_seconds == 300
+
+
+async def test_replace_resets_settings_to_bundle_full_values(session, user_id) -> None:
+    """In replace mode, all settings ARE overwritten with bundle values."""
+    session.add(
+        SettingsRow(
+            user_id=user_id,
+            sync_interval_seconds=300,
+            theme="system",
+            open_links_in_desktop_app=True,
+        )
+    )
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "replace",
+            "bundle": json.loads(_bundle(theme="dark").model_dump_json()),
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    settings = (await session.execute(select(SettingsRow))).scalar_one()
+    assert settings.theme == "dark"
+    assert settings.sync_interval_seconds == 600
+    assert settings.open_links_in_desktop_app is False
+
+
+async def test_atomic_rollback_on_db_error_writes_no_card_no_audit(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(
+                _bundle(
+                    cards=[
+                        _card_dict(id="a", source_id="post-1"),
+                        _card_dict(id="b", source_id="post-2"),
+                    ]
+                ).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    # Patch session.add to raise mid-loop to simulate a DB error.
+    original_add = session.add
+    call_count = [0]
+
+    def failing_add(obj):
+        call_count[0] += 1
+        if call_count[0] == 2:
+            raise RuntimeError("simulated DB error")
+        original_add(obj)
+
+    with patch.object(session, "add", side_effect=failing_add), pytest.raises(RuntimeError):
+        await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    # After rollback: no cards, no audit.
+    cards = (await session.execute(select(Card))).scalars().all()
+    audits = (await session.execute(select(AuditEvent))).scalars().all()
+    assert cards == []
+    assert audits == []
+
+
+# ---------------------------------------------------------------------------
+# Outgoing posts tests
+# ---------------------------------------------------------------------------
+
+
+async def test_merge_inserts_outgoing_posts_for_imported_cards(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(id="op-1", card_id="card-1", state="draft", content="draft text")
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert len(posts) == 1
+    # id is a fresh UUID generated on insert; only check content and counts.
+    assert posts[0].content == "draft text"
+    assert result.drafts.added == 1
+    assert result.drafts.skipped_existing == 0
+
+
+async def test_merge_skips_outgoing_post_if_card_idempotency_pair_in_db(session, user_id) -> None:
+    """Re-importing the same bundle must not duplicate posts.
+
+    Dedup key: (card_id, idempotency_key).
+    """
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    # Pre-insert a card and a post.
+    existing_card = Card(
+        id="card-1",
+        user_id=user_id,
+        source="mattermost",
+        source_id="post-1",
+        track="inbox",
+        position=100,
+        source_data={},
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(existing_card)
+    existing_post = OutgoingPost(
+        id="op-existing",
+        card_id="card-1",
+        user_id=user_id,
+        state="draft",
+        content="original",
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(existing_post)
+    await session.commit()
+
+    # Bundle contains the same post id.
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(id="op-existing", card_id="card-1", state="draft", content="duplicate")
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    # Still only one post, content unchanged.
+    assert len(posts) == 1
+    assert posts[0].content == "original"
+    assert result.drafts.skipped_existing == 1
+    assert result.drafts.added == 0
+
+
+async def test_merge_skips_outgoing_post_when_card_not_imported(session, user_id) -> None:
+    """A post whose card_id does not exist after merge must be silently skipped."""
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    # Bundle has a card and a post, but the card already exists (skipped in merge)
+    # and the post references a card_id that was NOT imported (orphan post scenario).
+    # We test the explicit case: post references a card_id not in the bundle at all.
+    orphan_post = _post_dict(id="op-orphan", card_id="nonexistent-card", state="draft")
+    card = _card_dict(id="card-1", source_id="post-1")
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(
+                _bundle(cards=[card], outgoing_posts=[orphan_post]).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    # Orphan post skipped - no FK violation.
+    assert posts == []
+
+
+async def test_replace_clears_existing_posts_and_inserts_bundle_posts(session, user_id) -> None:
+    """Replace mode: existing posts deleted; bundle posts inserted."""
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    old_card = Card(
+        id="old-card",
+        user_id=user_id,
+        source="mattermost",
+        source_id="old-post",
+        track="inbox",
+        completed_at=now,
+        position=100,
+        source_data={},
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(old_card)
+    old_post = OutgoingPost(
+        id="old-op",
+        card_id="old-card",
+        user_id=user_id,
+        state="draft",
+        content="old draft",
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(old_post)
+    await session.commit()
+
+    new_card = _card_dict(id="new-card", source_id="new-post")
+    new_post = _post_dict(id="new-op", card_id="new-card", state="draft")
+    body = json.dumps(
+        {
+            "mode": "replace",
+            "bundle": json.loads(
+                _bundle(cards=[new_card], outgoing_posts=[new_post]).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert len(posts) == 1
+    # id is a fresh UUID generated on insert; only check count and counts.
+    assert result.replaced_existing.drafts == 1
+    assert result.replaced_existing.scheduled == 0
+    assert result.drafts.added == 1
+
+
+async def test_schedule_expired_transforms_overdue_scheduled_post_to_failed(
+    session, user_id
+) -> None:
+    """Scheduled post with scheduled_at in the past must become failed after import."""
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    past_time = datetime.now(UTC) - timedelta(hours=3)
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(
+        id="op-sched",
+        card_id="card-1",
+        state="scheduled",
+        scheduled_at=past_time.isoformat(),
+    )
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert len(posts) == 1
+    assert posts[0].state == "failed"
+    assert posts[0].cancellation_reason == REASON_SCHEDULE_EXPIRED
+    assert "verlopen" in posts[0].last_error.lower()
+    assert result.scheduled.schedule_expired == 1
+
+
+async def test_schedule_expired_not_applied_to_future_scheduled_post(session, user_id) -> None:
+    """A post scheduled in the future must remain in 'scheduled' state."""
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    future_time = datetime.now(UTC) + timedelta(hours=2)
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(
+        id="op-future",
+        card_id="card-1",
+        state="scheduled",
+        scheduled_at=future_time.isoformat(),
+    )
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert len(posts) == 1
+    assert posts[0].state == "scheduled"
+    assert result.scheduled.schedule_expired == 0
+
+
+async def test_dry_run_reports_schedule_expired_count_without_writing(session, user_id) -> None:
+    """Dry-run must predict schedule_expired without making DB changes."""
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    past_time = datetime.now(UTC) - timedelta(hours=1)
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(
+        id="op-sched",
+        card_id="card-1",
+        state="scheduled",
+        scheduled_at=past_time.isoformat(),
+    )
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=True)
+
+    assert result.dry_run is True
+    assert result.scheduled.schedule_expired == 1
+    # Nothing written.
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert posts == []
+
+
+# ---------------------------------------------------------------------------
+# Cross-user import scenarios
+# ---------------------------------------------------------------------------
+
+
+async def test_two_users_can_import_the_same_bundle_without_collision(session) -> None:
+    """Sam and Noor can both import the same backup on one instance.
+
+    Card.id is globally UNIQUE, but the import-service generates fresh UUIDs
+    on insert. Same source_id under different user_id is allowed by the
+    composite-unique constraint.
+    """
+    from waggle.models import User
+    from waggle.models.base import utcnow
+
+    sam = User(
+        oidc_sub="sam-test", email="sam@example.com", terms_accepted_at=utcnow(), terms_version=1
+    )
+    noor = User(
+        oidc_sub="noor-test", email="noor@example.com", terms_accepted_at=utcnow(), terms_version=1
+    )
+    session.add_all([sam, noor])
+    await session.flush()  # populate sam.id / noor.id before referencing them
+    session.add_all([SettingsRow(user_id=sam.id), SettingsRow(user_id=noor.id)])
+    await session.commit()
+
+    bundle_dict = json.loads(
+        _bundle(
+            cards=[
+                _card_dict(id="shared-uuid-a", source_id="post-1"),
+                _card_dict(id="shared-uuid-b", source_id="post-2"),
+            ]
+        ).model_dump_json()
+    )
+    body = json.dumps({"mode": "merge", "bundle": bundle_dict}).encode()
+
+    sam_result = await perform_import(session, body, user_id=sam.id, dry_run=False)
+    noor_result = await perform_import(session, body, user_id=noor.id, dry_run=False)
+
+    assert sam_result.cards.added == 2
+    assert noor_result.cards.added == 2
+
+    sam_cards = (await session.execute(select(Card).where(Card.user_id == sam.id))).scalars().all()
+    noor_cards = (
+        (await session.execute(select(Card).where(Card.user_id == noor.id))).scalars().all()
+    )
+    assert len(sam_cards) == 2
+    assert len(noor_cards) == 2
+    # IDs differ across users (fresh UUID per insert) - no global collision.
+    assert {c.id for c in sam_cards}.isdisjoint({c.id for c in noor_cards})
+    # Source-IDs match (same backup), but each user owns its own copy.
+    assert {c.source_id for c in sam_cards} == {"post-1", "post-2"}
+    assert {c.source_id for c in noor_cards} == {"post-1", "post-2"}
+
+
+async def test_re_importing_same_bundle_is_idempotent_for_one_user(session, user_id) -> None:
+    """Sam imports the same backup twice in merge mode - second call is a no-op."""
+    session.add(SettingsRow(user_id=user_id))
+    await session.commit()
+
+    bundle_dict = json.loads(
+        _bundle(
+            cards=[_card_dict(id="x", source_id="post-1")],
+            outgoing_posts=[_post_dict(id="op-x", card_id="x", state="draft")],
+        ).model_dump_json()
+    )
+    body = json.dumps({"mode": "merge", "bundle": bundle_dict}).encode()
+
+    first = await perform_import(session, body, user_id=user_id, dry_run=False)
+    second = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    assert first.cards.added == 1
+    assert first.drafts.added == 1
+    # Second call: card source_id already exists; outgoing-post (card, idempotency_key=None)
+    # already exists; both are skipped.
+    assert second.cards.added == 0
+    assert second.cards.skipped_existing == 1
+    assert second.drafts.added == 0
+    assert second.drafts.skipped_existing == 1
+
+    cards = (await session.execute(select(Card).where(Card.user_id == user_id))).scalars().all()
+    posts = (
+        (await session.execute(select(OutgoingPost).where(OutgoingPost.user_id == user_id)))
+        .scalars()
+        .all()
+    )
+    assert len(cards) == 1
+    assert len(posts) == 1

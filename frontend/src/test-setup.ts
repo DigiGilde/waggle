@@ -1,0 +1,28 @@
+import '@testing-library/jest-dom/vitest';
+
+const NLDD_TAGS = [
+  'nldd-button', 'nldd-button-group', 'nldd-split-button', 'nldd-icon-button', 'nldd-text-field', 'nldd-password-field',
+  'nldd-number-field', 'nldd-search-field', 'nldd-form-field', 'nldd-dropdown',
+  'nldd-radio-button', 'nldd-radio-button-field', 'nldd-radio-button-group',
+  'nldd-checkbox', 'nldd-checkbox-field', 'nldd-switch', 'nldd-switch-field',
+  'nldd-segmented-control', 'nldd-inline-dialog',
+  'nldd-page', 'nldd-page-sections', 'nldd-card', 'nldd-container', 'nldd-box',
+  'nldd-list', 'nldd-list-item', 'nldd-cells', 'nldd-menu', 'nldd-tooltip',
+  'nldd-icon', 'nldd-title', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',
+];
+
+class NlddStub extends HTMLElement {}
+for (const tag of NLDD_TAGS) {
+  if (!customElements.get(tag)) {
+    customElements.define(tag, class extends NlddStub {});
+  }
+}
+
+// nldd-modal-dialog has show()/hide() methods used in onMounted.
+// Register a separate stub with those methods so tests don't throw.
+if (!customElements.get('nldd-modal-dialog')) {
+  customElements.define('nldd-modal-dialog', class extends HTMLElement {
+    show() {}
+    hide() {}
+  });
+}

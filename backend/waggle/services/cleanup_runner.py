@@ -1,0 +1,327 @@
+"""Tick-loop that fires the MM unsave once the undo window expires.
+
+Race-guard against cancel: we flip cleanup_status to 'running' inside the
+transaction that selects the due card. Any /cancel-cleanup call arriving after
+that flush sees 'running' and returns 410 Gone, so cancellation cannot race a
+mid-flight MM API call.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+
+import httpx
+import structlog
+from sqlalchemy import select
+
+from .. import crypto
+from ..config import get_settings
+from ..db import session_scope
+from ..integrations import MattermostClient, MattermostTokenInvalidError
+from ..integrations.mattermost import MattermostError
+from ..models import Card, ConnectedAccount
+from ..models.base import utcnow
+from ..security import validate_base_url_safe
+from . import account_service
+from .audit_service import purge_old_audit_events
+from .oidc_jti_service import purge_old_logout_jtis
+from .sync_service import _sanitize_error
+
+log = structlog.get_logger(__name__)
+
+# Poll cadence. 2s is a good fit: with a 10s window the worst-case wait is
+# 12s (user clicks at t=0, scheduled_at=t+10, last poll before that was t-2,
+# next poll is t+0 ... t+2 -> picks up at most ~2s after window expiry).
+CLEANUP_TICK_SECONDS = 2
+
+# Audit-retention purge interval: once per 24 hours is sufficient.
+AUDIT_PURGE_INTERVAL_SECONDS = 86400
+
+
+async def _process_due_cards() -> None:
+    """One tick: find pending cards past their scheduled_at, fire unsaves.
+
+    Split into two transactions:
+
+    1. SELECT due rows + flip them to cleanup_status='running'. Commit so
+       the cancel-endpoint sees the new state immediately. After this point,
+       any cancel-call returns 410 Gone.
+
+    2. For each card, perform the MM call. Result rolls back to
+       'succeeded' / 'failed' / 'pending' (with backoff) per existing rules.
+       We do NOT keep the DB session open across the MM call - each card
+       gets a fresh transaction so a slow MM doesn't pin a connection.
+    """
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
+
+    # Step 1: pick up due cards, mark them running.
+    async with session_scope() as s:
+        now = utcnow()
+        q = select(Card).where(
+            Card.source == "mattermost",
+            Card.cleanup_status == "pending",
+            Card.cleanup_scheduled_at.isnot(None),
+            Card.cleanup_scheduled_at <= now,
+        )
+        ready = list((await s.execute(q)).scalars().all())
+        if not ready:
+            return
+        ready_ids = [c.id for c in ready]
+        for card in ready:
+            card.cleanup_status = "running"
+            card.updated_at = utcnow()
+        # session_scope commits on context exit.
+
+    # Step 2: process each card using the account belonging to that card's user.
+    for cid in ready_ids:
+        await _process_one_with_account(cid, secret)
+
+
+async def _process_one_with_account(card_id: str, secret: str) -> None:
+    """Resolve the card's owner account and call _process_one, or mark failed."""
+    async with session_scope() as s:
+        card = await s.get(Card, card_id)
+        if card is None or card.cleanup_status != "running":
+            return
+        card_user_id = card.user_id
+        if not card_user_id:
+            card.cleanup_status = "failed"
+            card.cleanup_last_error = "card has no user_id"
+            card.cleanup_last_attempt_at = utcnow()
+            card.updated_at = utcnow()
+            log.warning("cleanup_card_no_user_id", card_id=card_id)
+            return
+
+    async with session_scope() as s:
+        acc_q = select(ConnectedAccount).where(
+            ConnectedAccount.user_id == card_user_id,
+            ConnectedAccount.provider == "mattermost",
+        )
+        account = (await s.execute(acc_q)).scalar_one_or_none()
+
+    if account is None or account.status != "ok":
+        async with session_scope() as s:
+            card = await s.get(Card, card_id)
+            if card is not None and card.cleanup_status == "running":
+                card.cleanup_status = "failed"
+                card.cleanup_last_error = "no MM account"
+                card.cleanup_last_attempt_at = utcnow()
+                card.updated_at = utcnow()
+        log.info("cleanup_tick_no_account", card_id=card_id)
+        return
+
+    meta = account.meta or {}
+    mm_user_id = meta.get("user_id")
+    base_url = meta.get("base_url")
+    if not mm_user_id or not base_url:
+        log.warning("cleanup_tick_account_meta_invalid", card_id=card_id)
+        return
+    try:
+        validate_base_url_safe(base_url)
+    except ValueError:
+        log.warning("cleanup_tick_base_url_invalid", card_id=card_id)
+        return
+
+    token = crypto.decrypt_token(
+        account.token_encrypted,
+        secret,
+        secret_legacy=get_settings().secret_key_legacy.get_secret_value() or None,
+    )
+    client = MattermostClient(base_url, token)
+    await _process_one(client, card_id, mm_user_id)
+
+
+async def _process_one(client: MattermostClient, card_id: str, user_id: str) -> None:
+    """Fire one unsave; update DB row according to outcome."""
+    try:
+        post_id = await _resolve_post_id(card_id)
+    except _PostIDLookupError:
+        # Card disappeared between phase 1 and now (deleted while running).
+        # Nothing to do.
+        log.warning("cleanup_card_disappeared", card_id=card_id)
+        return
+    try:
+        await client.unsave_post(user_id, post_id)
+    except MattermostTokenInvalidError:
+        # Mark account as expired; flip card back to pending so the retry-loop
+        # picks it up once a fresh token is wired.
+        async with session_scope() as s:
+            # Re-read card.user_id to scope the account status update correctly.
+            card_for_user = await s.get(Card, card_id)
+            acc_user_id = card_for_user.user_id if card_for_user is not None else None
+            if acc_user_id:
+                await account_service.mark_account_status(
+                    s, acc_user_id, "mattermost", "expired", "token invalid"
+                )
+            card = await s.get(Card, card_id)
+            if card is not None and card.cleanup_status == "running":
+                card.cleanup_status = "pending"
+                # Schedule a far-future tick so the 2s loop doesn't hammer
+                # while the account is broken; the user-driven reconnect
+                # flow re-arms scheduled_at via retry_cleanup or a fresh
+                # status-change.
+                card.cleanup_scheduled_at = utcnow() + timedelta(minutes=5)
+                card.cleanup_last_error = "MattermostTokenInvalidError"
+                card.cleanup_last_attempt_at = utcnow()
+                card.updated_at = utcnow()
+        return
+    except (MattermostError, httpx.HTTPError) as e:
+        msg = _sanitize_error(e)
+        async with session_scope() as s:
+            card = await s.get(Card, card_id)
+            if card is None or card.cleanup_status != "running":
+                return
+            card.cleanup_attempts += 1
+            card.cleanup_last_attempt_at = utcnow()
+            card.cleanup_last_error = msg
+            if card.cleanup_attempts >= 8:
+                # Give up. The user can restart via the existing retry-cleanup
+                # endpoint.
+                card.cleanup_status = "failed"
+                card.cleanup_scheduled_at = None
+            else:
+                # Back to pending with exponential backoff.
+                backoff_min = min(2**card.cleanup_attempts, 240)
+                card.cleanup_status = "pending"
+                card.cleanup_scheduled_at = utcnow() + timedelta(minutes=backoff_min)
+            card.updated_at = utcnow()
+        return
+
+    # Success. Mark card succeeded; clear scheduled_at.
+    async with session_scope() as s:
+        card = await s.get(Card, card_id)
+        if card is None:
+            return
+        # Even if a parallel retry pushed the card back to pending in the
+        # meantime, the unsave succeeded - settle on succeeded.
+        card.cleanup_status = "succeeded"
+        card.cleanup_last_error = None
+        card.cleanup_last_attempt_at = utcnow()
+        card.cleanup_scheduled_at = None
+        card.updated_at = utcnow()
+
+
+class _PostIDLookupError(Exception):
+    """Raised when a card's source_id can't be resolved (deleted mid-tick)."""
+
+
+async def _resolve_post_id(card_id: str) -> str:
+    """Read the source_id (= MM post ID) for a card, mid-tick."""
+    async with session_scope() as s:
+        card = await s.get(Card, card_id)
+        if card is None:
+            raise _PostIDLookupError
+        return card.source_id
+
+
+async def cleanup_loop() -> None:
+    """Top-level coroutine, started from sync_runner.lifespan."""
+    if get_settings().dry_run:
+        log.info("cleanup_loop_disabled_dry_run")
+        return
+    log.info("cleanup_loop_started", interval=CLEANUP_TICK_SECONDS)
+    while True:
+        try:
+            await _process_due_cards()
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("cleanup_loop_error", error=str(e))
+        # CancelledError from sleep propagates to the caller and stops the loop.
+        await asyncio.sleep(CLEANUP_TICK_SECONDS)
+
+
+# For tests: a one-shot version that processes the due-batch and returns.
+async def run_one_tick() -> None:
+    await _process_due_cards()
+
+
+async def audit_purge_loop() -> None:
+    """Nightly loop that removes audit_events rows older than the configured retention period.
+
+    Runs unconditionally - even in dry-run mode - because audit-event deletion
+    is a privacy-by-design obligation (GDPR data minimisation), not a
+    Mattermost write. In dry-run the purge still fires; the log line informs
+    operators that data was removed as required.
+    """
+    settings = get_settings()
+    retention_days = settings.audit_retention_days
+    log.info("audit_purge_loop_started", retention_days=retention_days)
+    while True:
+        try:
+            async with session_scope() as s:
+                deleted = await purge_old_audit_events(s, retention_days)
+                await s.commit()
+            log.info(
+                "audit_retention_purged",
+                retention_days=retention_days,
+                deleted_rows=deleted,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("audit_purge_loop_error", error=str(e))
+        await asyncio.sleep(AUDIT_PURGE_INTERVAL_SECONDS)
+
+
+# For tests: a one-shot version that runs the audit purge and returns.
+async def run_audit_purge_once() -> int:
+    """Run a single audit purge tick and return the number of rows deleted."""
+    settings = get_settings()
+    async with session_scope() as s:
+        deleted = await purge_old_audit_events(s, settings.audit_retention_days)
+        await s.commit()
+    return deleted
+
+
+# ---------------------------------------------------------------------------
+# OIDC backchannel-logout jti cleanup
+# ---------------------------------------------------------------------------
+
+# Hourly: jti rows are kept for 10 minutes (see oidc_jti_service), so an
+# hourly purge is overkill on accuracy but trivially cheap.
+JTI_PURGE_INTERVAL_SECONDS = 3600
+
+
+async def jti_purge_loop() -> None:
+    """Periodically delete oidc_logout_jti rows past their retention window.
+
+    Runs unconditionally - even in dry-run - because the table is part of
+    the security-protocol surface (replay defense) rather than a
+    Mattermost-write path.
+    """
+    log.info("jti_purge_loop_started", interval=JTI_PURGE_INTERVAL_SECONDS)
+    while True:
+        try:
+            async with session_scope() as s:
+                deleted = await purge_old_logout_jtis(s)
+                await s.commit()
+            log.info("jti_purge_completed", deleted_rows=deleted)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("jti_purge_loop_error", error=str(e))
+        await asyncio.sleep(JTI_PURGE_INTERVAL_SECONDS)
+
+
+async def run_jti_purge_once() -> int:
+    """One-shot purge for tests; returns the number of rows deleted."""
+    async with session_scope() as s:
+        deleted = await purge_old_logout_jtis(s)
+        await s.commit()
+    return deleted
+
+
+__all__ = [
+    "AUDIT_PURGE_INTERVAL_SECONDS",
+    "CLEANUP_TICK_SECONDS",
+    "JTI_PURGE_INTERVAL_SECONDS",
+    "audit_purge_loop",
+    "cleanup_loop",
+    "jti_purge_loop",
+    "run_audit_purge_once",
+    "run_jti_purge_once",
+    "run_one_tick",
+]

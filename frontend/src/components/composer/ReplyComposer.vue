@@ -1,0 +1,621 @@
+<!--
+  Reply composer - Markdown editor + file uploads + draft sync + scheduled send.
+  Orchestrates MarkdownEditor, SendButton, SavedIndicator, ScheduledStripModal.
+-->
+<script setup lang="ts">
+import { computed, ref } from 'vue';
+
+import { useCreateReply } from '../../api/hooks';
+import { useCancelScheduled, useCreateScheduled } from '../../api/outgoingPosts';
+import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
+import { renderSafeMarkdown } from '../../lib/markdown';
+import { useFileUpload } from '../../composables/useFileUpload';
+import { useReplyDraft } from '../../composables/useReplyDraft';
+import { useServerDraftSync } from '../../composables/useServerDraftSync';
+import type { ScheduledPost } from '../../types/api';
+import MarkdownEditor from './MarkdownEditor.vue';
+import SavedIndicator from './SavedIndicator.vue';
+import SendButton from './SendButton.vue';
+import ScheduledStripModal from '../scheduling/ScheduledStripModal.vue';
+
+type State = 'idle' | 'typing' | 'sending' | 'sent';
+
+export interface ReplyComposerProps {
+  cardId: string;
+  disabled?: boolean;
+  /** When the card is on the reading-list, the schedule-popover swaps
+   * 'voltooid' wording for 'gelezen' on the auto-complete checkbox. */
+  cardTrack?: 'inbox' | 'reading_list';
+}
+
+interface SentSnapshot {
+  message: string;
+  attachments: { name: string; mime: string; fileId: string }[];
+  at: number;
+}
+
+const props = defineProps<ReplyComposerProps>();
+
+const draft = useReplyDraft(props.cardId);
+const { files, addFile, removeFile, retry } = useFileUpload(props.cardId);
+
+const state = ref<State>(draft.text.value ? 'typing' : 'idle');
+const lastSent = ref<SentSnapshot | null>(null);
+const errorMsg = ref<string | null>(null);
+let sendingGuard = false;
+const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const { mutateAsync } = useCreateReply();
+const createScheduled = useCreateScheduled();
+const cancelScheduled = useCancelScheduled();
+
+// Mirror typed text to server draft endpoint (500ms debounce). On mount it
+// also loads any existing server-side draft into the editor when local is
+// empty - covers the cross-device "type at home, finish at work" flow.
+const draftSync = useServerDraftSync(props.cardId, draft.text, (loaded) => {
+  draft.setText(loaded);
+  if (loaded.trim()) state.value = 'typing';
+});
+
+const isSending = computed(() => state.value === 'sending');
+const canSend = computed(
+  () =>
+    state.value === 'typing' &&
+    draft.text.value.trim().length > 0 &&
+    files.value.every((f) => f.status === 'done') &&
+    !props.disabled,
+);
+
+function handleTextChange(next: string): void {
+  draft.setText(next);
+  if (state.value !== 'sent') {
+    state.value = next.trim() ? 'typing' : 'idle';
+  }
+}
+
+function handleSend(): void {
+  if (sendingGuard) return;
+  if (state.value !== 'typing') return;
+  if (!draft.text.value.trim()) return;
+  if (files.value.some((f) => f.status !== 'done')) return;
+
+  sendingGuard = true;
+  state.value = 'sending';
+  errorMsg.value = null;
+
+  type DoneFile = { localId: string; name: string; mime: string; status: 'done'; fileId: string; size: number; source: File };
+  const attachments = files.value
+    .filter((f): f is DoneFile => f.status === 'done' && !!f.fileId)
+    .map((f) => ({ name: f.name, mime: f.mime, fileId: f.fileId }));
+  const snapshotText = draft.text.value;
+
+  scheduleDelayedSend({
+    key: props.cardId,
+    message: 'Bericht verzonden',
+    fire: async () => {
+      await mutateAsync({
+        cardId: props.cardId,
+        message: snapshotText,
+        fileIds: attachments.map((a) => a.fileId),
+      });
+      lastSent.value = { message: snapshotText, attachments, at: Date.now() };
+      state.value = 'sent';
+      draft.clear();
+      sendingGuard = false;
+    },
+    onCancel: () => {
+      sendingGuard = false;
+      state.value = 'typing';
+    },
+    onError: (err) => {
+      sendingGuard = false;
+      state.value = 'typing';
+      errorMsg.value = (err as Error).message || 'Verzenden mislukt';
+    },
+  });
+}
+
+function handleNewReply(): void {
+  cancelDelayedSend(props.cardId);
+  sendingGuard = false;
+  lastSent.value = null;
+  draft.setText('');
+  files.value.forEach((f) => removeFile(f.localId));
+  state.value = 'idle';
+}
+
+function handleSchedule(args: {
+  iso: string;
+  abortOnThreadChange: boolean;
+  markCardDoneOnSend: boolean;
+}): void {
+  if (!draft.text.value.trim()) return;
+  // Random UUID (36 chars) - server's idempotency_key field caps at 64 so
+  // we cannot stuff cardId+iso+timestamp in there without overflowing.
+  // crypto.randomUUID() requires a secure context (https or localhost);
+  // when accessed over plain-http on a non-localhost hostname it is
+  // undefined, so fall back to a Math.random()-built id.
+  const idempotencyKey =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `key-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  createScheduled.mutate(
+    {
+      cardId: props.cardId,
+      content: draft.text.value,
+      scheduledAt: args.iso,
+      abortOnThreadChange: args.abortOnThreadChange,
+      markCardDoneOnSend: args.markCardDoneOnSend,
+      fileRefs: [],
+      idempotencyKey,
+    },
+    {
+      onSuccess: () => {
+        // Clear composer; the strip above will show the new entry.
+        cancelDelayedSend(props.cardId);
+        sendingGuard = false;
+        draft.setText('');
+        state.value = 'idle';
+        errorMsg.value = null;
+      },
+      onError: (err) => {
+        errorMsg.value = (err as Error).message || 'Inplannen mislukt';
+      },
+    },
+  );
+}
+
+/**
+ * Edit a queued post: cancel the schedule first, then drop its content
+ * back into the composer. Cancel-first means a 410 (tick-loop already
+ * claimed the post in the <60s lock-window) leaves the composer state
+ * untouched - the user sees a clear "too late" message instead of a
+ * mystery "your text was replaced".
+ */
+function handleEdit(post: ScheduledPost): void {
+  if (draft.text.value.trim() && draft.text.value !== post.content) {
+    const ok = window.confirm(
+      'Je composer bevat al tekst die nog niet verstuurd is. Bewerken vervangt deze door de inhoud van het geplande bericht. Doorgaan?',
+    );
+    if (!ok) return;
+  }
+  cancelScheduled.mutate(post.id, {
+    onSuccess: () => {
+      draft.setText(post.content);
+      state.value = post.content.trim() ? 'typing' : 'idle';
+      errorMsg.value = null;
+    },
+    onError: (err) => {
+      const msg = (err as Error).message || '';
+      if (msg.includes('410') || msg.toLowerCase().includes('sent')) {
+        errorMsg.value = 'Te laat - dit bericht wordt nu verzonden, bewerken kan niet meer.';
+      } else {
+        errorMsg.value = `Bewerken mislukt: ${msg || 'onbekende fout'}`;
+      }
+    },
+  });
+}
+
+function onKeyDown(e: KeyboardEvent): void {
+  if (state.value !== 'typing') return;
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    handleSend();
+  }
+}
+
+// Mattermost + Waggle cap: max 5 files per post.
+const MAX_FILES = 5;
+
+function addFilesUpToCap(incoming: File[]): void {
+  const slots = MAX_FILES - files.value.length;
+  if (slots <= 0) {
+    errorMsg.value = `Maximaal ${MAX_FILES} bijlagen per bericht.`;
+    return;
+  }
+  if (incoming.length > slots) {
+    errorMsg.value = `Maximaal ${MAX_FILES} bijlagen per bericht - extra bestanden niet toegevoegd.`;
+  }
+  incoming.slice(0, slots).forEach(addFile);
+}
+
+function handleFilePick(): void {
+  fileInputRef.value?.click();
+}
+
+function onPickedFiles(e: Event): void {
+  const input = e.target as HTMLInputElement;
+  addFilesUpToCap(Array.from(input.files ?? []));
+  input.value = '';
+}
+
+function onPaste(e: ClipboardEvent): void {
+  const items = Array.from(e.clipboardData?.items ?? []);
+  const pasted: File[] = [];
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const f = item.getAsFile();
+      if (f) {
+        if (!f.name || f.name === 'image.png' || f.name === 'unknown') {
+          const ts = new Date()
+            .toISOString()
+            .slice(0, 19)
+            .replace('T', ' ')
+            .replace(/:/g, '-');
+          pasted.push(new File([f], `Screenshot ${ts}.png`, { type: f.type || 'image/png' }));
+        } else {
+          pasted.push(f);
+        }
+      }
+    }
+  }
+  if (pasted.length > 0) {
+    e.preventDefault();
+    addFilesUpToCap(pasted);
+  }
+}
+
+function onDrop(e: DragEvent): void {
+  e.preventDefault();
+  addFilesUpToCap(Array.from(e.dataTransfer?.files ?? []));
+}
+
+function handleWrapperClick(e: MouseEvent): void {
+  // Leave clicks on buttons or interactive chips alone.
+  if ((e.target as HTMLElement).closest('button')) return;
+  // Focus the contenteditable so a click somewhere in the composer padding
+  // also puts the cursor in the editor (like in notes).
+  const pm = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[contenteditable="true"]');
+  if (pm && document.activeElement !== pm) pm.focus();
+}
+</script>
+
+<template>
+  <!-- Sent confirmation view -->
+  <div v-if="state === 'sent' && lastSent" :class="$style.wrapper" data-state="sent">
+    <div
+      :class="$style.preview"
+      data-testid="reply-preview"
+      v-html="renderSafeMarkdown(lastSent.message)"
+    />
+    <div v-if="lastSent.attachments.length > 0" :class="$style.attachments">
+      <span
+        v-for="a in lastSent.attachments"
+        :key="a.fileId"
+        :class="$style.chip"
+      >
+        {{ a.name }}
+      </span>
+    </div>
+    <div :class="$style.footer">
+      <button type="button" :class="$style.newReplyBtn" @click="handleNewReply">
+        Zojuist verzonden, start een nieuw antwoord
+      </button>
+    </div>
+  </div>
+
+  <!-- Composer view -->
+  <div
+    v-else
+    :class="$style.wrapper"
+    :data-state="state"
+    @click="handleWrapperClick"
+    @paste="onPaste"
+    @drop="onDrop"
+    @dragover.prevent
+  >
+    <ScheduledStripModal :card-id="cardId" @edit="handleEdit" />
+    <MarkdownEditor
+      :value="draft.text.value"
+      :on-change="handleTextChange"
+      placeholder="Reageer op dit bericht..."
+      :on-key-down="onKeyDown"
+      :read-only="isSending || disabled"
+    />
+    <div v-if="files.length > 0" :class="$style.attachments">
+      <span
+        v-for="f in files"
+        :key="f.localId"
+        :class="$style.chip"
+        :data-status="f.status"
+        :title="f.error"
+      >
+        {{ f.name }}
+        <span v-if="f.status === 'uploading'" :class="$style.spinner" />
+        <button
+          v-if="f.status === 'error'"
+          type="button"
+          :class="$style.retryBtn"
+          @click="retry(f.localId)"
+        >
+          Opnieuw
+        </button>
+        <button
+          type="button"
+          :class="$style.removeBtn"
+          :aria-label="`Verwijder ${f.name}`"
+          @click="removeFile(f.localId)"
+        >
+          &times;
+        </button>
+      </span>
+    </div>
+    <div v-if="errorMsg" :class="$style.error">{{ errorMsg }}</div>
+    <div :class="$style.footer">
+      <input
+        ref="fileInputRef"
+        type="file"
+        multiple
+        hidden
+        @change="onPickedFiles"
+      />
+      <button
+        type="button"
+        :class="$style.attachBtn"
+        :disabled="isSending"
+        @click="handleFilePick"
+      >
+        <nldd-icon name="paperclip" size="sm" aria-hidden="true" /> Bijlage
+      </button>
+      <SavedIndicator :error="draftSync.error.value" />
+      <SendButton
+        :on-send="handleSend"
+        :on-schedule="handleSchedule"
+        :disabled="!canSend || isSending"
+        :is-sending="isSending"
+        :card-completion-style="cardTrack === 'reading_list' ? 'gelezen' : 'voltooid'"
+        :schedule-disabled-reason="
+          !draft.text.value.trim()
+            ? 'Schrijf eerst een bericht'
+            : files.length > 0
+              ? 'Bijlagen worden nog niet ondersteund bij ingeplande berichten'
+              : undefined
+        "
+      />
+    </div>
+  </div>
+</template>
+
+<style module>
+.wrapper {
+  position: relative;
+  border: 1px solid var(--semantics-dividers-color);
+  border-radius: var(--radius-md);
+  background: var(--semantics-surfaces-background-color);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  min-height: 96px;
+  cursor: text;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.wrapper:focus-within {
+  border-color: var(--semantics-links-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantics-links-color) 20%, transparent);
+}
+
+.wrapper[data-state='sending'] :global(.ProseMirror) {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.wrapper :global(.ProseMirror) {
+  outline: none;
+  min-height: 3rem;
+}
+
+.wrapper :global(.ProseMirror):focus,
+.wrapper :global(.ProseMirror):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.wrapper :global(.ProseMirror p.is-editor-empty:first-child::before) {
+  color: var(--semantics-content-secondary-color);
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.wrapper :global(ul[data-type="taskList"]) {
+  list-style: none;
+  padding-left: 0;
+  margin: 0 0 var(--space-2) 0;
+}
+.wrapper :global(ul[data-type="taskList"] li) {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-1) 0;
+}
+.wrapper :global(ul[data-type="taskList"] li > label) {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.wrapper :global(ul[data-type="taskList"] li > label > input[type="checkbox"]) {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--semantics-links-color);
+  cursor: pointer;
+}
+.wrapper :global(ul[data-type="taskList"] li > div) {
+  flex: 1;
+  min-width: 0;
+}
+.wrapper :global(ul[data-type="taskList"] li > div > p) { margin: 0; }
+.wrapper :global(ul[data-type="taskList"] li[data-checked="true"] > div) {
+  color: var(--semantics-content-secondary-color);
+  text-decoration: line-through;
+}
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.125rem var(--space-2);
+  border-radius: 999px;
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  font-size: 0.85rem;
+}
+
+.chip[data-status='error'] {
+  background: color-mix(in oklab, var(--semantics-content-error-color) 15%, var(--semantics-buttons-neutral-tinted-background-color));
+}
+
+.spinner {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 2px solid var(--semantics-dividers-color);
+  border-top-color: var(--semantics-links-color);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.retryBtn,
+.removeBtn {
+  background: none;
+  border: none;
+  color: var(--semantics-content-secondary-color);
+  cursor: pointer;
+  padding: 0 0.125rem;
+}
+
+.removeBtn {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.retryBtn {
+  font-size: 0.75rem;
+  text-decoration: underline;
+}
+
+.error {
+  color: var(--semantics-content-error-color);
+  font-size: 0.85rem;
+  padding: 0 var(--space-2);
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: var(--space-1);
+  /* Bijlage (left) sits at editor-border edge; Verzend (right) aligns with
+     editor text-right edge. Asymmetric padding by design. */
+  padding-right: 0.75rem;
+  gap: var(--space-2);
+}
+
+.wrapper[data-state='sent'] {
+  min-height: 0;
+}
+
+.wrapper[data-state='sent'] .footer {
+  justify-content: flex-end;
+}
+
+.attachBtn,
+.sendBtn,
+.newReplyBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0.25rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: var(--semantics-content-secondary-color);
+}
+
+.attachBtn:hover:not(:disabled),
+.newReplyBtn:hover {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  color: var(--semantics-content-color);
+}
+
+.sendBtn {
+  background: var(--semantics-links-color);
+  color: var(--color-primary-fg);
+  border-color: var(--semantics-links-color);
+}
+
+.sendBtn:hover:not(:disabled) {
+  background: var(--semantics-links-is-hovered-color);
+}
+
+.sendBtn:disabled,
+.attachBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.preview {
+  padding: 0.5rem 0.75rem;
+  font-size: var(--text-base);
+  line-height: var(--line-height-normal);
+  color: var(--semantics-content-color);
+  word-wrap: break-word;
+}
+
+.preview :global(p) { margin: 0 0 var(--space-2) 0; }
+.preview :global(p:last-child) { margin-bottom: 0; }
+.preview :global(strong) { font-weight: var(--font-weight-bold); }
+.preview :global(em) { font-style: italic; }
+.preview :global(s) { text-decoration: line-through; }
+.preview :global(code) {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+}
+.preview :global(pre) {
+  font-family: var(--font-mono);
+  padding: var(--space-2);
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  border-radius: var(--radius-sm);
+  overflow-x: auto;
+  margin: 0 0 var(--space-2) 0;
+}
+.preview :global(a) {
+  color: var(--semantics-links-color);
+  text-decoration: underline;
+}
+.preview :global(ul), .preview :global(ol) {
+  margin: 0 0 var(--space-2) 0;
+  padding-left: var(--space-5);
+}
+.preview :global(blockquote) {
+  border-left: 3px solid var(--semantics-dividers-color);
+  padding-left: var(--space-3);
+  margin: 0 0 var(--space-2) 0;
+  color: var(--semantics-content-secondary-color);
+}
+.preview :global(li:has(> input[type="checkbox"])) {
+  list-style: none;
+  margin-left: calc(-1 * var(--space-4));
+}
+.preview :global(input[type="checkbox"]) {
+  margin-right: var(--space-1);
+  accent-color: var(--semantics-links-color);
+}
+</style>

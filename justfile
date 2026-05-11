@@ -1,0 +1,50 @@
+default:
+    @just --list
+
+# --- Dev ---
+dev-backend:
+    cd backend && uv run uvicorn waggle.main:app --reload --port 8000
+
+dev-frontend:
+    cd frontend && npm run dev
+
+# --- Linting & tests ---
+lint: lint-backend lint-frontend
+
+lint-backend:
+    cd backend && uv run ruff check . && uv run ruff format --check .
+
+lint-frontend:
+    cd frontend && npm run lint
+
+test: test-backend test-frontend
+
+test-backend:
+    cd backend && uv run pytest -n auto
+
+test-frontend:
+    cd frontend && npm run test && npm run build
+
+# --- Admin ---
+admin-generate-secrets:
+    cd backend && uv run waggle generate-secrets
+
+# --- Preview ---
+# Build the frontend and start the backend serving the bundled static output.
+# Requires WAGGLE_SECRET_KEY in ../.env or environment.
+preview:
+    cd frontend && npm run build
+    cd backend && WAGGLE_STATIC_DIR=$(pwd)/../frontend/dist uv run uvicorn waggle.main:app --host 0.0.0.0 --port 8090
+
+# --- Containers ---
+# Build both production images locally (requires podman or docker).
+containers-build:
+    podman build -f containers/backend/Containerfile -t waggle-backend:dev .
+    podman build -f containers/frontend/Containerfile -t waggle-frontend:dev .
+
+# --- Utilities ---
+urls:
+    @echo "Backend API:      http://localhost:8000"
+    @echo "Backend API docs: http://localhost:8000/docs"
+    @echo "Frontend (dev):   http://localhost:5173"
+    @echo "Preview (prod):   http://localhost:8090"

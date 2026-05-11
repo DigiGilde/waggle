@@ -1,0 +1,110 @@
+"""Export-side service: read cards + settings + outgoing_posts, build PlainBundle.
+
+Deliberately excludes runtime-only state (cleanup_*, thread_root_id),
+auth-bound data (connected_accounts), and re-generatable state (sync_logs,
+audit_events). What stays is what the user authored or marked: card
+status, position, notes, source_data, timestamps, and draft/scheduled posts.
+
+OutgoingPost rows with state="sending" are skipped: they are in-progress
+transient state and re-creating them on a different instance is meaningless.
+Physical file attachments (WAGGLE_DATA_DIR/outgoing-files/) are excluded to
+keep the bundle size manageable; only the post metadata is exported.
+"""
+
+from datetime import UTC, datetime
+from typing import Literal, cast
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..models import Card, OutgoingPost
+from ..schemas.portable_data import (
+    BundleData,
+    CardRecord,
+    OutgoingPostRecord,
+    PlainBundle,
+    SettingsRecord,
+)
+from . import settings_service
+
+
+async def build_export_bundle(session: AsyncSession, user_id: str) -> PlainBundle:
+    cards = (
+        (
+            await session.execute(
+                select(Card).where(Card.user_id == user_id).order_by(Card.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    card_records = [
+        CardRecord.model_validate(
+            {
+                "id": c.id,
+                "source": c.source,
+                "source_id": c.source_id,
+                "track": c.track,
+                "position": c.position,
+                "started_at": c.started_at,
+                "completed_at": c.completed_at,
+                "bubble_up_at": c.bubble_up_at,
+                "viewed_at": c.viewed_at,
+                "source_data": c.source_data or {},
+                "notes": c.notes or "",
+                "created_at": c.created_at,
+                "updated_at": c.updated_at,
+            }
+        )
+        for c in cards
+    ]
+
+    # Outgoing posts: skip "sending" (in-progress transient state).
+    outgoing_rows = (
+        (
+            await session.execute(
+                select(OutgoingPost)
+                .where(OutgoingPost.user_id == user_id, OutgoingPost.state != "sending")
+                .order_by(OutgoingPost.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    outgoing_records = [
+        OutgoingPostRecord.model_validate(
+            {
+                "id": p.id,
+                "card_id": p.card_id,
+                "state": p.state,
+                "content": p.content or "",
+                "scheduled_at": p.scheduled_at,
+                "sequence": p.sequence,
+                "abort_on_thread_change": p.abort_on_thread_change,
+                "mark_card_done_on_send": p.mark_card_done_on_send,
+                "created_at": p.created_at,
+                "updated_at": p.updated_at,
+            }
+        )
+        for p in outgoing_rows
+    ]
+
+    settings_row = await settings_service.get_settings_row(session, user_id)
+
+    settings_record = SettingsRecord(
+        sync_interval_seconds=settings_row.sync_interval_seconds,
+        theme=cast(Literal["system", "light", "dark"], settings_row.theme),
+        open_links_in_desktop_app=settings_row.open_links_in_desktop_app,
+    )
+
+    return PlainBundle(
+        format_version=1,
+        exported_at=datetime.now(UTC),
+        data=BundleData(
+            cards=card_records,
+            settings=settings_record,
+            outgoing_posts=outgoing_records,
+        ),
+    )

@@ -1,0 +1,150 @@
+body {
+  /* NLDD body-MD preset: 18px/1.5 RijksSans. Valt terug op eigen fontvariabelen
+   * als NLDD niet beschikbaar is. */
+  font: var(--primitives-font-body-md-regular-flat);
+  font-family: var(--font-sans);
+  background: var(--semantics-surfaces-background-color);
+  color: var(--semantics-content-color);
+  min-height: 100vh;
+}
+
+/* NLDD-buttons en icon-buttons strippen native cursor - forceer pointer. */
+nldd-button:not([disabled]),
+nldd-icon-button:not([disabled]) {
+  cursor: pointer;
+}
+nldd-button[disabled],
+nldd-icon-button[disabled] {
+  cursor: not-allowed;
+}
+
+/* nldd-icon zelf heeft geen size-prop; z'n host vult 100% van z'n parent.
+ * Custom size-attribuut als utility zodat we niet overal inline width/height
+ * hoeven te zetten. */
+nldd-icon[size="xs"] { width: 12px; height: 12px; }
+nldd-icon[size="sm"] { width: 14px; height: 14px; }
+nldd-icon[size="md"] { width: 16px; height: 16px; }
+nldd-icon[size="lg"] { width: 18px; height: 18px; }
+nldd-icon[size="xl"] { width: 20px; height: 20px; }
+nldd-icon[size="2xl"] { width: 32px; height: 32px; }
+nldd-icon[size="3xl"] { width: 48px; height: 48px; }
+
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+/* WAI-aria pattern: visible-to-screenreaders, off-screen for sighted users.
+ * Used for status-region announcements and table-header labels that have
+ * a visual icon but still need a textual label for assistive tech. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Native input-styling geldt nog steeds voor gewone <input>-tags binnen
+ * componenten die geen NLDD-wrapper hebben (bv. native <input> in nldd-dropdown). */
+input[type="password"],
+input[type="text"],
+input[type="number"],
+textarea,
+select {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--semantics-dividers-color);
+  border-radius: var(--radius-md);
+  background: var(--semantics-surfaces-background-color);
+  color: var(--semantics-content-color);
+  font-size: var(--text-sm);
+  transition: border-color var(--transition-fast);
+}
+
+/* Native dropdown-indicator staat in Chrome te dicht tegen de rand. Vervangen
+ * door een custom SVG-chevron met ademende padding-right. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b6b70' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--space-3) center;
+  padding-right: calc(var(--space-3) * 2 + 12px);
+}
+
+input:focus, textarea:focus, select:focus {
+  border-color: var(--semantics-links-color);
+}
+
+/* NLDD design-token override: button cursor is "default" by default in NLDS,
+   but Waggle-users expect "pointer" on actionable buttons. */
+:root {
+  --semantics-controls-link-cursor: pointer;
+}
+
+/* nldd-menu: NLDD's pointer:fine default uses the "small" controls preset
+ * (32px item, 6px outer padding) which feels cramped in our TopNav-dropdown.
+ * Bump to medium-controls spacing on desktop (matches NLDD's own touch-mode
+ * defaults). Compact stays the default for narrow viewports.
+ *
+ * The CSS variables are defined inside nldd-menu's shadow DOM as
+ * `--_menu-*`. They inherit from the host so we can redefine them on the
+ * tag-selector and the values cascade in. Same trick for the menu's
+ * corner-radius via the global semantic token. */
+nldd-menu {
+  --_menu-item-size: 44px;
+  --_menu-padding: var(--space-2);
+  --_menu-width: 220px;
+  /* Match the corner radius of our nldd-buttons so the menu visually
+   * belongs to the same family. */
+  --semantics-overlays-corner-radius: var(--semantics-controls-md-corner-radius);
+}
+@media (max-width: 600px) {
+  nldd-menu {
+    /* Keep the touch-friendly NLDD defaults on mobile - they're already
+     * appropriately spaced; override only the width so the menu fits. */
+    --_menu-width: min(280px, calc(100vw - 32px));
+  }
+}
+
+/* nldd-menu opens via the Popover API; Floating-UI computes its final
+ * position after the toggle event fires. With keyboard activation
+ * (Enter on the trigger) there's a one-frame flash at (0,0) before the
+ * style.left / style.top are set. A short opacity fade-in masks this gap
+ * without delaying perceived responsiveness. */
+nldd-menu:popover-open {
+  animation: waggle-nldd-menu-fade 80ms ease-out;
+}
+@keyframes waggle-nldd-menu-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Utility classes - gebruik deze i.p.v. inline style="..." attribuut, zodat
+ * we kunnen draaien onder CSP `style-src 'self'` zonder 'unsafe-inline'.
+ *
+ * Voor visually-hidden gebruik de bestaande `.visually-hidden` (zie boven).
+ * `.icon-12` zou ook via `nldd-icon size="xs"` kunnen - bewaar als utility
+ * voor non-NLDD-elementen totdat NLDD een algemenere `icon-size` utility
+ * heeft (zie #83). */
+
+.font-mono {
+  font-family: ui-monospace, monospace;
+}
+
+.icon-12 {
+  width: 12px;
+  height: 12px;
+}

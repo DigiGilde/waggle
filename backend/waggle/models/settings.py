@@ -1,0 +1,29 @@
+"""SettingsRow - per-user preferences (PK is user_id, replacing the old singleton id=1)."""
+
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .base import Base, utcnow
+
+
+class SettingsRow(Base):
+    __tablename__ = "settings"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    sync_interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    theme: Mapped[str] = mapped_column(String(16), nullable=False, default="system")
+    open_links_in_desktop_app: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+
+VALID_THEMES = frozenset({"system", "light", "dark"})

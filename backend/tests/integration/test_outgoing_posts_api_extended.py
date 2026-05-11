@@ -1,0 +1,947 @@
+"""Integration tests for the outgoing-posts API - extended error/edge paths.
+
+Drives the missing branches in waggle/api/outgoing_posts.py:
+- _ensure_card 404
+- draft GET 404
+- draft PUT FileRefMissingError -> 400
+- create-scheduled with abort_on_thread_change snapshot paths (no-account,
+  account-no-base-url, account-not-ok, MattermostTokenInvalidError, generic
+  exception in get_thread)
+- create-scheduled FileRefMissingError -> 400
+- _snapshot_thread_baseline no root / empty root post
+- list_scheduled_posts top-level (no card scope)
+- list_scheduled_for_card empty result
+- cancel/patch/send-now error mapping (404/410/400)
+- wipe_done happy path
+- delete_outgoing_file path-traversal -> 400
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
+
+import pytest
+from httpx import AsyncClient
+
+from waggle.config import get_settings
+from waggle.crypto import encrypt_token
+from waggle.integrations import mattermost as mm_module
+from waggle.integrations.mattermost import MattermostTokenInvalidError
+from waggle.models import Card, ConnectedAccount, OutgoingPost
+from waggle.models.outgoing_post import (
+    STATE_CANCELLED,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+    STATE_SENT,
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated_data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WAGGLE_ALLOWED_ORIGINS", "http://localhost:5173")
+    get_settings.cache_clear()
+    return tmp_path
+
+
+async def _seed_card(session, user_id: str, sid: str = "p-ext") -> Card:
+    c = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id=sid,
+        track="inbox",
+        position=10,
+        source_data={"channel_id": "c1"},
+    )
+    session.add(c)
+    await session.commit()
+    await session.refresh(c)
+    return c
+
+
+def _future_iso(seconds: int = 3600) -> str:
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat()
+
+
+# --- _ensure_card 404 -------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_get_draft_404_for_unknown_card(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.get("/api/cards/no-such-card/draft")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "card not found"
+
+
+@pytest.mark.asyncio
+async def test_delete_draft_404_for_unknown_card(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.delete("/api/cards/no-such/draft")
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_404_for_unknown_card(logged_in_client: AsyncClient) -> None:
+    body = {
+        "content": "x",
+        "scheduled_at": _future_iso(),
+        "abort_on_thread_change": False,
+        "file_refs": [],
+    }
+    r = await logged_in_client.post("/api/cards/no-such/scheduled-posts", json=body)
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_list_scheduled_for_unknown_card_404(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.get("/api/cards/no-such/scheduled-posts")
+    assert r.status_code == 404
+
+
+# --- draft endpoints --------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_draft_put_with_unknown_file_ref_returns_400(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.put(
+        f"/api/cards/{card.id}/draft",
+        json={"content": "hi", "file_refs": ["bogusref"]},
+    )
+    assert r.status_code == 400
+    assert "file ref not found" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_draft_get_returns_when_present(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    await logged_in_client.put(f"/api/cards/{card.id}/draft", json={"content": "ping"})
+    r = await logged_in_client.get(f"/api/cards/{card.id}/draft")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["card_id"] == card.id
+    assert body["content"] == "ping"
+
+
+# --- create_scheduled abort_on_thread_change paths --------------------------
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_no_mm_account_still_succeeds(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """No MM account connected -> _maybe_build_mm_client returns None;
+    schedule still succeeds with thread_baseline=None."""
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_mm_account_not_ok_returns_none(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """ConnectedAccount with status != 'ok' -> _maybe_build_mm_client returns None."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="error",
+            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+        )
+    )
+    card = await _seed_card(session, user_id)
+    await session.commit()
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_mm_account_no_base_url(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """ConnectedAccount missing base_url -> _maybe_build_mm_client returns None."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"user_id": "u1"},  # no base_url
+        )
+    )
+    card = await _seed_card(session, user_id)
+    await session.commit()
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "y",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_token_invalid_swallowed(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """MattermostTokenInvalidError during snapshot is non-fatal."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+        )
+    )
+    card = await _seed_card(session, user_id)
+    card.thread_root_id = "root-x"
+    await session.commit()
+
+    async def _raise(*a, **kw):
+        raise MattermostTokenInvalidError("expired")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", _raise)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "z",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_generic_exception_swallowed(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """A non-token error during snapshot is also swallowed (best-effort)."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+        )
+    )
+    card = await _seed_card(session, user_id)
+    card.thread_root_id = "root-x"
+    await session.commit()
+
+    async def _raise(*a, **kw):
+        raise RuntimeError("upstream timeout")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", _raise)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "z",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_no_root_id_no_baseline(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """Card without thread_root_id, source_id, or source_data thread_root_id ->
+    snapshot returns None (line 221)."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+        )
+    )
+    # Card with empty source_id and no thread_root_id.
+    c = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id="",
+        track="inbox",
+        position=10,
+        source_data={},
+    )
+    session.add(c)
+    await session.commit()
+    await session.refresh(c)
+
+    fake_thread = AsyncMock(return_value={"order": [], "posts": {}})
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{c.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    # get_thread must NOT have been called - no root id to snapshot.
+    fake_thread.assert_not_called()
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_abort_empty_root_post_returns_none(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """get_thread returns posts dict where root is missing -> snapshot returns None
+    (line 227)."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+        )
+    )
+    card = await _seed_card(session, user_id)
+    card.thread_root_id = "root-missing"
+    await session.commit()
+
+    fake_thread = AsyncMock(return_value={"order": [], "posts": {}})
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_thread_root_from_source_data(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """When card has no thread_root_id, fall back to source_data.thread_root_id."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+        )
+    )
+    c = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id="",
+        track="inbox",
+        position=10,
+        source_data={"channel_id": "c1", "thread_root_id": "fallback-root"},
+    )
+    session.add(c)
+    await session.commit()
+    await session.refresh(c)
+
+    fake_thread = AsyncMock(
+        return_value={
+            "order": ["fallback-root"],
+            "posts": {
+                "fallback-root": {"id": "fallback-root", "root_id": "", "update_at": 9},
+            },
+        }
+    )
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{c.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+    op_id = r.json()["id"]
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is not None
+    assert op.thread_baseline["root_post_id"] == "fallback-root"
+
+
+@pytest.mark.asyncio
+async def test_create_scheduled_unknown_file_ref_returns_400(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    body = {
+        "content": "x",
+        "scheduled_at": _future_iso(3600),
+        "abort_on_thread_change": False,
+        "file_refs": ["does-not-exist"],
+    }
+    r = await logged_in_client.post(f"/api/cards/{card.id}/scheduled-posts", json=body)
+    assert r.status_code == 400
+    assert "file ref not found" in r.json()["detail"]
+
+
+# --- list endpoints ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_list_scheduled_for_card_empty(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.get(f"/api/cards/{card.id}/scheduled-posts")
+    assert r.status_code == 200
+    assert r.json() == {"items": []}
+
+
+@pytest.mark.asyncio
+async def test_list_scheduled_top_level_returns_serialized(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "abc",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": False,
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201
+
+    r = await logged_in_client.get("/api/scheduled-posts")
+    assert r.status_code == 200
+    items = r.json()["items"]
+    assert len(items) == 1
+    assert items[0]["content"] == "abc"
+    assert items[0]["state"] == STATE_SCHEDULED
+
+
+@pytest.mark.asyncio
+async def test_list_scheduled_invalid_state_filter_422(
+    logged_in_client: AsyncClient,
+) -> None:
+    """state must match one of the known values."""
+    r = await logged_in_client.get("/api/scheduled-posts?state=bogus")
+    assert r.status_code == 422
+
+
+# --- cancel / patch / send-now error paths ---------------------------------
+
+
+@pytest.mark.asyncio
+async def test_patch_404_when_unknown(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.patch("/api/scheduled-posts/no-such-id", json={"content": "x"})
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_patch_400_when_scheduled_at_in_past(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": False,
+            "file_refs": [],
+        },
+    )
+    op_id = r.json()["id"]
+
+    r = await logged_in_client.patch(
+        f"/api/scheduled-posts/{op_id}",
+        json={"scheduled_at": (datetime.now(UTC) - timedelta(seconds=10)).isoformat()},
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_patch_400_when_unknown_file_ref(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": False,
+            "file_refs": [],
+        },
+    )
+    op_id = r.json()["id"]
+
+    r = await logged_in_client.patch(
+        f"/api/scheduled-posts/{op_id}",
+        json={"file_refs": ["nope"]},
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_patch_410_when_terminal(logged_in_client: AsyncClient, session, user_id) -> None:
+    card = await _seed_card(session, user_id)
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENT, content="dead")
+    session.add(op)
+    await session.commit()
+    r = await logged_in_client.patch(f"/api/scheduled-posts/{op.id}", json={"content": "x"})
+    assert r.status_code == 410
+
+
+@pytest.mark.asyncio
+async def test_send_now_404_when_unknown(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.post("/api/scheduled-posts/no-such/send-now")
+    assert r.status_code == 404
+
+
+# --- cross-user isolation: 404, not 403 (avoid existence leaks) -------------
+
+
+@pytest.mark.asyncio
+async def test_other_users_scheduled_post_appears_404(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """A scheduled post owned by a different user must appear as 404 (not 403)."""
+    from waggle.models import User
+    from waggle.models.base import utcnow
+
+    other = User(
+        oidc_sub="other-user-sub",
+        email="other@example.com",
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    session.add(other)
+    await session.flush()
+
+    other_card = Card(
+        user_id=other.id,
+        source="mattermost",
+        source_id="other-card",
+        track="inbox",
+        position=1,
+        source_data={"channel_id": "c"},
+    )
+    session.add(other_card)
+    await session.flush()
+
+    other_op = OutgoingPost(
+        user_id=other.id,
+        card_id=other_card.id,
+        state=STATE_SCHEDULED,
+        content="secret",
+        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    session.add(other_op)
+    await session.commit()
+
+    # The synthetic-dev user (logged_in_client) must not see other_op exists.
+    for verb, url in [
+        ("DELETE", f"/api/scheduled-posts/{other_op.id}"),
+        ("POST", f"/api/scheduled-posts/{other_op.id}/send-now"),
+    ]:
+        if verb == "DELETE":
+            r = await logged_in_client.delete(url)
+        else:
+            r = await logged_in_client.post(url)
+        assert r.status_code == 404, (verb, url, r.status_code)
+
+    r = await logged_in_client.patch(
+        f"/api/scheduled-posts/{other_op.id}", json={"content": "hijack"}
+    )
+    assert r.status_code == 404
+
+
+# --- wipe-done served via API -----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_wipe_done_with_no_terminal_rows_returns_zero(
+    logged_in_client: AsyncClient,
+) -> None:
+    r = await logged_in_client.post("/api/scheduled-posts/wipe-done")
+    assert r.status_code == 200
+    assert r.json() == {"deleted": 0}
+
+
+# --- delete_outgoing_file path-traversal -> 400 ----------------------------
+
+
+@pytest.mark.asyncio
+async def test_delete_outgoing_file_invalid_ref_returns_400(
+    logged_in_client: AsyncClient,
+) -> None:
+    """A ref containing path-traversal triggers ValueError -> 400."""
+    # Use a ref string with backslash to trip _ref_dir validation.
+    # FastAPI/httpx will URL-encode `..` so we use a safe-to-route invalid char.
+    r = await logged_in_client.delete("/api/outgoing-files/has%5Cbackslash")
+    assert r.status_code == 400
+
+
+# --- upload-outgoing-file size guards (api/outgoing_posts.py:357-368) -------
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_cl_header_too_large_returns_413(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """Content-Length header > MAX_UPLOAD_BYTES -> 413."""
+    card = await _seed_card(session, user_id, sid="up-cl")
+    too_big = 200 * 1024 * 1024
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"x", "application/octet-stream")},
+        headers={"content-length": str(too_big)},
+    )
+    assert r.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_cl_header_invalid_falls_through(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """Non-numeric Content-Length is swallowed (ValueError) and request proceeds."""
+    card = await _seed_card(session, user_id, sid="up-cl-invalid")
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"x", "application/octet-stream")},
+        headers={"content-length": "not-a-number"},
+    )
+    assert r.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_file_size_too_large_returns_413(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """file.size > MAX_UPLOAD_BYTES -> 413 (api/outgoing_posts.py:363-364).
+
+    Strips Content-Length so the cl-pre-check is skipped, then lowers
+    MAX_UPLOAD_BYTES so the parser-reported file.size exceeds it.
+    """
+    from starlette import datastructures as starlette_ds
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MAX_UPLOAD_BYTES", 2)
+    card = await _seed_card(session, user_id, sid="up-size")
+
+    real_get = starlette_ds.Headers.get
+
+    def stripped_get(self, key, default=None):
+        if key.lower() == "content-length":
+            return None
+        return real_get(self, key, default)
+
+    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"abcdef", "application/octet-stream")},  # 6 > 2
+    )
+    assert r.status_code == 413
+    assert "100 MB" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_post_read_body_too_large_returns_413(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """Post-read body > MAX -> 413 (api/outgoing_posts.py:367-368).
+
+    Strips Content-Length, nulls file.size, lowers the limit; only the
+    post-read len() check is left to fire.
+    """
+    from starlette import datastructures as starlette_ds
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MAX_UPLOAD_BYTES", 4)
+    card = await _seed_card(session, user_id, sid="up-body")
+
+    real_get = starlette_ds.Headers.get
+
+    def stripped_get(self, key, default=None):
+        if key.lower() == "content-length":
+            return None
+        return real_get(self, key, default)
+
+    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
+
+    real_init = starlette_ds.UploadFile.__init__
+
+    def patched_init(self, *args, **kwargs):
+        real_init(self, *args, **kwargs)
+        self.size = None
+
+    monkeypatch.setattr(starlette_ds.UploadFile, "__init__", patched_init)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"abcdef", "application/octet-stream")},  # 6 > 4
+    )
+    assert r.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_without_content_length_header(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """When Content-Length is absent the pre-check is skipped (branch 357->363)."""
+    from starlette import datastructures as starlette_ds
+
+    card = await _seed_card(session, user_id, sid="up-no-cl")
+    real_get = starlette_ds.Headers.get
+    seen = {"none": False}
+
+    def stripped_get(self, key, default=None):
+        if key.lower() == "content-length":
+            seen["none"] = True
+            return None
+        return real_get(self, key, default)
+
+    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"p", "application/octet-stream")},
+    )
+    assert r.status_code == 201
+    assert seen["none"] is True
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_store_too_large_returns_413(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """outgoing_files.store_upload raises FileTooLargeError -> 413 (api line 376-377)."""
+    from waggle.services import outgoing_files
+
+    card = await _seed_card(session, user_id, sid="up-fTL")
+
+    def boom(**_kw):
+        raise outgoing_files.FileTooLargeError("file too large for storage")
+
+    monkeypatch.setattr(outgoing_files, "store_upload", boom)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"p", "application/octet-stream")},
+    )
+    assert r.status_code == 413
+    assert "too large" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_store_disk_full_returns_507(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+) -> None:
+    """outgoing_files.store_upload raises DiskFullError -> 507 (api line 378-381)."""
+    from waggle.services import outgoing_files
+
+    card = await _seed_card(session, user_id, sid="up-dF")
+
+    def boom(**_kw):
+        raise outgoing_files.DiskFullError("insufficient disk space")
+
+    monkeypatch.setattr(outgoing_files, "store_upload", boom)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/outgoing-files",
+        files={"file": ("x.bin", b"p", "application/octet-stream")},
+    )
+    assert r.status_code == 507
+    assert "disk" in r.json()["detail"]
+
+
+# --- auth (no cookie) -------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_endpoints_require_auth(client: AsyncClient, session, user_id) -> None:
+    """Without a session cookie, every outgoing-post endpoint returns 401."""
+    card = await _seed_card(session, user_id)
+    cases = [
+        ("GET", f"/api/cards/{card.id}/draft", None),
+        ("PUT", f"/api/cards/{card.id}/draft", {"content": "x"}),
+        ("DELETE", f"/api/cards/{card.id}/draft", None),
+        (
+            "POST",
+            f"/api/cards/{card.id}/scheduled-posts",
+            {
+                "content": "x",
+                "scheduled_at": _future_iso(3600),
+                "abort_on_thread_change": False,
+                "file_refs": [],
+            },
+        ),
+        ("GET", "/api/scheduled-posts", None),
+        ("GET", f"/api/cards/{card.id}/scheduled-posts", None),
+        ("DELETE", "/api/scheduled-posts/anything", None),
+        ("PATCH", "/api/scheduled-posts/anything", {"content": "x"}),
+        ("POST", "/api/scheduled-posts/anything/send-now", None),
+        ("POST", "/api/scheduled-posts/wipe-done", None),
+        ("DELETE", "/api/outgoing-files/anyref", None),
+    ]
+    for method, url, body in cases:
+        r = await client.request(method, url, json=body)
+        assert r.status_code == 401, f"{method} {url} -> {r.status_code}"
+
+
+# --- successful patch (covers happy-path fall-through) ----------------------
+
+
+@pytest.mark.asyncio
+async def test_patch_only_sequence(logged_in_client: AsyncClient, session, user_id) -> None:
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "x",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": False,
+            "file_refs": [],
+        },
+    )
+    op_id = r.json()["id"]
+    r = await logged_in_client.patch(f"/api/scheduled-posts/{op_id}", json={"sequence": 3})
+    assert r.status_code == 200
+    assert r.json()["sequence"] == 3
+
+
+@pytest.mark.asyncio
+async def test_send_now_410_for_terminal_is_noop_returning_200(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """schedule_now on terminal state is a silent no-op (returns 200)."""
+    card = await _seed_card(session, user_id)
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=card.id,
+        state=STATE_FAILED,
+        content="dead",
+    )
+    session.add(op)
+    await session.commit()
+    r = await logged_in_client.post(f"/api/scheduled-posts/{op.id}/send-now")
+    assert r.status_code == 200
+    assert r.json()["state"] == STATE_FAILED
+
+
+@pytest.mark.asyncio
+async def test_cancel_scheduled_for_cancelled_is_noop(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=card.id,
+        state=STATE_CANCELLED,
+        content="x",
+    )
+    session.add(op)
+    await session.commit()
+    r = await logged_in_client.delete(f"/api/scheduled-posts/{op.id}")
+    assert r.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_list_scheduled_for_card_with_include_terminal(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    card = await _seed_card(session, user_id)
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=card.id,
+            state=STATE_SENT,
+            content="done",
+        )
+    )
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=card.id,
+            state=STATE_SCHEDULED,
+            content="active",
+            scheduled_at=datetime.now(UTC) + timedelta(hours=2),
+        )
+    )
+    await session.commit()
+
+    r = await logged_in_client.get(f"/api/cards/{card.id}/scheduled-posts?include_terminal=true")
+    assert r.status_code == 200
+    items = r.json()["items"]
+    assert {i["content"] for i in items} == {"done", "active"}

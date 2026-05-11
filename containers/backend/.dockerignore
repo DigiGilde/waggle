@@ -1,0 +1,51 @@
+# Build context exclusions for the backend image. Frontend, tests, dev
+# fixtures and runtime data are not needed in the production runtime.
+
+# VCS + Python build artifacts
+**/.git
+**/.gitignore
+**/.gitattributes
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/node_modules
+
+# Frontend (separate image), docs, runtime data
+frontend/
+docs/
+data/
+backend/data/
+backend/tests/
+
+# Container/compose configs (no need to ship into the image we are building)
+containers/
+compose*.yaml
+
+# Markdown notes + screenshots scattered in the repo root
+*.md
+*.png
+
+# CI + tooling configs the runtime doesn't need
+.forgejo/
+.github/
+.gitlab/
+.claude/
+.superpowers/
+.playwright-mcp/
+.pre-commit-config.yaml
+.gitleaks.toml
+.editorconfig
+renovate.json
+
+# Secrets / local-only env
+.env
+.env.*
+!.env.example
+
+# Frontend lock + manifests are not part of backend build
+package.json
+package-lock.json
+pnpm-lock.yaml

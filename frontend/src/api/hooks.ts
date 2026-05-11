@@ -1,0 +1,438 @@
+import { computed } from 'vue';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryReturnType,
+} from '@tanstack/vue-query';
+
+import {
+  type AccountsResponse,
+  type Card,
+  type CardList,
+  type CardTrack,
+  type Settings,
+  type SyncStatus,
+  type ThreadResponse,
+} from '../types/api';
+import { api } from './client';
+
+export const qk = {
+  me: ['auth', 'me'] as const,
+  cards: ['cards'] as const,
+  readingList: ['reading-list'] as const,
+  accounts: ['accounts'] as const,
+  settings: ['settings'] as const,
+  syncStatus: ['sync', 'status'] as const,
+  thread: (cardId: string) => ['thread', cardId] as const,
+};
+
+export interface MeResponse {
+  authenticated: boolean;
+  dry_run?: boolean;
+  user_id?: string;
+  email?: string;
+  terms_accepted?: boolean;
+}
+
+export function useMe(): UseQueryReturnType<MeResponse, Error> {
+  return useQuery({
+    queryKey: qk.me,
+    queryFn: () => api.get<MeResponse>('/api/auth/me', { skipAuthRedirect: true }),
+    retry: false,
+    staleTime: 60_000,
+  });
+}
+
+export function useAcceptTerms() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { version: number }) =>
+      api.post<MeResponse>('/api/me/accept-terms', body),
+    onSuccess: (data) => {
+      qc.setQueryData(qk.me, data);
+    },
+  });
+}
+
+export interface DeleteMeResponse {
+  account_deleted: boolean;
+  logout_url: string | null;
+}
+
+export function useDeleteMe() {
+  return useMutation({
+    mutationFn: (body: { confirmation: string }) =>
+      api.delete<DeleteMeResponse>('/api/me', body, { skipAuthRedirect: true }),
+  });
+}
+
+export function useLogout() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post('/api/auth/logout'),
+    // Navigate from onSettled (not the caller) so the redirect waits for
+    // the POST response. A premature window.location.href aborts the
+    // in-flight fetch and the Set-Cookie deletion header never lands,
+    // leaving the session cookie valid.
+    onSettled: () => {
+      qc.clear();
+      window.location.href = '/inloggen';
+    },
+  });
+}
+
+export function useCards(): UseQueryReturnType<CardList, Error> {
+  return useQuery({
+    queryKey: qk.cards,
+    queryFn: () => api.get<CardList>('/api/cards'),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export interface PatchCardArgs {
+  id: string;
+  track?: CardTrack;
+  position?: number;
+  // Tri-state: ISO string = set timestamp, null = clear timestamp, undefined = unchanged.
+  started_at?: string | null;
+  // Tri-state: ISO string = set timestamp, null = clear timestamp, undefined = unchanged.
+  completed_at?: string | null;
+  // Set to string -> bubble_up_at is set; explicit null -> clear; undefined -> leave untouched.
+  bubble_up_at?: string | null;
+}
+
+interface PatchCardContext {
+  prevCards: CardList | undefined;
+  prevReading: CardList | undefined;
+}
+
+export function usePatchCard() {
+  const qc = useQueryClient();
+  return useMutation<Card, Error, PatchCardArgs, PatchCardContext>({
+    mutationFn: (args) => {
+      // Build body; omit undefined fields so the backend leaves them unchanged.
+      const body: Record<string, unknown> = {};
+      if (args.track !== undefined) body.track = args.track;
+      if (args.position !== undefined) body.position = args.position;
+      if (args.started_at !== undefined) body.started_at = args.started_at;
+      if (args.completed_at !== undefined) body.completed_at = args.completed_at;
+      if (args.bubble_up_at !== undefined) body.bubble_up_at = args.bubble_up_at;
+      return api.patch<Card>(`/api/cards/${args.id}`, body);
+    },
+    onMutate: (args) => {
+      // Snapshot the current cache so we can roll back on error.
+      const prevCards = qc.getQueryData<CardList>(qk.cards);
+      const prevReading = qc.getQueryData<CardList>(qk.readingList);
+
+      // Apply the optimistic patch to whichever list contains the card.
+      // If the card isn't in a given list (findIndex < 0), the list is
+      // returned unchanged - this covers e.g. patching a board card via
+      // reading-list code paths.
+      const applyPatch = (list: CardList | undefined): CardList | undefined => {
+        if (!list) return list;
+        const idx = list.items.findIndex((c) => c.id === args.id);
+        if (idx < 0) return list;
+        const patched: Card = { ...list.items[idx] };
+        if (args.track !== undefined) patched.track = args.track;
+        if (args.started_at !== undefined) patched.started_at = args.started_at ?? null;
+        if (args.completed_at !== undefined) patched.completed_at = args.completed_at ?? null;
+        if (args.bubble_up_at !== undefined) patched.bubble_up_at = args.bubble_up_at ?? null;
+        // Apply position optimistically too. Without this, drop animations
+        // briefly snap cards back to their old position before the server
+        // response arrives. The server may renumber when min-gap < 2 or
+        // spread > 1M (renumber_column_if_needed); in that case the
+        // post-onSettled invalidate reconciles to the truth.
+        if (args.position !== undefined) patched.position = args.position;
+        return {
+          ...list,
+          items: [...list.items.slice(0, idx), patched, ...list.items.slice(idx + 1)],
+        };
+      };
+
+      // setQueryData runs SYNCHRONOUSLY inside onMutate so the optimistic
+      // state lands in the same tick as the DnD setActiveId(null) state
+      // change. Awaiting cancelQueries before setQueryData would push the
+      // cache update into a microtask, causing a one-frame flicker on drop
+      // where the dropped card briefly reappears at its pre-drag position
+      // before the cache update lands. See #41.
+      qc.setQueryData<CardList | undefined>(qk.cards, applyPatch);
+      qc.setQueryData<CardList | undefined>(qk.readingList, applyPatch);
+
+      // Cancel in-flight refetches so a stale response cannot overwrite
+      // the optimistic patch. Fire-and-forget: the rare race where a
+      // response lands between setQueryData and cancellation is reconciled
+      // by onSettled invalidate.
+      qc.cancelQueries({ queryKey: qk.cards });
+      qc.cancelQueries({ queryKey: qk.readingList });
+
+      return { prevCards, prevReading };
+    },
+    onError: (_err, _args, ctx) => {
+      // Restore snapshots on failure. Per-mutation context keeps concurrent
+      // patches isolated (TanStack creates a fresh ctx for each mutation).
+      if (ctx?.prevCards !== undefined) qc.setQueryData(qk.cards, ctx.prevCards);
+      if (ctx?.prevReading !== undefined) qc.setQueryData(qk.readingList, ctx.prevReading);
+    },
+    onSettled: () => {
+      // Reconcile optimistic state with the server truth on both success
+      // and error. On success this fills in server-only fields the
+      // optimistic patch couldn't compute (e.g. cleanup_status="pending"
+      // for MM cards marked done server-side).
+      qc.invalidateQueries({ queryKey: qk.cards });
+      qc.invalidateQueries({ queryKey: qk.readingList });
+    },
+  });
+}
+
+export function useReadingList(): UseQueryReturnType<CardList, Error> {
+  return useQuery({
+    queryKey: qk.readingList,
+    queryFn: () => api.get<CardList>('/api/cards/reading-list'),
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useMarkViewed() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Card>(`/api/cards/${id}/mark-viewed`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.cards });
+    },
+  });
+}
+
+export function useUpdateNotes() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; notes: string }) =>
+      api.put<Card>(`/api/cards/${args.id}/notes`, { notes: args.notes }),
+    // Use setQueryData (not invalidateQueries) so saving notes does not
+    // trigger a refetch. A refetch flows the new value through
+    // MarkdownEditor's watch -> editor.commands.setContent, which
+    // resets the Tiptap selection and makes the cursor jump mid-typing.
+    onSuccess: (updated) => {
+      const applyNotes = (list: CardList | undefined): CardList | undefined => {
+        if (!list) return list;
+        const idx = list.items.findIndex((c) => c.id === updated.id);
+        if (idx < 0) return list;
+        return {
+          ...list,
+          items: [
+            ...list.items.slice(0, idx),
+            { ...list.items[idx], notes: updated.notes, updated_at: updated.updated_at },
+            ...list.items.slice(idx + 1),
+          ],
+        };
+      };
+      qc.setQueryData<CardList | undefined>(qk.cards, applyNotes);
+      qc.setQueryData<CardList | undefined>(qk.readingList, applyNotes);
+    },
+  });
+}
+
+export function useRetryCleanup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Card>(`/api/cards/${id}/retry-cleanup`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.cards }),
+  });
+}
+
+// 410 (window expired) bubbles up so callers can show "te laat" messaging;
+// onSettled invalidates on both success and failure to converge on server state.
+export function useCancelCleanup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<Card>(`/api/cards/${id}/cancel-cleanup`),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: qk.cards });
+      qc.invalidateQueries({ queryKey: qk.readingList });
+    },
+  });
+}
+
+export function useAccounts(): UseQueryReturnType<AccountsResponse, Error> {
+  return useQuery({
+    queryKey: qk.accounts,
+    queryFn: () => api.get<AccountsResponse>('/api/accounts'),
+    staleTime: 30_000,
+  });
+}
+
+// Convenience: resolves a single AccountStatus for a given provider.
+// Returns undefined while loading, null when not found / not connected.
+export function useAccount(provider: 'mattermost') {
+  const accounts = useAccounts();
+  return {
+    ...accounts,
+    account: computed(() => {
+      if (!accounts.data.value) return undefined;
+      return accounts.data.value.accounts.find((a) => a.provider === provider) ?? null;
+    }),
+  };
+}
+
+export function usePutAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { provider: 'mattermost'; token: string; base_url?: string }) =>
+      api.put(`/api/accounts/${args.provider}`, {
+        token: args.token,
+        base_url: args.base_url,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
+  });
+}
+
+export function useDeleteAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (provider: 'mattermost') =>
+      api.delete(`/api/accounts/${provider}`),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
+  });
+}
+
+export function useSettings(): UseQueryReturnType<Settings, Error> {
+  return useQuery({
+    queryKey: qk.settings,
+    queryFn: () => api.get<Settings>('/api/settings'),
+    staleTime: 60_000,
+  });
+}
+
+export function usePutSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (patch: Partial<Settings>) => api.put<Settings>('/api/settings', patch),
+    onSuccess: (data) => qc.setQueryData(qk.settings, data),
+  });
+}
+
+export function useSyncStatus(): UseQueryReturnType<SyncStatus, Error> {
+  return useQuery({
+    queryKey: qk.syncStatus,
+    queryFn: () => api.get<SyncStatus>('/api/sync/status'),
+    refetchInterval: 30_000,
+    staleTime: 15_000,
+  });
+}
+
+export function useThread(cardId: string, enabled: boolean): UseQueryReturnType<ThreadResponse, Error> {
+  // Thread endpoint is expensive (4 MM API calls). Within 5 min we reuse the
+  // cache so reopening the modal is fast; gcTime: Infinity so data does not
+  // disappear while the app is open.
+  return useQuery({
+    queryKey: qk.thread(cardId),
+    queryFn: () => api.get<ThreadResponse>(`/api/mm/thread/${cardId}`),
+    enabled,
+    staleTime: 5 * 60_000,
+    gcTime: Infinity,
+  });
+}
+
+export function useTriggerSync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (provider: 'mattermost') =>
+      api.post(`/api/sync/${provider}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: qk.syncStatus });
+      setTimeout(() => {
+        qc.invalidateQueries({ queryKey: qk.cards });
+      }, 2000);
+    },
+  });
+}
+
+export interface CreateReplyInput {
+  cardId: string;
+  message: string;
+  fileIds: string[];
+}
+
+export interface CreateReplyResponse {
+  post_id: string;
+  created_at: number;
+}
+
+export function useCreateReply() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: CreateReplyInput): Promise<CreateReplyResponse> => {
+      const r = await fetch(`/api/cards/${input.cardId}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ message: input.message, file_ids: input.fileIds }),
+      });
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        const detail = body?.detail ?? `HTTP ${r.status}`;
+        const err = new Error(detail) as Error & { status?: number };
+        err.status = r.status;
+        throw err;
+      }
+      return r.json();
+    },
+    onSuccess: (_data, input) => {
+      queryClient.invalidateQueries({ queryKey: qk.thread(input.cardId) });
+    },
+  });
+}
+
+export interface ReactionMutationInput {
+  cardId: string;
+  postId: string;
+  emoji: string;
+}
+
+export function useAddReaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ReactionMutationInput) => {
+      const r = await fetch(
+        `/api/cards/${input.cardId}/reactions/${input.postId}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ emoji: input.emoji }),
+        },
+      );
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        throw new Error(body?.detail ?? `HTTP ${r.status}`);
+      }
+      return r.json();
+    },
+    onSettled: (_d, _e, input) => {
+      qc.invalidateQueries({ queryKey: qk.thread(input.cardId) });
+    },
+  });
+}
+
+export function useRemoveReaction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: ReactionMutationInput) => {
+      const r = await fetch(
+        `/api/cards/${input.cardId}/reactions/${input.postId}/${encodeURIComponent(input.emoji)}`,
+        { method: 'DELETE', credentials: 'include' },
+      );
+      if (!r.ok && r.status !== 204) {
+        const body = await r.json().catch(() => ({}));
+        throw new Error(body?.detail ?? `HTTP ${r.status}`);
+      }
+    },
+    onSettled: (_d, _e, input) => {
+      qc.invalidateQueries({ queryKey: qk.thread(input.cardId) });
+    },
+  });
+}

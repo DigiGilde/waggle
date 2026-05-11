@@ -1,0 +1,182 @@
+export type CardTrack = 'inbox' | 'reading_list';
+export type CardSource = 'mattermost';
+export type CleanupStatus =
+  | 'not_applicable'
+  | 'pending'
+  | 'running'
+  | 'succeeded'
+  | 'failed';
+
+export interface MattermostAttachment {
+  id: string;
+  name: string;
+  mime_type: string;
+  width?: number | null;
+  height?: number | null;
+  size?: number | null;
+  kind?: 'image' | 'pdf' | 'other';
+}
+
+export interface MattermostSourceData {
+  post_id: string;
+  channel_id: string;
+  channel_name: string;
+  channel_display_name?: string;
+  channel_type?: string;
+  team_name: string;
+  permalink: string;
+  author_id?: string;
+  author_username: string;
+  author_display_name: string;
+  message: string;
+  posted_at: string;
+  thread_root_id: string | null;
+  // Number of replies in the thread. Absent for cards synced before the
+  // thread-feature; treat as 0 in the UI.
+  reply_count?: number;
+  auto_done_reason?: 'externally_unsaved' | 'externally_deleted';
+  attachments?: MattermostAttachment[];
+}
+
+export interface ReactionGroup {
+  emoji: string;
+  count: number;
+  mine: boolean;
+}
+
+export interface ThreadMessage {
+  post_id: string;
+  author_id: string;
+  author_username: string;
+  author_display_name: string;
+  message: string;
+  posted_at: string;
+  is_root: boolean;
+  is_saved: boolean;
+  attachments?: MattermostAttachment[];
+  reactions: ReactionGroup[];
+}
+
+export interface ThreadResponse {
+  messages: ThreadMessage[];
+  root_post_id: string;
+  saved_post_id: string;
+}
+
+export interface Card {
+  id: string;
+  source: CardSource;
+  source_id: string;
+  track: CardTrack;
+  position: number;
+  // ISO timestamp set when the user starts working on a card (inbox only).
+  // Null = unstarted.
+  started_at: string | null;
+  // ISO timestamp set when the card is completed (done / read).
+  // Null = not completed.
+  completed_at: string | null;
+  bubble_up_at: string | null;
+  viewed_at: string | null;
+  cleanup_status: CleanupStatus;
+  cleanup_attempts: number;
+  cleanup_last_error: string | null;
+  cleanup_last_attempt_at: string | null;
+  // ISO timestamp when the cleanup tick-loop fires the MM unsave. Set to
+  // ~now+10s when the card transitions to done. Null otherwise.
+  cleanup_scheduled_at: string | null;
+  source_data: MattermostSourceData | Record<string, unknown>;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CardList {
+  items: Card[];
+  total: number;
+  has_more: boolean;
+}
+
+export interface AccountStatus {
+  provider: CardSource;
+  connected: boolean;
+  status: 'ok' | 'expired' | 'error' | null;
+  status_detail: string | null;
+  username: string | null;
+  last_verified_at: string | null;
+}
+
+export interface AccountsResponse {
+  accounts: AccountStatus[];
+}
+
+export interface Settings {
+  sync_interval_seconds: number;
+  theme: 'system' | 'light' | 'dark';
+  open_links_in_desktop_app: boolean;
+}
+
+export interface SyncStatusEntry {
+  provider: CardSource;
+  last_started_at: string | null;
+  last_finished_at: string | null;
+  last_status: 'success' | 'error' | null;
+  last_error: string | null;
+}
+
+export interface SyncStatus {
+  mattermost: SyncStatusEntry;
+}
+
+// ---------- Outgoing posts (drafts + scheduled) -------------------------
+
+export interface OutgoingFile {
+  ref: string;
+  name: string;
+  mime: string;
+  size: number;
+}
+
+export interface Draft {
+  card_id: string;
+  content: string;
+  files: OutgoingFile[];
+  updated_at: string;
+}
+
+export type ScheduledPostState =
+  | 'scheduled'
+  | 'sending'
+  | 'sent'
+  | 'cancelled'
+  | 'failed';
+
+export type CancellationReason =
+  | 'cancelled_by_user'
+  | 'thread_changed'
+  | 'token_expired'
+  | 'mm_failure'
+  | null;
+
+export interface ScheduledPost {
+  id: string;
+  card_id: string;
+  state: ScheduledPostState;
+  content: string;
+  scheduled_at: string | null;
+  sequence: number;
+  abort_on_thread_change: boolean;
+  mark_card_done_on_send: boolean;
+  cancellation_reason: CancellationReason;
+  cancellation_detail: string | null;
+  files: OutgoingFile[];
+  sent_post_id: string | null;
+  sending_attempts: number;
+  last_error: string | null;
+  last_attempt_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ScheduledPostList {
+  items: ScheduledPost[];
+}

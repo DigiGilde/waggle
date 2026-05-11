@@ -1,0 +1,74 @@
+# Server block for the Waggle SPA. entrypoint.sh substitutes ${OIDC_ISSUER}
+# into this file at container-start - that variable appears in the CSP
+# `connect-src` and `form-action` directives, so it must be known per
+# environment (different Keycloak hostnames between staging/prod).
+#
+# API routing: the frontend container only serves static assets. ZAD's
+# HAProxy ingress does multi-path routing on the public hostname:
+#   waggle.rijksapp.nl/api/*  -> waggle-backend  (Operations Manager UI service)
+#   waggle.rijksapp.nl/*      -> waggle-frontend (this container)
+# That removes the nginx proxy-hop and keeps both services on one origin.
+#
+# CSP without 'unsafe-inline': all inline-style attributes in our Vue
+# templates have been migrated to CSS classes / setProperty. See
+# docs/security.md for the architecture and the rationale.
+# Headers follow NL-government guidance (NCSC/BIO2 + internet.nl).
+
+server {
+    listen 8080;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # /.well-known/security.txt: 301 redirect to NCSC's central CVD policy.
+    # Matches what SECURITY.md says. The backend also serves this (main.py:98)
+    # but on ZAD the request hits this nginx via the / path-rule, never the
+    # backend.
+    location = /.well-known/security.txt {
+        return 301 https://www.ncsc.nl/.well-known/security.txt;
+    }
+
+    # Static assets: aggressive cache (Vite output is content-hashed).
+    location /assets/ {
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        # Security headers also on assets - prevents CSP violations on direct
+        # asset requests (e.g. when DevTools inspects a single .js URL).
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ${OIDC_ISSUER}; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; media-src 'none'; worker-src 'self'; base-uri 'self'; form-action 'self' ${OIDC_ISSUER}; upgrade-insecure-requests" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+        try_files $uri =404;
+    }
+
+    # SPA fallback - any non-asset path serves index.html so the Vue router
+    # can take over. /api/* never reaches this server in production: ZAD's
+    # ingress routes it to waggle-backend before it gets here.
+    location / {
+        # NL-government conformant security headers (NCSC/BIO2/internet.nl).
+        # CSP strict: no 'unsafe-inline'. img-src 'self' data:' (no https: -
+        # Mattermost attachments are proxied through the backend, so they
+        # share the same origin). frame/object/media/worker all restricted.
+        # upgrade-insecure-requests forces HTTPS on any leftover HTTP URL
+        # inside templates (defense-in-depth).
+        # COOP same-origin-allow-popups: required for the OIDC redirect flow
+        # to open Keycloak in the same browser window.
+        # connect-src 'self' ${OIDC_ISSUER}: allows the SPA to talk to its
+        # own backend (same origin) AND to the Keycloak well-known endpoints
+        # if any frontend code ever needs to fetch them directly. Today all
+        # OIDC traffic goes via the backend, but listing OIDC_ISSUER here
+        # keeps the flow open without further CSP changes if we ever add a
+        # client-side OIDC discovery call.
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' ${OIDC_ISSUER}; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; media-src 'none'; worker-src 'self'; base-uri 'self'; form-action 'self' ${OIDC_ISSUER}; upgrade-insecure-requests" always;
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        add_header Cross-Origin-Opener-Policy "same-origin-allow-popups" always;
+        add_header Cross-Origin-Resource-Policy "same-origin" always;
+
+        try_files $uri $uri/ /index.html;
+    }
+}

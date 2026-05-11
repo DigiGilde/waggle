@@ -1,0 +1,162 @@
+<!--
+  Custom emoji picker built on emojibase-data. Replaces emoji-picker-react
+  which has no Vue equivalent.
+
+  Props/events surface matches what ReactionBar and ReplyComposer expect:
+  - emit('select', { name: string, unicode: string }) on emoji click
+  - emit('close') for outside-click and Escape
+-->
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from 'vue';
+
+import {
+  getAllEmojiEntries,
+  nameFromEmoji,
+  searchEmojiByShortcode,
+  type EmojiEntry,
+} from '../../lib/emojiLookup';
+import styles from './EmojiPicker.module.css';
+
+const emit = defineEmits<{
+  select: [emoji: { name: string; unicode: string }];
+  close: [];
+}>();
+
+const wrapperRef = ref<HTMLDivElement | null>(null);
+const searchQuery = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
+
+// Categories matching emojibase-data groups (0-9, excluding group 2 = components/modifiers)
+// We filter these from emojibase-data via hexcode group info.
+// For simplicity, we populate categories from the allEntries shortcode list
+// grouped by common prefixes - instead let's use a curated popular set per category.
+
+interface EmojiCategory {
+  label: string;
+  emojis: EmojiEntry[];
+}
+
+// Build categorised lists from getAllEmojiEntries using popular shortcodes
+const CATEGORY_SHORTCUTS: Array<{ label: string; prefixes: string[] }> = [
+  {
+    label: 'Smileys',
+    prefixes: [
+      'smile', 'grin', 'joy', 'wink', 'blush', 'slightly_smiling_face',
+      'heart_eyes', 'kissing', 'thinking', 'neutral_face', 'expressionless',
+      'confounded', 'sweat', 'sob', 'rage', 'sunglasses', 'nerd',
+      'rolling_on_the_floor_laughing', 'partying', 'hugs', 'saluting_face',
+      '+1', '-1', 'clap', 'raised_hands', 'wave', 'pray', 'ok_hand',
+      'thumbsup', 'thumbsdown', 'tada', 'rocket', 'fire', 'sparkles',
+      'star', 'heart', 'broken_heart', 'white_check_mark', 'x',
+      'warning', 'question', 'exclamation', 'bulb', 'eyes', 'see_no_evil',
+      'muscle', 'point_right', 'point_left', 'point_up', 'point_down',
+    ],
+  },
+];
+
+const allEntries = getAllEmojiEntries();
+
+// Quick lookup: shortcode -> EmojiEntry
+const entryByShortcode = new Map<string, EmojiEntry>();
+for (const e of allEntries) {
+  entryByShortcode.set(e.shortcode, e);
+  for (const alias of e.aliases) {
+    if (!entryByShortcode.has(alias)) entryByShortcode.set(alias, e);
+  }
+}
+
+const categories = computed<EmojiCategory[]>(() => {
+  if (searchQuery.value.trim()) return [];
+  // Build "popular" category
+  const popular: EmojiEntry[] = [];
+  const seen = new Set<string>();
+  for (const { prefixes } of CATEGORY_SHORTCUTS) {
+    for (const prefix of prefixes) {
+      const entry = entryByShortcode.get(prefix);
+      if (entry && !seen.has(entry.shortcode)) {
+        seen.add(entry.shortcode);
+        popular.push(entry);
+      }
+    }
+  }
+  return [{ label: 'Populair', emojis: popular }];
+});
+
+const searchResults = computed<EmojiEntry[]>(() => {
+  const q = searchQuery.value.trim();
+  if (!q) return [];
+  return searchEmojiByShortcode(q, 48);
+});
+
+function handleSelect(entry: EmojiEntry) {
+  const name = nameFromEmoji(entry.emoji) ?? entry.shortcode;
+  emit('select', { name, unicode: entry.emoji });
+}
+
+function onDocClick(e: MouseEvent) {
+  if (wrapperRef.value && !wrapperRef.value.contains(e.target as Node)) {
+    emit('close');
+  }
+}
+
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') emit('close');
+}
+
+onMounted(() => {
+  document.addEventListener('mousedown', onDocClick);
+  document.addEventListener('keydown', onKey);
+  // Auto-focus the search input
+  searchInputRef.value?.focus();
+});
+
+onUnmounted(() => {
+  document.removeEventListener('mousedown', onDocClick);
+  document.removeEventListener('keydown', onKey);
+});
+</script>
+
+<template>
+  <div ref="wrapperRef" :class="styles.wrapper" role="dialog" aria-label="Emoji kiezen">
+    <div :class="styles.searchRow">
+      <input
+        ref="searchInputRef"
+        v-model="searchQuery"
+        type="text"
+        :class="styles.searchInput"
+        placeholder="Zoek emoji..."
+        aria-label="Zoek emoji"
+      />
+    </div>
+    <div :class="styles.emojiGrid" role="listbox" aria-label="Emoji resultaten">
+      <template v-if="searchQuery.trim()">
+        <button
+          v-for="entry in searchResults"
+          :key="entry.shortcode"
+          type="button"
+          :class="styles.emojiBtn"
+          :title="entry.shortcode"
+          :aria-label="entry.shortcode"
+          role="option"
+          @click="handleSelect(entry)"
+        >{{ entry.emoji }}</button>
+        <p v-if="searchResults.length === 0" :class="styles.empty">Geen resultaten</p>
+      </template>
+      <template v-else>
+        <template v-for="cat in categories" :key="cat.label">
+          <div :class="styles.categoryLabel">{{ cat.label }}</div>
+          <button
+            v-for="entry in cat.emojis"
+            :key="entry.shortcode"
+            type="button"
+            :class="styles.emojiBtn"
+            :title="entry.shortcode"
+            :aria-label="entry.shortcode"
+            role="option"
+            @click="handleSelect(entry)"
+          >{{ entry.emoji }}</button>
+        </template>
+      </template>
+    </div>
+  </div>
+</template>

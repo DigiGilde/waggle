@@ -1,0 +1,415 @@
+"""Service layer for drafts and scheduled posts.
+
+Handles:
+- Draft upsert / read / delete (single draft per card via partial unique index).
+- Scheduled-post create with idempotency-key dedupe, list, patch, cancel.
+- File-ref reconciliation: when a post's file_refs change, refs that are no
+  longer referenced by ANY active row get their on-disk dirs deleted.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import and_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..models import OutgoingPost
+from ..models.base import utcnow
+from ..models.outgoing_post import (
+    REASON_USER,
+    STATE_CANCELLED,
+    STATE_DRAFT,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+    STATE_SENDING,
+    STATE_SENT,
+    TERMINAL_STATES,
+)
+from ..schemas.outgoing_post import OutgoingFileRef
+from . import outgoing_files
+
+# Minimum offset between now and scheduled_at - posts due in <60s are
+# effectively "send now"; reject those at the scheduling boundary.
+MIN_SCHEDULE_OFFSET = timedelta(seconds=60)
+
+
+class DraftNotFoundError(Exception):
+    pass
+
+
+class ScheduledPostNotFoundError(Exception):
+    pass
+
+
+class ScheduledPostLockedError(Exception):
+    """Cancel/edit attempted on a row already in state='sending'."""
+
+
+class ScheduledAtInPastError(Exception):
+    pass
+
+
+class FileRefMissingError(Exception):
+    """A file_ref in the request doesn't exist on disk."""
+
+
+def _file_entries_from_refs(refs: list[str]) -> list[dict[str, Any]]:
+    """Build the JSON `files` payload from refs, validating existence on disk."""
+    entries: list[dict[str, Any]] = []
+    for ref in refs:
+        try:
+            info = outgoing_files.stat_ref(ref)
+        except outgoing_files.FileNotFoundLocalError as exc:
+            raise FileRefMissingError(ref) from exc
+        entries.append({"ref": info.ref, "name": info.name, "mime": info.mime, "size": info.size})
+    return entries
+
+
+def _validate_scheduled_at(scheduled_at: datetime) -> None:
+    """Reject scheduled_at < now + MIN_SCHEDULE_OFFSET."""
+    if scheduled_at.tzinfo is None:
+        scheduled_at = scheduled_at.replace(tzinfo=UTC)
+    if scheduled_at < utcnow() + MIN_SCHEDULE_OFFSET:
+        seconds = MIN_SCHEDULE_OFFSET.total_seconds()
+        raise ScheduledAtInPastError(f"scheduled_at must be at least {seconds:.0f}s in the future")
+
+
+# ---------- Drafts ----------------------------------------------------------
+
+
+async def get_draft(session: AsyncSession, user_id: str, card_id: str) -> OutgoingPost | None:
+    q = select(OutgoingPost).where(
+        OutgoingPost.user_id == user_id,
+        OutgoingPost.card_id == card_id,
+        OutgoingPost.state == STATE_DRAFT,
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def upsert_draft(
+    session: AsyncSession,
+    user_id: str,
+    card_id: str,
+    content: str,
+    file_refs: list[str],
+) -> OutgoingPost:
+    """Create or update the draft for a card. Single-tenant on (card_id, draft)."""
+    file_entries = _file_entries_from_refs(file_refs) if file_refs else []
+    existing = await get_draft(session, user_id, card_id)
+    if existing is not None:
+        old_refs = {f["ref"] for f in (existing.files or [])}
+        new_refs = {f["ref"] for f in file_entries}
+        existing.content = content
+        existing.files = file_entries
+        existing.updated_at = utcnow()
+        await session.flush()
+        await _delete_orphan_refs(session, old_refs - new_refs)
+        return existing
+
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=card_id,
+        state=STATE_DRAFT,
+        content=content,
+        files=file_entries,
+    )
+    session.add(op)
+    await session.flush()
+    return op
+
+
+async def delete_draft(session: AsyncSession, user_id: str, card_id: str) -> bool:
+    existing = await get_draft(session, user_id, card_id)
+    if existing is None:
+        return False
+    refs = {f["ref"] for f in (existing.files or [])}
+    await session.delete(existing)
+    await session.flush()
+    await _delete_orphan_refs(session, refs)
+    return True
+
+
+# ---------- Scheduled posts -------------------------------------------------
+
+
+async def create_scheduled(
+    session: AsyncSession,
+    user_id: str,
+    card_id: str,
+    *,
+    content: str,
+    scheduled_at: datetime,
+    abort_on_thread_change: bool,
+    mark_card_done_on_send: bool,
+    file_refs: list[str],
+    sequence: int,
+    idempotency_key: str | None,
+    thread_baseline: dict[str, Any] | None,
+) -> OutgoingPost:
+    """Create a scheduled post. Idempotency-key dedupe returns existing row."""
+    _validate_scheduled_at(scheduled_at)
+
+    if idempotency_key:
+        # Dedupe by (user_id, card_id, idempotency_key). If a prior POST with the same
+        # key already created a row, return it as-is; the client's retry sees
+        # the same response.
+        q = select(OutgoingPost).where(
+            OutgoingPost.user_id == user_id,
+            OutgoingPost.card_id == card_id,
+            OutgoingPost.idempotency_key == idempotency_key,
+        )
+        existing = (await session.execute(q)).scalar_one_or_none()
+        if existing is not None:
+            return existing
+
+    file_entries = _file_entries_from_refs(file_refs) if file_refs else []
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=card_id,
+        state=STATE_SCHEDULED,
+        content=content,
+        scheduled_at=_ensure_utc(scheduled_at),
+        sequence=sequence,
+        abort_on_thread_change=abort_on_thread_change,
+        mark_card_done_on_send=mark_card_done_on_send,
+        thread_baseline=thread_baseline,
+        files=file_entries,
+        idempotency_key=idempotency_key,
+    )
+    session.add(op)
+    try:
+        await session.flush()
+    except IntegrityError:
+        # Race: a concurrent request beat us to the unique key. Re-fetch and
+        # return the existing row.
+        await session.rollback()
+        if idempotency_key:
+            q = select(OutgoingPost).where(
+                OutgoingPost.user_id == user_id,
+                OutgoingPost.card_id == card_id,
+                OutgoingPost.idempotency_key == idempotency_key,
+            )
+            existing = (await session.execute(q)).scalar_one_or_none()
+            if existing is not None:
+                return existing
+        raise
+    return op
+
+
+async def list_scheduled_for_card(
+    session: AsyncSession, user_id: str, card_id: str, *, include_terminal: bool
+) -> list[OutgoingPost]:
+    """Posts for one card. include_terminal=False filters out sent/cancelled/failed."""
+    conds = [
+        OutgoingPost.user_id == user_id,
+        OutgoingPost.card_id == card_id,
+        OutgoingPost.state != STATE_DRAFT,
+    ]
+    if not include_terminal:
+        conds.append(OutgoingPost.state.notin_(TERMINAL_STATES))
+    q = (
+        select(OutgoingPost)
+        .where(and_(*conds))
+        .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
+    )
+    return list((await session.execute(q)).scalars().all())
+
+
+async def list_all_scheduled(
+    session: AsyncSession, user_id: str, *, state_filter: str | None
+) -> list[OutgoingPost]:
+    """Top-level list for the QueuedSection. state_filter:
+    - 'pending': scheduled + sending
+    - 'cancelled': cancelled only
+    - 'failed': failed only
+    - 'all' / None: scheduled + sending + cancelled + failed (no sent, no draft)
+    - 'sent': sent
+    """
+    conds = [OutgoingPost.user_id == user_id, OutgoingPost.state != STATE_DRAFT]
+    if state_filter == "pending":
+        conds.append(OutgoingPost.state.in_({STATE_SCHEDULED, STATE_SENDING}))
+    elif state_filter == STATE_CANCELLED:
+        conds.append(OutgoingPost.state == STATE_CANCELLED)
+    elif state_filter == STATE_FAILED:
+        conds.append(OutgoingPost.state == STATE_FAILED)
+    elif state_filter == STATE_SENT:
+        conds.append(OutgoingPost.state == STATE_SENT)
+    else:
+        conds.append(
+            OutgoingPost.state.in_({STATE_SCHEDULED, STATE_SENDING, STATE_CANCELLED, STATE_FAILED})
+        )
+    q = (
+        select(OutgoingPost)
+        .where(and_(*conds))
+        .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
+    )
+    return list((await session.execute(q)).scalars().all())
+
+
+async def get_scheduled(session: AsyncSession, user_id: str, op_id: str) -> OutgoingPost | None:
+    """Fetch a scheduled post by id, scoped to user_id."""
+    result = await session.execute(
+        select(OutgoingPost).where(
+            OutgoingPost.id == op_id,
+            OutgoingPost.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def cancel_scheduled(session: AsyncSession, user_id: str, op_id: str) -> OutgoingPost:
+    """Soft-cancel a scheduled post. 410 (locked) if state == sending.
+
+    Sent / failed / cancelled posts can be re-cancelled (idempotent no-op),
+    matching the UX expectation that cancel is always safe except mid-flight.
+    """
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    if op.state == STATE_SENDING:
+        raise ScheduledPostLockedError(op_id)
+    if op.state == STATE_SCHEDULED:
+        op.state = STATE_CANCELLED
+        op.cancellation_reason = REASON_USER
+        op.cancellation_detail = None
+        op.updated_at = utcnow()
+        await session.flush()
+    return op
+
+
+async def patch_scheduled(
+    session: AsyncSession,
+    user_id: str,
+    op_id: str,
+    *,
+    content: str | None,
+    scheduled_at: datetime | None,
+    sequence: int | None,
+    file_refs: list[str] | None,
+    abort_on_thread_change: bool | None,
+) -> OutgoingPost:
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    if op.state == STATE_SENDING:
+        raise ScheduledPostLockedError(op_id)
+    if op.state in TERMINAL_STATES:
+        raise ScheduledPostLockedError(op_id)
+
+    if scheduled_at is not None:
+        _validate_scheduled_at(scheduled_at)
+        op.scheduled_at = _ensure_utc(scheduled_at)
+    if content is not None:
+        op.content = content
+    if sequence is not None:
+        op.sequence = sequence
+    if abort_on_thread_change is not None:
+        op.abort_on_thread_change = abort_on_thread_change
+    if file_refs is not None:
+        old_refs = {f["ref"] for f in (op.files or [])}
+        new_entries = _file_entries_from_refs(file_refs) if file_refs else []
+        op.files = new_entries
+        new_refs = {f["ref"] for f in new_entries}
+        await session.flush()
+        await _delete_orphan_refs(session, old_refs - new_refs)
+    op.updated_at = utcnow()
+    await session.flush()
+    return op
+
+
+async def schedule_now(session: AsyncSession, user_id: str, op_id: str) -> OutgoingPost:
+    """Move scheduled_at into the past so the next tick picks it up immediately.
+
+    Returns 410 (locked) if the row is already mid-send. Sent / failed /
+    cancelled rows are returned unchanged (no-op) so the UI can be optimistic.
+    """
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    if op.state == STATE_SENDING:
+        raise ScheduledPostLockedError(op_id)
+    if op.state == STATE_SCHEDULED:
+        op.scheduled_at = utcnow() - timedelta(seconds=1)
+        op.updated_at = utcnow()
+        await session.flush()
+    return op
+
+
+async def wipe_done(session: AsyncSession, user_id: str) -> int:
+    """Remove all sent / cancelled / failed rows + their on-disk files.
+
+    Returns the count of removed rows.
+    """
+    q = select(OutgoingPost).where(
+        OutgoingPost.user_id == user_id,
+        OutgoingPost.state.in_(TERMINAL_STATES),
+    )
+    rows = list((await session.execute(q)).scalars().all())
+    refs_to_delete: set[str] = set()
+    for op in rows:
+        for f in op.files or []:
+            refs_to_delete.add(f["ref"])
+        await session.delete(op)
+    await session.flush()
+    # Refs from wiped rows are unconditionally orphan now (the rows are gone).
+    for ref in refs_to_delete:
+        outgoing_files.delete_ref(ref)
+    return len(rows)
+
+
+# ---------- Internal helpers ------------------------------------------------
+
+
+async def _delete_orphan_refs(session: AsyncSession, refs: set[str]) -> None:
+    """Delete on-disk files for refs no longer attached to any active row."""
+    if not refs:
+        return
+    # An "active" row is anything not in a terminal state (terminal rows get
+    # wiped via wipe_done; until then their files stay on disk).
+    q = select(OutgoingPost).where(OutgoingPost.state.notin_(TERMINAL_STATES))
+    rows = list((await session.execute(q)).scalars().all())
+    still_used: set[str] = set()
+    for op in rows:
+        for f in op.files or []:
+            if f.get("ref") in refs:
+                still_used.add(f["ref"])
+    for ref in refs - still_used:
+        outgoing_files.delete_ref(ref)
+
+
+def _ensure_utc(dt: datetime) -> datetime:
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+# ---------- Read-side helpers (for serialization) --------------------------
+
+
+def to_files_schema(op: OutgoingPost) -> list[OutgoingFileRef]:
+    """Convert the on-disk JSON `files` to the API shape (drops mm_file_id)."""
+    return [
+        OutgoingFileRef(
+            ref=f["ref"],
+            name=f["name"],
+            mime=f.get("mime", ""),
+            size=f.get("size", 0),
+        )
+        for f in (op.files or [])
+    ]
+
+
+def to_card_summary(rows: list[OutgoingPost]) -> dict[str, Any]:
+    """Aggregate card-level stats for the CardRead payload (badge data)."""
+    has_draft = any(r.state == STATE_DRAFT for r in rows)
+    pending_count = sum(1 for r in rows if r.state in {STATE_SCHEDULED, STATE_SENDING})
+    next_at = None
+    pending = [r for r in rows if r.state == STATE_SCHEDULED and r.scheduled_at is not None]
+    if pending:
+        next_at = min((r.scheduled_at for r in pending), default=None)
+    return {
+        "has_draft": has_draft,
+        "scheduled_count": pending_count,
+        "next_scheduled_at": next_at,
+    }
