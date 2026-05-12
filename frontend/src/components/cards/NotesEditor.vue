@@ -28,6 +28,10 @@ function getMarkdown(editor: ReturnType<typeof useEditor>['value']): string {
 }
 
 const editor = useEditor({
+  // Disable runtime <style data-tiptap-style> injection - it violates strict
+  // CSP (`style-src 'self'`). ProseMirror defaults are shipped statically
+  // via src/styles/prosemirror.css instead.
+  injectCSS: false,
   extensions: buildExtensions({
     placeholder: "Eigen notities, todo's, context…",
     breaks: false,

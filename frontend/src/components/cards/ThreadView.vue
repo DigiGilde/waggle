@@ -3,7 +3,7 @@
   Auto-scrolls to the saved message on first load.
 -->
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { nextTick, reactive, ref, watch } from 'vue';
 
 import { useThread } from '../../api/hooks';
 import { useImageLightbox } from '../../composables/useImageLightbox';
@@ -35,6 +35,15 @@ watch(data, async () => {
 function handleRetry(): void {
   hasScrolled = false;
   refetch();
+}
+
+// Per-author error-tracking for avatar fallback. Reactive Set: when an
+// <img> @error fires, we add the author_id and the v-if flips to the
+// initials-fallback. Strict CSP forbids DOM-mutation via `img.style.display`,
+// hence the reactive approach.
+const avatarErrors = reactive(new Set<string>());
+function markAvatarError(authorId: string): void {
+  avatarErrors.add(authorId);
 }
 
 function initials(name: string): string {
@@ -85,24 +94,15 @@ function formatPosted(postedAt: string): string {
             :aria-current="msg.is_saved ? 'true' : undefined"
           >
             <div :class="$style.avatarCol">
-              <!-- Avatar with fallback -->
-              <template v-if="msg.author_id">
-                <img
-                  :class="$style.avatarImg"
-                  :src="`/api/mm/avatar/${msg.author_id}`"
-                  alt=""
-                  loading="lazy"
-                  @error="(e) => {
-                    const img = e.currentTarget as HTMLImageElement;
-                    img.style.display = 'none';
-                    const fallback = img.nextElementSibling as HTMLElement | null;
-                    if (fallback) fallback.style.display = 'inline-flex';
-                  }"
-                />
-                <span :class="$style.avatarFallback" aria-hidden="true" hidden>
-                  {{ initials(msg.author_display_name || msg.author_username || 'onbekend') }}
-                </span>
-              </template>
+              <!-- Avatar with fallback - falls back to initials on load error -->
+              <img
+                v-if="msg.author_id && !avatarErrors.has(msg.author_id)"
+                :class="$style.avatarImg"
+                :src="`/api/mm/avatar/${msg.author_id}`"
+                alt=""
+                loading="lazy"
+                @error="markAvatarError(msg.author_id)"
+              />
               <span v-else :class="$style.avatarFallback" aria-hidden="true">
                 {{ initials(msg.author_display_name || msg.author_username || 'onbekend') }}
               </span>

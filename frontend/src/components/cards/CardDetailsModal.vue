@@ -82,6 +82,12 @@ const toggleLabel = computed(() => {
   return 'Toon thread in context';
 });
 
+// Avatar fallback: set to true when the <img> fails to load. We use reactive
+// state (instead of DOM-mutation in an `@error` handler) because strict CSP
+// blocks inline-style writes, and a class-rule's display: inline-flex would
+// override the HTML5 `hidden` attribute anyway.
+const authorAvatarError = ref(false);
+
 // Fetch thread eagerly so saved-post reactions are visible without opening the thread-view.
 const { data: threadData } = useThread(props.card.id, true);
 const savedPostReactions = computed(
@@ -144,23 +150,14 @@ function saveNotes(md: string) {
       <div :class="$style.body">
         <!-- Mattermost message details -->
         <div :class="$style.meta">
-          <template v-if="sd.author_id">
-            <img
-              :class="$style.metaAvatarImg"
-              :src="`/api/mm/avatar/${sd.author_id}`"
-              alt=""
-              loading="lazy"
-              @error="(e) => {
-                const img = e.currentTarget as HTMLImageElement;
-                img.style.display = 'none';
-                const fallback = img.nextElementSibling as HTMLElement | null;
-                if (fallback) fallback.style.display = 'inline-flex';
-              }"
-            />
-            <span :class="$style.metaAvatar" aria-hidden="true" hidden>
-              {{ initials(sd.author_display_name || sd.author_username) }}
-            </span>
-          </template>
+          <img
+            v-if="sd.author_id && !authorAvatarError"
+            :class="$style.metaAvatarImg"
+            :src="`/api/mm/avatar/${sd.author_id}`"
+            alt=""
+            loading="lazy"
+            @error="authorAvatarError = true"
+          />
           <span v-else :class="$style.metaAvatar" aria-hidden="true">
             {{ initials(sd.author_display_name || sd.author_username) }}
           </span>

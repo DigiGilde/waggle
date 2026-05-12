@@ -10,6 +10,10 @@ import '@nldd/design-system/styles';
 import './styles/reset.css';
 import './styles/tokens.css';
 import './styles/base.css';
+// ProseMirror defaults - extracted at build time from @tiptap/core by
+// tiptapProseMirrorCssPlugin in vite.config.ts. We disable Tiptap's runtime
+// style-injection (injectCSS: false) to keep CSP strict.
+import 'virtual:tiptap-prosemirror.css';
 
 import App from './App.vue';
 import { useTheme } from './stores/theme';

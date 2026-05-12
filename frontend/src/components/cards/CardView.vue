@@ -3,7 +3,7 @@
   status pills, avatar, formatted body and quick-action buttons.
 -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import type { Card } from '../../types/api';
 import {
@@ -99,12 +99,11 @@ function handleKey(e: KeyboardEvent) {
   }
 }
 
-function handleAvatarError(e: Event) {
-  const img = e.currentTarget as HTMLImageElement;
-  img.style.display = 'none';
-  const fallback = img.nextElementSibling as HTMLElement | null;
-  if (fallback) fallback.style.display = 'inline-flex';
-}
+// Avatar fallback: set to true when the <img> fails to load. Reactive state
+// instead of DOM-mutation - strict CSP blocks inline-style writes, and a
+// class-rule's display: inline-flex would override the HTML5 `hidden`
+// attribute anyway.
+const authorAvatarError = ref(false);
 </script>
 
 <template>
@@ -229,17 +228,17 @@ function handleAvatarError(e: Event) {
     <!-- Meta row: avatar + author + timestamp -->
     <div :class="$style.metaRow">
       <img
-        v-if="sd.author_id"
+        v-if="sd.author_id && !authorAvatarError"
         :class="$style.avatarImg"
         :src="`/api/mm/avatar/${sd.author_id}`"
         alt=""
         loading="lazy"
-        @error="handleAvatarError"
+        @error="authorAvatarError = true"
       />
       <span
+        v-else
         :class="$style.avatar"
         aria-hidden="true"
-        v-show="!sd.author_id"
       >
         {{ initials(sd.author_display_name || sd.author_username) }}
       </span>
