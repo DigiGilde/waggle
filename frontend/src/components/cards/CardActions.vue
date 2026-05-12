@@ -10,7 +10,13 @@ import { scheduleCleanupToast } from '../../lib/cleanupToast';
 import type { Card } from '../../types/api';
 import BubbleMenuButton from './BubbleMenuButton.vue';
 
-const props = defineProps<{ card: Card }>();
+const props = defineProps<{
+  card: Card;
+  showNotes: boolean;
+  showReply: boolean;
+  onToggleNotes: () => void;
+  onToggleReply: () => void;
+}>();
 
 const patch = usePatchCard();
 const cancelCleanup = useCancelCleanup();
@@ -154,6 +160,42 @@ function toggleRead() {
           @click="returnToInbox"
         >
           <nldd-icon name="inbox" size="sm" /> Verplaats naar inbox
+        </button>
+      </div>
+    </div>
+
+    <!-- View section: toggle visibility of reply composer and notes editor.
+         Button order mirrors the section order in the modal body (reply
+         renders above notes). -->
+    <div :class="$style.section">
+      <div :class="$style.sectionTitle">Weergave</div>
+      <div :class="$style.btnGroup">
+        <button
+          v-if="card.source === 'mattermost'"
+          type="button"
+          :class="$style.btn"
+          :aria-pressed="showReply"
+          @click="onToggleReply"
+        >
+          <nldd-icon
+            :name="showReply ? 'eye-slash' : 'eye'"
+            size="sm"
+            aria-hidden="true"
+          />
+          {{ showReply ? 'Verberg (concept) antwoord' : 'Toon (concept) antwoord' }}
+        </button>
+        <button
+          type="button"
+          :class="$style.btn"
+          :aria-pressed="showNotes"
+          @click="onToggleNotes"
+        >
+          <nldd-icon
+            :name="showNotes ? 'eye-slash' : 'eye'"
+            size="sm"
+            aria-hidden="true"
+          />
+          {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
         </button>
       </div>
     </div>

@@ -110,8 +110,12 @@ test('blockquote in card body and notes renders with left border', async ({ page
     expect(messageBorder).not.toBe('0px');
 
     // NotesEditor: type a blockquote and assert the same.
+    // Notes section is hidden by default for cards without note content - the
+    // user has to reveal it via the action button in CardActions.
+    await dialog.getByRole('button', { name: /toon mijn notities/i }).click();
+    const notesSection = dialog.locator('section').filter({ hasText: 'Mijn notities' });
     // Tiptap is a contenteditable; click its ProseMirror root then type.
-    const notesArea = dialog.locator('.ProseMirror').first();
+    const notesArea = notesSection.locator('.ProseMirror').first();
     await notesArea.click();
     await page.keyboard.type('> notitie quote');
     const noteQuote = notesArea.locator('blockquote').first();

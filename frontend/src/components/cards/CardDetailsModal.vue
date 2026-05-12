@@ -12,6 +12,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import { useSettings, useThread, useUpdateNotes } from '../../api/hooks';
+import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useFocusTrap } from '../../composables/useFocusTrap';
 import { renderSafeMarkdown } from '../../lib/markdown';
@@ -107,6 +108,14 @@ const updateNotes = useUpdateNotes();
 function saveNotes(md: string) {
   updateNotes.mutate({ id: props.card.id, notes: md });
 }
+
+// --- Section visibility (notes editor + reply composer) ---
+// Notes default to hidden unless the card already has content; reply composer
+// is shown by default. User choice is persisted per card in LocalStorage.
+const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibility(
+  props.card.id,
+  Boolean(props.card.notes && props.card.notes.trim()),
+);
 </script>
 
 <template>
@@ -243,14 +252,17 @@ function saveNotes(md: string) {
           :on-close="closeLightbox"
         />
 
-        <!-- Reply composer (Mattermost cards only) -->
-        <section v-if="card.source === 'mattermost'" :class="$style.replySection">
+        <!-- Reply composer (Mattermost cards only, toggleable) -->
+        <section
+          v-if="card.source === 'mattermost' && showReply"
+          :class="$style.replySection"
+        >
           <h3 :class="$style.sectionHeader">Antwoord in thread</h3>
           <ReplyComposer :card-id="card.id" :card-track="card.track" />
         </section>
 
-        <!-- Notes -->
-        <section :class="$style.notesSection">
+        <!-- Notes (toggleable) -->
+        <section v-if="showNotes" :class="$style.notesSection">
           <h3 :class="$style.notesHeader">Mijn notities</h3>
           <NotesEditor
             :value="card.notes ?? ''"
@@ -260,7 +272,13 @@ function saveNotes(md: string) {
         </section>
 
         <!-- Card actions -->
-        <CardActions :card="card" />
+        <CardActions
+          :card="card"
+          :show-notes="showNotes"
+          :show-reply="showReply"
+          :on-toggle-notes="toggleNotes"
+          :on-toggle-reply="toggleReply"
+        />
       </div>
     </div>
   </div>
