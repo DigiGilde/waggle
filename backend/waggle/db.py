@@ -38,7 +38,13 @@ def get_engine():
                 url, connect_args={"check_same_thread": False}, poolclass=StaticPool
             )
         else:
-            _engine = create_async_engine(url, pool_pre_ping=True)
+            # asyncpg server_settings comes from a `?options=-c key=value`-style
+            # query-param translated by config._extract_asyncpg_settings_from_url.
+            # Used by ZAD to inject e.g. search_path; harmless empty otherwise.
+            connect_args: dict[str, object] = {}
+            if settings.database_server_settings:
+                connect_args["server_settings"] = dict(settings.database_server_settings)
+            _engine = create_async_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
         if url.startswith("sqlite"):
             event.listen(_engine.sync_engine, "connect", _on_connect)

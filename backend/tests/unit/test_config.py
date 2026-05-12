@@ -86,3 +86,73 @@ def test_database_url_already_prefixed_url_unchanged() -> None:
         os.environ.pop("WAGGLE_DATABASE_URL", None)
         if saved_url is not None:
             os.environ["WAGGLE_DATABASE_URL"] = saved_url
+
+
+def test_database_url_translates_options_to_server_settings() -> None:
+    """ZAD's `?options=-csearch_path%3Dfoo` -> asyncpg server_settings={'search_path': 'foo'}."""
+    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
+    os.environ["DATABASE_SERVER_FULL"] = (
+        "postgresql://user:pass@host:5432/db?options=-csearch_path%3Dwaggle"
+    )
+    try:
+        s = Settings()
+        # URL is stripped of `options=`, asyncpg driver added.
+        assert s.database_url == "postgresql+asyncpg://user:pass@host:5432/db"
+        # Server-side setting preserved for forwarding via connect_args.
+        assert s.database_server_settings == {"search_path": "waggle"}
+    finally:
+        os.environ.pop("DATABASE_SERVER_FULL", None)
+        if saved_url is not None:
+            os.environ["WAGGLE_DATABASE_URL"] = saved_url
+
+
+def test_database_url_extracts_multiple_options_c_pairs() -> None:
+    """Multiple `-c key=value` flags inside one options= are all extracted."""
+    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
+    os.environ["WAGGLE_DATABASE_URL"] = (
+        "postgresql+asyncpg://user:pass@host:5432/db"
+        "?options=-csearch_path%3Dwaggle%20-cstatement_timeout%3D30000"
+    )
+    try:
+        s = Settings()
+        assert s.database_url == "postgresql+asyncpg://user:pass@host:5432/db"
+        assert s.database_server_settings == {
+            "search_path": "waggle",
+            "statement_timeout": "30000",
+        }
+    finally:
+        os.environ.pop("WAGGLE_DATABASE_URL", None)
+        if saved_url is not None:
+            os.environ["WAGGLE_DATABASE_URL"] = saved_url
+
+
+def test_database_url_preserves_other_query_params() -> None:
+    """Strip only `options=`; keep harmless params like application_name."""
+    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
+    os.environ["WAGGLE_DATABASE_URL"] = (
+        "postgresql+asyncpg://user:pass@host:5432/db"
+        "?application_name=waggle&options=-csearch_path%3Dfoo"
+    )
+    try:
+        s = Settings()
+        assert (
+            s.database_url == "postgresql+asyncpg://user:pass@host:5432/db?application_name=waggle"
+        )
+        assert s.database_server_settings == {"search_path": "foo"}
+    finally:
+        os.environ.pop("WAGGLE_DATABASE_URL", None)
+        if saved_url is not None:
+            os.environ["WAGGLE_DATABASE_URL"] = saved_url
+
+
+def test_database_url_no_options_means_empty_server_settings() -> None:
+    """A plain DSN without options= yields an empty server_settings dict."""
+    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
+    os.environ["WAGGLE_DATABASE_URL"] = "postgresql+asyncpg://user:pass@host:5432/db"
+    try:
+        s = Settings()
+        assert s.database_server_settings == {}
+    finally:
+        os.environ.pop("WAGGLE_DATABASE_URL", None)
+        if saved_url is not None:
+            os.environ["WAGGLE_DATABASE_URL"] = saved_url
