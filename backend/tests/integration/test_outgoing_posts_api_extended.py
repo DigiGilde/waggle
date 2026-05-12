@@ -127,6 +127,21 @@ async def test_draft_get_returns_when_present(
     assert body["content"] == "ping"
 
 
+@pytest.mark.asyncio
+async def test_draft_get_returns_200_null_when_card_has_no_draft(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """Card exists and user owns it but no draft yet: 200 + null body.
+
+    Prevents the browser-console-noise from the old 404 behaviour where
+    every card-open without a draft logged a 'Failed to load resource'.
+    """
+    card = await _seed_card(session, user_id)
+    r = await logged_in_client.get(f"/api/cards/{card.id}/draft")
+    assert r.status_code == 200
+    assert r.json() is None
+
+
 # --- create_scheduled abort_on_thread_change paths --------------------------
 
 

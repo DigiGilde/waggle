@@ -84,11 +84,18 @@ async def get_draft(
     card_id: str,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
-) -> DraftRead:
+) -> DraftRead | None:
+    """Return the user's draft for this card, or null if none exists.
+
+    Returns 200 + null when the card exists and the user owns it but has no
+    draft yet - this is a legitimate state, not an error. 404 is reserved for
+    "card not found" (which `_ensure_card` raises, and also covers "card
+    belongs to a different user" so we don't leak existence).
+    """
     await _ensure_card(session, user.id, card_id)
     op = await ops.get_draft(session, user.id, card_id)
     if op is None:
-        raise HTTPException(status_code=404, detail="no draft")
+        return None
     return _serialize_draft(op)
 
 

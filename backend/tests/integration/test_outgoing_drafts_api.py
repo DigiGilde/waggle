@@ -44,10 +44,18 @@ async def test_draft_requires_auth(client: AsyncClient, session, user_id):
 
 
 @pytest.mark.asyncio
-async def test_draft_get_404_when_absent(logged_in_client: AsyncClient, session, user_id):
+async def test_draft_get_returns_200_null_when_absent(
+    logged_in_client: AsyncClient, session, user_id
+):
+    """Card exists, user owns it, but no draft yet: 200 + null (not 404).
+
+    404 is reserved for "card not found" (which also covers cross-user
+    access via _ensure_card). "No draft yet" is a legitimate state.
+    """
     card = await _seed_card(session, user_id)
     r = await logged_in_client.get(f"/api/cards/{card.id}/draft")
-    assert r.status_code == 404
+    assert r.status_code == 200
+    assert r.json() is None
 
 
 @pytest.mark.asyncio
@@ -88,8 +96,11 @@ async def test_draft_delete_removes_it(logged_in_client: AsyncClient, session, u
     r = await logged_in_client.delete(f"/api/cards/{card.id}/draft")
     assert r.status_code == 204
 
+    # After delete: draft is gone, but the card is fine - so 200 + null,
+    # matching test_draft_get_returns_200_null_when_absent.
     r = await logged_in_client.get(f"/api/cards/{card.id}/draft")
-    assert r.status_code == 404
+    assert r.status_code == 200
+    assert r.json() is None
 
 
 @pytest.mark.asyncio

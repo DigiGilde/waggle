@@ -32,14 +32,10 @@ export function useDraft(cardId: string | null): UseQueryReturnType<Draft | null
   return useQuery({
     queryKey: outgoingQk.draft(cardId ?? ''),
     enabled: !!cardId,
-    queryFn: async (): Promise<Draft | null> => {
-      try {
-        return await api.get<Draft>(`/api/cards/${cardId}/draft`);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 404) return null;
-        throw e;
-      }
-    },
+    // Backend returns 200 + null when the card has no draft (not 404), so no
+    // special-case is needed here. 404 still bubbles up as a real error
+    // (unknown card, ownership-check failed).
+    queryFn: () => api.get<Draft | null>(`/api/cards/${cardId}/draft`),
     staleTime: 5_000,
   });
 }
