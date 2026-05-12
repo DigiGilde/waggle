@@ -102,6 +102,8 @@ export interface PatchCardArgs {
   completed_at?: string | null;
   // Set to string -> bubble_up_at is set; explicit null -> clear; undefined -> leave untouched.
   bubble_up_at?: string | null;
+  // Set to string -> viewed_at is set; explicit null -> clear (reset to Nieuw); undefined -> leave untouched.
+  viewed_at?: string | null;
 }
 
 interface PatchCardContext {
@@ -120,6 +122,7 @@ export function usePatchCard() {
       if (args.started_at !== undefined) body.started_at = args.started_at;
       if (args.completed_at !== undefined) body.completed_at = args.completed_at;
       if (args.bubble_up_at !== undefined) body.bubble_up_at = args.bubble_up_at;
+      if (args.viewed_at !== undefined) body.viewed_at = args.viewed_at;
       return api.patch<Card>(`/api/cards/${args.id}`, body);
     },
     onMutate: (args) => {
@@ -140,6 +143,7 @@ export function usePatchCard() {
         if (args.started_at !== undefined) patched.started_at = args.started_at ?? null;
         if (args.completed_at !== undefined) patched.completed_at = args.completed_at ?? null;
         if (args.bubble_up_at !== undefined) patched.bubble_up_at = args.bubble_up_at ?? null;
+        if (args.viewed_at !== undefined) patched.viewed_at = args.viewed_at ?? null;
         // Apply position optimistically too. Without this, drop animations
         // briefly snap cards back to their old position before the server
         // response arrives. The server may renumber when min-gap < 2 or
@@ -199,9 +203,36 @@ export function useReadingList(): UseQueryReturnType<CardList, Error> {
 
 export function useMarkViewed() {
   const qc = useQueryClient();
-  return useMutation({
+  return useMutation<Card, Error, string, { prevCards: CardList | undefined }>({
     mutationFn: (id: string) => api.post<Card>(`/api/cards/${id}/mark-viewed`),
-    onSuccess: () => {
+    // Optimistic update: set viewed_at synchronously so the card-detail modal
+    // (which renders against the cached card) opens with the post-view state.
+    // Otherwise activeStage in CardActions briefly resolves to 'nieuw' before
+    // the server response lands, causing a Nieuw->Backlog flicker on open.
+    onMutate: (id) => {
+      const prevCards = qc.getQueryData<CardList>(qk.cards);
+      const nowIso = new Date().toISOString();
+      const applyViewed = (list: CardList | undefined): CardList | undefined => {
+        if (!list) return list;
+        const idx = list.items.findIndex((c) => c.id === id);
+        if (idx < 0) return list;
+        return {
+          ...list,
+          items: [
+            ...list.items.slice(0, idx),
+            { ...list.items[idx], viewed_at: nowIso },
+            ...list.items.slice(idx + 1),
+          ],
+        };
+      };
+      qc.setQueryData<CardList | undefined>(qk.cards, applyViewed);
+      qc.cancelQueries({ queryKey: qk.cards });
+      return { prevCards };
+    },
+    onError: (_err, _id, ctx) => {
+      if (ctx?.prevCards !== undefined) qc.setQueryData(qk.cards, ctx.prevCards);
+    },
+    onSettled: () => {
       qc.invalidateQueries({ queryKey: qk.cards });
     },
   });

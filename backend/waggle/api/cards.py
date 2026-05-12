@@ -88,6 +88,7 @@ async def patch_card(
     started_at_set = "started_at" in body.model_fields_set
     completed_at_set = "completed_at" in body.model_fields_set
     bubble_up_set = "bubble_up_at" in body.model_fields_set
+    viewed_at_set = "viewed_at" in body.model_fields_set
     card = await card_service.patch_card(
         session,
         user.id,
@@ -100,6 +101,8 @@ async def patch_card(
         new_completed_at=body.completed_at,
         bubble_up_at_set=bubble_up_set,
         new_bubble_up_at=body.bubble_up_at,
+        viewed_at_set=viewed_at_set,
+        new_viewed_at=body.viewed_at,
     )
     if card is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")

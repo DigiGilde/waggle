@@ -120,8 +120,11 @@ const clearAction = computed(() =>
 .fullBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .fullBtnActive {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
+  background: var(--semantics-links-color);
+  color: var(--color-primary-fg);
+  border-color: var(--semantics-links-color);
 }
+.fullBtnActive:hover:not(:disabled) { background: var(--semantics-links-color); }
 
 /* variant='icon' - compacte icon-only knop. */
 .iconBtn {

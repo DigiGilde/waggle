@@ -282,6 +282,14 @@ async def test_patch_card_started_at_set_and_clear(session: AsyncSession, user_i
     assert card.started_at is None
 
 
+async def test_patch_card_viewed_at_set_and_clear(session: AsyncSession, user_id: str) -> None:
+    """Clearing viewed_at via patch resets the card to the Nieuw stage."""
+    card = await _add_card(session, user_id, source_id="p-viewed", viewed_at=utcnow())
+    assert card.viewed_at is not None
+    await card_service.patch_card(session, user_id, card.id, viewed_at_set=True, new_viewed_at=None)
+    assert card.viewed_at is None
+
+
 async def test_patch_card_inbox_complete_queues_cleanup(
     session: AsyncSession, user_id: str
 ) -> None:

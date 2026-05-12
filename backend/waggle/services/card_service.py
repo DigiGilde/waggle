@@ -207,6 +207,8 @@ async def patch_card(
     new_completed_at: datetime | None = None,
     bubble_up_at_set: bool = False,
     new_bubble_up_at: datetime | None = None,
+    viewed_at_set: bool = False,
+    new_viewed_at: datetime | None = None,
 ) -> Card | None:
     """Patch one or more fields.
 
@@ -231,6 +233,8 @@ async def patch_card(
         card.completed_at = new_completed_at
     if bubble_up_at_set:
         card.bubble_up_at = new_bubble_up_at
+    if viewed_at_set:
+        card.viewed_at = new_viewed_at
 
     scheduled = utcnow() + timedelta(seconds=CLEANUP_UNDO_WINDOW_SECONDS)
 

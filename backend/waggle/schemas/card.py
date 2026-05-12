@@ -45,6 +45,8 @@ class CardPatch(BaseModel):
     completed_at: UtcDatetime | None = None
     # bubble_up_at: explicit null -> clear; datetime -> set; absent -> unchanged.
     bubble_up_at: UtcDatetime | None = None
+    # viewed_at: explicit null -> clear (resets to Nieuw); datetime -> set; absent -> unchanged.
+    viewed_at: UtcDatetime | None = None
 
 
 class CardList(BaseModel):

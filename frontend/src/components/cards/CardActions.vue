@@ -1,6 +1,11 @@
 <!--
-  Card action buttons: track controls, reading-list toggle, bubble-up.
-  Rendered in the card-detail modal's action section.
+  Card action buttons: status row + action row.
+
+  Status row mirrors the precedence used by partitionInboxSections() so the
+  active button matches the section the card visually lives in. Inbox cards
+  get Nieuw / Backlog / Doe nu / Bubble-up / Voltooid; reading-list cards
+  get Ongelezen / Bubble-up / Gelezen. Action row holds view toggles plus
+  the track-switch button at the end.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -23,24 +28,75 @@ const cancelCleanup = useCancelCleanup();
 
 const isReadingList = computed(() => props.card.track === 'reading_list');
 const isCompleted = computed(() => props.card.completed_at !== null);
-const isStarted = computed(() => props.card.started_at !== null);
 
-function setStage(stage: 'backlog' | 'doe-nu' | 'voltooid') {
-  const now = new Date().toISOString();
-  if (stage === 'backlog') {
-    patch.mutate({ id: props.card.id, started_at: null, completed_at: null });
+// Active status for inbox cards. Mirrors partitionInboxSections() precedence
+// minus the modal-specific Nieuw caveat: viewed_at is set the moment the user
+// opens the modal, so Nieuw is normally inactive here -- the button exists
+// as a "mark as new again" reset.
+type InboxStage = 'nieuw' | 'backlog' | 'doe-nu' | 'bubble-up' | 'voltooid';
+const activeStage = computed<InboxStage>(() => {
+  if (props.card.completed_at !== null) return 'voltooid';
+  const bubbleMs = props.card.bubble_up_at ? Date.parse(props.card.bubble_up_at) : null;
+  if (bubbleMs !== null && bubbleMs > Date.now()) return 'bubble-up';
+  if (bubbleMs !== null && bubbleMs <= Date.now()) return 'doe-nu';
+  if (props.card.started_at !== null) return 'doe-nu';
+  if (props.card.viewed_at === null) return 'nieuw';
+  return 'backlog';
+});
+
+type ReadingStage = 'ongelezen' | 'bubble-up' | 'gelezen';
+const activeReadingStage = computed<ReadingStage>(() => {
+  if (props.card.completed_at !== null) return 'gelezen';
+  const bubbleMs = props.card.bubble_up_at ? Date.parse(props.card.bubble_up_at) : null;
+  if (bubbleMs !== null && bubbleMs > Date.now()) return 'bubble-up';
+  return 'ongelezen';
+});
+
+function completeWithCleanup() {
+  const wasNotDone = !isCompleted.value;
+  patch.mutate({ id: props.card.id, completed_at: new Date().toISOString() });
+  if (wasNotDone && props.card.source === 'mattermost') {
+    scheduleCleanupToast({
+      card: props.card,
+      message: isReadingList.value ? 'Gelezen' : 'Voltooid',
+      cancel: (id) => cancelCleanup.mutateAsync(id),
+    });
+  }
+}
+
+function setStage(stage: Exclude<InboxStage, 'bubble-up'>) {
+  if (stage === 'nieuw') {
+    patch.mutate({
+      id: props.card.id,
+      started_at: null,
+      completed_at: null,
+      bubble_up_at: null,
+      viewed_at: null,
+    });
+  } else if (stage === 'backlog') {
+    patch.mutate({
+      id: props.card.id,
+      started_at: null,
+      completed_at: null,
+      bubble_up_at: null,
+    });
   } else if (stage === 'doe-nu') {
-    patch.mutate({ id: props.card.id, started_at: now, completed_at: null });
+    patch.mutate({
+      id: props.card.id,
+      started_at: new Date().toISOString(),
+      completed_at: null,
+      bubble_up_at: null,
+    });
   } else {
-    const wasNotDone = !isCompleted.value;
-    patch.mutate({ id: props.card.id, completed_at: now });
-    if (wasNotDone && props.card.source === 'mattermost') {
-      scheduleCleanupToast({
-        card: props.card,
-        message: 'Voltooid',
-        cancel: (id) => cancelCleanup.mutateAsync(id),
-      });
-    }
+    completeWithCleanup();
+  }
+}
+
+function setReadingStage(stage: Exclude<ReadingStage, 'bubble-up'>) {
+  if (stage === 'ongelezen') {
+    patch.mutate({ id: props.card.id, completed_at: null });
+  } else {
+    completeWithCleanup();
   }
 }
 
@@ -51,50 +107,43 @@ function moveToReadingList() {
 function returnToInbox() {
   patch.mutate({ id: props.card.id, track: 'inbox', completed_at: null });
 }
-
-function toggleRead() {
-  const now = new Date().toISOString();
-  const wasUnread = !isCompleted.value;
-  patch.mutate({
-    id: props.card.id,
-    completed_at: isCompleted.value ? null : now,
-  });
-  if (wasUnread && props.card.source === 'mattermost') {
-    scheduleCleanupToast({
-      card: props.card,
-      message: 'Markeer als gelezen',
-      cancel: (id) => cancelCleanup.mutateAsync(id),
-    });
-  }
-}
 </script>
 
 <template>
   <div :class="$style.actions">
-    <!-- Stage section: inbox cards only -->
+    <!-- Status row: inbox cards. 5 stages mirror partitionInboxSections. -->
     <div v-if="!isReadingList" :class="$style.section">
       <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
         <button
           type="button"
-          :class="[$style.btn, (!isStarted && !isCompleted) ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || (!isStarted && !isCompleted)"
+          :class="[$style.btn, activeStage === 'nieuw' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeStage === 'nieuw'"
+          @click="setStage('nieuw')"
+        >
+          Nieuw
+        </button>
+        <button
+          type="button"
+          :class="[$style.btn, activeStage === 'backlog' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeStage === 'backlog'"
           @click="setStage('backlog')"
         >
           Backlog
         </button>
         <button
           type="button"
-          :class="[$style.btn, (isStarted && !isCompleted) ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || (isStarted && !isCompleted)"
+          :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeStage === 'doe-nu'"
           @click="setStage('doe-nu')"
         >
           Doe nu
         </button>
+        <BubbleMenuButton :card="card" variant="full" />
         <button
           type="button"
-          :class="[$style.btn, isCompleted ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || isCompleted"
+          :class="[$style.btn, activeStage === 'voltooid' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeStage === 'voltooid'"
           @click="setStage('voltooid')"
         >
           Voltooid
@@ -102,73 +151,33 @@ function toggleRead() {
       </div>
     </div>
 
-    <!-- Action section: reading-list toggle, bubble-up -->
-    <div v-if="!isCompleted" :class="$style.section">
-      <div :class="$style.sectionTitle">Actie</div>
-
-      <!-- Reading-list specific actions -->
-      <div v-if="isReadingList" :class="$style.btnGroup">
-        <button
-          type="button"
-          :class="[$style.btn, isCompleted ? $style.btnInfo : '']"
-          :disabled="patch.isPending.value"
-          @click="toggleRead"
-        >
-          <nldd-icon name="check-mark" size="sm" /> Markeer als gelezen
-        </button>
-        <BubbleMenuButton :card="card" variant="full" />
-        <button
-          type="button"
-          :class="$style.btn"
-          :disabled="patch.isPending.value"
-          @click="returnToInbox"
-        >
-          <nldd-icon name="inbox" size="sm" /> Verplaats naar inbox
-        </button>
-      </div>
-
-      <!-- Inbox card actions -->
-      <div v-else :class="$style.btnGroup">
-        <BubbleMenuButton :card="card" variant="full" />
-        <button
-          type="button"
-          :class="$style.btn"
-          :disabled="patch.isPending.value"
-          @click="moveToReadingList"
-        >
-          <nldd-icon name="rectangle-stack" size="sm" /> Verplaats naar leeslijst
-        </button>
-      </div>
-    </div>
-
-    <!-- Completed reading-list card: offer undo (mark as unread) -->
-    <div v-if="isReadingList && isCompleted" :class="$style.section">
-      <div :class="$style.sectionTitle">Actie</div>
+    <!-- Status row: reading-list cards. 3 stages. -->
+    <div v-else :class="$style.section">
+      <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
         <button
           type="button"
-          :class="$style.btn"
-          :disabled="patch.isPending.value"
-          @click="toggleRead"
+          :class="[$style.btn, activeReadingStage === 'ongelezen' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
+          @click="setReadingStage('ongelezen')"
         >
-          <nldd-icon name="arrow-2-counter-clockwise" size="sm" /> Ongelezen maken
+          Ongelezen
         </button>
+        <BubbleMenuButton :card="card" variant="full" />
         <button
           type="button"
-          :class="$style.btn"
-          :disabled="patch.isPending.value"
-          @click="returnToInbox"
+          :class="[$style.btn, activeReadingStage === 'gelezen' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
+          @click="setReadingStage('gelezen')"
         >
-          <nldd-icon name="inbox" size="sm" /> Verplaats naar inbox
+          Gelezen
         </button>
       </div>
     </div>
 
-    <!-- View section: toggle visibility of reply composer and notes editor.
-         Button order mirrors the section order in the modal body (reply
-         renders above notes). -->
+    <!-- Action row: view-toggles + track-switch (last). -->
     <div :class="$style.section">
-      <div :class="$style.sectionTitle">Weergave</div>
+      <div :class="$style.sectionTitle">Actie</div>
       <div :class="$style.btnGroup">
         <button
           v-if="card.source === 'mattermost'"
@@ -196,6 +205,24 @@ function toggleRead() {
             aria-hidden="true"
           />
           {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
+        </button>
+        <button
+          v-if="!isReadingList"
+          type="button"
+          :class="$style.btn"
+          :disabled="patch.isPending.value"
+          @click="moveToReadingList"
+        >
+          <nldd-icon name="rectangle-stack" size="sm" /> Verplaats naar leeslijst
+        </button>
+        <button
+          v-else
+          type="button"
+          :class="$style.btn"
+          :disabled="patch.isPending.value"
+          @click="returnToInbox"
+        >
+          <nldd-icon name="inbox" size="sm" /> Verplaats naar inbox
         </button>
       </div>
     </div>
@@ -259,9 +286,4 @@ function toggleRead() {
   border-color: var(--semantics-links-color);
 }
 .btnActive:hover:not(:disabled) { background: var(--semantics-links-color); }
-
-.btnInfo {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-color: var(--semantics-dividers-color);
-}
 </style>
