@@ -5,6 +5,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { useSettings, qk } from './api/hooks';
 import { useTheme } from './stores/theme';
 import { useGlobalSearchShortcut } from './composables/useGlobalSearchShortcut';
+import BackendStatusBanner from './components/BackendStatusBanner.vue';
 import MmStatusBanner from './components/MmStatusBanner.vue';
 import ToastContainer from './components/toast/ToastContainer.vue';
 
@@ -39,6 +40,7 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <BackendStatusBanner />
   <MmStatusBanner />
   <RouterView />
   <ToastContainer />
