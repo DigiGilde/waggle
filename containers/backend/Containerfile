@@ -3,9 +3,7 @@
 # ---- Stage 1: build the venv with uv ----
 FROM python:3.13-slim AS build
 
-# uv is delivered as a single static binary; copy from its official image
-# to avoid a curl|sh step. Pin the uv version for reproducibility.
-COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.11.14 /uv /uvx /usr/local/bin/
 
 # Avoid bytecode + pip cache writes during install.
 ENV UV_LINK_MODE=copy \

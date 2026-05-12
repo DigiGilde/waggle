@@ -1379,7 +1379,6 @@ wheels = [
 
 [[package]]
 name = "waggle"
-version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiosqlite" },

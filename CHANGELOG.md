@@ -1,0 +1,81 @@
+# Changelog
+
+Alle noemenswaardige wijzigingen aan Waggle worden in dit bestand
+gedocumenteerd.
+
+## Unreleased
+
+_Geen ongetagde wijzigingen._
+
+## 2026-05-12
+
+Eerste publieke release. Een persoonlijk command-centrum voor je gevlaggede
+Mattermost-berichten. Iedereen die via Keycloak inlogt krijgt een eigen,
+afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
+
+### Je berichten ordenen
+
+- Een focus-overzicht met zes secties - Doe nu, Geblokkeerd, Nieuw,
+  Backlog, Later oppakken en Voltooid - plus een aparte leeslijst voor
+  referentiemateriaal.
+- Kaarten tussen secties slepen; je volgorde blijft bewaard.
+- Een "Nieuw"-markering op berichten die je nog niet hebt bekeken.
+- Een detailweergave per kaart met de threadcontext, bijlagen, je notities
+  en een antwoordveld.
+- Snelacties per kaart: afronden, als geblokkeerd markeren, uitstellen naar
+  later, een notitie maken of antwoorden.
+
+### Mattermost-koppeling
+
+- Tweerichtingssynchronisatie van je gevlaggede berichten: ze worden
+  opgehaald, en als je een kaart afrondt wordt het bericht in Mattermost
+  automatisch ge-unsaved (met automatische herhaalpogingen). Andersom
+  geldt ook: haal je de vlag weg in Mattermost zelf, dan wordt de kaart
+  hier voltooid.
+- Koppelen kan met een persoonlijk toegangstoken (voorkeur) of met je
+  browser-sessiecookie, voor omgevingen waar tokens uitstaan (o.a.
+  Digilab).
+- Tokens worden versleuteld opgeslagen.
+- Automatisch synchroniseren op een instelbaar interval (1 tot 60 minuten,
+  standaard elke 5 minuten).
+- Avatars en bestanden lopen via de server, zodat je Mattermost-
+  inloggegevens nooit in de browser belanden.
+- Per kaart de volledige thread inzien, met een verwijzing naar het
+  oorspronkelijke kanaal.
+
+### Antwoorden en plannen
+
+- Een tekstverwerker met emoji- en kaomoji-suggesties.
+- Emoji-reacties toevoegen en verwijderen.
+- Bijlagen meesturen bij een antwoord.
+- Een concept-antwoord per kaart bewaren voor later.
+- Berichten inplannen voor latere verzending, met een aparte wachtrij.
+
+### Account en instellingen
+
+- Een instellingenpagina voor je account, synchronisatie, Mattermost-
+  koppeling, export en voorkeuren.
+- Je eigen gegevens exporteren en weer importeren als versleuteld bestand,
+  beveiligd met een herstelsleutel.
+- Je account verwijderen, met een duidelijke bevestigingsstap.
+- Een donker en licht thema, en volledige bediening met het toetsenbord.
+
+### Inloggen en sessie
+
+- Inloggen via Keycloak (single sign-on).
+- Je sessie blijft tot zeven dagen geldig en wordt bij gebruik vanzelf
+  verlengd. Daarna log je opnieuw in zonder wachtwoordprompt zolang je
+  Keycloak-sessie nog loopt.
+- Centrale uitlog-afhandeling, zodat een sessie ook van buitenaf kan
+  worden beëindigd.
+
+### Onder de motorkap
+
+- Beveiliging: snelheidsbegrenzing tegen brute force, CSRF-bescherming en
+  beveiligingsheaders.
+- Een auditlogboek van beveiligingsrelevante gebeurtenissen, standaard 90
+  dagen bewaard.
+- Een statusbanner in de interface wanneer de server of Mattermost
+  onbereikbaar is.
+- Postgres in productie, SQLite voor lokale ontwikkeling.
+- Te installeren als progressive web app (PWA).

@@ -1,6 +1,8 @@
 """FastAPI app factory."""
 
 import os
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -32,13 +34,21 @@ from .sync_runner import lifespan
 STATIC_DIR_ENV = "WAGGLE_STATIC_DIR"
 
 
+def _resolve_version() -> str:
+    # Version comes from installed package metadata (see pyproject.toml).
+    try:
+        return _pkg_version("waggle")
+    except PackageNotFoundError:  # pragma: no cover
+        return "0.0.0+unknown"
+
+
 def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     configure_logging()
     settings = get_settings()
 
     app = FastAPI(
         title="Waggle",
-        version="0.1.0",
+        version=_resolve_version(),
         lifespan=lifespan if enable_lifespan else None,
     )
 
