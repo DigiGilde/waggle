@@ -1,9 +1,9 @@
-"""OIDC authentication service: user upsert, session management, token refresh/revoke."""
+"""OIDC authentication service: user upsert, session creation, token revocation."""
 
 from __future__ import annotations
 
 import logging
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -16,17 +16,6 @@ from ..crypto import decrypt_oidc_token, encrypt_oidc_token
 from ..models import OidcSession, User
 
 logger = logging.getLogger(__name__)
-
-
-def _refresh_token_ttl(oidc_session: OidcSession) -> int:
-    """Cap refresh-token decrypt-window to session-lifetime + 7d buffer."""
-    expires_aware = (
-        oidc_session.expires_at
-        if oidc_session.expires_at.tzinfo
-        else oidc_session.expires_at.replace(tzinfo=UTC)
-    )
-    age_seconds = int((expires_aware - datetime.now(UTC)).total_seconds())
-    return max(0, age_seconds) + 7 * 24 * 3600
 
 
 async def upsert_user_from_claims(session: AsyncSession, claims: dict[str, Any]) -> User:
@@ -82,99 +71,6 @@ async def create_oidc_session(
     return oidc_session
 
 
-async def refresh_session_if_due(
-    db_session: AsyncSession,
-    oidc_session: OidcSession,
-    settings: Settings,
-) -> bool:
-    """Refresh the OIDC session if the access token expires within 60 seconds.
-
-    Hits Keycloak's token endpoint with grant_type=refresh_token, updates the
-    encrypted tokens and expires_at in place.
-
-    Returns True on success, False when Keycloak returns invalid_grant (the
-    session is no longer valid and the caller should drop it).
-    """
-    now = datetime.now(UTC)
-    if oidc_session.expires_at.tzinfo is None:
-        # Make naive datetime timezone-aware (UTC) for comparison.
-        expires_aware = oidc_session.expires_at.replace(tzinfo=UTC)
-    else:
-        expires_aware = oidc_session.expires_at
-
-    if expires_aware > now + timedelta(seconds=60):
-        return True  # Still fresh enough - no refresh needed.
-
-    secret_key = settings.secret_key.get_secret_value()
-    secret_legacy = settings.secret_key_legacy.get_secret_value() or None
-    refresh_token = decrypt_oidc_token(
-        oidc_session.refresh_token_encrypted,
-        secret_key,
-        ttl_seconds=_refresh_token_ttl(oidc_session),
-        secret_legacy=secret_legacy,
-    )
-
-    # Discover the token endpoint via OIDC metadata.
-    from ..integrations.oidc import get_oidc_metadata
-
-    metadata = await get_oidc_metadata(settings)
-    if not metadata:
-        logger.warning("Cannot refresh session: OIDC metadata unavailable")
-        return False
-
-    token_endpoint = metadata.get("token_endpoint", "")
-    if not token_endpoint:
-        logger.warning("Cannot refresh session: token_endpoint missing from metadata")
-        return False
-
-    try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                token_endpoint,
-                data={
-                    "grant_type": "refresh_token",
-                    "refresh_token": refresh_token,
-                    "client_id": settings.oidc_client_id,
-                    "client_secret": settings.oidc_client_secret.get_secret_value(),
-                },
-            )
-    except httpx.HTTPError as exc:
-        logger.warning("Token refresh request failed: %s", exc)
-        return False
-
-    if resp.status_code == 400:
-        content_type = resp.headers.get("content-type", "")
-        body = resp.json() if content_type.startswith("application/json") else {}
-        error = body.get("error", "")
-        if error == "invalid_grant":
-            logger.info("Refresh token rejected (invalid_grant) for session %s", oidc_session.id)
-            return False
-        # Other 400 errors - treat as transient.
-        logger.warning("Token refresh returned 400: %s", body)
-        return False
-
-    if not resp.is_success:
-        logger.warning("Token refresh returned %s", resp.status_code)
-        return False
-
-    token_data = resp.json()
-    new_access = token_data.get("access_token", "")
-    new_refresh = token_data.get("refresh_token", refresh_token)  # Rotate if provided.
-    new_id = token_data.get("id_token", "")
-    expires_in = int(token_data.get("expires_in", 300))
-    new_expires_at = datetime.now(UTC) + timedelta(seconds=expires_in)
-
-    oidc_session.access_token_encrypted = encrypt_oidc_token(new_access, secret_key)
-    oidc_session.refresh_token_encrypted = encrypt_oidc_token(new_refresh, secret_key)
-    if new_id:
-        oidc_session.id_token_encrypted = encrypt_oidc_token(new_id, secret_key)
-    oidc_session.expires_at = new_expires_at
-
-    await db_session.flush()
-    logger.debug("Refreshed OIDC session %s, new expires_at=%s", oidc_session.id, new_expires_at)
-    return True
-
-
 async def revoke_oidc_session(oidc_session: OidcSession, settings: Settings) -> None:
     """Best-effort revocation of the refresh and access tokens at Keycloak.
 
@@ -198,10 +94,10 @@ async def revoke_oidc_session(oidc_session: OidcSession, settings: Settings) -> 
     tokens_to_revoke = []
 
     try:
+        # No Fernet ttl: HKDF+Fernet encryption is the protection on its own.
         refresh_token = decrypt_oidc_token(
             oidc_session.refresh_token_encrypted,
             secret_key,
-            ttl_seconds=_refresh_token_ttl(oidc_session),
             secret_legacy=secret_legacy,
         )
         tokens_to_revoke.append(("refresh_token", refresh_token))

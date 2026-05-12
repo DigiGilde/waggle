@@ -89,20 +89,21 @@ const app = createApp(App);
 app.use(router);
 app.use(VueQueryPlugin);
 
-// Redirect to login on 401 from anywhere in the app. Skip when already on
-// an unauthenticated landing route — otherwise a background 401 (e.g.
-// useSettings/useAccounts firing on the unauthenticated login page) can
-// race with Login.vue's own router.replace('/') after a successful submit
-// and abort it, leaving the user stuck on /inloggen even though the cookie
-// was set. Same applies to /account-verwijderd: the user just deleted
-// their account, 401's are expected and must not bounce them away from
-// the confirmation screen.
-// Only bounce to login if the *current* page actually requires auth.
-// Public pages (login, /account-verwijderd) explicitly omit `requiresAuth`
-// so background 401's there are expected and must not navigate away.
+// On 401 from a protected page, kick off the OIDC code-flow with a
+// full-page redirect to /api/auth/login. When Keycloak still has its outer
+// SSO cookie (e.g. an active Rijk-SSO session), it issues a new code
+// silently and the user lands back in Waggle without a login prompt or
+// even a click on "Inloggen". When the outer session is also gone,
+// Keycloak shows its own login screen. In dev without OIDC the endpoint
+// returns 501.
+//
+// The requiresAuth guard prevents a background 401 on public pages
+// (/inloggen, /account-verwijderd) from racing with their own navigation -
+// e.g. useSettings/useAccounts firing on /inloggen would otherwise abort
+// Login.vue's router.replace('/') after a successful submit.
 onAuthExpired(() => {
   if (router.currentRoute.value.meta.requiresAuth) {
-    router.replace({ name: 'login' });
+    window.location.href = '/api/auth/login';
   }
 });
 

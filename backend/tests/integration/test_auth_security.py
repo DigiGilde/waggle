@@ -49,6 +49,23 @@ async def test_me_rejects_tampered_session_cookie(app_with_session) -> None:
     assert "invalid" in r.json()["detail"].lower()
 
 
+async def test_me_rejects_expired_session_cookie(app_with_session) -> None:
+    """A cookie signed longer ago than cookie_max_age must be rejected."""
+    import time
+    from unittest.mock import patch
+
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
+    expired_age = settings.cookie_max_age + 3600
+    with patch("itsdangerous.timed.time.time", return_value=time.time() - expired_age):
+        expired = sign_session(secret, {"sub": "waggle-user"})
+
+    async with _client(app_with_session, cookie=expired) as c:
+        r = await c.get("/api/auth/me")
+    assert r.status_code == 401
+    assert "expired" in r.json()["detail"].lower()
+
+
 async def test_me_rejects_random_garbage_cookie(app_with_session) -> None:
     async with _client(app_with_session, cookie="not.a.signed.token.at.all") as c:
         r = await c.get("/api/auth/me")
@@ -89,6 +106,36 @@ async def test_me_rejects_session_with_unknown_oidc_session_id(app_with_session,
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.get("/api/auth/me")
     assert r.status_code == 401
+
+
+async def test_me_rejects_session_user_mismatch(
+    app_with_session, session, oidc_user, oidc_session_for_user
+) -> None:
+    """Cookie's user_id != OidcSession.user_id -> 401 'session-user mismatch'.
+
+    Defends against a forger holding a valid cookie swapping in another user's
+    oidc_session_id.
+    """
+    from waggle.models import User
+
+    other_user = User(
+        oidc_sub="other-sub",
+        email="other@example.com",
+        terms_accepted_at=datetime.now(UTC),
+        terms_version=1,
+    )
+    session.add(other_user)
+    await session.flush()
+
+    settings = get_settings()
+    cookie = sign_session(
+        settings.secret_key.get_secret_value(),
+        {"user_id": other_user.id, "oidc_session_id": oidc_session_for_user.id},
+    )
+    async with _client(app_with_session, cookie=cookie) as c:
+        r = await c.get("/api/auth/me")
+    assert r.status_code == 401
+    assert "mismatch" in r.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------

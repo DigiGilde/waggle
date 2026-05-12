@@ -1,5 +1,7 @@
 """Auth helpers: session-cookie sign/verify."""
 
+from datetime import datetime
+
 from itsdangerous import BadSignature, SignatureExpired, TimedSerializer
 
 from .crypto import cookie_signing_key
@@ -50,3 +52,21 @@ def verify_session(
         raise ExpiredSessionError(str(e)) from e
     except BadSignature as e:
         raise InvalidSessionError(str(e)) from e
+
+
+def verify_session_with_iat(
+    secret: str | bytes,
+    token: str,
+    max_age: int,
+    secret_legacy: str | bytes | None = None,
+) -> tuple[dict, datetime]:
+    """Same as verify_session, but also returns the signed-at timestamp."""
+    try:
+        payload, signed_at = _serializer(secret, secret_legacy).loads(
+            token, max_age=max_age, return_timestamp=True
+        )
+    except SignatureExpired as e:
+        raise ExpiredSessionError(str(e)) from e
+    except BadSignature as e:
+        raise InvalidSessionError(str(e)) from e
+    return payload, signed_at

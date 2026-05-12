@@ -10,16 +10,22 @@ from __future__ import annotations
 
 import logging
 import secrets
+from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import sign_session
+from ..auth import (
+    ExpiredSessionError,
+    InvalidSessionError,
+    sign_session,
+    verify_session_with_iat,
+)
 from ..config import Settings, get_settings
 from ..integrations.oidc import get_jwks, get_oauth, validate_id_token, validate_logout_token
 from ..models import OidcSession, User
@@ -341,22 +347,60 @@ async def backchannel_logout(
     )
 
 
+def _maybe_renew_session_cookie(
+    response: Response,
+    settings: Settings,
+    payload: dict,
+    signed_at: datetime,
+) -> None:
+    age = (datetime.now(UTC) - signed_at).total_seconds()
+    if age < settings.cookie_renewal_threshold_seconds:
+        return
+    response.set_cookie(
+        key=settings.cookie_name,
+        value=sign_session(
+            settings.secret_key.get_secret_value(),
+            payload,
+            secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
+        ),
+        max_age=settings.cookie_max_age,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+
+
 @router.get("/me")
 async def me(
     session: Annotated[AsyncSession, Depends(db_session)],
-    _session_payload: Annotated[dict, Depends(require_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
+    response: Response,
+    session_cookie: Annotated[str | None, Cookie(alias="waggle_session")] = None,
 ) -> dict:
-    """Return the current user's identity, refreshing the OIDC session if nearly expired.
+    """Return the current user's identity.
 
-    Reads user_id and oidc_session_id from the cookie payload.
-    When the access token is within 60s of expiry, performs a background token
-    refresh. On invalid_grant, deletes the session and returns 401.
-
-    For legacy synthetic-dev cookies ({"sub": "waggle-user"}) and when
-    WAGGLE_DEV_SYNTHETIC_AUTH=1, returns basic auth info without OIDC refresh.
+    We deliberately do not refresh the OIDC access token here. The session-
+    cookie is the source of truth for login state; upstream revocation is
+    signalled via /api/auth/backchannel-logout.
     """
-    payload = _session_payload
+    if not session_cookie:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not authenticated")
+    try:
+        payload, signed_at = verify_session_with_iat(
+            settings.secret_key.get_secret_value(),
+            session_cookie,
+            max_age=settings.cookie_max_age,
+            secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
+        )
+    except ExpiredSessionError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="session expired"
+        ) from None
+    except InvalidSessionError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session"
+        ) from None
 
     # Legacy synthetic-auth path for dev/tests.
     if payload.get("sub") == "waggle-user":
@@ -365,11 +409,6 @@ async def me(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="legacy session - re-login via OIDC",
             )
-        # Include terms_accepted=True so the frontend router guard does not
-        # redirect to /welkom. The synthetic dev-user always has terms accepted
-        # (set in _ensure_schema). Look up the row to expose user_id + email
-        # so the frontend (e.g. AccountDeletePanel) has the same shape as the
-        # production OIDC path.
         from ..config import DEV_SYNTHETIC_OIDC_SUB
 
         synth_user = (
@@ -384,6 +423,7 @@ async def me(
             result["email"] = synth_user.email
         if settings.dry_run:
             result["dry_run"] = True
+        _maybe_renew_session_cookie(response, settings, payload, signed_at)
         return result
 
     user_id = payload.get("user_id")
@@ -394,31 +434,21 @@ async def me(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session payload"
         )
 
-    # Load user.
     user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not found")
 
-    # Load OIDC session and refresh if due.
     oidc_session = (
         await session.execute(select(OidcSession).where(OidcSession.id == oidc_session_id))
     ).scalar_one_or_none()
-
     if oidc_session is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="session not found")
+    if oidc_session.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED, detail="session-user mismatch"
+        )
 
-    if settings.oidc_issuer:
-        ok = await auth_service.refresh_session_if_due(session, oidc_session, settings)
-        if not ok:
-            await session.delete(oidc_session)
-            await session.commit()
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="session expired - please log in again",
-            )
-        await session.commit()
-
-    result: dict = {
+    result = {
         "authenticated": True,
         "user_id": user.id,
         "email": user.email,
@@ -426,6 +456,7 @@ async def me(
     }
     if settings.dry_run:
         result["dry_run"] = True
+    _maybe_renew_session_cookie(response, settings, payload, signed_at)
     return result
 
 

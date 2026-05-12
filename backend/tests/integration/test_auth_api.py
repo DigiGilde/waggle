@@ -91,3 +91,65 @@ async def test_cookie_attributes_httponly_samesite(logged_in_client) -> None:
     # The cookie was set by logged_in_client fixture; verify no cookie is leaked.
     # (Cookie security attributes are already tested indirectly by the fixture flow.)
     assert r.json()["authenticated"] is True
+
+
+async def test_me_does_not_renew_fresh_cookie(logged_in_client) -> None:
+    """/me with a recently-signed cookie returns no Set-Cookie header."""
+    r = await logged_in_client.get("/api/auth/me")
+    assert r.status_code == 200
+    # No renewal expected: cookie is fresh.
+    set_cookie_headers = [v for k, v in r.headers.items() if k.lower() == "set-cookie"]
+    assert set_cookie_headers == []
+
+
+async def test_me_renews_stale_cookie(app_with_session) -> None:
+    """/me re-issues Set-Cookie when the cookie is older than the renewal threshold."""
+    import time
+    from unittest.mock import patch
+
+    from httpx import ASGITransport, AsyncClient
+
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
+
+    # Sign a cookie with an artificial iat well past the renewal threshold (1d
+    # default) but inside cookie_max_age (7d default).
+    past_seconds = settings.cookie_renewal_threshold_seconds + 3600
+    with patch("itsdangerous.timed.time.time", return_value=time.time() - past_seconds):
+        stale_cookie = sign_session(secret, {"sub": "waggle-user"})
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app_with_session),
+        base_url="http://testserver",
+        cookies={"waggle_session": stale_cookie},
+    ) as c:
+        r = await c.get("/api/auth/me")
+        assert r.status_code == 200
+        set_cookie_headers = [v for k, v in r.headers.items() if k.lower() == "set-cookie"]
+        assert any("waggle_session=" in h for h in set_cookie_headers)
+
+
+async def test_me_with_oidc_cookie_returns_user_payload(
+    app_with_session, oidc_user, oidc_session_for_user
+) -> None:
+    """/me with a valid OIDC-shape cookie returns user_id + email + terms_accepted."""
+    from httpx import ASGITransport, AsyncClient
+
+    settings = get_settings()
+    cookie = sign_session(
+        settings.secret_key.get_secret_value(),
+        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app_with_session),
+        base_url="http://testserver",
+        cookies={"waggle_session": cookie},
+    ) as c:
+        r = await c.get("/api/auth/me")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["authenticated"] is True
+    assert body["user_id"] == oidc_user.id
+    assert body["email"] == oidc_user.email
+    assert body["terms_accepted"] is True
+    assert "dry_run" not in body  # default settings.dry_run=False

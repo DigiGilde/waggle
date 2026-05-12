@@ -66,7 +66,8 @@ class Settings(BaseSettings):
     data_dir: str = "./data"
     mattermost_base_url: str = "https://digilab.overheid.nl/chat/api/v4"
     cookie_name: str = "waggle_session"
-    cookie_max_age: int = 60 * 60 * 24 * 30
+    cookie_max_age: int = 60 * 60 * 24 * 7
+    cookie_renewal_threshold_seconds: int = 60 * 60 * 24
     environment: Literal["development", "production", "test"] = "development"
     allowed_origins: str = "http://localhost:5173,http://localhost:8000"
     global_lockout_limit: int = 20
