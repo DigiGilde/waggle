@@ -4,46 +4,12 @@ Reads env vars; missing required secrets raise on import (fail-fast).
 """
 
 import os
-import re
 from functools import lru_cache
 from typing import Literal
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote_plus
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
-# SQLAlchemy's asyncpg dialect forwards URL query-parameters as kwargs to
-# asyncpg.connect(). asyncpg does not accept `options=` (a psycopg2 convention
-# for passing server-side `-c key=value` flags). Some managed-Postgres providers
-# (including ZAD) inject DSNs like `?options=-csearch_path%3Dwaggle`.
-#
-# We parse the `-c key=value` pairs out of `options=` and surface them as a
-# dict that db.py passes to `create_async_engine(connect_args={"server_settings":
-# {...}})`. asyncpg honours server_settings by executing `SET key=value` on each
-# new connection, preserving ZAD's intent without crashing on connect.
-_OPTIONS_C_PATTERN = re.compile(r"-c\s*([^=\s]+)=([^\s]+)")
-
-
-def _extract_asyncpg_settings_from_url(url: str) -> tuple[str, dict[str, str]]:
-    """Return (url_without_options_query, server_settings_dict).
-
-    The URL loses the `options=` query-param; the dict holds whatever
-    `-c key=value` pairs were inside it. Other query-params are preserved.
-    """
-    parts = urlsplit(url)
-    if not parts.query:
-        return url, {}
-    settings: dict[str, str] = {}
-    filtered: list[tuple[str, str]] = []
-    for k, v in parse_qsl(parts.query):
-        if k == "options":
-            for match in _OPTIONS_C_PATTERN.finditer(v):
-                settings[match.group(1)] = match.group(2)
-        else:
-            filtered.append((k, v))
-    new_query = urlencode(filtered)
-    cleaned_url = urlunsplit((parts.scheme, parts.netloc, parts.path, new_query, parts.fragment))
-    return cleaned_url, settings
 
 
 class Settings(BaseSettings):
@@ -65,13 +31,34 @@ class Settings(BaseSettings):
     secret_key_legacy: SecretStr = SecretStr("")
     # Two-step resolution (see _resolve_database_url validator):
     #   1. WAGGLE_DATABASE_URL (explicit override, used in dev/tests)
-    #   2. DATABASE_SERVER_FULL (auto-injected by ZAD's Postgres service-binding)
-    # ZAD's value is the bare `postgresql://...` form; the validator upgrades
-    # it to `postgresql+asyncpg://...` so the async pool kicks in.
+    #   2. ZAD's Postgres service-binding via discrete DATABASE_* env-vars
+    #      (DATABASE_SERVER_HOST/PORT/USER, DATABASE_PASSWORD, DATABASE_DB,
+    #      DATABASE_SCHEMA) - the validator assembles them into a
+    #      `postgresql+asyncpg://` DSN.
     database_url: str = "sqlite+aiosqlite:///./data/waggle.db"
-    # Populated by _resolve_database_url from a `?options=-c key=value`-style
-    # query-param on the URL (used by ZAD). db.py forwards this dict to
-    # asyncpg via `create_async_engine(connect_args={"server_settings": ...})`.
+    # Discrete Postgres connection-parts injected by ZAD's service-binding
+    # (no WAGGLE_ prefix). Used by _resolve_database_url to build a DSN when
+    # WAGGLE_DATABASE_URL is not set. Empty defaults keep dev (SQLite) and
+    # tests working unchanged. See docs/deployment.md.
+    database_server_host: str = Field(
+        default="", validation_alias=AliasChoices("DATABASE_SERVER_HOST")
+    )
+    database_server_port: str = Field(
+        default="", validation_alias=AliasChoices("DATABASE_SERVER_PORT")
+    )
+    database_server_user: str = Field(
+        default="", validation_alias=AliasChoices("DATABASE_SERVER_USER")
+    )
+    database_password: SecretStr = Field(
+        default=SecretStr(""), validation_alias=AliasChoices("DATABASE_PASSWORD")
+    )
+    database_db: str = Field(default="", validation_alias=AliasChoices("DATABASE_DB"))
+    # Schema -> asyncpg `search_path` via server_settings. Forwarded separately
+    # from the DSN so we never need to parse query-params back out of a URL.
+    database_schema: str = Field(default="", validation_alias=AliasChoices("DATABASE_SCHEMA"))
+    # Populated by _resolve_database_url from database_schema. db.py forwards
+    # this dict to asyncpg via
+    # `create_async_engine(connect_args={"server_settings": ...})`.
     database_server_settings: dict[str, str] = Field(default_factory=dict)
     # Root directory for runtime artifacts: SQLite db (via database_url) and
     # outgoing-files for drafts / scheduled posts. Tests may point this at a
@@ -155,20 +142,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _resolve_database_url(self) -> "Settings":
-        """Pick up DATABASE_SERVER_FULL (ZAD service-binding) when no override is set,
-        upgrade bare postgresql:// URLs to use the asyncpg driver, and translate
-        psycopg2-style `?options=-c key=value` query-params into asyncpg-compatible
-        server_settings."""
-        if "WAGGLE_DATABASE_URL" not in os.environ and os.environ.get("DATABASE_SERVER_FULL"):
-            self.database_url = os.environ["DATABASE_SERVER_FULL"]
-        if self.database_url.startswith("postgresql://"):
-            self.database_url = "postgresql+asyncpg://" + self.database_url.removeprefix(
-                "postgresql://"
+        """Assemble a Postgres DSN from discrete ZAD service-binding vars
+        when no explicit WAGGLE_DATABASE_URL is set, and forward
+        DATABASE_SCHEMA as asyncpg server_settings.search_path."""
+        if "WAGGLE_DATABASE_URL" not in os.environ and self.database_server_host:
+            password = quote_plus(self.database_password.get_secret_value())
+            self.database_url = (
+                f"postgresql+asyncpg://{self.database_server_user}:{password}"
+                f"@{self.database_server_host}:{self.database_server_port}"
+                f"/{self.database_db}"
             )
-        if self.database_url.startswith("postgresql+asyncpg://"):
-            self.database_url, self.database_server_settings = _extract_asyncpg_settings_from_url(
-                self.database_url
-            )
+        if self.database_schema:
+            self.database_server_settings = {"search_path": self.database_schema}
         return self
 
     @property

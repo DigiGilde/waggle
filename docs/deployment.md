@@ -23,7 +23,12 @@ Env-vars (ZAD injecteert de gemarkeerde automatisch via service-binding):
 | Var | Waarde | Door |
 |---|---|---|
 | `WAGGLE_SECRET_KEY` | 32-byte base64-url; via `uv run waggle generate-secrets` | Ons (eenmalig in Operations Manager UI als secret-type env-var) |
-| `DATABASE_SERVER_FULL` | DSN voor Postgres in `postgresql://...`-vorm | ZAD (auto via service-binding) - de backend voegt zelf de `+asyncpg`-driver toe (zie `backend/waggle/config.py:_resolve_database_url`) |
+| `DATABASE_SERVER_HOST` | Postgres-host | ZAD (auto via service-binding) |
+| `DATABASE_SERVER_PORT` | Postgres-port | ZAD (auto via service-binding) |
+| `DATABASE_SERVER_USER` | Postgres-user | ZAD (auto via service-binding) |
+| `DATABASE_PASSWORD` | Postgres-password | ZAD (auto via service-binding) |
+| `DATABASE_DB` | Postgres-database | ZAD (auto via service-binding) |
+| `DATABASE_SCHEMA` | Postgres-schema; gemapped op `search_path` via asyncpg `server_settings` | ZAD (auto via service-binding) |
 | `WAGGLE_OIDC_ISSUER` | `${OIDC_ISSUER}` | ZAD (auto) |
 | `WAGGLE_OIDC_CLIENT_ID` | `${OIDC_CLIENT_ID}` | ZAD (auto) |
 | `WAGGLE_OIDC_CLIENT_SECRET` | `${OIDC_CLIENT_SECRET}` | ZAD (auto) |

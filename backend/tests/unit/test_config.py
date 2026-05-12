@@ -43,23 +43,60 @@ def test_allowed_origins_parsing() -> None:
         os.environ.pop("WAGGLE_ALLOWED_ORIGINS", None)
 
 
-def test_database_url_zad_postgresql_gets_asyncpg_prefix() -> None:
-    """ZAD injects DATABASE_SERVER_FULL as `postgresql://...`; we need `postgresql+asyncpg://...`."""
+_ZAD_PG_VARS = (
+    "DATABASE_SERVER_HOST",
+    "DATABASE_SERVER_PORT",
+    "DATABASE_SERVER_USER",
+    "DATABASE_PASSWORD",
+    "DATABASE_DB",
+    "DATABASE_SCHEMA",
+)
+
+
+def _clear_zad_pg_env() -> dict[str, str]:
+    """Pop the discrete ZAD Postgres vars; return them for restoration."""
+    saved: dict[str, str] = {}
+    for key in _ZAD_PG_VARS:
+        value = os.environ.pop(key, None)
+        if value is not None:
+            saved[key] = value
+    return saved
+
+
+def _restore_env(saved: dict[str, str]) -> None:
+    for key, value in saved.items():
+        os.environ[key] = value
+
+
+def test_database_url_built_from_zad_service_binding() -> None:
+    """ZAD injects DATABASE_SERVER_HOST/PORT/USER + DATABASE_PASSWORD/DB; build asyncpg DSN."""
     saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    os.environ["DATABASE_SERVER_FULL"] = "postgresql://user:pass@db.zad.local:5432/waggle"
+    saved_pg = _clear_zad_pg_env()
+    os.environ["DATABASE_SERVER_HOST"] = "db.zad.local"
+    os.environ["DATABASE_SERVER_PORT"] = "5432"
+    os.environ["DATABASE_SERVER_USER"] = "user"
+    os.environ["DATABASE_PASSWORD"] = "pass"
+    os.environ["DATABASE_DB"] = "waggle"
     try:
         s = Settings()
         assert s.database_url == "postgresql+asyncpg://user:pass@db.zad.local:5432/waggle"
+        assert s.database_server_settings == {}
     finally:
-        os.environ.pop("DATABASE_SERVER_FULL", None)
+        _clear_zad_pg_env()
+        _restore_env(saved_pg)
         if saved_url is not None:
             os.environ["WAGGLE_DATABASE_URL"] = saved_url
 
 
 def test_database_url_waggle_override_takes_precedence() -> None:
-    """Explicit WAGGLE_DATABASE_URL overrides ZAD's DATABASE_SERVER_FULL."""
+    """Explicit WAGGLE_DATABASE_URL overrides ZAD's discrete vars."""
     saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    os.environ["DATABASE_SERVER_FULL"] = "postgresql://zad:zad@zad-host:5432/zad-db"
+    saved_pg = _clear_zad_pg_env()
+    os.environ["DATABASE_SERVER_HOST"] = "zad-host"
+    os.environ["DATABASE_SERVER_PORT"] = "5432"
+    os.environ["DATABASE_SERVER_USER"] = "zad"
+    os.environ["DATABASE_PASSWORD"] = "zad"
+    os.environ["DATABASE_DB"] = "zad-db"
     os.environ["WAGGLE_DATABASE_URL"] = (
         "postgresql+asyncpg://override:override@override-host:5432/override"
     )
@@ -69,90 +106,84 @@ def test_database_url_waggle_override_takes_precedence() -> None:
             s.database_url == "postgresql+asyncpg://override:override@override-host:5432/override"
         )
     finally:
-        os.environ.pop("DATABASE_SERVER_FULL", None)
+        _clear_zad_pg_env()
+        _restore_env(saved_pg)
         os.environ.pop("WAGGLE_DATABASE_URL", None)
         if saved_url is not None:
             os.environ["WAGGLE_DATABASE_URL"] = saved_url
 
 
-def test_database_url_already_prefixed_url_unchanged() -> None:
-    """An explicit `postgresql+asyncpg://` URL must not be double-prefixed."""
+def test_database_schema_forwards_to_server_settings() -> None:
+    """DATABASE_SCHEMA -> asyncpg server_settings={'search_path': ...}."""
     saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    os.environ["WAGGLE_DATABASE_URL"] = "postgresql+asyncpg://user:pass@host:5432/db"
+    saved_pg = _clear_zad_pg_env()
+    os.environ["DATABASE_SERVER_HOST"] = "host"
+    os.environ["DATABASE_SERVER_PORT"] = "5432"
+    os.environ["DATABASE_SERVER_USER"] = "user"
+    os.environ["DATABASE_PASSWORD"] = "pass"
+    os.environ["DATABASE_DB"] = "db"
+    os.environ["DATABASE_SCHEMA"] = "waggle"
     try:
         s = Settings()
         assert s.database_url == "postgresql+asyncpg://user:pass@host:5432/db"
-    finally:
-        os.environ.pop("WAGGLE_DATABASE_URL", None)
-        if saved_url is not None:
-            os.environ["WAGGLE_DATABASE_URL"] = saved_url
-
-
-def test_database_url_translates_options_to_server_settings() -> None:
-    """ZAD's `?options=-csearch_path%3Dfoo` -> asyncpg server_settings={'search_path': 'foo'}."""
-    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    os.environ["DATABASE_SERVER_FULL"] = (
-        "postgresql://user:pass@host:5432/db?options=-csearch_path%3Dwaggle"
-    )
-    try:
-        s = Settings()
-        # URL is stripped of `options=`, asyncpg driver added.
-        assert s.database_url == "postgresql+asyncpg://user:pass@host:5432/db"
-        # Server-side setting preserved for forwarding via connect_args.
         assert s.database_server_settings == {"search_path": "waggle"}
     finally:
-        os.environ.pop("DATABASE_SERVER_FULL", None)
+        _clear_zad_pg_env()
+        _restore_env(saved_pg)
         if saved_url is not None:
             os.environ["WAGGLE_DATABASE_URL"] = saved_url
 
 
-def test_database_url_extracts_multiple_options_c_pairs() -> None:
-    """Multiple `-c key=value` flags inside one options= are all extracted."""
+def test_database_password_url_encoded() -> None:
+    """Special characters in the password are URL-encoded before assembly."""
     saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    os.environ["WAGGLE_DATABASE_URL"] = (
-        "postgresql+asyncpg://user:pass@host:5432/db"
-        "?options=-csearch_path%3Dwaggle%20-cstatement_timeout%3D30000"
-    )
+    saved_pg = _clear_zad_pg_env()
+    os.environ["DATABASE_SERVER_HOST"] = "host"
+    os.environ["DATABASE_SERVER_PORT"] = "5432"
+    os.environ["DATABASE_SERVER_USER"] = "user"
+    os.environ["DATABASE_PASSWORD"] = "p@ss w/ord:?#"
+    os.environ["DATABASE_DB"] = "db"
+    try:
+        s = Settings()
+        # `@`, `/`, `:`, `?`, `#` and space must all be percent-encoded so
+        # the resulting DSN parses correctly back to the original credentials.
+        assert "p%40ss+w%2Ford%3A%3F%23" in s.database_url
+    finally:
+        _clear_zad_pg_env()
+        _restore_env(saved_pg)
+        if saved_url is not None:
+            os.environ["WAGGLE_DATABASE_URL"] = saved_url
+
+
+def test_database_schema_alone_does_not_overwrite_explicit_url() -> None:
+    """DATABASE_SCHEMA still adds server_settings even when WAGGLE_DATABASE_URL is explicit."""
+    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
+    saved_pg = _clear_zad_pg_env()
+    os.environ["WAGGLE_DATABASE_URL"] = "postgresql+asyncpg://user:pass@host:5432/db"
+    os.environ["DATABASE_SCHEMA"] = "myschema"
     try:
         s = Settings()
         assert s.database_url == "postgresql+asyncpg://user:pass@host:5432/db"
-        assert s.database_server_settings == {
-            "search_path": "waggle",
-            "statement_timeout": "30000",
-        }
+        assert s.database_server_settings == {"search_path": "myschema"}
     finally:
+        _clear_zad_pg_env()
+        _restore_env(saved_pg)
         os.environ.pop("WAGGLE_DATABASE_URL", None)
         if saved_url is not None:
             os.environ["WAGGLE_DATABASE_URL"] = saved_url
 
 
-def test_database_url_preserves_other_query_params() -> None:
-    """Strip only `options=`; keep harmless params like application_name."""
+def test_database_no_schema_means_empty_server_settings() -> None:
+    """Without DATABASE_SCHEMA the server_settings dict stays empty."""
     saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    os.environ["WAGGLE_DATABASE_URL"] = (
-        "postgresql+asyncpg://user:pass@host:5432/db"
-        "?application_name=waggle&options=-csearch_path%3Dfoo"
-    )
-    try:
-        s = Settings()
-        assert (
-            s.database_url == "postgresql+asyncpg://user:pass@host:5432/db?application_name=waggle"
-        )
-        assert s.database_server_settings == {"search_path": "foo"}
-    finally:
-        os.environ.pop("WAGGLE_DATABASE_URL", None)
-        if saved_url is not None:
-            os.environ["WAGGLE_DATABASE_URL"] = saved_url
-
-
-def test_database_url_no_options_means_empty_server_settings() -> None:
-    """A plain DSN without options= yields an empty server_settings dict."""
-    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
+    saved_pg = _clear_zad_pg_env()
     os.environ["WAGGLE_DATABASE_URL"] = "postgresql+asyncpg://user:pass@host:5432/db"
     try:
         s = Settings()
         assert s.database_server_settings == {}
     finally:
+        _clear_zad_pg_env()
+        _restore_env(saved_pg)
         os.environ.pop("WAGGLE_DATABASE_URL", None)
         if saved_url is not None:
             os.environ["WAGGLE_DATABASE_URL"] = saved_url

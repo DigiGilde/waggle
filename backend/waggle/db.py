@@ -38,9 +38,8 @@ def get_engine():
                 url, connect_args={"check_same_thread": False}, poolclass=StaticPool
             )
         else:
-            # asyncpg server_settings comes from a `?options=-c key=value`-style
-            # query-param translated by config._extract_asyncpg_settings_from_url.
-            # Used by ZAD to inject e.g. search_path; harmless empty otherwise.
+            # asyncpg server_settings carries DATABASE_SCHEMA (mapped to
+            # search_path) for ZAD's Postgres service-binding. Empty otherwise.
             connect_args: dict[str, object] = {}
             if settings.database_server_settings:
                 connect_args["server_settings"] = dict(settings.database_server_settings)
