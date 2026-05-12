@@ -66,6 +66,52 @@ const showBubbledUpPill = computed(() => {
   return within24h && notViewedSinceBubble;
 });
 
+// Lifecycle-state buckets used to drive which quick-action icons are shown.
+// Mirrors the partitioning in partitionInboxSections() so the inline icons
+// match the section the card actually lives in.
+const isBubbleFuture = computed(() =>
+  !!(props.card.bubble_up_at && new Date(props.card.bubble_up_at).getTime() > Date.now()),
+);
+const isCompleted = computed(() => props.card.completed_at !== null);
+const isNew = computed(() =>
+  !isCompleted.value
+  && !isBubbleFuture.value
+  && props.card.started_at === null
+  && props.card.viewed_at === null,
+);
+const isDoeNu = computed(() =>
+  !isCompleted.value
+  && !isBubbleFuture.value
+  && props.card.started_at !== null,
+);
+const isBacklog = computed(() =>
+  !isCompleted.value
+  && !isBubbleFuture.value
+  && props.card.started_at === null
+  && props.card.viewed_at !== null,
+);
+
+// Quick-action handlers used by the inline icons in the card header.
+// Both clear bubble_up_at so the action also "pops" a pending bubble when
+// invoked from the Bubble-up section.
+function moveToDoeNu() {
+  patch.mutate({
+    id: props.card.id,
+    started_at: new Date().toISOString(),
+    completed_at: null,
+    bubble_up_at: null,
+  });
+}
+
+function moveToBacklog() {
+  patch.mutate({
+    id: props.card.id,
+    started_at: null,
+    completed_at: null,
+    bubble_up_at: null,
+  });
+}
+
 const cleanupFailed = computed(() => props.card.cleanup_status === 'failed');
 // Show "wordt opgeruimd" only after the 10s undo window has elapsed AND when
 // the tick-loop is actively running, OR when the card is still pending past
@@ -108,6 +154,7 @@ const authorAvatarError = ref(false);
 
 <template>
   <CardShell
+    :class="isCompleted ? $style.completed : ''"
     :is-dragging="isDragging"
     :data-card-id="card.id"
     tabindex="0"
@@ -150,42 +197,63 @@ const authorAvatarError = ref(false);
         <span>wordt opgeruimd</span>
       </span>
 
-      <!-- Quick triage actions (inline on card) -->
+      <!-- Quick-action icons. Which icons appear depends on the section the
+           card lives in: each icon represents a transition AWAY from the
+           current state, so the icon for the current section is omitted.
+           Bubble-up cards (future) only get voltooi + bubble + open-mm. -->
       <div :class="$style.cardActions">
-        <!-- Quick triage in "Nieuw" - visible while the card hasn't been
-             opened yet. Start it (Doe nu), move to reading list, or skip-to-backlog. -->
-        <template v-if="card.started_at === null && card.completed_at === null && card.viewed_at === null">
-          <button
-            type="button"
-            :class="$style.cardAction"
-            :disabled="patch.isPending.value"
-            title="Naar doe nu"
-            aria-label="Naar doe nu"
-            @click.stop="patch.mutate({ id: card.id, started_at: new Date().toISOString() })"
-          >
-            <nldd-icon name="eye" size="sm" />
-          </button>
-          <button
-            type="button"
-            :class="$style.cardAction"
-            :disabled="patch.isPending.value"
-            title="Naar leeslijst"
-            aria-label="Naar leeslijst"
-            @click.stop="patch.mutate({ id: card.id, track: 'reading_list' })"
-          >
-            <nldd-icon name="rectangle-stack" size="sm" />
-          </button>
-          <button
-            type="button"
-            :class="$style.cardAction"
-            :disabled="markViewed.isPending.value"
-            title="Naar backlog"
-            aria-label="Naar backlog"
-            @click.stop="markViewed.mutate(card.id)"
-          >
-            <nldd-icon name="inbox" size="sm" />
-          </button>
-        </template>
+        <!-- Naar doe-nu: shown on Nieuw, Backlog, Bubble-up, Voltooid. -->
+        <button
+          v-if="isNew || isBacklog || isBubbleFuture || isCompleted"
+          type="button"
+          :class="$style.cardAction"
+          :disabled="patch.isPending.value"
+          title="Naar doe nu"
+          aria-label="Naar doe nu"
+          @click.stop="moveToDoeNu"
+        >
+          <nldd-icon name="eye" size="sm" />
+        </button>
+
+        <!-- Naar leeslijst: only on Nieuw (triage). Cards in Doe-nu / Backlog /
+             Bubble-up / Voltooid don't get this inline; the modal still has it. -->
+        <button
+          v-if="isNew"
+          type="button"
+          :class="$style.cardAction"
+          :disabled="patch.isPending.value"
+          title="Naar leeslijst"
+          aria-label="Naar leeslijst"
+          @click.stop="patch.mutate({ id: card.id, track: 'reading_list' })"
+        >
+          <nldd-icon name="rectangle-stack" size="sm" />
+        </button>
+
+        <!-- Naar backlog: shown on Nieuw, Doe-nu, Bubble-up, Voltooid.
+             Nieuw uses markViewed (sets viewed_at); the others patch
+             started_at/completed_at/bubble_up_at directly. -->
+        <button
+          v-if="isNew"
+          type="button"
+          :class="$style.cardAction"
+          :disabled="markViewed.isPending.value"
+          title="Naar backlog"
+          aria-label="Naar backlog"
+          @click.stop="markViewed.mutate(card.id)"
+        >
+          <nldd-icon name="inbox" size="sm" />
+        </button>
+        <button
+          v-else-if="isDoeNu || isBubbleFuture || isCompleted"
+          type="button"
+          :class="$style.cardAction"
+          :disabled="patch.isPending.value"
+          title="Naar backlog"
+          aria-label="Naar backlog"
+          @click.stop="moveToBacklog"
+        >
+          <nldd-icon name="inbox" size="sm" />
+        </button>
 
         <button
           v-if="card.completed_at === null"
@@ -306,6 +374,10 @@ const authorAvatarError = ref(false);
 <style module>
 /* Outer card-shell (background, border, hover/focus, padding, layout) lives
  * in CardShell.vue. Only card-specific styling stays here. */
+
+/* Voltooid: dim the whole card to match the Gelezen-styling on ReadingListRow,
+ * signalling "in-actief" consistently across inbox + leeslijst. */
+.completed { opacity: 0.6; }
 
 .headerRow {
   display: flex;

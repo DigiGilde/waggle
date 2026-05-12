@@ -83,6 +83,11 @@ function toggleRead(e: Event) {
   }
 }
 
+function popBubble(e: Event) {
+  e.stopPropagation();
+  rowPatch.mutate({ id: props.card.id, bubble_up_at: null });
+}
+
 function toggleExpanded(e: Event) {
   e.stopPropagation();
   expanded.value = !expanded.value;
@@ -124,15 +129,27 @@ const rowLabel = computed(
           <MmSourceBreadcrumb :sd="meta.sd" :scheme="scheme" />
         </span>
         <div :class="$style.rowActions">
+          <!-- Bubble-up cards: quick "back to Nog te lezen" (pops the bubble). -->
+          <button
+            v-if="isBubbled"
+            type="button"
+            :class="$style.rowAction"
+            :disabled="rowPatch.isPending.value"
+            title="Naar nog te lezen"
+            aria-label="Naar nog te lezen"
+            @click.stop="popBubble"
+          >
+            <nldd-icon name="rectangle-stack" size="sm" />
+          </button>
           <button
             type="button"
             :class="$style.rowAction"
             :disabled="rowPatch.isPending.value"
-            :title="isRead ? 'Ongelezen maken' : 'Markeer als gelezen'"
-            :aria-label="isRead ? 'Ongelezen maken' : 'Markeer als gelezen'"
+            :title="isRead ? 'Naar nog te lezen' : 'Markeer als gelezen'"
+            :aria-label="isRead ? 'Naar nog te lezen' : 'Markeer als gelezen'"
             @click.stop="toggleRead"
           >
-            <nldd-icon v-if="isRead" name="arrow-2-counter-clockwise" size="sm" />
+            <nldd-icon v-if="isRead" name="rectangle-stack" size="sm" />
             <nldd-icon v-else name="check-mark" size="sm" />
           </button>
           <BubbleMenuButton :card="card" variant="icon" />
