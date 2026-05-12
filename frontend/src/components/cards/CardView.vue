@@ -159,8 +159,8 @@ const authorAvatarError = ref(false);
             type="button"
             :class="$style.cardAction"
             :disabled="patch.isPending.value"
-            title="Naar Doe nu"
-            aria-label="Naar Doe nu"
+            title="Naar doe nu"
+            aria-label="Naar doe nu"
             @click.stop="patch.mutate({ id: card.id, started_at: new Date().toISOString() })"
           >
             <nldd-icon name="eye" size="sm" />

@@ -138,10 +138,18 @@ function computePos() {
       left,
     };
   } else {
-    // 'below-right': menu opens downward, right-aligned with the trigger.
-    const right = vw - rect.right + window.scrollX;
+    // 'below-right': menu opens downward, right-aligned with the trigger's
+    // VISUAL right edge (the icon inside the button) rather than the button's
+    // bounding-box. An icon-button is typically wider than the icon itself
+    // (28px button, ~18px centered icon = ~5px gap on each side), so aligning
+    // to the button-box makes the menu look offset to the right of the icon.
+    const innerIcon = trigger.querySelector('nldd-icon, img, svg');
+    const visualRight = innerIcon
+      ? innerIcon.getBoundingClientRect().right
+      : rect.right;
+    const right = vw - visualRight;
     menuPos.value = {
-      top: rect.bottom + window.scrollY + GAP,
+      top: rect.bottom + GAP,
       right,
     };
   }
@@ -325,7 +333,11 @@ onBeforeUnmount(() => {
 
 <style module>
 .menu {
-  /* Fixed z-index above all page content. */
+  /* Teleported to <body> with coordinates computed in JS from the trigger's
+   * bounding rect (viewport-relative). Needs position: fixed - without it the
+   * element is static and the top/left/right writes are ignored, landing the
+   * menu at the end of <body> (visually onderaan de pagina). */
+  position: fixed;
   z-index: 1000;
   background: var(--semantics-surfaces-background-color);
   border: 1px solid var(--semantics-dividers-color);
