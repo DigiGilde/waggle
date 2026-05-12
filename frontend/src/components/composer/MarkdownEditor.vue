@@ -145,7 +145,10 @@ onUnmounted(() => {
 :global(.md-prose ul),
 :global(.md-prose ol) {
   margin: 0.25rem 0;
-  padding-left: 1.25rem;
+  padding-left: 1.5rem;
+}
+:global(.md-prose li > p) {
+  margin: 0;
 }
 
 :global(.md-prose code) {

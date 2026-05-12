@@ -476,8 +476,13 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   text-decoration: underline;
 }
 .message :global(ul), .message :global(ol) {
-  padding-left: var(--space-6);
+  padding-left: 1.5rem;
   margin-bottom: var(--space-3);
+}
+/* Marked emits <p> inside <li> for loose lists; without zero-margin the
+   list-item spreads vertically and the bullet sits next to a half-blank line. */
+.message :global(li > p) {
+  margin: 0;
 }
 .message :global(li:has(> input[type="checkbox"])) {
   list-style: none;

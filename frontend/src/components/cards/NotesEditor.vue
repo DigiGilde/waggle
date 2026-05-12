@@ -126,6 +126,18 @@ onUnmounted(() => {
   margin: 0.25rem 0;
 }
 
+/* Restore list indentation - the global reset (`* { padding: 0 }` in
+   reset.css) wipes the browser default, so without this rule bullets and
+   numbers render outside the editor's content area. */
+.wrapper :global(.ProseMirror ul),
+.wrapper :global(.ProseMirror ol) {
+  margin: 0.25rem 0;
+  padding-left: 1.5rem;
+}
+.wrapper :global(.ProseMirror li > p) {
+  margin: 0;
+}
+
 .wrapper :global(.ProseMirror):focus,
 .wrapper :global(.ProseMirror):focus-visible {
   outline: none;
