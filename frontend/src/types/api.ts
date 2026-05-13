@@ -76,6 +76,7 @@ export interface Card {
   // Null = not completed.
   completed_at: string | null;
   bubble_up_at: string | null;
+  is_bubbled: boolean;
   viewed_at: string | null;
   cleanup_status: CleanupStatus;
   cleanup_attempts: number;

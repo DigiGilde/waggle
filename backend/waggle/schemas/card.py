@@ -1,9 +1,11 @@
 """Pydantic schemas for Card endpoints."""
 
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ..models import Card
 from ._types import UtcDatetime
 
 CardTrackLiteral = Literal["inbox", "reading_list"]
@@ -18,6 +20,8 @@ class CardRead(BaseModel):
     started_at: UtcDatetime | None
     completed_at: UtcDatetime | None
     bubble_up_at: UtcDatetime | None
+    # Computed in from_card (bubble_up_at vs server-now); not a stored column.
+    is_bubbled: bool
     viewed_at: UtcDatetime | None
     cleanup_status: Literal["not_applicable", "pending", "running", "succeeded", "failed"]
     cleanup_attempts: int
@@ -30,6 +34,20 @@ class CardRead(BaseModel):
     updated_at: UtcDatetime
 
     model_config = {"from_attributes": True}
+
+    @classmethod
+    def from_card(cls, card: Card, now: datetime | None = None) -> "CardRead":
+        # SQLite drops tzinfo on read; reattach UTC before comparing.
+        ref_now = now if now is not None else datetime.now(UTC)
+        bubble_at = card.bubble_up_at
+        if bubble_at is not None and bubble_at.tzinfo is None:
+            bubble_at = bubble_at.replace(tzinfo=UTC)
+        return cls.model_validate(
+            {
+                **{k: getattr(card, k) for k in cls.model_fields if k != "is_bubbled"},
+                "is_bubbled": bool(bubble_at is not None and bubble_at > ref_now),
+            },
+        )
 
 
 class NotesUpdate(BaseModel):

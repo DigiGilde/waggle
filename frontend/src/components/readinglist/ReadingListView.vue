@@ -55,15 +55,12 @@ const { open } = collapseState;
 
 const sections = computed(() => {
   const filtered = query.value ? props.cards.filter((c) => cardMatchesQuery(c, query.value)) : props.cards;
-  const now = Date.now();
-  const isBubbled = (c: Card) =>
-    c.bubble_up_at ? new Date(c.bubble_up_at).getTime() > now : false;
-  const unreadList = filtered.filter((c) => !isBubbled(c) && c.completed_at === null);
+  const unreadList = filtered.filter((c) => !c.is_bubbled && c.completed_at === null);
   unreadList.sort((a, b) => b.position - a.position);
   return {
     unread: unreadList,
-    bubble: filtered.filter((c) => isBubbled(c)),
-    read: filtered.filter((c) => !isBubbled(c) && c.completed_at !== null),
+    bubble: filtered.filter((c) => c.is_bubbled),
+    read: filtered.filter((c) => !c.is_bubbled && c.completed_at !== null),
   };
 });
 

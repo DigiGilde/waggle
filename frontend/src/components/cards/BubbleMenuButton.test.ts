@@ -14,6 +14,7 @@ const mockCard: Card = {
   started_at: null,
   completed_at: null,
   bubble_up_at: null,
+  is_bubbled: false,
   viewed_at: null,
   cleanup_status: 'not_applicable',
   cleanup_attempts: 0,

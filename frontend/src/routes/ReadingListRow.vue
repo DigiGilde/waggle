@@ -28,12 +28,7 @@ const scheme = computed(() =>
   mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false),
 );
 const isRead = computed(() => props.card.completed_at !== null);
-const nowMs = Date.now();
-const isBubbled = computed(() =>
-  props.card.bubble_up_at
-    ? new Date(props.card.bubble_up_at).getTime() > nowMs
-    : false,
-);
+const isBubbled = computed(() => props.card.is_bubbled);
 const expanded = ref(false);
 const clamped = ref(false);
 const bodyElRef = ref<HTMLElement | null>(null);

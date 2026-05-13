@@ -73,10 +73,37 @@ async def test_patch_card_bubble_up_set_and_clear(session, user_id, logged_in_cl
     future = (datetime.now(UTC) + timedelta(hours=3)).isoformat()
     r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"bubble_up_at": future})
     assert r.status_code == 200
-    assert r.json()["bubble_up_at"] is not None
+    body = r.json()
+    assert body["bubble_up_at"] is not None
+    # is_bubbled is derived from bubble_up_at vs server-now at response time.
+    # Future bubble_up_at -> True; null -> False.
+    assert body["is_bubbled"] is True
     # Explicit null -> clear.
     r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"bubble_up_at": None})
-    assert r.json()["bubble_up_at"] is None
+    body = r.json()
+    assert body["bubble_up_at"] is None
+    assert body["is_bubbled"] is False
+
+
+async def test_reading_list_is_bubbled_derived_from_server_now(
+    session, user_id, logged_in_client
+) -> None:
+    """is_bubbled in the reading-list response reflects bubble_up_at > now."""
+    from datetime import UTC, datetime, timedelta
+
+    future = datetime.now(UTC) + timedelta(days=2)
+    past = datetime.now(UTC) - timedelta(hours=1)
+    await _seed_card(
+        session, user_id, source_id="future", track="reading_list", bubble_up_at=future
+    )
+    await _seed_card(session, user_id, source_id="past", track="reading_list", bubble_up_at=past)
+    await _seed_card(session, user_id, source_id="none", track="reading_list", bubble_up_at=None)
+    r = await logged_in_client.get("/api/cards/reading-list")
+    assert r.status_code == 200
+    by_source = {c["source_id"]: c for c in r.json()["items"]}
+    assert by_source["future"]["is_bubbled"] is True
+    assert by_source["past"]["is_bubbled"] is False
+    assert by_source["none"]["is_bubbled"] is False
 
 
 async def test_update_notes(session, user_id, logged_in_client) -> None:

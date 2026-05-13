@@ -1,5 +1,6 @@
 """Card endpoints."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -53,8 +54,9 @@ async def list_cards(
     items, total, has_more = await card_service.list_cards(
         session, user.id, stage_filter, limit, offset
     )
+    now = datetime.now(UTC)
     return CardList(
-        items=[CardRead.model_validate(c) for c in items],
+        items=[CardRead.from_card(c, now) for c in items],
         total=total,
         has_more=has_more,
     )
@@ -68,8 +70,9 @@ async def list_reading_list(
 ) -> CardList:
     """Return reading-list cards (track='reading_list'), optionally filtered."""
     items = await card_service.list_reading_list(session, user.id, read)
+    now = datetime.now(UTC)
     return CardList(
-        items=[CardRead.model_validate(c) for c in items],
+        items=[CardRead.from_card(c, now) for c in items],
         total=len(items),
         has_more=False,
     )
@@ -110,7 +113,7 @@ async def patch_card(
     if body.track is not None:
         await card_service.renumber_column_if_needed(session, user.id, card.track)
         await session.commit()
-    return CardRead.model_validate(card)
+    return CardRead.from_card(card)
 
 
 @router.post("/{card_id}/mark-viewed")
@@ -123,7 +126,7 @@ async def mark_viewed(
     if card is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
     await session.commit()
-    return CardRead.model_validate(card)
+    return CardRead.from_card(card)
 
 
 @router.put("/{card_id}/notes")
@@ -137,7 +140,7 @@ async def update_notes(
     if card is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
     await session.commit()
-    return CardRead.model_validate(card)
+    return CardRead.from_card(card)
 
 
 @router.post("/{card_id}/retry-cleanup")
@@ -151,7 +154,7 @@ async def retry_cleanup(
     if card is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
     await session.commit()
-    return CardRead.model_validate(card)
+    return CardRead.from_card(card)
 
 
 @router.post("/{card_id}/cancel-cleanup")
@@ -174,7 +177,7 @@ async def cancel_cleanup(
     if result == "expired":
         raise HTTPException(status_code=status.HTTP_410_GONE, detail="cleanup window expired")
     await session.commit()
-    return CardRead.model_validate(result)
+    return CardRead.from_card(result)
 
 
 @router.post("/{card_id}/files", status_code=201)
