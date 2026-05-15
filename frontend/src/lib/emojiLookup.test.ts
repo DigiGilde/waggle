@@ -20,6 +20,16 @@ describe('emojiFromName', () => {
     expect(emojiFromName('+1_light_skin_tone')).toBe('\u{1F44D}\u{1F3FB}');
   });
 
+  it('resolves Mattermost-style shortcodes absent from the github set', () => {
+    expect(emojiFromName('thinking_face')).toBe('\u{1F914}');
+    expect(emojiFromName('rolling_on_the_floor_laughing')).toBe('\u{1F923}');
+    expect(emojiFromName('face_with_rolling_eyes')).toBe('\u{1F644}');
+  });
+
+  it('still resolves the github primary shortcode for the same emoji', () => {
+    expect(emojiFromName('thinking')).toBe('\u{1F914}');
+  });
+
   it('falls back to :name: for truly unknown shortcodes', () => {
     expect(emojiFromName('totally_made_up_emoji')).toBe(':totally_made_up_emoji:');
   });

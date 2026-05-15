@@ -1,7 +1,14 @@
+import emojibaseShortcodes from 'emojibase-data/en/shortcodes/emojibase.json' with { type: 'json' };
 import shortcodes from 'emojibase-data/en/shortcodes/github.json' with { type: 'json' };
+import iamcalShortcodes from 'emojibase-data/en/shortcodes/iamcal.json' with { type: 'json' };
 
 const nameToEmoji = new Map<string, string>();
 const emojiToName = new Map<string, string>();
+
+function emojiFromHex(hex: string): string {
+  const codepoints = hex.split('-').map((h) => Number.parseInt(h, 16));
+  return String.fromCodePoint(...codepoints);
+}
 
 /** All distinct shortcode -> emoji entries, useful for autocomplete listings. */
 export interface EmojiEntry {
@@ -16,14 +23,26 @@ export interface EmojiEntry {
 const allEntries: EmojiEntry[] = [];
 
 for (const [hex, value] of Object.entries(shortcodes as Record<string, string | string[]>)) {
-  const codepoints = hex.split('-').map((h) => Number.parseInt(h, 16));
-  const emoji = String.fromCodePoint(...codepoints);
+  const emoji = emojiFromHex(hex);
   const names = Array.isArray(value) ? value : [value];
   emojiToName.set(emoji, names[0]);
   for (const name of names) {
     if (!nameToEmoji.has(name)) nameToEmoji.set(name, emoji);
   }
   allEntries.push({ shortcode: names[0], emoji, aliases: names });
+}
+
+// Mattermost uses emoji-data names ("thinking_face") that github.json lacks
+// ("thinking"). Add the iamcal + emojibase aliases as name->emoji fallbacks;
+// the GitHub set keeps priority so allEntries and emojiToName are unchanged.
+for (const dataset of [iamcalShortcodes, emojibaseShortcodes]) {
+  for (const [hex, value] of Object.entries(dataset as Record<string, string | string[]>)) {
+    const emoji = emojiFromHex(hex);
+    const names = Array.isArray(value) ? value : [value];
+    for (const name of names) {
+      if (!nameToEmoji.has(name)) nameToEmoji.set(name, emoji);
+    }
+  }
 }
 
 /** Mattermost / Slack-style skin-tone modifier names mapped to Unicode codepoints. */

@@ -124,7 +124,7 @@ function handlePickerSelect(e: { name: string }) {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 8px;
+  padding: 3px 6px;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
   background: var(--semantics-surfaces-background-color);
