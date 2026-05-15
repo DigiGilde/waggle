@@ -33,6 +33,8 @@ const expanded = ref(false);
 const clamped = ref(false);
 const bodyElRef = ref<HTMLElement | null>(null);
 
+const avatarError = ref(false);
+
 const meta = useMmSourceMeta(() => props.card, () => scheme.value);
 
 // Smart clamp logic: measure how many visual lines the body takes at full
@@ -164,22 +166,19 @@ const rowLabel = computed(
       </div>
       <div :class="$style.rowMeta">
         <img
-          v-if="meta.authorId"
+          v-if="meta.authorId && !avatarError"
           :class="$style.avatarImg"
           :src="`/api/mm/avatar/${meta.authorId}`"
           alt=""
+          width="20"
+          height="20"
           loading="lazy"
-          @error="(e: Event) => {
-            const img = e.currentTarget as HTMLImageElement;
-            img.style.display = 'none';
-            const fallback = img.nextElementSibling as HTMLElement | null;
-            if (fallback) fallback.style.display = 'inline-flex';
-          }"
+          @error="avatarError = true"
         />
         <span
+          v-else
           :class="$style.avatar"
           aria-hidden="true"
-          v-show="!meta.authorId"
         >
           {{ initials(meta.author) }}
         </span>
