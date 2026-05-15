@@ -311,9 +311,9 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   background: var(--semantics-surfaces-background-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  max-width: 60rem;
+  max-width: 56rem;
   width: 100%;
-  max-height: 85vh;
+  max-height: calc(100vh - 2 * var(--space-4));
   display: flex;
   flex-direction: column;
   overflow: hidden;

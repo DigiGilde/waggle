@@ -53,9 +53,15 @@ defineProps<{
 }
 
 .body {
-  padding: var(--space-3);
+  padding: var(--space-5);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+}
+
+@media (max-width: 700px) {
+  .body {
+    padding: var(--space-3);
+  }
 }
 </style>

@@ -5,7 +5,18 @@ gedocumenteerd.
 
 ## Unreleased
 
-_Geen ongetagde wijzigingen._
+### Weergave van threads en kaarten
+
+- Lange threads blijven leesbaar: het oorspronkelijke bericht plakt niet
+  meer bovenaan, maar scrollt mee met de reacties - een lang bericht duwt
+  de reacties niet langer weg.
+- De kaartdetail-weergave benut de schermhoogte beter en houdt op grote
+  schermen een vaste, kleine rand aan in plaats van veel loze ruimte.
+- Een duidelijke scheidingslijn tussen het oorspronkelijke bericht en de
+  reacties.
+- Kaarten in de leeslijst hebben meer ademruimte op desktop en een
+  prettiger regellengte; de lijst en de detailweergave hebben nu een
+  consistente, leesbare breedte.
 
 ## 2026-05-12
 

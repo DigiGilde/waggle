@@ -80,16 +80,15 @@ function formatPosted(postedAt: string): string {
 
     <!-- Thread -->
     <template v-else>
-      <div :class="$style.scroll" tabindex="0" aria-label="Thread-berichten">
+      <div :class="$style.scroll" role="group" aria-label="Thread-berichten">
         <ol :class="$style.list" role="list">
+          <template v-for="msg in data.messages" :key="msg.post_id">
           <li
-            v-for="msg in data.messages"
-            :key="msg.post_id"
             :ref="(el) => { if (msg.is_saved) savedRef = el as HTMLElement | null; }"
             :class="[
               $style.message,
               msg.is_saved ? $style.messageSaved : '',
-              msg.is_root ? $style.messageRoot : $style.messageReply,
+              msg.is_root ? '' : $style.messageReply,
             ]"
             :aria-current="msg.is_saved ? 'true' : undefined"
           >
@@ -166,6 +165,12 @@ function formatPosted(postedAt: string): string {
               </div>
             </div>
           </li>
+          <li
+            v-if="msg.is_root && data.messages.length > 1"
+            :class="$style.threadDivider"
+            aria-hidden="true"
+          />
+          </template>
         </ol>
       </div>
 
@@ -188,17 +193,10 @@ function formatPosted(postedAt: string): string {
 }
 
 .scroll {
-  max-height: 60vh;
-  overflow-y: auto;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
   background: var(--semantics-surfaces-background-color);
-  /* top:0 zodat sticky-root flush pint - geen gap waar replies doorheen schemeren. */
-  padding: 0 var(--space-3) var(--space-3);
-}
-.scroll:focus-visible {
-  outline: 2px solid var(--semantics-links-color);
-  outline-offset: 2px;
+  padding: var(--space-3);
 }
 
 .list {
@@ -226,38 +224,21 @@ function formatPosted(postedAt: string): string {
   box-shadow: 0 0 0 1px var(--semantics-links-color) inset;
 }
 
-/* Full-bleed sticky: negatieve horizontale margin compenseert de scroll-
- * container padding zodat de border-bottom tot aan de binnenrand loopt. */
-.messageRoot {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--semantics-surfaces-background-color);
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
-  border-bottom: 1px solid var(--semantics-dividers-color);
-  box-shadow: 0 4px 6px -3px rgba(0, 0, 0, 0.12);
-  margin-left: calc(-1 * var(--space-3) - 1px);
-  margin-right: calc(-1 * var(--space-3) - 1px);
-  margin-top: -1px;
-  padding-left: calc(var(--space-3) * 2);
-  padding-right: calc(var(--space-3) * 2);
-  padding-top: calc(var(--space-3) + 1px);
-}
-.messageRoot.messageSaved {
-  box-shadow: 0 0 0 1px var(--semantics-links-color) inset, 0 4px 6px -3px rgba(0, 0, 0, 0.15);
+.threadDivider {
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--semantics-dividers-color);
 }
 
 .messageReply {
   margin-left: var(--space-5);
 }
 
-/* Op mobiel: root niet pinnen (zou lange root de hele viewport laten vullen)
- * en replies niet inspringen (weinig ruimte). */
 @media (max-width: 640px) {
-  .messageReply { margin-left: 0; }
-  .messageRoot {
-    position: static;
-    box-shadow: none;
+  .messageReply {
+    margin-left: 0;
   }
 }
 
