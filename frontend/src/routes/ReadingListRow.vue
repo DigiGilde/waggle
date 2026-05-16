@@ -344,7 +344,7 @@ const rowLabel = computed(
 
 .rowBodyMarkdown :global(p) { margin: 0 0 var(--space-2) 0; }
 .rowBodyMarkdown :global(p:last-child) { margin-bottom: 0; }
-.rowBodyMarkdown :global(strong) { font-weight: var(--font-weight-semibold); }
+.rowBodyMarkdown :global(strong) { font-weight: var(--font-weight-bold); }
 .rowBodyMarkdown :global(em) { font-style: italic; }
 .rowBodyMarkdown :global(code) {
   font-family: var(--font-mono);

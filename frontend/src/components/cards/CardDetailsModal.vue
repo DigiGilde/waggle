@@ -457,6 +457,8 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
 
 .message :global(p) { margin-bottom: var(--space-3); }
 .message :global(p:last-child) { margin-bottom: 0; }
+.message :global(strong) { font-weight: var(--font-weight-bold); }
+.message :global(em) { font-style: italic; }
 .message :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;

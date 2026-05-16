@@ -131,10 +131,10 @@ function handleSchedule(args: {
   opacity: 0.5;
   cursor: not-allowed;
 }
-/* Chevron disabled: no own opacity stack on primary's, transparent bg
-   means primary's faded color shows through. */
+/* Chevron disabled: transparent bg avoids opacity-stacking on primary's
+   fade; the divider stays subtly visible so the split stays legible. */
 .chevron:disabled {
   cursor: not-allowed;
-  border-left-color: transparent;
+  border-left-color: color-mix(in srgb, var(--color-primary-fg) 12%, transparent);
 }
 </style>

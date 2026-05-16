@@ -33,7 +33,7 @@ const startLogin = () => {
       </p>
       <nldd-button
         variant="primary"
-        full-width="true"
+        width="full"
         text="Inloggen met een ander account"
         @click="startLogin"
       />

@@ -28,4 +28,53 @@ describe('renderSafeMarkdown', () => {
     const out = renderSafeMarkdown(':see_no_evil:');
     expect(out).toContain('🙈');
   });
+
+  describe('Mattermost-tolerant emphasis (whitespace inside delimiters)', () => {
+    it('bolds **text ** with a trailing inner space', () => {
+      const out = renderSafeMarkdown('**Digilab Goes Dutch Design Week **');
+      expect(out).toMatch(/<strong>Digilab Goes Dutch Design Week<\/strong>/);
+      expect(out).not.toContain('**');
+    });
+
+    it('bolds ** text ** with spaces on both sides', () => {
+      const out = renderSafeMarkdown('zie ** vet woord ** hier');
+      expect(out).toMatch(/<strong>vet woord<\/strong>/);
+      expect(out).not.toContain('**');
+    });
+
+    it('handles __text __ underscore bold', () => {
+      const out = renderSafeMarkdown('__klaar __');
+      expect(out).toMatch(/<strong>klaar<\/strong>/);
+    });
+
+    it('handles ~~text ~~ strikethrough', () => {
+      const out = renderSafeMarkdown('~~vervallen ~~');
+      expect(out).toMatch(/<(del|s)>vervallen<\/(del|s)>/);
+      expect(out).not.toContain('~~');
+    });
+
+    it('leaves well-formed **bold** unchanged', () => {
+      const out = renderSafeMarkdown('een **vet** woord');
+      expect(out).toMatch(/een <strong>vet<\/strong> woord/);
+    });
+
+    it('does not touch ** inside an inline code span', () => {
+      const out = renderSafeMarkdown('gebruik `arr**2 **x` letterlijk');
+      expect(out).toMatch(/<code>arr\*\*2 \*\*x<\/code>/);
+      expect(out).not.toMatch(/<strong>/);
+    });
+
+    it('does not turn an unpaired ** glob into bold', () => {
+      const out = renderSafeMarkdown('match **/*.ts files');
+      expect(out).not.toMatch(/<strong>/);
+      expect(out).toContain('**/*.ts');
+    });
+
+    it('preserves ** inside a fenced code block', () => {
+      const out = renderSafeMarkdown('```\nx = a **2 **b\n```');
+      expect(out).toMatch(/<pre>/);
+      expect(out).toContain('a **2 **b');
+      expect(out).not.toMatch(/<strong>/);
+    });
+  });
 });

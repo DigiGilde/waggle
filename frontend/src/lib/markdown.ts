@@ -38,13 +38,50 @@ export function emojify(src: string | null | undefined): string {
   });
 }
 
+// Strong (`**`/`__`) and strikethrough (`~~`) delimiter pairs whose inner
+// edge has whitespace touching the delimiter. CommonMark (marked) rejects
+// these as emphasis; Mattermost's looser parser accepts them, so messages
+// pasted from Mattermost show literal `**text **`. Content is kept to a
+// single line and excludes the delimiter char so we never span across a
+// different run. Capture groups: 1=open 2=lead-ws 3=content 4=trail-ws
+// 5=close.
+const RELAX_RULES: ReadonlyArray<RegExp> = [
+  /(\*\*)([^\S\r\n]*)([^*\n]*?\S)([^\S\r\n]*)(\*\*)/g,
+  /(__)([^\S\r\n]*)([^_\n]*?\S)([^\S\r\n]*)(__)/g,
+  /(~~)([^\S\r\n]*)([^~\n]*?\S)([^\S\r\n]*)(~~)/g,
+];
+
+// Code spans / fenced blocks: their content is verbatim and must never be
+// rewritten (a literal `arr**2 **x` in code stays as typed).
+const CODE_SEGMENT_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^`\n]*`+/g;
+
+/**
+ * Move whitespace that sits just inside a strong/strikethrough delimiter
+ * pair to the outside (`**text **` -> `**text** `) so CommonMark renders
+ * it bold, matching how Mattermost displays the same source. Skips code
+ * spans and fenced blocks entirely.
+ */
+export function relaxMattermostEmphasis(src: string): string {
+  const relax = (segment: string): string =>
+    RELAX_RULES.reduce((s, re) => s.replace(re, '$2$1$3$5$4'), segment);
+
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(CODE_SEGMENT_RE)) {
+    out += relax(src.slice(last, m.index));
+    out += m[0];
+    last = m.index + m[0].length;
+  }
+  return out + relax(src.slice(last));
+}
+
 /**
  * Parse markdown into sanitized HTML that is safe to render via
  * `dangerouslySetInnerHTML`. Shared pipeline used by both the card-details
  * modal and the reading-list preview to avoid duplicated config.
  */
 export function renderSafeMarkdown(src: string): string {
-  const withEmoji = emojify(src);
+  const withEmoji = relaxMattermostEmphasis(emojify(src));
   const raw = marked.parse(withEmoji) as string;
   return DOMPurify.sanitize(raw, {
     ALLOWED_TAGS: [

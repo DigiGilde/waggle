@@ -117,16 +117,21 @@ Kaarten krijgen `data-card-id` + `tabindex="0"` + `role="article"` (of
   var(--semantics-content-color)` zetten, niet de regel weglaten. Voor
   metadata/helptekst: `--semantics-content-secondary-color` (lichter).
 - **`<nldd-button variant="...">` accepteert alleen deze waardes**:
-  `primary | secondary | destructive | accent-filled | accent-outlined |
-  accent-transparent | neutral-tinted | neutral-transparent | critical-tinted`.
+  `primary | secondary | destructive | accent-filled |
+  accent-transparent | neutral-tinted | neutral-transparent |
+  critical-tinted | critical-transparent`. (`accent-outlined` is in
+  NLDD 0.8.43 verwijderd; `critical-transparent` is toen toegevoegd.)
   Voor een rode danger-knop: `variant="destructive"` (solid) of
   `variant="critical-tinted"` (zacht). **`variant="critical"` bestaat NIET
-  bij `<nldd-button>`** (alleen bij `<nldd-tag>`) - en NLDD faalt silent:
+  bij `<nldd-button>`** (op `<nldd-tag>` heet het kleur-attribuut sinds
+  0.8.43 `color`, zie hieronder) - en NLDD faalt silent:
   geen warning, geen visuele fallback, de knop rendert als platte zwarte
   tekst zonder achtergrond. Zie [issue #83 sectie 11](https://mybee.snapper-fort.ts.net/code/mybee/waggle/issues/83). Bij twijfel: check de
   `dist/components/actions/button/button.d.ts` JSDoc in `node_modules`.
-- **`<nldd-tag variant="success|critical|warning|neutral">`** voor
-  status-pills, niet eigen span+CSS.
+- **`<nldd-tag color="success|critical|warning|neutral">`** voor
+  status-pills, niet eigen span+CSS. Het attribuut heet `color` sinds
+  NLDD 0.8.43 (was `variant`); daarnaast zijn 19 rijkskleuren beschikbaar
+  voor categorische data (bv. `color="mintgroen"`, `color="paars"`).
 - **`<nldd-spacer size="N">`** voor expliciete tussenruimte; sizes 2-96.
 - **`supporting-label`-attribuut op `<nldd-form-field>`** voor helptekst
   onder een label - geen losse `<p>`-paragraaf eronder.

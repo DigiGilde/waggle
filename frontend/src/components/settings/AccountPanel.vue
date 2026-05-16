@@ -144,7 +144,7 @@ const errorMessage = computed(() => {
           Nog niet verbonden - voeg een token toe om te starten.
         </template>
       </p>
-      <nldd-tag slot="actions" :variant="statusVariant" :text="statusLabel" />
+      <nldd-tag slot="actions" :color="statusVariant" :text="statusLabel" />
     </nldd-title>
 
     <div v-if="account?.status_detail" :class="$style.detail">

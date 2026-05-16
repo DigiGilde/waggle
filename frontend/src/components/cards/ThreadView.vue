@@ -309,6 +309,8 @@ function formatPosted(postedAt: string): string {
 
 .body :global(p) { margin: 0 0 var(--space-2) 0; }
 .body :global(p:last-child) { margin-bottom: 0; }
+.body :global(strong) { font-weight: var(--font-weight-bold); }
+.body :global(em) { font-style: italic; }
 .body :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;

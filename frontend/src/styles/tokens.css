@@ -30,8 +30,8 @@
   --color-focus: light-dark(oklch(55% 0.18 250), oklch(75% 0.18 250));
 
   /* Typografie. */
-  --font-sans: var(--primitives-font-family-body, 'RijksSansVF', ui-sans-serif, system-ui, sans-serif);
-  --font-mono: var(--primitives-font-family-mono, 'IBM Plex Mono', ui-monospace, monospace);
+  --font-sans: var(--primitives-font-family-body, 'RijksSans', ui-sans-serif, system-ui, sans-serif);
+  --font-mono: var(--primitives-font-family-mono, 'JetBrains Mono', ui-monospace, monospace);
 
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;

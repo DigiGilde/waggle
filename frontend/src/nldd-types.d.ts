@@ -5,6 +5,7 @@ import type { DefineComponent } from 'vue';
 // pass-through, so we use a permissive base type and only add well-known props.
 type NlddBase = DefineComponent<{
   variant?: string;
+  color?: string;
   size?: string;
   disabled?: boolean | string;
   label?: string;
@@ -17,7 +18,7 @@ type NlddBase = DefineComponent<{
   autocomplete?: string;
   text?: string;
   icon?: string;
-  'full-width'?: boolean | string;
+  width?: string;
   'start-icon'?: string;
   'end-icon'?: string;
   'accessible-label'?: string;

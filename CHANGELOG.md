@@ -36,6 +36,18 @@ gedocumenteerd.
   maakt rond tijdzone- en middernachtgrenzen.
 - De avatar-fallback in de leeslijst is robuuster: geen verspringende
   layout meer en geen losse DOM-manipulatie.
+- Vet en doorhalen werken nu ook met de Mattermost-schrijfwijze, met een
+  spatie net binnen de markeertekens (`**woord **`, `~~woord ~~`); eerder
+  bleven de tekens dan letterlijk staan.
+- Vetgedrukte tekst is zwaarder gezet, zodat het duidelijker opvalt.
+
+### Onder de motorkap
+
+- Het NLDD-design-system is bijgewerkt naar 0.8.43; codeblokken gebruiken
+  nu het JetBrains Mono-lettertype en enkele iconen zijn hertekend.
+- De scheidingslijn in de verzendknop blijft subtiel zichtbaar in
+  uitgeschakelde staat, en de lettertype-fallbacks in de tokens verwijzen
+  weer naar de juiste namen (RijksSans, JetBrains Mono).
 
 ## 2026-05-12
 

@@ -574,7 +574,7 @@ const authorAvatarError = ref(false);
 /* Markdown in preview-body: compact gehouden. */
 .message :global(p) { margin: 0; }
 .message :global(p + p) { margin-top: 4px; }
-.message :global(strong) { font-weight: var(--font-weight-semibold); }
+.message :global(strong) { font-weight: var(--font-weight-bold); }
 .message :global(em) { font-style: italic; }
 .message :global(code) {
   font-family: var(--font-mono);

@@ -40,7 +40,7 @@ const startLogin = () => {
 
       <nldd-button
         variant="primary"
-        full-width="true"
+        width="full"
         text="Inloggen"
         @click="startLogin"
       ></nldd-button>
