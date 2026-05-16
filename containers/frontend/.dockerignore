@@ -15,8 +15,9 @@ backend/
 docs/
 data/
 
-# Container/compose configs (no need to ship into the image we are building)
-containers/
+# Exclude all containers/* (incl. future dirs); re-include containers/frontend (Containerfile COPYs it).
+containers/*
+!containers/frontend
 compose*.yaml
 
 # Markdown notes + screenshots in the repo root
