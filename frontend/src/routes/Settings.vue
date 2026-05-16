@@ -87,8 +87,8 @@ const mattermost = computed(
 
 <style module>
 .page {
-  min-height: 100vh;
-  min-height: 100svh;
+  height: 100vh;
+  height: 100svh;
   background: var(--semantics-surfaces-background-color);
 }
 
