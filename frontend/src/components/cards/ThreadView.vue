@@ -97,7 +97,7 @@ function formatPosted(postedAt: string): string {
               <img
                 v-if="msg.author_id && !avatarErrors.has(msg.author_id)"
                 :class="$style.avatarImg"
-                :src="`/api/mm/avatar/${msg.author_id}`"
+                :src="`/api/mm/avatar/${msg.author_id}?v=${msg.author_avatar_version ?? ''}`"
                 alt=""
                 loading="lazy"
                 @error="markAvatarError(msg.author_id)"

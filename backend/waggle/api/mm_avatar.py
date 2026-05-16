@@ -10,7 +10,7 @@ from typing import Annotated
 from urllib.parse import quote, unquote
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -137,10 +137,17 @@ async def mm_avatar(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
+    v: Annotated[str | None, Query()] = None,
 ) -> Response:
     # Restrict user_id to alphanumerics to prevent URL injection upstream.
     if not user_id.isalnum() or len(user_id) > 32:
         raise HTTPException(status_code=400, detail="invalid user_id")
+
+    # `v` is a client-side cache-buster only (the MM avatar version). We never
+    # forward it upstream, but validate it strictly so a bogus value cannot be
+    # used to poison the browser/proxy cache with arbitrary URLs.
+    if v is not None and (not v.isdigit() or len(v) > 16):
+        raise HTTPException(status_code=400, detail="invalid v")
 
     base_url, token = await _require_mm_account(session, settings, user.id)
 

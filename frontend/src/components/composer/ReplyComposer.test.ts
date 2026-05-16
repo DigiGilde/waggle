@@ -23,13 +23,18 @@ vi.mock('../../lib/delayedSend', () => ({
   SEND_UNDO_WINDOW_MS: 10_000,
 }));
 
+// Captured extraExtensions passed to MarkdownEditor so we can assert the
+// mention extension is wired without booting ProseMirror.
+let capturedExtraExtensions: unknown[] = [];
+
 // Mock MarkdownEditor as a plain <textarea> so tests can drive onChange
 // without ProseMirror/jsdom integration quirks.
 vi.mock('./MarkdownEditor.vue', () => ({
   default: defineComponent({
     name: 'MarkdownEditor',
-    props: ['value', 'onChange', 'onKeyDown', 'placeholder', 'readOnly'],
+    props: ['value', 'onChange', 'onKeyDown', 'placeholder', 'readOnly', 'extraExtensions'],
     setup(props) {
+      capturedExtraExtensions = props.extraExtensions ?? [];
       return () =>
         h('textarea', {
           'data-testid': 'mock-editor',
@@ -105,6 +110,18 @@ describe('ReplyComposer', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('wires the mention-suggest extension into MarkdownEditor', () => {
+    capturedExtraExtensions = [];
+    const { plugins } = createWrapper();
+    mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+    expect(capturedExtraExtensions.length).toBe(1);
+    const ext = capturedExtraExtensions[0] as { name?: string };
+    expect(ext.name).toBe('mentionSuggest');
   });
 
   it('renders with a disabled Send button when empty', () => {

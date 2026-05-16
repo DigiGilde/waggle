@@ -106,6 +106,7 @@ def _mm_card_source_data(
     author_username: str,
     author_display_name: str,
     permalink: str,
+    author_avatar_version: int = 0,
 ) -> dict[str, Any]:
     posted_at_iso = datetime.fromtimestamp(post.create_at_ms / 1000, tz=UTC).isoformat()
     attachments = [
@@ -131,6 +132,10 @@ def _mm_card_source_data(
         "author_id": post.user_id,
         "author_username": author_username,
         "author_display_name": author_display_name,
+        # MM avatar version (last_picture_update ms). Used as `?v=` cache-bust
+        # on the avatar proxy. Absent on cards synced before this field; the
+        # frontend treats a missing value as no version (still a valid URL).
+        "author_avatar_version": author_avatar_version,
         "message": post.message,
         "posted_at": posted_at_iso,
         "thread_root_id": post.root_id,
@@ -261,7 +266,13 @@ async def sync_mattermost(
             track="inbox",
             position=max_pos,
             source_data=_mm_card_source_data(
-                post, channel, team_name, author.username, author.display_name, permalink
+                post,
+                channel,
+                team_name,
+                author.username,
+                author.display_name,
+                permalink,
+                author.last_picture_update,
             ),
         )
         session.add(card)
@@ -295,7 +306,13 @@ async def sync_mattermost(
             continue
         permalink = client.build_permalink(team_name, pid)
         card.source_data = _mm_card_source_data(
-            post, channel, team_name, author.username, author.display_name, permalink
+            post,
+            channel,
+            team_name,
+            author.username,
+            author.display_name,
+            permalink,
+            author.last_picture_update,
         )
         card.updated_at = utcnow()
         result.updated += 1

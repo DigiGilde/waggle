@@ -4,9 +4,13 @@
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useQueryClient } from '@tanstack/vue-query';
 
 import { useCreateReply } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled } from '../../api/outgoingPosts';
+import { api } from '../../api/client';
+import type { MentionCandidate, MentionCandidatesResponse } from '../../types/api';
+import { MentionSuggest } from './extensions/mentionSuggest';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { useFileUpload } from '../../composables/useFileUpload';
@@ -48,6 +52,26 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 const { mutateAsync } = useCreateReply();
 const createScheduled = useCreateScheduled();
 const cancelScheduled = useCancelScheduled();
+
+// @-mention autocomplete. Resolve through the query-cache so repeated `@`
+// triggers in one session (1s staleTime) skip extra MM round-trips.
+const queryClient = useQueryClient();
+async function fetchMentionCandidates(query: string): Promise<MentionCandidate[]> {
+  const res = await queryClient.fetchQuery({
+    queryKey: ['mention-candidates', props.cardId, query] as const,
+    queryFn: () =>
+      api.get<MentionCandidatesResponse>(
+        `/api/mm/cards/${props.cardId}/mention-candidates?q=${encodeURIComponent(query)}`,
+        { skipAuthRedirect: true },
+      ),
+    staleTime: 1_000,
+    retry: false,
+  });
+  return res.users;
+}
+const mentionExtensions = [
+  MentionSuggest.configure({ fetch: fetchMentionCandidates }),
+];
 
 // Mirror typed text to server draft endpoint (500ms debounce). On mount it
 // also loads any existing server-side draft into the editor when local is
@@ -311,6 +335,7 @@ function handleWrapperClick(e: MouseEvent): void {
       placeholder="Reageer op dit bericht..."
       :on-key-down="onKeyDown"
       :read-only="isSending || disabled"
+      :extra-extensions="mentionExtensions"
     />
     <div v-if="files.length > 0" :class="$style.attachments">
       <span

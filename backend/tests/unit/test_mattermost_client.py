@@ -5,6 +5,7 @@ from waggle.integrations.mattermost import (
     MattermostClient,
     MattermostError,
     MattermostTokenInvalidError,
+    MMUserAutocomplete,
 )
 
 
@@ -343,3 +344,156 @@ async def test_get_posts_bulk_exposes_update_at_ms():
     client = MattermostClient("https://mm.example.org", "tok", transport=transport)
     posts = await client.get_posts_bulk(["post-1"])
     assert posts["post-1"].update_at_ms == 1_700_000_999_000
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_users_searches_in_channel_and_parses():
+    captured: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        import json as _json
+
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["body"] = _json.loads(await request.aread())
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "u-1",
+                    "username": "alice",
+                    "first_name": "Alice",
+                    "last_name": "Anderson",
+                    "last_picture_update": 1_700_000_000_000,
+                },
+                {"id": "u-2", "username": "bob", "nickname": "Bobby"},
+                {"id": "u-3", "username": "carol"},
+            ],
+        )
+
+    transport = httpx.MockTransport(handler)
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    result = await client.autocomplete_users("chan-1", "a", limit=20)
+
+    # Channel scoping is enforced server-side via POST /users/search with
+    # in_channel_id (not /users/autocomplete, whose `users` bucket leaked
+    # non-members on some MM servers).
+    assert captured["method"] == "POST"
+    assert captured["path"].endswith("/users/search")
+    assert captured["body"] == {"term": "a", "in_channel_id": "chan-1", "limit": 20}
+    assert [u.id for u in result] == ["u-1", "u-2", "u-3"]
+    assert result[0] == MMUserAutocomplete(
+        id="u-1",
+        username="alice",
+        display_name="Alice Anderson",
+        last_picture_update=1_700_000_000_000,
+    )
+    # Falls back to nickname when no name parts.
+    assert result[1].display_name == "Bobby"
+    # Falls back to username when nothing else.
+    assert result[2].display_name == "carol"
+    assert result[2].last_picture_update == 0
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_users_raises_token_invalid_on_401():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(401, content=b""))
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.autocomplete_users("chan-1", "a")
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_users_wraps_other_errors_without_leaking_body():
+    transport = httpx.MockTransport(
+        lambda _r: httpx.Response(500, content=b"internal stack trace with secrets")
+    )
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    with pytest.raises(MattermostError) as exc:
+        await client.autocomplete_users("chan-1", "a")
+    assert "secrets" not in str(exc.value)
+    assert "HTTP 500" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_users_non_list_payload_returns_empty():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={"users": "nope"}))
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    assert await client.autocomplete_users("chan-1", "a") == []
+
+
+@pytest.mark.asyncio
+async def test_autocomplete_users_skips_non_dict_and_idless_entries():
+    transport = httpx.MockTransport(
+        lambda _r: httpx.Response(
+            200,
+            json=[
+                "not-a-dict",
+                {"username": "noid"},
+                {"id": "", "username": "emptyid"},
+                {"id": "u-ok", "username": "ok"},
+            ],
+        )
+    )
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    result = await client.autocomplete_users("chan-1", "a")
+    assert [u.id for u in result] == ["u-ok"]
+
+
+@pytest.mark.asyncio
+async def test_list_channel_members_parses_in_channel_array():
+    captured: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "id": "u-1",
+                    "username": "alice",
+                    "first_name": "Alice",
+                    "last_name": "Anderson",
+                    "last_picture_update": 1_700_000_000_000,
+                },
+                {"id": "u-2", "username": "bob", "nickname": "Bobby"},
+                "not-a-dict",
+            ],
+        )
+
+    transport = httpx.MockTransport(handler)
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    result = await client.list_channel_members("chan-1", limit=60)
+
+    assert "in_channel=chan-1" in captured["url"]
+    assert "per_page=60" in captured["url"]
+    assert [u.id for u in result] == ["u-1", "u-2"]
+    assert result[0].display_name == "Alice Anderson"
+    assert result[1].display_name == "Bobby"
+
+
+@pytest.mark.asyncio
+async def test_list_channel_members_raises_token_invalid_on_401():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(401, content=b""))
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.list_channel_members("chan-1")
+
+
+@pytest.mark.asyncio
+async def test_list_channel_members_wraps_other_errors_without_leaking_body():
+    transport = httpx.MockTransport(
+        lambda _r: httpx.Response(500, content=b"server internals with secrets")
+    )
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    with pytest.raises(MattermostError) as exc:
+        await client.list_channel_members("chan-1")
+    assert "secrets" not in str(exc.value)
+    assert "HTTP 500" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_list_channel_members_non_list_payload_returns_empty():
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={"not": "a list"}))
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    assert await client.list_channel_members("chan-1") == []

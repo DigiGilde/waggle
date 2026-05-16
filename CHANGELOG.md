@@ -5,6 +5,19 @@ gedocumenteerd.
 
 ## Unreleased
 
+### @-vermeldingen in antwoorden
+
+- Je kunt in een antwoord collega's met `@` vermelden. Typ `@` voor een
+  lijst van mensen uit het kanaal van de kaart - personen die je recent
+  hebt genoemd staan bovenaan - of typ door om gericht te zoeken. Je
+  mag ook een volledige naam met spatie typen, zodat je collega's met
+  dezelfde voornaam uit elkaar houdt. Alleen kanaalleden worden getoond;
+  staat er meer dan er past, dan meldt de lijst dat je verder kunt
+  typen.
+- Heeft iemand geen avatar, dan toont de lijst diens initialen. De lijst
+  is volledig met het toetsenbord te bedienen en voor schermlezers
+  toegankelijk (gepind kopje, aangekondigde status, zichtbare selectie).
+
 ### Weergave van threads en kaarten
 
 - Lange threads blijven leesbaar: het oorspronkelijke bericht plakt niet
@@ -50,6 +63,9 @@ gedocumenteerd.
 - De scheidingslijn in de verzendknop blijft subtiel zichtbaar in
   uitgeschakelde staat, en de lettertype-fallbacks in de tokens verwijzen
   weer naar de juiste namen (RijksSans, JetBrains Mono).
+- Wijzigt iemand zijn Mattermost-profielfoto, dan tonen we voortaan de
+  nieuwe foto in plaats van een verouderde uit de browsercache: de
+  avatar-URL bevat nu een versiemarkering die met de foto meeverandert.
 
 ## 2026-05-12
 

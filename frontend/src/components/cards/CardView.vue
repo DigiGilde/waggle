@@ -298,7 +298,7 @@ const authorAvatarError = ref(false);
       <img
         v-if="sd.author_id && !authorAvatarError"
         :class="$style.avatarImg"
-        :src="`/api/mm/avatar/${sd.author_id}`"
+        :src="`/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}`"
         alt=""
         loading="lazy"
         @error="authorAvatarError = true"

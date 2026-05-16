@@ -30,6 +30,13 @@ def _author_display_name(user: dict[str, Any] | None) -> str:
     return full or (user.get("username") or "")
 
 
+def _avatar_version(user: dict[str, Any] | None) -> int:
+    if not user:
+        return 0
+    lpu = user.get("last_picture_update")
+    return lpu if isinstance(lpu, int) else 0
+
+
 def _extract_reactions(post: dict[str, Any], my_id: str) -> list[dict[str, Any]]:
     """Group MM's `metadata.reactions` by emoji_name.
 
@@ -166,6 +173,7 @@ async def mm_thread(
                 "author_id": p.get("user_id") or "",
                 "author_username": (mm_user.get("username") if mm_user else "") or "",
                 "author_display_name": _author_display_name(mm_user),
+                "author_avatar_version": _avatar_version(mm_user),
                 "message": p.get("message") or "",
                 "posted_at": posted_iso,
                 "is_root": pid == root_post_id,

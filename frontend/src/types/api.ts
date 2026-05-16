@@ -28,6 +28,9 @@ export interface MattermostSourceData {
   author_id?: string;
   author_username: string;
   author_display_name: string;
+  // MM avatar version (last_picture_update ms). Absent on cards synced
+  // before this field; the UI treats a missing value as no version.
+  author_avatar_version?: number;
   message: string;
   posted_at: string;
   thread_root_id: string | null;
@@ -49,12 +52,26 @@ export interface ThreadMessage {
   author_id: string;
   author_username: string;
   author_display_name: string;
+  // MM avatar version (last_picture_update ms). Absent on threads fetched
+  // before this field existed; treat as no version.
+  author_avatar_version?: number;
   message: string;
   posted_at: string;
   is_root: boolean;
   is_saved: boolean;
   attachments?: MattermostAttachment[];
   reactions: ReactionGroup[];
+}
+
+export interface MentionCandidate {
+  id: string;
+  username: string;
+  display_name: string;
+  avatar_version: number;
+}
+
+export interface MentionCandidatesResponse {
+  users: MentionCandidate[];
 }
 
 export interface ThreadResponse {

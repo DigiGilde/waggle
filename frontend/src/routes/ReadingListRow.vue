@@ -168,7 +168,7 @@ const rowLabel = computed(
         <img
           v-if="meta.authorId && !avatarError"
           :class="$style.avatarImg"
-          :src="`/api/mm/avatar/${meta.authorId}`"
+          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}`"
           alt=""
           width="20"
           height="20"

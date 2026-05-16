@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from time import time
-from typing import Any
+from typing import Any, cast
 
 import httpx
 
@@ -83,6 +83,51 @@ class MMUserShort:
     id: str
     username: str
     display_name: str
+    # MM `last_picture_update` (ms epoch). 0 = never updated / missing.
+    last_picture_update: int = 0
+
+
+@dataclass
+class MMUserAutocomplete:
+    id: str
+    username: str
+    display_name: str
+    # MM `last_picture_update` (ms epoch). 0 = never updated / missing. Used
+    # as an avatar cache-busting version on the proxy URL (`?v=`).
+    last_picture_update: int = 0
+
+
+def _parse_mm_users(raw: object) -> list[MMUserAutocomplete]:
+    """Parse a list of MM user dicts into MMUserAutocomplete, skipping
+    malformed/idless entries. Shared by autocomplete_users (the `users`
+    bucket) and list_channel_members (the `/users?in_channel=` array)."""
+    if not isinstance(raw, list):
+        return []
+    out: list[MMUserAutocomplete] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        # ty narrows `isinstance(item, dict)` to dict[Never, Never]; the cast
+        # restores key/value types so `.get(...)` type-checks. Do not drop it.
+        u = cast("dict[str, Any]", item)
+        uid = u.get("id")
+        if not isinstance(uid, str) or not uid:
+            continue
+        first = (u.get("first_name") or "").strip()
+        last = (u.get("last_name") or "").strip()
+        nickname = (u.get("nickname") or "").strip()
+        username = u.get("username") or ""
+        display = f"{first} {last}".strip() or nickname or username
+        lpu = u.get("last_picture_update")
+        out.append(
+            MMUserAutocomplete(
+                id=uid,
+                username=username,
+                display_name=display,
+                last_picture_update=int(lpu) if isinstance(lpu, int) else 0,
+            )
+        )
+    return out
 
 
 @dataclass
@@ -221,6 +266,40 @@ class MattermostClient:
                     out[uid] = u
             return out
 
+    async def autocomplete_users(
+        self, channel_id: str, query: str, limit: int = 20
+    ) -> list[MMUserAutocomplete]:
+        """Channel-scoped user search via POST /users/search with
+        `in_channel_id`. MM filters server-side to channel members matching
+        `term`; unlike GET /users/autocomplete, whose `users` bucket can
+        still include non-members depending on server config/version. Errors
+        are wrapped in MattermostError without leaking the response body.
+        """
+        body = {"term": query, "in_channel_id": channel_id, "limit": limit}
+        async with self._client() as client:
+            r = await client.post("/users/search", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text — the body may contain server internals.
+                raise MattermostError(f"user search failed: HTTP {r.status_code}")
+            return _parse_mm_users(r.json())[:limit]
+
+    async def list_channel_members(
+        self, channel_id: str, limit: int = 60
+    ) -> list[MMUserAutocomplete]:
+        """Channel members via GET /users?in_channel=. Backs the bare-`@`
+        recent-mention prefill; stays channel-scoped (members of the saved
+        card's own channel only)."""
+        params = {"in_channel": channel_id, "per_page": str(limit), "page": "0"}
+        async with self._client() as client:
+            r = await client.get("/users", params=params)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(f"channel members failed: HTTP {r.status_code}")
+            return _parse_mm_users(r.json())[:limit]
+
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         now = time()
         cached = self._channel_cache.get(channel_id)
@@ -263,6 +342,7 @@ class MattermostClient:
             r = await client.get(f"/users/{user_id}")
             r.raise_for_status()
             d = r.json()
+            lpu = d.get("last_picture_update")
             user = MMUserShort(
                 id=d["id"],
                 username=d.get("username", ""),
@@ -270,6 +350,7 @@ class MattermostClient:
                     f"{d.get('first_name', '')} {d.get('last_name', '')}".strip()
                     or d.get("username", "")
                 ),
+                last_picture_update=int(lpu) if isinstance(lpu, int) else 0,
             )
         self._user_cache[user_id] = (user, now)
         return user

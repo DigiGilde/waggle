@@ -349,3 +349,62 @@ async def test_file_uses_upstream_default_octet_stream_when_no_content_type(
     # No upstream filename -> sanitize falls back to "download".
     assert cd.startswith("attachment;")
     assert "download" in cd
+
+
+# ---------------------------------------------------------------------------
+# Avatar cache-busting query param `?v=` (issue #139)
+# ---------------------------------------------------------------------------
+
+
+async def test_avatar_accepts_valid_version_param(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A valid integer `?v=` is accepted; upstream call is unchanged (no `v`)."""
+    await _seed_mm_account(session, user_id)
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, content=b"img", headers={"content-type": "image/png"})
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get("/api/mm/avatar/u1?v=1700000000000")
+    assert r.status_code == 200
+    # `v` is never forwarded upstream.
+    assert "v=" not in captured["url"]
+    assert captured["url"].endswith("/users/u1/image")
+    assert r.headers["cache-control"] == "private, max-age=86400"
+
+
+async def test_avatar_rejects_non_numeric_version(logged_in_client, session, user_id) -> None:
+    await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get("/api/mm/avatar/u1?v=abc")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "invalid v"
+
+
+async def test_avatar_rejects_overlong_version(logged_in_client, session, user_id) -> None:
+    await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?v={'9' * 17}")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "invalid v"
+
+
+async def test_avatar_rejects_negative_version(logged_in_client, session, user_id) -> None:
+    await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get("/api/mm/avatar/u1?v=-1")
+    assert r.status_code == 400
+
+
+async def test_avatar_without_version_still_works(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """Backwards-compat: no `?v=` behaves exactly as before."""
+    await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"img", headers={"content-type": "image/png"})
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get("/api/mm/avatar/u1")
+    assert r.status_code == 200

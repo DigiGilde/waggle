@@ -19,6 +19,7 @@ from .api import (
     cards,
     health,
     me,
+    mentions,
     mm_avatar,
     mm_thread,
     outgoing_posts,
@@ -126,6 +127,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     app.include_router(sync.router)
     app.include_router(mm_avatar.router)
     app.include_router(mm_thread.router)
+    app.include_router(mentions.router)
     app.include_router(reactions.router)
     app.include_router(outgoing_posts.router)
     app.include_router(me.router)
