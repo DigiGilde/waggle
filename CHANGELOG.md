@@ -18,6 +18,15 @@ gedocumenteerd.
   prettiger regellengte; de lijst en de detailweergave hebben nu een
   consistente, leesbare breedte.
 
+### Overig
+
+- Emoji-reacties tonen Mattermost-shortcodes nu correct; de reactie-knop
+  is compacter.
+- De bubble-up-status wordt server-side bepaald, wat 'm betrouwbaarder
+  maakt rond tijdzone- en middernachtgrenzen.
+- De avatar-fallback in de leeslijst is robuuster: geen verspringende
+  layout meer en geen losse DOM-manipulatie.
+
 ## 2026-05-12
 
 Eerste publieke release. Een persoonlijk command-centrum voor je gevlaggede
