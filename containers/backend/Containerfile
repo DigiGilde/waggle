@@ -12,6 +12,10 @@ ENV UV_LINK_MODE=copy \
 
 WORKDIR /app
 
+# ENV (not export) so uv's PEP517 build inherits the pretend-version.
+ARG WAGGLE_VERSION=0.0.0+nogit
+ENV SETUPTOOLS_SCM_PRETEND_VERSION=${WAGGLE_VERSION}
+
 # Copy lockfile + manifest first for build-cache reuse on dep-only changes.
 COPY backend/pyproject.toml backend/uv.lock backend/README.md ./
 
@@ -27,6 +31,12 @@ RUN uv sync --frozen --no-dev
 
 # ---- Stage 2: minimal runtime ----
 FROM python:3.13-slim AS runtime
+
+# apt upgrade clears fixed base-OS CVEs that the CI trivy gate blocks.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
 
 # Non-root user; uid chosen above the typical "system" range so it doesn't
 # clash with anything inherited from the base image.

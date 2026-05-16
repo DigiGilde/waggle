@@ -6,11 +6,68 @@ container-images en de configuratie.
 
 ## Vereisten
 
-- Beide images gepubliceerd in een ZAD-toegankelijke registry. Standaard:
-  - `code.overheid.nl/robbert.bos/waggle/waggle-backend:<sha-of-latest>`
-  - `code.overheid.nl/robbert.bos/waggle/waggle-frontend:<sha-of-latest>`
+- Beide images gepubliceerd in een ZAD-toegankelijke registry. Productie
+  pullt het **versie-tag-image** (zie "Release & versionering" hieronder):
+  - `code.overheid.nl/robbert.bos/waggle/waggle-backend:2026.5.12`
+  - `code.overheid.nl/robbert.bos/waggle/waggle-frontend:2026.5.12`
 - Postgres-service en Keycloak-realm geconfigureerd via Operations Manager UI
   (selfservice; ZAD biedt beide als platform-services binnen het deployment).
+
+## Release & versionering
+
+### Versieschema
+
+CalVer `YYYY.M.D`, PEP 440-compatibel, afgeleid via hatch-vcs uit de
+git-tag. Tag-formaat: `vYYYY.M.D` (de `v`-prefix wordt gestript). De
+versie zit in de image-metadata (`importlib.metadata.version("waggle")`,
+ook zichtbaar in `/openapi.json`).
+
+### Twee build-triggers (`.forgejo/workflows/build-containers.yaml`)
+
+| Trigger          | Image-tags             | Interne versie                | Doel                                 |
+| ---------------- | ---------------------- | ----------------------------- | ------------------------------------ |
+| push naar `main` | `:latest` + `:<sha>`   | `<laatste-tag>.dev0+g<sha>`   | dev/test - **niet** voor productie   |
+| push tag `vX`    | `:<versie>` + `:<sha>` | exact de CalVer (`2026.5.12`) | **productie-artefact** dat ZAD pullt |
+
+De `:<sha>`-tag wordt bij **elke** build gezet (immutable, exacte
+herleidbaarheid + rollback). De versie wordt in de image geinjecteerd via
+build-arg `WAGGLE_VERSION` -> `SETUPTOOLS_SCM_PRETEND_VERSION`, omdat de
+build-context geen `.git` bevat. Zo is de versie gekoppeld aan precies
+deze commit/tag.
+
+### Een release uitbrengen
+
+1. Merge naar `main`. CI bouwt en pusht `:latest` + `:<sha>` (dev-versie).
+2. Tag de merge-commit en push de tag:
+   ```bash
+   git tag v2026.5.12 <merge-sha>
+   git push origin v2026.5.12
+   ```
+3. CI bouwt op de tag `waggle-backend:2026.5.12` + `waggle-frontend:2026.5.12`
+   (+ `:<sha>`). Dit zijn de productie-images.
+4. In Operations Manager UI de **versie-tag** pinnen (niet `:latest`).
+
+### Meerdere builds op een dag
+
+CalVer heeft dagresolutie, dus een tweede release op dezelfde dag botst.
+Suffix met een oplopend extra segment (PEP 440-conform, blijft correct
+sorteren):
+
+- 1e van de dag: `v2026.5.16`
+- 2e: `v2026.5.16.1`
+- 3e: `v2026.5.16.2`
+
+Controleer welke al bestaan voor je tagt:
+
+```bash
+git tag -l 'v2026.5.16*'
+```
+
+### Voor de eerste tag
+
+Zolang er nog geen `vYYYY.M.D`-tag bestaat geeft een main-build
+`0.0.0.dev0+g<sha>` (hatch-vcs heeft geen tag om vanaf te tellen). Dat is
+verwacht; na de eerste tag wordt het netjes. De `:<sha>`-tag werkt altijd.
 
 ## Operations Manager UI - services
 

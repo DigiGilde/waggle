@@ -13,6 +13,7 @@ name: build-containers
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch: {}
 
 jobs:
@@ -49,13 +50,34 @@ jobs:
       - name: Checkout (manual, node-free)
         # buildah-stable has no Node runtime, so actions/checkout@v4 fails
         # with "node: not found". Manual git clone via env-vars (no inline
-        # `${{ ... }}` in shell strings).
+        # `${{ ... }}` in shell strings). Full history + tags so a main
+        # build can derive `<lasttag>.dev0+g<sha>` via git describe.
         run: |
           git config --global --add safe.directory "${PWD}"
-          git clone --depth 1 --branch "${FORGEJO_REF_NAME}" \
-            "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
-          git fetch --depth 1 origin "${FORGEJO_SHA}"
+          git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
+          git fetch --tags --force origin
           git checkout "${FORGEJO_SHA}"
+
+      - name: Compute version + image tags
+        run: |
+          IMAGE="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/waggle-${{ matrix.service }}"
+          SHA_TAG="${IMAGE}:${FORGEJO_SHA}"
+          case "${FORGEJO_REF_NAME}" in
+            v[0-9]*)
+              WAGGLE_VERSION="${FORGEJO_REF_NAME#v}"
+              PRIMARY_TAG="${IMAGE}:${WAGGLE_VERSION}"
+              ;;
+            *)
+              LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
+              WAGGLE_VERSION="${LAST_TAG#v}.dev0+g$(git rev-parse --short=12 HEAD)"
+              PRIMARY_TAG="${IMAGE}:latest"
+              ;;
+          esac
+          {
+            echo "WAGGLE_VERSION=${WAGGLE_VERSION}"
+            echo "PRIMARY_TAG=${PRIMARY_TAG}"
+            echo "SHA_TAG=${SHA_TAG}"
+          } >> "$FORGEJO_ENV"
 
       - name: Login to registry
         run: |
@@ -69,11 +91,16 @@ jobs:
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
 
       - name: Build image
+        # --format docker keeps HEALTHCHECK (OCI drops it).
+        # --ignorefile: per-service .dockerignore isn't auto-applied for a root context.
         run: |
           buildah bud \
-            --file containers/${{ matrix.service }}/Containerfile \
-            --tag "${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/waggle-${{ matrix.service }}:${FORGEJO_SHA}" \
-            --tag "${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/waggle-${{ matrix.service }}:latest" \
+            --format docker \
+            --build-arg "WAGGLE_VERSION=${WAGGLE_VERSION}" \
+            --ignorefile "containers/${{ matrix.service }}/.dockerignore" \
+            --file "containers/${{ matrix.service }}/Containerfile" \
+            --tag "${PRIMARY_TAG}" \
+            --tag "${SHA_TAG}" \
             .
 
       - name: Install trivy
@@ -90,7 +117,7 @@ jobs:
         # CVEs (NeRDS 6.1, OWASP ASVS V15).
         run: |
           set -eu
-          IMAGE_TAG="${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/waggle-${{ matrix.service }}:${FORGEJO_SHA}"
+          IMAGE_TAG="${SHA_TAG}"
           buildah push "$IMAGE_TAG" "docker-archive:/tmp/image-${{ matrix.service }}.tar:$IMAGE_TAG"
           trivy image \
             --input "/tmp/image-${{ matrix.service }}.tar" \
@@ -99,14 +126,7 @@ jobs:
             --ignore-unfixed
           rm -f "/tmp/image-${{ matrix.service }}.tar"
 
-      - name: Push image (sha tag)
+      - name: Push image (sha + primary tag)
         run: |
-          buildah push \
-            --tls-verify="${REGISTRY_TLS_VERIFY}" \
-            "${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/waggle-${{ matrix.service }}:${FORGEJO_SHA}"
-
-      - name: Push image (latest tag)
-        run: |
-          buildah push \
-            --tls-verify="${REGISTRY_TLS_VERIFY}" \
-            "${REGISTRY_HOST}/${REGISTRY_NAMESPACE}/waggle-${{ matrix.service }}:latest"
+          buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${SHA_TAG}"
+          buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${PRIMARY_TAG}"
