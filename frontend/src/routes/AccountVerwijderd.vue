@@ -44,6 +44,7 @@ const startLogin = () => {
 <style module>
 .container {
   min-height: 100vh;
+  min-height: 100svh;
   display: flex;
   align-items: flex-start;
   justify-content: center;

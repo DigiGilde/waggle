@@ -128,11 +128,6 @@ export function useSectionDnd(options: {
 }) {
   const drag = ref<DragState | null>(null);
   const activeId = computed(() => drag.value?.activeId ?? null);
-  // Pointer coords during drag - used by the floating overlay in SortableSection.
-  const pointer = computed<{ x: number; y: number } | null>(() => {
-    if (!drag.value?.activeId) return null;
-    return { x: drag.value.currentX ?? 0, y: drag.value.currentY ?? 0 };
-  });
 
   // Keyboard grab mode (separate from pointer drag).
   const keyGrab = ref<KeyboardGrabState | null>(null);
@@ -161,27 +156,76 @@ export function useSectionDnd(options: {
     if (options.disabled?.value) return;
     const id = getElementId(e.target as Element);
     if (!id) return;
-    // Activation threshold: 4px movement before drag starts (matches dnd-kit default)
+
+    // Touch: long-press arms; a scroll-flick past TOUCH_TOLERANCE before
+    // LONG_PRESS_MS cancels it. Never setPointerCapture - iOS hijacks scroll.
+    const isTouch = e.pointerType === 'touch';
+    const LONG_PRESS_MS = 250;
+    const TOUCH_TOLERANCE = 8;
+    let armed = !isTouch;
+    let longPressTimer: ReturnType<typeof setTimeout> | null = null;
+
     drag.value = {
-      activeId: null, // will be set after threshold
+      activeId: null, // will be set after activation
       overId: null,
       dropPosition: null,
       startY: e.clientY,
       currentY: e.clientY,
       pointerId: e.pointerId,
     };
-    // Store candidate - actual drag starts on move threshold
     const candidateId = id;
+    const startX = e.clientX;
     const startY = e.clientY;
+
+    // Block native scroll only while a drag is active (no-op before arming).
+    function onTouchMove(ev: TouchEvent): void {
+      if (drag.value?.activeId) ev.preventDefault();
+    }
+
+    // Suppress text-selection while a drag candidate/active drag exists.
+    function onSelectStart(ev: Event): void {
+      if (drag.value) ev.preventDefault();
+    }
+    document.addEventListener('selectstart', onSelectStart);
+    window.getSelection?.()?.removeAllRanges();
+
+    function teardown(): void {
+      if (longPressTimer !== null) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('selectstart', onSelectStart);
+    }
+
+    if (isTouch) {
+      document.addEventListener('touchmove', onTouchMove, { passive: false });
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        if (!drag.value) return;
+        armed = true;
+        drag.value = { ...drag.value, activeId: candidateId, currentX: startX };
+      }, LONG_PRESS_MS);
+    }
 
     function onMove(ev: PointerEvent): void {
       if (ev.pointerId !== drag.value?.pointerId) return;
       const dy = Math.abs(ev.clientY - startY);
+
+      if (!armed) {
+        const dx = Math.abs(ev.clientX - startX);
+        if (Math.hypot(dx, dy) > TOUCH_TOLERANCE) {
+          drag.value = null;
+          teardown();
+        }
+        return;
+      }
+
       if (drag.value && !drag.value.activeId && dy >= 4) {
-        // Threshold crossed: start dragging
         drag.value = { ...drag.value, activeId: candidateId, currentX: ev.clientX };
-        const el = container.querySelector<HTMLElement>(`[data-sortable-id="${candidateId}"]`);
-        el?.setPointerCapture(ev.pointerId);
       }
       if (!drag.value?.activeId) return;
       const overInfo = getOverInfo(ev.clientY, container);
@@ -192,9 +236,7 @@ export function useSectionDnd(options: {
       if (ev.pointerId !== drag.value?.pointerId) return;
       const { activeId: aId, overId: oId, dropPosition: dropPos } = drag.value ?? {};
       drag.value = null;
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
-      document.removeEventListener('pointercancel', onUp);
+      teardown();
       if (aId && oId && aId !== oId) {
         const order = options.getOrder();
         const fromIdx = order.indexOf(aId);
@@ -322,7 +364,7 @@ export function useSectionDnd(options: {
   const overId = computed(() => drag.value?.overId ?? null);
   const dropPosition = computed<'before' | 'after' | null>(() => drag.value?.dropPosition ?? null);
 
-  return { drag, activeId, overId, dropPosition, pointer, onPointerDown, cancel, keyGrab, keyGrabbedId, onKeyDown };
+  return { drag, activeId, overId, dropPosition, onPointerDown, cancel, keyGrab, keyGrabbedId, onKeyDown };
 }
 
 // ---------- Board-level DnD (cross-column + sub-piles) ---------------------

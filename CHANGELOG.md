@@ -18,6 +18,16 @@ gedocumenteerd.
   prettiger regellengte; de lijst en de detailweergave hebben nu een
   consistente, leesbare breedte.
 
+### Mobiel scrollen en slepen
+
+- Op iOS Safari springt de leeslijst niet meer naar boven tijdens
+  scrollen, bij een snelle actie (gelezen of voltooien) of bij het
+  herordenen van kaarten.
+- Kaarten herordenen met slepen selecteert niet langer per ongeluk de
+  tekst eronder.
+- De pagina verspringt niet meer wanneer de Safari-adresbalk in- of
+  uitschuift.
+
 ### Overig
 
 - Emoji-reacties tonen Mattermost-shortcodes nu correct; de reactie-knop

@@ -1,9 +1,9 @@
-<!--
-  Collapsible section with optional drag-and-drop reordering.
-  Uses native pointer events via useSectionDnd (no React-specific dnd-kit).
--->
 <script setup lang="ts">
-import { computed, ref, useTemplateRef, watch, watchEffect } from 'vue';
+import { computed, ref, watch, type VNodeChild } from 'vue';
+
+// Stable identity: an inline `:is="() => renderItem()"` remounts every
+// card on each drag move, and iOS Safari then loses scroll position.
+const ItemSlot = (p: { node: unknown }) => p.node as VNodeChild;
 
 import { useSectionDnd } from '../../composables/useSortable';
 
@@ -34,9 +34,8 @@ const props = defineProps<SortableSectionProps>();
 
 const bodyId = computed(() => `section-body-${props.sectionId}`);
 
-// Local mirror of cardIds for optimistic reorder (same pattern as React version).
-// On drop we update synchronously so the DOM position updates in the SAME render.
-// The parent re-renders with a fresh cardIds prop a tick later; the watch below reconciles.
+// Optimistic local order so a drop updates the DOM in the same render;
+// the watch below reconciles the parent's fresh prop a tick later.
 const order = ref<string[]>([...props.cardIds]);
 let lastWritten: string[] = [...props.cardIds];
 
@@ -68,16 +67,6 @@ const dnd = useSectionDnd({
     order.value = newOrder;
     lastWritten = [...newOrder];
   },
-});
-
-const overlayRef = useTemplateRef<HTMLDivElement>('overlayRef');
-
-watchEffect(() => {
-  const el = overlayRef.value;
-  const p = dnd.pointer.value;
-  if (!el || !p) return;
-  el.style.setProperty('left', `${p.x + 8}px`);
-  el.style.setProperty('top', `${p.y + 8}px`);
 });
 
 function handlePointerDown(e: PointerEvent): void {
@@ -116,7 +105,7 @@ function handleKeyDown(e: KeyboardEvent): void {
       v-if="open"
       ref="containerRef"
       :id="bodyId"
-      :class="$style.list"
+      :class="[$style.list, dnd.activeId.value ? $style.dragging : '']"
       @pointerdown="handlePointerDown"
       @keydown="handleKeyDown"
     >
@@ -139,22 +128,9 @@ function handleKeyDown(e: KeyboardEvent): void {
           dnd.activeId.value === id ? $style.isDragging : '',
         ]"
       >
-        <!-- renderItem is a function prop - call it and use v-html-style slot trick -->
-        <component :is="() => renderItem(id, idx + 1, order.length)" />
+        <ItemSlot :node="renderItem(id, idx + 1, order.length)" />
       </li>
     </ul>
-
-    <!-- Drag overlay: floating clone of the active item following the pointer. -->
-    <Teleport to="body">
-      <div
-        v-if="dnd.activeId.value && dnd.pointer.value"
-        ref="overlayRef"
-        :class="$style.overlay"
-        aria-hidden="true"
-      >
-        <component :is="() => renderItem(dnd.activeId.value!, 1, order.length)" />
-      </div>
-    </Teleport>
   </section>
 </template>
 
@@ -217,6 +193,14 @@ function handleKeyDown(e: KeyboardEvent): void {
   gap: var(--space-2);
 }
 
+/* No text-selection of cards under an active drag. */
+.dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: grabbing;
+}
+
 .empty {
   padding: var(--space-3);
   color: var(--semantics-content-secondary-color);
@@ -224,22 +208,15 @@ function handleKeyDown(e: KeyboardEvent): void {
   font-size: var(--text-sm);
 }
 
-.overlay {
-  position: fixed;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.85;
-  transform: rotate(1.5deg);
-  /* Body-teleported clone is not inside the column-constrained <ul>, so we
-   * give it an explicit width matching the page-content max-width. Without
-   * this, nldd-list-item's `display: block` host either collapses to
-   * intrinsic content width (looks broken) or fills the viewport. */
-  width: min(640px, calc(100vw - 32px));
-}
-
-/* Hide the original item while it is being dragged (clone shown as overlay). */
+/* In-flow transform-lift only: a position:fixed/Teleport overlay made
+ * iOS Safari jump the document. */
 .isDragging {
-  visibility: hidden;
+  position: relative;
+  z-index: 2;
+  opacity: 0.9;
+  transform: scale(1.02);
+  box-shadow: var(--shadow-lg);
+  cursor: grabbing;
 }
 
 /* Visual indicator when a card is in keyboard-grab mode. */

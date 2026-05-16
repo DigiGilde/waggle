@@ -6,6 +6,7 @@ body {
   background: var(--semantics-surfaces-background-color);
   color: var(--semantics-content-color);
   min-height: 100vh;
+  min-height: 100svh;
 }
 
 /* NLDD-buttons en icon-buttons strippen native cursor - forceer pointer. */

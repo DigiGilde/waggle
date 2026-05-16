@@ -1,6 +1,24 @@
 import { describe, it, expect } from 'vitest';
-import { useSortable } from './useSortable';
+import { useSortable, useSectionDnd } from './useSortable';
 import { isRef } from "vue";
+
+describe('useSectionDnd', () => {
+  // Regression: the floating drag-overlay in SortableSection was a
+  // position:fixed element teleported to <body>, which made iOS Safari
+  // jump the document on drag-start. It was driven by `pointer`. The
+  // overlay is removed (in-flow transform-lift instead); `pointer` must
+  // no longer be exposed so the fixed overlay cannot be re-introduced.
+  it('does not expose `pointer` (no fixed drag-overlay)', () => {
+    const dnd = useSectionDnd({
+      getOrder: () => ['a', 'b'],
+      onReorder: () => {},
+      onOrderChange: () => {},
+    });
+    expect('pointer' in dnd).toBe(false);
+    expect('activeId' in dnd).toBe(true);
+    expect('onPointerDown' in dnd).toBe(true);
+  });
+});
 
 describe('useSortable composable', () => {
   it('returns the expected shape', () => {
