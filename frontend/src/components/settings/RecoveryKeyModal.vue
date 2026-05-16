@@ -113,6 +113,7 @@ function handleXClick() {
       <div :class="$style.copyRow">
         <nldd-button
           variant="neutral-tinted"
+          start-icon="copy"
           :text="copied ? 'Gekopieerd' : 'Kopieer naar klembord'"
           @click="handleCopy"
         />

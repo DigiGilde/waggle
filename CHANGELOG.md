@@ -40,10 +40,12 @@ gedocumenteerd.
   spatie net binnen de markeertekens (`**woord **`, `~~woord ~~`); eerder
   bleven de tekens dan letterlijk staan.
 - Vetgedrukte tekst is zwaarder gezet, zodat het duidelijker opvalt.
+- Het "Wacht op verzending"-icoon wijst nu vooruit in plaats van terug, en
+  de knop om de herstelcode te kopiëren heeft een icoon gekregen.
 
 ### Onder de motorkap
 
-- Het NLDD-design-system is bijgewerkt naar 0.8.43; codeblokken gebruiken
+- Het NLDD-design-system is bijgewerkt naar 0.8.44; codeblokken gebruiken
   nu het JetBrains Mono-lettertype en enkele iconen zijn hertekend.
 - De scheidingslijn in de verzendknop blijft subtiel zichtbaar in
   uitgeschakelde staat, en de lettertype-fallbacks in de tokens verwijzen
