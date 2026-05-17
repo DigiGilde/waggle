@@ -90,15 +90,15 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 
 ### Je berichten ordenen
 
-- Een focus-overzicht met zes secties - Doe nu, Wacht op verzending,
-  Nieuw, Backlog, Later oppakken en Voltooid - plus een aparte leeslijst
-  voor referentiemateriaal.
+- Een focus-overzicht met zes secties - Doe nu, Wacht op verzending, Nieuw,
+  Backlog, Later oppakken en Voltooid - plus een aparte leeslijst voor
+  referentiemateriaal.
 - Kaarten tussen secties slepen; je volgorde blijft bewaard.
 - Een "Nieuw"-markering op berichten die je nog niet hebt bekeken.
 - Een detailweergave per kaart met de threadcontext, bijlagen, je notities
   en een antwoordveld.
-- Snelacties per kaart: afronden, als geblokkeerd markeren, uitstellen naar
-  later, een notitie maken of antwoorden.
+- Snelacties per kaart: nu oppakken, afronden, uitstellen naar later, een notitie
+  maken of antwoorden.
 
 ### Mattermost-koppeling
 
