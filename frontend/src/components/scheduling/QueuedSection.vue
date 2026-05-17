@@ -128,7 +128,6 @@ function handleEdit(post: ScheduledPost) {
   border: 0;
   border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--semantics-content-color);
   text-align: left;

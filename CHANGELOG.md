@@ -10,6 +10,8 @@ gedocumenteerd.
 - Bewaarde berichten die zijn opgehaald voordat de avatar-versiefunctie
   bestond, tonen weer de echte profielfoto in plaats van de
   initialen-fallback.
+- De sectiekop "Wacht op verzending" heeft nu dezelfde tekstgrootte als de
+  andere sectiekoppen, in zowel de inbox als de leeslijst.
 
 ### Onder de motorkap
 
