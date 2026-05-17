@@ -396,6 +396,26 @@ async def test_avatar_rejects_negative_version(logged_in_client, session, user_i
     assert r.status_code == 400
 
 
+async def test_avatar_empty_version_param_is_not_rejected(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """Records synced before the version field make the frontend send `?v=`
+    (empty). That must behave like an absent `v` (200, no cache-buster), not
+    a 400 -> otherwise the UI falls back to initials for existing records."""
+    await _seed_mm_account(session, user_id)
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, content=b"img", headers={"content-type": "image/png"})
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get("/api/mm/avatar/u1?v=")
+    assert r.status_code == 200
+    assert "v=" not in captured["url"]
+    assert captured["url"].endswith("/users/u1/image")
+
+
 async def test_avatar_without_version_still_works(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:

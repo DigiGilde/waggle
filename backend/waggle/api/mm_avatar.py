@@ -145,8 +145,10 @@ async def mm_avatar(
 
     # `v` is a client-side cache-buster only (the MM avatar version). We never
     # forward it upstream, but validate it strictly so a bogus value cannot be
-    # used to poison the browser/proxy cache with arbitrary URLs.
-    if v is not None and (not v.isdigit() or len(v) > 16):
+    # used to poison the browser/proxy cache with arbitrary URLs. An empty
+    # string (records synced before the version field -> frontend sends `?v=`)
+    # is treated like an absent `v`: no cache-buster, not a 400.
+    if v and (not v.isdigit() or len(v) > 16):
         raise HTTPException(status_code=400, detail="invalid v")
 
     base_url, token = await _require_mm_account(session, settings, user.id)
