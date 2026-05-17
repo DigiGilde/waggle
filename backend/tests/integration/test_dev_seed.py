@@ -1,0 +1,238 @@
+"""Tests for devtools.dev_seed: guards, happy-path, idempotency, isolation."""
+
+import pytest
+import typer
+
+from devtools.dev_seed import _assert_safe_target, _seed_into
+from waggle.config import DEV_SYNTHETIC_OIDC_SUB
+from waggle.models import Card, ConnectedAccount, OutgoingPost, User
+from waggle.models.base import utcnow
+from waggle.models.outgoing_post import (
+    STATE_CANCELLED,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+    STATE_SENDING,
+)
+
+
+class _FakeSettings:
+    def __init__(self, environment: str, dev_synthetic_auth: bool, database_url: str):
+        self.environment = environment
+        self.dev_synthetic_auth = dev_synthetic_auth
+        self.database_url = database_url
+
+
+def _settings(
+    *,
+    environment: str = "development",
+    flag: bool = True,
+    db_url: str = "sqlite+aiosqlite:///:memory:",
+) -> _FakeSettings:
+    return _FakeSettings(environment=environment, dev_synthetic_auth=flag, database_url=db_url)
+
+
+def test_guard_refuses_production_env():
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(_settings(environment="production"))
+
+
+def test_guard_refuses_production_in_db_url():
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(
+            _settings(db_url="postgresql+asyncpg://user:pw@localhost/production-waggle")
+        )
+
+
+def test_guard_refuses_remote_postgres_host():
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(_settings(db_url="postgresql+asyncpg://user:pw@db.example.com/waggle"))
+
+
+def test_guard_refuses_when_neither_dev_nor_flag():
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(_settings(environment="test", flag=False))
+
+
+def test_guard_allows_local_sqlite():
+    _assert_safe_target(_settings(db_url="sqlite+aiosqlite:///:memory:"))
+
+
+def test_guard_allows_localhost_postgres():
+    _assert_safe_target(
+        _settings(db_url="postgresql+asyncpg://waggle:waggle@localhost:5432/waggle")
+    )
+
+
+def test_guard_allows_127_0_0_1_postgres():
+    _assert_safe_target(
+        _settings(db_url="postgresql+asyncpg://waggle:waggle@127.0.0.1:5432/waggle")
+    )
+
+
+def test_guard_refuses_unknown_scheme():
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(_settings(db_url="mysql+aiomysql://localhost/waggle"))
+
+
+async def test_seed_into_happy_path(session):
+    counts = await _seed_into(session)
+    assert counts["reading_list"] >= 80
+    assert counts["inbox"] >= 30
+    assert counts["accounts"] == 1
+
+    from sqlalchemy.future import select
+
+    accounts = (
+        (
+            await session.execute(
+                select(ConnectedAccount).join(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(accounts) == 1
+    assert accounts[0].provider == "mattermost"
+
+    posts = (
+        (
+            await session.execute(
+                select(OutgoingPost)
+                .join(User, OutgoingPost.user_id == User.id)
+                .where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    states = {p.state for p in posts}
+    assert STATE_SCHEDULED in states
+    assert STATE_SENDING in states
+    assert STATE_FAILED in states
+    assert STATE_CANCELLED in states
+
+
+async def test_seed_into_idempotent(session):
+    counts1 = await _seed_into(session)
+    await session.commit()
+
+    from sqlalchemy.future import select
+
+    user_before = (
+        await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one()
+    uid_before = user_before.id
+
+    counts2 = await _seed_into(session)
+    await session.commit()
+
+    user_after = (
+        await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one()
+    assert user_after.id == uid_before
+
+    assert counts1["reading_list"] == counts2["reading_list"]
+    assert counts1["inbox"] == counts2["inbox"]
+
+
+async def test_seed_into_leaves_other_user_untouched(session):
+    from sqlalchemy.future import select
+
+    other = User(
+        oidc_sub="other-user-isolated",
+        email="other@example.com",
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    session.add(other)
+    await session.flush()
+
+    other_card = Card(
+        user_id=other.id,
+        source="mattermost",
+        source_id="other-card-001",
+        track="inbox",
+        position=100,
+        source_data={"message": "other user card"},
+    )
+    session.add(other_card)
+    await session.flush()
+
+    await _seed_into(session)
+    await session.commit()
+
+    surviving = (
+        (await session.execute(select(Card).where(Card.user_id == other.id))).scalars().all()
+    )
+    assert len(surviving) == 1
+    assert surviving[0].source_id == "other-card-001"
+
+
+def test_dev_seed_not_a_waggle_module():
+    """dev_seed must NOT be importable from the production `waggle` package
+    (it is excluded from the container image); it lives in `devtools`."""
+    import importlib
+
+    with pytest.raises(ModuleNotFoundError):
+        importlib.import_module("waggle.dev_seed")
+    assert importlib.import_module("devtools.dev_seed") is not None
+
+
+def test_dev_seed_main_entrypoint(monkeypatch):
+    """`python -m devtools.dev_seed` -> _main() wraps _dev_seed_async in asyncio.run()."""
+    import devtools.dev_seed as ds_module
+
+    called: dict = {}
+
+    async def stub() -> None:
+        called["ran"] = True
+
+    monkeypatch.setattr(ds_module, "_dev_seed_async", stub)
+
+    ds_module._main()
+    assert called.get("ran") is True
+
+
+def test_guard_refuses_production_db_url_via_env(monkeypatch):
+    """_assert_safe_target refuses a URL containing 'production' in the db path."""
+    s = _settings(db_url="sqlite+aiosqlite:///data/production.db")
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(s)
+
+
+async def test_dev_seed_async_happy_path(monkeypatch, session):
+    """_dev_seed_async calls _assert_safe_target + _seed_into + typer.echo.
+
+    Patches session_scope in the dev_seed module to inject the test session
+    so no second event loop is opened (asyncio.run would conflict).
+    """
+    from contextlib import asynccontextmanager
+
+    import devtools.dev_seed as ds_module
+
+    @asynccontextmanager
+    async def _fake_scope():
+        yield session
+        await session.commit()
+
+    monkeypatch.setattr(ds_module, "_assert_safe_target", lambda s: None)
+    monkeypatch.setattr(ds_module, "session_scope", _fake_scope)
+
+    output: list[str] = []
+    monkeypatch.setattr("typer.echo", lambda msg, **kw: output.append(str(msg)))
+
+    await ds_module._dev_seed_async()
+    assert any("Dev seed complete" in line for line in output)
+
+
+def test_main_exits_cleanly_on_guard_refusal(monkeypatch):
+    """`python -m devtools.dev_seed` against a refused target must exit cleanly
+    (SystemExit, code preserved) - not surface the guard's typer.Exit as an
+    unhandled traceback."""
+    import devtools.dev_seed as ds_module
+
+    monkeypatch.setattr(ds_module, "get_settings", lambda: _settings(environment="production"))
+
+    with pytest.raises(SystemExit) as exc:
+        ds_module._main()
+    assert exc.value.code == 1

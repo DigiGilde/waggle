@@ -199,6 +199,8 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
   outgoing_post_service, outgoing_files, cleanup_runner, scheduled_runner
 - `waggle/models/` — SQLAlchemy models
 - `waggle/schemas/` — Pydantic request/response schemas (account, card, outgoing_post, settings)
+- `backend/devtools/dev_seed.py` — dev-only seed, BEWUST buiten het `waggle`-
+  pakket (gaat niet mee in de prod-image; niet geimporteerd door app-code)
 
 ## Git- en PR-conventies
 
@@ -269,6 +271,29 @@ gebruiken — dan lockt één gebruiker met foute IP-adres iedereen uit.
 
 `BCRYPT_ROUNDS = 14` in `backend/waggle/auth.py` — traag genoeg om brute-
 force te blokkeren. Verhoog bij next-gen hardware; verlaag nooit onder 12.
+
+## Dev/test-data (norm)
+
+Testdata nooit via een dev-tak in een prod-endpoint. Twee toegestane routes:
+
+- **Test-boundary-stubbing**: Playwright `page.route(...)` of FastAPI
+  `dependency_overrides` voor unit/e2e-tests die geen echte data nodig
+  hebben. Voorbeelden: `tests/e2e/mention-autocomplete.spec.ts`,
+  `tests/e2e/long-message-thread-scroll.spec.ts`.
+- **Dev-seed buiten het request-pad**: `just dev-seed` roept
+  `uv run python -m devtools.dev_seed` aan (`backend/devtools/dev_seed.py`,
+  bewust buiten het `waggle`-pakket zodat het niet in de prod-image zit).
+  Wist en herseeft uitsluitend de synthetic dev-user; weigert bij
+  `WAGGLE_ENVIRONMENT=production` of een niet-lokale database-URL. Draai
+  het bij voorkeur tegen een wegwerp-DB (eigen `WAGGLE_DATA_DIR`), niet
+  tegen je echte `backend/data/`, ook al raakt het alleen de
+  synthetic-user-rijen.
+
+De dev-login-knop op `Login.vue` is hiermee consistent: verschijnt alleen
+als `GET /api/config` `dev_login_available: true` teruggeeft (afgeleid van
+`settings.dev_synthetic_auth`, default `false` in prod). De backend-poort -
+`POST /api/auth/login` - geeft 404 terug als de flag niet aan staat; de
+knop is dus een inerte affordance in productie.
 
 ## Mattermost-API gotchas
 

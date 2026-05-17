@@ -81,6 +81,11 @@ gedocumenteerd.
   resterende Kanban-verwijzingen (verouderde comments, een onjuiste
   release-notitie) opgeschoond: de Kanban-weergave staat niet meer op de
   roadmap en de code was nergens gekoppeld. Geen zichtbare wijziging.
+- Ontwikkelaarsmodus: een dev-login-knop (alleen zichtbaar als
+  synthetic-auth aanstaat) en een dev-seed voor realistische lokale
+  testdata, met harde beveiliging tegen draaien tegen productie. Deze
+  dev-hulpmiddelen zitten niet in de productie-build. De norm voor
+  testdata staat nu in de projectdocumentatie.
 
 ## 2026-05-12
 

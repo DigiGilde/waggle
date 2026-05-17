@@ -29,11 +29,15 @@ test-frontend:
 admin-generate-secrets:
     cd backend && uv run waggle generate-secrets
 
+# --- Dev seed ---
+dev-seed:
+    cd backend && uv run python -m devtools.dev_seed
+
 # --- Preview ---
 # Build the frontend and start the backend serving the bundled static output.
 # Requires WAGGLE_SECRET_KEY in ../.env or environment.
 preview:
-    cd frontend && npm run build
+    cd frontend && VITE_DEV_LOGIN=1 npm run build
     cd backend && WAGGLE_STATIC_DIR=$(pwd)/../frontend/dist uv run uvicorn waggle.main:app --host 0.0.0.0 --port 8090
 
 # --- Containers ---

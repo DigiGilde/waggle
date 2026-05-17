@@ -19,6 +19,7 @@ docs/
 data/
 backend/data/
 backend/tests/
+backend/devtools/
 
 # Container/compose configs (no need to ship into the image we are building)
 containers/
