@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
+import { getClientConfig } from '../api/config';
 
 const route = useRoute();
 
-// Read optional OIDC error params from the URL (e.g. appended by backend
-// after a failed Keycloak callback).
 const errorCode = computed(() => route.query.error as string | undefined);
 const errorDescription = computed(() => route.query.error_description as string | undefined);
 const errorMessage = computed(() => {
@@ -13,8 +12,39 @@ const errorMessage = computed(() => {
   return errorDescription.value || errorCode.value;
 });
 
+const devLoginAvailable = ref(false);
+const devLoginError = ref<string | null>(null);
+
+// Build-time gate: the dev-login affordance only exists in the dev server
+// and in builds explicitly opted in via VITE_DEV_LOGIN=1 (the preview
+// container and the e2e stack). A real production `vite build` sets neither,
+// so this is statically false and Vite drops the /api/config call entirely -
+// no dev-login code or network request ships to prod.
+const devLoginBuild = import.meta.env.DEV || import.meta.env.VITE_DEV_LOGIN === '1';
+
+onMounted(async () => {
+  if (!devLoginBuild) return;
+  try {
+    const cfg = await getClientConfig();
+    devLoginAvailable.value = cfg.dev_login_available;
+  } catch {
+    devLoginAvailable.value = false;
+  }
+});
+
 const startLogin = () => {
   window.location.href = '/api/auth/login';
+};
+
+const startDevLogin = async () => {
+  devLoginError.value = null;
+  try {
+    const res = await fetch('/api/auth/login', { method: 'POST', credentials: 'include' });
+    if (!res.ok) throw new Error(`${res.status}`);
+    window.location.href = '/';
+  } catch {
+    devLoginError.value = 'Dev-login mislukt. Controleer of WAGGLE_DEV_SYNTHETIC_AUTH=1 is gezet.';
+  }
 };
 </script>
 
@@ -44,6 +74,22 @@ const startLogin = () => {
         text="Inloggen"
         @click="startLogin"
       ></nldd-button>
+
+      <template v-if="devLoginAvailable">
+        <nldd-spacer size="4"></nldd-spacer>
+        <nldd-button
+          variant="secondary"
+          width="full"
+          text="Inloggen als synthetic dev-user"
+          @click="startDevLogin"
+        ></nldd-button>
+        <div role="alert" aria-live="polite" :class="$style.alertRegion">
+          <div v-if="devLoginError" :class="$style.error">
+            <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+            <span>{{ devLoginError }}</span>
+          </div>
+        </div>
+      </template>
     </div>
   </div>
 </template>

@@ -17,6 +17,7 @@ from .api import (
     accounts,
     auth,
     cards,
+    config,
     health,
     me,
     mentions,
@@ -46,6 +47,18 @@ def _resolve_version() -> str:
 def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     configure_logging()
     settings = get_settings()
+
+    # Hard production veto. Synthetic-auth is a passwordless dev fallback:
+    # POST /api/auth/login mints a session for the auto-bootstrapped dev-user
+    # with no credentials. A single misconfigured env var
+    # (WAGGLE_DEV_SYNTHETIC_AUTH=1 on a production deployment) would otherwise
+    # be a silent full auth bypass. Fail-fast at app construction so the
+    # container cannot boot instead of serving a passwordless admin.
+    if settings.environment == "production" and settings.dev_synthetic_auth:
+        raise RuntimeError(
+            "WAGGLE_DEV_SYNTHETIC_AUTH must not be enabled when "
+            "WAGGLE_ENVIRONMENT=production (passwordless auth bypass)."
+        )
 
     app = FastAPI(
         title="Waggle",
@@ -120,6 +133,13 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
 
     # API routers.
     app.include_router(health.router)
+    # /api/config exists only to drive the dev-login button. It is mounted
+    # only when synthetic-auth is enabled, so in production the endpoint is
+    # absent (404) rather than a permanent unauthenticated surface returning
+    # an invariant false - mirroring how POST /api/auth/login is invisible in
+    # prod. The frontend fail-closes on the 404.
+    if settings.dev_synthetic_auth:
+        app.include_router(config.router)
     app.include_router(auth.router)
     app.include_router(cards.router)
     app.include_router(accounts.router)

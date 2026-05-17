@@ -480,6 +480,14 @@ async def dev_password_login(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="not found",
         )
+    # Loud on purpose: this mints a passwordless session. It must only ever
+    # appear in dev/test logs - a single line in a production log stream is an
+    # incident signal (the Settings validator already vetoes prod+flag).
+    logger.warning(
+        "synthetic dev-login: minting passwordless session "
+        "(WAGGLE_DEV_SYNTHETIC_AUTH=1, environment=%s)",
+        settings.environment,
+    )
     token = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
     response.set_cookie(
         key=settings.cookie_name,

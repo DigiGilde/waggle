@@ -60,7 +60,11 @@ ENV PATH="/app/.venv/bin:${PATH}"
 # Defaults; ZAD overrides via Operations Manager UI. WAGGLE_FORWARDED_ALLOW_IPS
 # must be set to the ingress-controller CIDR in production so slowapi sees the
 # real client IP for rate-limiting (see docs/deployment.md).
+# WAGGLE_DEV_SYNTHETIC_AUTH is pinned off explicitly (not just relying on the
+# pydantic default): synthetic-auth is a passwordless dev fallback and the
+# Settings validator additionally hard-refuses it under environment=production.
 ENV WAGGLE_ENVIRONMENT=production \
+    WAGGLE_DEV_SYNTHETIC_AUTH=0 \
     WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1
 
 USER waggle

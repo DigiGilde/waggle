@@ -15,6 +15,10 @@ from waggle.main import create_app
 async def prod_client(session, monkeypatch):
     """A fully wired client whose backend believes it is in production."""
     monkeypatch.setenv("WAGGLE_ENVIRONMENT", "production")
+    # A real production backend never has synthetic-auth enabled (the test
+    # suite sets it globally in conftest); create_app() now hard-vetoes the
+    # prod+flag combination, so a realistic prod client must pin it off.
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
     get_settings.cache_clear()
 
     app = create_app(enable_lifespan=False)

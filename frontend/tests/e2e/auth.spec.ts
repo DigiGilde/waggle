@@ -11,8 +11,10 @@ test.describe('Authenticatie', () => {
     await page.goto('/inloggen');
 
     // NLDD renders the button as a custom element; the inner <button> is in the
-    // shadow DOM. Use the accessible text on the host element directly.
-    const btn = page.locator('nldd-button').filter({ hasText: /inloggen/i });
+    // shadow DOM. Scope to the primary button: when WAGGLE_DEV_SYNTHETIC_AUTH is
+    // on the page also renders a secondary "Inloggen als synthetic dev-user"
+    // button, so a text match on /inloggen/i is ambiguous.
+    const btn = page.locator('nldd-button[variant="primary"]');
     await expect(btn).toBeVisible();
 
     // Intercept the navigation: window.location.href = '/api/auth/login' fires

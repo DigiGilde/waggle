@@ -15,8 +15,11 @@ PORT="${WAGGLE_E2E_PORT:-18190}"
 # Bouw frontend naar dist/ (zodat backend 'm kan serven). Onder `set -u`
 # moet SKIP_FRONTEND_BUILD via :- defaulten anders crasht het script
 # wanneer de var niet is gezet (zoals op CI).
+# VITE_DEV_LOGIN=1: de e2e-suite test de dev-login-knop, die alleen in
+# opt-in builds bestaat (prod-build shaket 'm eruit). Zonder dit faalt
+# dev-login.spec.ts.
 if [ ! -d "$REPO_ROOT/frontend/dist" ] || [ -z "${SKIP_FRONTEND_BUILD:-}" ]; then
-  (cd "$REPO_ROOT/frontend" && npm run build >/dev/null 2>&1)
+  (cd "$REPO_ROOT/frontend" && VITE_DEV_LOGIN=1 npm run build >/dev/null 2>&1)
 fi
 
 TEST_DB=/tmp/waggle-playwright-$$.db

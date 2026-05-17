@@ -208,6 +208,26 @@ def test_main_skips_static_mount_when_static_dir_missing(monkeypatch, tmp_path) 
     get_settings.cache_clear()
 
 
+def test_create_app_vetoes_synthetic_auth_in_production(monkeypatch) -> None:
+    """create_app() fail-fasts when WAGGLE_DEV_SYNTHETIC_AUTH=1 in production -
+    a single misconfigured env var would otherwise be a passwordless auth bypass."""
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "production")
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
+    get_settings.cache_clear()
+    from waggle.main import create_app
+
+    with pytest.raises(RuntimeError, match="passwordless auth bypass"):
+        create_app(enable_lifespan=False)
+
+    # Restore the conftest-global values before clearing the settings cache so
+    # the next get_settings() in this worker sees environment=test, not the
+    # pydantic default. monkeypatch would only revert at teardown (after this
+    # in-body cache_clear), which would otherwise cache production settings.
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "test")
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
+    get_settings.cache_clear()
+
+
 # ---------------------------------------------------------------------------
 # import_service.py:50->46 - format_version with non-int input continues loop
 # ---------------------------------------------------------------------------

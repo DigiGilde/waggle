@@ -1,4 +1,13 @@
-from . import accounts, auth, cards, health, outgoing_posts, sync
+from . import accounts, auth, cards, config, health, outgoing_posts, sync
 from . import settings as settings_api
 
-__all__ = ["accounts", "auth", "cards", "health", "outgoing_posts", "settings_api", "sync"]
+__all__ = [
+    "accounts",
+    "auth",
+    "cards",
+    "config",
+    "health",
+    "outgoing_posts",
+    "settings_api",
+    "sync",
+]
