@@ -30,8 +30,9 @@ Persoonlijk command-centrum voor bewaarde Mattermost-berichten.
 ## Wat doet Waggle?
 
 - Importeert jouw gevlaggede (saved/flagged) Mattermost-posts in een
-  **Focus-view** met zes secties (Doe nu / Geblokkeerd / Nieuw / Backlog /
-  Bubble up in de toekomst / Voltooid) plus een aparte **leeslijst**.
+  **Focus-view** met zes secties (Doe nu / Wacht op verzending / Nieuw /
+  Backlog / Bubble up in de toekomst / Voltooid) plus een aparte
+  **leeslijst**.
 - Bij **voltooien** van een kaart wordt het bericht automatisch in Mattermost
   ge-unsaved (met retry/backoff).
 - Bij **externe unsave** in Mattermost wordt de kaart automatisch voltooid —

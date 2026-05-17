@@ -117,7 +117,7 @@ async def list_cards(
         return items, len(items), False
 
     # Default: all active inbox cards + latest 50 completed. Reading-list lives on its
-    # own page, so it is intentionally excluded from the board default.
+    # own page, so it is intentionally excluded from the focus default.
     active_q = (
         select(Card)
         .where(

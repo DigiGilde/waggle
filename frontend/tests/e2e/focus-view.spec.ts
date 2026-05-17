@@ -21,7 +21,7 @@ test.describe('Focus-view', () => {
 
     for (const label of [
       'Doe nu',
-      'Geblokkeerd',
+      'Wacht op verzending',
       'Nieuw',
       'Backlog',
       'Bubble up in de toekomst',

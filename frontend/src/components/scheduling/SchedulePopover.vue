@@ -7,7 +7,7 @@
 
   The completion-label depends on the card's status: reading-list cards say
   "gelezen" (matches the user's "Markeer als gelezen" affordance there);
-  board cards say "voltooid".
+  inbox cards say "voltooid".
 -->
 <script setup lang="ts">
 import { ref, computed } from 'vue';

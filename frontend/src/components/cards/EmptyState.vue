@@ -1,5 +1,5 @@
 <!--
-  Empty state shown when the board has no cards (no Mattermost connection yet).
+  Empty state shown when the focus view has no cards (no Mattermost connection yet).
 -->
 <script setup lang="ts">
 import { useRouter } from 'vue-router';

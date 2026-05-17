@@ -37,7 +37,7 @@ const baseUrl = ref('');
 const putAccount = usePutAccount();
 const deleteAccount = useDeleteAccount();
 
-// Collapsible help: same pattern as the sub-pile headers on the board -
+// Collapsible help: same pattern as the collapsible section headers -
 // ChevronRight (closed) / ChevronDown (open). Default open until the
 // account is connected, after which it closes to keep the settings page calm.
 const helpOpen = ref(!props.account?.connected);
@@ -231,7 +231,7 @@ const errorMessage = computed(() => {
     </nldd-modal-dialog>
 
     <!-- Token help: collapsible explanation with steps. Chevron-expand
-         pattern identical to the sub-pile headers on the board. Default
+         pattern identical to the collapsible section headers. Default
          open when there is no token yet, closed once Waggle is connected. -->
     <div :class="$style.help">
       <button

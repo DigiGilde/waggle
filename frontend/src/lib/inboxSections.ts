@@ -39,7 +39,7 @@ export interface FocusSections {
  * 6. fallback -> backlog
  *
  * Sort order per section:
- * - doeNu, backlog: position desc (matches kanban ordering)
+ * - doeNu, backlog: position desc (manual drag order)
  * - bubbleUp: bubble_up_at asc (soonest first)
  * - voltooid: updated_at desc (most-recent first)
  * - nieuw: input order

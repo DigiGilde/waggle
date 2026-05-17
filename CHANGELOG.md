@@ -66,6 +66,10 @@ gedocumenteerd.
 - Wijzigt iemand zijn Mattermost-profielfoto, dan tonen we voortaan de
   nieuwe foto in plaats van een verouderde uit de browsercache: de
   avatar-URL bevat nu een versiemarkering die met de foto meeverandert.
+- Ongebruikte board-/Kanban-sleepcode (`useBoardDnd`) verwijderd en de
+  resterende Kanban-verwijzingen (verouderde comments, een onjuiste
+  release-notitie) opgeschoond: de Kanban-weergave staat niet meer op de
+  roadmap en de code was nergens gekoppeld. Geen zichtbare wijziging.
 
 ## 2026-05-12
 
@@ -75,9 +79,9 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 
 ### Je berichten ordenen
 
-- Een focus-overzicht met zes secties - Doe nu, Geblokkeerd, Nieuw,
-  Backlog, Later oppakken en Voltooid - plus een aparte leeslijst voor
-  referentiemateriaal.
+- Een focus-overzicht met zes secties - Doe nu, Wacht op verzending,
+  Nieuw, Backlog, Later oppakken en Voltooid - plus een aparte leeslijst
+  voor referentiemateriaal.
 - Kaarten tussen secties slepen; je volgorde blijft bewaard.
 - Een "Nieuw"-markering op berichten die je nog niet hebt bekeken.
 - Een detailweergave per kaart met de threadcontext, bijlagen, je notities

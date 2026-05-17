@@ -132,7 +132,7 @@ export function usePatchCard() {
 
       // Apply the optimistic patch to whichever list contains the card.
       // If the card isn't in a given list (findIndex < 0), the list is
-      // returned unchanged - this covers e.g. patching a board card via
+      // returned unchanged - this covers e.g. patching an inbox card via
       // reading-list code paths.
       const applyPatch = (list: CardList | undefined): CardList | undefined => {
         if (!list) return list;

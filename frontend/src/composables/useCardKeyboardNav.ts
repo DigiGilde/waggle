@@ -52,7 +52,7 @@ export interface UseCardKeyboardNavOptions {
   /** Data attribute used to find cards, e.g. "data-card-id". */
   cardAttr?: string;
   /**
-   * Current structure of groups. Each group = column (board) or section (reading list).
+   * Current structure of groups. Each group = one section (focus or reading-list).
    * Order determines Tab-jump between groups. Cards within a group determine
    * arrow-nav order.
    */
@@ -143,7 +143,7 @@ export function useCardKeyboardNav({
     // --- Tab nav: cross-group jump ---
     // Within-card Tab normally cycles through child links/buttons.
     // At the end of that cycle: Tab jumps to the first card of the NEXT
-    // group (column/section), NOT the next card in the same group -
+    // group (the next section), NOT the next card in the same group -
     // for that you use the arrows.
     if (e.key === 'Tab') {
       const focusables = getFocusableWithin(card);
@@ -167,7 +167,7 @@ export function useCardKeyboardNav({
       }
       if (e.shiftKey && activeIdx === 0) {
         // First focusable -> first card of the previous group. Within the
-        // same column you go back via arrows.
+        // same section you go back via arrows.
         const prev = getFirstCardInAdjacentGroup(groups, groupIdx, -1);
         if (!prev) return;
         const prevEl = findCardElement(container, prev);
