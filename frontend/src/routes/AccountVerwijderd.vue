@@ -23,7 +23,7 @@ const startLogin = () => {
 </script>
 
 <template>
-  <div :class="$style.container">
+  <div :class="[$style.container, 'full-vh']">
     <div :class="$style.card">
       <nldd-icon name="check-mark-circle" size="3xl" :class="$style.checkmark" aria-hidden="true" />
       <h1 :class="$style.title">Account verwijderd</h1>
@@ -43,8 +43,6 @@ const startLogin = () => {
 
 <style module>
 .container {
-  min-height: 100vh;
-  min-height: 100svh;
   display: flex;
   align-items: flex-start;
   justify-content: center;

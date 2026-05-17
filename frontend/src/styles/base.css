@@ -5,8 +5,6 @@ body {
   font-family: var(--font-sans);
   background: var(--semantics-surfaces-background-color);
   color: var(--semantics-content-color);
-  min-height: 100vh;
-  min-height: 100svh;
 }
 
 /* NLDD-buttons en icon-buttons strippen native cursor - forceer pointer. */
@@ -93,6 +91,11 @@ input:focus, textarea:focus, select:focus {
    but Waggle-users expect "pointer" on actionable buttons. */
 :root {
   --semantics-controls-link-cursor: pointer;
+
+  /* 28px = TopNav logo height; --space-3 = .header vertical padding. Keep in sync. */
+  --topnav-height: calc(28px + 2 * var(--space-3));
+
+  --content-max-width: 58rem;
 }
 
 /* nldd-menu: NLDD's pointer:fine default uses the "small" controls preset
@@ -148,4 +151,17 @@ nldd-menu:popover-open {
 .icon-12 {
   width: 12px;
   height: 12px;
+}
+
+body,
+.full-vh,
+.page-shell {
+  min-height: 100vh;
+  min-height: 100svh;
+}
+
+.page-shell {
+  display: flex;
+  flex-direction: column;
+  background: var(--semantics-surfaces-background-color);
 }

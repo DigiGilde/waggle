@@ -19,7 +19,7 @@ const startLogin = () => {
 </script>
 
 <template>
-  <div :class="$style.container">
+  <div :class="[$style.container, 'full-vh']">
     <div :class="$style.card">
       <h1 :class="$style.title" aria-label="Waggle">
         <span :class="$style.logo" aria-hidden="true">W</span>
@@ -50,8 +50,6 @@ const startLogin = () => {
 
 <style module>
 .container {
-  min-height: 100vh;
-  min-height: 100svh;
   display: flex;
   align-items: flex-start;
   justify-content: center;

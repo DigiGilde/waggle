@@ -19,8 +19,8 @@ const mattermost = computed(
 </script>
 
 <template>
-  <nldd-page sticky-header :class="$style.page">
-    <TopNav slot="header" />
+  <div class="page-shell">
+    <TopNav :show-search="false" />
 
     <div :class="$style.body">
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-account">
@@ -82,16 +82,10 @@ const mattermost = computed(
         </nldd-card>
       </nldd-simple-section>
     </div>
-  </nldd-page>
+  </div>
 </template>
 
 <style module>
-.page {
-  height: 100vh;
-  height: 100svh;
-  background: var(--semantics-surfaces-background-color);
-}
-
 .body {
   /* nldd-simple-section adds 32-48px padding-inline; max-width 720px lands
      content at ~640-672px (the original width). */

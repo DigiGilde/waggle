@@ -40,7 +40,7 @@ function onConnected() {
 </script>
 
 <template>
-  <nldd-page :class="$style.page">
+  <nldd-page :class="[$style.page, 'full-vh']">
     <TopNav slot="header" :show-search="false" />
     <div :class="$style.body">
       <nldd-title size="3" :class="$style.welkomTitle">
@@ -125,8 +125,6 @@ function onConnected() {
 
 <style module>
 .page {
-  min-height: 100vh;
-  min-height: 100svh;
   background: var(--semantics-surfaces-background-color);
 }
 

@@ -311,7 +311,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   background: var(--semantics-surfaces-background-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
-  max-width: 56rem;
+  max-width: var(--content-max-width);
   width: 100%;
   max-height: calc(100vh - 2 * var(--space-4));
   display: flex;
@@ -453,6 +453,8 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   line-height: var(--line-height-normal);
   color: var(--semantics-content-color);
   word-wrap: break-word;
+  /* List-card reading column: content width minus card chrome, so the message wraps like the list. */
+  max-width: calc(var(--content-max-width) - 2 * var(--space-10));
 }
 
 .message :global(p) { margin-bottom: var(--space-3); }

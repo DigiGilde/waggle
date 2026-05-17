@@ -289,15 +289,13 @@ function renderCard(id: string, posInSet: number, setSize: number) {
 .page {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100svh;
-  background: var(--semantics-surfaces-background-color);
+  flex: 1;
 }
 
 .body {
   flex: 1;
   padding: var(--space-4) var(--space-6);
-  max-width: 60rem;
+  max-width: var(--content-max-width);
   width: 100%;
   margin: 0 auto;
   display: flex;

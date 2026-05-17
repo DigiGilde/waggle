@@ -67,12 +67,10 @@ function onKeyDown(e: KeyboardEvent) {
 <style module>
 .row {
   position: sticky;
-  top: 0;
+  top: var(--topnav-height);
   z-index: 2;
-  /* Align with the page-body's max-width + horizontal padding so the field
-   * spans the same column as the content underneath. */
   width: 100%;
-  max-width: 60rem;
+  max-width: var(--content-max-width);
   margin: 0 auto;
   padding: var(--space-2) var(--space-6);
   background: var(--semantics-surfaces-background-color);

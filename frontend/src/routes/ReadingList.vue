@@ -19,7 +19,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
 </script>
 
 <template>
-  <div :class="$style.page">
+  <div class="page-shell">
     <TopNav :show-search="true" />
     <div v-if="isLoading" :class="$style.loading">Items laden...</div>
     <ReadingListView
@@ -36,14 +36,6 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
 </template>
 
 <style module>
-.page {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  min-height: 100svh;
-  background: var(--semantics-surfaces-background-color);
-}
-
 .loading {
   padding: var(--space-8);
   color: var(--semantics-content-secondary-color);

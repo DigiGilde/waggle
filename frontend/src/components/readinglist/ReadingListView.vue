@@ -224,7 +224,7 @@ function renderCard(id: string, posInSet: number, setSize: number) {
 .body {
   flex: 1;
   padding: var(--space-4) var(--space-6);
-  max-width: 56rem;
+  max-width: var(--content-max-width);
   width: 100%;
   margin: 0 auto;
   display: flex;

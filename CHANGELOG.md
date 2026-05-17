@@ -30,6 +30,10 @@ gedocumenteerd.
 - Kaarten in de leeslijst hebben meer ademruimte op desktop en een
   prettiger regellengte; de lijst en de detailweergave hebben nu een
   consistente, leesbare breedte.
+- De leeslijst heeft nu exact dezelfde breedte als de inbox en het
+  zoekveld erboven.
+- Het bericht in de kaartdetail-modal breekt nu ongeveer op hetzelfde
+  punt af als in de lijst.
 
 ### Mobiel scrollen en slepen
 
@@ -55,9 +59,16 @@ gedocumenteerd.
 - Vetgedrukte tekst is zwaarder gezet, zodat het duidelijker opvalt.
 - Het "Wacht op verzending"-icoon wijst nu vooruit in plaats van terug, en
   de knop om de herstelcode te kopiëren heeft een icoon gekregen.
+- Het Waggle-menu en optioneel het zoekveld blijven nu bovenaan in
+  beeld tijdens het scrollen op Focus en de leeslijst.
 
 ### Onder de motorkap
 
+- De instellingenpagina gebruikt nu hetzelfde scroll- en
+  sticky-mechanisme als de overige pagina's.
+- De volledige-hoogte-paginaopmaak staat nu in één gedeelde class in
+  plaats van per pagina herhaald. Idem voor de iOS-Safari-veilige
+  full-height-stijl.
 - Het NLDD-design-system is bijgewerkt naar 0.8.44; codeblokken gebruiken
   nu het JetBrains Mono-lettertype en enkele iconen zijn hertekend.
 - De scheidingslijn in de verzendknop blijft subtiel zichtbaar in
