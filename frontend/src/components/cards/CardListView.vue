@@ -1,0 +1,280 @@
+<script setup lang="ts">
+import { computed, h, ref, watch } from 'vue';
+
+import { usePatchCard } from '../../api/hooks';
+import { useScheduledPosts } from '../../api/outgoingPosts';
+import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
+import { useSectionReorder } from '../../composables/useSectionReorder';
+import { useSectionCollapseState } from '../../stores/sectionCollapseState';
+import type { Card } from '../../types/api';
+import ProblemsSection from '../scheduling/ProblemsSection.vue';
+import QueuedSection from '../scheduling/QueuedSection.vue';
+import SearchRow from '../topnav/SearchRow.vue';
+import SortableSection from '../sections/SortableSection.vue';
+import CardRow from './CardRow.vue';
+import {
+  cardMatchesQuery,
+  partitionScheduled,
+  type CardListViewConfig,
+  type CardSectionDef,
+} from './cardListConfig';
+
+const props = defineProps<{
+  cards: Card[];
+  /** Extra cards used only for QueuedSection context lookup (inbox only). */
+  contextCards?: Card[];
+  config: CardListViewConfig;
+}>();
+
+const emit = defineEmits<{
+  openCard: [id: string];
+}>();
+
+// ---------------------------------------------------------------------------
+// Collapse state
+// ---------------------------------------------------------------------------
+
+const collapseState = useSectionCollapseState(props.config.collapseDefaults);
+const { open } = collapseState;
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+const query = ref('');
+const preSearchSnapshot = ref<Record<string, boolean> | null>(null);
+
+// Snapshot/restore open state around search - inbox only (searchExpand config).
+watch(query, (q) => {
+  if (!props.config.searchExpand) return;
+  if (q) {
+    if (!preSearchSnapshot.value) {
+      preSearchSnapshot.value = { ...open };
+    }
+  } else if (preSearchSnapshot.value) {
+    collapseState.setAll(preSearchSnapshot.value);
+    preSearchSnapshot.value = null;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Section partitioning
+// ---------------------------------------------------------------------------
+
+const partitioned = computed(() => {
+  const filtered = query.value
+    ? props.cards.filter((c) => cardMatchesQuery(c, query.value))
+    : props.cards;
+  return props.config.buildSections(filtered, Date.now());
+});
+
+const cardSectionDefs = computed(() =>
+  props.config.sections.filter((s): s is CardSectionDef => s.kind === 'cards'),
+);
+
+// ---------------------------------------------------------------------------
+// Scheduled posts
+// ---------------------------------------------------------------------------
+
+const scheduled = useScheduledPosts('all');
+
+const cardsById = computed(() => {
+  const m = new Map<string, Card>();
+  for (const section of cardSectionDefs.value) {
+    for (const c of section.pick(partitioned.value)) m.set(c.id, c);
+  }
+  // Context cards (reading-list items in inbox) for QueuedSection lookup.
+  for (const c of (props.contextCards ?? [])) m.set(c.id, c);
+  return m;
+});
+
+const scheduledPartition = computed(() =>
+  partitionScheduled(
+    scheduled.data.value?.items ?? [],
+    props.config.scheduledScope,
+    cardsById.value,
+  ),
+);
+
+const pendingPosts = computed(() => scheduledPartition.value.pending);
+const problemPosts = computed(() => scheduledPartition.value.problems);
+
+// ---------------------------------------------------------------------------
+// Search auto-expand (inbox only)
+// ---------------------------------------------------------------------------
+
+const matchedPending = computed(() => {
+  if (!query.value) return pendingPosts.value;
+  const needle = query.value.toLowerCase();
+  return pendingPosts.value.filter((p) => p.content.toLowerCase().includes(needle));
+});
+
+watch([query, partitioned, matchedPending] as const, ([q]) => {
+  if (!props.config.searchExpand || !q) return;
+  for (const def of cardSectionDefs.value) {
+    const cards = def.pick(partitioned.value);
+    if (cards.length > 0 && !open[def.key]) {
+      collapseState.set(def.key, true);
+    }
+  }
+  if (matchedPending.value.length > 0 && !open['wacht-op-verzending']) {
+    collapseState.set('wacht-op-verzending', true);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Empty-state gate (reading-list only)
+// ---------------------------------------------------------------------------
+
+const isCompletelyEmpty = computed(() => {
+  if (!props.config.emptyState) return false;
+  return (
+    cardSectionDefs.value.every((def) => def.pick(partitioned.value).length === 0)
+    && !query.value
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Keyboard navigation
+// ---------------------------------------------------------------------------
+
+const bodyRef = ref<HTMLElement | null>(null);
+const patch = usePatchCard();
+
+function getGroups() {
+  return cardSectionDefs.value
+    .filter((def) => open[def.key])
+    .map((def) => ({ cardIds: def.pick(partitioned.value).map((c) => c.id) }));
+}
+
+const { updateGetGroups } = useCardKeyboardNav({
+  containerRef: bodyRef,
+  getGroups,
+});
+
+watch([partitioned, open] as const, () => {
+  updateGetGroups(getGroups);
+});
+
+// ---------------------------------------------------------------------------
+// Drag-drop reorder
+// ---------------------------------------------------------------------------
+
+const handleReorder = useSectionReorder(patch);
+
+// ---------------------------------------------------------------------------
+// Card renderer
+// ---------------------------------------------------------------------------
+
+function renderCard(sectionCards: Card[]) {
+  return (id: string, posInSet: number, setSize: number) => {
+    const card = sectionCards.find((c) => c.id === id);
+    if (!card) return null;
+    return h(CardRow, {
+      card,
+      config: props.config.rowConfig,
+      onOpen: () => emit('openCard', id),
+      posInSet,
+      setSize,
+    });
+  };
+}
+</script>
+
+<template>
+  <div :class="$style.view">
+    <SearchRow
+      :value="query"
+      :on-change="(v: string) => { query = v; }"
+      :placeholder="config.searchPlaceholder"
+      :label="config.searchLabel"
+    />
+
+    <div :class="$style.body" ref="bodyRef">
+      <!-- Always-first: problems section -->
+      <template v-for="sectionDef in config.sections" :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind">
+        <template v-if="sectionDef.kind === 'problems'">
+          <ProblemsSection
+            :posts="problemPosts"
+            :cards-by-id="cardsById"
+            @open-card="emit('openCard', $event)"
+          />
+        </template>
+
+        <template v-else-if="sectionDef.kind === 'queued'">
+          <QueuedSection
+            v-if="sectionDef.mount === 'always' || pendingPosts.length > 0"
+            :posts="pendingPosts"
+            :cards-by-id="cardsById"
+            @open-card="emit('openCard', $event)"
+          />
+        </template>
+
+        <template v-else-if="sectionDef.kind === 'cards'">
+          <!-- Inline empty-state (reading-list only) hides the whole section area -->
+          <template v-if="!isCompletelyEmpty">
+            <SortableSection
+              :section-id="sectionDef.key"
+              :label="sectionDef.label"
+              :count="sectionDef.pick(partitioned).length"
+              :open="open[sectionDef.key]"
+              :on-toggle="() => collapseState.toggle(sectionDef.key)"
+              :sortable="sectionDef.sortable"
+              :card-ids="sectionDef.pick(partitioned).map((c) => c.id)"
+              :render-item="renderCard(sectionDef.pick(partitioned))"
+              :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
+              :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
+            >
+              <template #icon><nldd-icon :name="sectionDef.icon" size="sm" /></template>
+            </SortableSection>
+          </template>
+        </template>
+      </template>
+
+      <!-- Inline empty state when all card sections are empty (reading-list only) -->
+      <div
+        v-if="config.emptyState && isCompletelyEmpty"
+        :class="$style.empty"
+      >
+        <nldd-icon :name="config.emptyState.icon" size="2xl" />
+        <p>{{ config.emptyState.text }}</p>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style module>
+.view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.body {
+  flex: 1;
+  padding: var(--space-4) var(--space-6);
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 700px) {
+  .body { padding: var(--space-3); }
+}
+
+@media (max-width: 480px) {
+  .body { padding: var(--space-2); }
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-12);
+  color: var(--semantics-content-secondary-color);
+  text-align: center;
+}
+</style>

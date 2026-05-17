@@ -2,28 +2,46 @@ import { ref, computed } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import type { Card, MattermostSourceData } from '../types/api';
+import type { Card, MattermostSourceData } from '../../types/api';
 
-vi.mock('../api/hooks', () => ({
+vi.mock('../../api/hooks', () => ({
   useCancelCleanup: vi.fn(),
   usePatchCard: vi.fn(),
+  useMarkViewed: vi.fn(),
+  useRetryCleanup: vi.fn(),
   useSettings: vi.fn(),
 }));
 
-// Stub child components so we exercise only the avatar logic without a
-// QueryClient/API setup.
-vi.mock('../components/cards/BubbleMenuButton.vue', () => ({
+vi.mock('./BubbleMenuButton.vue', () => ({
   default: { name: 'BubbleMenuButton', template: '<div />' },
 }));
-vi.mock('../components/cards/MmSourceBreadcrumb.vue', () => ({
+vi.mock('./MmSourceBreadcrumb.vue', () => ({
   default: { name: 'MmSourceBreadcrumb', template: '<div />' },
 }));
-vi.mock('../components/cards/CardShell.vue', () => ({
+vi.mock('./CardShell.vue', () => ({
   default: { name: 'CardShell', template: '<div><slot /></div>' },
 }));
+vi.mock('../attachments/AttachmentPreview.vue', () => ({
+  default: { name: 'AttachmentPreview', template: '<div />' },
+}));
+vi.mock('./ImageLightbox.vue', () => ({
+  default: { name: 'ImageLightbox', template: '<div />' },
+}));
+vi.mock('../../composables/useImageLightbox', () => ({
+  useImageLightbox: () => ({
+    isOpen: ref(false),
+    currentImage: ref(null),
+    position: ref(null),
+    openImages: vi.fn(),
+    next: vi.fn(),
+    prev: vi.fn(),
+    close: vi.fn(),
+  }),
+}));
 
-import * as hooks from '../api/hooks';
-import ReadingListRow from './ReadingListRow.vue';
+import * as hooks from '../../api/hooks';
+import CardRow from './CardRow.vue';
+import { readingListCardRowConfig } from './cardListConfig';
 
 function makeSourceData(overrides: Partial<MattermostSourceData> = {}): MattermostSourceData {
   return {
@@ -66,12 +84,12 @@ function makeCard(sd: MattermostSourceData): Card {
 }
 
 function mountRow(sd: MattermostSourceData) {
-  return mount(ReadingListRow, {
-    props: { card: makeCard(sd), onOpen: () => {} },
+  return mount(CardRow, {
+    props: { card: makeCard(sd), config: readingListCardRowConfig, onOpen: () => {} },
   });
 }
 
-describe('ReadingListRow avatar fallback', () => {
+describe('CardRow reading-list avatar fallback', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(hooks.usePatchCard).mockReturnValue({
@@ -81,6 +99,14 @@ describe('ReadingListRow avatar fallback', () => {
     vi.mocked(hooks.useCancelCleanup).mockReturnValue({
       mutateAsync: vi.fn(),
     } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
     vi.mocked(hooks.useSettings).mockReturnValue({
       data: computed(() => ({ open_links_in_desktop_app: false })),
     } as unknown as ReturnType<typeof hooks.useSettings>);

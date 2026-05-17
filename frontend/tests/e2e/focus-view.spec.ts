@@ -1,33 +1,76 @@
 import { expect, test } from '@playwright/test';
 import { login } from './fixtures/login';
 
+/**
+ * The e2e stack connects no Mattermost account, so the Focus route shows
+ * its EmptyState until cards exist. Seed inbox cards across distinct
+ * stages via the import endpoint so the Focus view actually renders and
+ * its section headers / card a11y can be asserted for real.
+ */
+async function seedInboxCards(page: import('@playwright/test').Page) {
+  const now = new Date().toISOString();
+  const past = new Date(Date.now() - 3_600_000).toISOString();
+  const tag = process.pid;
+  const mk = (n: number, stage: 'nieuw' | 'doe-nu' | 'voltooid') => ({
+    id: `e2e-inbox-${stage}-${tag}-${n}`,
+    source: 'mattermost',
+    source_id: `e2e-inbox-src-${stage}-${tag}-${n}`,
+    track: 'inbox',
+    started_at: stage === 'doe-nu' ? past : null,
+    completed_at: stage === 'voltooid' ? past : null,
+    position: n * 100,
+    bubble_up_at: null,
+    viewed_at: stage === 'nieuw' ? null : past,
+    source_data: {
+      post_id: `e2e-inbox-post-${stage}-${tag}-${n}`,
+      channel_id: 'ch1',
+      channel_name: 'tc',
+      team_name: 't',
+      permalink: 'https://example.com/t/pl/p',
+      author_id: 'u',
+      author_username: 'ib',
+      author_display_name: 'IB',
+      message: `inbox seed ${stage}`,
+      posted_at: now,
+      thread_root_id: null,
+    },
+    notes: '',
+    created_at: now,
+    updated_at: now,
+  });
+  const bundle = {
+    format_version: 1,
+    exported_at: now,
+    encrypted: false,
+    data: {
+      cards: [mk(1, 'nieuw'), mk(2, 'doe-nu'), mk(3, 'voltooid')],
+      settings: { sync_interval_seconds: 300, theme: 'system', open_links_in_desktop_app: false },
+    },
+  };
+  const resp = await page.context().request.post('/api/me/import', {
+    data: { mode: 'merge', bundle },
+  });
+  if (!resp.ok()) {
+    throw new Error(`inbox seed import failed: ${resp.status()} ${await resp.text()}`);
+  }
+}
+
 test.describe('Focus-view', () => {
-  test('default route toont Focus-page met 6 sectie-headers', async ({ page }) => {
+  test('default route toont de vaste Focus-sectieheaders', async ({ page }) => {
     await login(page);
+    await seedInboxCards(page);
+    await page.goto('/');
 
-    // Empty-state shows when no MM is connected; bypass with localStorage
-    // pre-set so the headers are always rendered when there are cards.
-    // For now, the test passes if either the EmptyState or sections are
-    // visible (depends on test fixture seeding).
-    const focusVisible = await page
-      .getByRole('button', { name: /Doe nu/i })
-      .isVisible()
-      .catch(() => false);
-    if (!focusVisible) {
-      // EmptyState path: there should at least be a "no Mattermost" message.
-      await expect(page.getByText(/Mattermost/i).first()).toBeVisible();
-      return;
-    }
-
-    for (const label of [
-      'Doe nu',
-      'Wacht op verzending',
-      'Nieuw',
-      'Backlog',
-      'Bubble up in de toekomst',
-      'Voltooid',
-    ]) {
-      await expect(page.getByRole('button', { name: new RegExp(label, 'i') })).toBeVisible();
+    // Cards seeded -> Focus view renders (not EmptyState). Assert the five
+    // always-present card-section headers. Section headers are the
+    // collapsible buttons (aria-expanded), so the per-card quick-action
+    // buttons ("Naar doe nu" etc.) don't collide. "Wacht op verzending"
+    // (Queued) and "Verzendproblemen" (Problems) are intentionally not
+    // asserted: they only render when there are scheduled/failed posts.
+    for (const label of ['Doe nu', 'Nieuw', 'Backlog', 'Bubble up in de toekomst', 'Voltooid']) {
+      await expect(
+        page.locator('button[aria-expanded]', { hasText: new RegExp(label, 'i') }),
+      ).toBeVisible();
     }
   });
 
@@ -75,6 +118,17 @@ test.describe('Focus-view', () => {
     // https) — assert either is acceptable.
     const breadcrumbLink = page.locator('a[href*="/channels/"]').first();
     await expect(breadcrumbLink).toHaveAttribute('href', /^(https|mattermost):\/\//);
+  });
+
+  test('inbox-kaart heeft role=button + data-card-id + tabindex=0', async ({ page }) => {
+    await login(page);
+    await seedInboxCards(page);
+    await page.goto('/');
+
+    const card = page.locator('nldd-card[data-card-id]').first();
+    await expect(card).toBeVisible();
+    await expect(card).toHaveAttribute('role', 'button');
+    await expect(card).toHaveAttribute('tabindex', '0');
   });
 
   test('zoekbalk laat sectie dicht als geen hits in collapsed sectie', async ({ page }) => {

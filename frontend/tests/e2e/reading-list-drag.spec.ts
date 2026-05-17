@@ -85,4 +85,35 @@ test.describe('ReadingList drag-reorder', () => {
       page.getByRole('button', { name: /Bubble up in de toekomst/i }),
     ).toBeVisible();
   });
+
+  test('leeslijst-kaart heeft role=article + data-card-id + tabindex=0', async ({ page }) => {
+    await page.goto('/leeslijst');
+
+    // Wait for at least one reading-list card to appear.
+    const card = page.locator('nldd-card[data-card-id]').first();
+    await expect(card).toBeVisible({ timeout: 5000 });
+
+    await expect(card).toHaveAttribute('role', 'article');
+    await expect(card).toHaveAttribute('tabindex', '0');
+  });
+
+  test('"Markeer als gelezen" wisselt naar "Naar nog te lezen" na klik', async ({ page }) => {
+    await page.goto('/leeslijst');
+
+    const card = page.locator('nldd-card[data-card-id]').first();
+    await expect(card).toBeVisible({ timeout: 5000 });
+
+    // Before marking as read: button shows "Markeer als gelezen".
+    const markReadBtn = card.getByRole('button', { name: 'Markeer als gelezen' });
+    await expect(markReadBtn).toBeVisible();
+    await markReadBtn.click();
+
+    // After marking as read the card moves to the Gelezen section. Open it
+    // by clicking the section header and then check the button label changed.
+    const gelazenHeader = page.getByRole('button', { name: /^Gelezen/i });
+    await gelazenHeader.click();
+    await expect(
+      page.locator('nldd-card[data-card-id]').getByRole('button', { name: 'Naar nog te lezen' }).first(),
+    ).toBeVisible({ timeout: 5000 });
+  });
 });

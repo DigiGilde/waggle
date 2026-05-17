@@ -86,6 +86,9 @@ gedocumenteerd.
   testdata, met harde beveiliging tegen draaien tegen productie. Deze
   dev-hulpmiddelen zitten niet in de productie-build. De norm voor
   testdata staat nu in de projectdocumentatie.
+- Inbox en leeslijst delen nu een kaart- en lijst-implementatie in
+  plaats van twee bijna-identieke kopieen; weergave en gedrag zijn
+  ongewijzigd.
 
 ## 2026-05-12
 

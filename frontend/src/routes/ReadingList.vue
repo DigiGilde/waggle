@@ -3,8 +3,9 @@ import { defineAsyncComponent } from 'vue';
 
 import { useReadingList } from '../api/hooks';
 import { useSelectedCard } from '../composables/useSelectedCard';
-import ReadingListView from '../components/readinglist/ReadingListView.vue';
+import CardListView from '../components/cards/CardListView.vue';
 import TopNav from '../components/topnav/TopNav.vue';
+import { readingListCardListConfig } from '../components/cards/cardListConfig';
 
 // See Inbox.vue: modal is async-loaded so Tiptap/ProseMirror stay out
 // of the eagerly-loaded shared chunk.
@@ -22,9 +23,10 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
   <div class="page-shell">
     <TopNav :show-search="true" />
     <div v-if="isLoading" :class="$style.loading">Items laden...</div>
-    <ReadingListView
+    <CardListView
       v-else
       :cards="data?.items ?? []"
+      :config="readingListCardListConfig"
       @open-card="openCard"
     />
     <CardDetailsModal

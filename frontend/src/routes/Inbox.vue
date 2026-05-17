@@ -4,8 +4,9 @@ import { computed, defineAsyncComponent } from 'vue';
 import { useAccounts, useCards, useReadingList } from '../api/hooks';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import EmptyState from '../components/cards/EmptyState.vue';
-import InboxView from '../components/inbox/InboxView.vue';
+import CardListView from '../components/cards/CardListView.vue';
 import TopNav from '../components/topnav/TopNav.vue';
+import { inboxCardListConfig } from '../components/cards/cardListConfig';
 
 // Lazy-load the modal: defers Tiptap, ProseMirror, and the rest of the
 // composer stack until the user actually opens a card. Trims about half
@@ -38,10 +39,11 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
     <TopNav :show-search="!cards.isLoading.value && hasCards" />
     <div v-if="cards.isLoading.value" :class="$style.loading">Items laden...</div>
     <EmptyState v-else-if="!hasCards && !mmConnected" />
-    <InboxView
+    <CardListView
       v-else
       :cards="cards.data.value?.items ?? []"
       :context-cards="readingList.data.value?.items ?? []"
+      :config="inboxCardListConfig"
       @open-card="openCard"
     />
     <CardDetailsModal
