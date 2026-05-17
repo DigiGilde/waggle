@@ -9,16 +9,31 @@ concurrency:
   group: ci-${{ forgejo.ref }}
   cancel-in-progress: true
 
+env:
+  # renovate: datasource=github-releases depName=astral-sh/uv
+  UV_VERSION: 0.11.14
+  # sha256 of uv-x86_64-unknown-linux-gnu.tar.gz - refresh on bump,
+  # or the install step fails closed.
+  UV_SHA256: f3b623eb0e6141a7053d571d59a0bdc341e0f238ea8f5f0b4815ddbec9a2a296
+
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: Install uv
+      - name: Install uv (pinned binary, sha256-verified)
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          f="uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSL -o "$tmp/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          echo "${UV_SHA256}  $tmp/$f" | sha256sum -c -
+          tar xzf "$tmp/$f" -C "$tmp"
+          mkdir -p "$HOME/.local/bin"
+          install -m755 "$tmp/uv-x86_64-unknown-linux-gnu/uv" "$tmp/uv-x86_64-unknown-linux-gnu/uvx" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm -rf "$tmp"
 
       - name: Sync backend deps (ruff)
         working-directory: backend
@@ -33,12 +48,20 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: Install uv
+      - name: Install uv (pinned binary, sha256-verified)
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          f="uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSL -o "$tmp/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          echo "${UV_SHA256}  $tmp/$f" | sha256sum -c -
+          tar xzf "$tmp/$f" -C "$tmp"
+          mkdir -p "$HOME/.local/bin"
+          install -m755 "$tmp/uv-x86_64-unknown-linux-gnu/uv" "$tmp/uv-x86_64-unknown-linux-gnu/uvx" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm -rf "$tmp"
 
       - name: Sync deps
         run: uv sync
@@ -57,7 +80,7 @@ jobs:
             --junitxml=junit.xml
 
       - name: Upload coverage XML
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3.2.1
         if: always()
         with:
           name: backend-coverage
@@ -65,7 +88,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload junit XML (failure diagnostics)
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3.2.1
         if: always()
         with:
           name: backend-junit
@@ -82,7 +105,7 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
       # Install postgresql server natively on the runner. We tried both
       # services: (health-check times out - Forgejo runner's network bridging
@@ -111,10 +134,18 @@ jobs:
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE USER waggle WITH PASSWORD 'waggle' SUPERUSER;\""
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE DATABASE waggle OWNER waggle;\""
 
-      - name: Install uv
+      - name: Install uv (pinned binary, sha256-verified)
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          f="uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSL -o "$tmp/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          echo "${UV_SHA256}  $tmp/$f" | sha256sum -c -
+          tar xzf "$tmp/$f" -C "$tmp"
+          mkdir -p "$HOME/.local/bin"
+          install -m755 "$tmp/uv-x86_64-unknown-linux-gnu/uv" "$tmp/uv-x86_64-unknown-linux-gnu/uvx" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm -rf "$tmp"
 
       - name: Sync deps
         run: uv sync
@@ -130,9 +161,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           # Vite 8 requires node 20.19+ or 22.12+; pinning to 22 to avoid
           # patch-version drift on cached runner installs.
@@ -157,16 +188,24 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
 
-      - name: Install uv
+      - name: Install uv (pinned binary, sha256-verified)
         run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          f="uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSL -o "$tmp/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          echo "${UV_SHA256}  $tmp/$f" | sha256sum -c -
+          tar xzf "$tmp/$f" -C "$tmp"
+          mkdir -p "$HOME/.local/bin"
+          install -m755 "$tmp/uv-x86_64-unknown-linux-gnu/uv" "$tmp/uv-x86_64-unknown-linux-gnu/uvx" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm -rf "$tmp"
 
       - name: Sync backend deps
         working-directory: backend

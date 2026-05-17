@@ -295,6 +295,37 @@ async def test_get_mm_client_handles_null_meta(session) -> None:
     assert exc.value.status_code == 500
 
 
+async def test_get_mm_client_500_when_base_url_unsafe_ssrf(session) -> None:
+    """A base_url that fails SSRF validation -> 500 without leaking the URL.
+
+    Legacy rows from older Waggle releases can hold a base_url that bypassed
+    the PUT-time schema gate, so this branch stays reachable.
+    """
+    from waggle.crypto import encrypt_token
+
+    user = User(oidc_sub="kc-mm-ssrf", email="m6@example.com")
+    session.add(user)
+    await session.flush()
+
+    s = get_settings()
+    secret = s.secret_key.get_secret_value()
+    acct = ConnectedAccount(
+        user_id=user.id,
+        provider="mattermost",
+        token_encrypted=encrypt_token("token-x", secret),
+        meta={"base_url": "http://127.0.0.1/api/v4"},
+        status="ok",
+    )
+    session.add(acct)
+    await session.flush()
+
+    with pytest.raises(HTTPException) as exc:
+        await get_mm_client_for_user(session=session, settings=s, user=user)
+    assert exc.value.status_code == 500
+    assert exc.value.detail == "base_url invalid"
+    assert "127.0.0.1" not in str(exc.value.detail)
+
+
 # ---------------------------------------------------------------------------
 # _ip_hash
 # ---------------------------------------------------------------------------

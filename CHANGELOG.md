@@ -3,6 +3,22 @@
 Alle noemenswaardige wijzigingen aan Waggle worden in dit bestand
 gedocumenteerd.
 
+## Unreleased
+
+### Onder de motorkap
+
+- Toeleveringsketen-hardening: GitHub Actions, container-basisimages en
+  de security-tools (trivy, syft, uv) in CI verankeren nu altijd op een
+  onveranderlijke hash - nooit meer een kaal versienummer. Trivy en uv
+  draaien waar mogelijk als digest-gepinde container; syft wordt
+  geverifieerd tegen een vooraf in de repo vastgelegde sha256. Wijkt een
+  hash af, dan stopt de build met een fout. Renovate houdt de digests
+  bij. Geen zichtbare wijziging.
+- De gedeelde Mattermost-clientfabriek valideert nu, net als het
+  avatar-pad, de opgeslagen server-URL tegen interne adressen
+  (verdediging-in-de-diepte; bestaande accounts waren al niet
+  kwetsbaar). Geen zichtbare wijziging.
+
 ## 2026-05-17
 
 ### @-vermeldingen in antwoorden

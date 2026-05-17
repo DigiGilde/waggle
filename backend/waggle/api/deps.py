@@ -18,6 +18,7 @@ from ..crypto import decrypt_token
 from ..db import get_session
 from ..integrations import MattermostClient
 from ..models import ConnectedAccount, User
+from ..security import validate_base_url_safe
 
 
 async def db_session() -> AsyncIterator[AsyncSession]:
@@ -142,7 +143,8 @@ async def get_mm_client_for_user(
 ) -> MattermostClient:
     """Factory: build a MattermostClient for the current session-user's MM account.
 
-    Raises 404 if no MM account is connected, 500 if meta.base_url is missing.
+    Raises 404 if no MM account is connected, 500 if meta.base_url is missing
+    or fails SSRF validation.
     """
     q = select(ConnectedAccount).where(
         ConnectedAccount.provider == "mattermost",
@@ -155,6 +157,11 @@ async def get_mm_client_for_user(
     base_url = meta.get("base_url")
     if not base_url:
         raise HTTPException(status_code=500, detail="base_url missing")
+    try:
+        validate_base_url_safe(base_url)
+    except ValueError as exc:
+        # Defense-in-depth: do not echo the URL back in the response.
+        raise HTTPException(status_code=500, detail="base_url invalid") from exc
     token = decrypt_token(
         account.token_encrypted,
         settings.secret_key.get_secret_value(),

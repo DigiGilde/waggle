@@ -36,8 +36,8 @@ jobs:
       # copy-on-write layers instead of full per-layer copies. Faster builds,
       # less disk usage. Works because the `oci-build` runner is privileged.
       STORAGE_DRIVER: overlay
-      # renovate: datasource=github-releases depName=aquasecurity/trivy
-      TRIVY_VERSION: 0.70.0
+      # renovate: datasource=docker depName=ghcr.io/aquasecurity/trivy
+      TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
     steps:
       - name: Derive registry host + namespace
         # REGISTRY_HOST: strip scheme from server_url
@@ -103,28 +103,22 @@ jobs:
             --tag "${SHA_TAG}" \
             .
 
-      - name: Install trivy
-        # Direct binary install: Forgejo runner only mirrors `actions/*`
-        # namespace, aquasecurity/* is not reachable as a marketplace action.
-        # Version pinned via TRIVY_VERSION (Renovate bumps it).
-        run: |
-          curl -sL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
-            | tar xz -C /usr/local/bin trivy
-
       - name: Scan image for vulnerabilities
-        # No docker/podman/containerd socket in this job-container - export
-        # to tarball and scan that with `--input`. Fails on HIGH/CRITICAL
-        # CVEs (NeRDS 6.1, OWASP ASVS V15).
+        # trivy runs from its digest-pinned image via `buildah run` (this
+        # job is itself the buildah job and has no container daemon, so we
+        # cannot `docker run` it - and it cannot be a `container:` job).
+        # Scans the locally-built image before any push (NeRDS 6.1).
         run: |
           set -eu
-          IMAGE_TAG="${SHA_TAG}"
-          buildah push "$IMAGE_TAG" "docker-archive:/tmp/image-${{ matrix.service }}.tar:$IMAGE_TAG"
-          trivy image \
-            --input "/tmp/image-${{ matrix.service }}.tar" \
+          tar="/tmp/image-${{ matrix.service }}.tar"
+          buildah push "${SHA_TAG}" "docker-archive:${tar}:${SHA_TAG}"
+          ctr="$(buildah from "${TRIVY_IMAGE}")"
+          trap 'buildah rm "$ctr" >/dev/null 2>&1 || true; rm -f "$tar"' EXIT
+          buildah run -v /tmp:/tmp "$ctr" -- trivy image \
+            --input "$tar" \
             --severity HIGH,CRITICAL \
             --exit-code 1 \
             --ignore-unfixed
-          rm -f "/tmp/image-${{ matrix.service }}.tar"
 
       - name: Push image (sha + primary tag)
         run: |

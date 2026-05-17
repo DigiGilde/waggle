@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # ---- Stage 1: build SPA bundle ----
-FROM docker.io/node:20-alpine AS build
+FROM docker.io/node:20.20.2-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS build
 
 WORKDIR /app
 
@@ -14,10 +14,8 @@ COPY frontend/ ./
 RUN npm run build
 
 # ---- Stage 2: nginx-unprivileged runtime ----
-# `stable-alpine-slim` is the smallest official tag: ~10MB smaller image,
-# faster cold-start, fewer attack-surface packages. Renovate bumps this
-# (see renovate.json).
-FROM docker.io/nginxinc/nginx-unprivileged:stable-alpine-slim AS runtime
+# alpine-slim is the smallest official variant (~10MB smaller, fewer packages).
+FROM docker.io/nginxinc/nginx-unprivileged:1.30.1-alpine-slim@sha256:e5e0b92bdea32d4999b67c722172abbf3d82db18d033f291adc0942d74c34626 AS runtime
 
 # Built bundle.
 COPY --from=build /app/dist /usr/share/nginx/html
