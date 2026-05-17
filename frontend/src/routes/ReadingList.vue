@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue';
+import { defineAsyncComponent, watch } from 'vue';
+import { useQueryClient } from '@tanstack/vue-query';
 
 import { useReadingList } from '../api/hooks';
+import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
 import TopNav from '../components/topnav/TopNav.vue';
@@ -14,6 +16,18 @@ const CardDetailsModal = defineAsyncComponent(
 );
 
 const { data, isLoading } = useReadingList();
+
+// Warm the @-mention cache per channel when the list arrives, so rows
+// paint already-resolved (no per-card delay/reflow).
+const qc = useQueryClient();
+watch(
+  () => data.value?.items,
+  (items) => {
+    if (items && items.length) prefetchMentionsForCards(qc, items);
+  },
+  { immediate: true },
+);
+
 const { selected, open: openCard, close: closeCard } = useSelectedCard(
   () => data.value?.items ?? [],
 );

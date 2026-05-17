@@ -74,6 +74,19 @@ export interface MentionCandidatesResponse {
   users: MentionCandidate[];
 }
 
+export interface ResolvedMentionUser {
+  user_id: string;
+  username: string;
+  display_name: string;
+  avatar_version: number;
+  position: string;
+}
+
+export interface ResolveMentionsResponse {
+  // Keyed by lowercase username; absent = not a channel member -> stay literal.
+  users: Record<string, ResolvedMentionUser>;
+}
+
 export interface ThreadResponse {
   messages: ThreadMessage[];
   root_post_id: string;

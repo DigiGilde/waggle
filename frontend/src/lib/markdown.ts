@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
 import { emojiFromName } from './emojiLookup';
+import { substituteMentions, type MentionMap } from './mentions';
 
 // Marked config: GFM, line-breaks, no HTML embed (DOMPurify will strip anyway).
 marked.setOptions({ gfm: true, breaks: true });
@@ -13,6 +14,18 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'A') {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noopener noreferrer');
+  }
+});
+
+// XSS gate: keep class/data-mm-user ONLY for the exact values the mention
+// pass injects; any other class=/data-* in a message is still stripped.
+const MM_USER_RE = /^[a-z0-9._-]{1,64}$/;
+const MM_CLASS = new Set(['mm-mention', 'mm-mention mm-special']);
+DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
+  if (data.attrName === 'class' && MM_CLASS.has(data.attrValue)) {
+    data.forceKeepAttr = true;
+  } else if (data.attrName === 'data-mm-user' && MM_USER_RE.test(data.attrValue)) {
+    data.forceKeepAttr = true;
   }
 });
 
@@ -52,8 +65,9 @@ const RELAX_RULES: ReadonlyArray<RegExp> = [
 ];
 
 // Code spans / fenced blocks: their content is verbatim and must never be
-// rewritten (a literal `arr**2 **x` in code stays as typed).
-const CODE_SEGMENT_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^`\n]*`+/g;
+// rewritten (a literal `arr**2 **x` in code stays as typed). Shared with the
+// mention pass so `@user` in code is also left alone.
+export const CODE_SEGMENT_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`+[^`\n]*`+/g;
 
 /**
  * Move whitespace that sits just inside a strong/strikethrough delimiter
@@ -79,9 +93,13 @@ export function relaxMattermostEmphasis(src: string): string {
  * Parse markdown into sanitized HTML that is safe to render via
  * `dangerouslySetInnerHTML`. Shared pipeline used by both the card-details
  * modal and the reading-list preview to avoid duplicated config.
+ *
+ * `mentions` (optional): matching `@username` tokens become styled buttons.
+ * The substitution injects HTML; DOMPurify below is the trust boundary.
  */
-export function renderSafeMarkdown(src: string): string {
-  const withEmoji = relaxMattermostEmphasis(emojify(src));
+export function renderSafeMarkdown(src: string, mentions?: MentionMap): string {
+  let withEmoji = relaxMattermostEmphasis(emojify(src));
+  if (mentions) withEmoji = substituteMentions(withEmoji, mentions);
   const raw = marked.parse(withEmoji) as string;
   return DOMPurify.sanitize(raw, {
     ALLOWED_TAGS: [
@@ -91,6 +109,10 @@ export function renderSafeMarkdown(src: string): string {
       // GFM task-list checkboxes (rendered by marked inside <li>). Static only:
       // users can't toggle them in a rendered post — MM behaves the same way.
       'input',
+      // mention markup: <button class="mm-mention"> (resolved) +
+      // <span class="mm-mention mm-special"> (@here/@channel/@all). class/
+      // data-mm-user are gated by the hook above; `type` already allowed.
+      'span', 'button',
     ],
     ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled'],
   });

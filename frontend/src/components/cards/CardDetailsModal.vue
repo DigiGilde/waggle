@@ -14,7 +14,9 @@ import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useSettings, useThread, useUpdateNotes } from '../../api/hooks';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { useImageLightbox } from '../../composables/useImageLightbox';
+import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useFocusTrap } from '../../composables/useFocusTrap';
+import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import type { Card, MattermostSourceData } from '../../types/api';
@@ -27,6 +29,7 @@ import ReactionBar from '../composer/ReactionBar.vue';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import CardActions from './CardActions.vue';
 import ThreadView from './ThreadView.vue';
+import MentionProfilePopover from './MentionProfilePopover.vue';
 
 const props = defineProps<{
   card: Card;
@@ -50,6 +53,18 @@ const sd = computed(() => props.card.source_data as MattermostSourceData);
 
 const settings = useSettings();
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
+const mentions = useMessageMentions({
+  cardId: () => props.card.id,
+  channelId: () => sd.value.channel_id,
+  texts: () => [sd.value.message],
+  permalink: () => sd.value.permalink,
+  scheme: () => scheme.value,
+});
+const {
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMentionPopover(() => mentions.value);
 
 const sourceLink = computed(() => {
   const url = sd.value.permalink ? toMmUrl(sd.value.permalink, scheme.value) : null;
@@ -186,13 +201,20 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
         </button>
 
         <!-- Thread view when expanded -->
-        <ThreadView v-if="threadOpen" :card-id="card.id" />
+        <ThreadView
+          v-if="threadOpen"
+          :card-id="card.id"
+          :channel-id="sd.channel_id"
+          :permalink="sd.permalink"
+          :scheme="scheme"
+        />
 
         <!-- Message + attachments when not showing thread -->
         <template v-else>
           <div
+            :ref="bindMentions"
             :class="$style.message"
-            v-html="renderSafeMarkdown(sd.message)"
+            v-html="renderSafeMarkdown(sd.message, mentions)"
           />
 
           <!-- Image attachments -->
@@ -281,6 +303,13 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
         />
       </div>
     </div>
+
+    <MentionProfilePopover
+      v-if="mentionPopover"
+      :user="mentionPopover.user"
+      :anchor="mentionPopover.anchor"
+      @close="closeMentionPopover"
+    />
   </div>
 </template>
 

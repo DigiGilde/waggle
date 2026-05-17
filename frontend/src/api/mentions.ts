@@ -1,7 +1,19 @@
-import type { Ref } from 'vue';
-import { useQuery, type UseQueryReturnType } from '@tanstack/vue-query';
+import { computed, type Ref } from 'vue';
+import {
+  useQuery,
+  type QueryClient,
+  type UseQueryReturnType,
+} from '@tanstack/vue-query';
 
-import type { MentionCandidate, MentionCandidatesResponse } from '../types/api';
+import type {
+  Card,
+  MattermostSourceData,
+  MentionCandidate,
+  MentionCandidatesResponse,
+  ResolveMentionsResponse,
+} from '../types/api';
+import { readResolvedMentions, writeResolvedMentions } from '../lib/mentionCache';
+import { extractMentionUsernames } from '../lib/mentions';
 import { api } from './client';
 
 /**
@@ -27,4 +39,96 @@ export function useMentionCandidates(
     retry: false,
     placeholderData: (prev) => prev,
   });
+}
+
+type ResolvedUsers = ResolveMentionsResponse['users'];
+
+// Shared by the hook + the list prefetch. Endpoint is card-addressed but
+// resolution is channel-scoped, so the result is channel-keyed/cached here
+// (the single place results are persisted).
+async function fetchResolved(
+  cardId: string,
+  channelId: string,
+  sortedNames: string[],
+): Promise<ResolvedUsers> {
+  const res = await api.get<ResolveMentionsResponse>(
+    `/api/mm/cards/${cardId}/resolve-mentions?names=${encodeURIComponent(
+      sortedNames.join(','),
+    )}`,
+    { skipAuthRedirect: true },
+  );
+  writeResolvedMentions(channelId, res.users);
+  return res.users;
+}
+
+function resolveKey(channelId: string, sortedJoined: string) {
+  return ['resolve-mentions', channelId, sortedJoined] as const;
+}
+
+/**
+ * Channel-scoped resolution of `@username` tokens (only channel members
+ * come back - privacy). Channel-keyed so cards in a channel share the
+ * cache; callers pass only the missing names. Disabled when none missing.
+ */
+export function useResolvedMentions(
+  cardId: string,
+  channelId: string,
+  names: Ref<string[]>,
+): UseQueryReturnType<ResolvedUsers, Error> {
+  const sortedJoined = computed(() => [...names.value].sort().join(','));
+  return useQuery({
+    queryKey: ['resolve-mentions', channelId, sortedJoined] as const,
+    queryFn: () => fetchResolved(cardId, channelId, sortedJoined.value.split(',')),
+    enabled: computed(() => sortedJoined.value.length > 0),
+    staleTime: 5 * 60_000,
+    retry: false,
+    placeholderData: (prev) => prev,
+  });
+}
+
+/** Fire-and-forget prefetch so rows paint resolved; errors swallowed. */
+export function prefetchResolvedMentions(
+  qc: QueryClient,
+  cardId: string,
+  channelId: string,
+  names: string[],
+): void {
+  const sorted = [...new Set(names)].sort();
+  if (sorted.length === 0 || !channelId) return;
+  void qc
+    .prefetchQuery({
+      queryKey: resolveKey(channelId, sorted.join(',')),
+      queryFn: () => fetchResolved(cardId, channelId, sorted),
+      staleTime: 5 * 60_000,
+      retry: false,
+    })
+    .catch(() => undefined);
+}
+
+/**
+ * Warm the cache for a card list: one request per distinct channel for its
+ * still-uncached mentioned usernames. Fully-cached lists cost no requests.
+ */
+export function prefetchMentionsForCards(qc: QueryClient, cards: Card[]): void {
+  const byChannel = new Map<string, { cardId: string; names: Set<string> }>();
+  for (const c of cards) {
+    if (c.source !== 'mattermost') continue;
+    const sd = c.source_data as MattermostSourceData;
+    const channelId = sd?.channel_id;
+    if (!channelId || !sd?.message) continue;
+    const names = extractMentionUsernames(sd.message);
+    if (names.length === 0) continue;
+    let g = byChannel.get(channelId);
+    if (!g) {
+      g = { cardId: c.id, names: new Set<string>() };
+      byChannel.set(channelId, g);
+    }
+    for (const n of names) g.names.add(n);
+  }
+  for (const [channelId, g] of byChannel) {
+    const { missing } = readResolvedMentions(channelId, [...g.names]);
+    if (missing.length > 0) {
+      prefetchResolvedMentions(qc, g.cardId, channelId, missing);
+    }
+  }
 }

@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent, watch } from 'vue';
+import { useQueryClient } from '@tanstack/vue-query';
 
 import { useAccounts, useCards, useReadingList } from '../api/hooks';
+import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
@@ -21,6 +23,17 @@ const cards = useCards();
 // scheduled posts that originate from a reading-list card.
 const readingList = useReadingList();
 const accounts = useAccounts();
+
+// Warm the @-mention cache per channel as soon as the list arrives, so
+// rows paint already-resolved (no per-card delay/reflow).
+const qc = useQueryClient();
+watch(
+  () => cards.data.value?.items,
+  (items) => {
+    if (items && items.length) prefetchMentionsForCards(qc, items);
+  },
+  { immediate: true },
+);
 
 const accountList = computed(() => accounts.data.value?.accounts ?? []);
 const mmConnected = computed(() =>

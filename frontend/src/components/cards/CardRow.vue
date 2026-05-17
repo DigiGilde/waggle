@@ -7,6 +7,8 @@ import {
 } from '../../api/hooks';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { useImageLightbox } from '../../composables/useImageLightbox';
+import { useMentionPopover } from '../../composables/useMentionPopover';
+import { useMessageMentions } from '../../composables/useMessageMentions';
 import { useMmSourceMeta } from '../../composables/useMmSourceMeta';
 import { mmSchemeFor } from '../../lib/mmLinks';
 import { formatRelative, formatUntil } from '../../lib/timeFormat';
@@ -15,6 +17,7 @@ import BubbleMenuButton from './BubbleMenuButton.vue';
 import CardShell from './CardShell.vue';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
 import ImageLightbox from './ImageLightbox.vue';
+import MentionProfilePopover from './MentionProfilePopover.vue';
 import { initials } from './cardViewUtils';
 import type { CardRowConfig, CardRowActionCtx, CardRowBuckets } from './cardListConfig';
 
@@ -48,6 +51,18 @@ const {
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
 const meta = useMmSourceMeta(() => props.card, () => scheme.value);
 const sd = computed(() => meta.value.sd);
+const mentions = useMessageMentions({
+  cardId: () => props.card.id,
+  channelId: () => sd.value.channel_id,
+  texts: () => [sd.value.message],
+  permalink: () => sd.value.permalink,
+  scheme: () => scheme.value,
+});
+const {
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMentionPopover(() => mentions.value);
 
 // ---------------------------------------------------------------------------
 // Lifecycle-state buckets (drive status pills + quick-actions)
@@ -179,6 +194,12 @@ const expanded = ref(false);
 const clamped = ref(false);
 const bodyElRef = ref<HTMLElement | null>(null);
 const avatarError = ref(false);
+
+// Reading-list body element doubles as the mention-click delegation root.
+function setBodyEl(el: unknown) {
+  bodyElRef.value = el instanceof HTMLElement ? el : null;
+  bindMentions(el);
+}
 
 function measureClamp() {
   if (props.config.bodyClamp !== 'measure') return;
@@ -323,8 +344,9 @@ const isDimmed = computed(() => {
       </div>
 
       <div
+        :ref="bindMentions"
         :class="$style.message"
-        v-html="renderSafeMarkdown(sd.message ?? '')"
+        v-html="renderSafeMarkdown(sd.message ?? '', mentions)"
         @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
       />
 
@@ -437,9 +459,9 @@ const isDimmed = computed(() => {
       </div>
 
       <div
-        ref="bodyElRef"
+        :ref="setBodyEl"
         :class="[$style.rowBody, $style.rowBodyMarkdown, expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
-        v-html="renderSafeMarkdown(meta.sd.message ?? '')"
+        v-html="renderSafeMarkdown(meta.sd.message ?? '', mentions)"
       />
 
       <button
@@ -452,6 +474,13 @@ const isDimmed = computed(() => {
         {{ expanded ? 'Inklappen ↑' : 'Meer lezen ↓' }}
       </button>
     </template>
+
+    <MentionProfilePopover
+      v-if="mentionPopover"
+      :user="mentionPopover.user"
+      :anchor="mentionPopover.anchor"
+      @close="closeMentionPopover"
+    />
   </CardShell>
 </template>
 
@@ -484,7 +513,9 @@ const isDimmed = computed(() => {
   flex: 1;
   font-size: var(--text-sm);
   color: var(--semantics-content-secondary-color);
-  overflow: hidden;
+  /* clip+margin (not hidden) so the breadcrumb link focus ring isn't cut. */
+  overflow: clip;
+  overflow-clip-margin: 4px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -719,7 +750,9 @@ const isDimmed = computed(() => {
 .rowCrumbItem {
   font-weight: var(--font-weight-normal);
   white-space: nowrap;
-  overflow: hidden;
+  /* see .sourceLabel: keep the breadcrumb-link focus ring visible */
+  overflow: clip;
+  overflow-clip-margin: 4px;
   text-overflow: ellipsis;
   max-width: 14rem;
 }

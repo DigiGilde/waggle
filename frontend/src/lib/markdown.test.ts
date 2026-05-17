@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 
 import { renderSafeMarkdown } from './markdown';
+import type { ResolvedMention } from './mentions';
+
+function rm(displayName: string, url: string | null): ResolvedMention {
+  return {
+    username: displayName.toLowerCase(),
+    userId: 'u',
+    displayName,
+    position: '',
+    avatarVersion: 0,
+    url,
+  };
+}
 
 describe('renderSafeMarkdown', () => {
   it('strips class attributes from inline HTML', () => {
@@ -75,6 +87,73 @@ describe('renderSafeMarkdown', () => {
       expect(out).toMatch(/<pre>/);
       expect(out).toContain('a **2 **b');
       expect(out).not.toMatch(/<strong>/);
+    });
+  });
+
+  describe('@-mention resolution (issue #164)', () => {
+    it('renders a resolved mention as a keyboard-operable button', () => {
+      const out = renderSafeMarkdown('hoi @alice!', {
+        alice: rm('Alice A', 'https://mm.example.org/t/messages/@alice'),
+      });
+      expect(out).toMatch(/<button type="button" class="mm-mention"/);
+      expect(out).toMatch(/data-mm-user="alice"/);
+      expect(out).toContain('@Alice A');
+      // the MM link lives in the profile card, never in the message markup
+      expect(out).not.toMatch(/href=/);
+    });
+
+    it('renders the mention as a button even without a URL', () => {
+      const out = renderSafeMarkdown('@bob said hi', { bob: rm('Bob B', null) });
+      expect(out).toMatch(
+        /<button type="button" class="mm-mention" data-mm-user="bob">@Bob B<\/button>/,
+      );
+    });
+
+    it('leaves unresolved / unknown mentions literal', () => {
+      const out = renderSafeMarkdown('@alice and @ghost', {
+        alice: rm('Alice A', null),
+      });
+      expect(out).toContain('@ghost');
+      expect(out).not.toMatch(/mm-mention[^>]*>@ghost/);
+    });
+
+    it('escapes a malicious display name (no XSS via mention)', () => {
+      const out = renderSafeMarkdown('@x here', {
+        x: rm('<img src=x onerror=alert(1)>', null),
+      });
+      // The payload survives only as inert, escaped text - never as a tag.
+      expect(out).not.toMatch(/<img/);
+      expect(out).toContain('&lt;img');
+    });
+
+    it('does not allow a non-mm-mention class through the gate', () => {
+      const out = renderSafeMarkdown('<span class="evil">hi</span>');
+      expect(out).not.toMatch(/class=/);
+      expect(out).toContain('hi');
+    });
+
+    it('is unchanged when no mention map is passed', () => {
+      const out = renderSafeMarkdown('hoi @alice');
+      expect(out).not.toMatch(/mm-mention/);
+      expect(out).toContain('@alice');
+    });
+
+    it('renders @here/@channel/@all as a non-interactive highlight', () => {
+      const out = renderSafeMarkdown('let op @here en @channel en @all', {});
+      expect(out).toContain('<span class="mm-mention mm-special">@here</span>');
+      expect(out).toContain('<span class="mm-mention mm-special">@channel</span>');
+      expect(out).toContain('<span class="mm-mention mm-special">@all</span>');
+      // Never an interactive control or a popover target.
+      expect(out).not.toMatch(/data-mm-user/);
+      expect(out).not.toMatch(/<(a|button) class="mm-mention/);
+    });
+
+    it('does not resolve a mention inside an inline code span', () => {
+      const out = renderSafeMarkdown('use `@alice` literally', {
+        alice: rm('Alice A', null),
+      });
+      expect(out).toMatch(/<code>@alice<\/code>/);
+      expect(out).not.toMatch(/mm-mention/);
     });
   });
 });

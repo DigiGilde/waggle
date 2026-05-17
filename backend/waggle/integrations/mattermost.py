@@ -95,6 +95,10 @@ class MMUserAutocomplete:
     # MM `last_picture_update` (ms epoch). 0 = never updated / missing. Used
     # as an avatar cache-busting version on the proxy URL (`?v=`).
     last_picture_update: int = 0
+    # Free-text job title from the MM profile. Already present in the
+    # members/search payload, so no extra per-user call is needed for the
+    # mention profile-card.
+    position: str = ""
 
 
 def _parse_mm_users(raw: object) -> list[MMUserAutocomplete]:
@@ -125,6 +129,7 @@ def _parse_mm_users(raw: object) -> list[MMUserAutocomplete]:
                 username=username,
                 display_name=display,
                 last_picture_update=int(lpu) if isinstance(lpu, int) else 0,
+                position=(u.get("position") or "").strip(),
             )
         )
     return out
@@ -299,6 +304,36 @@ class MattermostClient:
             if r.status_code >= 400:
                 raise MattermostError(f"channel members failed: HTTP {r.status_code}")
             return _parse_mm_users(r.json())[:limit]
+
+    async def resolve_channel_usernames(
+        self, channel_id: str, usernames: list[str], *, member_page: int = 200
+    ) -> dict[str, MMUserAutocomplete]:
+        """Resolve `@username` tokens to channel members, keyed by lowercase
+        username. Channel-scoped on purpose: a username that exists on the
+        server but is not a member of this channel resolves to nothing, so
+        the caller falls back to plain text and channel membership is never
+        leaked (same privacy stance as autocomplete_users / #153).
+
+        One members page covers the common case in a single call; usernames
+        not on that page (large channels) get a precise channel-scoped
+        search each, so resolution stays correct without paging every member.
+        """
+        wanted = {u.lower() for u in usernames if u}
+        if not wanted:
+            return {}
+
+        resolved: dict[str, MMUserAutocomplete] = {}
+        for m in await self.list_channel_members(channel_id, limit=member_page):
+            key = m.username.lower()
+            if key in wanted and key not in resolved:
+                resolved[key] = m
+
+        for name in wanted - resolved.keys():
+            for hit in await self.autocomplete_users(channel_id, name, limit=20):
+                if hit.username.lower() == name:
+                    resolved[name] = hit
+                    break
+        return resolved
 
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         now = time()

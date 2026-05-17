@@ -165,3 +165,34 @@ body,
   flex-direction: column;
   background: var(--semantics-surfaces-background-color);
 }
+
+/* Global (v-html markup, unreachable by scoped styles). Resolved mention =
+ * a real <button> reset to look like plain inline accent text. */
+.mm-mention {
+  /* strip native <button> chrome so it flows as inline text */
+  appearance: none;
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  vertical-align: baseline;
+  color: var(--semantics-links-color);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mm-mention:hover {
+  text-decoration: underline;
+}
+.mm-mention:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+/* @here/@channel/@all: highlighted but not a person - not interactive. */
+.mm-mention.mm-special {
+  cursor: default;
+}
+.mm-mention.mm-special:hover {
+  text-decoration: none;
+}

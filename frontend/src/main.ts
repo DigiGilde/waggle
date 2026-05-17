@@ -19,6 +19,7 @@ import App from './App.vue';
 import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
 import { api } from './api/client';
+import { clearMentionCache } from './lib/mentionCache';
 
 const routes: RouteRecordRaw[] = [
   { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue') },
@@ -102,6 +103,8 @@ app.use(VueQueryPlugin);
 // e.g. useSettings/useAccounts firing on /inloggen would otherwise abort
 // Login.vue's router.replace('/') after a successful submit.
 onAuthExpired(() => {
+  // session gone -> drop persisted personal data
+  clearMentionCache();
   if (router.currentRoute.value.meta.requiresAuth) {
     window.location.href = '/api/auth/login';
   }

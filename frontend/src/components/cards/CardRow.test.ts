@@ -12,6 +12,12 @@ vi.mock('../../api/hooks', () => ({
   useSettings: vi.fn(),
 }));
 
+// Stub mention resolution so the row mounts without a QueryClient (this
+// suite only exercises the avatar fallback).
+vi.mock('../../api/mentions', () => ({
+  useResolvedMentions: () => ({ data: { value: {} } }),
+}));
+
 vi.mock('./BubbleMenuButton.vue', () => ({
   default: { name: 'BubbleMenuButton', template: '<div />' },
 }));

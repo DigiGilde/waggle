@@ -3,6 +3,18 @@
 Alle noemenswaardige wijzigingen aan Waggle worden in dit bestand
 gedocumenteerd.
 
+## Unreleased
+
+### @-vermeldingen
+
+- Een `@naam` in een bewaard bericht of thread-reactie toont nu de echte
+  weergavenaam. Klik (of Enter) opent een kaartje met foto, functie en
+  een knop om de persoon in Mattermost te openen. Werkt met muis,
+  toetsenbord en schermlezer. Een onbekende of verwijderde gebruiker
+  blijft gewoon als `@naam` staan.
+- Herkenning blijft binnen het kanaal van de kaart; namen worden alleen
+  kort lokaal onthouden en bij uitloggen gewist.
+
 ## 2026-05-18
 
 ### Overig

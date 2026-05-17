@@ -27,6 +27,28 @@ export function toMmUrl(
 // instances are mounted under a subpath (e.g. https://example.org/chat/...).
 // Returns null on a malformed permalink or when channel_name is missing -
 // call-site renders plain text in that case.
+// MM "open DM with @user" URL (.../messages/@user), host/team derived from
+// the card permalink like parseMmLinks. Null on a malformed permalink.
+export function mentionUrl(
+  permalink: string | null | undefined,
+  username: string,
+  scheme: MmScheme,
+): string | null {
+  if (!permalink || !username) return null;
+  try {
+    const u = new URL(permalink);
+    const parts = u.pathname.split('/').filter(Boolean);
+    const plIdx = parts.indexOf('pl');
+    if (plIdx < 1) return null;
+    const team = parts[plIdx - 1];
+    const subpath = parts.slice(0, plIdx - 1).join('/');
+    const base = subpath ? `${scheme}://${u.host}/${subpath}` : `${scheme}://${u.host}`;
+    return `${base}/${team}/messages/@${encodeURIComponent(username)}`;
+  } catch {
+    return null;
+  }
+}
+
 export function parseMmLinks(
   sd: MattermostSourceData,
   scheme: MmScheme,

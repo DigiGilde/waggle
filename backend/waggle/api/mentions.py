@@ -28,6 +28,13 @@ _MAX_QUERY_LEN = 64
 _CANDIDATE_LIMIT = 20
 _MEMBER_LIMIT = 100
 
+# MM username charset. Resolution is a best-effort rendering aid, so an
+# out-of-charset token is dropped rather than failing the whole request.
+_USERNAME_PATTERN = re.compile(r"^[a-z0-9._-]{1,64}$")
+_MAX_RESOLVE_NAMES = 30
+# Special MM mentions are not users; never resolve them (#164 out of scope).
+_SPECIAL_MENTIONS = frozenset({"here", "channel", "all"})
+
 
 class MentionCandidate(BaseModel):
     id: str
@@ -38,6 +45,34 @@ class MentionCandidate(BaseModel):
 
 class MentionCandidatesResponse(BaseModel):
     users: list[MentionCandidate]
+
+
+class ResolvedMention(BaseModel):
+    user_id: str
+    username: str
+    display_name: str
+    # Drives the click-to-open profile card. avatar_version is the MM
+    # last_picture_update used as the avatar-proxy cache-buster.
+    avatar_version: int = 0
+    position: str = ""
+
+
+class ResolveMentionsResponse(BaseModel):
+    # Keyed by lowercase username; only channel-member matches are present so
+    # an absent key tells the frontend to keep the literal `@username`.
+    users: dict[str, ResolvedMention]
+
+
+async def _require_mm_card_channel(session: AsyncSession, card_id: str, user: User) -> str:
+    card = await session.get(Card, card_id)
+    if card is None or card.user_id != user.id:
+        raise HTTPException(status_code=404, detail="card not found")
+    if card.source != "mattermost":
+        raise HTTPException(status_code=400, detail="card is not a mattermost post")
+    channel_id = (card.source_data or {}).get("channel_id")
+    if not channel_id:
+        raise HTTPException(status_code=400, detail="card missing channel_id")
+    return channel_id
 
 
 @router.get(
@@ -56,15 +91,7 @@ async def mention_candidates(
     if not _QUERY_PATTERN.match(q):
         raise HTTPException(status_code=400, detail="invalid query")
 
-    card = await session.get(Card, card_id)
-    if card is None or card.user_id != user.id:
-        raise HTTPException(status_code=404, detail="card not found")
-    if card.source != "mattermost":
-        raise HTTPException(status_code=400, detail="card is not a mattermost post")
-
-    channel_id = (card.source_data or {}).get("channel_id")
-    if not channel_id:
-        raise HTTPException(status_code=400, detail="card missing channel_id")
+    channel_id = await _require_mm_card_channel(session, card_id, user)
 
     q = q.strip()
     # Bare `@` (empty query) -> channel members, so the composer can prefill
@@ -91,4 +118,64 @@ async def mention_candidates(
             )
             for c in candidates
         ]
+    )
+
+
+@router.get(
+    "/cards/{card_id}/resolve-mentions",
+    response_model=ResolveMentionsResponse,
+)
+@limiter.limit("60/minute")
+async def resolve_mentions(
+    request: Request,
+    card_id: str,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    client: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    names: Annotated[str, Query(max_length=2048)] = "",
+) -> ResolveMentionsResponse:
+    """Resolve `@username` tokens found in a card's displayed messages to
+    channel-member display-names. Channel-scoped on the saved card's own
+    channel (same privacy stance as mention-candidates). Best-effort: bad or
+    special tokens are dropped, unknown / non-member names are simply absent
+    so the frontend keeps the literal `@username`."""
+    channel_id = await _require_mm_card_channel(session, card_id, user)
+
+    wanted: list[str] = []
+    seen: set[str] = set()
+    for raw in names.split(","):
+        name = raw.strip().lower()
+        if (
+            name
+            and name not in seen
+            and name not in _SPECIAL_MENTIONS
+            and _USERNAME_PATTERN.match(name)
+        ):
+            seen.add(name)
+            wanted.append(name)
+        if len(wanted) >= _MAX_RESOLVE_NAMES:
+            break
+
+    if not wanted:
+        return ResolveMentionsResponse(users={})
+
+    try:
+        resolved = await client.resolve_channel_usernames(channel_id, wanted)
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
+    except Exception as e:  # noqa: BLE001 - sanitize upstream error
+        detail = f"mattermost error: {type(e).__name__}"
+        raise HTTPException(status_code=502, detail=detail) from None
+
+    return ResolveMentionsResponse(
+        users={
+            key: ResolvedMention(
+                user_id=u.id,
+                username=u.username,
+                display_name=u.display_name,
+                avatar_version=u.last_picture_update,
+                position=u.position,
+            )
+            for key, u in resolved.items()
+        }
     )

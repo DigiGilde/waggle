@@ -7,16 +7,39 @@ import { nextTick, reactive, ref, watch } from 'vue';
 
 import { useThread } from '../../api/hooks';
 import { useImageLightbox } from '../../composables/useImageLightbox';
+import { useMentionPopover } from '../../composables/useMentionPopover';
+import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
+import type { MmScheme } from '../../lib/mmLinks';
 import type { MattermostAttachment } from '../../types/api';
 import { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import ImageLightbox from './ImageLightbox.vue';
+import MentionProfilePopover from './MentionProfilePopover.vue';
 import ReactionBar from '../composer/ReactionBar.vue';
 
-const props = defineProps<{ cardId: string }>();
+const props = defineProps<{
+  cardId: string;
+  // From the parent card: channelId scopes the cache, permalink the links.
+  channelId?: string;
+  permalink?: string | null;
+  scheme?: MmScheme;
+}>();
 
 const { data, isLoading, isError, refetch } = useThread(props.cardId, true);
 const { isOpen, currentImage, openImage, close } = useImageLightbox();
+
+const mentions = useMessageMentions({
+  cardId: () => props.cardId,
+  channelId: () => props.channelId ?? null,
+  texts: () => (data.value?.messages ?? []).map((m) => m.message),
+  permalink: () => props.permalink ?? null,
+  scheme: () => props.scheme ?? 'https',
+});
+const {
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMentionPopover(() => mentions.value);
 
 const savedRef = ref<HTMLElement | null>(null);
 let hasScrolled = false;
@@ -80,7 +103,7 @@ function formatPosted(postedAt: string): string {
 
     <!-- Thread -->
     <template v-else>
-      <div :class="$style.scroll" role="group" aria-label="Thread-berichten">
+      <div :ref="bindMentions" :class="$style.scroll" role="group" aria-label="Thread-berichten">
         <ol :class="$style.list" role="list">
           <template v-for="msg in data.messages" :key="msg.post_id">
           <li
@@ -118,7 +141,7 @@ function formatPosted(postedAt: string): string {
             <div>
               <div
                 :class="$style.body"
-                v-html="renderSafeMarkdown(msg.message)"
+                v-html="renderSafeMarkdown(msg.message, mentions)"
               />
               <!-- Attachments -->
               <div
@@ -182,6 +205,13 @@ function formatPosted(postedAt: string): string {
         :on-close="close"
       />
     </template>
+
+    <MentionProfilePopover
+      v-if="mentionPopover"
+      :user="mentionPopover.user"
+      :anchor="mentionPopover.anchor"
+      @close="closeMentionPopover"
+    />
   </div>
 </template>
 

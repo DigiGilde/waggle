@@ -15,6 +15,7 @@ import {
   type SyncStatus,
   type ThreadResponse,
 } from '../types/api';
+import { clearMentionCache } from '../lib/mentionCache';
 import { api } from './client';
 
 export const qk = {
@@ -77,6 +78,8 @@ export function useLogout() {
     // leaving the session cookie valid.
     onSettled: () => {
       qc.clear();
+      // wipe persisted personal data too, not just the query cache
+      clearMentionCache();
       window.location.href = '/inloggen';
     },
   });

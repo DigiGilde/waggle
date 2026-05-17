@@ -1,0 +1,175 @@
+/**
+ * E2E for rendering @-mentions in a displayed MM message (issue #164).
+ *
+ * The e2e backend has no connected Mattermost account, so the real
+ * /resolve-mentions endpoint would 404. We stub it via page.route and assert
+ * the full frontend flow: the message body scans its `@username` tokens,
+ * a resolved one becomes a clickable name that opens a profile card, an
+ * unknown user stays literal, and @here is recognizable but non-interactive.
+ */
+import { expect, test } from '@playwright/test';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
+import { findCardIdBySourceId, login } from './fixtures/login';
+
+test('a resolved @-mention opens a profile card; unknown literal; @here recognizable', async ({
+  page,
+}) => {
+  await login(page);
+
+  const sourceId = 'e2e-src-mrender-' + process.pid;
+  const bundleCardId = 'e2e-card-mrender-' + process.pid;
+  const now = new Date().toISOString();
+
+  const bundle = {
+    format_version: 1,
+    exported_at: now,
+    encrypted: false,
+    data: {
+      cards: [
+        {
+          id: bundleCardId,
+          source: 'mattermost',
+          source_id: sourceId,
+          track: 'reading_list',
+          started_at: null,
+          completed_at: null,
+          position: 100,
+          bubble_up_at: null,
+          viewed_at: null,
+          source_data: {
+            post_id: 'e2e-post-mrender-' + process.pid,
+            channel_id: 'ch1',
+            channel_name: 'town-square',
+            team_name: 'team1',
+            permalink: 'https://example.com/team1/pl/post-mrender',
+            author_id: 'u1',
+            author_username: 'poster',
+            author_display_name: 'Post Author',
+            // @alice at the start (boundary `^`), an unknown user that must
+            // stay literal, and @here (recognizable but non-interactive).
+            message: '@alice hoi! cc @ghost en @here',
+            posted_at: now,
+            thread_root_id: null,
+          },
+          notes: '',
+          created_at: now,
+          updated_at: now,
+        },
+      ],
+      settings: {
+        sync_interval_seconds: 300,
+        theme: 'system',
+        open_links_in_desktop_app: false,
+      },
+    },
+  };
+
+  const tmpFile = path.join(os.tmpdir(), `waggle-e2e-mrender-${process.pid}.json`);
+  await fs.writeFile(tmpFile, JSON.stringify(bundle));
+
+  // Stub the channel-scoped resolution endpoint: alice is a channel member,
+  // ghost is not (absent from the map -> stays literal).
+  await page.route('**/api/mm/cards/*/resolve-mentions*', async (route) => {
+    await route.fulfill({
+      json: {
+        users: {
+          alice: {
+            user_id: 'mm-alice',
+            username: 'alice',
+            display_name: 'Alice Anderson',
+            avatar_version: 0,
+            position: 'Senior Engineer',
+          },
+        },
+      },
+    });
+  });
+  // The profile-card avatar would otherwise hit the real proxy.
+  const onePxPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAeImBZsAAAAASUVORK5CYII=',
+    'base64',
+  );
+  await page.route('**/api/mm/avatar/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'image/png', body: onePxPng }),
+  );
+
+  try {
+    await page.goto('/instellingen');
+    await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
+
+    const fileInput = page.getByLabel(/bestand selecteren/i);
+    await fileInput.setInputFiles(tmpFile);
+    await page.getByRole('radio', { name: /samenvoegen/i }).check();
+    await page.getByRole('button', { name: /start import/i }).first().click();
+    await expect(
+      page.getByRole('status').filter({ hasText: /voorvertoning geladen/i }),
+    ).toBeVisible({ timeout: 10_000 });
+    await page.getByRole('button', { name: /importeer/i }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: /import voltooid/i }),
+    ).toBeVisible({ timeout: 10_000 });
+
+    const dbCardId = await findCardIdBySourceId(page.context().request, sourceId);
+    await page.goto('/leeslijst');
+    const card = page.locator(`nldd-card[data-card-id="${dbCardId}"]`);
+    await expect(card).toBeVisible();
+
+    // Resolved mention: a real <button> (keyboard/SR-operable) showing
+    // the display name.
+    const rowMention = card.locator('button.mm-mention[data-mm-user="alice"]');
+    await expect(rowMention).toHaveText('@Alice Anderson');
+    // @here is recognizable but non-interactive (separate class, no data).
+    const special = card.locator('.mm-mention.mm-special');
+    await expect(special).toHaveText('@here');
+    await expect(special).toHaveCount(1);
+    // Unknown user stays literal (not wrapped).
+    await expect(card).toContainText('@ghost');
+    await expect(card.locator('[data-mm-user="ghost"]')).toHaveCount(0);
+
+    // Clicking the name opens the profile card (not the message link, and
+    // not the card-detail modal - the mention click is isolated).
+    await rowMention.click();
+    const popover = page.getByRole('dialog', { name: 'Profiel van Alice Anderson' });
+    await expect(popover).toBeVisible({ timeout: 5_000 });
+    await expect(popover).toContainText('Alice Anderson');
+    await expect(popover).toContainText('@alice');
+    await expect(popover).toContainText('Senior Engineer');
+    const mmLink = popover.getByRole('link', { name: /Open in Mattermost/i });
+    await expect(mmLink).toHaveAttribute(
+      'href',
+      'https://example.com/team1/messages/@alice',
+    );
+    await expect(mmLink).toHaveAttribute('target', '_blank');
+    // The card-detail modal did not open from the mention click.
+    await expect(
+      page.getByRole('dialog').filter({ hasText: 'Mijn notities' }),
+    ).toHaveCount(0);
+
+    // The subtle close button dismisses it.
+    await popover.getByRole('button', { name: 'Sluiten' }).click();
+    await expect(popover).toBeHidden();
+
+    // Keyboard-operable (WCAG 2.1.1 / EN 301 549): focus the mention and
+    // open it with Enter. It must open ONLY the profile card - the Enter
+    // must not also bubble to the card and open the detail modal.
+    await rowMention.focus();
+    await expect(rowMention).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(popover).toBeVisible();
+    await expect(
+      page.getByRole('dialog').filter({ hasText: 'Mijn notities' }),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+
+    // The special @here is not interactive.
+    await special.click();
+    await expect(
+      page.getByRole('dialog', { name: /Profiel van/ }),
+    ).toHaveCount(0);
+  } finally {
+    await fs.unlink(tmpFile).catch(() => undefined);
+  }
+});
