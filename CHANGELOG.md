@@ -3,7 +3,7 @@
 Alle noemenswaardige wijzigingen aan Waggle worden in dit bestand
 gedocumenteerd.
 
-## Unreleased
+## 2026-05-18
 
 ### Overig
 
