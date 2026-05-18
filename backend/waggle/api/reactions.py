@@ -8,14 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..integrations.mattermost import (
     MattermostClient,
     MattermostTokenInvalidError,
 )
 from ..models import Card, User
 from .auth import limiter
-from .deps import db_session, get_mm_client_for_user, require_user
+from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 
 router = APIRouter(prefix="/api/cards", tags=["reactions"])
 
@@ -66,7 +66,7 @@ async def add_reaction(
     payload: AddReactionRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
     waggle_user: Annotated[User, Depends(require_user)],
-    mm: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
 ) -> AddReactionResponse:
     if get_settings().dry_run:
         raise HTTPException(
@@ -77,6 +77,7 @@ async def add_reaction(
             ),
         )
     card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
+    mm = await get_mm_client_for_card(session, settings, waggle_user.id, card.account_id)
     await _assert_post_in_card_thread(mm, card.source_id, post_id)
     user = await mm.verify_token()
 
@@ -100,7 +101,7 @@ async def remove_reaction(
     emoji: Annotated[str, Path(min_length=1, max_length=64, pattern=_EMOJI_NAME_PATTERN)],
     session: Annotated[AsyncSession, Depends(db_session)],
     waggle_user: Annotated[User, Depends(require_user)],
-    mm: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
 ) -> None:
     if get_settings().dry_run:
         raise HTTPException(
@@ -111,6 +112,7 @@ async def remove_reaction(
             ),
         )
     card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
+    mm = await get_mm_client_for_card(session, settings, waggle_user.id, card.account_id)
     await _assert_post_in_card_thread(mm, card.source_id, post_id)
     user = await mm.verify_token()
 

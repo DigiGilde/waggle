@@ -349,6 +349,27 @@ async def _insert_new_cards(
 
     card_id_map: dict[str, str] = {}
 
+    # Bundles intentionally exclude connected_accounts (auth-bound), so an
+    # imported card carries no server identity. If the user has exactly one
+    # Mattermost server connected, attach imports to it so the common
+    # single-server export/import round-trip keeps working. With zero or
+    # multiple servers we cannot disambiguate -> leave account_id NULL.
+    from ..models import ConnectedAccount
+
+    mm_accounts = (
+        (
+            await session.execute(
+                select(ConnectedAccount.id).where(
+                    ConnectedAccount.user_id == user_id,
+                    ConnectedAccount.provider == "mattermost",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    default_account_id = mm_accounts[0] if len(mm_accounts) == 1 else None
+
     existing_source_to_id: dict[str, str] = {}
     if mode == "merge":
         rows = (
@@ -371,6 +392,7 @@ async def _insert_new_cards(
             Card(
                 id=new_id,
                 user_id=user_id,
+                account_id=default_account_id,
                 source=record.source,
                 source_id=record.source_id,
                 track=record.track,
@@ -411,6 +433,14 @@ async def _insert_outgoing_posts(
     if not bundle.data.outgoing_posts:
         return
 
+    # An outbox row must send via the same server its card belongs to.
+    rows = (
+        await session.execute(
+            select(Card.id, Card.account_id).where(Card.id.in_(set(card_id_map.values())))
+        )
+    ).all()
+    card_account: dict[str, str | None] = {r[0]: r[1] for r in rows}
+
     if mode == "merge":
         # Build set of (card_id, idempotency_key) pairs already in DB for
         # this user, so we can skip duplicates on second-import.
@@ -439,6 +469,7 @@ async def _insert_outgoing_posts(
                 id=new_uuid(),
                 user_id=user_id,
                 card_id=new_card_id,
+                account_id=card_account.get(new_card_id),
                 state=record.state,
                 content=record.content,
                 scheduled_at=record.scheduled_at,

@@ -21,7 +21,7 @@ vi.mock('../api/hooks', () => ({
 vi.mock('../components/settings/AccountPanel.vue', () => ({
   default: {
     name: 'AccountPanel',
-    props: ['provider', 'account'],
+    props: ['provider'],
     emits: ['connected'],
     template: '<div data-testid="account-panel-stub" @click="$emit(\'connected\')" />',
   },

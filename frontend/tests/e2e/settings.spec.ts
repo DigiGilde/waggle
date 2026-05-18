@@ -6,10 +6,12 @@ test.describe('Settings', () => {
     await login(page);
     await page.goto('/instellingen');
 
-    // Use exact match to avoid strict-mode violation from multiple headings
-    // containing "Mattermost" (e.g. "Mattermost-koppeling" and "Mattermost").
-    await expect(page.getByRole('heading', { name: 'Mattermost', exact: true })).toBeVisible();
-    await expect(page.getByText('niet gekoppeld').first()).toBeVisible();
+    // Multi-server panel: the heading is "Mattermost-servers" and, with no
+    // server connected yet, the add-form is shown open by default.
+    await expect(
+      page.getByRole('heading', { name: 'Mattermost-servers', exact: true }),
+    ).toBeVisible();
+    await expect(page.getByText('Nog niet verbonden').first()).toBeVisible();
   });
 
   test('ongeldig token wordt afgewezen', async ({ page }) => {

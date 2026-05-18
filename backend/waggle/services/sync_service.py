@@ -21,7 +21,7 @@ from ..integrations import (
 from ..integrations.mattermost import MattermostError, MMChannel, MMPost
 from ..models import Card, ConnectedAccount, SyncLog
 from ..models.base import utcnow
-from ..security import validate_base_url_safe
+from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 
 log = structlog.get_logger(__name__)
@@ -158,7 +158,7 @@ async def sync_mattermost(
     waggle_user_id = account.user_id
     meta = account.meta or {}
     mm_user_id = meta.get("user_id")
-    base_url = meta.get("base_url")
+    base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not mm_user_id or not base_url:
         result.errors.append("account missing user_id/base_url")
         return result
@@ -182,9 +182,7 @@ async def sync_mattermost(
     try:
         flagged_ids = await client.list_flagged_post_ids(mm_user_id)
     except MattermostTokenInvalidError:
-        await account_service.mark_account_status(
-            session, waggle_user_id, "mattermost", "expired", "token invalid"
-        )
+        await account_service.mark_account_status(session, account, "expired", "token invalid")
         await _end_log(session, log_entry, status="error", error="token invalid")
         result.errors.append("token invalid")
         return result
@@ -196,8 +194,11 @@ async def sync_mattermost(
 
     flagged_set = set(flagged_ids)
 
-    # Fetch existing MM cards for this user.
-    q = select(Card).where(Card.user_id == waggle_user_id, Card.source == "mattermost")
+    # Fetch existing MM cards for THIS account only. Scoping by account_id
+    # keeps servers isolated: server A's sync must not see server B's cards
+    # as "existing" and wrongly auto-complete them when they fall out of
+    # A's flagged set.
+    q = select(Card).where(Card.account_id == account.id, Card.source == "mattermost")
     existing_cards = {c.source_id: c for c in (await session.execute(q)).scalars().all()}
 
     # Bulk-fetch every flagged post in a single call: new imports plus the
@@ -261,6 +262,7 @@ async def sync_mattermost(
         max_pos += 100
         card = Card(
             user_id=waggle_user_id,
+            account_id=account.id,
             source="mattermost",
             source_id=post_id,
             track="inbox",
@@ -361,9 +363,7 @@ async def sync_mattermost(
         result.auto_completed += 1
 
     if token_invalid:
-        await account_service.mark_account_status(
-            session, waggle_user_id, "mattermost", "expired", "token invalid"
-        )
+        await account_service.mark_account_status(session, account, "expired", "token invalid")
         await _end_log(session, log_entry, status="error", error="token invalid")
         result.errors.append("token invalid")
         return result
@@ -393,7 +393,7 @@ async def retry_cleanup(
     waggle_user_id = account.user_id
     meta = account.meta or {}
     mm_user_id = meta.get("user_id")
-    base_url = meta.get("base_url")
+    base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not mm_user_id or not base_url:
         return result
 
@@ -414,7 +414,7 @@ async def retry_cleanup(
 
     now = utcnow()
     q = select(Card).where(
-        Card.user_id == waggle_user_id,
+        Card.account_id == account.id,
         Card.source == "mattermost",
         Card.track == "inbox",
         Card.completed_at.isnot(None),
@@ -445,9 +445,7 @@ async def retry_cleanup(
         try:
             await client.unsave_post(mm_user_id, card.source_id)
         except MattermostTokenInvalidError:
-            await account_service.mark_account_status(
-                session, waggle_user_id, "mattermost", "expired", "token invalid"
-            )
+            await account_service.mark_account_status(session, account, "expired", "token invalid")
             await _end_log(
                 session, log_entry, status="error", error="token invalid", updated=processed
             )
@@ -511,15 +509,36 @@ async def run_full_cycle(session: AsyncSession, secret_key: str) -> list[SyncRes
 async def run_provider_sync(
     session: AsyncSession, user_id: str, provider: str, secret_key: str
 ) -> SyncResult:
+    """Manual sync of every connected server for a user+provider.
+
+    One expired/error server does not block the healthy ones; each is
+    synced independently and its outcome merged into the aggregate result.
+    """
+    agg = SyncResult(provider=provider)
     if provider != "mattermost":
-        return SyncResult(provider=provider, errors=["unsupported provider"])
-    q = select(ConnectedAccount).where(
-        ConnectedAccount.user_id == user_id,
-        ConnectedAccount.provider == "mattermost",
+        agg.errors.append("unsupported provider")
+        return agg
+    q = (
+        select(ConnectedAccount)
+        .where(
+            ConnectedAccount.user_id == user_id,
+            ConnectedAccount.provider == "mattermost",
+        )
+        .order_by(ConnectedAccount.created_at)
     )
-    account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != "ok":
-        return SyncResult(provider=provider, errors=["no account or expired"])
-    res = await sync_mattermost(session, account, secret_key)
+    accounts = list((await session.execute(q)).scalars().all())
+    if not accounts:
+        agg.errors.append("no account or expired")
+        return agg
+    for account in accounts:
+        if account.status != "ok":
+            continue
+        res = await sync_mattermost(session, account, secret_key)
+        agg.imported += res.imported
+        agg.updated += res.updated
+        agg.auto_completed += res.auto_completed
+        agg.cleanup_succeeded += res.cleanup_succeeded
+        agg.cleanup_failed += res.cleanup_failed
+        agg.errors.extend(res.errors)
     await session.commit()
-    return res
+    return agg

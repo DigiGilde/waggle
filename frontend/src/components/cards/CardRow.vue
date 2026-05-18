@@ -6,6 +6,7 @@ import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
 } from '../../api/hooks';
 import { renderSafeMarkdown } from '../../lib/markdown';
+import { useAccountBadge } from '../../composables/useAccountBadge';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
@@ -63,6 +64,7 @@ const {
   bind: bindMentions,
   close: closeMentionPopover,
 } = useMentionPopover(() => mentions.value);
+const serverBadge = useAccountBadge(() => props.card);
 
 // ---------------------------------------------------------------------------
 // Lifecycle-state buckets (drive status pills + quick-actions)
@@ -267,9 +269,13 @@ const isDimmed = computed(() => {
     <!-- ------------------------------------------------------------------ -->
     <template v-if="config.bodyStyleVariant === 'inbox'">
       <header :class="$style.headerRow">
-        <span :class="[$style.sourceIconInbox, $style.sourceMM]" aria-hidden="true">M</span>
         <span :class="$style.sourceLabel">
-          <MmSourceBreadcrumb :sd="sd" :scheme="scheme" />
+          <MmSourceBreadcrumb
+            :sd="sd"
+            :scheme="scheme"
+            :server="serverBadge?.label"
+            :server-url="serverBadge?.url"
+          />
         </span>
 
         <span v-if="showBubbledUpPill" :class="$style.bubbledBadge">bubbled up</span>
@@ -328,9 +334,9 @@ const isDimmed = computed(() => {
 
       <div :class="$style.metaRow">
         <img
-          v-if="meta.authorId && !avatarError"
+          v-if="meta.authorId && card.account_id && !avatarError"
           :class="$style.avatarImg"
-          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}`"
+          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`"
           alt=""
           loading="lazy"
           @error="avatarError = true"
@@ -371,13 +377,13 @@ const isDimmed = computed(() => {
         v-if="sd.auto_done_reason === 'externally_unsaved'"
         :class="$style.autoDoneNote"
       >
-        Automatisch voltooid - niet meer opgeslagen in Mattermost
+        Automatisch voltooid. Niet meer opgeslagen in Mattermost
       </div>
       <div
         v-if="sd.auto_done_reason === 'externally_deleted'"
         :class="$style.autoDoneNote"
       >
-        Automatisch voltooid - bericht verwijderd in Mattermost
+        Automatisch voltooid. Bericht verwijderd in Mattermost
       </div>
 
       <ImageLightbox
@@ -396,9 +402,13 @@ const isDimmed = computed(() => {
     <!-- ------------------------------------------------------------------ -->
     <template v-else>
       <div :class="$style.rowCrumb">
-        <span :class="[$style.sourceIconRL, $style.sourceMM]" aria-hidden="true">M</span>
         <span :class="$style.rowCrumbItem">
-          <MmSourceBreadcrumb :sd="meta.sd" :scheme="scheme" />
+          <MmSourceBreadcrumb
+            :sd="meta.sd"
+            :scheme="scheme"
+            :server="serverBadge?.label"
+            :server-url="serverBadge?.url"
+          />
         </span>
         <div :class="$style.rowActions">
           <template v-for="action in config.quickActions" :key="action.key">
@@ -435,9 +445,9 @@ const isDimmed = computed(() => {
 
       <div :class="$style.rowMeta">
         <img
-          v-if="meta.authorId && !avatarError"
+          v-if="meta.authorId && card.account_id && !avatarError"
           :class="$style.avatarImg"
-          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}`"
+          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`"
           alt=""
           v-bind="config.avatarSizeAttrs ? { width: '20', height: '20' } : {}"
           loading="lazy"
@@ -495,19 +505,6 @@ const isDimmed = computed(() => {
   gap: var(--space-2);
 }
 
-.sourceIconInbox {
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-sm);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: white;
-  font-size: 11px;
-  font-weight: var(--font-weight-bold);
-  flex-shrink: 0;
-}
-.sourceMM { background: var(--color-source-mattermost); }
 
 .sourceLabel {
   flex: 1;
@@ -532,8 +529,8 @@ const isDimmed = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   padding: 0;
   background: transparent;
   border: 0;
@@ -557,6 +554,7 @@ const isDimmed = computed(() => {
   opacity: 0.5;
   cursor: default;
 }
+
 
 .bubbledBadge {
   background: var(--color-accent, #6b46c1);
@@ -768,19 +766,6 @@ const isDimmed = computed(() => {
   margin-left: auto;
 }
 
-.sourceIconRL {
-  width: 22px;
-  height: 22px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-sm);
-  color: white;
-  font-size: 11px;
-  font-weight: var(--font-weight-bold);
-  flex-shrink: 0;
-}
-
 .rowSep {
   color: var(--semantics-content-secondary-color);
   font-size: var(--text-sm);
@@ -813,8 +798,8 @@ const isDimmed = computed(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: 0;
   background: transparent;
   color: var(--semantics-content-secondary-color);
@@ -906,6 +891,5 @@ const isDimmed = computed(() => {
 
 @media (max-width: 480px) {
   .rowActions { gap: 0; }
-  .sourceIconRL { width: 20px; height: 20px; font-size: 10px; }
 }
 </style>

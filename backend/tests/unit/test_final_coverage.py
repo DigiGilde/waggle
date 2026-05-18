@@ -228,6 +228,24 @@ def test_create_app_vetoes_synthetic_auth_in_production(monkeypatch) -> None:
     get_settings.cache_clear()
 
 
+def test_create_app_vetoes_insecure_base_url_in_production(monkeypatch) -> None:
+    """create_app() fail-fasts when WAGGLE_DEV_ALLOW_INSECURE_BASE_URL=1 in
+    production - it must never weaken the base_url SSRF guard there."""
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "production")
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
+    monkeypatch.setenv("WAGGLE_DEV_ALLOW_INSECURE_BASE_URL", "1")
+    get_settings.cache_clear()
+    from waggle.main import create_app
+
+    with pytest.raises(RuntimeError, match="SSRF guard bypass"):
+        create_app(enable_lifespan=False)
+
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "test")
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
+    monkeypatch.delenv("WAGGLE_DEV_ALLOW_INSECURE_BASE_URL", raising=False)
+    get_settings.cache_clear()
+
+
 # ---------------------------------------------------------------------------
 # import_service.py:50->46 - format_version with non-int input continues loop
 # ---------------------------------------------------------------------------

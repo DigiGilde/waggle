@@ -134,6 +134,12 @@ class Settings(BaseSettings):
     # test suite stays green during the OIDC migration.
     dev_synthetic_auth: bool = False
 
+    # Preview-only: relax the base_url SSRF guard (allow http + loopback/
+    # private hosts) so a local fake-Mattermost can be connected through the
+    # normal "add server" flow. Defaults off, so the test suite and prod keep
+    # the strict guard. create_app() hard-vetoes this in production.
+    dev_allow_insecure_base_url: bool = False
+
     @model_validator(mode="after")
     def _derive_oidc_issuer(self) -> "Settings":
         """Build oidc_issuer from ZAD env vars when not set directly."""
@@ -181,3 +187,55 @@ def get_settings() -> Settings:
 # once OIDC login replaces password authentication.
 DEV_SYNTHETIC_OIDC_SUB = "dev-synthetic"
 DEV_SYNTHETIC_EMAIL = "dev@waggle.local"
+
+# Dev-only persona registry for the synthetic-auth user-switcher. The first
+# entry IS the legacy primary synthetic user (so {"sub": "waggle-user"} cookies
+# and existing e2e/integration tests resolve to it unchanged). The extra
+# personas only ever resolve when WAGGLE_DEV_SYNTHETIC_AUTH=1 - which the
+# Settings validator already forbids in production - and the picker is gated
+# to a fixed allowlist, so this can never name an arbitrary real user.
+DEV_SYNTHETIC_USERS: list[dict[str, str]] = [
+    {
+        "key": "sam",
+        "oidc_sub": DEV_SYNTHETIC_OIDC_SUB,
+        "email": DEV_SYNTHETIC_EMAIL,
+        "name": "Sam (veel kaarten)",
+    },
+    {
+        "key": "noor",
+        "oidc_sub": "dev-synthetic-noor",
+        "email": "noor@waggle.local",
+        "name": "Noor (weinig kaarten)",
+    },
+    {
+        "key": "alex",
+        "oidc_sub": "dev-synthetic-alex",
+        "email": "alex@waggle.local",
+        "name": "Alex (leeg)",
+    },
+]
+
+
+def synthetic_sub_for(payload: dict) -> str:
+    """The synthetic oidc_sub a session payload resolves to.
+
+    Falls back to the primary dev-user unless `dev_user` exactly matches a
+    registered persona sub - so an unknown/forged value cannot impersonate
+    anyone, it just lands on the default dev-user.
+    """
+    wanted = payload.get("dev_user")
+    if any(u["oidc_sub"] == wanted for u in DEV_SYNTHETIC_USERS):
+        return str(wanted)
+    return DEV_SYNTHETIC_OIDC_SUB
+
+
+def synthetic_user_by_key(key: str) -> dict[str, str] | None:
+    for u in DEV_SYNTHETIC_USERS:
+        if u["key"] == key:
+            return u
+    return None
+
+
+def synthetic_user_directory() -> list[dict[str, str]]:
+    """Public-safe persona list for the dev /api/config response."""
+    return [{"key": u["key"], "name": u["name"]} for u in DEV_SYNTHETIC_USERS]

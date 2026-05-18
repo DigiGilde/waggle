@@ -64,7 +64,7 @@ function handleEdit(post: ScheduledPost) {
     onError: (err) => {
       const msg = (err as Error).message || '';
       if (msg.includes('410') || msg.toLowerCase().includes('sent')) {
-        window.alert('Te laat - dit bericht wordt nu verzonden, bewerken kan niet meer.');
+        window.alert('Te laat. Dit bericht wordt nu verzonden, bewerken kan niet meer.');
       } else {
         window.alert(`Bewerken mislukt: ${msg || 'onbekende fout'}`);
       }

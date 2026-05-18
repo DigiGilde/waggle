@@ -149,26 +149,27 @@ def _make_account(user_id: str) -> ConnectedAccount:
     return ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mattermost.example.com",
         token_encrypted=encrypt_token("tok-placeholder-12345", secret),
-        meta={"user_id": "mm-uid", "base_url": "https://mattermost.example.com"},
+        meta={"user_id": "mm-uid"},
         status="ok",
     )
 
 
 @pytest.mark.asyncio
 async def test_get_account_is_per_user(session, alice, bob):
-    """get_account scopes by user_id - alice cannot see bob's account."""
+    """get_accounts_for_provider scopes by user_id - alice cannot see bob's account."""
     session.add(_make_account(bob.id))
     await session.flush()
 
     # alice has no account
-    alice_acc = await account_service.get_account(session, alice.id, "mattermost")
-    assert alice_acc is None
+    alice_accs = await account_service.get_accounts_for_provider(session, alice.id, "mattermost")
+    assert alice_accs == []
 
     # bob has his account
-    bob_acc = await account_service.get_account(session, bob.id, "mattermost")
-    assert bob_acc is not None
-    assert bob_acc.user_id == bob.id
+    bob_accs = await account_service.get_accounts_for_provider(session, bob.id, "mattermost")
+    assert len(bob_accs) == 1
+    assert bob_accs[0].user_id == bob.id
 
 
 @pytest.mark.asyncio
@@ -190,17 +191,22 @@ async def test_list_due_accounts_is_system_scope(session, alice, bob):
 
 @pytest.mark.asyncio
 async def test_delete_account_cannot_delete_other_users_account(session, alice, bob):
-    """alice's delete_account cannot remove bob's account."""
-    session.add(_make_account(bob.id))
+    """alice's delete_account_by_id cannot remove bob's account.
+
+    delete_account_by_id is user-scoped: passing bob's account id with
+    alice's user_id must not match any row, so nothing is deleted.
+    """
+    bob_account = _make_account(bob.id)
+    session.add(bob_account)
     await session.flush()
 
-    # alice tries to delete bob's mattermost account
-    deleted = await account_service.delete_account(session, alice.id, "mattermost")
+    # alice tries to delete bob's account by its id (scoped to alice.id)
+    deleted = await account_service.delete_account_by_id(session, alice.id, bob_account.id)
     assert deleted is False, "alice should not be able to delete bob's account"
 
     # bob's account still present
-    bob_acc = await account_service.get_account(session, bob.id, "mattermost")
-    assert bob_acc is not None
+    bob_accs = await account_service.get_accounts_for_provider(session, bob.id, "mattermost")
+    assert len(bob_accs) == 1
 
 
 # ---------------------------------------------------------------------------

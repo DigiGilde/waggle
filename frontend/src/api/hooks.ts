@@ -8,6 +8,7 @@ import {
 
 import {
   type AccountsResponse,
+  type AccountStatus,
   type Card,
   type CardList,
   type CardTrack,
@@ -299,26 +300,38 @@ export function useAccounts(): UseQueryReturnType<AccountsResponse, Error> {
   });
 }
 
-// Convenience: resolves a single AccountStatus for a given provider.
-// Returns undefined while loading, null when not found / not connected.
-export function useAccount(provider: 'mattermost') {
+// Computed list of the connected Mattermost accounts, in API order.
+export function useMattermostAccounts() {
   const accounts = useAccounts();
   return {
     ...accounts,
-    account: computed(() => {
-      if (!accounts.data.value) return undefined;
-      return accounts.data.value.accounts.find((a) => a.provider === provider) ?? null;
-    }),
+    mattermostAccounts: computed<AccountStatus[]>(() =>
+      (accounts.data.value?.accounts ?? []).filter((a) => a.provider === 'mattermost'),
+    ),
   };
 }
 
-export function usePutAccount() {
+export function useCreateAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (args: { provider: 'mattermost'; token: string; base_url?: string }) =>
-      api.put(`/api/accounts/${args.provider}`, {
+    mutationFn: (args: { token: string; base_url?: string; label?: string }) =>
+      api.post<AccountStatus>('/api/accounts', {
         token: args.token,
         base_url: args.base_url,
+        label: args.label,
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
+  });
+}
+
+export function useUpdateAccount() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; token?: string; base_url?: string; label?: string }) =>
+      api.put<AccountStatus>(`/api/accounts/${args.id}`, {
+        token: args.token,
+        base_url: args.base_url,
+        label: args.label,
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
   });
@@ -327,8 +340,8 @@ export function usePutAccount() {
 export function useDeleteAccount() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (provider: 'mattermost') =>
-      api.delete(`/api/accounts/${provider}`),
+    mutationFn: (id: string) =>
+      api.delete<{ deleted: boolean }>(`/api/accounts/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: qk.accounts }),
   });
 }
@@ -379,6 +392,23 @@ export function useTriggerSync() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: qk.syncStatus });
       setTimeout(() => {
+        qc.invalidateQueries({ queryKey: qk.cards });
+      }, 2000);
+    },
+  });
+}
+
+export function useTriggerAccountSync() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (accountId: string) => api.post(`/api/sync/account/${accountId}`),
+    onSuccess: () => {
+      // Refresh "Laatste sync" / status, and cards once the background
+      // sync has had a moment to run.
+      qc.invalidateQueries({ queryKey: qk.accounts });
+      qc.invalidateQueries({ queryKey: qk.syncStatus });
+      setTimeout(() => {
+        qc.invalidateQueries({ queryKey: qk.accounts });
         qc.invalidateQueries({ queryKey: qk.cards });
       }, 2000);
     },

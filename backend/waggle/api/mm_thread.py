@@ -13,10 +13,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..integrations import MattermostClient, MattermostTokenInvalidError
+from ..config import Settings
+from ..integrations import MattermostTokenInvalidError
 from ..integrations.mattermost import _classify_kind
 from ..models import Card, User
-from .deps import db_session, get_mm_client_for_user, require_user
+from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 
 router = APIRouter(prefix="/api/mm", tags=["mattermost"])
 
@@ -96,7 +97,7 @@ async def mm_thread(
     card_id: str,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
-    client: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
 ) -> dict[str, Any]:
     # Load card; only MM cards have a thread. Verify ownership before use.
     card = await session.get(Card, card_id)
@@ -104,6 +105,8 @@ async def mm_thread(
         raise HTTPException(status_code=404, detail="card not found")
     if card.source != "mattermost":
         raise HTTPException(status_code=400, detail="card is not a mattermost post")
+
+    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     sd = card.source_data or {}
     saved_post_id = sd.get("post_id")

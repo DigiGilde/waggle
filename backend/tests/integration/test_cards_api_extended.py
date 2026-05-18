@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
@@ -33,8 +34,9 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("valid-mm-token", secret),
-        meta={"base_url": "https://mm.example/api/v4", "user_id": "u-me"},
+        meta={"user_id": "u-me"},
         status="ok",
     )
     session.add(account)
@@ -53,8 +55,19 @@ async def _seed_mm_card(
     data = {"message": "hi"}
     if channel_id is not None:
         data["channel_id"] = channel_id
+    # Multi-server: a card resolves its MM client via account_id. Bind it to
+    # the user's connected account when one exists (seeded by _seed_mm_account).
+    account_id = (
+        await session.execute(
+            select(ConnectedAccount.id).where(
+                ConnectedAccount.user_id == user_id,
+                ConnectedAccount.provider == "mattermost",
+            )
+        )
+    ).scalar_one_or_none()
     defaults = {
         "user_id": user_id,
+        "account_id": account_id,
         "source": "mattermost",
         "source_id": source_id,
         "track": "inbox",

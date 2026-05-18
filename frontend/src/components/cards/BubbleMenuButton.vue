@@ -131,8 +131,8 @@ const clearAction = computed(() =>
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border: 0;
   background: transparent;
   color: var(--semantics-content-secondary-color);

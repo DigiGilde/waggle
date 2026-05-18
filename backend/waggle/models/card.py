@@ -12,13 +12,21 @@ from .base import Base, new_uuid, utcnow
 class Card(Base):
     __tablename__ = "cards"
     __table_args__ = (
-        UniqueConstraint("source", "source_id", "user_id", name="ux_cards_source_user"),
+        UniqueConstraint("source", "account_id", "source_id", name="ux_cards_source_account"),
         Index("ix_cards_user_track_position", "user_id", "track", "position"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # The server-instance this card was saved from. Nullable only so the
+    # additive migration can backfill legacy rows; sync always sets it.
+    account_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("connected_accounts.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
     )
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     source_id: Mapped[str] = mapped_column(String(256), nullable=False)

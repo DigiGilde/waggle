@@ -2,7 +2,7 @@ import { ref, computed } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import type { Card, MattermostSourceData } from '../../types/api';
+import type { AccountStatus, Card, MattermostSourceData } from '../../types/api';
 
 vi.mock('../../api/hooks', () => ({
   useCancelCleanup: vi.fn(),
@@ -10,6 +10,7 @@ vi.mock('../../api/hooks', () => ({
   useMarkViewed: vi.fn(),
   useRetryCleanup: vi.fn(),
   useSettings: vi.fn(),
+  useAccounts: vi.fn(),
 }));
 
 // Stub mention resolution so the row mounts without a QueryClient (this
@@ -65,9 +66,10 @@ function makeSourceData(overrides: Partial<MattermostSourceData> = {}): Mattermo
   };
 }
 
-function makeCard(sd: MattermostSourceData): Card {
+function makeCard(sd: MattermostSourceData, accountId: string | null = 'acc-1'): Card {
   return {
     id: 'card-1',
+    account_id: accountId,
     source: 'mattermost',
     source_id: 'p1',
     track: 'reading_list',
@@ -89,9 +91,28 @@ function makeCard(sd: MattermostSourceData): Card {
   };
 }
 
-function mountRow(sd: MattermostSourceData) {
+function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
+  return {
+    id: 'acc-1',
+    provider: 'mattermost',
+    connected: true,
+    base_url: 'https://mm.example.com/api/v4',
+    label: 'Werk',
+    status: 'ok',
+    status_detail: null,
+    username: 'sam',
+    last_verified_at: null,
+    ...overrides,
+  };
+}
+
+function mountRow(sd: MattermostSourceData, accountId: string | null = 'acc-1') {
   return mount(CardRow, {
-    props: { card: makeCard(sd), config: readingListCardRowConfig, onOpen: () => {} },
+    props: {
+      card: makeCard(sd, accountId),
+      config: readingListCardRowConfig,
+      onOpen: () => {},
+    },
   });
 }
 
@@ -116,6 +137,10 @@ describe('CardRow reading-list avatar fallback', () => {
     vi.mocked(hooks.useSettings).mockReturnValue({
       data: computed(() => ({ open_links_in_desktop_app: false })),
     } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
   });
 
   it('renders the <img> when author_id is present and no error yet', () => {
@@ -143,5 +168,71 @@ describe('CardRow reading-list avatar fallback', () => {
 
     expect(wrapper.find('img').exists()).toBe(false);
     expect(wrapper.text()).toContain('SE');
+  });
+
+  it('appends account_id to the avatar URL', () => {
+    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
+    const img = wrapper.find('img');
+    expect(img.attributes('src')).toContain('account_id=acc-1');
+  });
+
+  it('skips the avatar img when the card has no account_id', () => {
+    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), null);
+    expect(wrapper.find('img').exists()).toBe(false);
+    expect(wrapper.text()).toContain('SE');
+  });
+});
+
+describe('CardRow server badge', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+  });
+
+  it('passes no server crumb with a single connected server', () => {
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount({ id: 'acc-1', label: 'Werk' })] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+
+    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
+    const crumb = wrapper.findComponent({ name: 'MmSourceBreadcrumb' });
+    expect(crumb.exists()).toBe(true);
+    // Stub declares no props, so the binding falls through as an attribute;
+    // a null server renders no attribute at all.
+    expect(crumb.attributes('server')).toBeUndefined();
+  });
+
+  it('passes the server name as the leading crumb at 2+ connected servers', () => {
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({
+        accounts: [
+          mkAccount({ id: 'acc-1', label: 'Werk' }),
+          mkAccount({ id: 'acc-2', label: 'Privé' }),
+        ],
+      })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+
+    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-2');
+    const crumb = wrapper.findComponent({ name: 'MmSourceBreadcrumb' });
+    expect(crumb.attributes('server')).toBe('Privé');
   });
 });

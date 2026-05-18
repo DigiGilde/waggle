@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <span v-if="showFarFutureNote" :class="$style.farFutureNote">
-          Dat is {{ customDays }} dagen vanaf nu - zeker weten?
+          Dat is {{ customDays }} dagen vanaf nu. Zeker weten?
         </span>
         <div v-if="$slots.extra" :class="$style.extra">
           <slot name="extra" />

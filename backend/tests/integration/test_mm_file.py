@@ -12,17 +12,19 @@ from waggle.crypto import encrypt_token
 from waggle.models import ConnectedAccount
 
 
-async def _seed_mm_account(session, user_id: str) -> None:
+async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     secret = os.environ["WAGGLE_SECRET_KEY"]
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://chat.example.com",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status="ok",
-        meta={"user_id": "u1", "base_url": "https://chat.example.com"},
+        meta={"user_id": "u1"},
     )
     session.add(account)
     await session.flush()
+    return account
 
 
 def _patch_upstream(monkeypatch, handler: Callable[[httpx.Request], httpx.Response]) -> None:
@@ -40,7 +42,7 @@ def _patch_upstream(monkeypatch, handler: Callable[[httpx.Request], httpx.Respon
 
 
 async def test_mm_file_inline_for_png(logged_in_client, session, user_id, monkeypatch) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -54,14 +56,14 @@ async def test_mm_file_inline_for_png(logged_in_client, session, user_id, monkey
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == "image/png"
     assert r.headers["content-disposition"] == "inline"
 
 
 async def test_mm_file_attachment_for_docx(logged_in_client, session, user_id, monkeypatch) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -77,7 +79,7 @@ async def test_mm_file_attachment_for_docx(logged_in_client, session, user_id, m
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200
     cd = r.headers["content-disposition"]
     assert cd.startswith("attachment;")
@@ -86,7 +88,7 @@ async def test_mm_file_attachment_for_docx(logged_in_client, session, user_id, m
 
 
 async def test_mm_file_attachment_for_svg(logged_in_client, session, user_id, monkeypatch) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -100,7 +102,7 @@ async def test_mm_file_attachment_for_svg(logged_in_client, session, user_id, mo
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200
     cd = r.headers["content-disposition"]
     assert cd.startswith("attachment;")
@@ -110,7 +112,7 @@ async def test_mm_file_attachment_for_svg(logged_in_client, session, user_id, mo
 async def test_mm_file_html_served_as_attachment(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -124,7 +126,7 @@ async def test_mm_file_html_served_as_attachment(
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200
     cd = r.headers["content-disposition"]
     assert cd.startswith("attachment;")
@@ -136,7 +138,7 @@ async def test_mm_file_html_served_as_attachment(
 async def test_mm_file_filename_sanitization(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -150,7 +152,7 @@ async def test_mm_file_filename_sanitization(
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200
     cd = r.headers["content-disposition"]
     assert "../" not in cd
@@ -160,7 +162,7 @@ async def test_mm_file_filename_sanitization(
 
 
 async def test_mm_avatar_passes_png(logged_in_client, session, user_id, monkeypatch) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -171,7 +173,7 @@ async def test_mm_avatar_passes_png(logged_in_client, session, user_id, monkeypa
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/png"
     assert r.content == b"\x89PNG\r\n\x1a\n"
@@ -180,7 +182,7 @@ async def test_mm_avatar_passes_png(logged_in_client, session, user_id, monkeypa
 async def test_mm_avatar_replaces_svg_with_placeholder(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -191,7 +193,7 @@ async def test_mm_avatar_replaces_svg_with_placeholder(
 
     _patch_upstream(monkeypatch, handler)
 
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/png"
     # Short cache for placeholder so the browser retries soon.

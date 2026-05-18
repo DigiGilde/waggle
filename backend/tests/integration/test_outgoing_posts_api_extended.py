@@ -23,6 +23,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
@@ -45,9 +46,22 @@ def isolated_data_dir(tmp_path, monkeypatch):
     return tmp_path
 
 
+async def _account_id_for(session, user_id: str) -> str | None:
+    """Return the user's connected MM account id (multi-server card binding)."""
+    return (
+        await session.execute(
+            select(ConnectedAccount.id).where(
+                ConnectedAccount.user_id == user_id,
+                ConnectedAccount.provider == "mattermost",
+            )
+        )
+    ).scalar_one_or_none()
+
+
 async def _seed_card(session, user_id: str, sid: str = "p-ext") -> Card:
     c = Card(
         user_id=user_id,
+        account_id=await _account_id_for(session, user_id),
         source="mattermost",
         source_id=sid,
         track="inbox",
@@ -178,11 +192,13 @@ async def test_create_scheduled_abort_mm_account_not_ok_returns_none(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="https://mm.example/api/v4",
             token_encrypted=encrypt_token("t", secret),
             status="error",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+            meta={"user_id": "u1"},
         )
     )
+    await session.flush()
     card = await _seed_card(session, user_id)
     await session.commit()
 
@@ -206,17 +222,19 @@ async def test_create_scheduled_abort_mm_account_not_ok_returns_none(
 async def test_create_scheduled_abort_mm_account_no_base_url(
     logged_in_client: AsyncClient, session, user_id
 ) -> None:
-    """ConnectedAccount missing base_url -> _maybe_build_mm_client returns None."""
+    """ConnectedAccount with an empty base_url -> _maybe_build_mm_client returns None."""
     secret = get_settings().secret_key.get_secret_value()
     session.add(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="",  # empty -> `not account.base_url` short-circuits to None
             token_encrypted=encrypt_token("t", secret),
             status="ok",
-            meta={"user_id": "u1"},  # no base_url
+            meta={"user_id": "u1"},
         )
     )
+    await session.flush()
     card = await _seed_card(session, user_id)
     await session.commit()
 
@@ -246,11 +264,13 @@ async def test_create_scheduled_abort_token_invalid_swallowed(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="https://mm.example/api/v4",
             token_encrypted=encrypt_token("t", secret),
             status="ok",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+            meta={"user_id": "u1"},
         )
     )
+    await session.flush()
     card = await _seed_card(session, user_id)
     card.thread_root_id = "root-x"
     await session.commit()
@@ -286,11 +306,13 @@ async def test_create_scheduled_abort_generic_exception_swallowed(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="https://mm.example/api/v4",
             token_encrypted=encrypt_token("t", secret),
             status="ok",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+            meta={"user_id": "u1"},
         )
     )
+    await session.flush()
     card = await _seed_card(session, user_id)
     card.thread_root_id = "root-x"
     await session.commit()
@@ -319,18 +341,20 @@ async def test_create_scheduled_abort_no_root_id_no_baseline(
     """Card without thread_root_id, source_id, or source_data thread_root_id ->
     snapshot returns None (line 221)."""
     secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("t", secret),
-            status="ok",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
-        )
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url="https://mm.example/api/v4",
+        token_encrypted=encrypt_token("t", secret),
+        status="ok",
+        meta={"user_id": "u1"},
     )
+    session.add(account)
+    await session.flush()
     # Card with empty source_id and no thread_root_id.
     c = Card(
         user_id=user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="",
         track="inbox",
@@ -373,11 +397,13 @@ async def test_create_scheduled_abort_empty_root_post_returns_none(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="https://mm.example/api/v4",
             token_encrypted=encrypt_token("t", secret),
             status="ok",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+            meta={"user_id": "u1"},
         )
     )
+    await session.flush()
     card = await _seed_card(session, user_id)
     card.thread_root_id = "root-missing"
     await session.commit()
@@ -407,17 +433,19 @@ async def test_create_scheduled_thread_root_from_source_data(
 ) -> None:
     """When card has no thread_root_id, fall back to source_data.thread_root_id."""
     secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("t", secret),
-            status="ok",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
-        )
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url="https://mm.example/api/v4",
+        token_encrypted=encrypt_token("t", secret),
+        status="ok",
+        meta={"user_id": "u1"},
     )
+    session.add(account)
+    await session.flush()
     c = Card(
         user_id=user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="",
         track="inbox",

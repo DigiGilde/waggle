@@ -89,14 +89,16 @@ async def _seed_account(
     user_id: str,
     *,
     meta: dict | None = None,
+    base_url: str = "https://mm.example/api/v4",
     status: str = "ok",
 ) -> ConnectedAccount:
     secret = os.environ["WAGGLE_SECRET_KEY"]
     if meta is None:
-        meta = {"user_id": "u1", "base_url": "https://mm.example/api/v4"}
+        meta = {"user_id": "u1", "base_url": base_url}
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url=base_url,
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status=status,
         status_detail=None,
@@ -113,10 +115,12 @@ async def _seed_running_card(
     *,
     source_id: str = "p1",
     attempts: int = 0,
+    account_id: str | None = None,
 ) -> Card:
     """Seed a card already in cleanup_status='running' as if claimed."""
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=source_id,
         track="inbox",
@@ -132,9 +136,12 @@ async def _seed_running_card(
     return card
 
 
-async def _seed_pending_card(session, user_id: str, *, source_id: str = "p1") -> Card:
+async def _seed_pending_card(
+    session, user_id: str, *, source_id: str = "p1", account_id: str | None = None
+) -> Card:
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=source_id,
         track="inbox",
@@ -209,14 +216,14 @@ async def test_process_one_with_account_meta_missing_fields(
     shared_session,
     user_id,
 ) -> None:
-    """Lines 112-113: meta missing user_id or base_url -> warning + return.
+    """Lines 112-113: meta missing user_id (mm identity) -> warning + return.
 
     Card stays in 'running' (nothing flipped). Subsequent ticks will not
     re-pick it because the SELECT only matches 'pending'. Real-world fix:
     user reconnects MM, which re-fills meta.
     """
-    await _seed_account(shared_session, user_id, meta={"user_id": "u1"})  # missing base_url
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id, meta={})  # missing mm user_id
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
@@ -234,8 +241,8 @@ async def test_process_one_with_account_unsafe_base_url(
     monkeypatch,
 ) -> None:
     """Lines 116-118: validate_base_url_safe raises ValueError -> return."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     def _raise(_url):
@@ -285,8 +292,8 @@ async def test_token_invalid_skips_account_update_when_card_user_id_missing(
 
     from tests.conftest import fk_checks_disabled
 
-    await _seed_account(shared_session, user_id)
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     # Wipe user_id on the card row across the FK boundary.
@@ -322,8 +329,8 @@ async def test_token_invalid_returns_when_card_no_longer_running(
     fake_unsave by mutating the DB before the handler reads the card.
     """
 
-    await _seed_account(shared_session, user_id)
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
     cid = card.id
 
@@ -357,8 +364,8 @@ async def test_5xx_returns_when_card_no_longer_running(
     """Line 164: card flipped out of 'running' between MM call and handler."""
     import httpx
 
-    await _seed_account(shared_session, user_id)
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
     cid = card.id
 
@@ -394,8 +401,8 @@ async def test_success_returns_when_card_disappeared(
     """Line 185: success path, but card was deleted before the success write."""
     from sqlalchemy import delete
 
-    await _seed_account(shared_session, user_id)
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
     cid = card.id
 
@@ -433,8 +440,8 @@ async def test_no_account_via_full_tick(shared_session, user_id) -> None:
     main suite by going through run_one_tick with an account that *is*
     rejected via account.status != 'ok'.
     """
-    await _seed_account(shared_session, user_id, status="expired")
-    card = await _seed_pending_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id, status="expired")
+    card = await _seed_pending_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     await cleanup_runner.run_one_tick()
@@ -537,8 +544,8 @@ async def test_no_account_with_card_flipped_mid_tick(
     from sqlalchemy import update
 
     # Set up: account with status='expired', card in 'running'.
-    await _seed_account(shared_session, user_id, status="expired")
-    card = await _seed_running_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id, status="expired")
+    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
     cid = card.id
 

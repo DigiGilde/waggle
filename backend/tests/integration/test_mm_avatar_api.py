@@ -43,15 +43,17 @@ async def _seed_mm_account(
     omit_base_url: bool = False,
 ) -> ConnectedAccount:
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    meta: dict = {"user_id": "u1"}
-    if not omit_base_url and base_url is not None:
-        meta["base_url"] = base_url
+    # base_url is now a NOT NULL column. An empty string still triggers the
+    # "base_url missing" branch (the route does `if not base_url`), so legacy
+    # rows that lacked a base_url map to "" here.
+    stored_base_url = "" if omit_base_url or base_url is None else base_url
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url=stored_base_url,
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status=status,
-        meta=meta,
+        meta={"user_id": "u1"},
     )
     session.add(account)
     await session.flush()
@@ -76,7 +78,8 @@ def _patch_upstream(monkeypatch, handler: Callable[[httpx.Request], httpx.Respon
 
 
 async def test_avatar_returns_404_when_no_mm_account(logged_in_client) -> None:
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    # account_id is required; an unknown id resolves to no account -> 404.
+    r = await logged_in_client.get("/api/mm/avatar/u1?account_id=does-not-exist")
     assert r.status_code == 404
     assert r.json()["detail"] == "mattermost not linked"
 
@@ -84,15 +87,15 @@ async def test_avatar_returns_404_when_no_mm_account(logged_in_client) -> None:
 async def test_avatar_returns_404_when_account_status_not_ok(
     logged_in_client, session, user_id
 ) -> None:
-    await _seed_mm_account(session, user_id, status="error")
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    acct = await _seed_mm_account(session, user_id, status="error")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 404
 
 
 async def test_avatar_returns_500_when_base_url_missing(logged_in_client, session, user_id) -> None:
-    """Account has no base_url in meta -> 500 (line 68)."""
-    await _seed_mm_account(session, user_id, omit_base_url=True)
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    """Account has no base_url -> 500 (line 68)."""
+    acct = await _seed_mm_account(session, user_id, omit_base_url=True)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 500
     assert r.json()["detail"] == "base_url missing"
 
@@ -106,8 +109,8 @@ async def test_avatar_returns_500_when_base_url_unsafe_ssrf(
     Note: the schema would normally reject this on PUT, but legacy rows from
     older Waggle releases bypass that gate so this branch is still reachable.
     """
-    await _seed_mm_account(session, user_id, base_url="http://127.0.0.1/api/v4")
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    acct = await _seed_mm_account(session, user_id, base_url="http://127.0.0.1/api/v4")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 500
     # Error detail must NOT leak the raw URL back to the client.
     assert "127.0.0.1" not in r.text
@@ -118,9 +121,10 @@ async def test_require_mm_account_returns_decrypted_token(session, user_id) -> N
     """Direct call - covers the happy path of _require_mm_account, which
     also exercises the validate_base_url_safe success branch.
     """
-    await _seed_mm_account(session, user_id)
-    base_url, token = await _require_mm_account(session, get_settings(), user_id)
-    assert base_url == "https://chat.example.com"
+    acct = await _seed_mm_account(session, user_id)
+    base_url, token = await _require_mm_account(session, get_settings(), user_id, acct.id)
+    # Stored clean; the proxy talks to <root>/api/v4.
+    assert base_url == "https://chat.example.com/api/v4"
     assert token == "placeholder-token-12345"
 
 
@@ -223,8 +227,8 @@ def test_extract_upstream_filename_unparsable_returns_none() -> None:
 
 
 async def test_avatar_rejects_non_alphanumeric_user_id(logged_in_client, session, user_id) -> None:
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get("/api/mm/avatar/has-dash")
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/avatar/has-dash?account_id={acct.id}")
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid user_id"
 
@@ -232,22 +236,22 @@ async def test_avatar_rejects_non_alphanumeric_user_id(logged_in_client, session
 async def test_avatar_rejects_user_id_longer_than_32_chars(
     logged_in_client, session, user_id
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
     long_id = "a" * 33
-    r = await logged_in_client.get(f"/api/mm/avatar/{long_id}")
+    r = await logged_in_client.get(f"/api/mm/avatar/{long_id}?account_id={acct.id}")
     assert r.status_code == 400
 
 
 async def test_avatar_returns_401_when_upstream_token_invalid(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 401
     assert r.json()["detail"] == "token invalid"
 
@@ -255,13 +259,13 @@ async def test_avatar_returns_401_when_upstream_token_invalid(
 async def test_avatar_returns_404_when_upstream_user_not_found(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 404
     assert r.json()["detail"] == "user not found"
 
@@ -270,7 +274,7 @@ async def test_avatar_raises_for_other_upstream_errors(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """Upstream 5xx that is not 401/404 -> r.raise_for_status() raises."""
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, content=b"upstream burned down")
@@ -279,7 +283,7 @@ async def test_avatar_raises_for_other_upstream_errors(
     # The route raises httpx.HTTPStatusError which is not converted to a
     # response by FastAPI - it propagates out of the ASGI test client.
     with pytest.raises(httpx.HTTPStatusError):
-        await logged_in_client.get("/api/mm/avatar/u1")
+        await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
 
 
 # ---------------------------------------------------------------------------
@@ -288,8 +292,8 @@ async def test_avatar_raises_for_other_upstream_errors(
 
 
 async def test_file_rejects_invalid_file_id(logged_in_client, session, user_id) -> None:
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get("/api/mm/file/has-dash")
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/file/has-dash?account_id={acct.id}")
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid file_id"
 
@@ -297,35 +301,35 @@ async def test_file_rejects_invalid_file_id(logged_in_client, session, user_id) 
 async def test_file_rejects_file_id_longer_than_32_chars(
     logged_in_client, session, user_id
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
     long_id = "a" * 33
-    r = await logged_in_client.get(f"/api/mm/file/{long_id}")
+    r = await logged_in_client.get(f"/api/mm/file/{long_id}?account_id={acct.id}")
     assert r.status_code == 400
 
 
 async def test_file_returns_401_when_upstream_token_invalid(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 401
 
 
 async def test_file_returns_404_when_upstream_file_not_found(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 404
 
 
@@ -335,14 +339,14 @@ async def test_file_uses_upstream_default_octet_stream_when_no_content_type(
     """Upstream omits Content-Type -> we default to application/octet-stream and
     treat it as a download. Covers the non-inline branch with no upstream filename.
     """
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         # No content-type header at all -> default applies.
         return httpx.Response(200, content=b"binary")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200
     assert r.headers["content-type"] == "application/octet-stream"
     cd = r.headers["content-disposition"]
@@ -360,7 +364,7 @@ async def test_avatar_accepts_valid_version_param(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """A valid integer `?v=` is accepted; upstream call is unchanged (no `v`)."""
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -368,7 +372,7 @@ async def test_avatar_accepts_valid_version_param(
         return httpx.Response(200, content=b"img", headers={"content-type": "image/png"})
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/avatar/u1?v=1700000000000")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?v=1700000000000&account_id={acct.id}")
     assert r.status_code == 200
     # `v` is never forwarded upstream.
     assert "v=" not in captured["url"]
@@ -377,22 +381,22 @@ async def test_avatar_accepts_valid_version_param(
 
 
 async def test_avatar_rejects_non_numeric_version(logged_in_client, session, user_id) -> None:
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get("/api/mm/avatar/u1?v=abc")
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?v=abc&account_id={acct.id}")
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid v"
 
 
 async def test_avatar_rejects_overlong_version(logged_in_client, session, user_id) -> None:
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get(f"/api/mm/avatar/u1?v={'9' * 17}")
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?v={'9' * 17}&account_id={acct.id}")
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid v"
 
 
 async def test_avatar_rejects_negative_version(logged_in_client, session, user_id) -> None:
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get("/api/mm/avatar/u1?v=-1")
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?v=-1&account_id={acct.id}")
     assert r.status_code == 400
 
 
@@ -402,7 +406,7 @@ async def test_avatar_empty_version_param_is_not_rejected(
     """Records synced before the version field make the frontend send `?v=`
     (empty). That must behave like an absent `v` (200, no cache-buster), not
     a 400 -> otherwise the UI falls back to initials for existing records."""
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
     captured: dict = {}
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -410,7 +414,7 @@ async def test_avatar_empty_version_param_is_not_rejected(
         return httpx.Response(200, content=b"img", headers={"content-type": "image/png"})
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/avatar/u1?v=")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}&v=")
     assert r.status_code == 200
     assert "v=" not in captured["url"]
     assert captured["url"].endswith("/users/u1/image")
@@ -420,11 +424,11 @@ async def test_avatar_without_version_still_works(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """Backwards-compat: no `?v=` behaves exactly as before."""
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"img", headers={"content-type": "image/png"})
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get("/api/mm/avatar/u1")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 200

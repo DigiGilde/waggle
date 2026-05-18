@@ -14,10 +14,16 @@ from waggle.models import Card, ConnectedAccount, User
 
 
 async def _seed_card(
-    session, user_id: str, *, source: str = "mattermost", source_data: dict | None = None
+    session,
+    user_id: str,
+    *,
+    source: str = "mattermost",
+    source_data: dict | None = None,
+    account_id: str | None = None,
 ) -> Card:
     c = Card(
         user_id=user_id,
+        account_id=account_id,
         source=source,
         source_id="p-1",
         track="inbox",
@@ -38,9 +44,10 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     acct = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example.org/api/v4",
         status="ok",
         token_encrypted=encrypt_token("test-token", secret),
-        meta={"base_url": "https://mm.example.org/api/v4", "user_id": "me-user"},
+        meta={"user_id": "me-user"},
     )
     session.add(acct)
     await session.commit()
@@ -51,11 +58,11 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
 async def test_resolve_mentions_happy_path(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(
             return_value={
                 "alice": MMUserAutocomplete(
@@ -91,11 +98,13 @@ async def test_resolve_mentions_happy_path(
 async def test_resolve_mentions_empty_names_skips_mm_call(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.resolve_channel_usernames", spy, raising=True
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        spy,
+        raising=True,
     )
 
     r = await logged_in_client.get(f"/api/mm/cards/{card.id}/resolve-mentions")
@@ -108,11 +117,13 @@ async def test_resolve_mentions_empty_names_skips_mm_call(
 async def test_resolve_mentions_filters_special_and_invalid_and_caps(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.resolve_channel_usernames", spy, raising=True
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        spy,
+        raising=True,
     )
 
     extra = ",".join(f"user{i}" for i in range(40))
@@ -137,10 +148,10 @@ async def test_resolve_mentions_filters_special_and_invalid_and_caps(
 async def test_resolve_mentions_non_member_absent(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(return_value={}),
         raising=True,
     )
@@ -202,10 +213,10 @@ async def test_resolve_mentions_missing_channel_id_400(
 async def test_resolve_mentions_token_invalid_401(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(side_effect=MattermostTokenInvalidError("unauthorized")),
         raising=True,
     )
@@ -220,10 +231,10 @@ async def test_resolve_mentions_token_invalid_401(
 async def test_resolve_mentions_upstream_error_502_sanitized(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(side_effect=MattermostError("channel members failed: HTTP 500")),
         raising=True,
     )

@@ -16,6 +16,7 @@ async def _seed_account(session, user_id: str, base_url: str) -> ConnectedAccoun
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url=base_url,
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status="ok",
         status_detail=None,
@@ -150,6 +151,7 @@ async def test_retry_cleanup_succeeds_on_404_from_mm(session, user_id, monkeypat
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-404",
         track="inbox",
@@ -184,6 +186,7 @@ async def test_sync_marks_deleted_post_as_externally_deleted(session, user_id, m
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-gone",
         track="inbox",
@@ -217,6 +220,7 @@ async def test_sync_marks_unsaved_post_as_externally_unsaved(session, user_id, m
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-still-there",
         track="inbox",
@@ -257,6 +261,7 @@ async def test_sync_refreshes_source_data_when_post_is_edited(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-edited",
         track="inbox",
@@ -316,6 +321,7 @@ async def test_sync_skips_refresh_when_update_at_unchanged(session, user_id, mon
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-stable",
         track="inbox",

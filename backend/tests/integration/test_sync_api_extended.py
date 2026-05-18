@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-from waggle.models import SyncLog
+from waggle.models import ConnectedAccount, SyncLog
 from waggle.models.base import utcnow
 
 
@@ -133,3 +133,38 @@ async def test_sync_status_filters_unfinished_only(session, logged_in_client, us
     body = r.json()
     assert body["mattermost"]["last_finished_at"] is None
     assert body["mattermost"]["last_status"] is None
+
+
+async def test_trigger_account_sync_schedules_background_task(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    from waggle import sync_runner
+
+    acc = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
+        token_encrypted=b"x",
+        meta={},
+        status="ok",
+    )
+    session.add(acc)
+    await session.flush()
+
+    captured: dict = {}
+
+    async def fake_trigger(uid: str, aid: str) -> None:
+        captured["uid"] = uid
+        captured["aid"] = aid
+
+    monkeypatch.setattr(sync_runner, "trigger_account_sync", fake_trigger)
+
+    r = await logged_in_client.post(f"/api/sync/account/{acc.id}")
+    assert r.status_code == 200
+    assert r.json() == {"triggered": True, "account_id": acc.id}
+    assert captured == {"uid": user_id, "aid": acc.id}
+
+
+async def test_trigger_account_sync_unknown_account_returns_404(logged_in_client) -> None:
+    r = await logged_in_client.post("/api/sync/account/does-not-exist")
+    assert r.status_code == 404

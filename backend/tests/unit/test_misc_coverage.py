@@ -206,18 +206,32 @@ async def two_users(session) -> tuple[User, User]:
     return a, b
 
 
+async def _mk_account(session, user_id, token, secret, meta):
+    """Create a mattermost account; base_url taken from meta['base_url']."""
+    return await account_service.create_account(
+        session,
+        user_id=user_id,
+        provider="mattermost",
+        base_url=meta["base_url"],
+        token=token,
+        secret_key=secret,
+        meta=meta,
+    )
+
+
 async def test_get_account_returns_none_when_missing(session, two_users) -> None:
     a, _ = two_users
-    assert await account_service.get_account(session, a.id, "mattermost") is None
+    assert await account_service.get_accounts_for_provider(session, a.id, "mattermost") == []
 
 
 async def test_set_account_creates_then_updates(session, two_users, secret_key_bytes) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    new = await account_service.set_account(
+    new = await account_service.create_account(
         session,
-        a.id,
-        "mattermost",
+        user_id=a.id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
         token="t1",
         secret_key=secret,
         meta={"base_url": "https://chat.example.com"},
@@ -225,11 +239,10 @@ async def test_set_account_creates_then_updates(session, two_users, secret_key_b
     assert new.id is not None
     assert new.status == "ok"
 
-    # Update path: set_account again on the same user+provider returns same row.
-    same = await account_service.set_account(
+    # Update path: replace_token swaps the token + meta on the same row.
+    same = await account_service.replace_token(
         session,
-        a.id,
-        "mattermost",
+        new,
         token="t2",
         secret_key=secret,
         meta={"base_url": "https://chat.other.com"},
@@ -242,12 +255,8 @@ async def test_set_account_creates_then_updates(session, two_users, secret_key_b
 async def test_get_all_accounts_filters_by_user(session, two_users, secret_key_bytes) -> None:
     a, b = two_users
     secret = secret_key_bytes.decode("ascii")
-    await account_service.set_account(
-        session, a.id, "mattermost", "ta", secret, {"base_url": "https://chat.a"}
-    )
-    await account_service.set_account(
-        session, b.id, "mattermost", "tb", secret, {"base_url": "https://chat.b"}
-    )
+    await _mk_account(session, a.id, "ta", secret, {"base_url": "https://chat.a"})
+    await _mk_account(session, b.id, "tb", secret, {"base_url": "https://chat.b"})
 
     a_list = await account_service.get_all_accounts(session, a.id)
     assert {acc.user_id for acc in a_list} == {a.id}
@@ -258,7 +267,7 @@ async def test_delete_account_returns_false_when_absent(
     session, two_users, secret_key_bytes
 ) -> None:
     a, _ = two_users
-    deleted = await account_service.delete_account(session, a.id, "mattermost")
+    deleted = await account_service.delete_account_by_id(session, a.id, "nonexistent-id")
     assert deleted is False
 
 
@@ -267,30 +276,32 @@ async def test_delete_account_returns_true_when_present(
 ) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.x"}
-    )
-    deleted = await account_service.delete_account(session, a.id, "mattermost")
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
+    deleted = await account_service.delete_account_by_id(session, a.id, acc.id)
     assert deleted is True
-    assert await account_service.get_account(session, a.id, "mattermost") is None
+    assert await account_service.get_account_by_id(session, a.id, acc.id) is None
 
 
-async def test_mark_account_status_no_op_when_account_missing(
+async def test_mark_account_status_default_detail_is_none(
     session, two_users, secret_key_bytes
 ) -> None:
     a, _ = two_users
-    # Should not raise.
-    await account_service.mark_account_status(session, a.id, "mattermost", "error", "boom")
+    secret = secret_key_bytes.decode("ascii")
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
+    # detail defaults to None: clears any prior status_detail.
+    acc.status_detail = "stale"
+    await account_service.mark_account_status(session, acc, "error")
+    await session.refresh(acc)
+    assert acc.status == "error"
+    assert acc.status_detail is None
 
 
 async def test_mark_account_status_updates_existing(session, two_users, secret_key_bytes) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    acc = await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.x"}
-    )
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
     await account_service.mark_account_status(
-        session, a.id, "mattermost", status="error", detail="reauth required"
+        session, acc, status="error", detail="reauth required"
     )
     await session.refresh(acc)
     assert acc.status == "error"
@@ -300,9 +311,7 @@ async def test_mark_account_status_updates_existing(session, two_users, secret_k
 async def test_set_next_sync_at_uses_jitter(session, two_users, secret_key_bytes) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    acc = await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.x"}
-    )
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
     base = utcnow()
     await account_service.set_next_sync_at(session, acc, interval_seconds=300)
     await session.refresh(acc)
@@ -314,9 +323,7 @@ async def test_set_next_sync_at_uses_jitter(session, two_users, secret_key_bytes
 async def test_increment_and_reset_failures(session, two_users, secret_key_bytes) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    acc = await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.x"}
-    )
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
     await account_service.increment_failures(session, acc)
     await account_service.increment_failures(session, acc)
     assert acc.consecutive_sync_failures == 2
@@ -329,12 +336,8 @@ async def test_list_due_accounts_returns_only_ok_status(
 ) -> None:
     a, b = two_users
     secret = secret_key_bytes.decode("ascii")
-    ok = await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.a"}
-    )
-    bad = await account_service.set_account(
-        session, b.id, "mattermost", "ty", secret, {"base_url": "https://chat.b"}
-    )
+    ok = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.a"})
+    bad = await _mk_account(session, b.id, "ty", secret, {"base_url": "https://chat.b"})
     bad.status = "error"
     await session.flush()
 
@@ -349,9 +352,7 @@ async def test_list_due_accounts_includes_those_past_next_sync(
 ) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    acc = await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.a"}
-    )
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.a"})
     acc.next_sync_at = utcnow() - timedelta(minutes=10)  # already due
     await session.flush()
 
@@ -362,9 +363,7 @@ async def test_list_due_accounts_includes_those_past_next_sync(
 async def test_list_due_accounts_excludes_future_sync(session, two_users, secret_key_bytes) -> None:
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
-    acc = await account_service.set_account(
-        session, a.id, "mattermost", "tx", secret, {"base_url": "https://chat.a"}
-    )
+    acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.a"})
     acc.next_sync_at = utcnow() + timedelta(hours=1)  # not due yet
     await session.flush()
 

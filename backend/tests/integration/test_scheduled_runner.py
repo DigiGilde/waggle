@@ -89,6 +89,7 @@ async def _seed_account(session, user_id: str) -> ConnectedAccount:
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status="ok",
         meta={"user_id": "u1", "base_url": "https://mm.example/api/v4"},
@@ -98,9 +99,12 @@ async def _seed_account(session, user_id: str) -> ConnectedAccount:
     return account
 
 
-async def _seed_card(session, user_id: str, source_id: str = "p-card") -> Card:
+async def _seed_card(
+    session, user_id: str, source_id: str = "p-card", *, account_id: str | None = None
+) -> Card:
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=source_id,
         track="inbox",
@@ -128,6 +132,7 @@ async def _seed_op(
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
+        account_id=card.account_id,
         state=state,
         content=content,
         scheduled_at=scheduled_at or (datetime.now(UTC) - timedelta(seconds=1)),
@@ -179,8 +184,8 @@ def _install_get_thread_stub(monkeypatch, thread_payload: dict):
 
 async def test_due_row_is_sent(shared_session, user_id, monkeypatch) -> None:
     """scheduled_at in the past -> create_post called -> state=sent."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card, content="hello")
     await shared_session.commit()
 
@@ -203,11 +208,12 @@ async def test_mark_card_done_on_send_transitions_card(
 ) -> None:
     """Inbox cards with mark_card_done_on_send=True get completed_at set
     with cleanup_status='pending' after successful send."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
+        account_id=card.account_id,
         state=STATE_SCHEDULED,
         content="x",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
@@ -256,12 +262,13 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
     shared_session, user_id, monkeypatch
 ) -> None:
     """Reading-list cards: same flag sets completed_at (no cleanup flow)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     card.track = "reading_list"
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
+        account_id=card.account_id,
         state=STATE_SCHEDULED,
         content="x",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
@@ -282,8 +289,8 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
 
 
 async def test_future_row_is_not_picked_up(shared_session, user_id, monkeypatch) -> None:
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card, scheduled_at=datetime.now(UTC) + timedelta(hours=1))
     await shared_session.commit()
 
@@ -310,8 +317,8 @@ async def test_no_account_marks_failed_token_expired(shared_session, user_id, mo
 
 
 async def test_token_invalid_marks_failed(shared_session, user_id, monkeypatch) -> None:
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -328,8 +335,8 @@ async def test_token_invalid_marks_failed(shared_session, user_id, monkeypatch) 
 async def test_transient_failure_retries_with_backoff(shared_session, user_id, monkeypatch) -> None:
     """5xx-class error: row goes back to scheduled with a future scheduled_at,
     sending_attempts incremented."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -351,11 +358,12 @@ async def test_transient_failure_retries_with_backoff(shared_session, user_id, m
 
 async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -> None:
     """5 failures -> state=failed."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
+        account_id=card.account_id,
         state=STATE_SCHEDULED,
         content="x",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
@@ -380,8 +388,8 @@ async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -
 async def test_abort_on_thread_change_new_reply_cancels(
     shared_session, user_id, monkeypatch
 ) -> None:
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
     baseline = {
         "root_post_id": "root-1",
         "root_update_at_ms": 100,
@@ -419,8 +427,8 @@ async def test_abort_on_thread_change_new_reply_cancels(
 
 
 async def test_abort_on_thread_change_unchanged_sends(shared_session, user_id, monkeypatch) -> None:
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
     baseline = {
         "root_post_id": "root-1",
         "root_update_at_ms": 100,
@@ -456,8 +464,8 @@ async def test_abort_on_thread_change_unchanged_sends(shared_session, user_id, m
 async def test_abort_on_thread_change_root_edited_cancels(
     shared_session, user_id, monkeypatch
 ) -> None:
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
     baseline = {
         "root_post_id": "root-1",
         "root_update_at_ms": 100,
@@ -493,8 +501,8 @@ async def test_abort_on_thread_change_root_edited_cancels(
 
 async def test_files_uploaded_then_attached_to_post(shared_session, user_id, monkeypatch) -> None:
     """Local file gets uploaded to MM at send-time, mm_file_id is attached."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
 
     stored = outgoing_files.store_upload(
         filename="hello.txt",
@@ -552,8 +560,8 @@ async def test_files_uploaded_then_attached_to_post(shared_session, user_id, mon
 async def test_multi_per_card_sequence_order(shared_session, user_id, monkeypatch) -> None:
     """Two scheduled posts on the same card with identical scheduled_at fire
     in (sequence asc) order."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     same_time = datetime.now(UTC) - timedelta(seconds=1)
     await _seed_op(shared_session, card, content="first", sequence=0, scheduled_at=same_time)
     await _seed_op(shared_session, card, content="second", sequence=1, scheduled_at=same_time)
@@ -590,8 +598,8 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
     must not be cancelled with thread_changed for that reason - the runner
     patches peer baselines after each successful send.
     """
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
 
     baseline = {
         "root_post_id": "root-1",
@@ -670,8 +678,8 @@ async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monke
     """Same-card peers in state='scheduled' (e.g. a future-scheduled second
     post) get their baseline patched with the sent post's id + update_at, so
     the next tick's abort-on-thread-change check passes."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
 
     baseline = {
         "root_post_id": "root-1",
@@ -697,7 +705,9 @@ async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monke
         thread_baseline=dict(baseline),
     )
     # An unrelated card's peer must not be touched.
-    other_card = await _seed_card(shared_session, user_id, source_id="root-2")
+    other_card = await _seed_card(
+        shared_session, user_id, source_id="root-2", account_id=account.id
+    )
     other_baseline = {
         "root_post_id": "root-2",
         "root_update_at_ms": 50,

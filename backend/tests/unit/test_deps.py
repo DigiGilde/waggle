@@ -5,7 +5,7 @@ Covers:
 - require_user: legacy path locked when synthetic-auth=False; missing user_id;
   user lookup miss; synthetic dev-user missing -> 500.
 - require_terms_accepted: blocks unaccepted users.
-- get_mm_client_for_user: 404 when no MM account, 500 when base_url missing.
+- get_mm_client_for_card: 404 when no/expired account, 500 when base_url missing.
 - _ip_hash: hashes IP+secret deterministically and uses 'unknown' when client missing.
 """
 
@@ -19,8 +19,9 @@ from sqlalchemy import select
 
 from waggle.api.deps import (
     _ip_hash,
+    build_mm_client,
     db_session,
-    get_mm_client_for_user,
+    get_mm_client_for_card,
     require_session,
     require_terms_accepted,
     require_user,
@@ -188,18 +189,29 @@ async def test_require_terms_accepted_passes_when_accepted() -> None:
 
 
 # ---------------------------------------------------------------------------
-# get_mm_client_for_user
+# get_mm_client_for_card / build_mm_client
 # ---------------------------------------------------------------------------
 
 
-async def test_get_mm_client_404_when_no_account(session) -> None:
+async def test_get_mm_client_404_when_account_id_none(session) -> None:
     user = User(oidc_sub="kc-mm-none", email="m1@example.com")
     session.add(user)
     await session.flush()
 
     s = get_settings()
     with pytest.raises(HTTPException) as exc:
-        await get_mm_client_for_user(session=session, settings=s, user=user)
+        await get_mm_client_for_card(session, s, user.id, None)
+    assert exc.value.status_code == 404
+
+
+async def test_get_mm_client_404_when_account_missing(session) -> None:
+    user = User(oidc_sub="kc-mm-miss", email="m1b@example.com")
+    session.add(user)
+    await session.flush()
+
+    s = get_settings()
+    with pytest.raises(HTTPException) as exc:
+        await get_mm_client_for_card(session, s, user.id, "no-such-account")
     assert exc.value.status_code == 404
 
 
@@ -210,8 +222,9 @@ async def test_get_mm_client_404_when_account_status_not_ok(session) -> None:
     bad = ConnectedAccount(
         user_id=user.id,
         provider="mattermost",
+        base_url="https://chat.example.com",
         token_encrypted=b"\x00" * 16,
-        meta={"base_url": "https://chat.example.com"},
+        meta={},
         status="error",
     )
     session.add(bad)
@@ -219,11 +232,11 @@ async def test_get_mm_client_404_when_account_status_not_ok(session) -> None:
 
     s = get_settings()
     with pytest.raises(HTTPException) as exc:
-        await get_mm_client_for_user(session=session, settings=s, user=user)
+        await get_mm_client_for_card(session, s, user.id, bad.id)
     assert exc.value.status_code == 404
 
 
-async def test_get_mm_client_500_when_base_url_missing(session) -> None:
+async def test_build_mm_client_500_when_base_url_empty(session) -> None:
     from waggle.crypto import encrypt_token
 
     user = User(oidc_sub="kc-mm-nb", email="m3@example.com")
@@ -235,15 +248,16 @@ async def test_get_mm_client_500_when_base_url_missing(session) -> None:
     acct = ConnectedAccount(
         user_id=user.id,
         provider="mattermost",
+        base_url="",  # empty -> build_mm_client raises 500
         token_encrypted=encrypt_token("token-x", secret),
-        meta={},  # no base_url
+        meta={},
         status="ok",
     )
     session.add(acct)
     await session.flush()
 
     with pytest.raises(HTTPException) as exc:
-        await get_mm_client_for_user(session=session, settings=s, user=user)
+        build_mm_client(acct, s)
     assert exc.value.status_code == 500
 
 
@@ -259,43 +273,20 @@ async def test_get_mm_client_returns_client_on_happy_path(session) -> None:
     acct = ConnectedAccount(
         user_id=user.id,
         provider="mattermost",
+        base_url="https://chat.example.com",
         token_encrypted=encrypt_token("plaintext-mm-token", secret),
-        meta={"base_url": "https://chat.example.com"},
+        meta={},
         status="ok",
     )
     session.add(acct)
     await session.flush()
 
-    client = await get_mm_client_for_user(session=session, settings=s, user=user)
-    assert client.base_url == "https://chat.example.com"
+    client = await get_mm_client_for_card(session, s, user.id, acct.id)
+    # The stored value is the clean root; the client talks to <root>/api/v4.
+    assert client.base_url == "https://chat.example.com/api/v4"
 
 
-async def test_get_mm_client_handles_null_meta(session) -> None:
-    """meta=None must be treated as 'no base_url' -> 500."""
-    from waggle.crypto import encrypt_token
-
-    user = User(oidc_sub="kc-mm-nm", email="m5@example.com")
-    session.add(user)
-    await session.flush()
-
-    s = get_settings()
-    secret = s.secret_key.get_secret_value()
-    acct = ConnectedAccount(
-        user_id=user.id,
-        provider="mattermost",
-        token_encrypted=encrypt_token("token-x", secret),
-        meta=None,
-        status="ok",
-    )
-    session.add(acct)
-    await session.flush()
-
-    with pytest.raises(HTTPException) as exc:
-        await get_mm_client_for_user(session=session, settings=s, user=user)
-    assert exc.value.status_code == 500
-
-
-async def test_get_mm_client_500_when_base_url_unsafe_ssrf(session) -> None:
+async def test_build_mm_client_500_when_base_url_unsafe_ssrf(session) -> None:
     """A base_url that fails SSRF validation -> 500 without leaking the URL.
 
     Legacy rows from older Waggle releases can hold a base_url that bypassed
@@ -312,15 +303,16 @@ async def test_get_mm_client_500_when_base_url_unsafe_ssrf(session) -> None:
     acct = ConnectedAccount(
         user_id=user.id,
         provider="mattermost",
+        base_url="http://127.0.0.1",
         token_encrypted=encrypt_token("token-x", secret),
-        meta={"base_url": "http://127.0.0.1/api/v4"},
+        meta={},
         status="ok",
     )
     session.add(acct)
     await session.flush()
 
     with pytest.raises(HTTPException) as exc:
-        await get_mm_client_for_user(session=session, settings=s, user=user)
+        build_mm_client(acct, s)
     assert exc.value.status_code == 500
     assert exc.value.detail == "base_url invalid"
     assert "127.0.0.1" not in str(exc.value.detail)

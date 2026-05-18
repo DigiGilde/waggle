@@ -67,6 +67,14 @@ class OutgoingPost(Base):
         ForeignKey("cards.id", ondelete="CASCADE"),
         nullable=False,
     )
+    # The server-instance to send this post to. Nullable only so the
+    # additive migration can backfill legacy rows from the parent card.
+    account_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("connected_accounts.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     state: Mapped[str] = mapped_column(String(16), nullable=False, default=STATE_DRAFT)
     content: Mapped[str] = mapped_column(String, nullable=False, default="")
     # NULL for drafts; required when state >= scheduled.

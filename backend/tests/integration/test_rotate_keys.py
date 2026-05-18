@@ -33,6 +33,7 @@ async def test_rotate_keys_re_encrypts_all_tokens(session):
     account = ConnectedAccount(
         user_id=user.id,
         provider="mattermost",
+        base_url="https://chat.example.com",
         token_encrypted=encrypt_token("mm-secret-token", old_key),
         meta={},
     )
@@ -78,6 +79,7 @@ async def test_rotate_keys_idempotent(session):
         ConnectedAccount(
             user_id=user.id,
             provider="mattermost",
+            base_url="https://chat.example.com",
             token_encrypted=encrypt_token("t", old_key),
             meta={},
         )
@@ -126,6 +128,7 @@ async def test_rotate_keys_warns_on_undecryptable_account(session, capsys):
         ConnectedAccount(
             user_id=user.id,
             provider="mattermost",
+            base_url="https://chat.example.com",
             token_encrypted=encrypt_token("orphan", other_key),  # neither --from nor --to
             meta={},
         )

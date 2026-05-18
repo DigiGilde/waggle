@@ -1,0 +1,230 @@
+"""Fake Mattermost server for local multi-server preview/testing.
+
+Dev-only tooling - lives outside the `waggle` package, never shipped. It
+implements just the handful of /api/v4 endpoints Waggle's sync + card views
+call, accepts ANY token (every "connect" succeeds), and dribbles random new
+flagged posts over time so a connected server keeps feeding fresh cards.
+
+Run:  uv run python -m devtools.fake_mm   (see `just fake-mm`)
+Then in Waggle -> Instellingen -> Mattermost-servers add a server with
+base-URL  http://<host>:18065/api/v4  and any token (e.g. "fake-token-123").
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import random
+import time
+from typing import Any
+
+from fastapi import FastAPI, Response
+
+_PORT = 18065
+_ME = {
+    "id": "fake-me",
+    "username": "preview-user",
+    "first_name": "Preview",
+    "last_name": "Gebruiker",
+    "email": "preview@fake-mm.local",
+}
+_TEAM = {"id": "team-fake", "name": "fake", "display_name": "Fake Werkruimte"}
+_CHANNELS = [
+    {
+        "id": "ch-general",
+        "name": "general",
+        "display_name": "General",
+        "team_id": _TEAM["id"],
+        "type": "O",
+    },
+    {
+        "id": "ch-random",
+        "name": "random",
+        "display_name": "Random",
+        "team_id": _TEAM["id"],
+        "type": "O",
+    },
+    {
+        "id": "ch-dev",
+        "name": "dev",
+        "display_name": "Dev Team",
+        "team_id": _TEAM["id"],
+        "type": "O",
+    },
+]
+_AUTHORS = [
+    {"id": "u-fae", "username": "fae", "first_name": "Fae", "last_name": "Jansen"},
+    {"id": "u-rik", "username": "rik", "first_name": "Rik", "last_name": "Pol"},
+    {"id": "u-lea", "username": "lea", "first_name": "Lea", "last_name": "Wit"},
+]
+_SNIPPETS = [
+    "Kun je hier even naar kijken?",
+    "Documentatie is bijgewerkt, graag een review.",
+    "Demo staat klaar voor vrijdag.",
+    "Wie pakt dit op?",
+    "Mooi werk, dit kan door.",
+    "Vraag van een klant - zie thread.",
+    "Reminder: standup om 10:00.",
+]
+
+# Mutable state: post_id -> post dict; and the set of flagged ids.
+_posts: dict[str, dict[str, Any]] = {}
+_flagged: list[str] = []
+_seq = 0
+
+
+def _make_post() -> str:
+    global _seq
+    _seq += 1
+    pid = f"fakepost-{_seq:05d}"
+    ch = random.choice(_CHANNELS)  # noqa: S311 - not security-sensitive
+    author = random.choice(_AUTHORS)  # noqa: S311
+    now_ms = int(time.time() * 1000)
+    _posts[pid] = {
+        "id": pid,
+        "channel_id": ch["id"],
+        "user_id": author["id"],
+        "message": f"{random.choice(_SNIPPETS)} (#{_seq})",  # noqa: S311
+        "create_at": now_ms,
+        "update_at": now_ms,
+        "root_id": "",
+        "reply_count": 0,
+    }
+    _flagged.append(pid)
+    return pid
+
+
+def _user_short(uid: str) -> dict[str, Any]:
+    for a in _AUTHORS:
+        if a["id"] == uid:
+            return {**a, "last_picture_update": 0}
+    return {**_ME, "last_picture_update": 0}
+
+
+app = FastAPI(title="fake-mm")
+
+
+@app.get("/api/v4/users/me")
+async def users_me() -> dict[str, Any]:
+    return _ME
+
+
+@app.get("/api/v4/users/{user_id}/preferences/flagged_post")
+async def flagged(user_id: str) -> list[dict[str, Any]]:
+    return [
+        {"user_id": user_id, "category": "flagged_post", "name": pid, "value": "true"}
+        for pid in _flagged
+    ]
+
+
+@app.post("/api/v4/posts/ids")
+async def posts_ids(ids: list[str]) -> dict[str, Any]:
+    known = [pid for pid in ids if pid in _posts]
+    return {"order": known, "posts": {pid: _posts[pid] for pid in known}}
+
+
+@app.get("/api/v4/posts/{post_id}", response_model=None)
+async def post_one(post_id: str) -> Response | dict[str, Any]:
+    if post_id not in _posts:
+        return Response(status_code=404)
+    return _posts[post_id]
+
+
+@app.get("/api/v4/posts/{post_id}/thread")
+async def post_thread(post_id: str) -> dict[str, Any]:
+    if post_id not in _posts:
+        return {"order": [], "posts": {}}
+    return {"order": [post_id], "posts": {post_id: _posts[post_id]}}
+
+
+@app.post("/api/v4/users/ids")
+async def users_by_ids(ids: list[str]) -> list[dict[str, Any]]:
+    return [_user_short(uid) for uid in ids]
+
+
+@app.get("/api/v4/users/{user_id}")
+async def user_one(user_id: str) -> dict[str, Any]:
+    return _user_short(user_id)
+
+
+@app.get("/api/v4/channels/{channel_id}")
+async def channel_one(channel_id: str) -> dict[str, Any]:
+    for c in _CHANNELS:
+        if c["id"] == channel_id:
+            return c
+    return {**_CHANNELS[0], "id": channel_id}
+
+
+@app.get("/api/v4/teams/{team_id}")
+async def team_one(team_id: str) -> dict[str, Any]:
+    return _TEAM
+
+
+@app.get("/api/v4/users/me/teams")
+async def my_teams() -> list[dict[str, Any]]:
+    return [_TEAM]
+
+
+@app.post("/api/v4/users/{user_id}/preferences/delete")
+async def unsave(user_id: str, body: list[dict[str, Any]]) -> dict[str, bool]:
+    for pref in body:
+        pid = pref.get("name")
+        if pid in _flagged:
+            _flagged.remove(pid)
+    return {"status": True}
+
+
+# 1x1 transparent PNG so avatar requests render something valid.
+_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000d49444154789c6300010000050001"
+    "0d0a2db40000000049454e44ae426082"
+)
+
+
+@app.get("/api/v4/users/{user_id}/image")
+async def avatar(user_id: str) -> Response:
+    return Response(content=_PNG, media_type="image/png")
+
+
+async def _dribble() -> None:
+    """Add a fresh flagged post every ~25s; occasionally unflag the oldest
+    (simulates an external unsave so Waggle auto-completes that card)."""
+    while True:
+        await asyncio.sleep(25)
+        _make_post()
+        if len(_flagged) > 40:
+            _flagged.pop(0)
+
+
+@app.on_event("startup")
+async def _startup() -> None:
+    for _ in range(6):
+        _make_post()
+    app.state.dribbler = asyncio.create_task(_dribble())
+
+
+@app.on_event("shutdown")
+async def _shutdown() -> None:
+    task = getattr(app.state, "dribbler", None)
+    if task is not None:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+def main() -> None:
+    import uvicorn
+
+    print(  # noqa: T201 - dev tool, console output is the point
+        f"\n  fake-mm on :{_PORT}\n"
+        f"  In Waggle -> Instellingen -> Mattermost-servers:\n"
+        f"    base-URL : http://localhost:{_PORT}/api/v4  (or http://<host>:{_PORT}/api/v4)\n"
+        f"    token    : anything (>=10 chars), e.g. fake-token-123\n"
+        f"  Any token works; ~6 cards now, a new one every ~25s.\n"
+    )
+    uvicorn.run(app, host="0.0.0.0", port=_PORT, log_level="warning")  # noqa: S104
+
+
+if __name__ == "__main__":
+    main()

@@ -155,7 +155,7 @@ async def create_scheduled_post(
     # won't fire. The user sees a successful schedule either way.
     thread_baseline = None
     if body.abort_on_thread_change:
-        mm = await _maybe_build_mm_client(session, user.id)
+        mm = await _maybe_build_mm_client(session, user.id, card.account_id)
         if mm is not None:
             try:
                 thread_baseline = await _snapshot_thread_baseline(mm, card)
@@ -189,25 +189,27 @@ async def create_scheduled_post(
     return _serialize_scheduled(op)
 
 
-async def _maybe_build_mm_client(session: AsyncSession, user_id: str) -> MattermostClient | None:
-    """Build an MM client from the user's connected account, or None if no
-    usable account is connected. We mirror get_mm_client_for_user but make
-    it non-fatal: schedule-create works even without an MM account
-    (abort-on-change is best-effort)."""
+async def _maybe_build_mm_client(
+    session: AsyncSession, user_id: str, account_id: str | None
+) -> MattermostClient | None:
+    """Build an MM client for the card's server, or None if not usable.
+
+    Non-fatal by design: schedule-create works even without a usable MM
+    account (abort-on-change is best-effort)."""
+    if not account_id:
+        return None
     settings = get_settings()
     q = select(ConnectedAccount).where(
-        ConnectedAccount.provider == "mattermost",
+        ConnectedAccount.id == account_id,
         ConnectedAccount.user_id == user_id,
     )
     account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != "ok":
+    if account is None or account.status != "ok" or not account.base_url:
         return None
-    meta = account.meta or {}
-    base_url = meta.get("base_url")
-    if not base_url:
-        return None
+    from ..security import mm_api_base_url
+
     token = decrypt_token(account.token_encrypted, settings.secret_key.get_secret_value())
-    return MattermostClient(base_url, token)
+    return MattermostClient(mm_api_base_url(account.base_url), token)
 
 
 async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | None:

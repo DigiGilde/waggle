@@ -1,21 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { useAccounts, usePutSettings, useSettings } from '../api/hooks';
+import { usePutSettings, useSettings } from '../api/hooks';
 import AccountDeletePanel from '../components/settings/AccountDeletePanel.vue';
 import AccountPanel from '../components/settings/AccountPanel.vue';
 import ExportPanel from '../components/settings/ExportPanel.vue';
 import ImportPanel from '../components/settings/ImportPanel.vue';
 import PreferencesPanel from '../components/settings/PreferencesPanel.vue';
-import SyncPanel from '../components/settings/SyncPanel.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 
-const accounts = useAccounts();
 const settings = useSettings();
 const putSettings = usePutSettings();
-
-const mattermost = computed(
-  () => accounts.data.value?.accounts.find((a) => a.provider === 'mattermost'),
-);
 </script>
 
 <template>
@@ -23,20 +16,6 @@ const mattermost = computed(
     <TopNav :show-search="false" />
 
     <div :class="$style.body">
-      <nldd-simple-section :class="$style.section" aria-labelledby="sec-account">
-        <nldd-title slot="header" size="4">
-          <h2 id="sec-account">Mattermost-koppeling</h2>
-        </nldd-title>
-        <nldd-card>
-          <p v-if="accounts.isLoading.value" :class="$style.muted">Laden...</p>
-          <AccountPanel
-            v-else
-            provider="mattermost"
-            :account="mattermost"
-          />
-        </nldd-card>
-      </nldd-simple-section>
-
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-prefs">
         <nldd-title slot="header" size="4">
           <h2 id="sec-prefs">Voorkeuren</h2>
@@ -51,6 +30,15 @@ const mattermost = computed(
         </nldd-card>
       </nldd-simple-section>
 
+      <nldd-simple-section :class="$style.section" aria-labelledby="sec-account">
+        <nldd-title slot="header" size="4">
+          <h2 id="sec-account">Mattermost-koppeling</h2>
+        </nldd-title>
+        <nldd-card>
+          <AccountPanel provider="mattermost" />
+        </nldd-card>
+      </nldd-simple-section>
+
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-data">
         <nldd-title slot="header" size="4">
           <h2 id="sec-data">Mijn data</h2>
@@ -61,15 +49,6 @@ const mattermost = computed(
         <nldd-spacer size="16" direction="vertical" />
         <nldd-card>
           <ImportPanel mode="settings" />
-        </nldd-card>
-      </nldd-simple-section>
-
-      <nldd-simple-section :class="$style.section" aria-labelledby="sec-sync">
-        <nldd-title slot="header" size="4">
-          <h2 id="sec-sync">Sync</h2>
-        </nldd-title>
-        <nldd-card>
-          <SyncPanel />
         </nldd-card>
       </nldd-simple-section>
 
@@ -116,9 +95,5 @@ const mattermost = computed(
   --semantics-page-sections-sm-gap: var(--primitives-space-8);
   --semantics-page-sections-md-gap: var(--primitives-space-12);
   --semantics-page-sections-lg-gap: var(--primitives-space-12);
-}
-
-.muted {
-  color: var(--semantics-content-secondary-color);
 }
 </style>

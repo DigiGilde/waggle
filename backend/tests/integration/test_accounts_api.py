@@ -1,4 +1,4 @@
-"""Integration tests for accounts endpoints."""
+"""Integration tests for the multi-server accounts endpoints."""
 
 import pytest
 
@@ -6,26 +6,29 @@ from waggle.crypto import decrypt_token
 from waggle.models import ConnectedAccount
 
 
-async def test_list_accounts_empty_returns_disconnected_placeholders(logged_in_client) -> None:
+def _stub_verify(monkeypatch, *, username: str = "rob") -> None:
+    from waggle.integrations import mattermost as mm_module
+    from waggle.integrations.mattermost import MMUser
+
+    async def fake_verify(self):
+        return MMUser(id="user-1", username=username, display_name="Robbert")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
+
+
+async def test_list_accounts_empty_returns_empty_list(logged_in_client) -> None:
     r = await logged_in_client.get("/api/accounts")
     assert r.status_code == 200
-    data = r.json()
-    providers = {a["provider"]: a for a in data["accounts"]}
-    assert providers["mattermost"]["connected"] is False
-    # Waggle is Mattermost-only; other providers do not appear.
-    assert list(providers.keys()) == ["mattermost"]
+    assert r.json()["accounts"] == []
 
 
-async def test_put_account_rejects_invalid_token_shape(logged_in_client) -> None:
-    r = await logged_in_client.put(
-        "/api/accounts/mattermost",
-        json={"token": "has whitespace in token"},
-    )
+async def test_create_account_rejects_invalid_token_shape(logged_in_client) -> None:
+    r = await logged_in_client.post("/api/accounts", json={"token": "has whitespace in token"})
     assert r.status_code == 422
 
 
-async def test_put_account_rejects_too_short_token(logged_in_client) -> None:
-    r = await logged_in_client.put("/api/accounts/mattermost", json={"token": "abc"})
+async def test_create_account_rejects_too_short_token(logged_in_client) -> None:
+    r = await logged_in_client.post("/api/accounts", json={"token": "abc"})
     assert r.status_code == 422
 
 
@@ -40,45 +43,61 @@ async def test_put_account_rejects_too_short_token(logged_in_client) -> None:
         "https://169.254.169.254/metadata",  # link-local (cloud metadata)
     ],
 )
-async def test_put_account_rejects_ssrf_base_url(logged_in_client, bad_url: str) -> None:
-    r = await logged_in_client.put(
-        "/api/accounts/mattermost",
+async def test_create_account_rejects_ssrf_base_url(logged_in_client, bad_url: str) -> None:
+    r = await logged_in_client.post(
+        "/api/accounts",
         json={"token": "abcdefghij12345", "base_url": bad_url},
     )
     assert r.status_code == 422, f"{bad_url} should have failed"
 
 
-async def test_put_account_mattermost_calls_api(logged_in_client, session, monkeypatch) -> None:
-    """Stub MM verify so we can test that the token is stored encrypted."""
-    from waggle.integrations import mattermost as mm_module
-    from waggle.integrations.mattermost import MMUser
-
-    async def fake_verify(self):
-        return MMUser(id="user-1", username="rob", display_name="Robbert")
-
-    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
-
+async def test_create_account_stores_encrypted_token(
+    logged_in_client, session, monkeypatch
+) -> None:
+    _stub_verify(monkeypatch)
     token = "abcdef-valid-looking-token-12345"
-    r = await logged_in_client.put("/api/accounts/mattermost", json={"token": token})
-    assert r.status_code == 200, r.text
+    r = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": token, "base_url": "https://chat.example.com/api/v4"},
+    )
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["id"]
+    # Stored as the clean server root - the /api/v4 is stripped.
+    assert body["base_url"] == "https://chat.example.com"
+    assert body["label"] == "chat.example.com"  # host fallback
+    assert body["status"] == "ok"
+    assert body["username"] == "rob"
 
-    # DB check: ciphertext in token_encrypted, not raw token.
     from sqlalchemy import select
 
-    q = select(ConnectedAccount).where(ConnectedAccount.provider == "mattermost")
-    acc = (await session.execute(q)).scalar_one()
+    acc = (
+        await session.execute(select(ConnectedAccount).where(ConnectedAccount.id == body["id"]))
+    ).scalar_one()
     assert acc.token_encrypted != token.encode()
-    assert b"abcdef" not in acc.token_encrypted  # raw token not present
+    assert b"abcdef" not in acc.token_encrypted
 
-    # Decrypt roundtrip.
     from waggle.config import get_settings
 
     secret = get_settings().secret_key.get_secret_value()
-    decrypted = decrypt_token(acc.token_encrypted, secret)
-    assert decrypted == token
+    assert decrypt_token(acc.token_encrypted, secret) == token
 
 
-async def test_put_account_invalid_token_returns_422(logged_in_client, monkeypatch) -> None:
+async def test_create_account_custom_label(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    r = await logged_in_client.post(
+        "/api/accounts",
+        json={
+            "token": "abcdefghij12345",
+            "base_url": "https://chat.example.com/api/v4",
+            "label": "Werk",
+        },
+    )
+    assert r.status_code == 201
+    assert r.json()["label"] == "Werk"
+
+
+async def test_create_account_invalid_token_returns_422(logged_in_client, monkeypatch) -> None:
     from waggle.integrations import mattermost as mm_module
     from waggle.integrations.mattermost import MattermostTokenInvalidError
 
@@ -86,25 +105,155 @@ async def test_put_account_invalid_token_returns_422(logged_in_client, monkeypat
         raise MattermostTokenInvalidError("bad")
 
     monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
-
-    r = await logged_in_client.put("/api/accounts/mattermost", json={"token": "abcdefghij12345"})
+    r = await logged_in_client.post("/api/accounts", json={"token": "abcdefghij12345"})
     assert r.status_code == 422
 
 
-async def test_delete_account_removes_row(logged_in_client, session, monkeypatch) -> None:
-    from waggle.integrations import mattermost as mm_module
-    from waggle.integrations.mattermost import MMUser
+async def test_create_duplicate_server_returns_409(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    payload = {
+        "token": "abcdefghij12345",
+        "base_url": "https://chat.example.com/api/v4",
+    }
+    r1 = await logged_in_client.post("/api/accounts", json=payload)
+    assert r1.status_code == 201
+    r2 = await logged_in_client.post("/api/accounts", json=payload)
+    assert r2.status_code == 409
 
-    async def fake_verify(self):
-        return MMUser(id="user-1", username="rob", display_name="Robbert")
 
-    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
+async def test_two_servers_coexist_and_list(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    a = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij12345", "base_url": "https://a.example.com/api/v4"},
+    )
+    b = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "klmnopqrst67890", "base_url": "https://b.example.com/api/v4"},
+    )
+    assert a.status_code == 201
+    assert b.status_code == 201
+    r = await logged_in_client.get("/api/accounts")
+    accounts = r.json()["accounts"]
+    assert len(accounts) == 2
+    assert {x["base_url"] for x in accounts} == {
+        "https://a.example.com",
+        "https://b.example.com",
+    }
 
-    await logged_in_client.put("/api/accounts/mattermost", json={"token": "abcdefghij12345"})
-    r = await logged_in_client.delete("/api/accounts/mattermost")
+
+async def test_update_account_label_only(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij12345", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = created.json()["id"]
+    r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={"label": "Mijn server"})
+    assert r.status_code == 200
+    assert r.json()["label"] == "Mijn server"
+
+
+async def test_update_account_replace_token(logged_in_client, session, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15555", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = created.json()["id"]
+    r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={"token": "zzzzznewtoken99999"})
+    assert r.status_code == 200
+
+    from sqlalchemy import select
+
+    from waggle.config import get_settings
+
+    acc = (
+        await session.execute(select(ConnectedAccount).where(ConnectedAccount.id == acc_id))
+    ).scalar_one()
+    secret = get_settings().secret_key.get_secret_value()
+    assert decrypt_token(acc.token_encrypted, secret) == "zzzzznewtoken99999"
+
+
+async def test_update_account_nothing_to_update_returns_400(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15555", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = created.json()["id"]
+    r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={})
+    assert r.status_code == 400
+
+
+async def test_update_unknown_account_returns_404(logged_in_client) -> None:
+    r = await logged_in_client.put("/api/accounts/nope", json={"label": "x"})
+    assert r.status_code == 404
+
+
+async def test_delete_account_by_id(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15555", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = created.json()["id"]
+    r = await logged_in_client.delete(f"/api/accounts/{acc_id}")
     assert r.status_code == 200
     assert r.json()["deleted"] is True
-
-    # Second delete → deleted False.
-    r2 = await logged_in_client.delete("/api/accounts/mattermost")
+    r2 = await logged_in_client.delete(f"/api/accounts/{acc_id}")
     assert r2.json()["deleted"] is False
+
+
+async def test_update_account_token_and_label_together(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15555", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = created.json()["id"]
+    r = await logged_in_client.put(
+        f"/api/accounts/{acc_id}",
+        json={"token": "zzzzznewtoken99999", "label": "Werk"},
+    )
+    assert r.status_code == 200
+    assert r.json()["label"] == "Werk"
+
+
+async def test_update_account_token_preserves_existing_label(logged_in_client, monkeypatch) -> None:
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={
+            "token": "abcdefghij15555",
+            "base_url": "https://chat.example.com/api/v4",
+            "label": "Bestaand",
+        },
+    )
+    acc_id = created.json()["id"]
+    # PUT a new token WITHOUT a label - the existing label must survive.
+    r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={"token": "zzzzznewtoken99999"})
+    assert r.status_code == 200
+    assert r.json()["label"] == "Bestaand"
+
+
+async def test_update_account_token_to_duplicate_server_returns_409(
+    logged_in_client, monkeypatch
+) -> None:
+    _stub_verify(monkeypatch)
+    a = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15555", "base_url": "https://a.example.com/api/v4"},
+    )
+    b = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "klmnopqrst67890", "base_url": "https://b.example.com/api/v4"},
+    )
+    assert a.status_code == 201
+    b_id = b.json()["id"]
+    # Move B onto A's server while replacing its token -> unique-key clash.
+    r = await logged_in_client.put(
+        f"/api/accounts/{b_id}",
+        json={"token": "zzzzznewtoken99999", "base_url": "https://a.example.com/api/v4"},
+    )
+    assert r.status_code == 409

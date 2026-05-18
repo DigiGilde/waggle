@@ -31,6 +31,25 @@ def _client(app, *, cookie: str | None = None):
     )
 
 
+async def _add_account(
+    session, user_id: str, *, base_url: str = "https://chat.example/api/v4", **kw
+) -> ConnectedAccount:
+    """Insert a connected MM account row (base_url is now a required column)."""
+    secret = get_settings().secret_key.get_secret_value()
+    acc = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url=base_url,
+        token_encrypted=encrypt_token("tok", secret),
+        meta=kw.pop("meta", {}),
+        status=kw.pop("status", "ok"),
+        **kw,
+    )
+    session.add(acc)
+    await session.flush()
+    return acc
+
+
 # ---------------------------------------------------------------------------
 # Accounts API leftover branches
 # ---------------------------------------------------------------------------
@@ -39,17 +58,13 @@ def _client(app, *, cookie: str | None = None):
 async def test_list_accounts_returns_connected_when_account_exists(
     logged_in_client, session, user_id
 ) -> None:
-    """Cover the connected=True branch (line 43+ in accounts.py)."""
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example", "username": "alice"},
-            status="ok",
-            last_verified_at=datetime.now(UTC),
-        )
+    """Cover the connected=True branch (entry shape in accounts.py)."""
+    await _add_account(
+        session,
+        user_id,
+        base_url="https://chat.example",
+        meta={"username": "alice"},
+        last_verified_at=datetime.now(UTC),
     )
     await session.commit()
 
@@ -59,21 +74,38 @@ async def test_list_accounts_returns_connected_when_account_exists(
     mm = next(a for a in body["accounts"] if a["provider"] == "mattermost")
     assert mm["connected"] is True
     assert mm["username"] == "alice"
+    assert mm["base_url"] == "https://chat.example"
 
 
-async def test_set_account_unknown_provider_returns_400(logged_in_client) -> None:
+async def test_update_account_nothing_to_update_returns_400(
+    logged_in_client, session, user_id
+) -> None:
+    """PUT with neither token nor label -> 400 (the 'nothing to update' branch)."""
+    acc = await _add_account(session, user_id)
+    await session.commit()
     r = await logged_in_client.put(
-        "/api/accounts/twitter",
-        json={"token": "abc1234567xyz", "base_url": None},
+        f"/api/accounts/{acc.id}",
+        json={"base_url": "https://chat.example.com"},
     )
     assert r.status_code == 400
 
 
-async def test_set_account_generic_verify_failure_returns_422(
-    logged_in_client, monkeypatch
+async def test_update_account_unknown_id_returns_404(logged_in_client) -> None:
+    r = await logged_in_client.put(
+        "/api/accounts/no-such-account-id",
+        json={"token": "abc1234567xyz"},
+    )
+    assert r.status_code == 404
+
+
+async def test_update_account_generic_verify_failure_returns_422(
+    logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """A non-token-invalid exception during verify -> 422 with sanitized detail."""
     from waggle.integrations import mattermost as mm_mod
+
+    acc = await _add_account(session, user_id, base_url="https://chat.example.com")
+    await session.commit()
 
     async def boom(self):
         raise RuntimeError("upstream timeout")
@@ -81,7 +113,7 @@ async def test_set_account_generic_verify_failure_returns_422(
     monkeypatch.setattr(mm_mod.MattermostClient, "verify_token", boom)
 
     r = await logged_in_client.put(
-        "/api/accounts/mattermost",
+        f"/api/accounts/{acc.id}",
         json={"token": "abcdef1234567890", "base_url": "https://chat.example.com"},
     )
     assert r.status_code == 422
@@ -89,9 +121,12 @@ async def test_set_account_generic_verify_failure_returns_422(
     assert "upstream timeout" not in r.json()["detail"]  # raw message must NOT leak
 
 
-async def test_delete_account_unknown_provider_returns_400(logged_in_client) -> None:
-    r = await logged_in_client.delete("/api/accounts/twitter")
-    assert r.status_code == 400
+async def test_create_account_unknown_id_then_delete_reports_not_deleted(
+    logged_in_client,
+) -> None:
+    r = await logged_in_client.delete("/api/accounts/no-such-account-id")
+    assert r.status_code == 200
+    assert r.json() == {"deleted": False}
 
 
 # ---------------------------------------------------------------------------
@@ -100,18 +135,10 @@ async def test_delete_account_unknown_provider_returns_400(logged_in_client) -> 
 
 
 async def _seed_mm(session, user_id: str, *, post_id: str = "p-1") -> Card:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     card = Card(
         user_id=user_id,
+        account_id=acc.id,
         source="mattermost",
         source_id=post_id,
         track="inbox",
@@ -124,18 +151,10 @@ async def _seed_mm(session, user_id: str, *, post_id: str = "p-1") -> Card:
 
 
 async def test_thread_card_missing_post_id_returns_400(logged_in_client, session, user_id) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     card = Card(
         user_id=user_id,
+        account_id=acc.id,
         source="mattermost",
         source_id="p1",
         track="inbox",
@@ -520,34 +539,16 @@ def _avatar_transport(status_code: int, content: bytes, content_type: str = "ima
 
 
 async def test_avatar_rejects_non_alphanumeric_user_id(logged_in_client, session, user_id) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
-    r = await logged_in_client.get("/api/mm/avatar/.._..")
+    r = await logged_in_client.get(f"/api/mm/avatar/.._..?account_id={acc.id}")
     assert r.status_code == 400
 
 
 async def test_avatar_rejects_long_user_id(logged_in_client, session, user_id) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
-    r = await logged_in_client.get(f"/api/mm/avatar/{'a' * 33}")
+    r = await logged_in_client.get(f"/api/mm/avatar/{'a' * 33}?account_id={acc.id}")
     assert r.status_code == 400
 
 
@@ -569,60 +570,33 @@ def _patch_mm_http(monkeypatch, transport: httpx.MockTransport) -> None:
 async def test_avatar_token_invalid_returns_401(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     _patch_mm_http(monkeypatch, _avatar_transport(401, b""))
-    r = await logged_in_client.get("/api/mm/avatar/abc123")
+    r = await logged_in_client.get(f"/api/mm/avatar/abc123?account_id={acc.id}")
     assert r.status_code == 401
 
 
 async def test_avatar_user_not_found_returns_404(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     _patch_mm_http(monkeypatch, _avatar_transport(404, b""))
-    r = await logged_in_client.get("/api/mm/avatar/abc123")
+    r = await logged_in_client.get(f"/api/mm/avatar/abc123?account_id={acc.id}")
     assert r.status_code == 404
 
 
 async def test_avatar_non_image_content_returns_placeholder(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     _patch_mm_http(monkeypatch, _avatar_transport(200, b"<html>", content_type="text/html"))
-    r = await logged_in_client.get("/api/mm/avatar/abc123")
+    r = await logged_in_client.get(f"/api/mm/avatar/abc123?account_id={acc.id}")
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/png"
     # Placeholder cache window is short.
@@ -632,20 +606,11 @@ async def test_avatar_non_image_content_returns_placeholder(
 async def test_avatar_image_jpeg_returned_as_is(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     _patch_mm_http(monkeypatch, _avatar_transport(200, b"binary", content_type="image/jpeg"))
-    r = await logged_in_client.get("/api/mm/avatar/abc123")
+    r = await logged_in_client.get(f"/api/mm/avatar/abc123?account_id={acc.id}")
     assert r.status_code == 200
     assert r.headers["content-type"] == "image/jpeg"
     assert r.content == b"binary"
@@ -655,18 +620,9 @@ async def test_avatar_500_when_account_meta_has_invalid_base_url(
     logged_in_client, session, user_id
 ) -> None:
     """validate_base_url_safe rejects loopback -> 500 with sanitized detail."""
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://127.0.0.1/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id, base_url="https://127.0.0.1/api/v4")
     await session.commit()
-    r = await logged_in_client.get("/api/mm/avatar/abc123")
+    r = await logged_in_client.get(f"/api/mm/avatar/abc123?account_id={acc.id}")
     assert r.status_code == 500
     # Defense in depth: do not echo the bad URL.
     assert "127.0.0.1" not in r.text
@@ -678,82 +634,46 @@ async def test_avatar_500_when_account_meta_has_invalid_base_url(
 
 
 async def test_file_rejects_invalid_id(logged_in_client, session, user_id) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
     # Non-alphanumeric file_id (route segment) -> 400, not 404 from upstream.
-    r = await logged_in_client.get("/api/mm/file/has-dashes")
+    r = await logged_in_client.get(f"/api/mm/file/has-dashes?account_id={acc.id}")
     assert r.status_code == 400
     # Excessively long file_id -> 400.
-    r = await logged_in_client.get(f"/api/mm/file/{'a' * 33}")
+    r = await logged_in_client.get(f"/api/mm/file/{'a' * 33}?account_id={acc.id}")
     assert r.status_code == 400
 
 
 async def test_file_token_invalid_returns_401(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, content=b"")
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 401
 
 
 async def test_file_404_passes_through(logged_in_client, session, user_id, monkeypatch) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, content=b"")
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 404
 
 
 async def test_file_inline_disposition_for_pdf(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -764,7 +684,7 @@ async def test_file_inline_disposition_for_pdf(
         )
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 200
     assert r.headers["content-disposition"] == "inline"
 
@@ -772,16 +692,7 @@ async def test_file_inline_disposition_for_pdf(
 async def test_file_attachment_disposition_with_rfc5987_filename(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -797,7 +708,7 @@ async def test_file_attachment_disposition_with_rfc5987_filename(
         )
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 200
     cd = r.headers["content-disposition"]
     assert cd.startswith("attachment;")
@@ -810,16 +721,7 @@ async def test_file_attachment_disposition_with_legacy_quoted_filename(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """Upstream sends only the legacy quoted filename - extractor must still match."""
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -833,7 +735,7 @@ async def test_file_attachment_disposition_with_legacy_quoted_filename(
         )
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 200
     assert "legacy.bin" in r.headers["content-disposition"]
 
@@ -841,16 +743,7 @@ async def test_file_attachment_disposition_with_legacy_quoted_filename(
 async def test_file_attachment_disposition_with_unquoted_filename(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -864,7 +757,7 @@ async def test_file_attachment_disposition_with_unquoted_filename(
         )
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 200
     assert "plain.zip" in r.headers["content-disposition"]
 
@@ -873,23 +766,14 @@ async def test_file_attachment_disposition_without_upstream_filename(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """No upstream Content-Disposition header -> default 'download' filename."""
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     await session.commit()
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"binary", headers={"content-type": "application/zip"})
 
     _patch_mm_http(monkeypatch, httpx.MockTransport(handler))
-    r = await logged_in_client.get("/api/mm/file/abc123")
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acc.id}")
     assert r.status_code == 200
     assert "download" in r.headers["content-disposition"]
 
@@ -919,17 +803,10 @@ async def test_add_reaction_blocks_in_dry_run_mode(
     get_settings.cache_clear()
     try:
         secret = get_settings().secret_key.get_secret_value()
-        session.add(
-            ConnectedAccount(
-                user_id=user_id,
-                provider="mattermost",
-                token_encrypted=encrypt_token("tok", secret),
-                meta={"base_url": "https://chat.example/api/v4"},
-                status="ok",
-            )
-        )
+        acc = await _add_account(session, user_id)
         card = Card(
             user_id=user_id,
+            account_id=acc.id,
             source="mattermost",
             source_id="root-1",
             track="inbox",
@@ -959,17 +836,10 @@ async def test_remove_reaction_blocks_in_dry_run_mode(
     get_settings.cache_clear()
     try:
         secret = get_settings().secret_key.get_secret_value()
-        session.add(
-            ConnectedAccount(
-                user_id=user_id,
-                provider="mattermost",
-                token_encrypted=encrypt_token("tok", secret),
-                meta={"base_url": "https://chat.example/api/v4"},
-                status="ok",
-            )
-        )
+        acc = await _add_account(session, user_id)
         card = Card(
             user_id=user_id,
+            account_id=acc.id,
             source="mattermost",
             source_id="root-1",
             track="inbox",
@@ -994,18 +864,10 @@ async def test_add_reaction_rejects_post_not_in_thread(
 ) -> None:
     from waggle.integrations import mattermost as mm
 
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     card = Card(
         user_id=user_id,
+        account_id=acc.id,
         source="mattermost",
         source_id="root-1",
         track="inbox",
@@ -1032,18 +894,10 @@ async def test_add_reaction_token_invalid_returns_401(
     from waggle.integrations import mattermost as mm
     from waggle.integrations.mattermost import MattermostTokenInvalidError, MMUser
 
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     card = Card(
         user_id=user_id,
+        account_id=acc.id,
         source="mattermost",
         source_id="root-1",
         track="inbox",
@@ -1078,18 +932,10 @@ async def test_remove_reaction_token_invalid_returns_401(
     from waggle.integrations import mattermost as mm
     from waggle.integrations.mattermost import MattermostTokenInvalidError, MMUser
 
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    acc = await _add_account(session, user_id)
     card = Card(
         user_id=user_id,
+        account_id=acc.id,
         source="mattermost",
         source_id="root-1",
         track="inbox",
@@ -1126,16 +972,7 @@ async def test_add_reaction_404_when_card_missing(logged_in_client) -> None:
 async def test_add_reaction_400_when_card_not_mattermost(
     logged_in_client, session, user_id
 ) -> None:
-    secret = get_settings().secret_key.get_secret_value()
-    session.add(
-        ConnectedAccount(
-            user_id=user_id,
-            provider="mattermost",
-            token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
-            status="ok",
-        )
-    )
+    await _add_account(session, user_id)
     card = Card(
         user_id=user_id,
         source="legacy",

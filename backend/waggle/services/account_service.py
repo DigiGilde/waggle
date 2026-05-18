@@ -1,8 +1,14 @@
-"""Account service - read, set, delete with token validation."""
+"""Account service - read, create, update, delete with token validation.
+
+Multi-server: a user may connect several accounts for the same provider
+(one per server-instance, keyed by base_url). Mutations are by account id;
+sync-state helpers operate on an account object.
+"""
 
 import random
 from datetime import timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,80 +18,146 @@ from ..models import ConnectedAccount, OutgoingPost, User
 from ..models.base import utcnow
 
 
-async def get_account(
-    session: AsyncSession, user_id: str, provider: str
+def effective_label(account: ConnectedAccount) -> str:
+    """User-set label, or the base_url host as a fallback."""
+    meta = account.meta or {}
+    label = meta.get("label")
+    if isinstance(label, str) and label.strip():
+        return label.strip()
+    host = urlsplit(account.base_url or "").netloc
+    return host or account.base_url or account.provider
+
+
+async def get_account_by_id(
+    session: AsyncSession, user_id: str, account_id: str
 ) -> ConnectedAccount | None:
     result = await session.execute(
         select(ConnectedAccount).where(
+            ConnectedAccount.id == account_id,
             ConnectedAccount.user_id == user_id,
-            ConnectedAccount.provider == provider,
         )
     )
     return result.scalar_one_or_none()
 
 
-async def get_all_accounts(session: AsyncSession, user_id: str) -> list[ConnectedAccount]:
+async def get_accounts_for_provider(
+    session: AsyncSession, user_id: str, provider: str
+) -> list[ConnectedAccount]:
     result = await session.execute(
-        select(ConnectedAccount).where(ConnectedAccount.user_id == user_id)
+        select(ConnectedAccount)
+        .where(
+            ConnectedAccount.user_id == user_id,
+            ConnectedAccount.provider == provider,
+        )
+        .order_by(ConnectedAccount.created_at)
     )
     return list(result.scalars().all())
 
 
-async def set_account(
+async def get_all_accounts(session: AsyncSession, user_id: str) -> list[ConnectedAccount]:
+    result = await session.execute(
+        select(ConnectedAccount)
+        .where(ConnectedAccount.user_id == user_id)
+        .order_by(ConnectedAccount.created_at)
+    )
+    return list(result.scalars().all())
+
+
+async def create_account(
     session: AsyncSession,
+    *,
     user_id: str,
     provider: str,
+    base_url: str,
     token: str,
     secret_key: str,
     meta: dict[str, Any],
 ) -> ConnectedAccount:
-    existing = await get_account(session, user_id, provider)
-    ciphertext = encrypt_token(token, secret_key)
+    """Create a new connected account. The (provider, base_url, user_id)
+    unique constraint rejects a duplicate server for the same user."""
     now = utcnow()
-    if existing:
-        existing.token_encrypted = ciphertext
-        existing.meta = meta
-        existing.status = "ok"
-        existing.status_detail = None
-        existing.last_verified_at = now
-        existing.updated_at = now
-        await session.flush()
-        return existing
-    new = ConnectedAccount(
+    account = ConnectedAccount(
         user_id=user_id,
         provider=provider,
-        token_encrypted=ciphertext,
+        base_url=base_url,
+        token_encrypted=encrypt_token(token, secret_key),
         meta=meta,
         status="ok",
         last_verified_at=now,
     )
-    session.add(new)
+    session.add(account)
     await session.flush()
-    return new
+    return account
 
 
-async def delete_account(session: AsyncSession, user_id: str, provider: str) -> bool:
-    existing = await get_account(session, user_id, provider)
-    if existing is None:
+async def replace_token(
+    session: AsyncSession,
+    account: ConnectedAccount,
+    token: str,
+    secret_key: str,
+    meta: dict[str, Any],
+) -> ConnectedAccount:
+    """Swap the stored token (and refreshed MM identity meta), reset status."""
+    now = utcnow()
+    account.token_encrypted = encrypt_token(token, secret_key)
+    account.meta = meta
+    account.status = "ok"
+    account.status_detail = None
+    account.last_verified_at = now
+    account.consecutive_sync_failures = 0
+    account.updated_at = now
+    await session.flush()
+    return account
+
+
+async def set_label(
+    session: AsyncSession, account: ConnectedAccount, label: str | None
+) -> ConnectedAccount:
+    """Set or clear the free-form display label (stored in meta)."""
+    meta = dict(account.meta or {})
+    if label:
+        meta["label"] = label
+    else:
+        meta.pop("label", None)
+    account.meta = meta
+    account.updated_at = utcnow()
+    await session.flush()
+    return account
+
+
+async def delete_account_by_id(session: AsyncSession, user_id: str, account_id: str) -> bool:
+    account = await get_account_by_id(session, user_id, account_id)
+    if account is None:
         return False
-    await session.delete(existing)
+    await session.delete(account)
     await session.flush()
     return True
 
 
 async def mark_account_status(
     session: AsyncSession,
-    user_id: str,
-    provider: str,
+    account: ConnectedAccount,
     status: str,
     detail: str | None = None,
 ) -> None:
-    acc = await get_account(session, user_id, provider)
-    if acc is not None:
-        acc.status = status
-        acc.status_detail = detail
-        acc.updated_at = utcnow()
-        await session.flush()
+    account.status = status
+    account.status_detail = detail
+    account.updated_at = utcnow()
+    await session.flush()
+
+
+async def mark_account_status_by_id(
+    session: AsyncSession,
+    account_id: str,
+    status: str,
+    detail: str | None = None,
+) -> None:
+    """Mark status by id; a no-op if the account is gone (e.g. unlinked
+    mid-tick). Keeps the None-handling in one place so callers stay typed."""
+    account = await session.get(ConnectedAccount, account_id)
+    if account is None:
+        return
+    await mark_account_status(session, account, status, detail)
 
 
 # ---------- Sync-state helpers (per-account sync tick-loop) ----

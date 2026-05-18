@@ -2,18 +2,18 @@
 
 Existing test_accounts_api.py covers:
 - list when no account exists
-- put with invalid token shape (422)
-- put with SSRF-unsafe base URL (422)
-- put happy-path (with stub verify) and the 422 branch when verify_token
+- create with invalid token shape (422)
+- create with SSRF-unsafe base URL (422)
+- update happy-path (with stub verify) and the 422 branch when verify_token
   raises MattermostTokenInvalidError
 - delete happy path
 
 Missing branches:
 - list when an MM account is connected (return populated AccountStatus)
-- put when verify_token raises a non-token Exception (line 78-79)
-- put unknown provider (line 65 -> 400)
-- delete unknown provider (line 111 -> 400)
-- delete when account is connected (line 114 -> {"deleted": True})
+- update when verify_token raises a non-token Exception (generic 422)
+- update unknown account id -> 404
+- delete unknown account id -> {"deleted": False}
+- delete when account is connected -> {"deleted": True}
 """
 
 from __future__ import annotations
@@ -34,6 +34,7 @@ async def _seed_connected_account(
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         meta={"username": "rob", "user_id": "u1", "base_url": "https://mm.example/api/v4"},
         status=status,
@@ -45,7 +46,7 @@ async def _seed_connected_account(
 
 
 # ---------------------------------------------------------------------------
-# list_accounts: connected case (lines 43-52)
+# list_accounts: connected case
 # ---------------------------------------------------------------------------
 
 
@@ -62,18 +63,20 @@ async def test_list_accounts_returns_connected_account(logged_in_client, session
     assert a["connected"] is True
     assert a["status"] == "ok"
     assert a["username"] == "rob"
+    assert a["base_url"] == "https://mm.example/api/v4"
 
 
 async def test_list_accounts_handles_account_with_empty_meta(
     logged_in_client, session, user_id
 ) -> None:
-    """Account.meta is an empty dict -> username is None (lines 43-52, conditional)."""
+    """Account.meta is an empty dict -> username is None."""
     secret = get_settings().secret_key.get_secret_value()
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
-        meta={},  # empty - the `a.meta.get("username") if a.meta else None` branch
+        meta={},  # empty - the `meta.get("username")` branch returns None
         status="ok",
     )
     session.add(account)
@@ -95,6 +98,7 @@ async def test_list_accounts_handles_account_with_falsy_meta(
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         meta=None,
         status="ok",
@@ -110,24 +114,27 @@ async def test_list_accounts_handles_account_with_falsy_meta(
 
 
 # ---------------------------------------------------------------------------
-# set_account: unknown provider, generic verify error (lines 65, 78-79, 94)
+# update_account: unknown id (404), generic verify error (422)
 # ---------------------------------------------------------------------------
 
 
 async def test_put_unknown_provider_returns_400(logged_in_client) -> None:
+    """PUT is keyed by account id now; an unknown id returns 404."""
     r = await logged_in_client.put(
-        "/api/accounts/google",
+        "/api/accounts/no-such-account-id",
         json={"token": "abcdefghij12345"},
     )
-    assert r.status_code == 400
-    assert r.json()["detail"] == "unknown provider"
+    assert r.status_code == 404
+    assert r.json()["detail"] == "account not found"
 
 
 async def test_put_account_generic_verify_error_returns_422_with_type_name(
-    logged_in_client, monkeypatch
+    logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    """verify_token raises non-token Exception -> 422 with type name (api/accounts.py:78-79)."""
+    """verify_token raises non-token Exception -> 422 with type name only."""
     from waggle.integrations import mattermost as mm_module
+
+    account = await _seed_connected_account(session, user_id)
 
     class CustomNetworkBoomError(Exception):
         pass
@@ -138,7 +145,7 @@ async def test_put_account_generic_verify_error_returns_422_with_type_name(
     monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
 
     r = await logged_in_client.put(
-        "/api/accounts/mattermost",
+        f"/api/accounts/{account.id}",
         json={"token": "abcdefghij12345"},
     )
     assert r.status_code == 422
@@ -149,11 +156,13 @@ async def test_put_account_generic_verify_error_returns_422_with_type_name(
 
 
 async def test_put_account_returns_account_status_with_username(
-    logged_in_client, monkeypatch
+    logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """Happy path returns AccountStatus(connected=True, username from MM)."""
     from waggle.integrations import mattermost as mm_module
     from waggle.integrations.mattermost import MMUser
+
+    account = await _seed_connected_account(session, user_id)
 
     async def fake_verify(self):
         return MMUser(id="user-1", username="alice", display_name="Alice")
@@ -161,14 +170,17 @@ async def test_put_account_returns_account_status_with_username(
     monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
 
     r = await logged_in_client.put(
-        "/api/accounts/mattermost",
+        f"/api/accounts/{account.id}",
         json={"token": "abcdefghij12345"},
     )
     assert r.status_code == 200
     body = r.json()
     assert body == {
+        "id": account.id,
         "provider": "mattermost",
         "connected": True,
+        "base_url": "https://mm.example/api/v4",
+        "label": body["label"],
         "status": "ok",
         "status_detail": None,
         "username": "alice",
@@ -178,28 +190,29 @@ async def test_put_account_returns_account_status_with_username(
 
 
 # ---------------------------------------------------------------------------
-# delete_account: unknown provider, return shape (lines 111, 114)
+# delete_account: unknown id, return shape
 # ---------------------------------------------------------------------------
 
 
 async def test_delete_unknown_provider_returns_400(logged_in_client) -> None:
-    r = await logged_in_client.delete("/api/accounts/google")
-    assert r.status_code == 400
-    assert r.json()["detail"] == "unknown provider"
+    """DELETE is keyed by account id now; an unknown id returns deleted=False."""
+    r = await logged_in_client.delete("/api/accounts/no-such-account-id")
+    assert r.status_code == 200
+    assert r.json() == {"deleted": False}
 
 
 async def test_delete_returns_deleted_true_when_account_present(
     logged_in_client, session, user_id
 ) -> None:
-    """delete returns {"deleted": True} when the account row existed (line 114)."""
-    await _seed_connected_account(session, user_id)
-    r = await logged_in_client.delete("/api/accounts/mattermost")
+    """delete returns {"deleted": True} when the account row existed."""
+    account = await _seed_connected_account(session, user_id)
+    r = await logged_in_client.delete(f"/api/accounts/{account.id}")
     assert r.status_code == 200
     assert r.json() == {"deleted": True}
 
 
 async def test_delete_returns_deleted_false_when_no_account(logged_in_client) -> None:
     """delete returns {"deleted": False} when there was nothing to delete."""
-    r = await logged_in_client.delete("/api/accounts/mattermost")
+    r = await logged_in_client.delete("/api/accounts/some-missing-id")
     assert r.status_code == 200
     assert r.json() == {"deleted": False}

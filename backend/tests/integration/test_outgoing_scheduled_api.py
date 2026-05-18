@@ -27,8 +27,19 @@ def isolated_data_dir(tmp_path, monkeypatch):
 
 
 async def _seed_card(session, user_id: str, sid: str = "p-sched") -> Card:
+    from waggle.models import ConnectedAccount
+
+    account_id = (
+        await session.execute(
+            select(ConnectedAccount.id).where(
+                ConnectedAccount.user_id == user_id,
+                ConnectedAccount.provider == "mattermost",
+            )
+        )
+    ).scalar_one_or_none()
     c = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=sid,
         track="inbox",
@@ -63,11 +74,13 @@ async def test_abort_on_thread_change_snapshots_baseline(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="https://mm.example/api/v4",
             token_encrypted=encrypt_token("t", secret),
             status="ok",
-            meta={"base_url": "https://mm.example/api/v4", "user_id": "u1"},
+            meta={"user_id": "u1"},
         )
     )
+    await session.flush()
     card = await _seed_card(session, user_id)
     card.thread_root_id = "root-1"
     await session.commit()

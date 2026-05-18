@@ -120,6 +120,7 @@ async def _seed_account(
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url=base_url,
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status=status,
         meta=meta,
@@ -136,6 +137,7 @@ async def _seed_card(
     source_id: str = "p-card",
     thread_root_id=...,
     source_data: dict | None = None,
+    account_id: str | None = None,
 ) -> Card:
     """Default thread_root_id == source_id so _resolve_thread_root_for_send
     short-circuits. Pass thread_root_id=None to force the fetch path.
@@ -144,6 +146,7 @@ async def _seed_card(
         thread_root_id = source_id
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=source_id,
         track="inbox",
@@ -160,6 +163,7 @@ async def _seed_op(session, card, **kwargs) -> OutgoingPost:
     defaults = dict(
         card_id=card.id,
         user_id=card.user_id,
+        account_id=card.account_id,
         state=STATE_SCHEDULED,
         content="msg",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
@@ -230,9 +234,13 @@ async def test_build_mm_client_returns_none_for_meta_without_base_url(
     shared_session,
     user_id,
 ) -> None:
-    """Account meta is missing base_url -> line 166."""
-    await _seed_account(shared_session, user_id, meta={"user_id": "u1"})
-    card = await _seed_card(shared_session, user_id)
+    """Account has an empty base_url -> client is None (line 166-167).
+
+    base_url is now a first-class column (no longer inside meta); an empty
+    value still routes through the same `if not base_url` rejection.
+    """
+    account = await _seed_account(shared_session, user_id, base_url="", meta={"user_id": "u1"})
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
@@ -253,8 +261,8 @@ async def test_build_mm_client_returns_none_for_unsafe_base_url(
 
     monkeypatch.setattr(sr, "validate_base_url_safe", _raise)
 
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
@@ -266,8 +274,8 @@ async def test_build_mm_client_returns_none_when_account_status_not_ok(
     shared_session,
     user_id,
 ) -> None:
-    await _seed_account(shared_session, user_id, status="expired")
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id, status="expired")
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
@@ -324,8 +332,8 @@ async def test_process_one_no_channel_id_marks_failed(
 ) -> None:
     """source_data missing channel_id -> _settle_failed via REASON_MM_FAILURE
     (lines 219-220)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_data={})
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_data={}, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -399,8 +407,8 @@ async def test_abort_check_token_invalid_marks_failed(
 ) -> None:
     """get_thread() raises MattermostTokenInvalidError during abort check
     -> _handle_token_invalid path (lines 226-228)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
     baseline = {
         "root_post_id": "root-1",
         "root_update_at_ms": 100,
@@ -433,8 +441,8 @@ async def test_abort_check_generic_error_retries(
     monkeypatch,
 ) -> None:
     """Non-MM exception during abort check -> _settle_retry (lines 229-232)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, source_id="root-1")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-1", account_id=account.id)
     baseline = {
         "root_post_id": "root-1",
         "root_update_at_ms": 100,
@@ -466,8 +474,8 @@ async def test_abort_check_generic_error_retries(
 
 async def test_file_upload_token_invalid(shared_session, user_id, monkeypatch) -> None:
     """upload_file raises MattermostTokenInvalidError -> lines 240-242."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     stored = outgoing_files.store_upload(filename="a.txt", content=b"a", mime="text/plain")
     op = await _seed_op(
         shared_session,
@@ -491,8 +499,8 @@ async def test_file_upload_token_invalid(shared_session, user_id, monkeypatch) -
 async def test_file_upload_missing_on_disk(shared_session, user_id, monkeypatch) -> None:
     """outgoing_files.read_file_bytes raises FileNotFoundLocalError ->
     FileMissingOnDiskError -> _settle_failed (lines 243-245, 503-504)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(
         shared_session,
         card,
@@ -515,8 +523,8 @@ async def test_file_upload_missing_on_disk(shared_session, user_id, monkeypatch)
 
 async def test_file_upload_mm_error_retries(shared_session, user_id, monkeypatch) -> None:
     """upload_file raises MattermostError -> _settle_retry (lines 246-248)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     stored = outgoing_files.store_upload(filename="b.txt", content=b"b", mime="text/plain")
     op = await _seed_op(
         shared_session,
@@ -544,8 +552,8 @@ async def test_file_upload_reuses_existing_mm_file_id(
 ) -> None:
     """File entry already has mm_file_id from a prior attempt - reuse, do
     not re-upload (lines 494-497)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(
         shared_session,
         card,
@@ -600,8 +608,8 @@ async def test_file_upload_reuses_existing_mm_file_id(
 async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monkeypatch) -> None:
     """A file entry without `ref` and without `mm_file_id` is skipped silently
     (line 500). The post still goes out with no file_ids."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(
         shared_session,
         card,
@@ -638,9 +646,9 @@ async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monk
 async def test_resolve_thread_root_token_invalid(shared_session, user_id, monkeypatch) -> None:
     """No cached thread_root_id, get_thread raises token-invalid -> _handle_token_invalid
     (lines 253-255)."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     # No thread_root_id cached -> runner must fetch.
-    card = await _seed_card(shared_session, user_id, thread_root_id=None)
+    card = await _seed_card(shared_session, user_id, thread_root_id=None, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -662,8 +670,8 @@ async def test_resolve_thread_root_generic_error_retries(
     monkeypatch,
 ) -> None:
     """get_thread raises a non-MM error -> _settle_retry (lines 256-258)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, thread_root_id=None)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, thread_root_id=None, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -685,9 +693,13 @@ async def test_resolve_thread_root_fetch_and_persist(
     monkeypatch,
 ) -> None:
     """thread_root_id is None -> fetch + persist on the card (lines 525-544)."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_card(
-        shared_session, user_id, thread_root_id=None, source_id="orig-source-id"
+        shared_session,
+        user_id,
+        thread_root_id=None,
+        source_id="orig-source-id",
+        account_id=account.id,
     )
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
@@ -735,8 +747,14 @@ async def test_resolve_thread_root_falls_back_to_source_id_when_no_root_in_order
     monkeypatch,
 ) -> None:
     """All posts in `order` have a root_id -> fallback to source_id (line 537)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id, thread_root_id=None, source_id="my-source-id")
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(
+        shared_session,
+        user_id,
+        thread_root_id=None,
+        source_id="my-source-id",
+        account_id=account.id,
+    )
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -829,8 +847,8 @@ async def test_create_post_generic_exception_retries(
     monkeypatch,
 ) -> None:
     """create_post raises a non-MM, non-token exception (lines 274-276)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
@@ -877,8 +895,8 @@ async def test_settle_sent_skips_files_without_ref(
 ) -> None:
     """Cover the falsy-ref branch in the post-success file-cleanup loop
     (322->320 i.e. continue the loop without delete_ref)."""
-    await _seed_account(shared_session, user_id)
-    card = await _seed_card(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(
         shared_session,
         card,
@@ -1249,3 +1267,20 @@ async def test_scheduled_loop_propagates_cancel_during_tick(
 
     get_settings.cache_clear()
     reset_engine_for_tests()
+
+
+async def test_handle_token_invalid_op_without_account_id(
+    shared_session,
+    user_id,
+) -> None:
+    """A SENDING op with no account_id (legacy row) still fails cleanly; the
+    account-marking is skipped (the `if op.account_id` falsy branch)."""
+    card = await _seed_card(shared_session, user_id, source_id="legacy-card")
+    op = await _seed_op(shared_session, card, state=STATE_SENDING, content="x", account_id=None)
+    await shared_session.commit()
+
+    await scheduled_runner._handle_token_invalid([op.id])
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_TOKEN_EXPIRED

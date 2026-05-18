@@ -204,6 +204,38 @@ async def trigger_provider_sync(user_id: str, provider: str) -> None:
             log.exception("manual_sync_failed", user_id=user_id, provider=provider, error=str(e))
 
 
+async def trigger_account_sync(user_id: str, account_id: str) -> None:
+    """Manual one-shot sync of a single connected server (per-row button).
+
+    Scoped to user_id so a request can never sync someone else's account.
+    """
+    from .models import ConnectedAccount
+    from .services.sync_service import run_sync
+
+    settings = get_settings()
+    secret = settings.secret_key.get_secret_value()
+    async with session_scope() as s:
+        account = (
+            await s.execute(
+                select(ConnectedAccount).where(
+                    ConnectedAccount.id == account_id,
+                    ConnectedAccount.user_id == user_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if account is None:
+            return
+        try:
+            await run_sync(s, account, secret)
+        except Exception as e:
+            log.exception(
+                "manual_account_sync_failed",
+                user_id=user_id,
+                account_id=account_id,
+                error=str(e),
+            )
+
+
 def _alembic_config():
     """Build an Alembic Config bound to backend/alembic.ini.
 

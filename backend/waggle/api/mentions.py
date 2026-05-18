@@ -13,10 +13,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..integrations.mattermost import MattermostClient, MattermostTokenInvalidError
+from ..config import Settings
+from ..integrations.mattermost import MattermostTokenInvalidError
 from ..models import Card, User
 from .auth import limiter
-from .deps import db_session, get_mm_client_for_user, require_user
+from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 
 router = APIRouter(prefix="/api/mm", tags=["mattermost"])
 
@@ -63,7 +64,9 @@ class ResolveMentionsResponse(BaseModel):
     users: dict[str, ResolvedMention]
 
 
-async def _require_mm_card_channel(session: AsyncSession, card_id: str, user: User) -> str:
+async def _require_mm_card_channel(
+    session: AsyncSession, card_id: str, user: User
+) -> tuple[Card, str]:
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
         raise HTTPException(status_code=404, detail="card not found")
@@ -72,7 +75,7 @@ async def _require_mm_card_channel(session: AsyncSession, card_id: str, user: Us
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:
         raise HTTPException(status_code=400, detail="card missing channel_id")
-    return channel_id
+    return card, channel_id
 
 
 @router.get(
@@ -85,13 +88,14 @@ async def mention_candidates(
     card_id: str,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
-    client: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
     q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
 ) -> MentionCandidatesResponse:
     if not _QUERY_PATTERN.match(q):
         raise HTTPException(status_code=400, detail="invalid query")
 
-    channel_id = await _require_mm_card_channel(session, card_id, user)
+    card, channel_id = await _require_mm_card_channel(session, card_id, user)
+    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     q = q.strip()
     # Bare `@` (empty query) -> channel members, so the composer can prefill
@@ -131,7 +135,7 @@ async def resolve_mentions(
     card_id: str,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
-    client: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
     names: Annotated[str, Query(max_length=2048)] = "",
 ) -> ResolveMentionsResponse:
     """Resolve `@username` tokens found in a card's displayed messages to
@@ -139,7 +143,8 @@ async def resolve_mentions(
     channel (same privacy stance as mention-candidates). Best-effort: bad or
     special tokens are dropped, unknown / non-member names are simply absent
     so the frontend keeps the literal `@username`."""
-    channel_id = await _require_mm_card_channel(session, card_id, user)
+    card, channel_id = await _require_mm_card_channel(session, card_id, user)
+    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     wanted: list[str] = []
     seen: set[str] = set()

@@ -235,12 +235,12 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
         >
           <nldd-radio-button-field
             value="merge"
-            label="Samenvoegen - voegt nieuwe kaarten toe, behoudt bestaande"
+            label="Samenvoegen. Voegt nieuwe kaarten toe, behoudt bestaande"
             :checked="importMode === 'merge'"
           />
           <nldd-radio-button-field
             value="replace"
-            label="Vervang alles - verwijdert alle huidige data eerst"
+            label="Vervang alles. Verwijdert alle huidige data eerst"
             :checked="importMode === 'replace'"
           />
         </nldd-radio-button-group>

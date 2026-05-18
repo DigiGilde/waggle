@@ -19,7 +19,7 @@ import ReactionBar from '../composer/ReactionBar.vue';
 
 const props = defineProps<{
   cardId: string;
-  // From the parent card: channelId scopes the cache, permalink the links.
+  accountId: string | null;
   channelId?: string;
   permalink?: string | null;
   scheme?: MmScheme;
@@ -118,9 +118,9 @@ function formatPosted(postedAt: string): string {
             <div :class="$style.avatarCol">
               <!-- Avatar with fallback - falls back to initials on load error -->
               <img
-                v-if="msg.author_id && !avatarErrors.has(msg.author_id)"
+                v-if="msg.author_id && accountId && !avatarErrors.has(msg.author_id)"
                 :class="$style.avatarImg"
-                :src="`/api/mm/avatar/${msg.author_id}?v=${msg.author_avatar_version ?? ''}`"
+                :src="`/api/mm/avatar/${msg.author_id}?v=${msg.author_avatar_version ?? ''}&account_id=${accountId}`"
                 alt=""
                 loading="lazy"
                 @error="markAvatarError(msg.author_id)"
@@ -156,11 +156,11 @@ function formatPosted(postedAt: string): string {
                   :class="$style.thumbButton"
                   :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
                   :title="att.name || 'bijlage vergroten'"
-                  @click.prevent.stop="openImage(`/api/mm/file/${att.id}`, att.name || 'bijlage')"
+                  @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${accountId ?? ''}`, att.name || 'bijlage')"
                 >
                   <img
                     :class="$style.thumb"
-                    :src="`/api/mm/file/${att.id}`"
+                    :src="`/api/mm/file/${att.id}?account_id=${accountId ?? ''}`"
                     :alt="att.name || 'bijlage'"
                     loading="lazy"
                   />
@@ -169,7 +169,7 @@ function formatPosted(postedAt: string): string {
                 <a
                   v-for="att in (msg.attachments ?? []).filter((a: MattermostAttachment) => attachmentKind(a) !== 'image')"
                   :key="att.id"
-                  :href="`/api/mm/file/${att.id}`"
+                  :href="`/api/mm/file/${att.id}?account_id=${accountId ?? ''}`"
                   target="_blank"
                   rel="noopener noreferrer"
                   :class="$style.fileChip"

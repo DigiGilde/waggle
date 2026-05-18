@@ -53,7 +53,10 @@ defineProps<{
 }
 
 .body {
-  padding: var(--space-5);
+  /* Slightly tighter top-padding so the first row's icon-button-centered
+     content (breadcrumb + 24px action buttons) reads optically flush with
+     the symmetric left/right/bottom inset, instead of sitting ~5px below. */
+  padding: var(--space-4) var(--space-5) var(--space-5);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -61,7 +64,7 @@ defineProps<{
 
 @media (max-width: 700px) {
   .body {
-    padding: var(--space-3);
+    padding: var(--space-2) var(--space-3) var(--space-3);
   }
 }
 </style>

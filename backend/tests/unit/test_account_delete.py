@@ -51,6 +51,7 @@ async def _seed_full_state(session, user: User) -> tuple[Card, OutgoingPost]:
         ConnectedAccount(
             user_id=user.id,
             provider="mattermost",
+            base_url="https://chat.example.com",
             token_encrypted=b"x" * 32,
             meta={},
             status="ok",

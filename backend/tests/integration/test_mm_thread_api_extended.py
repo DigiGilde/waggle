@@ -37,8 +37,9 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("valid-token", secret),
-        meta={"base_url": "https://mm.example/api/v4", "user_id": "u-me"},
+        meta={"user_id": "u-me"},
         status="ok",
     )
     session.add(account)
@@ -46,9 +47,12 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     return account
 
 
-async def _seed_mm_card(session, user_id: str, *, post_id: str = "post-1") -> Card:
+async def _seed_mm_card(
+    session, user_id: str, *, post_id: str = "post-1", account_id: str | None = None
+) -> Card:
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=post_id,
         track="inbox",
@@ -68,10 +72,13 @@ async def _seed_mm_card(session, user_id: str, *, post_id: str = "post-1") -> Ca
     return card
 
 
-async def _seed_mm_card_without_post_id(session, user_id: str) -> Card:
+async def _seed_mm_card_without_post_id(
+    session, user_id: str, *, account_id: str | None = None
+) -> Card:
     """A Card with source=mattermost but source_data lacking post_id."""
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id="legacy-row",
         track="inbox",
@@ -207,8 +214,8 @@ async def test_thread_returns_400_when_card_has_no_post_id(
     logged_in_client, session, user_id
 ) -> None:
     """Card source=mattermost but source_data.post_id missing -> 400 (line 103)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card_without_post_id(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card_without_post_id(session, user_id, account_id=acct.id)
     r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
     assert r.status_code == 400
     assert "post_id" in r.json()["detail"]
@@ -218,11 +225,11 @@ async def test_thread_verify_token_invalid_returns_401(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """verify_token raises MattermostTokenInvalidError -> 401 (line 109)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(side_effect=MattermostTokenInvalidError("nope")),
         raising=True,
     )
@@ -235,8 +242,8 @@ async def test_thread_verify_token_generic_error_falls_back_to_empty_my_id(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """verify_token raises non-token error -> my_id="" but flow continues (line 110-111)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     thread = {
         "order": ["p-saved"],
@@ -252,17 +259,17 @@ async def test_thread_verify_token_generic_error_falls_back_to_empty_my_id(
         },
     }
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(side_effect=RuntimeError("transient")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(return_value={}),
         raising=True,
     )
@@ -279,16 +286,16 @@ async def test_thread_get_thread_token_invalid_returns_401(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """get_thread raises MattermostTokenInvalidError -> 401 (line 115-116)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(side_effect=MattermostTokenInvalidError("nope")),
         raising=True,
     )
@@ -301,19 +308,19 @@ async def test_thread_get_thread_generic_error_returns_502_without_leaking_url(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """get_thread raises generic Exception -> 502 with type-name detail (line 117-120)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
 
     class CustomBoomError(Exception):
         pass
 
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(side_effect=CustomBoomError("https://mm.example/secret-url")),
         raising=True,
     )
@@ -330,22 +337,22 @@ async def test_thread_handles_non_dict_posts_map(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """thread.posts is not a dict -> defaults to {} (line 124)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     thread: dict[str, Any] = {"order": [], "posts": "not-a-dict"}
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(return_value={}),
         raising=True,
     )
@@ -363,8 +370,8 @@ async def test_thread_skips_non_dict_post_entries(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """posts dict has non-dict entries -> they're filtered out (lines 130, 158)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     thread = {
         "order": ["p-saved"],
@@ -383,17 +390,17 @@ async def test_thread_skips_non_dict_post_entries(
         },
     }
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(return_value={}),
         raising=True,
     )
@@ -409,8 +416,8 @@ async def test_thread_get_users_by_ids_token_invalid_returns_401(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """get_users_by_ids raises MattermostTokenInvalidError -> 401 (line 138-139)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     thread = {
         "order": ["p-saved"],
@@ -425,17 +432,17 @@ async def test_thread_get_users_by_ids_token_invalid_returns_401(
         },
     }
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(side_effect=MattermostTokenInvalidError("nope")),
         raising=True,
     )
@@ -448,8 +455,8 @@ async def test_thread_get_users_by_ids_generic_error_falls_back_to_empty_users(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """get_users_by_ids raises generic error -> users={} (line 140-142)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     thread = {
         "order": ["p-saved"],
@@ -464,17 +471,17 @@ async def test_thread_get_users_by_ids_generic_error_falls_back_to_empty_users(
         },
     }
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(side_effect=ConnectionError("boom")),
         raising=True,
     )
@@ -492,8 +499,8 @@ async def test_thread_root_fallback_to_order_first_when_no_root_post(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """No post has empty root_id -> root falls back to first of order (line 152)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     # Both posts have non-empty root_id -> the loop never sets root_post_id.
     # Then the fallback to order[0] kicks in.
@@ -517,17 +524,17 @@ async def test_thread_root_fallback_to_order_first_when_no_root_post(
         },
     }
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(return_value={}),
         raising=True,
     )
@@ -542,8 +549,8 @@ async def test_thread_root_fallback_to_saved_when_order_missing(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """Posts present but order is non-list -> root_post_id falls back to saved (line 153)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="p-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
 
     thread = {
         "order": "not-a-list",
@@ -558,17 +565,17 @@ async def test_thread_root_fallback_to_saved_when_order_missing(
         },
     }
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.verify_token",
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
         AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_thread",
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
         AsyncMock(return_value=thread),
         raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
         AsyncMock(return_value={}),
         raising=True,
     )

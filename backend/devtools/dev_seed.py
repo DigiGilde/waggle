@@ -397,25 +397,29 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             sd["attachments"] = [_PDF_ATTACHMENT]
         cards[idx].source_data = sd
 
-    for card in cards:
-        session.add(card)
-    await session.flush()
-
-    # ConnectedAccount
+    # ConnectedAccount must exist before cards so each card can carry its
+    # account_id (sync/cleanup/avatar all resolve the server via that FK).
     account = ConnectedAccount(
         user_id=uid,
         provider="mattermost",
+        base_url="https://chat.localhost",
         status="ok",
         meta={
-            "base_url": "https://chat.localhost/api/v4",
-            "username": "dev-synthetic",
-            "display_name": "Dev Synthetic",
+            "base_url": "https://chat.localhost",
+            "username": "lokale-dev",
+            "display_name": "Lokale dev",
+            "label": "Lokale testserver",
         },
         token_encrypted=encrypt_token("dev-fake-token", settings.secret_key.get_secret_value()),
         last_verified_at=now - timedelta(minutes=5),
         last_sync_at=now - timedelta(minutes=2),
     )
     session.add(account)
+    await session.flush()
+
+    for card in cards:
+        card.account_id = account.id
+        session.add(card)
     await session.flush()
 
     # OutgoingPost rows on inbox cards
@@ -498,6 +502,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         op_cancelled,
         op_draft,
     ]:
+        op.account_id = account.id
         session.add(op)
 
     await session.flush()
@@ -510,17 +515,172 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     }
 
 
+async def _seed_persona(
+    session: AsyncSession,
+    *,
+    oidc_sub: str,
+    email: str,
+    reading: int,
+    inbox: int,
+    with_account: bool,
+) -> dict[str, int]:
+    """Seed a secondary dev persona with a modest, distinct card volume so
+    the dev user-switcher shows clearly different states per user."""
+    existing = (
+        await session.execute(select(User).where(User.oidc_sub == oidc_sub))
+    ).scalar_one_or_none()
+    if existing is None:
+        user = User(oidc_sub=oidc_sub, email=email, terms_accepted_at=utcnow(), terms_version=1)
+        session.add(user)
+        await session.flush()
+    else:
+        user = existing
+    uid = user.id
+
+    await session.execute(delete(OutgoingPost).where(OutgoingPost.user_id == uid))
+    await session.execute(delete(Card).where(Card.user_id == uid))
+    await session.execute(delete(ConnectedAccount).where(ConnectedAccount.user_id == uid))
+    await session.execute(delete(SyncLog).where(SyncLog.user_id == uid))
+    await session.execute(delete(SettingsRow).where(SettingsRow.user_id == uid))
+    await session.flush()
+
+    now = utcnow()
+    account_id: str | None = None
+    if with_account:
+        host = email.split("@")[0]
+        account = ConnectedAccount(
+            user_id=uid,
+            provider="mattermost",
+            base_url=f"https://chat-{host}.localhost",
+            status="ok",
+            meta={
+                "base_url": f"https://chat-{host}.localhost",
+                "username": host,
+                "display_name": host.capitalize(),
+                "label": f"Testserver {host}",
+            },
+            token_encrypted=encrypt_token(
+                "dev-fake-token", get_settings().secret_key.get_secret_value()
+            ),
+            last_verified_at=now - timedelta(minutes=5),
+        )
+        session.add(account)
+        await session.flush()
+        account_id = account.id
+
+    for n in range(reading + inbox):
+        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
+        author = _AUTHORS[n % len(_AUTHORS)]
+        track = "reading_list" if n < reading else "inbox"
+        session.add(
+            Card(
+                id=new_uuid(),
+                user_id=uid,
+                account_id=account_id,
+                source="mattermost",
+                source_id=f"dev-{oidc_sub}-{n}",
+                track=track,
+                position=(n + 1) * 100,
+                created_at=now - timedelta(days=n % 14),
+                updated_at=now - timedelta(hours=n % 24),
+                source_data=_mm_source_data(n, ch, ch_disp, author, _message(n)),
+            )
+        )
+    await session.flush()
+    return {"reading_list": reading, "inbox": inbox, "accounts": 1 if with_account else 0}
+
+
+# Secondary personas with distinct volumes; the primary (Sam) is seeded
+# richly by _seed_into. Explicit so there is no registry-lookup fallback
+# branch. (oidc_sub, email, reading, inbox, with_account).
+_SECONDARY_SEED: list[tuple[str, str, int, int, bool]] = [
+    ("dev-synthetic-noor", "noor@waggle.local", 12, 6, True),
+    ("dev-synthetic-alex", "alex@waggle.local", 0, 0, False),
+]
+
+
+async def _split_primary_across_two_servers(session: AsyncSession) -> int:
+    """Give the primary persona (Sam) a SECOND connected server and move
+    every other card onto it, so the multi-server UI (server crumb,
+    per-server banner) is visible straight from the seed.
+
+    Returns the number of cards moved to the second server.
+    """
+    primary = (
+        await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one()
+    now = utcnow()
+    server2 = ConnectedAccount(
+        user_id=primary.id,
+        provider="mattermost",
+        base_url="https://community.localhost",
+        status="ok",
+        meta={
+            "base_url": "https://community.localhost",
+            "username": "lokale-dev",
+            "display_name": "Lokale dev",
+            "label": "Community-server",
+        },
+        token_encrypted=encrypt_token(
+            "dev-fake-token", get_settings().secret_key.get_secret_value()
+        ),
+        last_verified_at=now - timedelta(minutes=12),
+        last_sync_at=now - timedelta(minutes=9),
+    )
+    session.add(server2)
+    await session.flush()
+
+    cards = list(
+        (
+            await session.execute(
+                select(Card)
+                .where(Card.user_id == primary.id, Card.source == "mattermost")
+                .order_by(Card.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    moved_ids: list[str] = []
+    for i, card in enumerate(cards):
+        if i % 2 == 1:  # every other card -> the second server
+            card.account_id = server2.id
+            moved_ids.append(card.id)
+
+    if moved_ids:
+        ops = list(
+            (await session.execute(select(OutgoingPost).where(OutgoingPost.card_id.in_(moved_ids))))
+            .scalars()
+            .all()
+        )
+        for op in ops:
+            op.account_id = server2.id
+    await session.flush()
+    return len(moved_ids)
+
+
 async def _dev_seed_async() -> None:
     settings = get_settings()
     _assert_safe_target(settings)
 
     async with session_scope() as session:
         counts = await _seed_into(session)
+        moved = await _split_primary_across_two_servers(session)
+        for oidc_sub, email, reading, inbox, with_account in _SECONDARY_SEED:
+            await _seed_persona(
+                session,
+                oidc_sub=oidc_sub,
+                email=email,
+                reading=reading,
+                inbox=inbox,
+                with_account=with_account,
+            )
 
     typer.echo(
         f"Dev seed complete: reading_list={counts['reading_list']},"
         f" inbox={counts['inbox']},"
-        f" accounts={counts['accounts']},"
+        f" accounts={counts['accounts'] + 1} (Sam has 2 servers;"
+        f" {moved} cards on the 2nd 'Community-server'),"
         f" outgoing_posts={counts['outgoing_posts']}"
     )
 

@@ -13,6 +13,7 @@ CardTrackLiteral = Literal["inbox", "reading_list"]
 
 class CardRead(BaseModel):
     id: str
+    account_id: str | None
     source: Literal["mattermost"]
     source_id: str
     track: CardTrackLiteral

@@ -65,13 +65,16 @@ def _signed_cookie(user, oidc_session) -> str:
     )
 
 
-async def _make_mm_card(session, user_id: str, *, source_id: str = "post-x") -> object:
+async def _make_mm_card(
+    session, user_id: str, *, source_id: str = "post-x", account_id: str | None = None
+) -> object:
     """Seed a Mattermost card owned by user_id."""
     from waggle.models import Card
     from waggle.models.base import utcnow
 
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=source_id,
         track="inbox",
@@ -104,8 +107,9 @@ async def _make_mm_account(session, user_id: str, *, base_url: str = "https://mm
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url=base_url,
         token_encrypted=encrypt_token("test-token", secret),
-        meta={"base_url": base_url, "user_id": "mm-uid"},
+        meta={"user_id": "mm-uid"},
         status="ok",
     )
     session.add(account)
@@ -326,8 +330,8 @@ async def test_owner_can_get_mm_thread(client, session) -> None:
     sam, sam_oidc = await _make_user_with_session(
         session, oidc_sub="audit-sam-h2-ok", email="sam@h2ok.test"
     )
-    card = await _make_mm_card(session, sam.id, source_id="sam-ok-post")
-    await _make_mm_account(session, sam.id)
+    sam_account = await _make_mm_account(session, sam.id)
+    card = await _make_mm_card(session, sam.id, source_id="sam-ok-post", account_id=sam_account.id)
     await session.commit()
 
     mock_thread = {
@@ -349,17 +353,19 @@ async def test_owner_can_get_mm_thread(client, session) -> None:
     mock_me.username = "sam_mm"
 
     client.cookies.set("waggle_session", _signed_cookie(sam, sam_oidc))
+    # Per-card MM client is built via deps.build_mm_client from the canonical
+    # MattermostClient class; patch its methods at the source module.
     with (
         patch(
-            "waggle.api.mm_thread.MattermostClient.get_thread",
+            "waggle.integrations.mattermost.MattermostClient.get_thread",
             new_callable=lambda: lambda self, *a, **kw: _async_return(mock_thread),
         ),
         patch(
-            "waggle.api.mm_thread.MattermostClient.verify_token",
+            "waggle.integrations.mattermost.MattermostClient.verify_token",
             new_callable=lambda: lambda self, *a, **kw: _async_return(mock_me),
         ),
         patch(
-            "waggle.api.mm_thread.MattermostClient.get_users_by_ids",
+            "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
             new_callable=lambda: lambda self, *a, **kw: _async_return({}),
         ),
     ):

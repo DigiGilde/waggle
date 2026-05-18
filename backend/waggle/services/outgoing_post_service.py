@@ -16,7 +16,7 @@ from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import OutgoingPost
+from ..models import Card, OutgoingPost
 from ..models.base import utcnow
 from ..models.outgoing_post import (
     REASON_USER,
@@ -89,6 +89,15 @@ async def get_draft(session: AsyncSession, user_id: str, card_id: str) -> Outgoi
     return (await session.execute(q)).scalar_one_or_none()
 
 
+async def _card_account_id(session: AsyncSession, user_id: str, card_id: str) -> str | None:
+    """The server-instance the card belongs to (so the outbox row sends via it)."""
+    return (
+        await session.execute(
+            select(Card.account_id).where(Card.id == card_id, Card.user_id == user_id)
+        )
+    ).scalar_one_or_none()
+
+
 async def upsert_draft(
     session: AsyncSession,
     user_id: str,
@@ -112,6 +121,7 @@ async def upsert_draft(
     op = OutgoingPost(
         user_id=user_id,
         card_id=card_id,
+        account_id=await _card_account_id(session, user_id, card_id),
         state=STATE_DRAFT,
         content=content,
         files=file_entries,
@@ -169,6 +179,7 @@ async def create_scheduled(
     op = OutgoingPost(
         user_id=user_id,
         card_id=card_id,
+        account_id=await _card_account_id(session, user_id, card_id),
         state=STATE_SCHEDULED,
         content=content,
         scheduled_at=_ensure_utc(scheduled_at),

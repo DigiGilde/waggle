@@ -60,6 +60,15 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             "WAGGLE_ENVIRONMENT=production (passwordless auth bypass)."
         )
 
+    # Same fail-fast posture for the SSRF-guard relaxation: it is a
+    # preview-only convenience and must never weaken the base_url check on a
+    # production deployment.
+    if settings.environment == "production" and settings.dev_allow_insecure_base_url:
+        raise RuntimeError(
+            "WAGGLE_DEV_ALLOW_INSECURE_BASE_URL must not be enabled when "
+            "WAGGLE_ENVIRONMENT=production (SSRF guard bypass)."
+        )
+
     app = FastAPI(
         title="Waggle",
         version=_resolve_version(),

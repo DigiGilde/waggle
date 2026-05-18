@@ -1,8 +1,9 @@
-"""ConnectedAccount endpoints."""
+"""ConnectedAccount endpoints (multi-server: one row per provider+server)."""
 
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
@@ -10,65 +11,41 @@ from ..integrations import (
     MattermostClient,
     MattermostTokenInvalidError,
 )
-from ..models import User
-from ..schemas.account import AccountsResponse, AccountStatus, TokenSet
+from ..models import ConnectedAccount, User
+from ..schemas.account import (
+    AccountCreate,
+    AccountsResponse,
+    AccountStatus,
+    AccountUpdate,
+)
+from ..security import mm_api_base_url, normalize_mm_base_url
 from ..services import account_service, audit_service
 from .deps import _ip_hash, db_session, require_user, settings_dep
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
 
-@router.get("")
-async def list_accounts(
-    user: Annotated[User, Depends(require_user)],
-    session: Annotated[AsyncSession, Depends(db_session)],
-) -> AccountsResponse:
-    accounts = await account_service.get_all_accounts(session, user.id)
-    by_provider = {a.provider: a for a in accounts}
-    out: list[AccountStatus] = []
-    # Public Waggle is Mattermost-only — we only expose the MM provider.
-    a = by_provider.get("mattermost")
-    if a is None:
-        out.append(
-            AccountStatus(
-                provider="mattermost",
-                connected=False,
-                status=None,
-                status_detail=None,
-                username=None,
-                last_verified_at=None,
-            )
-        )
-    else:
-        out.append(
-            AccountStatus(
-                provider="mattermost",
-                connected=True,
-                status=cast(Literal["ok", "expired", "error"] | None, a.status),
-                status_detail=a.status_detail,
-                username=a.meta.get("username") if a.meta else None,
-                last_verified_at=a.last_verified_at,
-            )
-        )
-    return AccountsResponse(accounts=out)
+def _to_status(account: ConnectedAccount) -> AccountStatus:
+    meta = account.meta or {}
+    return AccountStatus(
+        id=account.id,
+        provider=cast(Literal["mattermost"], account.provider),
+        connected=True,
+        base_url=account.base_url,
+        label=account_service.effective_label(account),
+        status=cast(Literal["ok", "expired", "error"] | None, account.status),
+        status_detail=account.status_detail,
+        username=meta.get("username"),
+        last_verified_at=account.last_verified_at,
+    )
 
 
-@router.put("/{provider}")
-async def set_account(
-    request: Request,
-    provider: str,
-    body: TokenSet,
-    user: Annotated[User, Depends(require_user)],
-    session: Annotated[AsyncSession, Depends(db_session)],
-    settings: Annotated[Settings, Depends(settings_dep)],
-) -> AccountStatus:
-    if provider != "mattermost":
-        raise HTTPException(status_code=400, detail="unknown provider")
+async def _verify_token(base_url: str, token: str) -> dict:
+    """Verify a token against an MM server; return the fresh identity meta.
 
-    secret = settings.secret_key.get_secret_value()
-
-    base_url = body.base_url or settings.mattermost_base_url
-    client = MattermostClient(base_url, body.token)
+    `base_url` is the stored clean server root; the API path is added here.
+    """
+    client = MattermostClient(mm_api_base_url(base_url), token)
     try:
         mm_user = await client.verify_token()
     except MattermostTokenInvalidError:
@@ -81,50 +58,128 @@ async def set_account(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Mattermost verification failed: {type(e).__name__}",
         ) from None
-    meta = {
+    return {
         "user_id": mm_user.id,
         "username": mm_user.username,
         "display_name": mm_user.display_name,
-        "base_url": base_url,
     }
 
-    account = await account_service.set_account(
-        session, user.id, provider, body.token, secret, meta
-    )
+
+@router.get("")
+async def list_accounts(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> AccountsResponse:
+    accounts = await account_service.get_all_accounts(session, user.id)
+    mm = [a for a in accounts if a.provider == "mattermost"]
+    return AccountsResponse(accounts=[_to_status(a) for a in mm])
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+async def create_account(
+    request: Request,
+    body: AccountCreate,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> AccountStatus:
+    secret = settings.secret_key.get_secret_value()
+    base_url = body.base_url or normalize_mm_base_url(settings.mattermost_base_url)
+
+    meta = await _verify_token(base_url, body.token)
+    if body.label:
+        meta["label"] = body.label
+
+    try:
+        account = await account_service.create_account(
+            session,
+            user_id=user.id,
+            provider="mattermost",
+            base_url=base_url,
+            token=body.token,
+            secret_key=secret,
+            meta=meta,
+        )
+    except IntegrityError:
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This Mattermost server is already connected.",
+        ) from None
+
     await audit_service.emit_event(
         session,
         "mm_token_connected",
-        {"provider": provider, "mm_username": mm_user.username},
+        {"provider": "mattermost", "mm_username": meta.get("username")},
         user_id=user.id,
         ip_hash=_ip_hash(request, secret),
     )
     await session.commit()
-    return AccountStatus(
-        provider="mattermost",  # narrowed above by the != check
-        connected=True,
-        status=cast(Literal["ok", "expired", "error"] | None, account.status),
-        status_detail=account.status_detail,
-        username=meta.get("username"),
-        last_verified_at=account.last_verified_at,
-    )
+    return _to_status(account)
 
 
-@router.delete("/{provider}")
+@router.put("/{account_id}")
+async def update_account(
+    request: Request,
+    account_id: str,
+    body: AccountUpdate,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> AccountStatus:
+    if body.token is None and body.label is None:
+        raise HTTPException(status_code=400, detail="nothing to update")
+
+    secret = settings.secret_key.get_secret_value()
+    account = await account_service.get_account_by_id(session, user.id, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="account not found")
+
+    if body.token is not None:
+        base_url = body.base_url or account.base_url
+        meta = await _verify_token(base_url, body.token)
+        if body.label is not None:
+            meta["label"] = body.label
+        elif account.meta and account.meta.get("label"):
+            meta["label"] = account.meta["label"]
+        account.base_url = base_url
+        try:
+            await account_service.replace_token(session, account, body.token, secret, meta)
+            await session.flush()
+        except IntegrityError:
+            await session.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This Mattermost server is already connected.",
+            ) from None
+        await audit_service.emit_event(
+            session,
+            "mm_token_connected",
+            {"provider": "mattermost", "mm_username": meta.get("username")},
+            user_id=user.id,
+            ip_hash=_ip_hash(request, secret),
+        )
+    else:
+        await account_service.set_label(session, account, body.label)
+
+    await session.commit()
+    return _to_status(account)
+
+
+@router.delete("/{account_id}")
 async def delete_account(
     request: Request,
-    provider: str,
+    account_id: str,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> dict:
-    if provider != "mattermost":
-        raise HTTPException(status_code=400, detail="unknown provider")
-    deleted = await account_service.delete_account(session, user.id, provider)
+    deleted = await account_service.delete_account_by_id(session, user.id, account_id)
     if deleted:
         await audit_service.emit_event(
             session,
             "mm_token_removed",
-            {"provider": provider},
+            {"provider": "mattermost"},
             user_id=user.id,
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
         )

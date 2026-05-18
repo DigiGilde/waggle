@@ -54,6 +54,7 @@ async def _seed_account(
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url=base_url if base_url is not None else "",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status=status,
         status_detail=None,
@@ -315,6 +316,7 @@ async def test_sync_mattermost_refresh_skips_when_post_missing_in_bulk(
     # Pre-existing card that is still flagged.
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-known",
         track="inbox",
@@ -345,6 +347,7 @@ async def test_sync_mattermost_refresh_with_legacy_card_no_update_at(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-legacy",
         track="inbox",
@@ -379,6 +382,7 @@ async def test_sync_mattermost_refresh_metadata_error_skips_card(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-refresh",
         track="inbox",
@@ -412,6 +416,7 @@ async def test_sync_mattermost_refresh_dm_uses_first_team(session, user_id, monk
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-dm-refresh",
         track="inbox",
@@ -445,6 +450,7 @@ async def test_sync_mattermost_skips_already_completed_card(session, user_id, mo
 
     completed = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-old",
         track="inbox",
@@ -470,6 +476,7 @@ async def test_sync_mattermost_skips_card_with_engaged_cleanup(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-cleanup",
         track="inbox",
@@ -494,6 +501,7 @@ async def test_sync_mattermost_post_exists_token_invalid_breaks_loop(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-test",
         track="inbox",
@@ -525,6 +533,7 @@ async def test_sync_mattermost_post_exists_generic_error_defaults_to_present(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-flake",
         track="inbox",
@@ -584,6 +593,7 @@ async def test_retry_cleanup_skips_within_backoff_window(session, user_id, monke
     now = datetime.now(UTC)
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-backoff",
         track="inbox",
@@ -612,6 +622,7 @@ async def test_retry_cleanup_token_invalid_marks_expired(session, user_id, monke
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-badtoken",
         track="inbox",
@@ -642,6 +653,7 @@ async def test_retry_cleanup_generic_error_increments_attempts(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-flake",
         track="inbox",
@@ -747,7 +759,12 @@ async def test_run_provider_sync_expired_account(session, user_id) -> None:
     await _seed_account(session, user_id, status="expired")
     secret = os.environ["WAGGLE_SECRET_KEY"]
     result = await sync_service.run_provider_sync(session, user_id, "mattermost", secret)
-    assert "no account or expired" in result.errors
+    # Multi-server: a present-but-expired server is skipped, not blocking.
+    # No sync work happens and no error is raised for it.
+    assert result.imported == 0
+    assert result.updated == 0
+    assert result.auto_completed == 0
+    assert result.errors == []
 
 
 async def test_run_provider_sync_happy_path(session, user_id, monkeypatch) -> None:
@@ -812,6 +829,7 @@ async def test_sync_mattermost_refresh_skips_when_update_at_unchanged(
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-stable",
         track="inbox",
@@ -845,6 +863,7 @@ async def test_retry_cleanup_succeeds_no_prior_attempt(session, user_id, monkeyp
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-first-try",
         track="inbox",
@@ -874,6 +893,7 @@ async def test_retry_cleanup_after_backoff_passed_succeeds(session, user_id, mon
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-after-window",
         track="inbox",
@@ -901,6 +921,7 @@ async def test_retry_cleanup_generic_error_below_threshold(session, user_id, mon
 
     card = Card(
         user_id=account.user_id,
+        account_id=account.id,
         source="mattermost",
         source_id="p-some-failure",
         track="inbox",

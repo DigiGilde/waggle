@@ -60,8 +60,19 @@ async def two_users_with_data(session):
     session.add(sam_oidc)
     await session.flush()
 
+    noor_account = ConnectedAccount(
+        user_id=noor.id,
+        provider="mattermost",
+        base_url="https://noor.example/api/v4",
+        token_encrypted=encrypt_token("noor-token", secret),
+        meta={},
+        status="ok",
+    )
+    session.add(noor_account)
+    await session.flush()
     noor_card = Card(
         user_id=noor.id,
+        account_id=noor_account.id,
         source="mattermost",
         source_id="noor-only",
         track="inbox",
@@ -72,14 +83,6 @@ async def two_users_with_data(session):
         updated_at=utcnow(),
     )
     session.add(noor_card)
-    noor_account = ConnectedAccount(
-        user_id=noor.id,
-        provider="mattermost",
-        token_encrypted=encrypt_token("noor-token", secret),
-        meta={"base_url": "https://noor.example/api/v4"},
-        status="ok",
-    )
-    session.add(noor_account)
     session.add(SettingsRow(user_id=noor.id, theme="light"))
     await session.flush()
 
@@ -264,19 +267,17 @@ async def test_cookie_with_mismatched_user_id_and_session_returns_401(
 async def test_get_accounts_excludes_other_users_account(sam_client, two_users_with_data) -> None:
     """sam GET /api/accounts must not expose noor's MM account details.
 
-    The endpoint returns a list where each provider appears once. If sam has
-    no account, mattermost shows connected=False. Noor has an account but
-    sam must never see it as connected.
+    Multi-server: the endpoint returns one entry per connected server (no
+    phantom placeholder). sam has no account, so the list is empty - and
+    noor's account must never appear in it.
     """
     r = await sam_client.get("/api/accounts")
     assert r.status_code == 200, f"unexpected status {r.status_code}: {r.text}"
     accounts = r.json().get("accounts", [])
-    mm_entries = [a for a in accounts if a["provider"] == "mattermost"]
-    # sam has no connected account - must appear as not connected.
-    assert len(mm_entries) == 1
-    assert (
-        mm_entries[0]["connected"] is False
-    ), "sam must not see noor's mattermost account as connected"
+    # sam has no connected account - the list is empty (no placeholder).
+    assert accounts == [], "sam must not see any account, least of all noor's"
+    # Defense in depth: noor's server URL must never leak to sam.
+    assert all("noor.example" not in str(a) for a in accounts)
 
 
 @pytest.mark.asyncio

@@ -15,6 +15,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import select
@@ -409,10 +410,10 @@ async def me(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="legacy session - re-login via OIDC",
             )
-        from ..config import DEV_SYNTHETIC_OIDC_SUB
+        from ..config import synthetic_sub_for
 
         synth_user = (
-            await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+            await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
         ).scalar_one_or_none()
         result: dict = {
             "authenticated": True,
@@ -499,6 +500,70 @@ async def dev_password_login(
         path="/",
     )
     return {"authenticated": True}
+
+
+class _DevSwitchBody(BaseModel):
+    user: str
+
+
+@router.post("/dev-switch")
+async def dev_switch_user(
+    body: _DevSwitchBody,
+    response: Response,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> dict:
+    """Dev-only: switch the active synthetic user (build-gated UI calls this).
+
+    Same gate as the passwordless dev-login: 404 in production. The chosen
+    persona must be in the fixed DEV_SYNTHETIC_USERS allowlist - it cannot
+    name an arbitrary user. The target row is created on demand so switching
+    works even before `just dev-seed` has run for that persona.
+    """
+    if not settings.dev_synthetic_auth:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not found")
+
+    from ..config import synthetic_user_by_key
+
+    persona = synthetic_user_by_key(body.user)
+    if persona is None:
+        raise HTTPException(status_code=400, detail="unknown dev user")
+
+    logger.warning(
+        "synthetic dev-switch: minting passwordless session for persona=%s "
+        "(WAGGLE_DEV_SYNTHETIC_AUTH=1, environment=%s)",
+        persona["key"],
+        settings.environment,
+    )
+
+    existing = (
+        await session.execute(select(User).where(User.oidc_sub == persona["oidc_sub"]))
+    ).scalar_one_or_none()
+    if existing is None:
+        session.add(
+            User(
+                oidc_sub=persona["oidc_sub"],
+                email=persona["email"],
+                terms_accepted_at=datetime.now(UTC),
+                terms_version=1,
+            )
+        )
+        await session.commit()
+
+    token = sign_session(
+        settings.secret_key.get_secret_value(),
+        {"sub": "waggle-user", "dev_user": persona["oidc_sub"]},
+    )
+    response.set_cookie(
+        key=settings.cookie_name,
+        value=token,
+        max_age=settings.cookie_max_age,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        path="/",
+    )
+    return {"user": persona["key"]}
 
 
 def _reset_lockout_for_tests() -> None:

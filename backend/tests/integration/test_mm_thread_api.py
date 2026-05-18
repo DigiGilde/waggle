@@ -14,8 +14,9 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("valid-mm-token", secret),
-        meta={"base_url": "https://mm.example/api/v4", "user_id": "u-me"},
+        meta={"user_id": "u-me"},
         status="ok",
     )
     session.add(account)
@@ -23,9 +24,12 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     return account
 
 
-async def _seed_mm_card(session, user_id: str, *, post_id: str = "post-saved") -> Card:
+async def _seed_mm_card(
+    session, user_id: str, *, post_id: str = "post-saved", account_id: str | None = None
+) -> Card:
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=post_id,
         track="inbox",
@@ -64,8 +68,8 @@ def _patch_mm_client(
 
 
 async def test_thread_requires_auth(client, session, user_id) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
     r = await client.get(f"/api/mm/thread/{card.id}")
     assert r.status_code == 401
 
@@ -73,8 +77,8 @@ async def test_thread_requires_auth(client, session, user_id) -> None:
 async def test_thread_returns_chronological_messages(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="post-saved")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="post-saved", account_id=acct.id)
 
     # Saved = root. Reply comes later. MM `order` follows newest-first by
     # convention — we expect our API to sort on posted_at ASC itself.
@@ -134,9 +138,9 @@ async def test_thread_with_saved_that_is_not_root(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     """Saved = reply, not root. is_saved flag must be on reply, is_root on root."""
-    await _seed_mm_account(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
     # Card points to a reply-post.
-    card = await _seed_mm_card(session, user_id, post_id="post-reply-1")
+    card = await _seed_mm_card(session, user_id, post_id="post-reply-1", account_id=acct.id)
 
     thread = {
         "order": ["post-reply-1", "post-root"],
@@ -205,8 +209,8 @@ async def test_thread_404_on_missing_card(logged_in_client) -> None:
 async def test_thread_response_groups_reactions_and_marks_mine(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, post_id="root-post")
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="root-post", account_id=acct.id)
 
     thread = {
         "order": ["root-post"],

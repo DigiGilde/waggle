@@ -95,6 +95,7 @@ export interface ThreadResponse {
 
 export interface Card {
   id: string;
+  account_id: string | null;
   source: CardSource;
   source_id: string;
   track: CardTrack;
@@ -128,8 +129,12 @@ export interface CardList {
 }
 
 export interface AccountStatus {
-  provider: CardSource;
+  id: string;
+  provider: 'mattermost';
   connected: boolean;
+  base_url: string;
+  // Server-computed: user label, or base_url host fallback. Always present.
+  label: string;
   status: 'ok' | 'expired' | 'error' | null;
   status_detail: string | null;
   username: string | null;

@@ -12,6 +12,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import { useSettings, useThread, useUpdateNotes } from '../../api/hooks';
+import { useAccountBadge } from '../../composables/useAccountBadge';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
@@ -50,6 +51,7 @@ onUnmounted(() => document.removeEventListener('keydown', onEsc));
 
 // --- Mattermost source data ---
 const sd = computed(() => props.card.source_data as MattermostSourceData);
+const serverBadge = useAccountBadge(() => props.card);
 
 const settings = useSettings();
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
@@ -91,9 +93,9 @@ const threadOpen = ref(false);
 
 const toggleLabel = computed(() => {
   if (threadOpen.value) return 'Verberg thread';
-  if (isReply.value) return 'Dit bericht hoort bij een thread - toon alle berichten';
+  if (isReply.value) return 'Dit bericht hoort bij een thread. Toon alle berichten';
   if (hasReplies.value) {
-    return `Op dit bericht volgden ${replyCount.value} ${replyCount.value === 1 ? 'reactie' : 'reacties'} - toon de hele thread`;
+    return `Op dit bericht volgden ${replyCount.value} ${replyCount.value === 1 ? 'reactie' : 'reacties'}. Toon de hele thread`;
   }
   return 'Toon thread in context';
 });
@@ -144,9 +146,16 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
       @click.stop
     >
       <header :class="$style.header">
-        <h2 id="modal-title" :class="$style.title">
-          <MmSourceBreadcrumb :sd="sd" :scheme="scheme" />
-        </h2>
+        <div :class="$style.headerSource">
+          <h2 id="modal-title" :class="$style.title">
+            <MmSourceBreadcrumb
+              :sd="sd"
+              :scheme="scheme"
+              :server="serverBadge?.label"
+              :server-url="serverBadge?.url"
+            />
+          </h2>
+        </div>
         <div :class="$style.headerActions">
           <a
             v-if="sourceLink"
@@ -175,9 +184,9 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
         <!-- Mattermost message details -->
         <div :class="$style.meta">
           <img
-            v-if="sd.author_id && !authorAvatarError"
+            v-if="sd.author_id && card.account_id && !authorAvatarError"
             :class="$style.metaAvatarImg"
-            :src="`/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}`"
+            :src="`/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}&account_id=${card.account_id}`"
             alt=""
             loading="lazy"
             @error="authorAvatarError = true"
@@ -204,6 +213,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
         <ThreadView
           v-if="threadOpen"
           :card-id="card.id"
+          :account-id="card.account_id"
           :channel-id="sd.channel_id"
           :permalink="sd.permalink"
           :scheme="scheme"
@@ -226,10 +236,10 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
               :class="[$style.thumbButton, $style.attachmentLink]"
               :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
               :title="att.name || 'bijlage vergroten'"
-              @click.prevent.stop="openImage(`/api/mm/file/${att.id}`, att.name || 'bijlage')"
+              @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`, att.name || 'bijlage')"
             >
               <img
-                :src="`/api/mm/file/${att.id}`"
+                :src="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
                 :alt="att.name || 'bijlage'"
                 :class="$style.attachmentImage"
                 loading="lazy"
@@ -244,7 +254,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
               <span :class="$style.fileName">{{ att.name || 'bijlage' }}</span>
               <span v-if="formatFileSize(att.size)" :class="$style.fileSize">{{ formatFileSize(att.size) }}</span>
               <a
-                :href="`/api/mm/file/${att.id}`"
+                :href="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
                 target="_blank"
                 rel="noopener noreferrer"
                 :class="$style.fileOpen"
@@ -356,9 +366,17 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: var(--space-3);
+  /* Slim source-context strip - no divider; spacing separates it. */
+  padding: var(--space-3) var(--space-6) 0;
+}
+
+.headerSource {
+  display: flex;
+  align-items: center;
   gap: var(--space-2);
-  padding: var(--space-4) var(--space-6);
-  border-bottom: 1px solid var(--semantics-dividers-color);
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 @media (max-width: 640px) {
@@ -370,21 +388,29 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
     padding: var(--space-3) var(--space-2);
     gap: var(--space-3);
   }
-  .title { font-size: var(--text-base); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .modal .metaSep { display: none; }
 }
 
 .title {
-  font-size: var(--text-lg);
-  font-weight: var(--font-weight-semibold);
-  color: var(--semantics-content-color);
-  font-family: var(--font-mono);
+  /* The breadcrumb is "where this came from" - quiet metadata, not a
+     heading. Kept as an <h2> for the dialog's accessible name only. */
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-regular);
+  color: var(--semantics-content-secondary-color);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .headerActions {
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  /* Negate the rightmost iconButton's own padding so its glyph sits at the
+     same modal-inset as the breadcrumb's first glyph on the left. */
+  margin-inline-end: calc(-1 * var(--space-1));
 }
 
 .iconButton {
@@ -405,7 +431,9 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
 }
 
 .body {
-  padding: var(--space-6);
+  /* Small top padding so the author row sits close under the source
+     strip - header + author read as one block. */
+  padding: var(--space-2) var(--space-6) var(--space-6);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -451,6 +479,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
 .metaSep {
   color: var(--semantics-content-secondary-color);
 }
+
 
 .threadToggle {
   display: inline-flex;

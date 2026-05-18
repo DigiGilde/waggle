@@ -10,14 +10,23 @@ const accounts = useAccounts();
 const me = useMe();
 const route = useRoute();
 
-const mattermost = computed(
-  () => accounts.data.value?.accounts.find((a) => a.provider === 'mattermost'),
+const mattermostAccounts = computed(
+  () => accounts.data.value?.accounts.filter((a) => a.provider === 'mattermost') ?? [],
+);
+
+const connectedCount = computed(
+  () => mattermostAccounts.value.filter((a) => a.connected).length,
+);
+
+const affectedAccounts = computed(() =>
+  mattermostAccounts.value.filter(
+    (a) => a.status === 'expired' || a.status === 'error',
+  ),
 );
 
 const showStatusBanner = computed(() => {
   if (!ROUTES_WITH_BANNER.has(route.path)) return false;
-  const status = mattermost.value?.status;
-  return status === 'expired' || status === 'error';
+  return affectedAccounts.value.length > 0;
 });
 
 const showDryRunBanner = computed(() => me.data.value?.dry_run === true);
@@ -30,12 +39,19 @@ const showNoAccountBanner = computed(() => {
   if (!me.data.value?.terms_accepted) return false;
   // accounts still loading: don't flash the banner prematurely
   if (accounts.isLoading.value) return false;
-  // mattermost undefined = not returned from API at all; null-like = not connected
-  return !mattermost.value?.connected;
+  // no connected Mattermost server at all
+  return connectedCount.value === 0;
 });
 
 const statusMessage = computed(() => {
-  if (mattermost.value?.status === 'expired') {
+  const affected = affectedAccounts.value;
+  // Multiple servers connected: name which one(s) are affected so the user
+  // knows where to look.
+  if (connectedCount.value > 1 && affected.length > 0) {
+    const names = affected.map((a) => a.label).join(', ');
+    return `Mattermost-koppeling met ${names} geeft een probleem. Synchroniseren met deze server(s) staat stil totdat dit is opgelost.`;
+  }
+  if (affected[0]?.status === 'expired') {
     return 'Je Mattermost-token is verlopen. Synchroniseren van Mattermost staat stil totdat je een nieuwe token koppelt.';
   }
   return 'Mattermost-koppeling geeft een fout. Synchroniseren van Mattermost staat stil totdat dit is opgelost.';

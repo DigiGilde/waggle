@@ -77,6 +77,7 @@ async def _seed_account(session, user_id: str) -> ConnectedAccount:
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("placeholder-token-12345", secret),
         status="ok",
         status_detail=None,
@@ -94,12 +95,14 @@ async def _seed_pending_card(
     source_id: str = "p1",
     scheduled_at: datetime | None = None,
     cleanup_status: str = "pending",
+    account_id: str | None = None,
 ) -> Card:
     from datetime import UTC
     from datetime import datetime as _dt
 
     card = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id=source_id,
         track="inbox",
@@ -139,9 +142,12 @@ async def test_tick_picks_up_due_cards_and_marks_succeeded(
     shared_session, user_id, monkeypatch
 ) -> None:
     """Card with scheduled_at in the past gets picked up + unsaved."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
-        shared_session, user_id, scheduled_at=datetime.now(UTC) - timedelta(seconds=1)
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
     )
     await shared_session.commit()
 
@@ -159,9 +165,12 @@ async def test_tick_skips_cards_scheduled_in_the_future(
     shared_session, user_id, monkeypatch
 ) -> None:
     """Window not yet expired = leave alone (cleanup_status stays pending)."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
-        shared_session, user_id, scheduled_at=datetime.now(UTC) + timedelta(seconds=30)
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) + timedelta(seconds=30),
+        account_id=account.id,
     )
     await shared_session.commit()
 
@@ -184,7 +193,10 @@ async def test_tick_handles_token_invalid(shared_session, user_id, monkeypatch) 
     """401 from MM: account marked expired, card pushed back to pending+5min."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
-        shared_session, user_id, scheduled_at=datetime.now(UTC) - timedelta(seconds=1)
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
     )
     await shared_session.commit()
 
@@ -204,9 +216,12 @@ async def test_tick_handles_token_invalid(shared_session, user_id, monkeypatch) 
 
 async def test_tick_5xx_uses_exponential_backoff(shared_session, user_id, monkeypatch) -> None:
     """500 from MM: increment attempts, reschedule with backoff."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
-        shared_session, user_id, scheduled_at=datetime.now(UTC) - timedelta(seconds=1)
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
     )
     await shared_session.commit()
 
@@ -226,11 +241,12 @@ async def test_tick_5xx_uses_exponential_backoff(shared_session, user_id, monkey
 
 async def test_tick_gives_up_after_8_attempts(shared_session, user_id, monkeypatch) -> None:
     """8th failure -> cleanup_status='failed', stop scheduling."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
         shared_session,
         user_id,
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
     )
     card.cleanup_attempts = 7  # next failure tips it over.
     await shared_session.commit()
@@ -249,9 +265,12 @@ async def test_tick_marks_running_before_calling_mm(shared_session, user_id, mon
     """Race-guard: between phase 1 (mark running) and phase 2 (MM call),
     the cancel endpoint must see cleanup_status='running' and fail.
     Capture this by making unsave_post observe the card mid-flight."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
-        shared_session, user_id, scheduled_at=datetime.now(UTC) - timedelta(seconds=1)
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
     )
     await shared_session.commit()
     card_id = card.id
@@ -278,9 +297,12 @@ async def test_tick_marks_running_before_calling_mm(shared_session, user_id, mon
 
 async def test_tick_handles_404_as_success(shared_session, user_id, monkeypatch) -> None:
     """B3 from existing test_sync_service: 404 = already unsaved = success."""
-    await _seed_account(shared_session, user_id)
+    account = await _seed_account(shared_session, user_id)
     card = await _seed_pending_card(
-        shared_session, user_id, scheduled_at=datetime.now(UTC) - timedelta(seconds=1)
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
     )
     await shared_session.commit()
 
@@ -316,3 +338,39 @@ async def test_tick_idempotent_on_empty_db(shared_session, monkeypatch) -> None:
     await cleanup_runner.run_one_tick()
 
     assert log == []
+
+
+async def test_tick_token_invalid_account_unlinked_midtick(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """Account (and its cascaded card) vanish mid-unsave: the token-invalid
+    handler must not crash - the `if acc_id` falsy branch."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_pending_card(
+        shared_session,
+        user_id,
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        account_id=account.id,
+    )
+    card_id = card.id
+    account_id = account.id
+    await shared_session.commit()
+
+    async def fake_unsave(self, mm_user_id, post_id):  # type: ignore[no-untyped-def]
+        from waggle.db import session_scope
+
+        async with session_scope() as s2:
+            acc = await s2.get(ConnectedAccount, account_id)
+            if acc is not None:
+                await s2.delete(acc)  # FK cascade also removes the card
+        raise mm_module.MattermostTokenInvalidError("unauthorized")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "unsave_post", fake_unsave)
+
+    await cleanup_runner.run_one_tick()
+
+    # Card cascade-deleted with the account; no row, no crash. expire_all
+    # drops the stale identity-map copies so .get hits the DB.
+    shared_session.expire_all()
+    assert await shared_session.get(Card, card_id) is None
+    assert await shared_session.get(ConnectedAccount, account_id) is None

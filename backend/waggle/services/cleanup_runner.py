@@ -22,7 +22,7 @@ from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
 from ..models import Card, ConnectedAccount
 from ..models.base import utcnow
-from ..security import validate_base_url_safe
+from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 from .audit_service import purge_old_audit_events
 from .oidc_jti_service import purge_old_logout_jtis
@@ -86,6 +86,7 @@ async def _process_one_with_account(card_id: str, secret: str) -> None:
         if card is None or card.cleanup_status != "running":
             return
         card_user_id = card.user_id
+        card_account_id = card.account_id
         if not card_user_id:
             card.cleanup_status = "failed"
             card.cleanup_last_error = "card has no user_id"
@@ -96,8 +97,8 @@ async def _process_one_with_account(card_id: str, secret: str) -> None:
 
     async with session_scope() as s:
         acc_q = select(ConnectedAccount).where(
+            ConnectedAccount.id == card_account_id,
             ConnectedAccount.user_id == card_user_id,
-            ConnectedAccount.provider == "mattermost",
         )
         account = (await s.execute(acc_q)).scalar_one_or_none()
 
@@ -114,7 +115,7 @@ async def _process_one_with_account(card_id: str, secret: str) -> None:
 
     meta = account.meta or {}
     mm_user_id = meta.get("user_id")
-    base_url = meta.get("base_url")
+    base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not mm_user_id or not base_url:
         log.warning("cleanup_tick_account_meta_invalid", card_id=card_id)
         return
@@ -148,12 +149,14 @@ async def _process_one(client: MattermostClient, card_id: str, user_id: str) -> 
         # Mark account as expired; flip card back to pending so the retry-loop
         # picks it up once a fresh token is wired.
         async with session_scope() as s:
-            # Re-read card.user_id to scope the account status update correctly.
+            # Re-read the card to resolve its owning account in this session.
+            # If the account was unlinked mid-tick the FK cascade also removed
+            # the card, so card_for_user is None and there is nothing to mark.
             card_for_user = await s.get(Card, card_id)
-            acc_user_id = card_for_user.user_id if card_for_user is not None else None
-            if acc_user_id:
-                await account_service.mark_account_status(
-                    s, acc_user_id, "mattermost", "expired", "token invalid"
+            acc_id = card_for_user.account_id if card_for_user is not None else None
+            if acc_id:
+                await account_service.mark_account_status_by_id(
+                    s, acc_id, "expired", "token invalid"
                 )
             card = await s.get(Card, card_id)
             if card is not None and card.cleanup_status == "running":

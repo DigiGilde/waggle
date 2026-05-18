@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SyncLog, User
 from ..schemas._types import UtcDatetime
+from ..services import account_service
 from .deps import db_session, require_user
 
 router = APIRouter(prefix="/api/sync", tags=["sync"])
@@ -67,3 +68,20 @@ async def trigger_sync(
 
     background.add_task(trigger_provider_sync, user.id, provider)
     return {"triggered": True, "provider": provider}
+
+
+@router.post("/account/{account_id}")
+async def trigger_account_sync_endpoint(
+    account_id: str,
+    background: BackgroundTasks,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> dict:
+    """Sync one connected server now (the per-row button)."""
+    account = await account_service.get_account_by_id(session, user.id, account_id)
+    if account is None:
+        raise HTTPException(status_code=404, detail="account not found")
+    from ..sync_runner import trigger_account_sync
+
+    background.add_task(trigger_account_sync, user.id, account_id)
+    return {"triggered": True, "account_id": account_id}

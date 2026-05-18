@@ -35,7 +35,7 @@ from ..models.outgoing_post import (
     STATE_SENDING,
     STATE_SENT,
 )
-from ..security import validate_base_url_safe
+from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service, outgoing_files
 from .sync_service import _sanitize_error
 
@@ -147,21 +147,23 @@ async def _build_mm_client_for_card(card_id: str, secret: str) -> MattermostClie
         if card is None or not card.user_id:
             return None
         user_id = card.user_id
+        account_id = card.account_id
 
+    if not account_id:
+        return None
     async with session_scope() as s:
         account = (
             await s.execute(
                 select(ConnectedAccount).where(
+                    ConnectedAccount.id == account_id,
                     ConnectedAccount.user_id == user_id,
-                    ConnectedAccount.provider == "mattermost",
                 )
             )
         ).scalar_one_or_none()
 
     if account is None or account.status != "ok":
         return None
-    meta = account.meta or {}
-    base_url = meta.get("base_url")
+    base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not base_url:
         return None
     try:
@@ -463,17 +465,20 @@ async def _settle_retry(op_id: str, error: str) -> None:
 async def _handle_token_invalid(op_ids: list[str]) -> None:
     """401 path: mark account expired + every affected row as failed.
 
-    Each op carries user_id - use it to scope the account status update.
+    Each op carries account_id - use it to scope the status update to the
+    one server whose token died, not every server the user connected.
     """
     async with session_scope() as s:
         for op_id in op_ids:
             op = await s.get(OutgoingPost, op_id)
             if op is None or op.state != STATE_SENDING:
                 continue
-            # Mark the user's MM account as expired.
-            if op.user_id:
-                await account_service.mark_account_status(
-                    s, op.user_id, "mattermost", "expired", "token invalid"
+            # Mark only the affected server's account as expired. A re-read op
+            # in SENDING always has an account_id whose row still exists (FK);
+            # the falsy branch only hits legacy rows linked before account_id.
+            if op.account_id:
+                await account_service.mark_account_status_by_id(
+                    s, op.account_id, "expired", "token invalid"
                 )
             op.state = STATE_FAILED
             op.cancellation_reason = REASON_TOKEN_EXPIRED

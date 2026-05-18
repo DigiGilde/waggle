@@ -11,13 +11,21 @@ from .base import Base, new_uuid, utcnow
 
 class ConnectedAccount(Base):
     __tablename__ = "connected_accounts"
-    __table_args__ = (UniqueConstraint("provider", "user_id", name="ux_accounts_provider_user"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "base_url", "user_id", name="ux_accounts_provider_base_url_user"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     provider: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Server-instance URL. Promoted out of `meta` so it can carry the
+    # uniqueness constraint (one account per provider+server) portably —
+    # a JSON-expression unique index is not portable across SQLite/Postgres.
+    base_url: Mapped[str] = mapped_column(String(512), nullable=False)
     token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     meta: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")

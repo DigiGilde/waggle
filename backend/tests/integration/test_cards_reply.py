@@ -16,8 +16,9 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("valid-mm-token", secret),
-        meta={"base_url": "https://mm.example/api/v4", "user_id": "u-me"},
+        meta={"user_id": "u-me"},
         status="ok",
     )
     session.add(account)
@@ -25,9 +26,10 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     return account
 
 
-async def _seed_card(session, user_id: str) -> Card:
+async def _seed_card(session, user_id: str, account: ConnectedAccount | None = None) -> Card:
     c = Card(
         user_id=user_id,
+        account_id=account.id if account is not None else None,
         source="mattermost",
         source_id="p-1",
         track="inbox",
@@ -49,8 +51,8 @@ async def test_upload_file_requires_auth(client: AsyncClient, session, user_id):
 
 @pytest.mark.asyncio
 async def test_upload_file_happy_path(logged_in_client: AsyncClient, session, user_id, monkeypatch):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
 
     fake = AsyncMock(
         return_value=MMFileUploaded(
@@ -85,8 +87,8 @@ async def test_upload_file_too_large_returns_413(
 ):
     from waggle.integrations.mattermost import MattermostFileTooLargeError
 
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
     monkeypatch.setattr(
         "waggle.api.cards.MattermostClient.upload_file",
         AsyncMock(side_effect=MattermostFileTooLargeError("too big")),
@@ -108,8 +110,8 @@ async def test_reply_happy_path_caches_thread_root(
     user_id,
     monkeypatch,
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
     assert card.thread_root_id is None
 
     thread_fake = AsyncMock(
@@ -172,8 +174,8 @@ async def test_reply_uses_cached_thread_root_id(
     user_id,
     monkeypatch,
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
     card.thread_root_id = "cached-root"
     await session.commit()
 
@@ -204,8 +206,8 @@ async def test_reply_uses_cached_thread_root_id(
 
 @pytest.mark.asyncio
 async def test_reply_rejects_more_than_5_files(logged_in_client: AsyncClient, session, user_id):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
         json={"message": "x", "file_ids": ["a", "b", "c", "d", "e", "f"]},

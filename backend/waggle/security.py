@@ -3,8 +3,38 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from urllib.parse import urlparse
+
+_API_SUFFIX_RE = re.compile(r"/api/v\d+/?$")
+
+
+def normalize_mm_base_url(raw: str) -> str:
+    """Normalise a user-typed server URL to the clean server root we store.
+
+    Accepts `digilab.overheid.nl/chat`, `https://digilab.overheid.nl/chat/`,
+    or the full `.../chat/api/v4` and always yields
+    `https://digilab.overheid.nl/chat` (https assumed when no scheme; any
+    trailing `/api/vN` stripped). The `/api/v4` path is re-added only when a
+    request is actually made - see `mm_api_base_url`. Idempotent.
+    """
+    s = raw.strip()
+    if "://" not in s:
+        s = f"https://{s}"
+    s = _API_SUFFIX_RE.sub("", s)
+    return s.rstrip("/")
+
+
+def mm_api_base_url(base_url: str) -> str:
+    """The httpx base for the MM v4 API: the stored server root + /api/v4.
+
+    Idempotent and tolerant of legacy rows that still store the full
+    `.../api/v4` (so nothing breaks pre-migration of stored values)."""
+    s = base_url.rstrip("/")
+    if _API_SUFFIX_RE.search(s):
+        return s
+    return f"{s}/api/v4"
 
 
 def validate_base_url_safe(url: str | None) -> str | None:
@@ -21,6 +51,17 @@ def validate_base_url_safe(url: str | None) -> str | None:
     if url is None or url == "":
         return None
     parsed = urlparse(url)
+
+    # Preview-only escape hatch: connect a local fake-Mattermost (http on
+    # localhost) through the normal flow. create_app() fail-fasts on this
+    # flag in production, so prod always takes the strict path below.
+    from .config import get_settings
+
+    if get_settings().dev_allow_insecure_base_url:
+        if not parsed.hostname:
+            raise ValueError("base_url is missing a hostname")
+        return url
+
     if parsed.scheme != "https":
         raise ValueError("base_url must be an HTTPS URL")
     if not parsed.hostname:

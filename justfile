@@ -33,6 +33,12 @@ admin-generate-secrets:
 dev-seed:
     cd backend && uv run python -m devtools.dev_seed
 
+# Fake Mattermost on :18065 for multi-server preview testing. Connect it in
+# Settings with base-URL http://<host>:18065/api/v4 and any token. Requires
+# the preview/backend to run with WAGGLE_DEV_ALLOW_INSECURE_BASE_URL=1.
+fake-mm:
+    cd backend && uv run python -m devtools.fake_mm
+
 # --- Preview ---
 # Build the frontend and start the backend serving the bundled static output.
 # Requires WAGGLE_SECRET_KEY in ../.env or environment.

@@ -212,7 +212,7 @@ function handleEdit(post: ScheduledPost): void {
     onError: (err) => {
       const msg = (err as Error).message || '';
       if (msg.includes('410') || msg.toLowerCase().includes('sent')) {
-        errorMsg.value = 'Te laat - dit bericht wordt nu verzonden, bewerken kan niet meer.';
+        errorMsg.value = 'Te laat. Dit bericht wordt nu verzonden, bewerken kan niet meer.';
       } else {
         errorMsg.value = `Bewerken mislukt: ${msg || 'onbekende fout'}`;
       }
@@ -238,7 +238,7 @@ function addFilesUpToCap(incoming: File[]): void {
     return;
   }
   if (incoming.length > slots) {
-    errorMsg.value = `Maximaal ${MAX_FILES} bijlagen per bericht - extra bestanden niet toegevoegd.`;
+    errorMsg.value = `Maximaal ${MAX_FILES} bijlagen per bericht. Extra bestanden niet toegevoegd.`;
   }
   incoming.slice(0, slots).forEach(addFile);
 }

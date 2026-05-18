@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..integrations.mattermost import (
     MattermostClient,
     MattermostFileTooLargeError,
@@ -17,7 +17,13 @@ from ..models import Card, User
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import card_service
 from .auth import limiter
-from .deps import db_session, get_mm_client_for_user, require_terms_accepted, require_user
+from .deps import (
+    db_session,
+    get_mm_client_for_card,
+    require_terms_accepted,
+    require_user,
+    settings_dep,
+)
 
 router = APIRouter(prefix="/api/cards", tags=["cards"])
 
@@ -188,7 +194,7 @@ async def upload_reply_file(
     file: Annotated[UploadFile, File(...)],
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
-    mm: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
 ) -> FileUploadResponse:
     """Upload a single file to MM for later attachment to a reply post."""
     if get_settings().dry_run:
@@ -204,6 +210,7 @@ async def upload_reply_file(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
     if card.source != "mattermost":
         raise HTTPException(status_code=400, detail="card is not a Mattermost card")
+    mm = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:
@@ -271,7 +278,7 @@ async def create_reply(
     payload: ReplyRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
-    mm: Annotated[MattermostClient, Depends(get_mm_client_for_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ReplyResponse:
     if get_settings().dry_run:
         raise HTTPException(
@@ -289,6 +296,7 @@ async def create_reply(
         raise HTTPException(status_code=404, detail="card not found")
     if card.source != "mattermost":
         raise HTTPException(status_code=400, detail="card is not a Mattermost card")
+    mm = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:

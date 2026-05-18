@@ -9,9 +9,10 @@ from waggle.integrations.mattermost import MMUser
 from waggle.models import Card, ConnectedAccount
 
 
-async def _seed_card(session, user_id: str) -> Card:
+async def _seed_card(session, user_id: str, *, account_id: str | None = None) -> Card:
     c = Card(
         user_id=user_id,
+        account_id=account_id,
         source="mattermost",
         source_id="p-1",
         track="inbox",
@@ -32,9 +33,10 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     acct = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example.org/api/v4",
         status="ok",
         token_encrypted=encrypt_token("test-token", secret),
-        meta={"base_url": "https://mm.example.org/api/v4", "user_id": "me-user"},
+        meta={"user_id": "me-user"},
     )
     session.add(acct)
     await session.commit()
@@ -55,8 +57,8 @@ def _mock_thread(post_ids: list[str]):
 async def test_add_reaction_happy_path(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
         "waggle.api.reactions.MattermostClient.get_thread",
@@ -90,8 +92,8 @@ async def test_add_reaction_on_post_outside_thread_returns_403(
     user_id,
     monkeypatch,
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
         "waggle.api.reactions.MattermostClient.get_thread",
         AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
@@ -107,8 +109,8 @@ async def test_add_reaction_on_post_outside_thread_returns_403(
 
 @pytest.mark.asyncio
 async def test_remove_reaction(logged_in_client: AsyncClient, session, user_id, monkeypatch):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
         "waggle.api.reactions.MattermostClient.get_thread",
         AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
@@ -146,8 +148,8 @@ async def test_add_reaction_rejects_invalid_emoji_name(
     user_id,
 ):
     """Emoji-name validator blocks path-traversal + other unsafe chars."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     # POST body — pydantic validates before dependencies run, so MM isn't hit.
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reactions/p-2",
@@ -163,8 +165,8 @@ async def test_remove_reaction_rejects_invalid_emoji_name(
     user_id,
 ):
     """Path-parameter validator blocks traversal in DELETE URL."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     r = await logged_in_client.delete(f"/api/cards/{card.id}/reactions/p-2/../../evil")
     # FastAPI collapses `../` in routing, so the URL doesn't even match the
     # route (404) — or the pattern validator kicks in (422). Either response

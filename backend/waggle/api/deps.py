@@ -13,12 +13,12 @@ from ..auth import (
     InvalidSessionError,
     verify_session,
 )
-from ..config import DEV_SYNTHETIC_OIDC_SUB, Settings, get_settings
+from ..config import Settings, get_settings
 from ..crypto import decrypt_token
 from ..db import get_session
 from ..integrations import MattermostClient
 from ..models import ConnectedAccount, User
-from ..security import validate_base_url_safe
+from ..security import mm_api_base_url, validate_base_url_safe
 
 
 async def db_session() -> AsyncIterator[AsyncSession]:
@@ -72,9 +72,11 @@ async def require_user(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="legacy session - re-login via OIDC",
             )
-        # Synthetic auth path: look up the dev-user.
+        # Synthetic auth path: resolve the (possibly switched) dev-user.
+        from ..config import synthetic_sub_for
+
         user = (
-            await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+            await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
         ).scalar_one_or_none()
         if user is None:
             raise HTTPException(
@@ -136,29 +138,18 @@ async def require_terms_accepted(
     return user
 
 
-async def get_mm_client_for_user(
-    session: AsyncSession = Depends(db_session),
-    settings: Settings = Depends(settings_dep),
-    user: User = Depends(require_user),
-) -> MattermostClient:
-    """Factory: build a MattermostClient for the current session-user's MM account.
+def build_mm_client(account: ConnectedAccount, settings: Settings) -> MattermostClient:
+    """Build a MattermostClient from a specific connected account.
 
-    Raises 404 if no MM account is connected, 500 if meta.base_url is missing
-    or fails SSRF validation.
+    Caller is responsible for status/ownership checks. Raises 500 if the
+    account row has no base_url (should be impossible post-migration) or if
+    the stored base_url fails SSRF validation - defense-in-depth, matching
+    the avatar path; existing accounts were already gated at write time.
     """
-    q = select(ConnectedAccount).where(
-        ConnectedAccount.provider == "mattermost",
-        ConnectedAccount.user_id == user.id,
-    )
-    account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != "ok":
-        raise HTTPException(status_code=404, detail="mattermost not linked")
-    meta = account.meta or {}
-    base_url = meta.get("base_url")
-    if not base_url:
+    if not account.base_url:
         raise HTTPException(status_code=500, detail="base_url missing")
     try:
-        validate_base_url_safe(base_url)
+        validate_base_url_safe(account.base_url)
     except ValueError as exc:
         # Defense-in-depth: do not echo the URL back in the response.
         raise HTTPException(status_code=500, detail="base_url invalid") from exc
@@ -167,7 +158,30 @@ async def get_mm_client_for_user(
         settings.secret_key.get_secret_value(),
         secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
     )
-    return MattermostClient(base_url, token)
+    return MattermostClient(mm_api_base_url(account.base_url), token)
+
+
+async def get_mm_client_for_card(
+    session: AsyncSession,
+    settings: Settings,
+    user_id: str,
+    account_id: str | None,
+) -> MattermostClient:
+    """Resolve the MM client for the server a card/post belongs to.
+
+    Looks the account up by id (scoped to the owning user). Raises 404 if
+    the card has no account, the account is gone, or its token is not ok.
+    """
+    if not account_id:
+        raise HTTPException(status_code=404, detail="mattermost not linked")
+    q = select(ConnectedAccount).where(
+        ConnectedAccount.id == account_id,
+        ConnectedAccount.user_id == user_id,
+    )
+    account = (await session.execute(q)).scalar_one_or_none()
+    if account is None or account.status != "ok":
+        raise HTTPException(status_code=404, detail="mattermost not linked")
+    return build_mm_client(account, settings)
 
 
 def _ip_hash(request: Request, secret_key: str) -> str:

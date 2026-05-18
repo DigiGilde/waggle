@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
 import { useSearchOverlay } from '../../stores/searchOverlay';
+import DevUserSwitcher from './DevUserSwitcher.vue';
 
 defineProps<{
   /** Whether to include the "Zoeken" item in the dropdown. Pages without
@@ -113,6 +114,7 @@ onBeforeUnmount(() => {
       <nldd-menu-item value="instellingen" text="Instellingen" icon="gear" />
       <nldd-menu-item value="logout" text="Uitloggen" icon="square-arrow-right-top" />
     </nldd-menu>
+    <DevUserSwitcher />
   </header>
 </template>
 

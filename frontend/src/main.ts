@@ -33,7 +33,16 @@ const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
-const router = createRouter({ history: createWebHistory(), routes });
+const router = createRouter({
+  history: createWebHistory(),
+  routes,
+  // Start every navigation at the top; restore the prior position on
+  // browser back/forward. Without this, scrolling the inbox then opening
+  // settings leaves you scrolled down.
+  scrollBehavior(_to, _from, savedPosition) {
+    return savedPosition ?? { top: 0 };
+  },
+});
 
 // Auth guard: redirect to /inloggen if not authenticated;
 // redirect to /welkom if authenticated but terms not yet accepted.

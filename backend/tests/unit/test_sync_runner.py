@@ -83,6 +83,7 @@ async def _seed_account_for_runner(session, user_id: str):
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example/api/v4",
         token_encrypted=encrypt_token("token", secret),
         status="ok",
         meta={"user_id": "u1", "base_url": "https://mm.example/api/v4"},
@@ -366,6 +367,56 @@ async def test_trigger_provider_sync_swallows_exceptions(session, user_id, monke
 
     # No exception expected.
     await sync_runner.trigger_provider_sync(user_id, "mattermost")
+
+
+# ---------------------------------------------------------------------------
+# trigger_account_sync
+# ---------------------------------------------------------------------------
+
+
+async def test_trigger_account_sync_success(session, user_id, monkeypatch) -> None:
+    account = await _seed_account_for_runner(session, user_id)
+    captured: dict = {}
+
+    async def fake_run_sync(s, acc, secret):
+        captured["id"] = acc.id
+
+    from waggle.services import sync_service
+
+    monkeypatch.setattr(sync_service, "run_sync", fake_run_sync)
+
+    await sync_runner.trigger_account_sync(user_id, account.id)
+
+    assert captured == {"id": account.id}
+
+
+async def test_trigger_account_sync_unknown_account_is_noop(session, user_id, monkeypatch) -> None:
+    called = False
+
+    async def fake_run_sync(*_a, **_k):
+        nonlocal called
+        called = True
+
+    from waggle.services import sync_service
+
+    monkeypatch.setattr(sync_service, "run_sync", fake_run_sync)
+
+    await sync_runner.trigger_account_sync(user_id, "no-such-account")
+    assert called is False
+
+
+async def test_trigger_account_sync_swallows_exceptions(session, user_id, monkeypatch) -> None:
+    account = await _seed_account_for_runner(session, user_id)
+
+    async def boom(*_a, **_k):
+        raise RuntimeError("explode")
+
+    from waggle.services import sync_service
+
+    monkeypatch.setattr(sync_service, "run_sync", boom)
+
+    # No exception expected - the handler logs and returns.
+    await sync_runner.trigger_account_sync(user_id, account.id)
 
 
 # ---------------------------------------------------------------------------

@@ -15,10 +15,16 @@ from waggle.models.base import utcnow
 
 
 async def _seed_card(
-    session, user_id: str, *, source: str = "mattermost", source_data: dict | None = None
+    session,
+    user_id: str,
+    *,
+    source: str = "mattermost",
+    source_data: dict | None = None,
+    account_id: str | None = None,
 ) -> Card:
     c = Card(
         user_id=user_id,
+        account_id=account_id,
         source=source,
         source_id="p-1",
         track="inbox",
@@ -39,9 +45,10 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     acct = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
+        base_url="https://mm.example.org/api/v4",
         status="ok",
         token_encrypted=encrypt_token("test-token", secret),
-        meta={"base_url": "https://mm.example.org/api/v4", "user_id": "me-user"},
+        meta={"user_id": "me-user"},
     )
     session.add(acct)
     await session.commit()
@@ -52,11 +59,11 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
 async def test_mention_candidates_happy_path(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.autocomplete_users",
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
         AsyncMock(
             return_value=[
                 MMUserAutocomplete(
@@ -92,8 +99,8 @@ async def test_mention_candidates_happy_path(
 async def test_mention_candidates_empty_query_returns_channel_members(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
 
     members = AsyncMock(
         return_value=[
@@ -104,10 +111,14 @@ async def test_mention_candidates_empty_query_returns_channel_members(
     )
     autocomplete = AsyncMock(return_value=[])
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.list_channel_members", members, raising=True
+        "waggle.integrations.mattermost.MattermostClient.list_channel_members",
+        members,
+        raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.autocomplete_users", autocomplete, raising=True
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
+        autocomplete,
+        raising=True,
     )
 
     r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates")
@@ -165,8 +176,8 @@ async def test_mention_candidates_non_mm_card_returns_400(
 async def test_mention_candidates_missing_channel_id_returns_400(
     logged_in_client: AsyncClient, session, user_id
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, source_data={})
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, source_data={}, account_id=acct.id)
     r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
     assert r.status_code == 400
 
@@ -175,8 +186,8 @@ async def test_mention_candidates_missing_channel_id_returns_400(
 async def test_mention_candidates_rejects_invalid_query_chars(
     logged_in_client: AsyncClient, session, user_id
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     r = await logged_in_client.get(
         f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a;b"}
     )
@@ -188,8 +199,8 @@ async def test_mention_candidates_rejects_invalid_query_chars(
 async def test_mention_candidates_accepts_spaced_full_name(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     spy = AsyncMock(
         return_value=[
             MMUserAutocomplete(
@@ -201,7 +212,7 @@ async def test_mention_candidates_accepts_spaced_full_name(
         ]
     )
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.autocomplete_users", spy, raising=True
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users", spy, raising=True
     )
 
     r = await logged_in_client.get(
@@ -217,15 +228,19 @@ async def test_mention_candidates_accepts_spaced_full_name(
 async def test_mention_candidates_whitespace_only_query_falls_back_to_members(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     members = AsyncMock(return_value=[])
     autocomplete = AsyncMock(return_value=[])
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.list_channel_members", members, raising=True
+        "waggle.integrations.mattermost.MattermostClient.list_channel_members",
+        members,
+        raising=True,
     )
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.autocomplete_users", autocomplete, raising=True
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
+        autocomplete,
+        raising=True,
     )
 
     r = await logged_in_client.get(
@@ -242,8 +257,8 @@ async def test_mention_candidates_whitespace_only_query_falls_back_to_members(
 async def test_mention_candidates_rejects_overlong_query(
     logged_in_client: AsyncClient, session, user_id
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     r = await logged_in_client.get(
         f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a" * 65}
     )
@@ -255,10 +270,10 @@ async def test_mention_candidates_rejects_overlong_query(
 async def test_mention_candidates_token_invalid_returns_401(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.autocomplete_users",
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
         AsyncMock(side_effect=MattermostTokenInvalidError("unauthorized")),
         raising=True,
     )
@@ -271,10 +286,10 @@ async def test_mention_candidates_token_invalid_returns_401(
 async def test_mention_candidates_upstream_error_returns_502_sanitized(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id)
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.mentions.MattermostClient.autocomplete_users",
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
         AsyncMock(side_effect=MattermostError("autocomplete failed: HTTP 500")),
         raising=True,
     )

@@ -67,8 +67,9 @@ async def test_thread_404_when_mm_linked_but_card_missing(
         ConnectedAccount(
             user_id=user_id,
             provider="mattermost",
+            base_url="https://chat.example/api/v4",
             token_encrypted=encrypt_token("tok", secret),
-            meta={"base_url": "https://chat.example/api/v4"},
+            meta={},
             status="ok",
         )
     )

@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings
 from ..crypto import decrypt_token
 from ..models import ConnectedAccount, User
-from ..security import validate_base_url_safe
+from ..security import mm_api_base_url, validate_base_url_safe
 from .deps import db_session, require_user, settings_dep
 
 router = APIRouter(prefix="/api/mm", tags=["mattermost"])
@@ -52,18 +52,21 @@ _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 
 async def _require_mm_account(
-    session: AsyncSession, settings: Settings, user_id: str
+    session: AsyncSession, settings: Settings, user_id: str, account_id: str
 ) -> tuple[str, str]:
-    """Return (base_url, decrypted_token) for the user's linked MM account, or raise."""
+    """Return (base_url, decrypted_token) for the given MM account, or raise.
+
+    account_id scopes the proxy to one server-instance so a multi-server
+    user always fetches avatars/files via the right token.
+    """
     q = select(ConnectedAccount).where(
-        ConnectedAccount.provider == "mattermost",
+        ConnectedAccount.id == account_id,
         ConnectedAccount.user_id == user_id,
     )
     account = (await session.execute(q)).scalar_one_or_none()
     if account is None or account.status != "ok":
         raise HTTPException(status_code=404, detail="mattermost not linked")
-    meta = account.meta or {}
-    base_url = meta.get("base_url")
+    base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not base_url:
         raise HTTPException(status_code=500, detail="base_url missing")
     try:
@@ -134,6 +137,7 @@ def _extract_upstream_filename(headers: httpx.Headers) -> str | None:
 @router.get("/avatar/{user_id}")
 async def mm_avatar(
     user_id: str,
+    account_id: Annotated[str, Query(min_length=1, max_length=36)],
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
@@ -151,7 +155,7 @@ async def mm_avatar(
     if v and (not v.isdigit() or len(v) > 16):
         raise HTTPException(status_code=400, detail="invalid v")
 
-    base_url, token = await _require_mm_account(session, settings, user.id)
+    base_url, token = await _require_mm_account(session, settings, user.id, account_id)
 
     async with _make_http_client(base_url, token, 15.0) as client:
         r = await client.get(f"/users/{user_id}/image")
@@ -185,6 +189,7 @@ async def mm_avatar(
 @router.get("/file/{file_id}")
 async def mm_file(
     file_id: str,
+    account_id: Annotated[str, Query(min_length=1, max_length=36)],
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
@@ -194,7 +199,7 @@ async def mm_file(
     if not file_id.isalnum() or len(file_id) > 32:
         raise HTTPException(status_code=400, detail="invalid file_id")
 
-    base_url, token = await _require_mm_account(session, settings, user.id)
+    base_url, token = await _require_mm_account(session, settings, user.id, account_id)
 
     async with _make_http_client(base_url, token, 30.0) as client:
         r = await client.get(f"/files/{file_id}")

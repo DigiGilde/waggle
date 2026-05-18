@@ -5,6 +5,22 @@ gedocumenteerd.
 
 ## Unreleased
 
+### Meerdere Mattermost-servers koppelen
+
+- Veel overheidsorganisaties draaien hun eigen Mattermost-instantie; je kunt
+  nu meerdere servers tegelijk koppelen, zodat berichten uit verschillende
+  organisaties samen in één Waggle-overzicht komen. Een community-server
+  ernaast werkt ook prima. Elke server heeft een eigen token, basis-URL en
+  status; de instellingen tonen ze als een lijst met per server token
+  vervangen, synchroniseren en loskoppelen.
+- Geef een server een eigen label; laat je het leeg, dan toont Waggle de host
+  van de basis-URL als naam.
+- Bij twee of meer gekoppelde servers krijgt de breadcrumb op een kaart de
+  server-naam voorop, zodat je ziet uit welke omgeving een bewaard bericht komt.
+- Synchronisatie is per server gescheiden: een verlopen token op de ene server
+  houdt het synchroniseren van een gezonde server niet langer tegen, en de
+  waarschuwingsbalk benoemt welke server opnieuw gekoppeld moet worden.
+
 ### @-vermeldingen
 
 - Een `@naam` in een bewaard bericht of thread-reactie toont nu de echte

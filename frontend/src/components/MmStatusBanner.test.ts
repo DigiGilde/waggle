@@ -35,8 +35,11 @@ import MmStatusBanner from './MmStatusBanner.vue';
 
 function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
   return {
+    id: 'acc-1',
     provider: 'mattermost',
     connected: true,
+    base_url: 'https://mm.example.com/api/v4',
+    label: 'Werk',
     status: 'ok',
     status_detail: null,
     username: 'alice',
@@ -108,6 +111,30 @@ describe('MmStatusBanner', () => {
     const banner = wrapper.find('[role="status"]');
     expect(banner.exists()).toBe(true);
     expect(banner.text()).toMatch(/test-modus/i);
+  });
+
+  it('names the affected server when more than one server is connected', () => {
+    accountsRef.value = {
+      accounts: [
+        mkAccount({ id: 'a1', label: 'Werk', status: 'ok' }),
+        mkAccount({ id: 'a2', label: 'Privé', status: 'expired' }),
+      ],
+    };
+    routePath.value = '/';
+    const wrapper = mount(MmStatusBanner);
+    const banner = wrapper.find('[role="status"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toContain('Privé');
+    expect(banner.text()).not.toContain('Werk');
+  });
+
+  it('keeps the single-server wording when only one server is connected', () => {
+    accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
+    routePath.value = '/';
+    const wrapper = mount(MmStatusBanner);
+    const banner = wrapper.find('[role="status"]');
+    expect(banner.text()).toMatch(/verlopen/i);
+    expect(banner.text()).not.toContain('Werk');
   });
 
   it('renders both banners stacked when DRY_RUN and MM status both apply', () => {

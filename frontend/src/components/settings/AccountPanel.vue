@@ -1,8 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import { useDeleteAccount, usePutAccount } from '../../api/hooks';
+import {
+  useCreateAccount,
+  useDeleteAccount,
+  useMattermostAccounts,
+  useTriggerAccountSync,
+  useUpdateAccount,
+} from '../../api/hooks';
 import type { AccountStatus } from '../../types/api';
+import { ApiError } from '../../api/client';
 
 type NlddModalDialogElement = HTMLElement & {
   show(): void;
@@ -11,9 +18,8 @@ type NlddModalDialogElement = HTMLElement & {
 };
 
 // Waggle is Mattermost-only. This panel only accepts `provider: 'mattermost'`.
-const props = defineProps<{
+defineProps<{
   provider: 'mattermost';
-  account: AccountStatus | undefined;
 }>();
 
 const emit = defineEmits<{
@@ -25,30 +31,103 @@ function formatRelative(iso: string | null): string {
   const then = new Date(iso).getTime();
   const diffMin = Math.round((Date.now() - then) / 60000);
   if (diffMin < 1) return 'zojuist';
-  if (diffMin < 60) return `${diffMin}m geleden`;
+  if (diffMin < 60) return `${diffMin} ${diffMin === 1 ? 'minuut' : 'minuten'} geleden`;
   const hours = Math.round(diffMin / 60);
-  if (hours < 24) return `${hours}u geleden`;
+  if (hours < 24) return `${hours} uur geleden`;
   const days = Math.round(hours / 24);
-  return `${days}d geleden`;
+  return `${days} ${days === 1 ? 'dag' : 'dagen'} geleden`;
 }
 
+const { mattermostAccounts, isLoading } = useMattermostAccounts();
+const createAccount = useCreateAccount();
+const updateAccount = useUpdateAccount();
+const deleteAccount = useDeleteAccount();
+const syncAccount = useTriggerAccountSync();
+// Which row is mid-sync, so only its button shows the pending state.
+const syncingId = ref<string | null>(null);
+
+function onSyncNow(account: AccountStatus) {
+  syncingId.value = account.id;
+  syncAccount.mutate(account.id, {
+    onSettled: () => {
+      if (syncingId.value === account.id) syncingId.value = null;
+    },
+  });
+}
+
+const hasAccounts = computed(() => mattermostAccounts.value.length > 0);
+
+// A connected server is the normal state and needs no badge. Only surface
+// something when there is a problem the user must act on.
+function serverWarning(account: AccountStatus): string | null {
+  if (account.status === 'expired') {
+    return (
+      account.status_detail ||
+      'Token verlopen - vervang het token om weer te synchroniseren.'
+    );
+  }
+  if (account.status === 'error') {
+    return account.status_detail || 'Verbindingsfout met deze server.';
+  }
+  return null;
+}
+
+// Form state. `formMode` is 'create' when adding a new server, or the id of
+// the row being edited via "Token vervangen".
+const formMode = ref<'create' | string | null>(null);
 const token = ref('');
 const baseUrl = ref('');
-const putAccount = usePutAccount();
-const deleteAccount = useDeleteAccount();
+const label = ref('');
+
+// First-server case: show the add-form open by default so onboarding flows
+// straight into the token step. Every subsequent server: form hidden until
+// the user opts in.
+const showCreateForm = computed(() => formMode.value === 'create' || !hasAccounts.value);
+
+function openCreateForm() {
+  formMode.value = 'create';
+  token.value = '';
+  baseUrl.value = '';
+  label.value = '';
+  resetMutationErrors();
+}
+
+function openEditForm(account: AccountStatus) {
+  formMode.value = account.id;
+  token.value = '';
+  baseUrl.value = account.base_url;
+  label.value = account.label;
+  resetMutationErrors();
+}
+
+function closeForm() {
+  formMode.value = null;
+  token.value = '';
+  baseUrl.value = '';
+  label.value = '';
+  resetMutationErrors();
+}
+
+function resetMutationErrors() {
+  createAccount.reset();
+  updateAccount.reset();
+}
+
+const editingAccountId = computed(() =>
+  formMode.value && formMode.value !== 'create' ? formMode.value : null,
+);
 
 // Collapsible help: same pattern as the collapsible section headers -
-// ChevronRight (closed) / ChevronDown (open). Default open until the
-// account is connected, after which it closes to keep the settings page calm.
-const helpOpen = ref(!props.account?.connected);
+// chevron-right (closed) / chevron-down (open). Default open until at least
+// one server is connected, after which it closes to keep the page calm.
+const helpOpen = ref(!hasAccounts.value);
 
 function toggleHelp() {
   helpOpen.value = !helpOpen.value;
 }
 
-// Derive login URL from the user-supplied base_url (without the /api/v4
-// suffix). We only show a link if the user has entered something in the
-// base_url field themselves.
+// Derive login URL from the base_url currently in the form (without the
+// /api/v4 suffix). Only shown when the user has entered a base_url.
 const loginUrl = computed(() => {
   const url = baseUrl.value.trim();
   if (!url) return null;
@@ -60,38 +139,41 @@ const loginUrl = computed(() => {
   }
 });
 
-const connected = computed(() => props.account?.connected ?? false);
-const status = computed(() => props.account?.status ?? null);
+const isPending = computed(
+  () => createAccount.isPending.value || updateAccount.isPending.value,
+);
 
-const statusVariant = computed(() => {
-  const s = status.value;
-  if (s === 'ok') return 'success';
-  if (s === 'expired') return 'critical';
-  if (s === 'error') return 'warning';
-  return 'neutral';
-});
-
-const statusLabel = computed(() => {
-  const s = status.value;
-  if (s === 'ok') return 'Gekoppeld';
-  if (s === 'expired') return 'Verlopen';
-  if (s === 'error') return 'Fout';
-  return 'Niet gekoppeld';
-});
-
-function handleSave(e: Event) {
+function handleSubmit(e: Event) {
   e.preventDefault();
+  const editId = editingAccountId.value;
+  if (editId) {
+    // Update: at least one of token/label is required by the backend. We
+    // always send a label, so the request is never "nothing to update".
+    updateAccount.mutate(
+      {
+        id: editId,
+        token: token.value || undefined,
+        base_url: baseUrl.value || undefined,
+        label: label.value || undefined,
+      },
+      {
+        onSuccess: () => {
+          closeForm();
+        },
+      },
+    );
+    return;
+  }
   if (!token.value) return;
-  putAccount.mutate(
+  createAccount.mutate(
     {
-      provider: props.provider,
       token: token.value,
       base_url: baseUrl.value || undefined,
+      label: label.value || undefined,
     },
     {
       onSuccess: () => {
-        token.value = '';
-        baseUrl.value = '';
+        closeForm();
         emit('connected');
       },
     },
@@ -104,8 +186,10 @@ function handleSave(e: Event) {
 // dialog instead. WCAG 2.1 4.1.2. NLDD's modal-dialog handles focus-trap
 // and initial-focus internally via its _manageFocus helper.
 const disconnectDialogRef = ref<NlddModalDialogElement | null>(null);
+const disconnectTarget = ref<AccountStatus | null>(null);
 
-async function openDisconnectDialog() {
+async function openDisconnectDialog(account: AccountStatus) {
+  disconnectTarget.value = account;
   const el = disconnectDialogRef.value;
   if (!el) return;
   if (el.updateComplete) await el.updateComplete;
@@ -117,46 +201,172 @@ function closeDisconnectDialog() {
 }
 
 function confirmDisconnect() {
+  const target = disconnectTarget.value;
   closeDisconnectDialog();
-  deleteAccount.mutate(props.provider);
+  if (!target) return;
+  deleteAccount.mutate(target.id);
+}
+
+function mutationErrorMessage(err: unknown): string | null {
+  if (!err) return null;
+  const status = err instanceof ApiError ? err.status : (err as { status?: number }).status;
+  if (status === 422) return 'Token is ongeldig - controleer en probeer opnieuw';
+  if (status === 409) return 'Deze Mattermost-server is al gekoppeld.';
+  if (status === 400) return 'Geef een nieuw token of label op om bij te werken.';
+  return 'Opslaan mislukt.';
 }
 
 const errorMessage = computed(() => {
-  if (!putAccount.isError.value) return null;
-  const err = putAccount.error.value as { status?: number; message?: string } | null;
-  if (err?.status === 422) return 'Token is ongeldig - controleer en probeer opnieuw';
-  return 'Opslaan mislukt.';
+  if (editingAccountId.value && updateAccount.isError.value) {
+    return mutationErrorMessage(updateAccount.error.value);
+  }
+  if (!editingAccountId.value && createAccount.isError.value) {
+    return mutationErrorMessage(createAccount.error.value);
+  }
+  return null;
 });
 </script>
 
 <template>
-  <div>
+  <div :class="$style.root">
     <nldd-title size="5">
-      <h3>Mattermost</h3>
+      <h3>Mattermost-servers</h3>
       <p slot="subtitle" :class="$style.meta">
-        <template v-if="connected">
-          <template v-if="account?.username">
-            <strong>{{ account.username }}</strong> &middot;
-          </template>
-          laatst geverifieerd {{ formatRelative(account?.last_verified_at ?? null) }}
+        <template v-if="hasAccounts">
+          Verbind een of meer Mattermost-servers om saved-berichten op te halen.
         </template>
         <template v-else>
           Nog niet verbonden - voeg een token toe om te starten.
         </template>
       </p>
-      <nldd-tag slot="actions" :color="statusVariant" :text="statusLabel" />
     </nldd-title>
 
-    <div v-if="account?.status_detail" :class="$style.detail">
-      <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
-      <span>{{ account.status_detail }}</span>
-    </div>
+    <p v-if="isLoading" :class="$style.meta">Laden...</p>
 
-    <form :class="$style.form" @submit="handleSave">
+    <ul v-else-if="hasAccounts" :class="$style.serverList">
+      <li
+        v-for="account in mattermostAccounts"
+        :key="account.id"
+        :class="$style.serverRow"
+      >
+        <span :class="$style.serverLabel">{{ account.label }}</span>
+        <p :class="$style.serverMeta">
+          <template v-if="account.username">
+            <strong>{{ account.username }}</strong> &middot;
+          </template>
+          {{ account.base_url }}
+        </p>
+        <p :class="$style.serverMeta">
+          Laatste sync {{ formatRelative(account.last_verified_at) }}
+        </p>
+
+        <div v-if="serverWarning(account)" :class="$style.warning" role="status">
+          <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+          <span>{{ serverWarning(account) }}</span>
+        </div>
+
+        <nldd-button-group
+          v-if="editingAccountId !== account.id"
+          orientation="horizontal"
+        >
+          <nldd-button
+            type="button"
+            variant="secondary"
+            text="Token vervangen"
+            @click="openEditForm(account)"
+          />
+          <nldd-button
+            type="button"
+            variant="secondary"
+            :text="syncingId === account.id ? 'Synchroniseren…' : 'Nu synchroniseren'"
+            :disabled="syncingId === account.id"
+            @click="onSyncNow(account)"
+          />
+          <nldd-button
+            type="button"
+            variant="critical-tinted"
+            text="Loskoppelen"
+            :disabled="deleteAccount.isPending.value"
+            @click="openDisconnectDialog(account)"
+          />
+        </nldd-button-group>
+
+        <!-- Inline edit-form for "Token vervangen" on this row. -->
+        <form
+          v-else
+          :class="$style.form"
+          @submit="handleSubmit"
+        >
+          <nldd-form-field label="Nieuw token">
+            <nldd-password-field
+              :value="token"
+              placeholder="plak je nieuwe token hier"
+              autocomplete="off"
+              @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
+            />
+          </nldd-form-field>
+
+          <nldd-form-field label="Basis-URL (optioneel)">
+            <nldd-text-field
+              :value="baseUrl"
+              placeholder="https://digilab.overheid.nl/chat"
+              autocomplete="off"
+              @input="(e: CustomEvent<{ value: string }>) => baseUrl = e.detail.value"
+            />
+          </nldd-form-field>
+
+          <nldd-form-field label="Label (optioneel)">
+            <nldd-text-field
+              :value="label"
+              placeholder="bijv. Werk of Digilab"
+              autocomplete="off"
+              @input="(e: CustomEvent<{ value: string }>) => label = e.detail.value"
+            />
+          </nldd-form-field>
+
+          <div role="alert" :class="$style.alertRegion">
+            <div v-if="errorMessage" :class="$style.error">
+              <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+              <span>{{ errorMessage }}</span>
+            </div>
+          </div>
+
+          <nldd-button-group orientation="horizontal">
+            <nldd-button
+              type="submit"
+              variant="primary"
+              :text="isPending ? 'Opslaan...' : 'Opslaan en testen'"
+              :disabled="isPending"
+              @click="handleSubmit"
+            />
+            <nldd-button
+              type="button"
+              variant="neutral-tinted"
+              text="Annuleren"
+              @click="closeForm"
+            />
+          </nldd-button-group>
+        </form>
+      </li>
+    </ul>
+
+    <nldd-button
+      v-if="hasAccounts && !showCreateForm"
+      type="button"
+      variant="primary"
+      text="Mattermost-server toevoegen"
+      @click="openCreateForm"
+    />
+
+    <form
+      v-if="showCreateForm"
+      :class="$style.form"
+      @submit="handleSubmit"
+    >
       <nldd-form-field label="Token">
         <nldd-password-field
           :value="token"
-          :placeholder="connected ? 'Vervangen' : 'plak je token hier'"
+          placeholder="plak je token hier"
           autocomplete="off"
           @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
         />
@@ -165,17 +375,27 @@ const errorMessage = computed(() => {
       <nldd-form-field label="Basis-URL (optioneel)">
         <nldd-text-field
           :value="baseUrl"
-          placeholder="https://digilab.overheid.nl/chat/api/v4"
+          placeholder="https://digilab.overheid.nl/chat"
           autocomplete="off"
           @input="(e: CustomEvent<{ value: string }>) => baseUrl = e.detail.value"
         />
       </nldd-form-field>
 
-      <!-- Always-in-DOM alert region. role=alert + aria-live=polite must be
-           present at hydration so screen readers register the live region
-           up front; the error itself toggles via v-if inside the wrapper.
+      <nldd-form-field label="Label (optioneel)">
+        <nldd-text-field
+          :value="label"
+          placeholder="bijv. Werk of Digilab"
+          autocomplete="off"
+          @input="(e: CustomEvent<{ value: string }>) => label = e.detail.value"
+        />
+      </nldd-form-field>
+
+      <!-- Always-in-DOM alert region. role=alert (implicitly assertive -
+           no explicit aria-live, which would conflict) is present at
+           hydration so screen readers register the live region up front;
+           the error itself toggles via v-if inside the wrapper.
            WCAG 2.1 4.1.3. -->
-      <div role="alert" aria-live="polite" :class="$style.alertRegion">
+      <div role="alert" :class="$style.alertRegion">
         <div v-if="errorMessage" :class="$style.error">
           <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
           <span>{{ errorMessage }}</span>
@@ -186,17 +406,16 @@ const errorMessage = computed(() => {
         <nldd-button
           type="submit"
           variant="primary"
-          :text="putAccount.isPending.value ? 'Opslaan...' : connected ? 'Token vervangen en testen' : 'Token opslaan en testen'"
-          :disabled="!token || putAccount.isPending.value"
-          @click="handleSave"
+          :text="isPending ? 'Opslaan...' : 'Token opslaan en testen'"
+          :disabled="!token || isPending"
+          @click="handleSubmit"
         />
         <nldd-button
-          v-if="connected"
+          v-if="hasAccounts"
           type="button"
-          variant="critical-tinted"
-          text="Loskoppelen"
-          :disabled="deleteAccount.isPending.value"
-          @click="openDisconnectDialog"
+          variant="neutral-tinted"
+          text="Annuleren"
+          @click="closeForm"
         />
       </nldd-button-group>
     </form>
@@ -210,9 +429,11 @@ const errorMessage = computed(() => {
       <div :class="$style.disconnectBody">
         <h2 :class="$style.disconnectTitle">Mattermost-koppeling verwijderen?</h2>
         <p :class="$style.disconnectText">
-          Je opgeslagen berichten en geplande berichten blijven staan, maar
-          Waggle synchroniseert niet meer met Mattermost. Je kunt op elk
-          moment opnieuw koppelen.
+          Je verbreekt de koppeling met
+          <strong>{{ disconnectTarget?.label }}</strong>. De opgeslagen
+          berichten van deze server verdwijnen mee uit Waggle. Dit kun je
+          niet ongedaan maken. Berichten van andere servers blijven staan.
+          Je kunt deze server later opnieuw koppelen.
         </p>
       </div>
 
@@ -232,7 +453,7 @@ const errorMessage = computed(() => {
 
     <!-- Token help: collapsible explanation with steps. Chevron-expand
          pattern identical to the collapsible section headers. Default
-         open when there is no token yet, closed once Waggle is connected. -->
+         open when there is no server yet, closed once a server is added. -->
     <div :class="$style.help">
       <button
         type="button"
@@ -328,13 +549,50 @@ const errorMessage = computed(() => {
 
 <style module>
 
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 .meta {
   color: var(--semantics-content-color);
   font-size: var(--text-base);
   margin: 0;
 }
 
-.detail {
+.serverList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Flat list rows separated by a hairline - no per-row card/box. */
+.serverRow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--semantics-dividers-color);
+}
+
+.serverRow:last-child {
+  border-bottom: 0;
+}
+
+.serverLabel {
+  font-weight: var(--font-weight-semibold);
+  color: var(--semantics-content-color);
+}
+
+.serverMeta {
+  margin: 0;
+  color: var(--semantics-content-secondary-color);
+}
+
+.warning {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -342,25 +600,12 @@ const errorMessage = computed(() => {
   background: var(--color-warning-bg);
   color: var(--color-warning);
   border-radius: var(--radius-md);
-  font-size: var(--text-sm);
 }
 
 .form {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.label {
-  font-size: var(--text-sm);
-  font-weight: var(--font-weight-medium);
-  color: var(--semantics-content-color);
 }
 
 /* Empty alert region drops out of the flex flow so it doesn't add a gap

@@ -2,14 +2,13 @@
 import { computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
-import { useAcceptTerms, useAccounts, useMe } from '../api/hooks';
+import { useAcceptTerms, useMe } from '../api/hooks';
 import AccountPanel from '../components/settings/AccountPanel.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 
 const router = useRouter();
 const me = useMe();
 const acceptTerms = useAcceptTerms();
-const accounts = useAccounts();
 
 // True once the user already accepted the terms (e.g. when they re-visit
 // /welkom directly after acceptance). The form is then read-only.
@@ -17,10 +16,6 @@ const alreadyAccepted = computed(() => me.data.value?.terms_accepted === true);
 
 // Show the Mattermost connection step once terms are accepted.
 const showConnectStep = computed(() => alreadyAccepted.value);
-
-const mattermost = computed(
-  () => accounts.data.value?.accounts.find((a) => a.provider === 'mattermost'),
-);
 
 // Checkbox state for the disclaimer confirmation.
 const understood = ref(false);
@@ -107,7 +102,6 @@ function onConnected() {
 
             <AccountPanel
               provider="mattermost"
-              :account="mattermost"
               @connected="onConnected"
             />
 
