@@ -31,6 +31,11 @@ gedocumenteerd.
 - Herkenning blijft binnen het kanaal van de kaart; namen worden alleen
   kort lokaal onthouden en bij uitloggen gewist.
 
+### Onder de motorkap
+
+- CI authentiseert nu tegen ghcr.io om de anonymous-pull rate-limit te
+  ontwijken; geen flake-failures meer op trivy/uv image-pulls.
+
 ## 2026-05-18
 
 ### Overig

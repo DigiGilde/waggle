@@ -90,6 +90,15 @@ jobs:
         env:
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
 
+      - name: Login to ghcr.io
+        if: ${{ secrets.GHCR_TOKEN != '' }}
+        run: |
+          echo "${GHCR_TOKEN}" | \
+            buildah login --username "${GHCR_USER}" --password-stdin ghcr.io
+        env:
+          GHCR_USER: ${{ secrets.GHCR_USER }}
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+
       - name: Build image
         # --format docker keeps HEALTHCHECK (OCI drops it).
         # --ignorefile: per-service .dockerignore isn't auto-applied for a root context.
