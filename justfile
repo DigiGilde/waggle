@@ -25,6 +25,18 @@ test-backend:
 test-frontend:
     cd frontend && npm run test && npm run build
 
+# --- Coverage ---
+# Backend: fail_under=100 lives in pyproject.toml, so a drop here fails the
+# recipe the same way CI does. HTML report opens at backend/htmlcov/index.html.
+# Frontend: no thresholds yet - report opens at frontend/coverage/index.html.
+coverage: coverage-backend coverage-frontend
+
+coverage-backend:
+    cd backend && uv run pytest -n auto --cov=waggle --cov-report=term-missing --cov-report=html --cov-report=xml
+
+coverage-frontend:
+    cd frontend && npm run test:coverage
+
 # --- Admin ---
 admin-generate-secrets:
     cd backend && uv run waggle generate-secrets

@@ -205,8 +205,16 @@ jobs:
       - name: Typecheck + build
         run: npm run build
 
-      - name: Vitest (unit tests)
-        run: npm run test
+      - name: Vitest (unit tests) with coverage
+        run: npm run test:coverage
+
+      - name: Upload frontend coverage
+        uses: actions/upload-artifact@ff15f0306b3f739f7b6fd43fb5d26cd321bd4de5 # v3.2.1
+        if: always()
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          if-no-files-found: warn
 
       - name: ESLint
         run: npm run lint

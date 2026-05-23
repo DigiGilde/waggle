@@ -38,6 +38,8 @@ gedocumenteerd.
 - CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
   ~1-2 min sneller per build en minder netwerk-afhankelijk.
 - starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).
+- Frontend-coverage zichtbaar via `@vitest/coverage-v8`; `just coverage`
+  en CI-artefact. Geen drempel, baseline 51%.
 
 ## 2026-05-18
 

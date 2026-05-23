@@ -366,6 +366,7 @@ columns, `before - 1` voor ascending. `renumber_column_if_needed` in
 - `cd frontend && npx tsc --noEmit && npm run build`
 - `cd backend && uv run pytest -x -q`
 - `just test` doet beide via de Justfile
+- `just coverage` voor backend (term/html/xml) + frontend (text/html/lcov/json-summary). Rapporten in `backend/htmlcov/` en `frontend/coverage/`.
 - CI: `.forgejo/workflows/ci.yml` draait tsc+build+pytest op elke push/PR
 
 ## Gotchas (session-learnings)
