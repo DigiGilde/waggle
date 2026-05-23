@@ -35,6 +35,8 @@ gedocumenteerd.
 
 - CI authentiseert nu tegen ghcr.io om de anonymous-pull rate-limit te
   ontwijken; geen flake-failures meer op trivy/uv image-pulls.
+- CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
+  ~1-2 min sneller per build en minder netwerk-afhankelijk.
 - starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).
 
 ## 2026-05-18
