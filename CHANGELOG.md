@@ -40,6 +40,9 @@ gedocumenteerd.
 - starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).
 - Frontend-coverage zichtbaar via `@vitest/coverage-v8`; `just coverage`
   en CI-artefact. Geen drempel, baseline 51%.
+- `@types/dompurify` devDep verwijderd; DOMPurify 3.x levert sinds 3.0 eigen
+  TypeScript-types in het hoofdpakket, dus het types-only pakket is
+  overbodig (en sindsdien deprecated op npm).
 
 ## 2026-05-18
 
