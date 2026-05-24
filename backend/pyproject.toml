@@ -21,7 +21,7 @@ dependencies = [
     "typer>=0.12.5",
     "python-multipart>=0.0.27",
     "authlib>=1.6.0",
-    "cachetools>=5.3.0,<6.0",
+    "cachetools>=7.1.4,<7.2",
 ]
 
 [dependency-groups]

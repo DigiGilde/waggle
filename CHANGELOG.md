@@ -41,6 +41,8 @@ gedocumenteerd.
 - CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
   ~1-2 min sneller per build en minder netwerk-afhankelijk.
 - starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).
+- cachetools 5.x -> 7.1.4 (alleen `TTLCache` in gebruik in OIDC-laag; v6
+  verwijderde `MRUCache`, dat raakt ons niet).
 - Frontend-coverage zichtbaar via `@vitest/coverage-v8`; `just coverage`
   en CI-artefact. Geen drempel, baseline 51%.
 - `@types/dompurify` devDep verwijderd; DOMPurify 3.x levert sinds 3.0 eigen
