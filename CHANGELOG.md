@@ -43,6 +43,7 @@ gedocumenteerd.
 - `@types/dompurify` devDep verwijderd; DOMPurify 3.x levert sinds 3.0 eigen
   TypeScript-types in het hoofdpakket, dus het types-only pakket is
   overbodig (en sindsdien deprecated op npm).
+- Backend: Python 3.13 -> 3.14 (container, CI-tests en lockfile).
 
 ## 2026-05-18
 
