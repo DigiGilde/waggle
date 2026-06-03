@@ -33,6 +33,9 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- CI-actions grote versie-bumps: `actions/checkout` v4 -> v6.0.3,
+  `actions/cache` v3 -> v5, `actions/setup-node` v4 -> v6.4.0 en de
+  frontend build-image van `node:20` naar `node:24.16.0-alpine`.
 - CI authentiseert nu tegen ghcr.io om de anonymous-pull rate-limit te
   ontwijken; geen flake-failures meer op trivy/uv image-pulls.
 - CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;

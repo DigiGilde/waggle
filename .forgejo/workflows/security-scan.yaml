@@ -83,7 +83,7 @@ jobs:
     name: JS SCA (npm audit)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - name: npm ci
         run: cd frontend && npm ci --no-audit --no-fund
       - name: npm audit
@@ -128,7 +128,7 @@ jobs:
     # Not a container job: syft's image is distroless (no shell) and
     # upload-artifact needs Node. syft is verified against SYFT_SHA256.
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - name: Install syft (pinned binary, sha256-verified)
         run: |
           set -euo pipefail
