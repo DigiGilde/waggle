@@ -44,6 +44,13 @@ gedocumenteerd.
   TypeScript-types in het hoofdpakket, dus het types-only pakket is
   overbodig (en sindsdien deprecated op npm).
 - Backend: Python 3.13 -> 3.14 (container, CI-tests en lockfile).
+- Afhankelijkheden gebundeld bijgewerkt: TipTap 3.22.5 -> 3.26.0,
+  `@axe-core/cli` 4.11.2 -> 4.11.3, Keycloak (dev) 26.0 -> 26.6, uv 0.11.14
+  -> 0.11.19 (incl. de bijbehorende `UV_SHA256`), trivy 0.70 -> 0.71 en de
+  resterende CI-images vastgepind op digest. Dev-Postgres 16 -> 17, gelijk
+  aan de engine op ZAD, en op digest vastgezet.
+- pip (dev-tooling, via pip-audit) 26.1.1 -> 26.1.2 tegen PYSEC-2026-196,
+  zodat de fail-closed pip-audit-stap weer groen draait.
 
 ## 2026-05-18
 

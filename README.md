@@ -89,7 +89,7 @@ just urls
 
 - **Keycloak** (port 8082) - OIDC-provider met het `waggle-dev`-realm
   pre-geladen. Vervangt het externe ZAD-Keycloak voor offline-werken.
-- **Postgres 16** (port 5432) - dezelfde engine die op ZAD draait.
+- **Postgres 17** (port 5432) - dezelfde engine die op ZAD draait.
   De default voor lokale tests blijft SQLite; gebruik Postgres als je
   productie-paritair wilt testen of `WAGGLE_DATABASE_URL` instelt.
 
