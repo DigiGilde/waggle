@@ -100,14 +100,14 @@ const startDevLogin = async () => {
   align-items: flex-start;
   justify-content: center;
   padding: 12vh var(--space-4) var(--space-4);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
 }
 
 .card {
   width: 100%;
   max-width: 440px;
   padding: var(--space-8);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);

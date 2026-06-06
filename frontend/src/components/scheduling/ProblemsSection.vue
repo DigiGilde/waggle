@@ -85,7 +85,7 @@ function handleRetry(post: ScheduledPost) {
 .section {
   border: 1px solid var(--semantics-content-error-color);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--semantics-content-error-color) 6%, var(--semantics-surfaces-background-color));
+  background: color-mix(in srgb, var(--semantics-content-error-color) 6%, var(--semantics-surfaces-base-background-color));
   padding: var(--space-2);
   margin-bottom: var(--space-3);
   display: flex;

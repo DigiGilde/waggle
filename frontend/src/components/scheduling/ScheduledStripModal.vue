@@ -137,7 +137,7 @@ const items = computed(() => data.value?.items ?? []);
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
 }
 
 .row[data-state="cancelled"],

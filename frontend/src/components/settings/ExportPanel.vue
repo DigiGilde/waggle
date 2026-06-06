@@ -28,6 +28,7 @@ function triggerDownload(bundle: unknown, filename: string) {
 }
 
 async function onExport() {
+  if (pending.value) return;
   pending.value = true;
   error.value = null;
   try {
@@ -84,8 +85,8 @@ function onConfirmModalDownload() {
     <nldd-button-group orientation="horizontal">
       <nldd-button
         variant="primary"
-        :text="pending ? 'Bezig...' : 'Genereer & download'"
-        :disabled="pending"
+        text="Genereer & download"
+        :loading="pending"
         @click="onExport"
       />
     </nldd-button-group>

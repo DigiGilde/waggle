@@ -50,7 +50,7 @@ function closeModal() {
 }
 
 async function onConfirm() {
-  if (!canSubmit.value) return;
+  if (!canSubmit.value || deleteMe.isPending.value) return;
   error.value = null;
   try {
     const result = await deleteMe.mutateAsync({ confirmation: typedEmail.value.trim() });
@@ -168,7 +168,8 @@ watch(showModal, async (open) => {
       <nldd-button
         slot="actions"
         variant="destructive"
-        :text="deleteMe.isPending.value ? 'Bezig...' : 'Verwijder definitief'"
+        text="Verwijder definitief"
+        :loading="deleteMe.isPending.value"
         :disabled="!canSubmit"
         @click="onConfirm"
       />

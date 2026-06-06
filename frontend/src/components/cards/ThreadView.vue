@@ -225,7 +225,7 @@ function formatPosted(postedAt: string): string {
 .scroll {
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   padding: var(--space-3);
 }
 
@@ -244,7 +244,7 @@ function formatPosted(postedAt: string): string {
   gap: var(--space-2) var(--space-3);
   padding: var(--space-3);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid transparent;
 }
 
@@ -327,7 +327,7 @@ function formatPosted(postedAt: string): string {
 
 .badgeSaved {
   background: var(--semantics-links-color);
-  color: var(--semantics-surfaces-background-color);
+  color: var(--semantics-surfaces-base-background-color);
 }
 
 .body {
@@ -443,7 +443,7 @@ function formatPosted(postedAt: string): string {
 .retryBtn {
   align-self: flex-start;
   padding: 4px 12px;
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);

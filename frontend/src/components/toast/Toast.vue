@@ -106,7 +106,7 @@ const variantIcon = computed<string | null>(() =>
 <style module>
 .toast {
   pointer-events: auto;
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);

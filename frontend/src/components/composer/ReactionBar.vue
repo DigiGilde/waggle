@@ -127,14 +127,14 @@ function handlePickerSelect(e: { name: string }) {
   padding: 3px 6px;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   font-size: 0.8rem;
   cursor: pointer;
   color: var(--semantics-content-color);
 }
 
 .badge[data-mine] {
-  background: color-mix(in oklab, var(--semantics-links-color) 15%, var(--semantics-surfaces-background-color));
+  background: color-mix(in oklab, var(--semantics-links-color) 15%, var(--semantics-surfaces-base-background-color));
   border-color: var(--semantics-links-color);
 }
 

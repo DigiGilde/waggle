@@ -51,6 +51,10 @@ gedocumenteerd.
   aan de engine op ZAD, en op digest vastgezet.
 - pip (dev-tooling, via pip-audit) 26.1.1 -> 26.1.2 tegen PYSEC-2026-196,
   zodat de fail-closed pip-audit-stap weer groen draait.
+- Import-, export- en account-verwijderen-knoppen tonen tijdens uitvoering
+  een laad-indicator en negeren een tweede klik (geen dubbele actie meer).
+  Onder de motorkap: NLDD design-system 0.8.44 -> 0.8.56 incl. een
+  surface-token-rename in CSS.
 
 ## 2026-05-18
 

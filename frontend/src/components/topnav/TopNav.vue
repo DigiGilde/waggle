@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
   height: var(--topnav-height);
   box-sizing: border-box;
   padding: 0 var(--space-6);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   position: sticky;
   top: 0;
   /* Above dragged cards (z-index 2), below modal overlay (z-index 100). */

@@ -347,7 +347,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
 }
 
 .modal {
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   max-width: var(--content-max-width);
@@ -649,7 +649,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   gap: 4px;
   padding: 2px 8px;
   color: var(--semantics-links-color);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
   font-size: var(--text-xs);

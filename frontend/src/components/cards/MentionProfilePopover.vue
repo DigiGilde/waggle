@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
   min-width: 13rem;
   max-width: min(20rem, calc(100vw - 16px));
   padding: var(--space-4);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-md, 8px);

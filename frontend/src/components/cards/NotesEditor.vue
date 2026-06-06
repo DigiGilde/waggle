@@ -90,7 +90,7 @@ onUnmounted(() => {
   cursor: text;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   /* Match ReplyComposer.wrapper outer padding so text alignment is identical
      across both Tiptap editors. ReplyComposer adds 8px outer + 12px inner
      (.md-prose) for total 20px text-from-border; we mirror that. */

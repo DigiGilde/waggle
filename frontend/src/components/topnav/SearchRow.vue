@@ -73,7 +73,7 @@ function onKeyDown(e: KeyboardEvent) {
   max-width: var(--content-max-width);
   margin: 0 auto;
   padding: var(--space-2) var(--space-6);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
 }
 
 .field {
@@ -82,7 +82,7 @@ function onKeyDown(e: KeyboardEvent) {
   align-items: center;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   transition: border-color var(--transition-fast);
 }
 .field:focus-within { border-color: var(--semantics-links-color); }

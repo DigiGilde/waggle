@@ -105,7 +105,7 @@ const clearAction = computed(() =>
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
   font-size: var(--text-sm);
@@ -150,7 +150,7 @@ const clearAction = computed(() =>
   bottom: calc(100% + 4px);
   left: 0;
   z-index: 10;
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
@@ -227,7 +227,7 @@ const clearAction = computed(() =>
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   font-size: var(--text-sm);
   font-family: var(--font-sans);

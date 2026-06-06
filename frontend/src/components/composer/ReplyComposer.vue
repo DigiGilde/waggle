@@ -406,7 +406,7 @@ function handleWrapperClick(e: MouseEvent): void {
   position: relative;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);

@@ -339,7 +339,7 @@ onBeforeUnmount(() => {
    * menu at the end of <body> (visually onderaan de pagina). */
   position: fixed;
   z-index: 1000;
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   font-size: var(--text-sm);
   font-family: var(--font-sans);

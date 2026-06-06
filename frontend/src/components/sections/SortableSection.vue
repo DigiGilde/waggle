@@ -157,7 +157,7 @@ function handleKeyDown(e: KeyboardEvent): void {
 }
 
 .toggle:hover {
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
 }
 
 .toggle:focus-visible {
@@ -179,7 +179,7 @@ function handleKeyDown(e: KeyboardEvent): void {
   color: var(--semantics-content-secondary-color);
   font-size: var(--text-xs);
   padding: var(--space-1) var(--space-2);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border-radius: var(--radius-full);
   font-variant-numeric: tabular-nums;
 }

@@ -3,7 +3,7 @@ body {
    * als NLDD niet beschikbaar is. */
   font: var(--primitives-font-body-md-regular-flat);
   font-family: var(--font-sans);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
 }
 
@@ -66,7 +66,7 @@ select {
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   font-size: var(--text-sm);
   transition: border-color var(--transition-fast);
@@ -163,7 +163,7 @@ body,
 .page-shell {
   display: flex;
   flex-direction: column;
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
 }
 
 /* Global (v-html markup, unreachable by scoped styles). Resolved mention =

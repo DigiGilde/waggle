@@ -87,7 +87,7 @@ async function handleFile(f: File) {
 }
 
 async function onNextFromSelect() {
-  if (!bundle.value) return;
+  if (!bundle.value || pending.value) return;
   pending.value = true;
   error.value = null;
   try {
@@ -116,7 +116,7 @@ async function onNextFromSelect() {
 }
 
 async function onImport() {
-  if (!bundle.value) return;
+  if (!bundle.value || pending.value) return;
   if (effectiveMode.value === 'replace' && replaceConfirm.value !== REPLACE_CONFIRM_TEXT) return;
   pending.value = true;
   error.value = null;
@@ -251,8 +251,9 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
       <nldd-button-group orientation="horizontal">
         <nldd-button
           variant="primary"
-          :text="pending ? 'Bezig...' : 'Start import'"
-          :disabled="!bundle || pending"
+          text="Start import"
+          :loading="pending"
+          :disabled="!bundle"
           @click="onNextFromSelect"
         />
       </nldd-button-group>
@@ -360,8 +361,9 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
         <nldd-button
           v-if="!isEmpty"
           :variant="effectiveMode === 'replace' ? 'destructive' : 'primary'"
-          :text="pending ? 'Bezig...' : 'Importeer'"
-          :disabled="pending || (effectiveMode === 'replace' && replaceConfirm !== REPLACE_CONFIRM_TEXT)"
+          text="Importeer"
+          :loading="pending"
+          :disabled="effectiveMode === 'replace' && replaceConfirm !== REPLACE_CONFIRM_TEXT"
           @click="onImport"
         />
       </nldd-button-group>

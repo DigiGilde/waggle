@@ -265,7 +265,7 @@ function returnToInbox() {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
   font-size: var(--text-sm);

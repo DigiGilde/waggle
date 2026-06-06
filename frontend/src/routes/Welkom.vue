@@ -119,7 +119,7 @@ function onConnected() {
 
 <style module>
 .page {
-  background: var(--semantics-surfaces-background-color);
+  background: var(--semantics-surfaces-base-background-color);
 }
 
 .body {
