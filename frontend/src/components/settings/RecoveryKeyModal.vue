@@ -52,7 +52,7 @@ async function handleCopy() {
   ta.removeAttribute('hidden');
   ta.focus();
   ta.select();
-  let ok = false;
+  let ok: boolean;
   try {
     ok = document.execCommand('copy');
   } catch {

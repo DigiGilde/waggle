@@ -55,6 +55,9 @@ gedocumenteerd.
   een laad-indicator en negeren een tweede klik (geen dubbele actie meer).
   Onder de motorkap: NLDD design-system 0.8.44 -> 0.8.56 incl. een
   surface-token-rename in CSS.
+- eslint 9 -> 10; flat-config en alle plugins werken zonder aanpassingen.
+  Drie plaatsen hadden een overbodige `= null`/`= false` initialisatie die de
+  nieuwe `no-useless-assignment`-regel terecht signaleerde - weggewerkt.
 
 ## 2026-05-18
 

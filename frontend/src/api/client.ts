@@ -49,7 +49,7 @@ export async function request<T = unknown>(
   });
 
   const contentType = response.headers.get('content-type') ?? '';
-  let parsed: unknown = null;
+  let parsed: unknown;
   if (contentType.includes('application/json')) {
     try {
       parsed = await response.json();

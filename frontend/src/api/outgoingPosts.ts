@@ -87,7 +87,7 @@ export async function uploadOutgoingFile(
     credentials: 'include',
     body: fd,
   });
-  let body: unknown = null;
+  let body: unknown;
   try {
     body = await r.json();
   } catch {
