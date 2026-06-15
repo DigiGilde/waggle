@@ -1,0 +1,48 @@
+# Scheduled Renovate run. The code.overheid.nl Actions runner executes this
+# nightly; Renovate clones the repo via the Forgejo (Gitea) API and opens
+# dependency PRs - it never pushes to main. All PRs are reviewed and merged by
+# hand: there is no automerge (see renovate.json).
+#
+# RENOVATE_TOKEN (the one NEW secret) - why not the runner's built-in token?
+# Renovate is an API *client* that authenticates AS a user: at startup it calls
+# /user to learn its own identity, then opens branches and PRs under it. The
+# ephemeral per-job Actions token is not a user access token (Renovate's gitea
+# platform rejects it at init), and branches pushed with it would NOT trigger
+# CI (the recursion guard) - which defeats reviewing only green Renovate PRs.
+# So it needs a real Forgejo access token (scopes: read/write repository +
+# issue/PR) for the bot/maintainer account, as a repo secret under
+# Settings -> Actions -> Secrets.
+#
+# GHCR_USER / GHCR_TOKEN are NOT new: the same shared secrets the other four
+# jobs use to pull ghcr.io images *authenticated*, which dodges the anonymous-
+# pull rate-limit that caused flaky pulls. The renovate image is digest-pinned
+# like every other CI image; Renovate's github-actions manager keeps the pin
+# current (pinDigests in renovate.json).
+name: renovate
+
+on:
+  schedule:
+    - cron: '0 2 * * *'  # nightly 02:00 UTC
+  workflow_dispatch: {}
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/renovatebot/renovate:43.224.0@sha256:917942c6021720b042ef2bfce54455497ac92d24396b7b4b2a97ef6513697bc4
+      credentials:
+        username: ${{ secrets.GHCR_USER }}
+        password: ${{ secrets.GHCR_TOKEN }}
+    env:
+      # Forgejo speaks the Gitea API dialect that Renovate's `gitea` platform targets.
+      RENOVATE_PLATFORM: gitea
+      RENOVATE_ENDPOINT: ${{ forgejo.server_url }}/api/v1
+      RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+      # Scope to this repo only - no org-wide autodiscovery.
+      RENOVATE_AUTODISCOVER: "false"
+      RENOVATE_REPOSITORIES: ${{ forgejo.repository }}
+      RENOVATE_GIT_AUTHOR: "Renovate Bot <renovate@code.overheid.nl>"
+      LOG_LEVEL: info
+    steps:
+      - name: Run Renovate
+        run: renovate

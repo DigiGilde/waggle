@@ -38,6 +38,12 @@ gedocumenteerd.
   frontend build-image van `node:20` naar `node:24.16.0-alpine`.
 - CI authentiseert nu tegen ghcr.io om de anonymous-pull rate-limit te
   ontwijken; geen flake-failures meer op trivy/uv image-pulls.
+- Frontend-container: nginx-base bijgewerkt naar de gepatchte digest met
+  openssl 3.5.7-r0 (CVE-2026-45447, heap use-after-free in `PKCS7_verify`,
+  HIGH); de trivy image-scan-gate is daarmee weer groen.
+- Renovate draait nu via een nachtelijke Forgejo-runner (eerder alleen
+  config): OSV-alerts aan en image-digest-rebuilds in een eigen snelle lane,
+  zodat base-image-CVE's binnen een dag als PR verschijnen. Geen automerge.
 - CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
   ~1-2 min sneller per build en minder netwerk-afhankelijk.
 - starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).

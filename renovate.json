@@ -4,7 +4,17 @@
   "schedule": ["before 6am on sunday"],
   "timezone": "Europe/Amsterdam",
   "labels": ["dependencies"],
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["dependencies", "security"]
+  },
   "packageRules": [
+    {
+      "description": "Image-digest rebuilds carry OS-package security patches (e.g. an openssl CVE inside the nginx base) that Renovate cannot see as an advisory - it only sees the digest move. Lift these out of the weekly batch so a rebuilt base image surfaces as a PR within a day. Still manual-merge.",
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["digest"],
+      "schedule": ["at any time"]
+    },
     {
       "matchManagers": ["npm"],
       "groupName": "npm dependencies",

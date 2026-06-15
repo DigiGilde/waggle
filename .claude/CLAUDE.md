@@ -212,6 +212,12 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
   - Niet: `feat: security hardening …`
 - **Commit-messages**: conventional-prefixes mogen wél (zie `git log`),
   maar zijn niet verplicht. Maak één commit per logische wijziging.
+- **CHANGELOG.md bijwerken**: er is een handmatig onderhouden `CHANGELOG.md`
+  (geen tooling, geen semver-automation). Noemenswaardige wijzigingen komen
+  onder `## Unreleased` in de passende subsectie - "Onder de motorkap" voor
+  CI/security/deps/infra, een eigen `### kop` voor gebruiker-zichtbare features.
+  Werk 'm bij in dezelfde PR als de wijziging. `git log` blijft leidend voor
+  fijnmazige historie; de CHANGELOG is de leesbare samenvatting.
 
 ## Historische context
 
