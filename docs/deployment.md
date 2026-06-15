@@ -37,15 +37,42 @@ deze commit/tag.
 
 ### Een release uitbrengen
 
-1. Merge naar `main`. CI bouwt en pusht `:latest` + `:<sha>` (dev-versie).
-2. Tag de merge-commit en push de tag:
+1. Werk `CHANGELOG.md` bij: hernoem `## [Unreleased]` naar `## [vYYYY.M.D]`,
+   zet een verse lege `## [Unreleased]` erboven, en voeg onderaan een
+   reference-link toe
+   (`[vYYYY.M.D]: https://code.overheid.nl/robbertbos/waggle/releases/tag/vYYYY.M.D`);
+   werk ook de `[Unreleased]`-compare-link bij.
+2. Merge naar `main`. CI bouwt en pusht `:latest` + `:<sha>` (dev-versie).
+3. Tag de merge-commit en push de tag naar beide remotes:
    ```bash
    git tag v2026.5.12 <merge-sha>
-   git push origin v2026.5.12
+   git push origin v2026.5.12          # mybee: container-build
+   git push codeoverheid v2026.5.12    # code.overheid.nl: container-build + release-object
    ```
-3. CI bouwt op de tag `waggle-backend:2026.5.12` + `waggle-frontend:2026.5.12`
+4. CI bouwt op de tag `waggle-backend:2026.5.12` + `waggle-frontend:2026.5.12`
    (+ `:<sha>`). Dit zijn de productie-images.
-4. In Operations Manager UI de **versie-tag** pinnen (niet `:latest`).
+5. Op code.overheid.nl maakt `release.yaml` automatisch een Forgejo-release met
+   de notes uit de `## [v2026.5.12]`-changelog-sectie (zie hieronder).
+6. In Operations Manager UI de **versie-tag** pinnen (niet `:latest`).
+
+### Release-notes & Forgejo-release (`.forgejo/workflows/release.yaml`)
+
+Een CalVer-tag-push op **code.overheid.nl** maakt automatisch een
+Forgejo-release. De notes komen uit de changelog-sectie waarvan de header exact
+`## [<tag>]` is (bv. `## [v2026.5.12]`). De stap **faalt als die sectie ontbreekt
+of leeg is** - zo ontstaan er geen lege releases. De workflow draait alleen op
+code.overheid.nl (instance-guard); op mybee wordt 'ie overgeslagen.
+
+- Helper-scripts: `.forgejo/scripts/validate-calver-tag.sh` (tag-formaat) en
+  `changelog-section.sh` (extractie + lege-notes-vangrail), getest in CI via
+  `.forgejo/scripts/test-release-scripts.sh` (job `release-scripts`).
+- **Backfill / handmatige re-run**: trigger via *Actions -> release -> Run
+  workflow* met de tag als input. De dispatch-route leest de changelog uit
+  `main` (oude tags dragen nog het oude changelog-formaat in hun tree).
+- Token: de automatische run-token (`forgejo.token`) met
+  `permissions: contents: write`. Krijgt die op een instantie geen
+  release-write, maak dan een applicatie-token (`write:repository`) en zet 'm
+  als repo-secret.
 
 ### Meerdere builds op een dag
 
@@ -62,6 +89,9 @@ Controleer welke al bestaan voor je tagt:
 ```bash
 git tag -l 'v2026.5.16*'
 ```
+
+Voor de release-notes heeft elke same-day-tag een eigen changelog-header nodig
+die exact matcht: `## [v2026.5.16.1]`, `## [v2026.5.16.2]`, enz.
 
 ### Voor de eerste tag
 

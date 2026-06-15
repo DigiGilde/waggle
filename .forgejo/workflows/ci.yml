@@ -280,3 +280,13 @@ jobs:
         # 18190 - that produced "address already in use" failures whenever
         # two PRs were CI'd in parallel.
         run: WAGGLE_E2E_PORT=$((18000 + RANDOM % 1000)) npx playwright test
+
+  release-scripts:
+    # Guards the release-workflow helper scripts (.forgejo/scripts) so a broken
+    # changelog-extractor or tag-validator is caught here, not on a tag push.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+
+      - name: Run release-script tests
+        run: bash .forgejo/scripts/test-release-scripts.sh

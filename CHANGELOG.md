@@ -3,7 +3,7 @@
 Alle noemenswaardige wijzigingen aan Waggle worden in dit bestand
 gedocumenteerd.
 
-## Unreleased
+## [Unreleased]
 
 ### Meerdere Mattermost-servers koppelen
 
@@ -75,7 +75,7 @@ gedocumenteerd.
   1.0.1 -> 1.3.1 (CVE-2026-48817/48818). Floors van de directe deps
   meegetild zodat de fail-closed pip-audit-stap groen blijft.
 
-## 2026-05-18
+## [v2026.5.18]
 
 ### Overig
 
@@ -99,7 +99,7 @@ gedocumenteerd.
   (verdediging-in-de-diepte; bestaande accounts waren al niet
   kwetsbaar). Geen zichtbare wijziging.
 
-## 2026-05-17
+## [v2026.5.17]
 
 ### @-vermeldingen in antwoorden
 
@@ -186,7 +186,7 @@ gedocumenteerd.
   plaats van twee bijna-identieke kopieen; weergave en gedrag zijn
   ongewijzigd.
 
-## 2026-05-12
+## [v2026.5.12]
 
 Eerste publieke release. Een persoonlijk command-centrum voor je gevlaggede
 Mattermost-berichten. Iedereen die via Keycloak inlogt krijgt een eigen,
@@ -258,3 +258,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
   onbereikbaar is.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
+
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.5.18...main
+[v2026.5.18]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.18
+[v2026.5.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.17
+[v2026.5.12]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.12

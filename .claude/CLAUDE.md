@@ -219,6 +219,20 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
   Werk 'm bij in dezelfde PR als de wijziging. `git log` blijft leidend voor
   fijnmazige historie; de CHANGELOG is de leesbare samenvatting.
 
+## Changelog & releases
+
+- `CHANGELOG.md` gebruikt versie-headers `## [vJJJJ.M.D]` (plus `## [Unreleased]`)
+  met reference-links onderaan naar de release-pagina's. Behoud dat format -
+  een release-workflow matcht er exact op.
+- Bij een CalVer-tag-push op **code.overheid.nl** maakt
+  `.forgejo/workflows/release.yaml` automatisch een Forgejo-release met de notes
+  uit de bijbehorende `## [<tag>]`-sectie; de build **faalt als die sectie
+  ontbreekt of leeg is**. Helper-scripts staan in `.forgejo/scripts/` en worden
+  in CI getest via de `release-scripts`-job. Token = `forgejo.token`
+  (gedocumenteerde Forgejo-context), geen handmatig token.
+- Het release-ritueel (Unreleased -> dated header vóór taggen) en de
+  twee-remotes-push staan in `docs/deployment.md`.
+
 ## Historische context
 
 Architecturale besluiten en review-context staan in PR-beschrijvingen en
