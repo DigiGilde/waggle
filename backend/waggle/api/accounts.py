@@ -50,12 +50,12 @@ async def _verify_token(base_url: str, token: str) -> dict:
         mm_user = await client.verify_token()
     except MattermostTokenInvalidError:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Mattermost token invalid",
         ) from None
     except Exception as e:  # noqa: BLE001 - hide upstream verify-error type from client
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Mattermost verification failed: {type(e).__name__}",
         ) from None
     return {
