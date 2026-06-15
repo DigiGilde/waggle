@@ -69,6 +69,11 @@ gedocumenteerd.
 - eslint 9 -> 10; flat-config en alle plugins werken zonder aanpassingen.
   Drie plaatsen hadden een overbodige `= null`/`= false` initialisatie die de
   nieuwe `no-useless-assignment`-regel terecht signaleerde - weggewerkt.
+- Security-bump van backend-deps tegen nieuw-gepubliceerde CVE's:
+  cryptography 46.0.7 -> 49.0.0 (GHSA-537c-gmf6-5ccf), python-multipart
+  0.0.28 -> 0.0.32 (CVE-2026-53537/53538/53539/53540) en starlette
+  1.0.1 -> 1.3.1 (CVE-2026-48817/48818). Floors van de directe deps
+  meegetild zodat de fail-closed pip-audit-stap groen blijft.
 
 ## 2026-05-18
 
