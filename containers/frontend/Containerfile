@@ -17,6 +17,12 @@ RUN npm run build
 # alpine-slim is the smallest official variant (~10MB smaller, fewer packages).
 FROM docker.io/nginxinc/nginx-unprivileged:1.31.1-alpine-slim@sha256:762e8e4e5e103817c4158400fc3753c8e713ff8153b8c3afbb458ae4572bc9a3 AS runtime
 
+# apk upgrade clears fixed base-OS CVEs that the CI trivy gate blocks. Root is
+# needed only for the upgrade; drop straight back to uid 101 after.
+USER root
+RUN apk upgrade --no-cache
+USER 101
+
 # Built bundle.
 COPY --from=build /app/dist /usr/share/nginx/html
 
@@ -28,9 +34,6 @@ COPY containers/frontend/default.conf.template /etc/nginx/templates/default.conf
 
 # Entrypoint that envsubst's the template then execs nginx.
 COPY --chown=101:101 containers/frontend/entrypoint.sh /entrypoint.sh
-
-# nginx-unprivileged runs as uid 101 already.
-USER 101
 
 EXPOSE 8080
 

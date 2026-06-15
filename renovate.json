@@ -54,15 +54,15 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "syft + uv release tags drive the download URL only (the trust anchor is the hardcoded sha256 in the workflow). extractVersion strips an optional leading `v` (syft tag `vX.Y.Z`; uv tags `X.Y.Z`). trivy is no longer here - it is consumed as a digest-pinned docker image.",
+      "description": "trivy (SBOM binary in security-scan.yaml) + uv release tags drive the download URL only (the trust anchor is the hardcoded sha256 in the workflow). extractVersion strips an optional leading `v` (trivy tag `vX.Y.Z`; uv tags `X.Y.Z`). trivy is ALSO a digest-pinned docker image elsewhere - that is the matchDatasources:docker rule, a separate dep from this github-releases binary.",
       "matchDatasources": ["github-releases"],
-      "matchPackageNames": ["anchore/syft", "astral-sh/uv"],
+      "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv"],
       "extractVersion": "^v?(?<version>.+)$"
     }
   ],
   "customManagers": [
     {
-      "description": "Bump the `*_VERSION:` env-vars (syft, uv) that form a release download URL in Forgejo Actions YAML. The version is only the URL path; the workflow verifies the artifact against a hardcoded sha256, which a maintainer must refresh on bump (the install step fails closed otherwise).",
+      "description": "Bump the `*_VERSION:` env-vars (trivy, uv) that form a release download URL in Forgejo Actions YAML. The version is only the URL path; the workflow verifies the artifact against a hardcoded sha256, which a maintainer must refresh on bump (the install step fails closed otherwise).",
       "customType": "regex",
       "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
       "matchStrings": [

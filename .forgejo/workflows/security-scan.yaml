@@ -1,11 +1,7 @@
-# NeRDS 6.1: SAST + SCA + SBOM in CI/CD.
-# Runs on push to main + weekly cron (catches new CVEs in vendored deps).
-# zad-deploy-readiness-issue-11 is a temporary trigger for launch-prep;
-# drop it once that branch is merged.
-#
-# Supply-chain trust anchor is always an immutable hash, never a bare
-# version: trivy + uv run as digest-pinned containers; syft is fetched by
-# URL but verified against the hardcoded SYFT_SHA256.
+# NeRDS 6.1: SAST + SCA + SBOM in CI/CD. Runs on push + PR + weekly cron.
+# zad-deploy-readiness-issue-11 trigger is temporary; drop once merged.
+# Supply-chain: every image is digest-pinned; the trivy SBOM binary is
+# verified against TRIVY_BIN_SHA256.
 
 name: security-scan
 
@@ -19,11 +15,10 @@ on:
   workflow_dispatch: {}
 
 env:
-  # renovate: datasource=github-releases depName=anchore/syft
-  SYFT_VERSION: 1.44.0
-  # sha256 of syft_${SYFT_VERSION}_linux_amd64.tar.gz - refresh on bump,
-  # or the install step fails closed.
-  SYFT_SHA256: 0e91737aee2b5baf1d255b959630194a302335d848ff97bb07921eb6205b5f5a
+  # renovate: datasource=github-releases depName=aquasecurity/trivy
+  TRIVY_BIN_VERSION: 0.71.0
+  # sha256 of trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz; refresh on bump (fails closed).
+  TRIVY_BIN_SHA256: 30a3d22b23f88c233f1658f562fb477cae3b3e8b4761109d515b7698daf85814
 
 jobs:
   python-sca:
@@ -92,8 +87,7 @@ jobs:
   fs-scan:
     name: Filesystem scan (trivy fs)
     runs-on: ubuntu-latest
-    # shell: sh because the alpine-based trivy image has no bash; the image
-    # has no Node either, so checkout is a node-free git clone.
+    # alpine trivy image: no bash (shell: sh), no Node (node-free clone).
     container:
       image: ghcr.io/aquasecurity/trivy:0.71.1@sha256:53570e6911c2361ebe7995228088cf83a6b9b73e7f3cdca44bd8f8f425e80fa7
       credentials:
@@ -115,35 +109,39 @@ jobs:
           git fetch --tags --force origin
           git checkout -q "${FORGEJO_SHA}"
       - name: Trivy filesystem scan
+        # vuln + secret + misconfig; misconfig false positives use scoped #trivy:ignore.
         run: |
           trivy fs . \
+            --scanners vuln,secret,misconfig \
             --severity HIGH,CRITICAL \
             --exit-code 1 \
             --ignore-unfixed \
             --skip-dirs node_modules,.venv
 
   sbom:
-    name: SBOM (syft)
+    name: SBOM (trivy)
     runs-on: ubuntu-latest
-    # Not a container job: syft's image is distroless (no shell) and
-    # upload-artifact needs Node. syft is verified against SYFT_SHA256.
+    # Node job (upload-artifact needs Node; trivy's alpine image lacks it).
+    # trivy from a pinned binary (sha256), like uv in ci.yml. Replaces syft.
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
-      - name: Install syft (pinned binary, sha256-verified)
+      - name: Install trivy (pinned binary, sha256-verified)
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
-          f="syft_${SYFT_VERSION}_linux_amd64.tar.gz"
-          curl -sSL -o "$tmp/$f" "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/$f"
-          echo "${SYFT_SHA256}  $tmp/$f" | sha256sum -c -
-          tar xzf "$tmp/$f" -C /usr/local/bin syft
+          f="trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz"
+          curl -sSL -o "$tmp/$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_BIN_VERSION}/$f"
+          echo "${TRIVY_BIN_SHA256}  $tmp/$f" | sha256sum -c -
+          tar xzf "$tmp/$f" -C /usr/local/bin trivy
           rm -rf "$tmp"
-      - name: Generate SBOMs
+      - name: Generate SBOMs (SPDX + CycloneDX)
         run: |
-          syft . -o spdx-json=sbom.spdx.json -o cyclonedx-json=sbom.cyclonedx.json
+          trivy fs . --format spdx-json --output sbom.spdx.json \
+            --list-all-pkgs --skip-dirs node_modules,.venv --quiet
+          trivy fs . --format cyclonedx --output sbom.cyclonedx.json \
+            --list-all-pkgs --skip-dirs node_modules,.venv --quiet
       - name: Upload SBOM artifacts
-        # v3: the Forgejo runner emulates GHES, where upload-artifact v4+
-        # uses an unsupported transport.
+        # v3: Forgejo emulates GHES; upload-artifact v4+ transport unsupported.
         uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
         with:
           name: sbom

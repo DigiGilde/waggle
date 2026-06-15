@@ -63,6 +63,8 @@ ENV PATH="/app/.venv/bin:${PATH}"
 # WAGGLE_DEV_SYNTHETIC_AUTH is pinned off explicitly (not just relying on the
 # pydantic default): synthetic-auth is a passwordless dev fallback and the
 # Settings validator additionally hard-refuses it under environment=production.
+# AVD-DS-0031: trivy flags the "AUTH" substring, but this is a flag fixed at 0, not a secret.
+#trivy:ignore:AVD-DS-0031
 ENV WAGGLE_ENVIRONMENT=production \
     WAGGLE_DEV_SYNTHETIC_AUTH=0 \
     WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1

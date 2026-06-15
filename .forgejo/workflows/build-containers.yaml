@@ -1,5 +1,7 @@
-# Build production images with buildah and push to the Forgejo Container
-# Registry. Self-configuring: REGISTRY_HOST and REGISTRY_NAMESPACE are derived
+# Build production images with buildah, scan them with trivy, and push to the
+# Forgejo Container Registry. On a PR it builds + scans only (the trivy image
+# gate runs pre-merge); push happens on main + tags. Self-configuring:
+# REGISTRY_HOST and REGISTRY_NAMESPACE are derived
 # from the Forgejo instance and the repository path. Only REGISTRY_TLS_VERIFY
 # is per-instance (mybee=HTTP false, code.overheid.nl=HTTPS true) - set it as
 # a repo variable in Settings -> Actions -> Variables.
@@ -14,6 +16,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  pull_request:
+    branches: [main]
   workflow_dispatch: {}
 
 jobs:
@@ -80,6 +84,9 @@ jobs:
           } >> "$FORGEJO_ENV"
 
       - name: Login to registry
+        # PRs build + scan only (gate), never push - so no registry login.
+        # github.event_name (not forgejo.*) is the context act3 reliably exposes.
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           echo "${REGISTRY_PASSWORD}" | \
             buildah login \
@@ -130,6 +137,7 @@ jobs:
             --ignore-unfixed
 
       - name: Push image (sha + primary tag)
+        if: ${{ github.event_name != 'pull_request' }}
         run: |
           buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${SHA_TAG}"
           buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${PRIMARY_TAG}"

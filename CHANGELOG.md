@@ -46,6 +46,16 @@ gedocumenteerd.
   zodat base-image-CVE's binnen een dag als PR verschijnen. Geen automerge.
 - CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
   ~1-2 min sneller per build en minder netwerk-afhankelijk.
+- Security-CI uitgebreid: trivy fs scant nu ook misconfig (Containerfile/
+  compose) naast vuln + secret.
+- Image-build-gate (`trivy image` op het gebouwde artefact) draait nu ook op
+  elke PR: build + scan zonder push, zodat OS-package-CVE's vóór merge
+  geblokkeerd worden i.p.v. pas na merge naar main.
+- Frontend-runtime-image draait `apk upgrade` (net als de backend
+  `apt-get upgrade`), zodat gefixte base-OS-CVE's bij build-time meekomen
+  i.p.v. te wachten op een upstream-rebuild.
+- SBOM-generatie van syft naar trivy verplaatst; syft is geen aparte
+  CI-dependency meer.
 - starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).
 - cachetools 5.x -> 7.1.4 (alleen `TTLCache` in gebruik in OIDC-laag; v6
   verwijderde `MRUCache`, dat raakt ons niet).
