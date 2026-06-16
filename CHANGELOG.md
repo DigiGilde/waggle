@@ -5,6 +5,8 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+## [v2026.6.16]
+
 ### Meerdere Mattermost-servers koppelen
 
 - Veel overheidsorganisaties draaien hun eigen Mattermost-instantie; je kunt
@@ -33,57 +35,58 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+Security & CI-hardening:
+
+- De image-build-gate (`trivy image` op het gebouwde artefact) draait nu op
+  elke PR i.p.v. pas na merge: build + scan zonder push, zodat OS-package-CVE's
+  al vóór merge geblokkeerd worden. De frontend-runtime draait daarbij
+  `apk upgrade` (net als de backend al `apt-get upgrade` deed), zodat
+  gefixte base-OS-CVE's bij build-time meekomen i.p.v. te wachten op een
+  upstream-rebuild.
+- trivy fs scant nu ook misconfiguraties (Containerfile/compose) naast vuln
+  en secret, en de SBOM-generatie is van syft naar trivy verhuisd - één
+  CI-dependency minder.
+- CI authentiseert tegen ghcr.io (geen anonymous-pull rate-limit-flakes meer
+  op trivy/uv-pulls). Renovate draait via een nachtelijke Forgejo-runner met
+  OSV-alerts en een eigen snelle image-digest-lane, zodat base-image-CVE's
+  binnen een dag als PR verschijnen. Geen automerge.
+- nginx-base bijgewerkt naar de gepatchte digest met openssl 3.5.7-r0
+  (CVE-2026-45447, heap use-after-free in `PKCS7_verify`, HIGH); de trivy
+  image-scan-gate is daarmee weer groen.
+
+Releases & CI-infra:
+
+- Releases worden nu automatisch aangemaakt bij een CalVer-tag: de
+  release-notes komen uit de bijbehorende CHANGELOG-sectie, en de build faalt
+  bewust als die sectie ontbreekt of leeg is.
 - CI-actions grote versie-bumps: `actions/checkout` v4 -> v6.0.3,
-  `actions/cache` v3 -> v5, `actions/setup-node` v4 -> v6.4.0 en de
-  frontend build-image van `node:20` naar `node:24.16.0-alpine`.
-- CI authentiseert nu tegen ghcr.io om de anonymous-pull rate-limit te
-  ontwijken; geen flake-failures meer op trivy/uv image-pulls.
-- Frontend-container: nginx-base bijgewerkt naar de gepatchte digest met
-  openssl 3.5.7-r0 (CVE-2026-45447, heap use-after-free in `PKCS7_verify`,
-  HIGH); de trivy image-scan-gate is daarmee weer groen.
-- Renovate draait nu via een nachtelijke Forgejo-runner (eerder alleen
-  config): OSV-alerts aan en image-digest-rebuilds in een eigen snelle lane,
-  zodat base-image-CVE's binnen een dag als PR verschijnen. Geen automerge.
+  `actions/cache` v3 -> v5, `actions/setup-node` v4 -> v6.4.0 en de frontend
+  build-image van `node:20` naar `node:24.16.0-alpine`.
 - CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
   ~1-2 min sneller per build en minder netwerk-afhankelijk.
-- Security-CI uitgebreid: trivy fs scant nu ook misconfig (Containerfile/
-  compose) naast vuln + secret.
-- Image-build-gate (`trivy image` op het gebouwde artefact) draait nu ook op
-  elke PR: build + scan zonder push, zodat OS-package-CVE's vóór merge
-  geblokkeerd worden i.p.v. pas na merge naar main.
-- Frontend-runtime-image draait `apk upgrade` (net als de backend
-  `apt-get upgrade`), zodat gefixte base-OS-CVE's bij build-time meekomen
-  i.p.v. te wachten op een upstream-rebuild.
-- SBOM-generatie van syft naar trivy verplaatst; syft is geen aparte
-  CI-dependency meer.
-- starlette 1.0.0 -> 1.0.1 (PYSEC-2026-161).
-- cachetools 5.x -> 7.1.4 (alleen `TTLCache` in gebruik in OIDC-laag; v6
-  verwijderde `MRUCache`, dat raakt ons niet).
-- Frontend-coverage zichtbaar via `@vitest/coverage-v8`; `just coverage`
-  en CI-artefact. Geen drempel, baseline 51%.
-- `@types/dompurify` devDep verwijderd; DOMPurify 3.x levert sinds 3.0 eigen
-  TypeScript-types in het hoofdpakket, dus het types-only pakket is
-  overbodig (en sindsdien deprecated op npm).
-- Backend: Python 3.13 -> 3.14 (container, CI-tests en lockfile).
-- Afhankelijkheden gebundeld bijgewerkt: TipTap 3.22.5 -> 3.26.0,
-  `@axe-core/cli` 4.11.2 -> 4.11.3, Keycloak (dev) 26.0 -> 26.6, uv 0.11.14
-  -> 0.11.19 (incl. de bijbehorende `UV_SHA256`), trivy 0.70 -> 0.71 en de
-  resterende CI-images vastgepind op digest. Dev-Postgres 16 -> 17, gelijk
-  aan de engine op ZAD, en op digest vastgezet.
-- pip (dev-tooling, via pip-audit) 26.1.1 -> 26.1.2 tegen PYSEC-2026-196,
-  zodat de fail-closed pip-audit-stap weer groen draait.
-- Import-, export- en account-verwijderen-knoppen tonen tijdens uitvoering
-  een laad-indicator en negeren een tweede klik (geen dubbele actie meer).
-  Onder de motorkap: NLDD design-system 0.8.44 -> 0.8.56 incl. een
-  surface-token-rename in CSS.
-- eslint 9 -> 10; flat-config en alle plugins werken zonder aanpassingen.
-  Drie plaatsen hadden een overbodige `= null`/`= false` initialisatie die de
-  nieuwe `no-useless-assignment`-regel terecht signaleerde - weggewerkt.
-- Security-bump van backend-deps tegen nieuw-gepubliceerde CVE's:
-  cryptography 46.0.7 -> 49.0.0 (GHSA-537c-gmf6-5ccf), python-multipart
-  0.0.28 -> 0.0.32 (CVE-2026-53537/53538/53539/53540) en starlette
-  1.0.1 -> 1.3.1 (CVE-2026-48817/48818). Floors van de directe deps
-  meegetild zodat de fail-closed pip-audit-stap groen blijft.
+
+Afhankelijkheden:
+
+- Backend Python 3.13 -> 3.14 (container, CI-tests en lockfile); dev-Postgres
+  16 -> 17, gelijk aan de engine op ZAD en op digest vastgezet.
+- Security-bumps tegen gepubliceerde CVE's: cryptography 46.0.7 -> 49.0.0
+  (GHSA-537c-gmf6-5ccf), python-multipart 0.0.28 -> 0.0.32
+  (CVE-2026-53537/53538/53539/53540), starlette 1.0.0 -> 1.3.1
+  (PYSEC-2026-161, CVE-2026-48817/48818, incl. de bijbehorende
+  deprecation-fix), idna 3.11 -> 3.15 (CVE-2026-45409) en cachetools 5.x ->
+  7.1.4. pip (dev-tooling) 26.1.1 -> 26.1.2 tegen PYSEC-2026-196, zodat de
+  fail-closed pip-audit-stap groen blijft.
+- Frontend: NLDD design-system 0.8.44 -> 0.8.56 - import-, export- en
+  account-verwijderen-knoppen tonen tijdens uitvoering een laad-indicator en
+  negeren een tweede klik (geen dubbele actie meer). eslint 9 -> 10
+  (`no-useless-assignment` ruimde drie overbodige initialisaties op), TipTap
+  3.22.5 -> 3.26.0 plus kleinere bumps. `@types/dompurify` verwijderd -
+  DOMPurify levert sinds 3.0 eigen TypeScript-types.
+- Dev-tooling- en CI-bumps: uv 0.11.14 -> 0.11.19 (incl. `UV_SHA256`), trivy
+  0.70 -> 0.71, `@axe-core/cli` 4.11.2 -> 4.11.3 en Keycloak (dev) 26.0 ->
+  26.6; resterende CI-images vastgepind op digest.
+- Frontend-coverage zichtbaar via `@vitest/coverage-v8` (`just coverage` +
+  CI-artefact; baseline 51%, geen drempel).
 
 ## [v2026.5.18]
 
@@ -269,7 +272,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.5.18...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.6.16...main
+[v2026.6.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.16
 [v2026.5.18]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.18
 [v2026.5.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.17
 [v2026.5.12]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.12
