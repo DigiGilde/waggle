@@ -1,6 +1,7 @@
 <!--
   Small badge on a card row indicating "you have a draft / scheduled post on
-  this card". Renders nothing if there's no signal to show.
+  this card". Renders nothing if there's no signal to show. The accessible-label
+  carries the meaning since the nldd-tag is icon-only / icon+count.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -30,31 +31,23 @@ function describe(hasDraft: boolean | undefined, scheduledCount: number): string
 </script>
 
 <template>
-  <span
-    v-if="shouldRender"
-    :class="$style.badge"
+  <nldd-tag
+    v-if="shouldRender && scheduledCount > 0"
+    color="neutral"
+    size="sm"
+    variant="icon-and-text"
+    icon="calendar-event"
+    :text="String(scheduledCount)"
+    :accessible-label="describe(hasDraft, scheduledCount)"
     :title="describe(hasDraft, scheduledCount)"
-  >
-    <nldd-icon v-if="scheduledCount > 0" name="calendar-event" class="icon-12" aria-hidden="true" />
-    <nldd-icon v-else name="pencil-on-square" class="icon-12" aria-hidden="true" />
-    <span v-if="scheduledCount > 0" :class="$style.count">{{ scheduledCount }}</span>
-  </span>
+  />
+  <nldd-tag
+    v-else-if="shouldRender"
+    color="neutral"
+    size="sm"
+    variant="icon"
+    icon="pencil-on-square"
+    :accessible-label="describe(hasDraft, scheduledCount)"
+    :title="describe(hasDraft, scheduledCount)"
+  />
 </template>
-
-<style module>
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 1px 4px;
-  border-radius: var(--radius-sm);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
-}
-
-.count {
-  font-weight: var(--font-weight-semibold);
-  font-size: 0.85em;
-}
-</style>

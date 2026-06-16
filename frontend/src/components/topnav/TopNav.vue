@@ -108,7 +108,7 @@ onBeforeUnmount(() => {
         value="search"
         text="Zoeken"
         icon="magnifier"
-        details="/"
+        shortcut="/"
       />
       <nldd-menu-divider v-if="showSearch" />
       <nldd-menu-item value="instellingen" text="Instellingen" icon="gear" />

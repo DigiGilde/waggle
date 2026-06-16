@@ -9,8 +9,26 @@ gedocumenteerd.
 
 - Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.
 
+### Design-system opfrissing
+
+- Statuslabels (concept/ingepland, de "Wacht op verzending"-telling, "Bubbled
+  up", "Verschijnt over ...") gebruiken nu de design-system-tag: beter leesbaar,
+  AA-contrast in licht en donker, geen HOOFDLETTERS meer.
+- Im-/export tonen een laad-indicator over het paneel bij acties langer dan een
+  seconde; de invoer is dan vergrendeld. Korte acties tonen niets.
+- Een thread laden toont nu een laad-animatie naast de tekst.
+- De "/"-zoeksneltoets staat als toetsenbord-hint in het menu (verborgen op
+  apparaten zonder toetsenbord).
+
 ### Onder de motorkap
 
+- NLDD design-system 0.8.56 -> 0.8.62 (geen breaking changes). Statuslabels en
+  laad-indicatoren gebruiken nu `nldd-tag` / `nldd-activity-indicator` en de
+  nieuwe button-variant `neutral-base`; de dark-mode tag-fix komt mee.
+- Toegankelijkheid: de laad-overlay vergrendelt de inhoud ook voor toetsenbord
+  en schermlezer (`inert` / `:disabled`), niet alleen visueel (WCAG 2.4.3).
+- `.claude/CLAUDE.md`: `nldd-button`-variantlijst aangevuld en de verouderde
+  "alle iconen zijn Lucide"-claim gecorrigeerd naar `nldd-icon`.
 - Renovate krijgt een github.com-token (`RENOVATE_GITHUB_COM_TOKEN`) voor
   changelogs en github-datasources; geen GitHub-API-rate-limit-warning meer.
 - Digest-bumps: renovate-image 43.224.1 -> 43.227.1, frontend node-alpine en

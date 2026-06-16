@@ -37,20 +37,23 @@ en beide waardes naar `.env`.
 
 ### Collapsible-headers / inklapbare secties
 
-Consistent over de hele app: gebruik Lucide `ChevronRight` (dicht) en
-`ChevronDown` (open) voorafgaand aan de label-tekst. Voorbeelden:
+Consistent over de hele app: gebruik `<nldd-icon name="chevron-right-small">`
+(dicht) en `<nldd-icon name="chevron-down-small">` (open) voorafgaand aan de
+label-tekst. Voorbeelden:
 
 - `SortableSection.vue` - Focus- en ReadingList-secties met collapse + drag.
 - `AccountPanel.vue` - "Hoe kom ik aan een Mattermost-token?"
 
 Gebruik **geen** native `<details>`/`<summary>` of custom triangles (`>`/`v`):
 - `<button>` + `:aria-expanded` + state-toggle
-- `<ChevronRight :size="14">` dicht, `<ChevronDown :size="14">` open
-- Caret krijgt typisch `color: var(--color-fg-muted)`
+- `<nldd-icon name="chevron-right-small" size="sm">` dicht,
+  `<nldd-icon name="chevron-down-small" size="sm">` open
+- Caret krijgt typisch `color: var(--semantics-content-secondary-color)`
 
-### Emoji vs Lucide-icons
+### Emoji vs icons
 
-Alle UI-icons zijn Lucide. Geen emoji meer voor semantische UI-indicators
+Alle UI-icons zijn `<nldd-icon>` (NLDD icon-set; geen Lucide - dat is geen
+dependency). Geen emoji meer voor semantische UI-indicators
 (🚧/💤/📖). Uitzondering: puur decoratief in knop-labels mag (bv. "📋 Zet op
 takenlijst").
 
@@ -125,9 +128,12 @@ Kaarten krijgen `data-card-id` + `tabindex="0"` + `role="article"` (of
   metadata/helptekst: `--semantics-content-secondary-color` (lichter).
 - **`<nldd-button variant="...">` accepteert alleen deze waardes**:
   `primary | secondary | destructive | accent-filled |
-  accent-transparent | neutral-tinted | neutral-transparent |
-  critical-tinted | critical-transparent`. (`accent-outlined` is in
-  NLDD 0.8.43 verwijderd; `critical-transparent` is toen toegevoegd.)
+  accent-transparent | neutral-tinted | neutral-base | neutral-transparent |
+  critical-tinted | critical-transparent | inherit-filled | inherit-tinted`.
+  (`accent-outlined` is in NLDD 0.8.43 verwijderd; `critical-transparent`
+  is toen toegevoegd; `neutral-base` (low-emphasis) is in 0.8.57 toegevoegd
+  en `inherit-filled`/`inherit-tinted` (kleuren afgeleid van currentColor,
+  voor knoppen op gekleurde vlakken) in 0.8.58.)
   Voor een rode danger-knop: `variant="destructive"` (solid) of
   `variant="critical-tinted"` (zacht). **`variant="critical"` bestaat NIET
   bij `<nldd-button>`** (op `<nldd-tag>` heet het kleur-attribuut sinds
@@ -225,9 +231,10 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
   CI/security/deps/infra, een eigen `### kop` voor gebruiker-zichtbare features.
   Werk 'm bij in dezelfde PR als de wijziging. `git log` blijft leidend voor
   fijnmazige historie; de CHANGELOG is de leesbare samenvatting.
-- **Kort en bondig**: release-notes/CHANGELOG-entries zijn beknopt - één
-  zin per wijziging waar het kan. Geen uitweidende uitleg; details horen in
-  `git log` / PR-beschrijving, niet in de notes.
+- **Kort en bondig**: release-notes/CHANGELOG-entries zijn beknopt - per bullet
+  het wat + kort waarom, ~1-2 regels. Geen uitweiding, herhaling of
+  implementatiedetail (dat hoort in `git log` / de PR-beschrijving). Liever één
+  scherpe bullet dan drie uitleggende.
 
 ## Changelog & releases
 

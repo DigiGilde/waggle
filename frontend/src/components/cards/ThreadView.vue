@@ -88,8 +88,9 @@ function formatPosted(postedAt: string): string {
 
 <template>
   <div :class="$style.container">
-    <!-- Loading -->
+    <!-- Spinner is decorative; the text stays in role=status for the announcement. -->
     <div v-if="isLoading" :class="$style.status" role="status">
+      <nldd-activity-indicator size="20" aria-hidden="true" />
       Thread laden...
     </div>
 
@@ -425,6 +426,9 @@ function formatPosted(postedAt: string): string {
 }
 
 .status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: var(--space-3);
   color: var(--semantics-content-secondary-color);
   font-size: var(--text-sm);

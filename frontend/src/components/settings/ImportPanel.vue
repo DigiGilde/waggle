@@ -194,7 +194,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 </script>
 
 <template>
-  <div>
+  <div :class="$style.panel">
     <nldd-title size="5">
       <h3>Importeren</h3>
     </nldd-title>
@@ -207,6 +207,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
         id="import-file-input"
         type="file"
         accept="application/json,.json"
+        :disabled="pending"
         @change="(e: Event) => {
           const f = (e.target as HTMLInputElement).files?.[0];
           if (f) handleFile(f);
@@ -215,6 +216,8 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
       <template v-if="showRecoveryKeyField">
         <label for="import-recovery-key">Herstelcode</label>
+        <!-- Niet :disabled tijdens pending: de error-handler focust dit veld
+             terwijl pending nog true is; een disabled veld is niet focusbaar. -->
         <input
           id="import-recovery-key"
           ref="recoveryKeyInputRef"
@@ -231,6 +234,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
       >
         <nldd-radio-button-group
           name="import-mode"
+          :disabled="pending"
           @change="(e: Event) => { const v = (e as CustomEvent<{ value: string }>).detail?.value; if (v === 'merge' || v === 'replace') importMode = v; }"
         >
           <nldd-radio-button-field
@@ -323,6 +327,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
                   :id="`apply-${entry.key}`"
                   :aria-label="`Toepassen: ${entry.key}`"
                   :checked="applySettings.includes(entry.key)"
+                  :disabled="pending"
                   @change="(e: Event) => toggleApplySetting(entry.key, (e.target as HTMLInputElement).checked)"
                 />
               </td>
@@ -346,6 +351,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
           autocapitalize="characters"
           autocomplete="off"
           :value="replaceConfirm"
+          :disabled="pending"
           @input="(e: CustomEvent<{ value: string }>) => replaceConfirm = e.detail?.value ?? (e.target as HTMLInputElement).value"
         />
       </template>
@@ -354,7 +360,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
       <nldd-button-group orientation="horizontal">
         <nldd-button
-          variant="neutral-tinted"
+          variant="neutral-base"
           text="Terug"
           @click="() => step = 'select'"
         />
@@ -390,10 +396,27 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
         <nldd-button variant="primary" text="Sluiten" @click="resetWizard" />
       </nldd-button-group>
     </template>
+
+    <nldd-activity-indicator
+      v-if="pending"
+      backdrop
+      show-text
+      :text="step === 'select' ? 'Controleren...' : 'Importeren...'"
+      :class="$style.loadingOverlay"
+    />
   </div>
 </template>
 
 <style module>
+.panel {
+  position: relative;
+}
+
+.loadingOverlay {
+  position: absolute;
+  inset: 0;
+}
+
 .stepIndicator {
   font-size: var(--text-sm);
   color: var(--semantics-content-secondary-color);

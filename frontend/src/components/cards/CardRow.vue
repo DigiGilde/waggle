@@ -278,14 +278,16 @@ const isDimmed = computed(() => {
           />
         </span>
 
-        <span v-if="showBubbledUpPill" :class="$style.bubbledBadge">bubbled up</span>
-        <span
+        <nldd-tag v-if="showBubbledUpPill" color="accent" size="sm" text="Bubbled up" />
+        <nldd-tag
           v-if="subKind === 'bubble' && card.bubble_up_at"
-          :class="$style.bubbleInlineHint"
+          color="neutral"
+          size="sm"
+          variant="icon-and-text"
+          icon="moon"
+          :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
           :title="new Date(card.bubble_up_at).toLocaleString()"
-        >
-          <nldd-icon name="moon" size="xs" aria-hidden="true" /> verschijnt {{ formatUntil(card.bubble_up_at) }}
-        </span>
+        />
 
         <span
           v-if="cleanupPending"
@@ -560,28 +562,6 @@ const isDimmed = computed(() => {
 }
 
 
-.bubbledBadge {
-  background: var(--color-accent, #6b46c1);
-  color: var(--color-primary-fg);
-  font-size: 10px;
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  font-weight: var(--font-weight-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.bubbleInlineHint {
-  font-size: 10px;
-  color: var(--semantics-content-secondary-color);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  white-space: nowrap;
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.04em;
-}
-
 .cleanupPending {
   display: inline-flex;
   align-items: center;
@@ -592,8 +572,6 @@ const isDimmed = computed(() => {
   padding: 1px 7px;
   border-radius: var(--radius-sm);
   font-weight: var(--font-weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   white-space: nowrap;
 }
 

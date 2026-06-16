@@ -36,6 +36,19 @@ type NlddBase = DefineComponent<{
   slot?: string;
   'sticky-header'?: boolean | string;
   'sticky-footer'?: boolean | string;
+  // Action / control state
+  loading?: boolean | string;
+  expandable?: boolean | string;
+  shortcut?: string;
+  'shortcut-mac'?: string;
+  'shortcut-windows'?: string;
+  'shortcut-linux'?: string;
+  details?: string;
+  // Activity indicator
+  backdrop?: boolean | string;
+  'show-text'?: boolean | string;
+  complete?: boolean | string;
+  timing?: string;
 }>;
 
 declare module 'vue' {
@@ -75,6 +88,9 @@ declare module 'vue' {
     'nldd-inline-dialog': NlddBase;
     'nldd-tooltip': NlddBase;
     'nldd-menu': NlddBase;
+    'nldd-menu-item': NlddBase;
+    'nldd-menu-divider': NlddBase;
+    'nldd-menu-group': NlddBase;
 
     // Layout
     'nldd-page': NlddBase;
@@ -96,12 +112,19 @@ declare module 'vue' {
     // Status / feedback
     'nldd-tag': NlddBase;
     'nldd-badge': NlddBase;
+    'nldd-banner': NlddBase;
+    'nldd-status-bar': NlddBase;
+    'nldd-activity-indicator': NlddBase;
 
     // Typography / misc
     'nldd-icon': NlddBase;
     'nldd-rich-text': NlddBase;
     'nldd-title': NlddBase;
     'nldd-token': NlddBase;
+    'nldd-keyboard-shortcut': NlddBase;
+    'nldd-byline': NlddBase;
+    'nldd-blockquote': NlddBase;
+    'nldd-hero': NlddBase;
   }
 }
 
