@@ -55,4 +55,23 @@ else
   echo "ok   - v2026.5.12 section has no reference-link lines"
 fi
 
+I=.forgejo/scripts/container-images-notes.sh
+export FORGEJO_SERVER_URL=https://code.overheid.nl
+export FORGEJO_REPOSITORY=robbertbos/waggle
+
+check "images accepts v2026.6.16"            pass bash "$I" v2026.6.16
+check "images fails on empty tag"            fail bash "$I"
+check "images fails without server-url env"  fail env -u FORGEJO_SERVER_URL bash "$I" v2026.6.16
+
+# Content: the ref-as-link form `[`<ref>`](<package-url>)`, per service - the
+# backticked image ref (strips the leading v) linking to the encoded package URL.
+img="$(bash "$I" v2026.6.16)"
+for svc in backend frontend; do
+  if command grep -qF "[\`code.overheid.nl/robbertbos/waggle/waggle-${svc}:2026.6.16\`](https://code.overheid.nl/robbertbos/-/packages/container/waggle%2Fwaggle-${svc}/2026.6.16)" <<<"$img"; then
+    echo "ok   - images block has ref-as-link for ${svc}"
+  else
+    echo "FAIL - images block missing ref-as-link for ${svc}"; fail=1
+  fi
+done
+
 exit $fail

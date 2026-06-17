@@ -11,6 +11,8 @@ gedocumenteerd.
   changelogs en github-datasources; geen GitHub-API-rate-limit-warning meer.
 - Digest-bumps: renovate-image 43.224.1 -> 43.227.1, frontend node-alpine en
   dev-Keycloak 26.6.
+- Release-notes bevatten nu per service een klikbare link naar de
+  container-image (image-ref als linktekst naar de package-pagina).
 
 ## [v2026.6.16]
 
