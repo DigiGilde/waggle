@@ -31,6 +31,13 @@
       "groupSlug": "npm-dev"
     },
     {
+      "description": "@nldd/design-system levert vaak feature-dragende 0.8.x-releases die binnen de caret-range vallen; de default replace-strategy bumpt die daarom nooit (de lockfile blijft achter op de versie die hij ooit resolvede). Eigen lane met rangeStrategy=bump zodat elke release als losse PR verschijnt en de changelog per release te reviewen is.",
+      "matchPackageNames": ["@nldd/design-system"],
+      "rangeStrategy": "bump",
+      "groupName": "nldd-design-system",
+      "groupSlug": "nldd"
+    },
+    {
       "matchManagers": ["github-actions", "dockerfile"],
       "groupName": "CI images and actions",
       "groupSlug": "ci"
