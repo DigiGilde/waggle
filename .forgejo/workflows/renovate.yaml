@@ -38,6 +38,8 @@ jobs:
       RENOVATE_PLATFORM: gitea
       RENOVATE_ENDPOINT: ${{ forgejo.server_url }}/api/v1
       RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
+      # github.com PAT for changelogs + github datasources (dodges API rate limit).
+      RENOVATE_GITHUB_COM_TOKEN: ${{ secrets.GH_API_TOKEN }}
       # Scope to this repo only - no org-wide autodiscovery.
       RENOVATE_AUTODISCOVER: "false"
       RENOVATE_REPOSITORIES: ${{ forgejo.repository }}

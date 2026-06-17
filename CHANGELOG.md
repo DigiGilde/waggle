@@ -5,6 +5,13 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Onder de motorkap
+
+- Renovate krijgt een github.com-token (`RENOVATE_GITHUB_COM_TOKEN`) voor
+  changelogs en github-datasources; geen GitHub-API-rate-limit-warning meer.
+- Digest-bumps: renovate-image 43.224.1 -> 43.227.1, frontend node-alpine en
+  dev-Keycloak 26.6.
+
 ## [v2026.6.16]
 
 ### Meerdere Mattermost-servers koppelen
