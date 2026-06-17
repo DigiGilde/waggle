@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "extraKnownMarketplaces": {
+    "nldd-plugins": {
+      "source": { "source": "github", "repo": "MinBZK/storybook" }
+    },
+    "overheid-plugins": {
+      "source": { "source": "github", "repo": "developer-overheid-nl/skills-marketplace" }
+    }
+  },
+  "enabledPlugins": {
+    "nldd@nldd-plugins": true,
+    "nerds@overheid-plugins": true,
+    "developer-overheid@overheid-plugins": true,
+    "standaarden@overheid-plugins": true,
+    "internet@overheid-plugins": true,
+    "zad-actions@overheid-plugins": true
+  }
+}

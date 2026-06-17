@@ -53,9 +53,8 @@ playwright/.cache/
 # Local preview test-environments (own .env, db-snapshot, server.log)
 test-env-*/
 
-# Claude Code / dev-tooling
-.claude/
-# …maar project-instructies, reviews, specs en skill-defs wél committen.
+# Claude Code / dev-tooling. `.claude/*` (niet `.claude/`) zodat de `!`-regels werken.
+.claude/*
 !.claude/CLAUDE.md
 !.claude/reviews/
 !.claude/reviews/**
