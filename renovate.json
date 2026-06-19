@@ -4,6 +4,7 @@
   "schedule": ["before 6am on sunday"],
   "timezone": "Europe/Amsterdam",
   "labels": ["dependencies"],
+  "prHourlyLimit": 5,
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "labels": ["dependencies", "security"]
@@ -65,6 +66,20 @@
       "matchDatasources": ["github-releases"],
       "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv"],
       "extractVersion": "^v?(?<version>.+)$"
+    },
+    {
+      "description": "Bundel de runtime/base container-images (Containerfile FROM + compose.dev.yaml) in een 'container images'-lane. Alleen tag-versie-bumps; digests blijven hun eigen 'at any time'-PR (de digest-regel bovenaan) zodat een herbouwde base-image binnen een dag los zichtbaar blijft. Majors splitst Renovate vanzelf af in een eigen '(major)'-PR (separateMajorMinor).",
+      "matchManagers": ["dockerfile", "docker-compose"],
+      "matchDatasources": ["docker"],
+      "matchUpdateTypes": ["major", "minor", "patch", "pin"],
+      "groupName": "container images",
+      "groupSlug": "containers"
+    },
+    {
+      "description": "trivy + uv zijn build-tooling, geen runtime-images: trek al hun deps (github-releases-binaries, de custom-manager VERSION/IMAGE-deps en de ghcr-images) terug in de CI-lane. Staat na de container-images-regel zodat die de ghcr-images niet wegkaapt.",
+      "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv", "ghcr.io/aquasecurity/trivy", "ghcr.io/astral-sh/uv"],
+      "groupName": "CI images and actions",
+      "groupSlug": "ci"
     }
   ],
   "customManagers": [

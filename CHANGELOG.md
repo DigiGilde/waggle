@@ -13,6 +13,10 @@ gedocumenteerd.
   dev-Keycloak 26.6.
 - Release-notes bevatten nu per service een klikbare link naar de
   container-image (image-ref als linktekst naar de package-pagina).
+- Renovate bundelt updates in logische lanes: naast npm / npm-dev / Python /
+  nldd nu ook een `container images`-lane (postgres, keycloak, node, nginx) en
+  trivy/uv terug bij de CI-lane. `prHourlyLimit` 2 -> 5. Security, digest-
+  rebuilds en majors blijven losse PR's.
 
 ## [v2026.6.16]
 
