@@ -18,7 +18,7 @@ env:
   # renovate: datasource=github-releases depName=aquasecurity/trivy
   TRIVY_BIN_VERSION: 0.71.2
   # sha256 of trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz; refresh on bump (fails closed).
-  TRIVY_BIN_SHA256: 30a3d22b23f88c233f1658f562fb477cae3b3e8b4761109d515b7698daf85814
+  TRIVY_BIN_SHA256: 0510e71e2fd39bf863856d499c8dc19feb4e7336546394c502a8f5cc7ab27460
 
 jobs:
   python-sca:
