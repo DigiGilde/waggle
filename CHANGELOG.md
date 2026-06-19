@@ -21,6 +21,8 @@ gedocumenteerd.
   past DOMPurify's allow-lists vanaf 3.4.11 verkeerd toe (blok-tags ontwrapt,
   `class=` lekt door). Test-only, geen browser-regressie; deblokkeert de
   dompurify security-bump.
+- Renovate bumpt Postgres niet meer voorbij major 17 (`allowedVersions <18`):
+  ZAD draait op 17, dev-compose blijft gelijk tot ZAD meegaat.
 
 ## [v2026.6.16]
 

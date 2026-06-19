@@ -80,6 +80,12 @@
       "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv", "ghcr.io/aquasecurity/trivy", "ghcr.io/astral-sh/uv"],
       "groupName": "CI images and actions",
       "groupSlug": "ci"
+    },
+    {
+      "description": "ZAD (productie) draait Postgres 17; houd de dev-compose op dezelfde major. Blokkeer major-bumps naar 18+ zodat dev en prod gelijk blijven - tot ZAD zelf naar 18 gaat. 17.x-patches komen nog via de digest-lane.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "allowedVersions": "<18"
     }
   ],
   "customManagers": [
