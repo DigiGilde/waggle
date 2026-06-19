@@ -1,3 +1,8 @@
+// @vitest-environment jsdom
+// DOMPurify is developed and tested against jsdom; happy-dom (the project-wide
+// default, kept for NLDD Lit components) mis-applies DOMPurify's allow-lists on
+// 3.4.11+ - block tags get unwrapped and class= leaks through. jsdom reflects
+// real-browser sanitization, so the trust-boundary assertions below stay honest.
 import { describe, expect, it } from 'vitest';
 
 import { renderSafeMarkdown } from './markdown';

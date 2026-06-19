@@ -17,6 +17,10 @@ gedocumenteerd.
   nldd nu ook een `container images`-lane (postgres, keycloak, node, nginx) en
   trivy/uv terug bij de CI-lane. `prHourlyLimit` 2 -> 5. Security, digest-
   rebuilds en majors blijven losse PR's.
+- Markdown-sanitisatietests draaien onder jsdom i.p.v. happy-dom; happy-dom
+  past DOMPurify's allow-lists vanaf 3.4.11 verkeerd toe (blok-tags ontwrapt,
+  `class=` lekt door). Test-only, geen browser-regressie; deblokkeert de
+  dompurify security-bump.
 
 ## [v2026.6.16]
 
