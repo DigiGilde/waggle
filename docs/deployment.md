@@ -22,18 +22,22 @@ git-tag. Tag-formaat: `vYYYY.M.D` (de `v`-prefix wordt gestript). De
 versie zit in de image-metadata (`importlib.metadata.version("waggle")`,
 ook zichtbaar in `/openapi.json`).
 
-### Twee build-triggers (`.forgejo/workflows/build-containers.yaml`)
+### CI-workflows (`.forgejo/workflows/`)
 
-| Trigger          | Image-tags             | Interne versie                | Doel                                 |
-| ---------------- | ---------------------- | ----------------------------- | ------------------------------------ |
-| push naar `main` | `:latest` + `:<sha>`   | `<laatste-tag>.dev0+g<sha>`   | dev/test - **niet** voor productie   |
-| push tag `vX`    | `:<versie>` + `:<sha>` | exact de CalVer (`2026.5.12`) | **productie-artefact** dat ZAD pullt |
+De container-build zit in een herbruikbare workflow `_container-build.yaml`
+(`workflow_call`, input `push`), aangeroepen door drie consumers - elk één doel:
 
-De `:<sha>`-tag wordt bij **elke** build gezet (immutable, exacte
-herleidbaarheid + rollback). De versie wordt in de image geinjecteerd via
-build-arg `WAGGLE_VERSION` -> `SETUPTOOLS_SCM_PRETEND_VERSION`, omdat de
-build-context geen `.git` bevat. Zo is de versie gekoppeld aan precies
-deze commit/tag.
+| Workflow             | Trigger          | Doet                              | Image-tags             |
+| -------------------- | ---------------- | --------------------------------- | ---------------------- |
+| `test-build`         | pull request     | build + trivy-gate, **geen push** | -                      |
+| `publish-main`       | push naar `main` | build + scan + push (dev-image)   | `:latest` + `:<sha>`   |
+| `release-and-deploy` | CalVer-tag `vX`  | build + push, release, deploy     | `:<versie>` + `:<sha>` |
+
+De `:<sha>`-tag wordt bij elke push gezet (immutable, herleidbaarheid). De versie
+wordt in de image geinjecteerd via build-arg `WAGGLE_VERSION` ->
+`SETUPTOOLS_SCM_PRETEND_VERSION` (de build-context heeft geen `.git`), dus de versie
+is gekoppeld aan precies die commit/tag. Deployen gebeurt **alleen** in
+`release-and-deploy` (op een tag); PR/main deployen nooit.
 
 ### Een release uitbrengen
 
@@ -43,32 +47,64 @@ deze commit/tag.
    (`[vYYYY.M.D]: https://code.overheid.nl/robbertbos/waggle/releases/tag/vYYYY.M.D`);
    werk ook de `[Unreleased]`-compare-link bij.
 2. Merge naar `main`. CI bouwt en pusht `:latest` + `:<sha>` (dev-versie).
-3. Tag de merge-commit en push de tag naar beide remotes:
+3. Tag de merge-commit en push de tag:
    ```bash
    git tag v2026.5.12 <merge-sha>
-   git push origin v2026.5.12          # mybee: container-build
-   git push codeoverheid v2026.5.12    # code.overheid.nl: container-build + release-object
+   git push origin v2026.5.12    # container-build + release-object + ZAD-deploy
    ```
 4. CI bouwt op de tag `waggle-backend:2026.5.12` + `waggle-frontend:2026.5.12`
    (+ `:<sha>`). Dit zijn de productie-images.
-5. Op code.overheid.nl maakt `release.yaml` automatisch een Forgejo-release met
-   de notes uit de `## [v2026.5.12]`-changelog-sectie (zie hieronder).
-6. In Operations Manager UI de **versie-tag** pinnen (niet `:latest`).
+5. `release-and-deploy.yaml` draait: `build` (push `:VERSION` + `:sha`), `release`
+   (Forgejo-release uit de `## [v2026.5.12]`-changelog-sectie; faalt als die sectie
+   ontbreekt of leeg is) en `deploy`.
+6. De `deploy`-job deployt backend + frontend naar de ZAD-`production`-deployment
+   met de `:VERSION`-images - maar **alleen als build én release geslaagd zijn**
+   (`needs: [build, release]`). Een gefaalde release (bv. ontbrekende changelog)
+   blokkeert dus de deploy. Handmatig de versie-tag pinnen in Operations Manager UI
+   is niet meer nodig; bestaande env-vars en ingress-config blijven behouden.
 
-### Release-notes & Forgejo-release (`.forgejo/workflows/release.yaml`)
+### ZAD auto-deploy (`deploy`-job in `release-and-deploy.yaml`)
 
-Een CalVer-tag-push op **code.overheid.nl** maakt automatisch een
-Forgejo-release. De notes komen uit de changelog-sectie waarvan de header exact
-`## [<tag>]` is (bv. `## [v2026.5.12]`). De stap **faalt als die sectie ontbreekt
-of leeg is** - zo ontstaan er geen lege releases. De workflow draait alleen op
-code.overheid.nl (instance-guard); op mybee wordt 'ie overgeslagen.
+Deployen gebeurt **alleen** bij een CalVer-tag (een nieuwe versie). PR's draaien
+`test-build` en main `publish-main` - geen van beide deployt; testen doe je lokaal
+(`just preview`). De `deploy`-job heeft `needs: [build, release]`, dus het start pas
+na een geslaagde build én Forgejo-release. Het draait dan een guard (forward-only +
+tag-op-main) en zet backend + frontend in één atomaire `zad-actions/deploy@v4`-call
+op de `production`-deployment, gegate op het `ZAD_API_KEY`-secret (no-op waar ZAD
+niet geconfigureerd is).
+
+#### Eenmalige ZAD-setup (checklist)
+
+1. **Forgejo Actions** (Settings -> Actions): secret `ZAD_API_KEY` + variabele
+   `ZAD_PROJECT_ID`. Zonder deze no-op't de deploy-stap.
+2. **Componenten** `backend` en `frontend` bestaan in het ZAD-project met
+   deployment-naam `production`, matchend met wat de workflow stuurt - anders maakt
+   de upsert nieuwe componenten aan i.p.v. de bestaande bij te werken. Het image moet
+   public zijn (of zet een image-pull-secret op de deployment).
+3. **Productie-env** (op de `production`-deployment, Operations Manager UI): de
+   echte `WAGGLE_SECRET_KEY`, echte OIDC, `WAGGLE_DRY_RUN=0`. `WAGGLE_ENVIRONMENT`
+   blijft de image-default `production`. Zet hier **nooit** `WAGGLE_DEV_SYNTHETIC_AUTH`
+   of `WAGGLE_ENVIRONMENT=development` - dat is een passwordless auth-bypass; de
+   backend weigert te booten bij `production`+synthetic-auth, maar `development`
+   zou de guard juist uitschakelen. De dev-login (`just preview`) is puur lokaal.
+4. **Image-opruiming**: een Forgejo package-cleanup-rule (owner Settings ->
+   Packages) op `waggle-backend`/`waggle-frontend`, bv. "verwijder versies ouder dan
+   30 dagen, behoud `latest` en `v*`". Vangt de per-commit `:sha`-images zonder
+   workflow-code.
+
+### Release-notes & Forgejo-release (`release`-job in `release-and-deploy.yaml`)
+
+Een CalVer-tag-push maakt automatisch een Forgejo-release (de `release`-job, naast
+`build`; `deploy` heeft beide als `needs`). De notes komen uit de changelog-sectie
+waarvan de header exact `## [<tag>]` is (bv. `## [v2026.5.12]`). De stap **faalt als
+die sectie ontbreekt of leeg is** - zo ontstaan er geen lege releases, en een lege
+changelog blokkeert meteen ook de deploy.
 
 - Helper-scripts: `.forgejo/scripts/validate-calver-tag.sh` (tag-formaat) en
   `changelog-section.sh` (extractie + lege-notes-vangrail), getest in CI via
   `.forgejo/scripts/test-release-scripts.sh` (job `release-scripts`).
-- **Backfill / handmatige re-run**: trigger via *Actions -> release -> Run
-  workflow* met de tag als input. De dispatch-route leest de changelog uit
-  `main` (oude tags dragen nog het oude changelog-formaat in hun tree).
+- **Mislukte release opnieuw draaien**: *Re-run* de `release-and-deploy`-run voor
+  die tag (er is geen aparte handmatige release-workflow meer).
 - Token: de automatische run-token (`forgejo.token`) met
   `permissions: contents: write`. Krijgt die op een instantie geen
   release-write, maak dan een applicatie-token (`write:repository`) en zet 'm
@@ -471,12 +507,10 @@ Vier concrete issues voor het Digi Gilde team (in te dienen op
 
 ### Volgorde van werkzaamheden
 
-1. **Image-publishing** naar mybee Forgejo: werkt al via deze PR's CI
-2. **Issue-transfer** mybee → code.overheid.nl (na merge)
-3. **Image-republicatie** op code.overheid.nl-registry (workflow op die instantie)
-4. **Operations Manager UI** bij ZAD: services + env-vars + `code.overheid.nl`-image-paths
-5. **`/api/health`-smoke-test** op de ZAD-staging-URL
-6. **Internet.nl-scan** op de productie-URL (verwacht 80%+ score)
+1. **Image-publishing** op de code.overheid.nl Forgejo-registry: werkt via CI
+2. **Operations Manager UI** bij ZAD: services + env-vars + `code.overheid.nl`-image-paths
+3. **`/api/health`-smoke-test** op de ZAD-staging-URL
+4. **Internet.nl-scan** op de productie-URL (verwacht 80%+ score)
 7. **Issues bij Digi Gilde team** indienen voor optimalisaties (parallel - geen go-live-blocker)
 
 ## Formele afwijking van NL GOV OAuth-standaard
@@ -546,10 +580,6 @@ op ZAD niet publiek bereikbaar is. Drie reële opties:
    het risico op concurrent writes; scale-naar-0 vóór de CLI is veiliger.
 3. **Lazy on-startup rotation in de backend** - niet geïmplementeerd in
    v1; blokkeert health-probes zolang de rotation duurt.
-
-Vraag aan Digi Gilde team voor de definitieve werkwijze: zie issue
-[#127](https://mybee.snapper-fort.ts.net/code/mybee/waggle/issues/127)
-(operations-manager-ui-pattern voor admin one-shot jobs).
 
 ## Smoke-test na go-live
 

@@ -1,0 +1,14 @@
+# PR test build: build both images + scan with trivy (the pre-merge gate), no
+# push. Just calls the reusable _container-build with push:false (the default).
+name: test-build
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    uses: ./.forgejo/workflows/_container-build.yaml
+    with:
+      push: false   # explicit: PR builds + scans, never pushes
+    secrets: inherit

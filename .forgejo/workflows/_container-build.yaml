@@ -1,24 +1,25 @@
-# Build production images with buildah, scan them with trivy, and push to the
-# Forgejo Container Registry. On a PR it builds + scans only (the trivy image
-# gate runs pre-merge); push happens on main + tags. Self-configuring:
-# REGISTRY_HOST and REGISTRY_NAMESPACE are derived
-# from the Forgejo instance and the repository path. Only REGISTRY_TLS_VERIFY
-# is per-instance (mybee=HTTP false, code.overheid.nl=HTTPS true) - set it as
-# a repo variable in Settings -> Actions -> Variables.
+# Reusable container build: build both images with buildah, scan them with trivy
+# (the gate), and - only when called with `push: true` - push them to the Forgejo
+# Container Registry. Called by test-build (push:false), publish-main and
+# release-and-deploy (push:true). The image tags follow the ref: a CalVer tag ->
+# :VERSION, anything else -> :latest, always plus :sha. Self-configuring:
+# REGISTRY_HOST and REGISTRY_NAMESPACE derive from the Forgejo instance and the
+# repository path; only REGISTRY_TLS_VERIFY is per-instance (HTTP -> false,
+# HTTPS -> true), a repo variable.
 #
 # Requires a runner with the `oci-build` label and `privileged: true` (buildah
-# needs CAP_SYS_ADMIN for layer extraction). See docs/deployment.md for runner
-# setup. Local fallback when CI is unavailable: `just containers-build`.
+# needs CAP_SYS_ADMIN for layer extraction). Local fallback: `just containers-build`.
+# Callers pass `secrets: inherit` so REGISTRY_TOKEN / GHCR_* reach the gated steps.
 
-name: build-containers
+name: _container-build
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
-    branches: [main]
-  workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      push:
+        description: 'Push the built images to the registry after the scan.'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -44,9 +45,6 @@ jobs:
       TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.71.2@sha256:f5d0e600ecda7449e2a9b272805aef698631d3bb3f3a739a750de2c6819acdc9
     steps:
       - name: Derive registry host + namespace
-        # REGISTRY_HOST: strip scheme from server_url
-        #   (http://mybee:3030 -> mybee:3030, https://code.overheid.nl -> code.overheid.nl)
-        # REGISTRY_NAMESPACE: forgejo.repository is already owner/repo
         run: |
           echo "REGISTRY_HOST=${FORGEJO_SERVER_URL#*://}" >> "$FORGEJO_ENV"
           echo "REGISTRY_NAMESPACE=${FORGEJO_REPOSITORY}" >> "$FORGEJO_ENV"
@@ -84,9 +82,8 @@ jobs:
           } >> "$FORGEJO_ENV"
 
       - name: Login to registry
-        # PRs build + scan only (gate), never push - so no registry login.
-        # github.event_name (not forgejo.*) is the context act3 reliably exposes.
-        if: ${{ github.event_name != 'pull_request' }}
+        # Only when pushing (test-build calls with push:false and skips this).
+        if: ${{ inputs.push }}
         run: |
           echo "${REGISTRY_PASSWORD}" | \
             buildah login \
@@ -98,6 +95,8 @@ jobs:
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
 
       - name: Login to ghcr.io
+        # For pulling the digest-pinned trivy image during the scan (rate-limit
+        # avoidance); independent of push.
         if: ${{ secrets.GHCR_TOKEN != '' }}
         run: |
           echo "${GHCR_TOKEN}" | \
@@ -123,7 +122,7 @@ jobs:
         # trivy runs from its digest-pinned image via `buildah run` (this
         # job is itself the buildah job and has no container daemon, so we
         # cannot `docker run` it - and it cannot be a `container:` job).
-        # Scans the locally-built image before any push (NeRDS 6.1).
+        # Scans the locally-built image before any push (NeRDS 6.1). Always runs.
         run: |
           set -eu
           tar="/tmp/image-${{ matrix.service }}.tar"
@@ -136,8 +135,8 @@ jobs:
             --exit-code 1 \
             --ignore-unfixed
 
-      - name: Push image (sha + primary tag)
-        if: ${{ github.event_name != 'pull_request' }}
+      - name: Push images (sha + primary tag)
+        if: ${{ inputs.push }}
         run: |
           buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${SHA_TAG}"
           buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${PRIMARY_TAG}"

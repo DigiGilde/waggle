@@ -230,7 +230,7 @@ weekly cron:
 - `trivy fs`: filesystem CVE-scan
 - `syft`: SBOM-generatie (SPDX + CycloneDX als artifact)
 
-Plus `trivy image` in de build-containers-workflow op de gebouwde
+Plus `trivy image` in de `_container-build`-workflow op de gebouwde
 images, vóór de push naar de registry.
 
 Tool-versies zijn gepind met `# renovate:`-markers; Renovate raised

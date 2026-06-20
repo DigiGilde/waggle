@@ -74,4 +74,24 @@ for svc in backend frontend; do
   fi
 done
 
+# assert-newest-calver-tag.sh: tested in a throwaway repo with fabricated tags, so
+# it doesn't depend on the CI checkout fetching tags. Newest of {v2026.1.5,
+# v2026.6.16, v2026.6.16.1} is v2026.6.16.1.
+N="$(pwd)/.forgejo/scripts/assert-newest-calver-tag.sh"
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  git commit -q --allow-empty -m seed
+  git tag v2026.1.5
+  git tag v2026.6.16
+  git tag v2026.6.16.1
+)
+check "assert-newest accepts the newest tag"  pass bash -c "cd '$tmp' && bash '$N' v2026.6.16.1"
+check "assert-newest rejects an older tag"    fail bash -c "cd '$tmp' && bash '$N' v2026.6.16"
+check "assert-newest fails on empty input"    fail bash -c "cd '$tmp' && bash '$N'"
+rm -rf "$tmp"
+
 exit $fail

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Print a "Container images" markdown block for tag $1 to stdout, for appending
-# to the release notes. Each service (mirrors the build-containers matrix) gets
+# to the release notes. Each service (mirrors the _container-build matrix) gets
 # a clickable link to its Forgejo package page plus a pull command.
 #
 # Derives host/owner/repo from the Forgejo context (env), so it stays correct on

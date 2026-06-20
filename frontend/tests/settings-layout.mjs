@@ -5,7 +5,7 @@ const page = await ctx.newPage();
 page.on('pageerror', (e) => console.log('[err]', e.message));
 await ctx.request.post('http://127.0.0.1:8090/api/auth/login', {
   data: { password: 'waggle-preview' },
-  headers: { Origin: 'http://mybee:8090' },
+  headers: { Origin: 'http://localhost:8090' },
 });
 await page.goto('http://127.0.0.1:8090/settings');
 await page.waitForLoadState('networkidle');

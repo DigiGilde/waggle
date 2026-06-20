@@ -30,6 +30,11 @@ gedocumenteerd.
 - Security-bumps: msgpack 1.1.2 -> 1.2.1 (GHSA-6v7p-g79w-8964) en
   pydantic-settings 2.13.1 -> 2.14.2 (GHSA-4xgf-cpjx-pc3j), zodat de
   fail-closed pip-audit-stap groen blijft.
+- ZAD-productie wordt automatisch (her)deployed bij een CalVer-tag via
+  `release-and-deploy.yaml` (build -> release -> deploy; deploy draait alleen na
+  een geslaagde release). PR's draaien `test-build` (build + scan, geen push),
+  main pusht `:latest` via `publish-main`; de container-build zelf is een
+  herbruikbare workflow (`_container-build`).
 
 ## [v2026.6.16]
 

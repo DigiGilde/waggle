@@ -25,7 +25,7 @@ fi
 TEST_DB=/tmp/waggle-playwright-$$.db
 rm -f "$TEST_DB"*
 
-# Prefer uv from PATH, fall back to home-local install used by the mybee runner.
+# Prefer uv from PATH, fall back to home-local install used by the CI runner.
 UV_BIN="$(command -v uv || true)"
 if [ -z "$UV_BIN" ] && [ -x "/home/claude/.local/bin/uv" ]; then
   UV_BIN="/home/claude/.local/bin/uv"

@@ -1,0 +1,97 @@
+# Release + production deploy on a CalVer tag. Three jobs:
+#   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed.
+#   release - Forgejo release from the changelog section (fails if missing/empty).
+#   deploy  - needs [build, release], so a failed build OR release blocks it; then
+#             guard (forward-only + tag-on-main) + zad-actions deploy to production,
+#             gated on the ZAD_API_KEY secret (no-op where ZAD isn't configured).
+# Deploying happens ONLY here (on a tag). PR/main never deploy.
+
+name: release-and-deploy
+
+on:
+  push:
+    tags: ['v[0-9][0-9][0-9][0-9].*']   # CalVer only
+
+jobs:
+  build:
+    uses: ./.forgejo/workflows/_container-build.yaml
+    with:
+      push: true
+    secrets: inherit
+
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ forgejo.ref_name }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate CalVer tag
+        run: bash .forgejo/scripts/validate-calver-tag.sh "$TAG_NAME"
+      - name: Extract changelog section
+        run: bash .forgejo/scripts/changelog-section.sh "$TAG_NAME" > release-notes.md
+      - name: Append container image links
+        env:
+          FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
+          FORGEJO_REPOSITORY: ${{ forgejo.repository }}
+        run: |
+          printf '\n' >> release-notes.md
+          bash .forgejo/scripts/container-images-notes.sh "$TAG_NAME" >> release-notes.md
+      - name: Create or update the release
+        uses: https://code.forgejo.org/actions/forgejo-release@2ea0c8c6d9b13a0646caf2f8ea7d632584cf8b07 # v2.13.1
+        with:
+          direction: upload
+          skip-assets: 'true'
+          override: 'true'
+          url: ${{ forgejo.server_url }}
+          repo: ${{ forgejo.repository }}
+          tag: ${{ forgejo.ref_name }}
+          title: ${{ forgejo.ref_name }}
+          release-notes-file: release-notes.md
+          token: ${{ forgejo.token }}
+
+  deploy:
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    env:
+      FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
+      FORGEJO_REPOSITORY: ${{ forgejo.repository }}
+      FORGEJO_REF_NAME: ${{ forgejo.ref_name }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Block downgrade (newest CalVer tag only)
+        run: bash .forgejo/scripts/assert-newest-calver-tag.sh "$FORGEJO_REF_NAME"
+      - name: Tag must be on main
+        run: |
+          set -euo pipefail
+          commit="$(git rev-list -n1 "$FORGEJO_REF_NAME")"
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "Tag ${FORGEJO_REF_NAME} (commit ${commit}) is not on main; only main commits may go to production." >&2
+            exit 1
+          fi
+      - name: Build the components-JSON (consumed below as steps.refs.outputs.components)
+        id: refs
+        run: |
+          set -eu
+          REG="${FORGEJO_SERVER_URL#*://}/${FORGEJO_REPOSITORY}"
+          VERSION="${FORGEJO_REF_NAME#v}"
+          printf 'components=[{"name":"backend","image":"%s/waggle-backend:%s"},{"name":"frontend","image":"%s/waggle-frontend:%s"}]\n' \
+            "$REG" "$VERSION" "$REG" "$VERSION" >> "$FORGEJO_OUTPUT"
+      - if: ${{ secrets.ZAD_API_KEY != '' }}
+        uses: https://github.com/RijksICTGilde/zad-actions/deploy@ea7dec7d0df396741cdfb4f393090b170056dd19 # v4.0.5
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: production
+          wait-for-ready: 'true'
+          health-endpoint: /api/health
+          components: ${{ steps.refs.outputs.components }}

@@ -133,7 +133,7 @@ Kaarten krijgen `data-card-id` + `tabindex="0"` + `role="article"` (of
   bij `<nldd-button>`** (op `<nldd-tag>` heet het kleur-attribuut sinds
   0.8.43 `color`, zie hieronder) - en NLDD faalt silent:
   geen warning, geen visuele fallback, de knop rendert als platte zwarte
-  tekst zonder achtergrond. Zie [issue #83 sectie 11](https://mybee.snapper-fort.ts.net/code/mybee/waggle/issues/83). Bij twijfel: check de
+  tekst zonder achtergrond. Bij twijfel: check de
   `dist/components/actions/button/button.d.ts` JSDoc in `node_modules`.
 - **`<nldd-tag color="success|critical|warning|neutral">`** voor
   status-pills, niet eigen span+CSS. Het attribuut heet `color` sinds
@@ -215,7 +215,7 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
   prefix (`feat:`, `fix:`, etc.). Geen library, geen semver-automation,
   geen changelog-tooling — een prefix voegt niks toe en is misleidend
   als één PR meerdere typen wijzigingen bundelt.
-  - Wel: `Security hardening — review N1-N4 + #5/#6/#8 + downloadbare bijlagen`
+  - Wel: `Security hardening — review N1-N4 + downloadbare bijlagen`
   - Niet: `feat: security hardening …`
 - **Commit-messages**: conventional-prefixes mogen wél (zie `git log`),
   maar zijn niet verplicht. Maak één commit per logische wijziging.
@@ -234,11 +234,11 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
 - `CHANGELOG.md` gebruikt versie-headers `## [vJJJJ.M.D]` (plus `## [Unreleased]`)
   met reference-links onderaan naar de release-pagina's. Behoud dat format -
   een release-workflow matcht er exact op.
-- Bij een CalVer-tag-push op **code.overheid.nl** maakt
-  `.forgejo/workflows/release.yaml` automatisch een Forgejo-release met de notes
-  uit de bijbehorende `## [<tag>]`-sectie; de build **faalt als die sectie
-  ontbreekt of leeg is**. Helper-scripts staan in `.forgejo/scripts/` en worden
-  in CI getest via de `release-scripts`-job. Token = `forgejo.token`
+- Bij een CalVer-tag-push maakt de `release`-job in
+  `.forgejo/workflows/release-and-deploy.yaml` automatisch een Forgejo-release met
+  de notes uit de bijbehorende `## [<tag>]`-sectie; de stap **faalt als die sectie
+  ontbreekt of leeg is** (en blokkeert daarmee de deploy). Helper-scripts staan in
+  `.forgejo/scripts/` en worden in CI getest via de `release-scripts`-job. Token = `forgejo.token`
   (gedocumenteerde Forgejo-context), geen handmatig token.
 - Het release-ritueel (Unreleased -> dated header vóór taggen) en de
   twee-remotes-push staan in `docs/deployment.md`.
@@ -255,8 +255,7 @@ overgebleven:
 - **Multi-tenant data-laag**: alle tenant-tabellen (`cards`,
   `connected_accounts`, `settings`, `sync_logs`, `outgoing_posts`,
   `audit_events`) hebben een `user_id`-FK; queries gaan altijd via
-  `Depends(require_user)` zodat cross-user-leaks niet mogelijk zijn. Zie
-  issue #46 voor de architectuur.
+  `Depends(require_user)` zodat cross-user-leaks niet mogelijk zijn.
 - **OIDC-login via Keycloak**: server-side code-flow met PKCE +
   confidential client (zie `integrations/oidc.py` en `services/auth_service.py`).
   Refresh-tokens encrypted at-rest in `oidc_sessions` (HKDF-domein
@@ -421,7 +420,7 @@ columns, `before - 1` voor ascending. `renumber_column_if_needed` in
   `index.html` met oude bundle-hashes. Hard-refresh (Ctrl/Cmd+Shift+R) of
   DevTools -> Network -> "Disable cache" om nieuwe build echt te zien.
 - **Forgejo-runner label**: gebruik `runs-on: ubuntu-latest` (matcht de
-  mybee-runner), niet `docker` - dan blijft de job eeuwig op `waiting`.
+  runner), niet `docker` - dan blijft de job eeuwig op `waiting`.
 - **Lokaal login-testen**: `.venv/bin/python -c "from waggle.auth import
   hash_password; print(hash_password('pw'))"` -> resulterende hash als
   `WAGGLE_PASSWORD_HASH` env-var zetten bij preview-start.
@@ -434,7 +433,7 @@ columns, `before - 1` voor ascending. `renumber_column_if_needed` in
 
 ## Openstaande aandachtspunten
 
-Zie de [Forgejo issues](https://mybee.snapper-fort.ts.net/code/mybee/waggle/issues)
+Zie de [Forgejo issues](https://code.overheid.nl/robbertbos/waggle/issues)
 voor de getrackte v1.x-backlog — sync-flow-edge-cases (B3–B6),
 security-hardening (L2, L8), ontbrekende tests, Alembic-migraties,
 bundle-size-optimalisatie en deploy-artefacten.

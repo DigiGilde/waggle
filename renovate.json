@@ -98,12 +98,22 @@
       ]
     },
     {
-      "description": "Bump the digest-pinned `*_IMAGE:` env-vars (trivy image extracted via buildah in build-containers). Captures tag + @sha256 digest so Renovate keeps both current via the docker datasource.",
+      "description": "Bump the digest-pinned `*_IMAGE:` env-vars (trivy image extracted via buildah in _container-build). Captures tag + @sha256 digest so Renovate keeps both current via the docker datasource.",
       "customType": "regex",
       "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
       "datasourceTemplate": "docker",
       "matchStrings": [
         "# renovate: datasource=docker depName=(?<depName>\\S+)\\s+[A-Z_]*IMAGE:\\s*\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]+)"
+      ]
+    },
+    {
+      "description": "Bump the SHA-pinned zad-actions/* refs in Forgejo workflows. The built-in github-actions manager does not recognise the full https://github.com/... form (needed because the Forgejo runner resolves a GitHub action via full URL), so a dedicated regex bumps the SHA + version-comment together via the github-tags datasource.",
+      "customType": "regex",
+      "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
+      "datasourceTemplate": "github-tags",
+      "depNameTemplate": "RijksICTGilde/zad-actions",
+      "matchStrings": [
+        "uses:\\s*https://github\\.com/RijksICTGilde/zad-actions/[a-z-]+@(?<currentDigest>[0-9a-f]{40})\\s*#\\s*(?<currentValue>v[0-9.]+)"
       ]
     }
   ]
