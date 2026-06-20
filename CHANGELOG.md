@@ -23,6 +23,9 @@ gedocumenteerd.
   dompurify security-bump.
 - Renovate bumpt Postgres niet meer voorbij major 17 (`allowedVersions <18`):
   ZAD draait op 17, dev-compose blijft gelijk tot ZAD meegaat.
+- Security-bumps: msgpack 1.1.2 -> 1.2.1 (GHSA-6v7p-g79w-8964) en
+  pydantic-settings 2.13.1 -> 2.14.2 (GHSA-4xgf-cpjx-pc3j), zodat de
+  fail-closed pip-audit-stap groen blijft.
 
 ## [v2026.6.16]
 
