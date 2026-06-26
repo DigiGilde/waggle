@@ -61,6 +61,10 @@ gedocumenteerd.
   een geslaagde release). PR's draaien `test-build` (build + scan, geen push),
   main pusht `:latest` via `publish-main`; de container-build zelf is een
   herbruikbare workflow (`_container-build`).
+- Security-bumps tegen verse advisories: joserfc 1.6.5 -> 1.7.1
+  (CVE-2026-48990) en, via npm-overrides, linkify-it 5.0.0 -> 5.0.1
+  (GHSA-22p9-wv53-3rq4) + markdown-it 14.1.1 -> 14.2.0 (GHSA-6v5v-wf23-fmfq),
+  zodat de fail-closed npm-/pip-audit-stappen weer groen zijn.
 
 ## [v2026.6.16]
 
