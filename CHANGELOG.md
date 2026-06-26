@@ -24,6 +24,9 @@ gedocumenteerd.
 - Op smalle schermen klapt de bron-breadcrumb op een kaart in tot `… > kanaal`;
   de `…` opent server + team in een dropdown. Lange kanaalnamen kappen af met
   een ellipsis, zodat de kaart-acties niet meer buiten de kaart vallen.
+- De geplande/mislukte-berichten-lijst stapelt op smalle schermen in één kolom
+  (tijd, bericht, acties onder elkaar) i.p.v. een vaste 3-koloms-grid die de
+  inhoud buiten de kaart duwde.
 
 ### Onder de motorkap
 

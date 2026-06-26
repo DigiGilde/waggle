@@ -195,6 +195,22 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   opacity: 0.6;
 }
 
+/* Narrow screens: the fixed 3-column grid squeezes the body and pushes the
+   action buttons off-edge. Stack into one column instead — time as a compact
+   header, body full-width, actions below. */
+@media (max-width: 700px) {
+  .row {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+  .timeCol {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+}
+
 .timeCol {
   display: flex;
   flex-direction: column;
