@@ -69,6 +69,13 @@ Gebruik in alle gegenereerde tekst (UI-strings, PR-beschrijvingen, code-comments
 commit-messages, issue-bodies) een **ASCII-hyphen `-`**, niet een em-dash `—`
 of en-dash `–`. Geldt voor zowel Dutch UI-tekst als English code-comments.
 
+### Code-comments: kort, Engels, alleen indien nodig
+
+Comments in het Engels, kort, en alleen waar ze iets toevoegen dat de code
+zelf niet vertelt (een waarom, een gotcha, een niet-voor-de-hand-liggende
+constraint). Geen meerregelige rationale-blokken, geen comment die de regel
+eronder herhaalt. Twijfel je of een comment nodig is? Laat 'm weg.
+
 ### Font-size: default base, niet sm
 
 **Bodytekst krijgt geen `font-size: var(--text-sm)`.** Ergonomie + lezbaarheid:
@@ -218,6 +225,9 @@ toe in de FastAPI-lifespan en bootstrapt de synthetic dev-user als
   CI/security/deps/infra, een eigen `### kop` voor gebruiker-zichtbare features.
   Werk 'm bij in dezelfde PR als de wijziging. `git log` blijft leidend voor
   fijnmazige historie; de CHANGELOG is de leesbare samenvatting.
+- **Kort en bondig**: release-notes/CHANGELOG-entries zijn beknopt - één
+  zin per wijziging waar het kan. Geen uitweidende uitleg; details horen in
+  `git log` / PR-beschrijving, niet in de notes.
 
 ## Changelog & releases
 

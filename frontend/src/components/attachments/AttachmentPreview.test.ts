@@ -57,14 +57,17 @@ describe('AttachmentPreview - image rendering', () => {
     const onOpenImages = vi.fn();
     const attachments = makeImages(4);
     const wrapper = mount(AttachmentPreview, {
-      props: { attachments, onOpenImages },
+      props: { attachments, onOpenImages, accountId: 'acc-1' },
     });
     const thumbButtons = wrapper.findAll('button');
     await thumbButtons[2].trigger('click');
     expect(onOpenImages).toHaveBeenCalledTimes(1);
     const [imgsArg, indexArg] = onOpenImages.mock.calls[0];
     expect(imgsArg).toHaveLength(4);
-    expect(imgsArg[2]).toEqual({ src: '/api/mm/file/img2', alt: 'image-2.png' });
+    expect(imgsArg[2]).toEqual({
+      src: '/api/mm/file/img2?account_id=acc-1',
+      alt: 'image-2.png',
+    });
     expect(indexArg).toBe(2);
   });
 
@@ -88,6 +91,28 @@ describe('AttachmentPreview - image rendering', () => {
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
     expect(wrapper.findAll('img').length).toBe(3);
     expect(wrapper.findAll('button').length).toBe(0);
+  });
+});
+
+describe('AttachmentPreview - account_id threading', () => {
+  // The /api/mm/file/{id} proxy requires an account_id query param (per-MM-
+  // server isolation). Without it the request 422s and the preview is blank.
+  it('appends account_id to image thumb src', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makeImages(1), accountId: 'acc-9' },
+    });
+    expect(wrapper.find('img').attributes('src')).toBe(
+      '/api/mm/file/img0?account_id=acc-9',
+    );
+  });
+
+  it('appends account_id to file chip href', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(1), accountId: 'acc-9' },
+    });
+    expect(wrapper.find('a').attributes('href')).toBe(
+      '/api/mm/file/pdf0?account_id=acc-9',
+    );
   });
 });
 

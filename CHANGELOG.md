@@ -5,6 +5,10 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Opgelost
+
+- Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.
+
 ### Onder de motorkap
 
 - Renovate krijgt een github.com-token (`RENOVATE_GITHUB_COM_TOKEN`) voor

@@ -117,6 +117,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
       />
       <AttachmentPreview
         :attachments="mmData?.attachments"
+        :account-id="card?.account_id"
         :class="$style.attachments"
       />
       <span :class="$style.snippet">

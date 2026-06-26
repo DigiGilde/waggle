@@ -356,7 +356,11 @@ const isDimmed = computed(() => {
         @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
       />
 
-      <AttachmentPreview :attachments="sd.attachments" :on-open-images="openImages" />
+      <AttachmentPreview
+        :attachments="sd.attachments"
+        :account-id="card.account_id"
+        :on-open-images="openImages"
+      />
 
       <div v-if="cleanupFailed" :class="$style.warnPill">
         <span>

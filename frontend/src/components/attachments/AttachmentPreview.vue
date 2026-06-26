@@ -33,6 +33,9 @@ import { computed } from 'vue';
 
 const props = defineProps<{
   attachments?: MattermostAttachment[];
+  // Required by the /api/mm/file proxy for per-MM-server isolation; without
+  // it the request 422s and the thumbnail/download is blank.
+  accountId?: string | null;
   onOpenImages?: (images: LightboxImage[], startIndex: number) => void;
   class?: string;
 }>();
@@ -42,9 +45,13 @@ const images = computed(() => list.value.filter((a) => attachmentKind(a) === 'im
 const nonImages = computed(() => list.value.filter((a) => attachmentKind(a) !== 'image'));
 const hasContent = computed(() => images.value.length > 0 || nonImages.value.length > 0);
 
+function fileUrl(id: string): string {
+  return `/api/mm/file/${id}?account_id=${props.accountId ?? ''}`;
+}
+
 const allImagesAsLightbox = computed<LightboxImage[]>(() =>
   images.value.map((img) => ({
-    src: `/api/mm/file/${img.id}`,
+    src: fileUrl(img.id),
     alt: img.name || 'bijlage',
   })),
 );
@@ -84,7 +91,7 @@ function openAtIndex(index: number, e: MouseEvent) {
         >
           <img
             :class="$style.attachmentThumb"
-            :src="`/api/mm/file/${img.id}`"
+            :src="fileUrl(img.id)"
             :alt="img.name || 'bijlage'"
             loading="lazy"
           />
@@ -95,7 +102,7 @@ function openAtIndex(index: number, e: MouseEvent) {
           v-for="img in visibleImages"
           :key="img.id"
           :class="$style.attachmentThumb"
-          :src="`/api/mm/file/${img.id}`"
+          :src="fileUrl(img.id)"
           :alt="img.name || 'bijlage'"
           loading="lazy"
         />
@@ -120,7 +127,7 @@ function openAtIndex(index: number, e: MouseEvent) {
       <a
         v-for="att in visibleFiles"
         :key="att.id"
-        :href="`/api/mm/file/${att.id}`"
+        :href="fileUrl(att.id)"
         target="_blank"
         rel="noopener noreferrer"
         :class="$style.fileChip"
