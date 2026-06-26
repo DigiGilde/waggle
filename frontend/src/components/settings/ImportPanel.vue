@@ -195,226 +195,276 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
 <template>
   <div :class="$style.panel">
-    <nldd-title size="5">
-      <h3>Importeren</h3>
-    </nldd-title>
-    <p :class="$style.stepIndicator">Stap {{ stepNumber }} van {{ totalSteps }}</p>
-
-    <!-- Step 1: Select -->
-    <template v-if="step === 'select'">
-      <label for="import-file-input">Bestand selecteren</label>
-      <input
-        id="import-file-input"
-        type="file"
-        accept="application/json,.json"
-        :disabled="pending"
-        @change="(e: Event) => {
-          const f = (e.target as HTMLInputElement).files?.[0];
-          if (f) handleFile(f);
-        }"
-      />
-
-      <template v-if="showRecoveryKeyField">
-        <label for="import-recovery-key">Herstelcode</label>
-        <!-- Niet :disabled tijdens pending: de error-handler focust dit veld
-             terwijl pending nog true is; een disabled veld is niet focusbaar. -->
-        <input
-          id="import-recovery-key"
-          ref="recoveryKeyInputRef"
-          type="password"
-          :value="recoveryKey"
-          class="font-mono"
-          @input="(e: Event) => recoveryKey = (e.target as HTMLInputElement).value"
-        />
-      </template>
-
-      <nldd-form-field
-        v-if="mode === 'settings'"
-        label="Wat moet er gebeuren?"
-      >
-        <nldd-radio-button-group
-          name="import-mode"
-          :disabled="pending"
-          @change="(e: Event) => { const v = (e as CustomEvent<{ value: string }>).detail?.value; if (v === 'merge' || v === 'replace') importMode = v; }"
-        >
-          <nldd-radio-button-field
-            value="merge"
-            label="Samenvoegen. Voegt nieuwe kaarten toe, behoudt bestaande"
-            :checked="importMode === 'merge'"
-          />
-          <nldd-radio-button-field
-            value="replace"
-            label="Vervang alles. Verwijdert alle huidige data eerst"
-            :checked="importMode === 'replace'"
-          />
-        </nldd-radio-button-group>
-      </nldd-form-field>
-
-      <p v-if="error" :class="$style.error" role="alert">{{ error }}</p>
-
-      <nldd-button-group orientation="horizontal">
-        <nldd-button
-          variant="primary"
-          text="Start import"
-          :loading="pending"
-          :disabled="!bundle"
-          @click="onNextFromSelect"
-        />
-      </nldd-button-group>
-    </template>
-
-    <!-- Step 2: Preview -->
-    <template v-if="step === 'preview' && diff">
-      <div role="status" aria-live="polite" class="visually-hidden">
-        Voorvertoning geladen
-      </div>
-
-      <div v-if="diff.replaced_existing" role="alert" :class="$style.warning">
-        <nldd-icon name="exclamation-triangle" size="xl" aria-hidden="true" />
-        <span>
-          Let op: je huidige {{ diff.replaced_existing.cards }} items inclusief
-          {{ diff.replaced_existing.drafts ?? 0 }} concept berichten,
-          {{ diff.replaced_existing.scheduled ?? 0 }} geplande berichten en
-          {{ diff.replaced_existing.notes ?? 0 }} notities worden verwijderd als je deze import uitvoert. Dit kan
-          niet ongedaan gemaakt worden.
-        </span>
-      </div>
-
-      <p v-if="isEmpty">De bundel bevat geen wijzigingen ten opzichte van je huidige werkruimte.</p>
-      <template v-else>
-        <h4 :class="$style.summaryHeading">Wat we gaan doen</h4>
-        <ul :class="$style.summary">
-          <li>
-            {{ diff.cards.added }} kaarten worden toegevoegd
-            <template v-if="diff.cards.skipped_existing > 0">
-              , {{ diff.cards.skipped_existing }} bestaan al en worden overgeslagen
-            </template>
-          </li>
-          <li v-if="hasDraftsChanges">
-            {{ previewDrafts.added }} concept berichten worden toegevoegd
-            <template v-if="previewDrafts.skipped_existing > 0">
-              , {{ previewDrafts.skipped_existing }} bestaan al en worden overgeslagen
-            </template>
-          </li>
-          <li v-if="hasScheduledChanges">
-            {{ previewScheduled.added }} geplande berichten worden toegevoegd
-            <template v-if="previewScheduled.skipped_existing > 0">
-              , {{ previewScheduled.skipped_existing }} bestaan al en worden overgeslagen
-            </template>
-            <template v-if="previewScheduled.schedule_expired > 0">
-              , waarvan {{ previewScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd worden
-            </template>
-          </li>
-        </ul>
-      </template>
-
-      <div v-if="diff.settings_diff.length > 0">
-        <p>Voorkeuren in de bundel verschillen van je huidige:</p>
-        <table :class="$style.diffTable">
-          <thead>
-            <tr>
-              <th scope="col"><span class="visually-hidden">Toepassen</span></th>
-              <th scope="col">Instelling</th>
-              <th scope="col">Huidig</th>
-              <th scope="col">In bundel</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="entry in diff.settings_diff" :key="entry.key">
-              <td>
-                <input
-                  type="checkbox"
-                  :id="`apply-${entry.key}`"
-                  :aria-label="`Toepassen: ${entry.key}`"
-                  :checked="applySettings.includes(entry.key)"
-                  :disabled="pending"
-                  @change="(e: Event) => toggleApplySetting(entry.key, (e.target as HTMLInputElement).checked)"
-                />
-              </td>
-              <td>
-                <label :for="`apply-${entry.key}`">{{ settingLabel(entry.key) }}</label>
-              </td>
-              <td>{{ humanizeValue(entry.key, entry.current) }}</td>
-              <td>{{ humanizeValue(entry.key, entry.in_bundle) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <template v-if="effectiveMode === 'replace' && !isEmpty">
-        <p>
-          Typ <strong>{{ REPLACE_CONFIRM_TEXT }}</strong> om te bevestigen.
-        </p>
-        <nldd-text-field
-          id="replace-confirm-input"
-          :accessible-label="`Typ ${REPLACE_CONFIRM_TEXT} om te bevestigen`"
-          autocapitalize="characters"
-          autocomplete="off"
-          :value="replaceConfirm"
-          :disabled="pending"
-          @input="(e: CustomEvent<{ value: string }>) => replaceConfirm = e.detail?.value ?? (e.target as HTMLInputElement).value"
-        />
-      </template>
-
-      <p v-if="error" :class="$style.error" role="alert">{{ error }}</p>
-
-      <nldd-button-group orientation="horizontal">
-        <nldd-button
-          variant="neutral-base"
-          text="Terug"
-          @click="() => step = 'select'"
-        />
-        <nldd-button
-          v-if="!isEmpty"
-          :variant="effectiveMode === 'replace' ? 'destructive' : 'primary'"
-          text="Importeer"
-          :loading="pending"
-          :disabled="effectiveMode === 'replace' && replaceConfirm !== REPLACE_CONFIRM_TEXT"
-          @click="onImport"
-        />
-      </nldd-button-group>
-    </template>
-
-    <!-- Step 3: Done -->
-    <template v-if="step === 'done' && result">
-      <div role="status" aria-live="polite" :class="$style.successBanner">
-        Import voltooid
-      </div>
-      <h4 :class="$style.summaryHeading">Wat we hebben gedaan</h4>
-      <ul :class="$style.summary">
-        <li>{{ result.cards.added }} kaarten toegevoegd</li>
-        <li>{{ doneDrafts.added }} concept berichten toegevoegd</li>
-        <li>
-          {{ doneScheduled.added }} geplande berichten toegevoegd
-          <template v-if="doneScheduled.schedule_expired > 0">
-            , waarvan {{ doneScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd
-          </template>
-        </li>
-        <li v-if="result.settings_applied.length > 0">{{ result.settings_applied.length }} voorkeuren bijgewerkt</li>
-      </ul>
-      <nldd-button-group orientation="horizontal">
-        <nldd-button variant="primary" text="Sluiten" @click="resetWizard" />
-      </nldd-button-group>
-    </template>
-
+    <!-- Overlay mode: the indicator wraps the wizard, dims it behind a frosted
+         backdrop and makes it inert while loading. Toggled via `complete`. -->
     <nldd-activity-indicator
-      v-if="pending"
-      backdrop
+      :complete="!pending"
       show-text
       :text="step === 'select' ? 'Controleren...' : 'Importeren...'"
-      :class="$style.loadingOverlay"
-    />
+    >
+      <div>
+        <nldd-title size="5">
+          <h3>Importeren</h3>
+        </nldd-title>
+        <p :class="$style.stepIndicator">
+          Stap {{ stepNumber }} van {{ totalSteps }}
+        </p>
+
+        <!-- Step 1: Select -->
+        <template v-if="step === 'select'">
+          <label for="import-file-input">Bestand selecteren</label>
+          <input
+            id="import-file-input"
+            type="file"
+            accept="application/json,.json"
+            :disabled="pending"
+            @change="(e: Event) => {
+              const f = (e.target as HTMLInputElement).files?.[0];
+              if (f) handleFile(f);
+            }"
+          >
+
+          <template v-if="showRecoveryKeyField">
+            <label for="import-recovery-key">Herstelcode</label>
+            <!-- Niet :disabled tijdens pending: de error-handler focust dit veld
+             terwijl pending nog true is; een disabled veld is niet focusbaar. -->
+            <input
+              id="import-recovery-key"
+              ref="recoveryKeyInputRef"
+              type="password"
+              :value="recoveryKey"
+              class="font-mono"
+              @input="(e: Event) => recoveryKey = (e.target as HTMLInputElement).value"
+            >
+          </template>
+
+          <nldd-form-field
+            v-if="mode === 'settings'"
+            label="Wat moet er gebeuren?"
+          >
+            <nldd-radio-button-group
+              name="import-mode"
+              :disabled="pending"
+              @change="(e: Event) => { const v = (e as CustomEvent<{ value: string }>).detail?.value; if (v === 'merge' || v === 'replace') importMode = v; }"
+            >
+              <nldd-radio-button-field
+                value="merge"
+                label="Samenvoegen. Voegt nieuwe kaarten toe, behoudt bestaande"
+                :checked="importMode === 'merge'"
+              />
+              <nldd-radio-button-field
+                value="replace"
+                label="Vervang alles. Verwijdert alle huidige data eerst"
+                :checked="importMode === 'replace'"
+              />
+            </nldd-radio-button-group>
+          </nldd-form-field>
+
+          <p
+            v-if="error"
+            :class="$style.error"
+            role="alert"
+          >
+            {{ error }}
+          </p>
+
+          <nldd-button-group orientation="horizontal">
+            <nldd-button
+              variant="primary"
+              text="Start import"
+              :loading="pending"
+              :disabled="!bundle"
+              @click="onNextFromSelect"
+            />
+          </nldd-button-group>
+        </template>
+
+        <!-- Step 2: Preview -->
+        <template v-if="step === 'preview' && diff">
+          <div
+            role="status"
+            aria-live="polite"
+            class="visually-hidden"
+          >
+            Voorvertoning geladen
+          </div>
+
+          <div
+            v-if="diff.replaced_existing"
+            role="alert"
+            :class="$style.warning"
+          >
+            <nldd-icon
+              name="exclamation-triangle"
+              size="xl"
+              aria-hidden="true"
+            />
+            <span>
+              Let op: je huidige {{ diff.replaced_existing.cards }} items inclusief
+              {{ diff.replaced_existing.drafts ?? 0 }} concept berichten,
+              {{ diff.replaced_existing.scheduled ?? 0 }} geplande berichten en
+              {{ diff.replaced_existing.notes ?? 0 }} notities worden verwijderd als je deze import uitvoert. Dit kan
+              niet ongedaan gemaakt worden.
+            </span>
+          </div>
+
+          <p v-if="isEmpty">
+            De bundel bevat geen wijzigingen ten opzichte van je huidige werkruimte.
+          </p>
+          <template v-else>
+            <h4 :class="$style.summaryHeading">
+              Wat we gaan doen
+            </h4>
+            <ul :class="$style.summary">
+              <li>
+                {{ diff.cards.added }} kaarten worden toegevoegd
+                <template v-if="diff.cards.skipped_existing > 0">
+                  , {{ diff.cards.skipped_existing }} bestaan al en worden overgeslagen
+                </template>
+              </li>
+              <li v-if="hasDraftsChanges">
+                {{ previewDrafts.added }} concept berichten worden toegevoegd
+                <template v-if="previewDrafts.skipped_existing > 0">
+                  , {{ previewDrafts.skipped_existing }} bestaan al en worden overgeslagen
+                </template>
+              </li>
+              <li v-if="hasScheduledChanges">
+                {{ previewScheduled.added }} geplande berichten worden toegevoegd
+                <template v-if="previewScheduled.skipped_existing > 0">
+                  , {{ previewScheduled.skipped_existing }} bestaan al en worden overgeslagen
+                </template>
+                <template v-if="previewScheduled.schedule_expired > 0">
+                  , waarvan {{ previewScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd worden
+                </template>
+              </li>
+            </ul>
+          </template>
+
+          <div v-if="diff.settings_diff.length > 0">
+            <p>Voorkeuren in de bundel verschillen van je huidige:</p>
+            <table :class="$style.diffTable">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    <span class="visually-hidden">Toepassen</span>
+                  </th>
+                  <th scope="col">
+                    Instelling
+                  </th>
+                  <th scope="col">
+                    Huidig
+                  </th>
+                  <th scope="col">
+                    In bundel
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="entry in diff.settings_diff"
+                  :key="entry.key"
+                >
+                  <td>
+                    <input
+                      :id="`apply-${entry.key}`"
+                      type="checkbox"
+                      :aria-label="`Toepassen: ${entry.key}`"
+                      :checked="applySettings.includes(entry.key)"
+                      :disabled="pending"
+                      @change="(e: Event) => toggleApplySetting(entry.key, (e.target as HTMLInputElement).checked)"
+                    >
+                  </td>
+                  <td>
+                    <label :for="`apply-${entry.key}`">{{ settingLabel(entry.key) }}</label>
+                  </td>
+                  <td>{{ humanizeValue(entry.key, entry.current) }}</td>
+                  <td>{{ humanizeValue(entry.key, entry.in_bundle) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <template v-if="effectiveMode === 'replace' && !isEmpty">
+            <p>
+              Typ <strong>{{ REPLACE_CONFIRM_TEXT }}</strong> om te bevestigen.
+            </p>
+            <nldd-text-field
+              id="replace-confirm-input"
+              :accessible-label="`Typ ${REPLACE_CONFIRM_TEXT} om te bevestigen`"
+              autocapitalize="characters"
+              autocomplete="off"
+              :value="replaceConfirm"
+              :disabled="pending"
+              @input="(e: CustomEvent<{ value: string }>) => replaceConfirm = e.detail?.value ?? (e.target as HTMLInputElement).value"
+            />
+          </template>
+
+          <p
+            v-if="error"
+            :class="$style.error"
+            role="alert"
+          >
+            {{ error }}
+          </p>
+
+          <nldd-button-group orientation="horizontal">
+            <nldd-button
+              variant="neutral-base"
+              text="Terug"
+              @click="() => step = 'select'"
+            />
+            <nldd-button
+              v-if="!isEmpty"
+              :variant="effectiveMode === 'replace' ? 'destructive' : 'primary'"
+              text="Importeer"
+              :loading="pending"
+              :disabled="effectiveMode === 'replace' && replaceConfirm !== REPLACE_CONFIRM_TEXT"
+              @click="onImport"
+            />
+          </nldd-button-group>
+        </template>
+
+        <!-- Step 3: Done -->
+        <template v-if="step === 'done' && result">
+          <div
+            role="status"
+            aria-live="polite"
+            :class="$style.successBanner"
+          >
+            Import voltooid
+          </div>
+          <h4 :class="$style.summaryHeading">
+            Wat we hebben gedaan
+          </h4>
+          <ul :class="$style.summary">
+            <li>{{ result.cards.added }} kaarten toegevoegd</li>
+            <li>{{ doneDrafts.added }} concept berichten toegevoegd</li>
+            <li>
+              {{ doneScheduled.added }} geplande berichten toegevoegd
+              <template v-if="doneScheduled.schedule_expired > 0">
+                , waarvan {{ doneScheduled.schedule_expired }} verlopen en als verzendprobleem gemarkeerd
+              </template>
+            </li>
+            <li v-if="result.settings_applied.length > 0">
+              {{ result.settings_applied.length }} voorkeuren bijgewerkt
+            </li>
+          </ul>
+          <nldd-button-group orientation="horizontal">
+            <nldd-button
+              variant="primary"
+              text="Sluiten"
+              @click="resetWizard"
+            />
+          </nldd-button-group>
+        </template>
+      </div>
+    </nldd-activity-indicator>
   </div>
 </template>
 
 <style module>
 .panel {
   position: relative;
-}
-
-.loadingOverlay {
-  position: absolute;
-  inset: 0;
 }
 
 .stepIndicator {

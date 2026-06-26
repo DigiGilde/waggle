@@ -22,11 +22,11 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
-- NLDD design-system 0.8.56 -> 0.8.62 (geen breaking changes). Statuslabels en
-  laad-indicatoren gebruiken nu `nldd-tag` / `nldd-activity-indicator` en de
-  nieuwe button-variant `neutral-base`; de dark-mode tag-fix komt mee.
-- Toegankelijkheid: de laad-overlay vergrendelt de inhoud ook voor toetsenbord
-  en schermlezer (`inert` / `:disabled`), niet alleen visueel (WCAG 2.4.3).
+- NLDD design-system 0.8.56 -> 0.8.63. Statuslabels en laad-indicatoren
+  gebruiken nu `nldd-tag` / `nldd-activity-indicator` en de button-variant
+  `neutral-base`; de dark-mode tag-fix komt mee.
+- Im-/export-laad-overlay volgt de 0.8.63 overlay-mode: content in het
+  default-slot, de indicator regelt zelf het dimmen en `inert` (WCAG 2.4.3).
 - `.claude/CLAUDE.md`: `nldd-button`-variantlijst aangevuld en de verouderde
   "alle iconen zijn Lucide"-claim gecorrigeerd naar `nldd-icon`.
 - Renovate krijgt een github.com-token (`RENOVATE_GITHUB_COM_TOKEN`) voor

@@ -62,42 +62,56 @@ function onConfirmModalDownload() {
 
 <template>
   <div :class="$style.panel">
-    <!-- inert while pending: non-interactive for keyboard/AT, not just dimmed. -->
-    <div :inert="pending">
-      <nldd-title size="5">
-        <h3>Exporteren</h3>
-      </nldd-title>
-      <p :class="$style.body">
-        Download een bestand met al je kaarten, notities en voorkeuren.
-        Je Mattermost-token komt niet in de export, andere instellingen wel.
-      </p>
+    <!-- Overlay mode: the indicator wraps the content, dims it behind a frosted
+         backdrop and makes it inert while loading. Toggled via `complete`. -->
+    <nldd-activity-indicator
+      :complete="!pending"
+      show-text
+      text="Exporteren..."
+    >
+      <div>
+        <nldd-title size="5">
+          <h3>Exporteren</h3>
+        </nldd-title>
+        <p :class="$style.body">
+          Download een bestand met al je kaarten, notities en voorkeuren.
+          Je Mattermost-token komt niet in de export, andere instellingen wel.
+        </p>
 
-      <div :class="$style.checkboxWithHelp">
-        <nldd-checkbox-field
-          label="Versleutel met herstelcode"
-          :checked="encrypt"
-          aria-describedby="encrypt-help"
-          @change="(e: Event) => encrypt = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
-        />
-        <p id="encrypt-help" :class="$style.help">
-          Het bestand wordt versleuteld met een eenmalig getoonde herstelcode. Zonder die code kun je het bestand later niet meer importeren.
+        <div :class="$style.checkboxWithHelp">
+          <nldd-checkbox-field
+            label="Versleutel met herstelcode"
+            :checked="encrypt"
+            aria-describedby="encrypt-help"
+            @change="(e: Event) => encrypt = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
+          />
+          <p
+            id="encrypt-help"
+            :class="$style.help"
+          >
+            Het bestand wordt versleuteld met een eenmalig getoonde herstelcode. Zonder die code kun je het bestand later niet meer importeren.
+          </p>
+        </div>
+
+        <nldd-button-group orientation="horizontal">
+          <nldd-button
+            variant="primary"
+            text="Genereer & download"
+            end-icon="export"
+            :loading="pending"
+            @click="onExport"
+          />
+        </nldd-button-group>
+
+        <p
+          v-if="error"
+          :class="$style.error"
+          role="alert"
+        >
+          {{ error }}
         </p>
       </div>
-
-      <nldd-button-group orientation="horizontal">
-        <nldd-button
-          variant="primary"
-          text="Genereer & download"
-          end-icon="export"
-          :loading="pending"
-          @click="onExport"
-        />
-      </nldd-button-group>
-
-      <p v-if="error" :class="$style.error" role="alert">
-        {{ error }}
-      </p>
-    </div>
+    </nldd-activity-indicator>
 
     <RecoveryKeyModal
       v-if="pendingDownload"
@@ -105,25 +119,12 @@ function onConfirmModalDownload() {
       :on-confirm-download="onConfirmModalDownload"
       :on-cancel="() => pendingDownload = null"
     />
-
-    <nldd-activity-indicator
-      v-if="pending"
-      backdrop
-      show-text
-      text="Exporteren..."
-      :class="$style.loadingOverlay"
-    />
   </div>
 </template>
 
 <style module>
 .panel {
   position: relative;
-}
-
-.loadingOverlay {
-  position: absolute;
-  inset: 0;
 }
 
 .body {
