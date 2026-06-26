@@ -98,6 +98,7 @@ onBeforeUnmount(() => {
     <nldd-menu
       ref="menuRef"
       placement="bottom"
+      width="220px"
       @select="onMenuSelect"
     >
       <nldd-menu-item value="inbox" text="Inbox" icon="inbox" />

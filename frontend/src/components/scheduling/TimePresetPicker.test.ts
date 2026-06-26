@@ -204,6 +204,39 @@ describe('TimePresetPicker', () => {
     document.body.removeChild(container);
   });
 
+  // Regression: the menu is position:fixed, so it must be placed at the
+  // trigger's VIEWPORT rect (getBoundingClientRect), never offset by
+  // window.scrollY/scrollX. Adding the scroll offset put the menu off-screen
+  // whenever the page was scrolled (e.g. a long card in the detail modal).
+  it('positions the above-menu at the trigger viewport rect, ignoring page scroll', async () => {
+    const triggerEl = document.createElement('button');
+    triggerEl.getBoundingClientRect = () =>
+      ({ top: 200, bottom: 230, left: 100, right: 140, width: 40, height: 30, x: 100, y: 200, toJSON() {} }) as DOMRect;
+    document.body.appendChild(triggerEl);
+
+    const origX = window.scrollX;
+    const origY = window.scrollY;
+    Object.defineProperty(window, 'scrollX', { value: 0, configurable: true });
+    Object.defineProperty(window, 'scrollY', { value: 500, configurable: true });
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor: 'above' as const, triggerRef: triggerEl },
+      attachTo: document.body,
+    });
+    await wrapper.vm.$nextTick();
+
+    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    expect(menu).toBeTruthy();
+    // top = rect.top - GAP(4) = 196px. With the bug it was 200 + 500 = 696px.
+    expect(menu.style.top).toBe('196px');
+    expect(menu.style.left).toBe('100px');
+
+    wrapper.unmount();
+    document.body.removeChild(triggerEl);
+    Object.defineProperty(window, 'scrollX', { value: origX, configurable: true });
+    Object.defineProperty(window, 'scrollY', { value: origY, configurable: true });
+  });
+
   it('Escape inside the date input goes back to presets without closing the menu', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },

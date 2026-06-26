@@ -202,7 +202,8 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
       show-text
       :text="step === 'select' ? 'Controleren...' : 'Importeren...'"
     >
-      <div>
+      <!-- Restores the vertical rhythm the page gap-rule can't reach here. -->
+      <div :class="$style.stack">
         <nldd-title size="5">
           <h3>Importeren</h3>
         </nldd-title>
@@ -465,6 +466,12 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 <style module>
 .panel {
   position: relative;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .stepIndicator {

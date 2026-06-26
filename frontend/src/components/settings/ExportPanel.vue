@@ -69,7 +69,9 @@ function onConfirmModalDownload() {
       show-text
       text="Exporteren..."
     >
-      <div>
+      <!-- The page's `.body nldd-card > *` gap rule only reaches .panel; this
+           wrapper restores the vertical rhythm for the content one level down. -->
+      <div :class="$style.stack">
         <nldd-title size="5">
           <h3>Exporteren</h3>
         </nldd-title>
@@ -97,7 +99,6 @@ function onConfirmModalDownload() {
           <nldd-button
             variant="primary"
             text="Genereer & download"
-            end-icon="export"
             :loading="pending"
             @click="onExport"
           />
@@ -125,6 +126,12 @@ function onConfirmModalDownload() {
 <style module>
 .panel {
   position: relative;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
 }
 
 .body {

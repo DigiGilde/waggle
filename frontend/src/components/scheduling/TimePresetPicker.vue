@@ -15,9 +15,9 @@
   send dropdown anchored to the chevron).
 
   Rendering: the menu is Teleported to <body> so it escapes any overflow:hidden
-  ancestor (notably NLDD card's inner shadow-DOM clip). Position is computed
-  from the triggerRef's getBoundingClientRect + window scroll offset so the
-  menu still visually anchors to its trigger.
+  ancestor (notably NLDD card's inner shadow-DOM clip). It is position:fixed and
+  anchored to the triggerRef's getBoundingClientRect (viewport coords); no scroll
+  offset is added, so it stays anchored even when the page is scrolled.
 -->
 <script setup lang="ts">
 import { computed, ref, watch, watchEffect, onMounted, onBeforeUnmount, nextTick, useId } from 'vue';
@@ -127,14 +127,17 @@ function computePos() {
   const vw = window.innerWidth;
 
   if (props.anchor === 'above') {
-    // Menu opens upward, left-aligned with the trigger.
-    let left = rect.left + window.scrollX;
+    // Menu opens upward, left-aligned with the trigger. The menu is
+    // position:fixed, so coordinates are viewport-relative — same as
+    // getBoundingClientRect. Do NOT add window.scrollX/Y or the menu lands
+    // off-screen whenever the page is scrolled (e.g. a long card in the modal).
+    let left = rect.left;
     // Clamp right edge within viewport.
     if (left + MENU_MIN_WIDTH > vw) {
       left = Math.max(0, vw - MENU_MIN_WIDTH - 8);
     }
     menuPos.value = {
-      top: rect.top + window.scrollY - GAP, // will be converted to bottom via CSS
+      top: rect.top - GAP, // will be converted to bottom via CSS
       left,
     };
   } else {
