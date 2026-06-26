@@ -132,9 +132,38 @@ async def post_one(post_id: str) -> Response | dict[str, Any]:
 
 @app.get("/api/v4/posts/{post_id}/thread")
 async def post_thread(post_id: str) -> dict[str, Any]:
-    if post_id not in _posts:
-        return {"order": [], "posts": {}}
-    return {"order": [post_id], "posts": {post_id: _posts[post_id]}}
+    if post_id in _posts:
+        return {"order": [post_id], "posts": {post_id: _posts[post_id]}}
+    # Fabricate a thread for any unknown id (e.g. dev-seed post ids) so the
+    # thread UI is testable against fake-mm without matching seed data.
+    now_ms = int(time.time() * 1000)
+    root = {
+        "id": post_id,
+        "channel_id": _CHANNELS[0]["id"],
+        "user_id": _AUTHORS[0]["id"],
+        "message": "Root van de thread (fake-mm).",
+        "create_at": now_ms - 120_000,
+        "update_at": now_ms - 120_000,
+        "root_id": "",
+        "reply_count": 2,
+    }
+    posts: dict[str, Any] = {post_id: root}
+    order = [post_id]
+    for i in range(2):
+        author = _AUTHORS[(i + 1) % len(_AUTHORS)]
+        rid = f"{post_id}-reply-{i + 1}"
+        posts[rid] = {
+            "id": rid,
+            "channel_id": _CHANNELS[0]["id"],
+            "user_id": author["id"],
+            "message": _SNIPPETS[i % len(_SNIPPETS)],
+            "create_at": now_ms - 60_000 + i * 1000,
+            "update_at": now_ms - 60_000 + i * 1000,
+            "root_id": post_id,
+            "reply_count": 0,
+        }
+        order.append(rid)
+    return {"order": order, "posts": posts}
 
 
 @app.post("/api/v4/users/ids")
