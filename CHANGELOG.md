@@ -21,6 +21,9 @@ gedocumenteerd.
 - Een thread laden toont nu een laad-animatie naast de tekst.
 - De "/"-zoeksneltoets staat als toetsenbord-hint in het menu (verborgen op
   apparaten zonder toetsenbord).
+- Op smalle schermen klapt de bron-breadcrumb op een kaart in tot `… > kanaal`;
+  de `…` opent server + team in een dropdown. Lange kanaalnamen kappen af met
+  een ellipsis, zodat de kaart-acties niet meer buiten de kaart vallen.
 
 ### Onder de motorkap
 

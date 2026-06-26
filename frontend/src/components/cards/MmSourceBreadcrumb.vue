@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { type MmScheme, parseMmLinks } from '../../lib/mmLinks';
 import type { MattermostSourceData } from '../../types/api';
@@ -18,49 +18,190 @@ function channelLabel(sd: MattermostSourceData): string {
 
 const mmLinks = computed(() => parseMmLinks(props.sd, props.scheme));
 const isDm = computed(() => props.sd.channel_type === 'D');
+
+// Leading crumbs (server, team) shown inline on desktop. On narrow screens
+// they collapse behind a "…" dropdown so the channel + card-actions still fit.
+const hiddenLevels = computed<{ label: string; url: string | null }[]>(() => {
+  if (isDm.value) return [];
+  const out: { label: string; url: string | null }[] = [];
+  if (props.server) out.push({ label: props.server, url: props.serverUrl ?? null });
+  if (props.sd.team_name) out.push({ label: props.sd.team_name, url: mmLinks.value?.teamUrl ?? null });
+  return out;
+});
+
+// Lightweight anchored dropdown, mirroring BubbleMenuButton/TimePresetPicker:
+// teleported to <body> (escapes the card's overflow clip), position:fixed just
+// below the trigger with a small gap, and always anchored — never a bottom
+// sheet. Closes on outside-click / Escape.
+const showLevels = ref(false);
+const triggerRef = ref<HTMLElement | null>(null);
+const menuRef = ref<HTMLElement | null>(null);
+
+function applyMenuPos() {
+  const menu = menuRef.value;
+  const trigger = triggerRef.value;
+  if (!menu || !trigger) return;
+  const r = trigger.getBoundingClientRect();
+  const GAP = 6;
+  const vw = window.innerWidth;
+  const width = menu.offsetWidth || 200;
+  let left = r.left;
+  if (left + width > vw - 8) left = Math.max(8, vw - width - 8);
+  // position:fixed -> viewport coords (no scroll offset). CSP-strict: set via
+  // the DOM API, not :style, which would emit a blocked inline style attribute.
+  menu.style.setProperty('top', `${r.bottom + GAP}px`);
+  menu.style.setProperty('left', `${left}px`);
+}
+
+function onDocPointer(e: Event) {
+  const t = e.target as Node;
+  if (menuRef.value?.contains(t) || triggerRef.value?.contains(t)) return;
+  showLevels.value = false;
+}
+function onDocKey(e: KeyboardEvent) {
+  if (e.key === 'Escape') showLevels.value = false;
+}
+
+function addListeners() {
+  document.addEventListener('mousedown', onDocPointer);
+  document.addEventListener('keydown', onDocKey);
+  window.addEventListener('resize', applyMenuPos);
+  window.addEventListener('scroll', applyMenuPos, true);
+}
+function removeListeners() {
+  document.removeEventListener('mousedown', onDocPointer);
+  document.removeEventListener('keydown', onDocKey);
+  window.removeEventListener('resize', applyMenuPos);
+  window.removeEventListener('scroll', applyMenuPos, true);
+}
+
+watch(showLevels, async (open) => {
+  if (open) {
+    await nextTick();
+    applyMenuPos();
+    addListeners();
+  } else {
+    removeListeners();
+  }
+});
+onBeforeUnmount(removeListeners);
 </script>
 
 <template>
-  <template v-if="server">
-    <a
-      v-if="serverUrl"
-      :href="serverUrl"
-      target="_blank"
-      rel="noopener noreferrer"
-      :class="$style.sourceLink"
-      @click.stop
-      @pointerdown.stop
-    >{{ server }}</a>
-    <span v-else>{{ server }}</span>
-    <span :class="$style.crumbSep" aria-hidden="true">&gt;</span>
+  <template v-if="isDm">
+    {{ `@${sd.author_username}` }}
   </template>
-  <template v-if="isDm">{{ `@${sd.author_username}` }}</template>
   <template v-else>
-    <template v-if="sd.team_name">
-      <a
-        v-if="mmLinks?.teamUrl"
-        :href="mmLinks.teamUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        :class="$style.sourceLink"
-        @click.stop
+    <!-- Narrow screens: collapse server/team behind a "…" dropdown. Hidden on
+         desktop via CSS. -->
+    <template v-if="hiddenLevels.length">
+      <button
+        ref="triggerRef"
+        type="button"
+        :class="$style.moreCrumb"
+        :aria-expanded="showLevels"
+        aria-haspopup="menu"
+        aria-label="Toon volledig bron-pad"
+        @click.stop="showLevels = !showLevels"
         @pointerdown.stop
-      >{{ sd.team_name }}</a>
-      <template v-else>{{ sd.team_name }}</template>
-      <span :class="$style.crumbSep" aria-hidden="true">&gt;</span>
+      >
+        <nldd-icon
+          name="ellipsis"
+          size="sm"
+          aria-hidden="true"
+        />
+      </button>
+      <span
+        :class="[$style.crumbSep, $style.moreSep]"
+        aria-hidden="true"
+      >&gt;</span>
+      <Teleport to="body">
+        <div
+          v-if="showLevels"
+          ref="menuRef"
+          :class="$style.levelsMenu"
+          role="menu"
+        >
+          <template
+            v-for="lvl in hiddenLevels"
+            :key="lvl.label"
+          >
+            <a
+              v-if="lvl.url"
+              :href="lvl.url"
+              target="_blank"
+              rel="noopener noreferrer"
+              :class="$style.levelLink"
+              role="menuitem"
+              @click.stop="showLevels = false"
+            >{{ lvl.label }}</a>
+            <span
+              v-else
+              :class="$style.levelLink"
+              role="menuitem"
+            >{{ lvl.label }}</span>
+          </template>
+        </div>
+      </Teleport>
     </template>
+
+    <!-- Desktop: full inline leading crumbs (hidden on narrow screens). -->
+    <span :class="$style.leading">
+      <template v-if="server">
+        <a
+          v-if="serverUrl"
+          :href="serverUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          :class="$style.sourceLink"
+          @click.stop
+          @pointerdown.stop
+        >{{ server }}</a>
+        <span v-else>{{ server }}</span>
+        <span
+          :class="$style.crumbSep"
+          aria-hidden="true"
+        >&gt;</span>
+      </template>
+      <template v-if="sd.team_name">
+        <a
+          v-if="mmLinks?.teamUrl"
+          :href="mmLinks.teamUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          :class="$style.sourceLink"
+          @click.stop
+          @pointerdown.stop
+        >{{ sd.team_name }}</a>
+        <template v-else>{{ sd.team_name }}</template>
+        <span
+          :class="$style.crumbSep"
+          aria-hidden="true"
+        >&gt;</span>
+      </template>
+    </span>
+
+    <!-- Current channel + optional thread crumb (always shown). -->
     <a
       v-if="mmLinks?.channelUrl"
       :href="mmLinks.channelUrl"
       target="_blank"
       rel="noopener noreferrer"
-      :class="$style.sourceLink"
+      :class="[$style.sourceLink, $style.channel]"
+      :title="channelLabel(sd)"
       @click.stop
       @pointerdown.stop
     >{{ channelLabel(sd) }}</a>
-    <template v-else>{{ channelLabel(sd) }}</template>
+    <span
+      v-else
+      :class="$style.channel"
+      :title="channelLabel(sd)"
+    >{{ channelLabel(sd) }}</span>
     <template v-if="sd.thread_root_id">
-      <span :class="$style.crumbSep" aria-hidden="true">&gt;</span>
+      <span
+        :class="$style.crumbSep"
+        aria-hidden="true"
+      >&gt;</span>
       <span :class="$style.threadCrumb">thread</span>
     </template>
   </template>
@@ -85,5 +226,70 @@ const isDm = computed(() => props.sd.channel_type === 'D');
 .threadCrumb {
   color: var(--semantics-content-secondary-color);
   font-style: italic;
+}
+
+/* Cap the channel name so a long one never pushes the card-actions off-edge;
+   a truncated name shows an ellipsis. Tighter on narrow screens where the
+   action icons compete for the same row. */
+.channel {
+  display: inline-block;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+/* Desktop: full trail inline; the collapse affordance is hidden. */
+.leading { display: contents; }
+.moreCrumb,
+.moreSep { display: none; }
+
+/* Teleported anchored dropdown (top-layer-ish via fixed + high z-index). */
+.levelsMenu {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  max-width: calc(100vw - var(--space-4) * 2);
+  padding: var(--space-1);
+  background: var(--semantics-surfaces-base-background-color);
+  border: 1px solid var(--semantics-dividers-color);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
+}
+.levelLink {
+  display: block;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  color: var(--semantics-content-color);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.levelLink:hover {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  color: var(--semantics-links-color);
+}
+
+/* Narrow screens: hide the inline leading crumbs, show the "…" trigger. */
+@media (max-width: 700px) {
+  .leading { display: none; }
+  .channel { max-width: min(9rem, 32vw); }
+  .moreCrumb {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    border: 0;
+    background: transparent;
+    color: var(--semantics-content-secondary-color);
+    cursor: pointer;
+    padding: 0 2px;
+    border-radius: var(--radius-sm);
+  }
+  .moreCrumb:hover { color: var(--semantics-links-color); }
+  .moreSep { display: inline; }
 }
 </style>

@@ -97,4 +97,39 @@ describe('MmSourceBreadcrumb', () => {
     });
     expect(wrapper.text()).toContain('#general');
   });
+
+  // Narrow-screen collapse: the leading levels (server, team) move behind a
+  // "more" trigger that opens them in a teleported dropdown. The trigger is
+  // always in the DOM; CSS hides it on desktop.
+  it('renders a collapse trigger that opens the leading levels in a menu', async () => {
+    const wrapper = mount(MmSourceBreadcrumb, {
+      props: {
+        sd: mkSd({ team_name: 'myteam', channel_display_name: 'General' }),
+        scheme: 'https',
+        server: 'Server A',
+        serverUrl: 'https://a.example.com',
+      },
+      attachTo: document.body,
+    });
+    const trigger = wrapper.find('button[aria-haspopup="menu"]');
+    expect(trigger.exists()).toBe(true);
+    // Menu (teleported to body) is closed until the trigger is clicked.
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+
+    await trigger.trigger('click');
+    await wrapper.vm.$nextTick();
+    const menu = document.querySelector('[role="menu"]');
+    expect(menu).toBeTruthy();
+    expect(menu!.textContent).toContain('Server A');
+    expect(menu!.textContent).toContain('myteam');
+
+    wrapper.unmount();
+  });
+
+  it('has no collapse trigger for DM channels', () => {
+    const wrapper = mount(MmSourceBreadcrumb, {
+      props: { sd: mkSd({ channel_type: 'D', author_username: 'bob' }), scheme: 'https' },
+    });
+    expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
+  });
 });
