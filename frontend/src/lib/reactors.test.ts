@@ -34,7 +34,7 @@ describe('sortReactorsMineFirst', () => {
 
 describe('buildSelfReactor', () => {
   it('reuses the current user when its id is known', () => {
-    const cu = mk({ user_id: 'me', display_name: 'Ik', avatar_version: 5, mine: true });
+    const cu = mk({ user_id: 'me', display_name: 'Ik', avatar_version: 5, mine: false });
     expect(buildSelfReactor(cu)).toEqual({ ...cu, mine: true });
   });
   it('falls back to an id-less placeholder', () => {

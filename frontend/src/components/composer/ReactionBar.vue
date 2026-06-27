@@ -79,7 +79,20 @@ function openFor(r: ReactionGroup, ev: Event) {
   activeAnchor.value = ev.currentTarget as HTMLElement;
 }
 
-onBeforeUnmount(cancelClose);
+// WCAG 1.4.13: allow Escape to dismiss a hover-opened popover (badge may not have focus).
+function onDocKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeNow();
+}
+
+watch(popoverVisible, (vis) => {
+  if (vis) document.addEventListener('keydown', onDocKeydown);
+  else document.removeEventListener('keydown', onDocKeydown);
+});
+
+onBeforeUnmount(() => {
+  cancelClose();
+  document.removeEventListener('keydown', onDocKeydown);
+});
 
 function apply(emoji: string, mineNext: boolean) {
   const self = buildSelfReactor(props.currentUser ?? null);
@@ -170,7 +183,6 @@ function handlePickerSelect(e: { name: string }) {
       v-if="popoverVisible && activeGroup && activeAnchor"
       :id="popoverId"
       :reactors="activeGroup.reactors ?? []"
-      :emoji="activeGroup.emoji"
       :account-id="accountId ?? null"
       :anchor="activeAnchor"
       @enter="cancelClose"

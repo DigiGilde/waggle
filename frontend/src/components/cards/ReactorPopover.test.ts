@@ -22,7 +22,7 @@ function mountPop(reactors: Reactor[], accountId: string | null = 'acc-1') {
   const anchor = document.createElement('button');
   document.body.appendChild(anchor);
   return mount(ReactorPopover, {
-    props: { id: 'pop-1', reactors, emoji: 'tada', accountId, anchor },
+    props: { id: 'pop-1', reactors, accountId, anchor },
   });
 }
 

@@ -154,12 +154,29 @@ describe('ReactionBar', () => {
   });
 
   it('closes the popover on Escape', async () => {
-    const wrapper = mountBar(withReactors);
+    const wrapper = mount(ReactionBar, {
+      props: withReactors,
+      attachTo: document.body,
+      global: { plugins: [VueQueryPlugin] },
+    });
     const badge = wrapper.find('[aria-label="tada 2"]');
-    await badge.trigger('focus');
+    // .focus() moves DOM focus (sets document.activeElement) and fires the focus event.
+    badge.element.focus();
     await nextTick();
     expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
     await badge.trigger('keydown', { key: 'Escape' });
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(document.activeElement).toBe(badge.element);
+    wrapper.unmount();
+  });
+
+  it('closes a hover-opened popover on Escape via document', async () => {
+    const wrapper = mountBar(withReactors);
+    await wrapper.find('[aria-label="tada 2"]').trigger('mouseenter');
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await nextTick();
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     wrapper.unmount();

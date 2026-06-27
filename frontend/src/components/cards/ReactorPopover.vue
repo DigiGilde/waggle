@@ -16,7 +16,6 @@ import { initials } from './cardViewUtils';
 const props = defineProps<{
   id: string;
   reactors: Reactor[];
-  emoji: string;
   accountId: string | null;
   anchor: HTMLElement;
 }>();
@@ -73,7 +72,7 @@ onBeforeUnmount(() => {
           <img
             v-if="r.user_id && accountId && !avatarErrors.has(r.user_id)"
             :class="$style.avatar"
-            :src="`/api/mm/avatar/${r.user_id}?v=${r.avatar_version || ''}&account_id=${accountId}`"
+            :src="`/api/mm/avatar/${r.user_id}?v=${r.avatar_version ?? ''}&account_id=${accountId}`"
             alt=""
             @error="avatarErrors.add(r.user_id)"
           />
