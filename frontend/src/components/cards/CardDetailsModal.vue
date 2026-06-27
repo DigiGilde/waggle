@@ -115,6 +115,7 @@ const { data: threadData } = useThread(props.card.id, true);
 const savedPostReactions = computed(
   () => threadData.value?.messages.find((m) => m.is_saved)?.reactions ?? [],
 );
+const currentMmUser = computed(() => threadData.value?.current_user ?? null);
 
 // --- Attachments ---
 const attachments = computed(() => sd.value.attachments ?? []);
@@ -276,6 +277,8 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
               :card-id="card.id"
               :post-id="card.source_id"
               :reactions="savedPostReactions"
+              :account-id="card.account_id"
+              :current-user="currentMmUser"
             />
           </div>
         </template>

@@ -5,6 +5,11 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Reacties
+
+- Hover of focus op een emoji-reactie toont nu wie er reageerden (avatar +
+  naam), met "Jij" bovenaan voor je eigen reactie.
+
 ### Toetsenbord
 
 - Home/End springen nu naar de eerste/laatste kaart binnen een sectie (Focus en

@@ -185,6 +185,8 @@ function formatPosted(postedAt: string): string {
                   :card-id="cardId"
                   :post-id="msg.post_id"
                   :reactions="msg.reactions ?? []"
+                  :account-id="accountId"
+                  :current-user="data.current_user ?? null"
                 />
               </div>
             </div>
