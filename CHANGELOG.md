@@ -18,6 +18,8 @@ gedocumenteerd.
 
 ### Opgelost
 
+- Een geopende kaart-modal (en de afbeelding-lightbox) vergrendelt nu de
+  achtergrond-scroll, zodat de pagina eronder niet meer wegscrolt.
 - Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.
 - De bubble-up-popover opende buiten beeld bij een gescrolde pagina (o.a. een
   lange kaart in de modal); staat nu correct boven de knop.

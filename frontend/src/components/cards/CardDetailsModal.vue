@@ -17,6 +17,7 @@ import { useCardSectionVisibility } from '../../composables/useCardSectionVisibi
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useFocusTrap } from '../../composables/useFocusTrap';
+import { useScrollLock } from '../../composables/useScrollLock';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
@@ -41,6 +42,9 @@ const modalRef = ref<HTMLElement | null>(null);
 
 // Focus trap: traps Tab/Shift+Tab inside modal, restores focus on close.
 useFocusTrap(modalRef);
+
+// Body-scroll-lock: the page behind the modal stays put while it's open.
+useScrollLock();
 
 // Escape key closes the modal.
 function onEsc(e: KeyboardEvent) {

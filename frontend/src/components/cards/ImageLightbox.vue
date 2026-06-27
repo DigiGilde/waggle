@@ -11,6 +11,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
 
+import { useScrollLock } from '../../composables/useScrollLock';
+
 const props = defineProps<{
   src: string;
   alt?: string;
@@ -42,6 +44,10 @@ function onKey(e: KeyboardEvent) {
     else props.onPrev?.();
   }
 }
+
+// Body-scroll-lock: ref-counted, so closing the lightbox keeps the lock
+// while the underlying card-detail modal is still open.
+useScrollLock();
 
 onMounted(() => {
   closeRef.value?.focus();
