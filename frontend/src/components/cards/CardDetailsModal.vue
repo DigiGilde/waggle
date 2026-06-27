@@ -229,7 +229,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
           <div
             :ref="bindMentions"
             :class="$style.message"
-            v-html="renderSafeMarkdown(sd.message, mentions)"
+            v-html="renderSafeMarkdown(sd.message, mentions, props.card.account_id)"
           />
 
           <!-- Image attachments -->

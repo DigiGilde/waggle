@@ -354,7 +354,7 @@ const isDimmed = computed(() => {
       <div
         :ref="bindMentions"
         :class="$style.message"
-        v-html="renderSafeMarkdown(sd.message ?? '', mentions)"
+        v-html="renderSafeMarkdown(sd.message ?? '', mentions, props.card.account_id)"
         @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
       />
 
@@ -477,7 +477,7 @@ const isDimmed = computed(() => {
       <div
         :ref="setBodyEl"
         :class="[$style.rowBody, $style.rowBodyMarkdown, expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
-        v-html="renderSafeMarkdown(meta.sd.message ?? '', mentions)"
+        v-html="renderSafeMarkdown(meta.sd.message ?? '', mentions, props.card.account_id)"
       />
 
       <button

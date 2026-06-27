@@ -142,7 +142,7 @@ function formatPosted(postedAt: string): string {
             <div>
               <div
                 :class="$style.body"
-                v-html="renderSafeMarkdown(msg.message, mentions)"
+                v-html="renderSafeMarkdown(msg.message, mentions, accountId)"
               />
               <!-- Attachments -->
               <div

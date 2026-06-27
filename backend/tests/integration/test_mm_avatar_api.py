@@ -455,9 +455,7 @@ async def test_custom_emoji_image_returns_bytes(
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path.endswith("/emoji/name/partyparrot"):
-            return httpx.Response(
-                200, json={"id": _TEST_EMOJI_ID, "name": "partyparrot"}
-            )
+            return httpx.Response(200, json={"id": _TEST_EMOJI_ID, "name": "partyparrot"})
         if path.endswith(f"/emoji/{_TEST_EMOJI_ID}/image"):
             return httpx.Response(
                 200, content=_TEST_PNG_BYTES, headers={"content-type": "image/png"}
@@ -465,9 +463,7 @@ async def test_custom_emoji_image_returns_bytes(
         return httpx.Response(404, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get(
-        f"/api/mm/emoji/name/partyparrot?account_id={acct.id}"
-    )
+    r = await logged_in_client.get(f"/api/mm/emoji/name/partyparrot?account_id={acct.id}")
     assert r.status_code == 200
     assert r.content == _TEST_PNG_BYTES
     cc = r.headers["cache-control"]
@@ -475,14 +471,10 @@ async def test_custom_emoji_image_returns_bytes(
     assert "max-age=604800" in cc
 
 
-async def test_custom_emoji_invalid_name_400(
-    logged_in_client, session, user_id
-) -> None:
+async def test_custom_emoji_invalid_name_400(logged_in_client, session, user_id) -> None:
     acct = await _seed_mm_account(session, user_id)
     # Dot is outside [A-Za-z0-9_+-], so the regex rejects it.
-    r = await logged_in_client.get(
-        f"/api/mm/emoji/name/bad.name?account_id={acct.id}"
-    )
+    r = await logged_in_client.get(f"/api/mm/emoji/name/bad.name?account_id={acct.id}")
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid emoji name"
 
@@ -496,9 +488,7 @@ async def test_custom_emoji_unknown_name_404(
         return httpx.Response(404, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get(
-        f"/api/mm/emoji/name/nope?account_id={acct.id}"
-    )
+    r = await logged_in_client.get(f"/api/mm/emoji/name/nope?account_id={acct.id}")
     assert r.status_code == 404
     assert r.json()["detail"] == "emoji not found"
 
@@ -511,9 +501,7 @@ async def test_custom_emoji_bad_mime_returns_placeholder(
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path.endswith("/emoji/name/weirdmoji"):
-            return httpx.Response(
-                200, json={"id": _TEST_EMOJI_ID, "name": "weirdmoji"}
-            )
+            return httpx.Response(200, json={"id": _TEST_EMOJI_ID, "name": "weirdmoji"})
         if path.endswith(f"/emoji/{_TEST_EMOJI_ID}/image"):
             return httpx.Response(
                 200,
@@ -523,9 +511,7 @@ async def test_custom_emoji_bad_mime_returns_placeholder(
         return httpx.Response(404, content=b"")
 
     _patch_upstream(monkeypatch, handler)
-    r = await logged_in_client.get(
-        f"/api/mm/emoji/name/weirdmoji?account_id={acct.id}"
-    )
+    r = await logged_in_client.get(f"/api/mm/emoji/name/weirdmoji?account_id={acct.id}")
     assert r.status_code == 200
     assert r.content == _TRANSPARENT_PNG
     assert "max-age=60" in r.headers["cache-control"]

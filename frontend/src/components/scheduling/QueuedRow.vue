@@ -63,7 +63,7 @@ const author = computed(() =>
 // bounded; visual truncation to 2 lines lives in CSS.
 const originalHtml = computed(() =>
   mmData.value?.message
-    ? renderSafeMarkdown(mmData.value.message.slice(0, 500))
+    ? renderSafeMarkdown(mmData.value.message.slice(0, 500), undefined, props.card?.account_id)
     : null,
 );
 

@@ -5,6 +5,11 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Custom emoji
+
+- Eigen Mattermost-emoji (custom emoticons) worden nu als afbeelding getoond, zowel
+  in reacties als in berichttekst; onbekende codes vallen terug op `:naam:`.
+
 ### Reacties
 
 - Hover of focus op een emoji-reactie toont nu wie er reageerden (avatar +
