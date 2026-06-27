@@ -232,7 +232,10 @@ async def test_thread_response_groups_reactions_and_marks_mine(
             },
         },
     }
-    users: list[dict[str, Any]] = []
+    users = [
+        {"id": "me-user", "username": "mij", "first_name": "Mij", "last_name": "Zelf", "last_picture_update": 3},
+        {"id": "other-user", "username": "andre", "first_name": "Andre", "last_name": "B"},
+    ]
     _patch_mm_client(monkeypatch, thread, users)
 
     from waggle.integrations import mattermost as mm_module
@@ -248,5 +251,27 @@ async def test_thread_response_groups_reactions_and_marks_mine(
     body = r.json()
     msg = next(m for m in body["messages"] if m["post_id"] == "root-post")
     by_emoji = {r_["emoji"]: r_ for r_ in msg["reactions"]}
-    assert by_emoji["thumbsup"] == {"emoji": "thumbsup", "count": 2, "mine": True}
-    assert by_emoji["tada"] == {"emoji": "tada", "count": 1, "mine": True}
+    assert by_emoji["thumbsup"] == {
+        "emoji": "thumbsup",
+        "count": 2,
+        "mine": True,
+        "reactors": [
+            {"user_id": "me-user", "display_name": "Mij Zelf", "username": "mij", "avatar_version": 3, "mine": True},
+            {"user_id": "other-user", "display_name": "Andre B", "username": "andre", "avatar_version": 0, "mine": False},
+        ],
+    }
+    assert by_emoji["tada"] == {
+        "emoji": "tada",
+        "count": 1,
+        "mine": True,
+        "reactors": [
+            {"user_id": "me-user", "display_name": "Mij Zelf", "username": "mij", "avatar_version": 3, "mine": True},
+        ],
+    }
+    assert body["current_user"] == {
+        "user_id": "me-user",
+        "display_name": "Mij Zelf",
+        "username": "mij",
+        "avatar_version": 3,
+        "mine": True,
+    }

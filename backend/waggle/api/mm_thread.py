@@ -153,13 +153,21 @@ async def mm_thread(
 
     user_ids: list[str] = []
     seen_users: set[str] = set()
-    for p in posts_map.values():
-        if not isinstance(p, dict):
-            continue
-        uid = p.get("user_id")
+
+    def _add_uid(uid: Any) -> None:
         if isinstance(uid, str) and uid and uid not in seen_users:
             seen_users.add(uid)
             user_ids.append(uid)
+
+    for p in posts_map.values():
+        if not isinstance(p, dict):
+            continue
+        _add_uid(p.get("user_id"))
+        meta = p.get("metadata") or {}
+        for rx in meta.get("reactions") or []:
+            if isinstance(rx, dict):
+                _add_uid(rx.get("user_id"))
+    _add_uid(my_id)
 
     try:
         users = await client.get_users_by_ids(user_ids)
@@ -199,14 +207,24 @@ async def mm_thread(
                 "is_root": pid == root_post_id,
                 "is_saved": pid == saved_post_id,
                 "attachments": _extract_attachments(p),
-                "reactions": _extract_reactions(p, my_id),
+                "reactions": _extract_reactions(p, my_id, users),
             }
         )
 
     messages.sort(key=lambda m: m["posted_at"])
 
+    me_user = users.get(my_id) if my_id else None
+    current_user = {
+        "user_id": my_id,
+        "display_name": _author_display_name(me_user),
+        "username": (me_user.get("username") if isinstance(me_user, dict) else "") or "",
+        "avatar_version": _avatar_version(me_user),
+        "mine": True,
+    }
+
     return {
         "messages": messages,
         "root_post_id": root_post_id,
         "saved_post_id": saved_post_id,
+        "current_user": current_user,
     }

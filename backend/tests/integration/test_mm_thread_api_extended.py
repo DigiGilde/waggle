@@ -335,7 +335,16 @@ async def test_thread_verify_token_generic_error_falls_back_to_empty_my_id(
     body = r.json()
     # mine flag is False because my_id=""
     msg = body["messages"][0]
-    assert msg["reactions"] == [{"emoji": "tada", "count": 1, "mine": False}]
+    assert msg["reactions"] == [
+        {
+            "emoji": "tada",
+            "count": 1,
+            "mine": False,
+            "reactors": [
+                {"user_id": "u", "display_name": "", "username": "", "avatar_version": 0, "mine": False}
+            ],
+        }
+    ]
 
 
 async def test_thread_get_thread_token_invalid_returns_401(
@@ -599,6 +608,57 @@ async def test_thread_root_fallback_to_order_first_when_no_root_post(
     assert r.status_code == 200
     body = r.json()
     assert body["root_post_id"] == "p-A"
+
+
+async def test_thread_current_user_present_without_my_activity(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="root-post", account_id=acct.id)
+
+    thread = {
+        "order": ["root-post"],
+        "posts": {
+            "root-post": {
+                "id": "root-post",
+                "channel_id": "chan-1",
+                "user_id": "someone-else",
+                "root_id": "",
+                "message": "hi",
+                "create_at": 1_700_000_000_000,
+            }
+        },
+    }
+
+    from waggle.integrations import mattermost as mm_module
+    from waggle.integrations.mattermost import MMUser
+
+    async def fake_thread(self, post_id: str):
+        return thread
+
+    async def fake_users_by_ids(self, ids):
+        pool = {
+            "me-user": {"id": "me-user", "username": "mij", "first_name": "Mij", "last_name": "Zelf", "last_picture_update": 9},
+            "someone-else": {"id": "someone-else", "username": "ander"},
+        }
+        return {k: v for k, v in pool.items() if k in set(ids)}
+
+    async def fake_verify(self) -> MMUser:
+        return MMUser(id="me-user", username="mij", display_name="Mij Zelf")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_users_by_ids", fake_users_by_ids)
+    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200, r.text
+    assert r.json()["current_user"] == {
+        "user_id": "me-user",
+        "display_name": "Mij Zelf",
+        "username": "mij",
+        "avatar_version": 9,
+        "mine": True,
+    }
 
 
 async def test_thread_root_fallback_to_saved_when_order_missing(
