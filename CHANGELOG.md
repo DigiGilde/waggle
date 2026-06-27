@@ -10,6 +10,12 @@ gedocumenteerd.
 - Home/End springen nu naar de eerste/laatste kaart binnen een sectie (Focus en
   leeslijst), als aanvulling op de pijltjestoetsen.
 
+### Verbeterd
+
+- Importeren: het bestand kies je nu via een gestylede sleepzone (slepen of
+  klikken) die de gekozen bestandsnaam toont en een ongeldig bestand duidelijk
+  als fout markeert, in plaats van de kale native bestand-knop.
+
 ### Opgelost
 
 - Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.

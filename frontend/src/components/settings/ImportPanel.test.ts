@@ -27,12 +27,117 @@ describe('ImportPanel', () => {
 
   it('renders step 1 with file input and mode radios', () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    expect(wrapper.find('input[type="file"]').exists()).toBe(true);
+    const fileInput = wrapper.find('input[type="file"]');
+    expect(fileInput.exists()).toBe(true);
+    // Stable accessible name: e2e specs locate this input via
+    // getByLabel(/bestand selecteren/i); keep it findable.
+    expect(fileInput.attributes('aria-label')).toBe('Bestand selecteren');
     // Two nldd-radio-button-field elements for merge/replace
     const radios = wrapper.findAll('nldd-radio-button-field');
     expect(radios.length).toBe(2);
     expect(radios[0].attributes('value')).toBe('merge');
     expect(radios[1].attributes('value')).toBe('replace');
+  });
+
+  it('shows the selected filename after choosing a file', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'mijn-backup.json',
+      { type: 'application/json' },
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain('mijn-backup.json');
+  });
+
+  it('accepts a dropped JSON file: shows its name and enables Start import', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const zone = wrapper.find('[data-testid="import-dropzone"]');
+    expect(zone.exists()).toBe(true);
+
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'gesleept.json',
+      { type: 'application/json' },
+    );
+    await zone.trigger('drop', { dataTransfer: { files: [file] } });
+    // handleFile() awaits File.text(), so let the microtask settle.
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain('gesleept.json');
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const disabled = startBtn.attributes('disabled');
+    expect(disabled === undefined || disabled === 'false').toBe(true);
+  });
+
+  it('shows an error and keeps Start import disabled for a non-JSON file', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const zone = wrapper.find('[data-testid="import-dropzone"]');
+    const file = new File(['this is not json'], 'kapot.json', { type: 'application/json' });
+    await zone.trigger('drop', { dataTransfer: { files: [file] } });
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain('Het bestand is geen geldige JSON.');
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const disabled = startBtn.attributes('disabled');
+    expect(disabled === '' || disabled === 'true').toBe(true);
+  });
+
+  it('rejects a valid JSON file that is not a Waggle export', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const zone = wrapper.find('[data-testid="import-dropzone"]');
+    const file = new File([JSON.stringify({ foo: 'bar', items: [1, 2, 3] })], 'random.json', { type: 'application/json' });
+    await zone.trigger('drop', { dataTransfer: { files: [file] } });
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.text()).toContain('Dit lijkt geen Waggle-export.');
+    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const disabled = startBtn.attributes('disabled');
+    expect(disabled === '' || disabled === 'true').toBe(true);
+  });
+
+  it('clears the chosen filename after finishing and returning to select', async () => {
+    vi.spyOn(meApi, 'importData').mockResolvedValue({
+      dry_run: true, mode: 'merge',
+      cards: { added: 1, skipped_existing: 0 },
+      drafts: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      scheduled: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      notes: 0,
+      settings_diff: [], settings_applied: [], replaced_existing: null,
+    });
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    const fileInput = wrapper.find('input[type="file"]');
+    const file = new File(
+      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+      'oud-bestand.json',
+    );
+    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
+    await fileInput.trigger('change');
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).toContain('oud-bestand.json');
+
+    // Walk the wizard: select -> dry-run preview -> import -> done.
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    // Done step -> "Sluiten" resets the wizard back to select.
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="import-dropzone"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('oud-bestand.json');
   });
 
   it('selecting plain bundle file then "Start import" calls dry-run import', async () => {
