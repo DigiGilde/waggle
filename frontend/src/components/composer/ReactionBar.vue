@@ -2,13 +2,16 @@
   Reaction bar: shows existing emoji reactions as badge-buttons and an
   add-reaction button that opens the EmojiPicker. Optimistic updates with
   rollback on server error.
+  Hover/focus on a badge opens ReactorPopover listing who reacted.
 -->
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 
 import { useAddReaction, useRemoveReaction } from '../../api/hooks';
 import { emojiFromName } from '../../lib/emojiLookup';
-import type { ReactionGroup } from '../../types/api';
+import { buildSelfReactor } from '../../lib/reactors';
+import type { Reactor, ReactionGroup } from '../../types/api';
+import ReactorPopover from '../cards/ReactorPopover.vue';
 import EmojiPicker from './EmojiPicker.vue';
 
 export type { ReactionGroup };
@@ -17,6 +20,8 @@ const props = defineProps<{
   cardId: string;
   postId: string;
   reactions: ReactionGroup[];
+  accountId?: string | null;
+  currentUser?: Reactor | null;
   disabled?: boolean;
 }>();
 
@@ -34,15 +39,60 @@ watch(
 const { mutate: addReaction } = useAddReaction();
 const { mutate: removeReaction } = useRemoveReaction();
 
+// --- reactor popover (hover/focus driven) ---
+const popoverId = useId();
+const activeEmoji = ref<string | null>(null);
+const activeAnchor = ref<HTMLElement | null>(null);
+let closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+const activeGroup = computed(() =>
+  activeEmoji.value ? (local.value.find((r) => r.emoji === activeEmoji.value) ?? null) : null,
+);
+const popoverVisible = computed(
+  () => !!activeGroup.value && !!activeAnchor.value && (activeGroup.value.reactors?.length ?? 0) > 0,
+);
+
+function cancelClose() {
+  if (closeTimer) {
+    clearTimeout(closeTimer);
+    closeTimer = null;
+  }
+}
+// Short delay so the pointer can travel from badge to popover (hover bridge).
+function scheduleClose() {
+  cancelClose();
+  closeTimer = setTimeout(() => {
+    activeEmoji.value = null;
+    activeAnchor.value = null;
+  }, 140);
+}
+function closeNow() {
+  cancelClose();
+  activeEmoji.value = null;
+  activeAnchor.value = null;
+}
+function openFor(r: ReactionGroup, ev: Event) {
+  if (props.disabled) return;
+  if ((r.reactors?.length ?? 0) === 0) return;
+  cancelClose();
+  activeEmoji.value = r.emoji;
+  activeAnchor.value = ev.currentTarget as HTMLElement;
+}
+
+onBeforeUnmount(cancelClose);
+
 function apply(emoji: string, mineNext: boolean) {
+  const self = buildSelfReactor(props.currentUser ?? null);
   const existing = local.value.find((r) => r.emoji === emoji);
   if (mineNext) {
     if (existing) {
       local.value = local.value.map((r) =>
-        r.emoji === emoji ? { ...r, count: r.count + 1, mine: true } : r,
+        r.emoji === emoji
+          ? { ...r, count: r.count + 1, mine: true, reactors: [...(r.reactors ?? []), self] }
+          : r,
       );
     } else {
-      local.value = [...local.value, { emoji, count: 1, mine: true }];
+      local.value = [...local.value, { emoji, count: 1, mine: true, reactors: [self] }];
     }
   } else {
     if (!existing) return;
@@ -51,7 +101,9 @@ function apply(emoji: string, mineNext: boolean) {
       local.value = local.value.filter((r) => r.emoji !== emoji);
     } else {
       local.value = local.value.map((r) =>
-        r.emoji === emoji ? { ...r, count: nextCount, mine: false } : r,
+        r.emoji === emoji
+          ? { ...r, count: nextCount, mine: false, reactors: (r.reactors ?? []).filter((x) => !x.mine) }
+          : r,
       );
     }
   }
@@ -89,7 +141,13 @@ function handlePickerSelect(e: { name: string }) {
       :data-mine="r.mine || undefined"
       :disabled="disabled"
       :aria-label="`${r.emoji} ${r.count}`"
+      :aria-describedby="activeEmoji === r.emoji && popoverVisible ? popoverId : undefined"
       @click="handleToggle(r.emoji)"
+      @mouseenter="openFor(r, $event)"
+      @mouseleave="scheduleClose"
+      @focus="openFor(r, $event)"
+      @blur="scheduleClose"
+      @keydown.escape="closeNow"
     >
       <span :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
       <span :class="$style.count">{{ r.count }}</span>
@@ -107,6 +165,16 @@ function handlePickerSelect(e: { name: string }) {
       v-if="pickerOpen"
       @select="handlePickerSelect"
       @close="pickerOpen = false"
+    />
+    <ReactorPopover
+      v-if="popoverVisible && activeGroup && activeAnchor"
+      :id="popoverId"
+      :reactors="activeGroup.reactors ?? []"
+      :emoji="activeGroup.emoji"
+      :account-id="accountId ?? null"
+      :anchor="activeAnchor"
+      @enter="cancelClose"
+      @leave="scheduleClose"
     />
   </div>
 </template>

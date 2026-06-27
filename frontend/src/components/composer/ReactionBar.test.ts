@@ -1,7 +1,7 @@
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
 
 // Avoid loading the full EmojiPicker in unit tests - mock it.
 vi.mock('./EmojiPicker.vue', () => ({
@@ -22,6 +22,16 @@ vi.mock('./EmojiPicker.vue', () => ({
   }),
 }));
 
+vi.mock('@floating-ui/dom', () => ({
+  computePosition: vi.fn().mockResolvedValue({
+    x: 0, y: 0, placement: 'top', strategy: 'absolute', middlewareData: {},
+  }),
+  autoUpdate: vi.fn(() => () => {}),
+  offset: vi.fn(() => ({})),
+  flip: vi.fn(() => ({})),
+  shift: vi.fn(() => ({})),
+}));
+
 import ReactionBar from './ReactionBar.vue';
 
 function mountBar(props: object) {
@@ -35,7 +45,10 @@ function mountBar(props: object) {
 
 describe('ReactionBar', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    document.querySelectorAll('[role="tooltip"]').forEach((n) => n.remove());
+  });
 
   it('renders existing reactions with counts', () => {
     const wrapper = mountBar({
@@ -101,5 +114,66 @@ describe('ReactionBar', () => {
     // Wait for server error + rollback
     await new Promise((r) => setTimeout(r, 50));
     expect(wrapper.find('[aria-label="thumbsup 2"]').exists()).toBe(true);
+  });
+
+  const withReactors = {
+    cardId: 'c-1',
+    postId: 'p-1',
+    accountId: 'acc-1',
+    reactions: [
+      {
+        emoji: 'tada',
+        count: 2,
+        mine: true,
+        reactors: [
+          { user_id: 'a', display_name: 'Sam Jansen', username: 'sam', avatar_version: 0, mine: false },
+          { user_id: 'me', display_name: 'Ik Zelf', username: 'ik', avatar_version: 0, mine: true },
+        ],
+      },
+    ],
+  };
+
+  it('opens a reactor popover on hover, "Jij" first', async () => {
+    const wrapper = mountBar(withReactors);
+    await wrapper.find('[aria-label="tada 2"]').trigger('mouseenter');
+    await nextTick();
+    const tip = document.querySelector('[role="tooltip"]');
+    expect(tip).not.toBeNull();
+    const rows = Array.from(tip!.querySelectorAll('li')).map((li) => li.textContent?.trim() ?? '');
+    expect(rows[0]).toContain('Jij');
+    expect(rows[1]).toContain('Sam Jansen');
+    wrapper.unmount();
+  });
+
+  it('opens the popover on keyboard focus too', async () => {
+    const wrapper = mountBar(withReactors);
+    await wrapper.find('[aria-label="tada 2"]').trigger('focus');
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    wrapper.unmount();
+  });
+
+  it('closes the popover on Escape', async () => {
+    const wrapper = mountBar(withReactors);
+    const badge = wrapper.find('[aria-label="tada 2"]');
+    await badge.trigger('focus');
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    await badge.trigger('keydown', { key: 'Escape' });
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    wrapper.unmount();
+  });
+
+  it('does not open a popover when the group has no reactors', async () => {
+    const wrapper = mountBar({
+      cardId: 'c-1',
+      postId: 'p-1',
+      reactions: [{ emoji: 'tada', count: 1, mine: false }],
+    });
+    await wrapper.find('[aria-label="tada 1"]').trigger('mouseenter');
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    wrapper.unmount();
   });
 });
