@@ -1,6 +1,6 @@
 <!--
   Tooltip listing who reacted with an emoji: avatar + name per reactor, "Jij"
-  first. Teleported + floating-ui positioned above the badge. The parent owns
+  first. Teleported + floating-ui positioned below the badge. The parent owns
   open/close; we emit enter/leave so it can keep us open while the pointer is
   over the list (hover bridge). role="tooltip" + a stable id let the badge point
   here via aria-describedby. Non-focus-trapping, no focusable children.
@@ -33,7 +33,7 @@ function position() {
   const el = cardRef.value;
   if (!el) return;
   void computePosition(props.anchor, el, {
-    placement: 'top',
+    placement: 'bottom',
     middleware: [offset(8), flip(), shift({ padding: 8 })],
   }).then(({ x, y }) => {
     el.style.left = `${x}px`;
@@ -140,6 +140,7 @@ onBeforeUnmount(() => {
   font-weight: var(--font-weight-semibold);
 }
 .name {
+  font-size: var(--text-sm);
   color: var(--semantics-content-color);
   overflow-wrap: anywhere;
 }
