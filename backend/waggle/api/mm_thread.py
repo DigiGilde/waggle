@@ -38,16 +38,22 @@ def _avatar_version(user: dict[str, Any] | None) -> int:
     return lpu if isinstance(lpu, int) else 0
 
 
-def _extract_reactions(post: dict[str, Any], my_id: str) -> list[dict[str, Any]]:
+def _extract_reactions(
+    post: dict[str, Any],
+    my_id: str,
+    users: dict[str, dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     """Group MM's `metadata.reactions` by emoji_name.
 
-    Returns `[{emoji, count, mine}]`. `mine` is True if the current user has
-    any reaction with that emoji on this post.
+    Returns `[{emoji, count, mine, reactors}]`. `mine` is True if the current
+    user reacted with that emoji. `reactors` lists each reaction's user (name
+    resolved via `users`) in MM order; the frontend puts "Jij" first.
     """
     meta = post.get("metadata") or {}
     raw = meta.get("reactions") or []
     if not isinstance(raw, list):
         return []
+    umap = users or {}
     groups: dict[str, dict[str, Any]] = {}
     for rx in raw:
         if not isinstance(rx, dict):
@@ -55,13 +61,24 @@ def _extract_reactions(post: dict[str, Any], my_id: str) -> list[dict[str, Any]]
         name = rx.get("emoji_name")
         if not isinstance(name, str) or not name:
             continue
-        mine_now = rx.get("user_id") == my_id
+        uid = rx.get("user_id")
+        uid = uid if isinstance(uid, str) else ""
+        u = umap.get(uid)
+        is_mine = bool(uid) and uid == my_id
+        reactor = {
+            "user_id": uid,
+            "display_name": _author_display_name(u),
+            "username": (u.get("username") if isinstance(u, dict) else "") or "",
+            "avatar_version": _avatar_version(u),
+            "mine": is_mine,
+        }
         existing = groups.get(name)
         if existing is None:
-            groups[name] = {"emoji": name, "count": 1, "mine": mine_now}
+            groups[name] = {"emoji": name, "count": 1, "mine": is_mine, "reactors": [reactor]}
         else:
             existing["count"] += 1
-            if mine_now:
+            existing["reactors"].append(reactor)
+            if is_mine:
                 existing["mine"] = True
     return list(groups.values())
 

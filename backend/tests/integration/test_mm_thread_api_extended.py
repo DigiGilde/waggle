@@ -122,6 +122,52 @@ def test_extract_reactions_skips_items_with_missing_or_non_string_emoji() -> Non
     assert _extract_reactions(post, my_id="me") == []
 
 
+def test_extract_reactions_resolves_reactor_names_and_mine() -> None:
+    post = {
+        "metadata": {
+            "reactions": [
+                {"user_id": "u-sam", "emoji_name": "tada"},
+                {"user_id": "me", "emoji_name": "tada"},
+            ]
+        }
+    }
+    users = {
+        "u-sam": {
+            "id": "u-sam", "username": "sam",
+            "first_name": "Sam", "last_name": "Jansen",
+            "last_picture_update": 7,
+        },
+        "me": {"id": "me", "username": "mij", "first_name": "Mij", "last_name": "Zelf"},
+    }
+    out = _extract_reactions(post, my_id="me", users=users)
+    assert out == [
+        {
+            "emoji": "tada",
+            "count": 2,
+            "mine": True,
+            "reactors": [
+                {"user_id": "u-sam", "display_name": "Sam Jansen", "username": "sam", "avatar_version": 7, "mine": False},
+                {"user_id": "me", "display_name": "Mij Zelf", "username": "mij", "avatar_version": 0, "mine": True},
+            ],
+        }
+    ]
+
+
+def test_extract_reactions_unknown_user_falls_back_to_empty() -> None:
+    post = {"metadata": {"reactions": [{"user_id": "ghost", "emoji_name": "eyes"}]}}
+    out = _extract_reactions(post, my_id="me", users={})
+    assert out == [
+        {
+            "emoji": "eyes",
+            "count": 1,
+            "mine": False,
+            "reactors": [
+                {"user_id": "ghost", "display_name": "", "username": "", "avatar_version": 0, "mine": False}
+            ],
+        }
+    ]
+
+
 def test_extract_reactions_marks_mine_when_existing_group_then_my_reaction() -> None:
     """Two users react with same emoji - the second one is `me`. The grouping
     must upgrade `mine` from False to True (line 57)."""
@@ -134,7 +180,17 @@ def test_extract_reactions_marks_mine_when_existing_group_then_my_reaction() -> 
         }
     }
     out = _extract_reactions(post, my_id="me")
-    assert out == [{"emoji": "tada", "count": 2, "mine": True}]
+    assert out == [
+        {
+            "emoji": "tada",
+            "count": 2,
+            "mine": True,
+            "reactors": [
+                {"user_id": "other", "display_name": "", "username": "", "avatar_version": 0, "mine": False},
+                {"user_id": "me", "display_name": "", "username": "", "avatar_version": 0, "mine": True},
+            ],
+        }
+    ]
 
 
 # ---------------------------------------------------------------------------
