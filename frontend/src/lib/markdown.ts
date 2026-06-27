@@ -1,7 +1,7 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 
-import { emojiFromName } from './emojiLookup';
+import { customEmojiImageUrl, emojiFromName } from './emojiLookup';
 import { substituteMentions, type MentionMap } from './mentions';
 
 // Marked config: GFM, line-breaks, no HTML embed (DOMPurify will strip anyway).
@@ -17,15 +17,18 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
-// XSS gate: keep class/data-mm-user ONLY for the exact values the mention
-// pass injects; any other class=/data-* in a message is still stripped.
+// XSS gate: keep class/data-mm-user ONLY for the exact values the mention/emoji
+// passes inject; any other class=/data-* in a message is still stripped.
 const MM_USER_RE = /^[a-z0-9._-]{1,64}$/;
-const MM_CLASS = new Set(['mm-mention', 'mm-mention mm-special']);
+const MM_CLASS = new Set(['mm-mention', 'mm-mention mm-special', 'custom-emoji']);
 DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
   if (data.attrName === 'class' && MM_CLASS.has(data.attrValue)) {
     data.forceKeepAttr = true;
   } else if (data.attrName === 'data-mm-user' && MM_USER_RE.test(data.attrValue)) {
     data.forceKeepAttr = true;
+  } else if (data.attrName === 'src' && !data.attrValue.startsWith('/api/mm/emoji/')) {
+    // Only the custom-emoji proxy may set an <img> src; strip anything else.
+    data.keepAttr = false;
   }
 });
 
@@ -48,6 +51,17 @@ export function emojify(src: string | null | undefined): string {
     const emoji = emojiFromName(name);
     // emojiFromName returns `:name:` when unknown; treat that as no match.
     return emoji.startsWith(':') && emoji.endsWith(':') ? match : emoji;
+  });
+}
+
+// After emojify(), any remaining :name: is a non-Unicode (maybe custom) emoji.
+// Render it as an <img> to the proxy; alt=":name:" is the graceful fallback the
+// browser shows if the image 404s (sanitized HTML has no @error handler).
+function substituteCustomEmoji(src: string, accountId: string): string {
+  return src.replace(SHORTCODE_RE, (match, name: string) => {
+    if (!emojiFromName(name).startsWith(':')) return match; // known Unicode (defensive)
+    const url = customEmojiImageUrl(name, accountId);
+    return `<img class="custom-emoji" src="${url}" alt=":${name}:" />`;
   });
 }
 
@@ -95,10 +109,16 @@ export function relaxMattermostEmphasis(src: string): string {
  * modal and the reading-list preview to avoid duplicated config.
  *
  * `mentions` (optional): matching `@username` tokens become styled buttons.
- * The substitution injects HTML; DOMPurify below is the trust boundary.
+ * `accountId` (optional): remaining `:name:` after emojify become proxy `<img>`.
+ * Both substitutions inject HTML; DOMPurify below is the trust boundary.
  */
-export function renderSafeMarkdown(src: string, mentions?: MentionMap): string {
+export function renderSafeMarkdown(
+  src: string,
+  mentions?: MentionMap,
+  accountId?: string | null,
+): string {
   let withEmoji = relaxMattermostEmphasis(emojify(src));
+  if (accountId) withEmoji = substituteCustomEmoji(withEmoji, accountId);
   if (mentions) withEmoji = substituteMentions(withEmoji, mentions);
   const raw = marked.parse(withEmoji) as string;
   return DOMPurify.sanitize(raw, {
@@ -113,7 +133,9 @@ export function renderSafeMarkdown(src: string, mentions?: MentionMap): string {
       // <span class="mm-mention mm-special"> (@here/@channel/@all). class/
       // data-mm-user are gated by the hook above; `type` already allowed.
       'span', 'button',
+      // custom emoji images (src gated to the proxy by the hook above)
+      'img',
     ],
-    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled'],
+    ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'src', 'alt'],
   });
 }

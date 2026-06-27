@@ -161,4 +161,31 @@ describe('renderSafeMarkdown', () => {
       expect(out).not.toMatch(/mm-mention/);
     });
   });
+
+  describe('custom emoji', () => {
+    it('renders an unknown :name: as a proxy <img> when accountId is given', () => {
+      const out = renderSafeMarkdown('top :partyparrot:', undefined, 'acc-1');
+      expect(out).toContain('<img');
+      expect(out).toContain('src="/api/mm/emoji/name/partyparrot?account_id=acc-1"');
+      expect(out).toContain('alt=":partyparrot:"');
+      expect(out).toContain('class="custom-emoji"');
+    });
+
+    it('leaves :name: as text when no accountId is given', () => {
+      const out = renderSafeMarkdown('top :partyparrot:');
+      expect(out).not.toContain('<img');
+      expect(out).toContain(':partyparrot:');
+    });
+
+    it('still converts a standard :shortcode: to Unicode (not an img)', () => {
+      const out = renderSafeMarkdown(':see_no_evil:', undefined, 'acc-1');
+      expect(out).not.toContain('<img');
+      expect(out).toContain('\u{1F648}');
+    });
+
+    it('strips a non-proxy img src that a user typed', () => {
+      const out = renderSafeMarkdown('<img src="https://evil.example/x.png" alt="x">', undefined, 'acc-1');
+      expect(out).not.toContain('evil.example');
+    });
+  });
 });
