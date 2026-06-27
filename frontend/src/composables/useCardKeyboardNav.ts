@@ -63,6 +63,7 @@ export interface UseCardKeyboardNavOptions {
  * Keyboard navigation between cards:
  * - ArrowUp/ArrowDown: previous/next card within the SAME group.
  *   No wrap, no cross-group. At the edge: do nothing.
+ * - Home/End: first/last card within the SAME group. No-op at the edge.
  * - Tab: after the last focusable inside a card -> first focusable of the next
  *   card (across group boundaries). Shift+Tab the other direction.
  *
@@ -135,6 +136,22 @@ export function useCardKeyboardNav({
       // not focusable itself (the article-child is); on the reading list
       // it is (li with tabindex=0). Focus the first focusable WITHIN
       // (including targetEl itself if it matches).
+      const focusables = getFocusableWithin(targetEl);
+      (focusables[0] ?? targetEl).focus();
+      return;
+    }
+
+    // --- Home/End: first/last card within the group ---
+    // Same scope as the arrows: stays inside the current group, never crosses
+    // to another section. A no-op (left to the browser) when already at the edge.
+    if (e.key === 'Home' || e.key === 'End') {
+      const group = groups[groupIdx];
+      const targetIdx = e.key === 'Home' ? 0 : group.cardIds.length - 1;
+      if (targetIdx === cardIdx) return;
+      const targetEl = findCardElement(container, group.cardIds[targetIdx]);
+      if (!targetEl) return;
+      e.preventDefault();
+      e.stopPropagation();
       const focusables = getFocusableWithin(targetEl);
       (focusables[0] ?? targetEl).focus();
       return;

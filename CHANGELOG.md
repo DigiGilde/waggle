@@ -5,6 +5,11 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Toetsenbord
+
+- Home/End springen nu naar de eerste/laatste kaart binnen een sectie (Focus en
+  leeslijst), als aanvulling op de pijltjestoetsen.
+
 ### Opgelost
 
 - Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.
