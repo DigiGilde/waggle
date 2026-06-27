@@ -5,10 +5,10 @@
   Hover/focus on a badge opens ReactorPopover listing who reacted.
 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
+import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
 
 import { useAddReaction, useRemoveReaction } from '../../api/hooks';
-import { emojiFromName } from '../../lib/emojiLookup';
+import { customEmojiImageUrl, emojiFromName } from '../../lib/emojiLookup';
 import { buildSelfReactor } from '../../lib/reactors';
 import type { Reactor, ReactionGroup } from '../../types/api';
 import ReactorPopover from '../cards/ReactorPopover.vue';
@@ -27,6 +27,12 @@ const props = defineProps<{
 
 const local = ref<ReactionGroup[]>(props.reactions);
 const pickerOpen = ref(false);
+const emojiErrors = reactive(new Set<string>());
+
+// A custom emoji is any name the Unicode map does not resolve.
+function isCustomEmoji(name: string): boolean {
+  return emojiFromName(name) === `:${name}:`;
+}
 
 // Sync optimistic state with server truth when parent refetches the thread.
 watch(
@@ -162,7 +168,14 @@ function handlePickerSelect(e: { name: string }) {
       @blur="scheduleClose"
       @keydown.escape="closeNow"
     >
-      <span :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
+      <img
+        v-if="isCustomEmoji(r.emoji) && accountId && !emojiErrors.has(r.emoji)"
+        :class="$style.customEmoji"
+        :src="customEmojiImageUrl(r.emoji, accountId)"
+        :alt="`:${r.emoji}:`"
+        @error="emojiErrors.add(r.emoji)"
+      />
+      <span v-else :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
       <span :class="$style.count">{{ r.count }}</span>
     </button>
     <button
@@ -227,6 +240,13 @@ function handlePickerSelect(e: { name: string }) {
 .addBtn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.customEmoji {
+  width: 1.15rem;
+  height: 1.15rem;
+  object-fit: contain;
+  vertical-align: middle;
 }
 
 .glyph {

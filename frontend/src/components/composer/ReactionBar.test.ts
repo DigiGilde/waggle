@@ -193,4 +193,33 @@ describe('ReactionBar', () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     wrapper.unmount();
   });
+
+  it('renders a custom emoji reaction as an <img> to the proxy', () => {
+    const wrapper = mountBar({
+      cardId: 'c-1', postId: 'p-1', accountId: 'acc-1',
+      reactions: [{ emoji: 'partyparrot', count: 2, mine: false, reactors: [] }],
+    });
+    const img = wrapper.find('img');
+    expect(img.exists()).toBe(true);
+    expect(img.attributes('src')).toBe('/api/mm/emoji/name/partyparrot?account_id=acc-1');
+    expect(img.attributes('alt')).toBe(':partyparrot:');
+  });
+
+  it('falls back to :name: text when the custom emoji image errors', async () => {
+    const wrapper = mountBar({
+      cardId: 'c-1', postId: 'p-1', accountId: 'acc-1',
+      reactions: [{ emoji: 'partyparrot', count: 1, mine: false, reactors: [] }],
+    });
+    await wrapper.find('img').trigger('error');
+    expect(wrapper.find('img').exists()).toBe(false);
+    expect(wrapper.text()).toContain(':partyparrot:');
+  });
+
+  it('still renders a standard emoji as a glyph (no img)', () => {
+    const wrapper = mountBar({
+      cardId: 'c-1', postId: 'p-1', accountId: 'acc-1',
+      reactions: [{ emoji: 'thumbsup', count: 1, mine: false, reactors: [] }],
+    });
+    expect(wrapper.find('img').exists()).toBe(false);
+  });
 });
