@@ -493,6 +493,22 @@ async def test_custom_emoji_unknown_name_404(
     assert r.json()["detail"] == "emoji not found"
 
 
+async def test_custom_emoji_upstream_401(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "/emoji/name/" in request.url.path:
+            return httpx.Response(401, content=b"")
+        return httpx.Response(404, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/emoji/name/secret?account_id={acct.id}")
+    assert r.status_code == 401
+    assert r.json()["detail"] == "token invalid"
+
+
 async def test_custom_emoji_bad_mime_returns_placeholder(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:

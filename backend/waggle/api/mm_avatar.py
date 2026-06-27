@@ -242,7 +242,7 @@ async def mm_custom_emoji(
 ) -> Response:
     # Strict name charset: matches Mattermost IsValidEmojiName and blocks any
     # path/URL injection into the upstream request.
-    if not _EMOJI_NAME_RE.match(emoji_name):
+    if not _EMOJI_NAME_RE.fullmatch(emoji_name):
         raise HTTPException(status_code=400, detail="invalid emoji name")
 
     base_url, token = await _require_mm_account(session, settings, user.id, account_id)
@@ -255,7 +255,10 @@ async def mm_custom_emoji(
         if meta.status_code == 404:
             raise HTTPException(status_code=404, detail="emoji not found")
         meta.raise_for_status()
-        data = meta.json()
+        try:
+            data = meta.json()
+        except ValueError:
+            raise HTTPException(status_code=404, detail="emoji not found") from None
         emoji_id = data.get("id") if isinstance(data, dict) else None
         if not isinstance(emoji_id, str) or not emoji_id.isalnum() or len(emoji_id) > 32:
             raise HTTPException(status_code=404, detail="emoji not found")
