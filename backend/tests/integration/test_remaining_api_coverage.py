@@ -472,7 +472,22 @@ def test_extract_reactions_skips_non_dict_entries() -> None:
         }
     }
     out = _extract_reactions(post, my_id="me")
-    assert out == [{"emoji": "tada", "count": 1, "mine": True}]
+    assert out == [
+        {
+            "emoji": "tada",
+            "count": 1,
+            "mine": True,
+            "reactors": [
+                {
+                    "user_id": "me",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": True,
+                }
+            ],
+        }
+    ]
 
 
 def test_extract_reactions_marks_mine_after_first_other() -> None:
@@ -488,7 +503,29 @@ def test_extract_reactions_marks_mine_after_first_other() -> None:
         }
     }
     out = _extract_reactions(post, my_id="me")
-    assert out == [{"emoji": "thumbsup", "count": 2, "mine": True}]
+    assert out == [
+        {
+            "emoji": "thumbsup",
+            "count": 2,
+            "mine": True,
+            "reactors": [
+                {
+                    "user_id": "other",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": False,
+                },
+                {
+                    "user_id": "me",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": True,
+                },
+            ],
+        }
+    ]
 
 
 def test_extract_attachments_handles_non_list_files() -> None:

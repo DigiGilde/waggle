@@ -233,7 +233,13 @@ async def test_thread_response_groups_reactions_and_marks_mine(
         },
     }
     users = [
-        {"id": "me-user", "username": "mij", "first_name": "Mij", "last_name": "Zelf", "last_picture_update": 3},
+        {
+            "id": "me-user",
+            "username": "mij",
+            "first_name": "Mij",
+            "last_name": "Zelf",
+            "last_picture_update": 3,
+        },
         {"id": "other-user", "username": "andre", "first_name": "Andre", "last_name": "B"},
     ]
     _patch_mm_client(monkeypatch, thread, users)
@@ -256,8 +262,20 @@ async def test_thread_response_groups_reactions_and_marks_mine(
         "count": 2,
         "mine": True,
         "reactors": [
-            {"user_id": "me-user", "display_name": "Mij Zelf", "username": "mij", "avatar_version": 3, "mine": True},
-            {"user_id": "other-user", "display_name": "Andre B", "username": "andre", "avatar_version": 0, "mine": False},
+            {
+                "user_id": "me-user",
+                "display_name": "Mij Zelf",
+                "username": "mij",
+                "avatar_version": 3,
+                "mine": True,
+            },
+            {
+                "user_id": "other-user",
+                "display_name": "Andre B",
+                "username": "andre",
+                "avatar_version": 0,
+                "mine": False,
+            },
         ],
     }
     assert by_emoji["tada"] == {
@@ -265,7 +283,13 @@ async def test_thread_response_groups_reactions_and_marks_mine(
         "count": 1,
         "mine": True,
         "reactors": [
-            {"user_id": "me-user", "display_name": "Mij Zelf", "username": "mij", "avatar_version": 3, "mine": True},
+            {
+                "user_id": "me-user",
+                "display_name": "Mij Zelf",
+                "username": "mij",
+                "avatar_version": 3,
+                "mine": True,
+            },
         ],
     }
     assert body["current_user"] == {

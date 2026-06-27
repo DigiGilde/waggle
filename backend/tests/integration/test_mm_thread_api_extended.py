@@ -133,8 +133,10 @@ def test_extract_reactions_resolves_reactor_names_and_mine() -> None:
     }
     users = {
         "u-sam": {
-            "id": "u-sam", "username": "sam",
-            "first_name": "Sam", "last_name": "Jansen",
+            "id": "u-sam",
+            "username": "sam",
+            "first_name": "Sam",
+            "last_name": "Jansen",
             "last_picture_update": 7,
         },
         "me": {"id": "me", "username": "mij", "first_name": "Mij", "last_name": "Zelf"},
@@ -146,8 +148,20 @@ def test_extract_reactions_resolves_reactor_names_and_mine() -> None:
             "count": 2,
             "mine": True,
             "reactors": [
-                {"user_id": "u-sam", "display_name": "Sam Jansen", "username": "sam", "avatar_version": 7, "mine": False},
-                {"user_id": "me", "display_name": "Mij Zelf", "username": "mij", "avatar_version": 0, "mine": True},
+                {
+                    "user_id": "u-sam",
+                    "display_name": "Sam Jansen",
+                    "username": "sam",
+                    "avatar_version": 7,
+                    "mine": False,
+                },
+                {
+                    "user_id": "me",
+                    "display_name": "Mij Zelf",
+                    "username": "mij",
+                    "avatar_version": 0,
+                    "mine": True,
+                },
             ],
         }
     ]
@@ -162,7 +176,13 @@ def test_extract_reactions_unknown_user_falls_back_to_empty() -> None:
             "count": 1,
             "mine": False,
             "reactors": [
-                {"user_id": "ghost", "display_name": "", "username": "", "avatar_version": 0, "mine": False}
+                {
+                    "user_id": "ghost",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": False,
+                }
             ],
         }
     ]
@@ -186,8 +206,20 @@ def test_extract_reactions_marks_mine_when_existing_group_then_my_reaction() -> 
             "count": 2,
             "mine": True,
             "reactors": [
-                {"user_id": "other", "display_name": "", "username": "", "avatar_version": 0, "mine": False},
-                {"user_id": "me", "display_name": "", "username": "", "avatar_version": 0, "mine": True},
+                {
+                    "user_id": "other",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": False,
+                },
+                {
+                    "user_id": "me",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": True,
+                },
             ],
         }
     ]
@@ -341,7 +373,13 @@ async def test_thread_verify_token_generic_error_falls_back_to_empty_my_id(
             "count": 1,
             "mine": False,
             "reactors": [
-                {"user_id": "u", "display_name": "", "username": "", "avatar_version": 0, "mine": False}
+                {
+                    "user_id": "u",
+                    "display_name": "",
+                    "username": "",
+                    "avatar_version": 0,
+                    "mine": False,
+                }
             ],
         }
     ]
@@ -638,7 +676,13 @@ async def test_thread_current_user_present_without_my_activity(
 
     async def fake_users_by_ids(self, ids):
         pool = {
-            "me-user": {"id": "me-user", "username": "mij", "first_name": "Mij", "last_name": "Zelf", "last_picture_update": 9},
+            "me-user": {
+                "id": "me-user",
+                "username": "mij",
+                "first_name": "Mij",
+                "last_name": "Zelf",
+                "last_picture_update": 9,
+            },
             "someone-else": {"id": "someone-else", "username": "ander"},
         }
         return {k: v for k, v in pool.items() if k in set(ids)}
