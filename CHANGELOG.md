@@ -52,6 +52,8 @@ gedocumenteerd.
   "alle iconen zijn Lucide"-claim gecorrigeerd naar `nldd-icon`.
 - Renovate krijgt een github.com-token (`RENOVATE_GITHUB_COM_TOKEN`) voor
   changelogs en github-datasources; geen GitHub-API-rate-limit-warning meer.
+- ZAD-deploy-action `RijksICTGilde/zad-actions/deploy` v4.0.5 -> v4.0.6
+  (zad-cli 0.8.0); SHA-pin meegebumpt.
 - Digest-bumps: renovate-image 43.224.1 -> 43.227.1, frontend node-alpine en
   dev-Keycloak 26.6.
 - Release-notes bevatten nu per service een klikbare link naar de
