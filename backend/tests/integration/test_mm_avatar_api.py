@@ -22,6 +22,7 @@ import pytest
 
 from waggle.api import mm_avatar as mm_avatar_module
 from waggle.api.mm_avatar import (
+    _TRANSPARENT_PNG,
     _ascii_fallback_filename,
     _content_disposition,
     _extract_upstream_filename,
@@ -432,3 +433,99 @@ async def test_avatar_without_version_still_works(
     _patch_upstream(monkeypatch, handler)
     r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
     assert r.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Custom emoji proxy route
+# ---------------------------------------------------------------------------
+
+_TEST_EMOJI_ID = "abcdefghijklmnopqrstuvwxyz"
+_TEST_PNG_BYTES = bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
+    "890000000d49444154789c63000100000005000100"
+    "0d0a2db40000000049454e44ae426082"
+)
+
+
+async def test_custom_emoji_image_returns_bytes(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/emoji/name/partyparrot"):
+            return httpx.Response(
+                200, json={"id": _TEST_EMOJI_ID, "name": "partyparrot"}
+            )
+        if path.endswith(f"/emoji/{_TEST_EMOJI_ID}/image"):
+            return httpx.Response(
+                200, content=_TEST_PNG_BYTES, headers={"content-type": "image/png"}
+            )
+        return httpx.Response(404, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(
+        f"/api/mm/emoji/name/partyparrot?account_id={acct.id}"
+    )
+    assert r.status_code == 200
+    assert r.content == _TEST_PNG_BYTES
+    cc = r.headers["cache-control"]
+    assert "private" in cc
+    assert "max-age=604800" in cc
+
+
+async def test_custom_emoji_invalid_name_400(
+    logged_in_client, session, user_id
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    # Dot is outside [A-Za-z0-9_+-], so the regex rejects it.
+    r = await logged_in_client.get(
+        f"/api/mm/emoji/name/bad.name?account_id={acct.id}"
+    )
+    assert r.status_code == 400
+    assert r.json()["detail"] == "invalid emoji name"
+
+
+async def test_custom_emoji_unknown_name_404(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(
+        f"/api/mm/emoji/name/nope?account_id={acct.id}"
+    )
+    assert r.status_code == 404
+    assert r.json()["detail"] == "emoji not found"
+
+
+async def test_custom_emoji_bad_mime_returns_placeholder(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/emoji/name/weirdmoji"):
+            return httpx.Response(
+                200, json={"id": _TEST_EMOJI_ID, "name": "weirdmoji"}
+            )
+        if path.endswith(f"/emoji/{_TEST_EMOJI_ID}/image"):
+            return httpx.Response(
+                200,
+                content=b"<html>not an image</html>",
+                headers={"content-type": "text/html"},
+            )
+        return httpx.Response(404, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(
+        f"/api/mm/emoji/name/weirdmoji?account_id={acct.id}"
+    )
+    assert r.status_code == 200
+    assert r.content == _TRANSPARENT_PNG
+    assert "max-age=60" in r.headers["cache-control"]

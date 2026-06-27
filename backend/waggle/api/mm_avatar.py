@@ -26,6 +26,9 @@ _AVATAR_CACHE_SECONDS = 86400
 # MM file ids are immutable, so a 24h cache never serves stale content.
 _FILE_CACHE_SECONDS = 86400
 _PLACEHOLDER_AVATAR_CACHE_SECONDS = 60
+# Custom emoji change rarely (user-confirmed); a long private cache is fine.
+_EMOJI_CACHE_SECONDS = 604800  # 7 days
+_EMOJI_NAME_RE = re.compile(r"^[A-Za-z0-9_+-]{1,64}$")
 
 # 1x1 transparent PNG, used as a placeholder when an avatar response has an
 # unsupported content-type.
@@ -226,4 +229,54 @@ async def mm_file(
             "X-Content-Type-Options": "nosniff",
             "Content-Disposition": disposition,
         },
+    )
+
+
+@router.get("/emoji/name/{emoji_name}")
+async def mm_custom_emoji(
+    emoji_name: str,
+    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Response:
+    # Strict name charset: matches Mattermost IsValidEmojiName and blocks any
+    # path/URL injection into the upstream request.
+    if not _EMOJI_NAME_RE.match(emoji_name):
+        raise HTTPException(status_code=400, detail="invalid emoji name")
+
+    base_url, token = await _require_mm_account(session, settings, user.id, account_id)
+
+    async with _make_http_client(base_url, token, 15.0) as client:
+        # Hop 1: resolve the name to an emoji id (no image-by-name endpoint in MM).
+        meta = await client.get(f"/emoji/name/{emoji_name}")
+        if meta.status_code == 401:
+            raise HTTPException(status_code=401, detail="token invalid")
+        if meta.status_code == 404:
+            raise HTTPException(status_code=404, detail="emoji not found")
+        meta.raise_for_status()
+        data = meta.json()
+        emoji_id = data.get("id") if isinstance(data, dict) else None
+        if not isinstance(emoji_id, str) or not emoji_id.isalnum() or len(emoji_id) > 32:
+            raise HTTPException(status_code=404, detail="emoji not found")
+
+        # Hop 2: fetch the image bytes by id.
+        img = await client.get(f"/emoji/{emoji_id}/image")
+        if img.status_code == 401:
+            raise HTTPException(status_code=401, detail="token invalid")
+        if img.status_code == 404:
+            raise HTTPException(status_code=404, detail="emoji not found")
+        img.raise_for_status()
+
+    content_type = img.headers.get("content-type", "image/png").split(";")[0].strip().lower()
+    if content_type not in _AVATAR_MIMES:
+        return Response(
+            content=_TRANSPARENT_PNG,
+            media_type="image/png",
+            headers={"Cache-Control": f"public, max-age={_PLACEHOLDER_AVATAR_CACHE_SECONDS}"},
+        )
+    return Response(
+        content=img.content,
+        media_type=content_type,
+        headers={"Cache-Control": f"private, max-age={_EMOJI_CACHE_SECONDS}"},
     )
