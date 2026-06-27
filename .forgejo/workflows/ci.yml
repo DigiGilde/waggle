@@ -14,7 +14,7 @@ env:
   UV_VERSION: 0.11.25
   # sha256 of uv-x86_64-unknown-linux-gnu.tar.gz - refresh on bump,
   # or the install step fails closed.
-  UV_SHA256: 30075b14624a62021198319f22e08f1651a97d4026a8c84dab6abcbfaba0d81c
+  UV_SHA256: 1db18b5e76fa645a7f3865773139bdec8e2d46adbdbb35e7410b34fa8015ccd2
 
 jobs:
   pre-commit:
