@@ -28,6 +28,7 @@ const props = defineProps<{
 const local = ref<ReactionGroup[]>(props.reactions);
 const pickerOpen = ref(false);
 const emojiErrors = reactive(new Set<string>());
+watch(() => props.accountId, () => emojiErrors.clear());
 
 // A custom emoji is any name the Unicode map does not resolve.
 function isCustomEmoji(name: string): boolean {

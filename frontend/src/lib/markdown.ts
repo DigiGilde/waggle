@@ -26,8 +26,12 @@ DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
     data.forceKeepAttr = true;
   } else if (data.attrName === 'data-mm-user' && MM_USER_RE.test(data.attrValue)) {
     data.forceKeepAttr = true;
-  } else if (data.attrName === 'src' && !data.attrValue.startsWith('/api/mm/emoji/')) {
-    // Only the custom-emoji proxy may set an <img> src; strip anything else.
+  } else if (
+    data.attrName === 'src' &&
+    (!data.attrValue.startsWith('/api/mm/emoji/') || data.attrValue.includes('..'))
+  ) {
+    // Only the custom-emoji proxy may set an <img> src; strip anything else,
+    // including normalizable path-traversal attempts.
     data.keepAttr = false;
   }
 });

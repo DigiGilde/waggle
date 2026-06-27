@@ -187,5 +187,10 @@ describe('renderSafeMarkdown', () => {
       const out = renderSafeMarkdown('<img src="https://evil.example/x.png" alt="x">', undefined, 'acc-1');
       expect(out).not.toContain('evil.example');
     });
+
+    it('strips a traversal src even under the proxy prefix', () => {
+      const out = renderSafeMarkdown('<img src="/api/mm/emoji/../secret.png">', undefined, 'acc-1');
+      expect(out).not.toContain('secret.png');
+    });
   });
 });
