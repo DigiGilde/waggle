@@ -43,6 +43,12 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- `package-lock.json` opnieuw gegenereerd met npm 11 (de versie in de
+  CI-container) zodat verplichte peer-packages - `emojibase` en
+  `vue-eslint-parser` - weer in de lockfile staan. Een eerdere herberekening
+  onder oudere npm liet ze vallen, waardoor `npm ci` in de frontend-image en
+  de ESLint-stap braken. `vue-eslint-parser` is bovendien expliciet als
+  devDependency vastgelegd.
 - NLDD design-system 0.8.56 -> 0.8.63. Statuslabels en laad-indicatoren
   gebruiken nu `nldd-tag` / `nldd-activity-indicator` en de button-variant
   `neutral-base`; de dark-mode tag-fix komt mee.
