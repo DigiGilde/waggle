@@ -100,6 +100,12 @@ export function getAllEmojiEntries(): readonly EmojiEntry[] {
   return allEntries;
 }
 
+// Proxy URL for a custom (server-hosted) Mattermost emoji image. Used when
+// emojiFromName() returns the ":name:" fallback (i.e. not a Unicode emoji).
+export function customEmojiImageUrl(name: string, accountId: string): string {
+  return `/api/mm/emoji/name/${encodeURIComponent(name)}?account_id=${encodeURIComponent(accountId)}`;
+}
+
 /**
  * Filter entries by substring match against any alias. Case-insensitive,
  * results sorted with prefix-matches first then alphabetical-by-shortcode.

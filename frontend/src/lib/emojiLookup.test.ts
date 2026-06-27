@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { emojiFromName } from './emojiLookup';
+import { customEmojiImageUrl, emojiFromName } from './emojiLookup';
 
 describe('emojiFromName', () => {
   it('returns the unicode emoji for a known shortcode', () => {
@@ -40,5 +40,18 @@ describe('emojiFromName', () => {
     // suffix to get the synthesis right.
     const result = emojiFromName('wave_medium_light_skin_tone');
     expect(result).toBe('\u{1F44B}\u{1F3FC}');
+  });
+});
+
+describe('customEmojiImageUrl', () => {
+  it('builds the proxy URL with encoded name + account', () => {
+    expect(customEmojiImageUrl('partyparrot', 'acc-1')).toBe(
+      '/api/mm/emoji/name/partyparrot?account_id=acc-1',
+    );
+  });
+  it('url-encodes the name', () => {
+    expect(customEmojiImageUrl('a+b', 'acc-1')).toBe(
+      '/api/mm/emoji/name/a%2Bb?account_id=acc-1',
+    );
   });
 });
