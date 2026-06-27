@@ -41,10 +41,20 @@ export interface MattermostSourceData {
   attachments?: MattermostAttachment[];
 }
 
+export interface Reactor {
+  user_id: string;
+  display_name: string;
+  username: string;
+  avatar_version: number;
+  mine: boolean;
+}
+
 export interface ReactionGroup {
   emoji: string;
   count: number;
   mine: boolean;
+  // Optional: optimistic updates and pre-reactors thread payloads omit it.
+  reactors?: Reactor[];
 }
 
 export interface ThreadMessage {
@@ -91,6 +101,8 @@ export interface ThreadResponse {
   messages: ThreadMessage[];
   root_post_id: string;
   saved_post_id: string;
+  // Current user's MM identity, for the optimistic "Jij" reactor entry.
+  current_user?: Reactor;
 }
 
 export interface Card {
