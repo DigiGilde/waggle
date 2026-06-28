@@ -26,3 +26,15 @@ if (!customElements.get('nldd-modal-dialog')) {
     hide() {}
   });
 }
+
+// nldd-popover exposes show()/hide()/toggle() + an anchorElement property,
+// driven imperatively in onMounted. Native Popover API behavior does not boot
+// in happy-dom, so stub the surface; real behavior is verified in preview.
+if (!customElements.get('nldd-popover')) {
+  customElements.define('nldd-popover', class extends HTMLElement {
+    anchorElement: Element | null = null;
+    show() {}
+    hide() {}
+    toggle() {}
+  });
+}

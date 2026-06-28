@@ -21,8 +21,11 @@ const mk = (o: Partial<Reactor>): Reactor => ({
 function mountPop(reactors: Reactor[], accountId: string | null = 'acc-1') {
   const anchor = document.createElement('button');
   document.body.appendChild(anchor);
+  // nldd-popover renders in-place (no Teleport), so attach to body for the
+  // document.querySelector lookups below.
   return mount(ReactorPopover, {
     props: { id: 'pop-1', reactors, accountId, anchor },
+    attachTo: document.body,
   });
 }
 

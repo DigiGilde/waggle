@@ -1,11 +1,12 @@
 <!--
-  Profile card for a clicked @-mention. Teleported, floating-ui-positioned
-  above the mention; dismissed on Escape / outside / re-click. Focus moves
-  in (no page scroll) and returns to the mention on close.
+  Profile card for a clicked @-mention, built on nldd-popover (native Popover
+  API top-layer + Floating UI positioning + light-dismiss). Parent mounts this
+  on click (v-if); we imperatively show() it against the clicked anchor and
+  emit close on the popover's native close (Escape / outside click). Focus
+  returns to the mention on unmount (programmatic show() does not auto-restore).
 -->
 <script setup lang="ts">
-import { onMounted, onBeforeUnmount, ref } from 'vue';
-import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import type { ResolvedMention } from '../../lib/mentions';
 import { initials } from './cardViewUtils';
@@ -13,25 +14,22 @@ import { initials } from './cardViewUtils';
 const props = defineProps<{ user: ResolvedMention; anchor: HTMLElement }>();
 const emit = defineEmits<{ close: [] }>();
 
-const cardRef = ref<HTMLElement | null>(null);
-const avatarError = ref(false);
-const ready = ref(false);
-
-let stopAutoUpdate: (() => void) | null = null;
-
-function position() {
-  const el = cardRef.value;
-  if (!el) return;
-  void computePosition(props.anchor, el, {
-    placement: 'top',
-    middleware: [offset(8), flip(), shift({ padding: 8 })],
-  }).then(({ x, y }) => {
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    ready.value = true; // reveal only once correctly placed (no (0,0) flash)
-  });
+interface NlddPopoverEl extends HTMLElement {
+  anchorElement: Element | null;
+  show: () => void;
+  hide: () => void;
 }
 
+const popoverRef = ref<NlddPopoverEl | null>(null);
+const avatarError = ref(false);
+
+function onClose() {
+  emit('close');
+}
+
+// WCAG 1.4.13 + parity with the old popover: Escape dismisses without relying
+// on the native popover-light-dismiss. stopPropagation so it does not also
+// close a surrounding card-detail modal.
 function onKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     e.stopPropagation();
@@ -39,44 +37,29 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function onPointerDown(e: PointerEvent) {
-  const t = e.target as Node | null;
-  if (cardRef.value?.contains(t as Node)) return;
-  if (props.anchor.contains(t as Node)) return; // handled by the toggle
-  emit('close');
-}
-
 onMounted(() => {
-  const el = cardRef.value;
-  if (el) {
-    el.style.position = 'absolute';
-    el.style.top = '0';
-    el.style.left = '0';
-    stopAutoUpdate = autoUpdate(props.anchor, el, position);
-    // preventScroll: card briefly sits at (0,0) - focusing would jump to top.
-    el.focus({ preventScroll: true });
-  }
+  const el = popoverRef.value;
+  if (!el) return;
+  el.anchorElement = props.anchor;
+  el.show();
   document.addEventListener('keydown', onKeydown, true);
-  document.addEventListener('pointerdown', onPointerDown, true);
 });
 
 onBeforeUnmount(() => {
-  stopAutoUpdate?.();
   document.removeEventListener('keydown', onKeydown, true);
-  document.removeEventListener('pointerdown', onPointerDown, true);
   props.anchor.focus?.({ preventScroll: true });
 });
 </script>
 
 <template>
-  <Teleport to="body">
-    <div
-      ref="cardRef"
-      :class="[$style.card, ready ? $style.ready : null]"
-      role="dialog"
-      :aria-label="`Profiel van ${user.displayName}`"
-      tabindex="-1"
-    >
+  <nldd-popover
+    ref="popoverRef"
+    placement="top"
+    role="dialog"
+    :accessible-label="`Profiel van ${user.displayName}`"
+    @close="onClose"
+  >
+    <div :class="$style.body">
       <button
         type="button"
         :class="$style.close"
@@ -116,54 +99,31 @@ onBeforeUnmount(() => {
         <span>Open in Mattermost</span>
       </a>
     </div>
-  </Teleport>
+  </nldd-popover>
 </template>
 
 <style module>
-.card {
-  z-index: 1100;
-  width: max-content;
-  min-width: 13rem;
-  max-width: min(20rem, calc(100vw - 16px));
+/* nldd-popover provides the panel chrome (background, border, shadow, radius,
+ * top-layer, positioning); we only lay out + pad the slotted content. */
+.body {
+  position: relative;
   padding: var(--space-4);
-  background: var(--semantics-surfaces-base-background-color);
-  color: var(--semantics-content-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-md, 8px);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 14%);
-  /* Hidden until floating-ui has placed it, so it never flashes at (0,0). */
-  opacity: 0;
-  transition: opacity 90ms ease-out;
-}
-.card.ready {
-  opacity: 1;
-}
-.card:focus {
-  outline: none;
-}
-.card:focus-visible {
-  outline: none;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 14%), var(--focus-ring);
+  padding-right: var(--space-5); /* room for the corner close button */
 }
 
-/* Avatar top-aligns with the name so the two read as one unit (centering
- * it against the taller 3-line column made the name "float" above it). */
 .head {
   display: flex;
   gap: var(--space-3);
   align-items: flex-start;
-  /* room for the absolutely-positioned corner close button */
-  padding-right: var(--space-5);
 }
 
 .avatar {
   width: 44px;
   height: 44px;
-  margin-top: 2px; /* align avatar top with the name's cap-height */
+  margin-top: 2px;
   border-radius: 50%;
   flex-shrink: 0;
   object-fit: cover;
-  /* Initials fallback (same element shape). */
   display: flex;
   align-items: center;
   justify-content: center;
@@ -173,7 +133,6 @@ onBeforeUnmount(() => {
   font-weight: var(--font-weight-semibold);
 }
 
-/* Hierarchy via size/weight + deliberate spacing, not equal gaps. */
 .idCol {
   display: flex;
   flex-direction: column;
@@ -182,8 +141,8 @@ onBeforeUnmount(() => {
 
 .close {
   position: absolute;
-  top: var(--space-1);
-  right: var(--space-1);
+  top: 0;
+  right: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -204,10 +163,12 @@ onBeforeUnmount(() => {
   outline: none;
   box-shadow: var(--focus-ring);
 }
+
 .name {
   font-size: var(--text-lg);
   font-weight: var(--font-weight-semibold);
   line-height: 1.25;
+  color: var(--semantics-content-color);
   overflow-wrap: anywhere;
 }
 .title {

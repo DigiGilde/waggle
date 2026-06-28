@@ -36,6 +36,9 @@ gedocumenteerd.
 
 ### Design-system opfrissing
 
+- De reageerders- en mention-profiel-popovers zijn herbouwd op het
+  NLDD-popover-component (consistente styling, top-layer-positionering en
+  light-dismiss); de reageerders-lijst opent links onder de badge.
 - Statuslabels (concept/ingepland, de "Wacht op verzending"-telling, "Bubbled
   up", "Verschijnt over ...") gebruiken nu de design-system-tag: beter leesbaar,
   AA-contrast in licht en donker, geen HOOFDLETTERS meer.

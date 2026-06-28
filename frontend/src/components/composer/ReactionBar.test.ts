@@ -133,13 +133,13 @@ describe('ReactionBar', () => {
     ],
   };
 
+  // nldd-popover renders in-place (no Teleport), so query within the wrapper.
   it('opens a reactor popover on hover, "Jij" first', async () => {
     const wrapper = mountBar(withReactors);
     await wrapper.find('[aria-label="tada 2"]').trigger('mouseenter');
     await nextTick();
-    const tip = document.querySelector('[role="tooltip"]');
-    expect(tip).not.toBeNull();
-    const rows = Array.from(tip!.querySelectorAll('li')).map((li) => li.textContent?.trim() ?? '');
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
+    const rows = wrapper.findAll('[role="tooltip"] li').map((li) => li.text().trim());
     expect(rows[0]).toContain('Jij');
     expect(rows[1]).toContain('Sam Jansen');
     wrapper.unmount();
@@ -149,7 +149,7 @@ describe('ReactionBar', () => {
     const wrapper = mountBar(withReactors);
     await wrapper.find('[aria-label="tada 2"]').trigger('focus');
     await nextTick();
-    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
     wrapper.unmount();
   });
 
@@ -163,10 +163,10 @@ describe('ReactionBar', () => {
     // .focus() moves DOM focus (sets document.activeElement) and fires the focus event.
     badge.element.focus();
     await nextTick();
-    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
     await badge.trigger('keydown', { key: 'Escape' });
     await nextTick();
-    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
     expect(document.activeElement).toBe(badge.element);
     wrapper.unmount();
   });
@@ -175,10 +175,10 @@ describe('ReactionBar', () => {
     const wrapper = mountBar(withReactors);
     await wrapper.find('[aria-label="tada 2"]').trigger('mouseenter');
     await nextTick();
-    expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await nextTick();
-    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
@@ -190,7 +190,7 @@ describe('ReactionBar', () => {
     });
     await wrapper.find('[aria-label="tada 1"]').trigger('mouseenter');
     await nextTick();
-    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
     wrapper.unmount();
   });
 

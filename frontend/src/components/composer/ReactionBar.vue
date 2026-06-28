@@ -201,6 +201,7 @@ function handlePickerSelect(e: { name: string }) {
       :anchor="activeAnchor"
       @enter="cancelClose"
       @leave="scheduleClose"
+      @close="closeNow"
     />
   </div>
 </template>

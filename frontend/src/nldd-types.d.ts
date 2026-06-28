@@ -49,6 +49,10 @@ type NlddBase = DefineComponent<{
   'show-text'?: boolean | string;
   complete?: boolean | string;
   timing?: string;
+  // Popover positioning / semantics
+  anchor?: string;
+  placement?: string;
+  centered?: boolean | string;
 }>;
 
 declare module 'vue' {
@@ -86,6 +90,7 @@ declare module 'vue' {
     // Overlays / dialogs
     'nldd-modal-dialog': NlddBase;
     'nldd-inline-dialog': NlddBase;
+    'nldd-popover': NlddBase;
     'nldd-tooltip': NlddBase;
     'nldd-menu': NlddBase;
     'nldd-menu-item': NlddBase;
