@@ -5,60 +5,35 @@ gedocumenteerd.
 
 ## [Unreleased]
 
-### Opmaak-werkbalk in de composer
+## [v2026.6.28]
 
-- De antwoord-composer heeft een opmaak-werkbalk (NLDD-componenten): een
-  Paragraaf/Kop 1-6-dropdown, vet, cursief, doorhalen, code, opsomming,
-  genummerde lijst, citaat en codeblok, en gegroepeerd rechts de link-, bijlage-
-  en emoji-knop.
-- Koppen hebben een rustige schaal: Kop 1 blijft bescheiden en Kop 5/6 worden
-  niet kleiner dan de bodytekst (Kop 6 onderscheidt zich via kleur).
-- Naarmate de composer smaller wordt, schuiven de werkbalk-groepen stapsgewijs
-  in een "Meer"-menu (eerst link/bijlage/emoji, dan de lijsten/citaat/codeblok,
-  dan doorhalen/code), zodat de balk op één regel blijft. Paragraaf, vet en
-  cursief blijven altijd zichtbaar. Het menu houdt de groepen met scheidings-
-  lijnen uit elkaar.
+### Verbeteringen aan de editor
+
+- De antwoord-composer en notities-editor heeft nu een opmaak-werkbalk. De basis
+  bestaat uit een Paragraaf/Kop 1-6-dropdown, vet, cursief, doorhalen, code,
+  opsomming, genummerde lijst, citaat en codeblok en links.
+  Voor de antwoord-composer aanvullend nog een bijlage- en emoji-knop. Voor de
+  notities-editor een onderstrepen, takenlijst en highlight opties.
 - `Ctrl/Cmd+K` opent een inline link-balk: typ of plak een URL voor de selectie,
   of pas een bestaande link aan / verwijder 'm. Geen `window.prompt` meer; de
   sneltoets-hint toont platform-bewust (Cmd op Mac, Ctrl elders).
-- Zonder selectie wordt het woord onder de cursor de link-tekst. Een URL zonder
-  schema krijgt `https://` (`google.com` -> `https://google.com`) en een
-  e-mailadres wordt een `mailto:`-link.
-- De link-balk heeft knoppen Toevoegen/Opslaan, Openen (opent de link), Verwijderen
-  en Annuleren.
-- Een link in de composer is nu zichtbaar (onderstreept, link-kleur) en
-  klikbaar: klikken opent 'm in een nieuw tabblad (Cmd/Ctrl-klik op de
-  achtergrond), met `rel="noopener"`.
 - Strakkere horizontale marges zodat de editor de beschikbare breedte beter
   benut.
 
-### Notities-editor
-
-- De notities-editor heeft nu dezelfde opmaak-werkbalk als de composer, plus een
-  takenlijst-knop (`- [ ]`) en - omdat notities lokaal zijn - onderstrepen en
-  markeren (highlight). Link/bijlage/emoji blijven composer-only; onderstrepen en
-  markeren zitten bewust niet in de Mattermost-composer (MM kent ze niet).
-
-### Custom emoji
-
-- Eigen Mattermost-emoji (custom emoticons) worden nu als afbeelding getoond, zowel
-  in reacties als in berichttekst; onbekende codes vallen terug op `:naam:`.
-
-### Reacties
+### Reacties en custom emojis
 
 - Hover of focus op een emoji-reactie toont nu wie er reageerden (avatar +
   naam), met "Jij" bovenaan voor je eigen reactie.
-
-### Toetsenbord
-
-- Home/End springen nu naar de eerste/laatste kaart binnen een sectie (Focus en
-  leeslijst), als aanvulling op de pijltjestoetsen.
+- Eigen Mattermost-emoji (custom emoticons) worden nu als afbeelding getoond, zowel
+  in reacties als in berichttekst; onbekende codes vallen terug op `:naam:`.
 
 ### Verbeterd
 
 - Importeren: het bestand kies je nu via een gestylede sleepzone (slepen of
   klikken) die de gekozen bestandsnaam toont en een ongeldig bestand duidelijk
   als fout markeert, in plaats van de kale native bestand-knop.
+- Home/End springen nu naar de eerste/laatste kaart binnen een sectie (Focus en
+  leeslijst), als aanvulling op de pijltjestoetsen.
 
 ### Opgelost
 
@@ -67,10 +42,6 @@ gedocumenteerd.
 - Verzonden/getoonde berichten gebruiken nu dezelfde rustige koppen-schaal als de
   editor (Kop 1 bescheiden, Kop 5/6 niet kleiner dan bodytekst) i.p.v. de grote
   browser-default.
-- Typen direct achter een link rekte de link mee op; de cursor verlaat de link
-  nu netjes en je typt gewone tekst verder.
-- De composer liet na "alles selecteren + verwijderen" een losse cursor-streep
-  achter op de lege regel; die selectie-rest wordt nu verborgen.
 - Een getypte markdown-link `[tekst](url)` werd ontsnapt verstuurd
   (`\[tekst\](url)`) en kwam in Mattermost als platte tekst aan; nu wordt het
   bij het typen een echte link en als schone markdown verstuurd.
@@ -100,8 +71,13 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
-- ZAD-deployment-naam is nu configureerbaar via de Forgejo-variabele
-  `ZAD_DEPLOYMENT_NAME` (default `productie`), i.p.v. hardcoded `production`.
+- ZAD-productie wordt automatisch (her)deployed bij een CalVer-tag via
+  `release-and-deploy.yaml` (build -> release -> deploy; deploy draait alleen na
+  een geslaagde release). PR's draaien `test-build` (build + scan, geen push),
+  main pusht `:latest` via `publish-main`; de container-build zelf is een
+  herbruikbare workflow (`_container-build`). De ZAD-deploymentnaam is
+  configureerbaar via `ZAD_DEPLOYMENT_NAME` i.p.v. vast in de workflow, en de
+  ZAD-deploy-action staat op v4.0.6.
 - `package-lock.json` opnieuw gegenereerd met npm 11 (de versie in de
   CI-container) zodat verplichte peer-packages - `emojibase` en
   `vue-eslint-parser` - weer in de lockfile staan. Een eerdere herberekening
@@ -111,16 +87,10 @@ gedocumenteerd.
 - NLDD design-system 0.8.56 -> 0.8.63. Statuslabels en laad-indicatoren
   gebruiken nu `nldd-tag` / `nldd-activity-indicator` en de button-variant
   `neutral-base`; de dark-mode tag-fix komt mee.
-- Im-/export-laad-overlay volgt de 0.8.63 overlay-mode: content in het
-  default-slot, de indicator regelt zelf het dimmen en `inert` (WCAG 2.4.3).
-- `.claude/CLAUDE.md`: `nldd-button`-variantlijst aangevuld en de verouderde
-  "alle iconen zijn Lucide"-claim gecorrigeerd naar `nldd-icon`.
-- Renovate krijgt een github.com-token (`RENOVATE_GITHUB_COM_TOKEN`) voor
-  changelogs en github-datasources; geen GitHub-API-rate-limit-warning meer.
-- ZAD-deploy-action `RijksICTGilde/zad-actions/deploy` v4.0.5 -> v4.0.6
-  (zad-cli 0.8.0); SHA-pin meegebumpt.
-- Digest-bumps: renovate-image 43.224.1 -> 43.227.1, frontend node-alpine en
-  dev-Keycloak 26.6.
+- Afhankelijkheids- en digest-bumps: renovate-image -> 43.245.0, Node
+  24.16.0 -> 24.18.0, TipTap 3.26.0 -> 3.27.1, `@axe-core/cli` 4.11.3 ->
+  4.12.1, uv -> 0.11.25, `actions/cache` v5 -> v6 plus digest-bumps voor
+  dev-Keycloak 26.6 en Postgres 17.
 - Release-notes bevatten nu per service een klikbare link naar de
   container-image (image-ref als linktekst naar de package-pagina).
 - Renovate bundelt updates in logische lanes: naast npm / npm-dev / Python /
@@ -133,18 +103,13 @@ gedocumenteerd.
   dompurify security-bump.
 - Renovate bumpt Postgres niet meer voorbij major 17 (`allowedVersions <18`):
   ZAD draait op 17, dev-compose blijft gelijk tot ZAD meegaat.
-- Security-bumps: msgpack 1.1.2 -> 1.2.1 (GHSA-6v7p-g79w-8964) en
-  pydantic-settings 2.13.1 -> 2.14.2 (GHSA-4xgf-cpjx-pc3j), zodat de
-  fail-closed pip-audit-stap groen blijft.
-- ZAD-productie wordt automatisch (her)deployed bij een CalVer-tag via
-  `release-and-deploy.yaml` (build -> release -> deploy; deploy draait alleen na
-  een geslaagde release). PR's draaien `test-build` (build + scan, geen push),
-  main pusht `:latest` via `publish-main`; de container-build zelf is een
-  herbruikbare workflow (`_container-build`).
-- Security-bumps tegen verse advisories: joserfc 1.6.5 -> 1.7.1
-  (CVE-2026-48990) en, via npm-overrides, linkify-it 5.0.0 -> 5.0.1
-  (GHSA-22p9-wv53-3rq4) + markdown-it 14.1.1 -> 14.2.0 (GHSA-6v5v-wf23-fmfq),
-  zodat de fail-closed npm-/pip-audit-stappen weer groen zijn.
+- Security-bumps tegen gepubliceerde advisories, zodat de fail-closed
+  pip-/npm-audit-stappen groen blijven. Backend: msgpack 1.1.2 -> 1.2.1
+  (GHSA-6v7p-g79w-8964), pydantic-settings 2.13.1 -> 2.14.2
+  (GHSA-4xgf-cpjx-pc3j) en joserfc 1.6.5 -> 1.7.1 (CVE-2026-48990).
+  Frontend: dompurify 3.4.1 -> 3.4.11 (GHSA-cmwh-pvxp-8882), vite 8.0.10 ->
+  8.0.16 (CVE-2026-53571) en via npm-overrides linkify-it 5.0.0 -> 5.0.1
+  (GHSA-22p9-wv53-3rq4) + markdown-it 14.1.1 -> 14.2.0 (GHSA-6v5v-wf23-fmfq).
 
 ## [v2026.6.16]
 
@@ -413,7 +378,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.6.16...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.6.28...main
+[v2026.6.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.28
 [v2026.6.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.16
 [v2026.5.18]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.18
 [v2026.5.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.17
