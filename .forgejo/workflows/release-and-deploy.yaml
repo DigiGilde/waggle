@@ -89,6 +89,9 @@ jobs:
           set -eu
           echo "registry=${FORGEJO_SERVER_URL#*://}/${FORGEJO_REPOSITORY}" >> "$FORGEJO_OUTPUT"
           echo "version=${FORGEJO_REF_NAME#v}" >> "$FORGEJO_OUTPUT"
+      - name: Install jq (required by zad-actions/deploy, not preinstalled here)
+        if: ${{ secrets.ZAD_API_KEY != '' }}
+        run: command -v jq >/dev/null || (apt-get update && apt-get install -y jq)
       - name: Deploy to ZAD (production)
         if: ${{ secrets.ZAD_API_KEY != '' }}
         uses: https://github.com/RijksICTGilde/zad-actions/deploy@13434cd415db0cd195a2c5f12bf67645acfcb635 # v4.0.6
