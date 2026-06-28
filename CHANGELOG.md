@@ -5,6 +5,40 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Opmaak-werkbalk in de composer
+
+- De antwoord-composer heeft een opmaak-werkbalk (NLDD-componenten): een
+  Paragraaf/Kop 1-6-dropdown, vet, cursief, doorhalen, code, opsomming,
+  genummerde lijst, citaat en codeblok, en gegroepeerd rechts de link-, bijlage-
+  en emoji-knop.
+- Koppen hebben een rustige schaal: Kop 1 blijft bescheiden en Kop 5/6 worden
+  niet kleiner dan de bodytekst (Kop 6 onderscheidt zich via kleur).
+- Naarmate de composer smaller wordt, schuiven de werkbalk-groepen stapsgewijs
+  in een "Meer"-menu (eerst link/bijlage/emoji, dan de lijsten/citaat/codeblok,
+  dan doorhalen/code), zodat de balk op één regel blijft. Paragraaf, vet en
+  cursief blijven altijd zichtbaar. Het menu houdt de groepen met scheidings-
+  lijnen uit elkaar.
+- `Ctrl/Cmd+K` opent een inline link-balk: typ of plak een URL voor de selectie,
+  of pas een bestaande link aan / verwijder 'm. Geen `window.prompt` meer; de
+  sneltoets-hint toont platform-bewust (Cmd op Mac, Ctrl elders).
+- Zonder selectie wordt het woord onder de cursor de link-tekst. Een URL zonder
+  schema krijgt `https://` (`google.com` -> `https://google.com`) en een
+  e-mailadres wordt een `mailto:`-link.
+- De link-balk heeft knoppen Toevoegen/Opslaan, Openen (opent de link), Verwijderen
+  en Annuleren.
+- Een link in de composer is nu zichtbaar (onderstreept, link-kleur) en
+  klikbaar: klikken opent 'm in een nieuw tabblad (Cmd/Ctrl-klik op de
+  achtergrond), met `rel="noopener"`.
+- Strakkere horizontale marges zodat de editor de beschikbare breedte beter
+  benut.
+
+### Notities-editor
+
+- De notities-editor heeft nu dezelfde opmaak-werkbalk als de composer, plus een
+  takenlijst-knop (`- [ ]`) en - omdat notities lokaal zijn - onderstrepen en
+  markeren (highlight). Link/bijlage/emoji blijven composer-only; onderstrepen en
+  markeren zitten bewust niet in de Mattermost-composer (MM kent ze niet).
+
 ### Custom emoji
 
 - Eigen Mattermost-emoji (custom emoticons) worden nu als afbeelding getoond, zowel
@@ -30,6 +64,16 @@ gedocumenteerd.
 
 - Een geopende kaart-modal (en de afbeelding-lightbox) vergrendelt nu de
   achtergrond-scroll, zodat de pagina eronder niet meer wegscrolt.
+- Verzonden/getoonde berichten gebruiken nu dezelfde rustige koppen-schaal als de
+  editor (Kop 1 bescheiden, Kop 5/6 niet kleiner dan bodytekst) i.p.v. de grote
+  browser-default.
+- Typen direct achter een link rekte de link mee op; de cursor verlaat de link
+  nu netjes en je typt gewone tekst verder.
+- De composer liet na "alles selecteren + verwijderen" een losse cursor-streep
+  achter op de lege regel; die selectie-rest wordt nu verborgen.
+- Een getypte markdown-link `[tekst](url)` werd ontsnapt verstuurd
+  (`\[tekst\](url)`) en kwam in Mattermost als platte tekst aan; nu wordt het
+  bij het typen een echte link en als schone markdown verstuurd.
 - Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.
 - De bubble-up-popover opende buiten beeld bij een gescrolde pagina (o.a. een
   lange kaart in de modal); staat nu correct boven de knop.

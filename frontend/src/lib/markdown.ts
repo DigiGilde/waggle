@@ -130,6 +130,8 @@ export function renderSafeMarkdown(
       'p', 'em', 'strong', 'code', 'pre', 'a', 'ul', 'ol', 'li',
       'blockquote', 'br', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
       'hr', 'del', 's', 'table', 'thead', 'tbody', 'tr', 'td', 'th',
+      // notes-only marks: underline (<u>) and highlight (<mark>)
+      'u', 'mark',
       // GFM task-list checkboxes (rendered by marked inside <li>). Static only:
       // users can't toggle them in a rendered post — MM behaves the same way.
       'input',

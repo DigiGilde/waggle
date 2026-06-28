@@ -526,6 +526,20 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
 .message :global(p:last-child) { margin-bottom: 0; }
 .message :global(strong) { font-weight: var(--font-weight-bold); }
 .message :global(em) { font-style: italic; }
+/* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
+   body size. */
+.message :global(h1), .message :global(h2), .message :global(h3),
+.message :global(h4), .message :global(h5), .message :global(h6) {
+  font-weight: var(--font-weight-bold);
+  line-height: 1.25;
+  margin: 0.5rem 0 0.25rem;
+}
+.message :global(h1) { font-size: 1.5rem; }
+.message :global(h2) { font-size: 1.3rem; }
+.message :global(h3) { font-size: 1.15rem; }
+.message :global(h4) { font-size: 1.05rem; }
+.message :global(h5) { font-size: 1rem; }
+.message :global(h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
 .message :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;

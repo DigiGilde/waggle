@@ -344,6 +344,20 @@ function formatPosted(postedAt: string): string {
 .body :global(p:last-child) { margin-bottom: 0; }
 .body :global(strong) { font-weight: var(--font-weight-bold); }
 .body :global(em) { font-style: italic; }
+/* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
+   body size. */
+.body :global(h1), .body :global(h2), .body :global(h3),
+.body :global(h4), .body :global(h5), .body :global(h6) {
+  font-weight: var(--font-weight-bold);
+  line-height: 1.25;
+  margin: 0.5rem 0 0.25rem;
+}
+.body :global(h1) { font-size: 1.5rem; }
+.body :global(h2) { font-size: 1.3rem; }
+.body :global(h3) { font-size: 1.15rem; }
+.body :global(h4) { font-size: 1.05rem; }
+.body :global(h5) { font-size: 1rem; }
+.body :global(h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
 .body :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;

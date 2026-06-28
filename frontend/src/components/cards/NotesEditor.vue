@@ -1,13 +1,15 @@
 <!--
   Notes editor: a debounced tiptap markdown editor for card notes.
   Saves 500 ms after the last keystroke. Shows an error alert when the
-  last auto-save failed. Renders inline (no toolbar) with task-list support.
+  last auto-save failed. Has a formatting toolbar incl. a takenlijst (task-list)
+  toggle, but no insert group (link/bijlage/emoji are composer-only).
 -->
 <script setup lang="ts">
 import { EditorContent, useEditor, type Editor as VueEditor } from '@tiptap/vue-3';
 import { onUnmounted, ref, watch } from 'vue';
 
 import { buildExtensions } from '../composer/tiptap-extensions';
+import FormatToolbar from '../composer/FormatToolbar.vue';
 
 const props = defineProps<{
   value: string;
@@ -36,6 +38,8 @@ const editor = useEditor({
     placeholder: "Eigen notities, todo's, context…",
     breaks: false,
     tasks: true,
+    underline: true,
+    highlight: true,
   }),
   content: props.value,
   onCreate: ({ editor: e }) => {
@@ -74,6 +78,15 @@ onUnmounted(() => {
 <template>
   <div :class="$style.wrapper">
     <EditorContent :editor="editor" />
+    <div :class="$style.toolbarRow">
+      <FormatToolbar
+        :editor="editor ?? null"
+        :show-insert="false"
+        :show-todo="true"
+        :show-underline="true"
+        :show-highlight="true"
+      />
+    </div>
     <div v-if="error" :class="$style.error" role="alert">
       Opslaan mislukt: {{ error }}
     </div>
@@ -81,6 +94,12 @@ onUnmounted(() => {
 </template>
 
 <style module>
+.toolbarRow {
+  /* Query container for the toolbar's responsive overflow (FormatToolbar). */
+  container: composer / inline-size;
+  padding-top: var(--space-1);
+}
+
 .wrapper {
   display: flex;
   flex-direction: column;

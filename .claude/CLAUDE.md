@@ -420,6 +420,16 @@ columns, `before - 1` voor ascending. `renumber_column_if_needed` in
   een chained locator: `page.locator('#id').locator('input').fill('...')`.
   De interne native `<input>` ontvangt het input-event; NLDD re-emitteert
   de waarde naar de Vue-handler.
+- **Tiptap-editor via Vue-props = `toRaw()`**: een `Editor` die als prop (of
+  via reactieve state) een child-component in gaat, wordt door Vue geproxied;
+  ProseMirror-commando's erop gooien `RangeError: Applying a mismatched
+  transaction` (proxy maakt nieuwe identiteiten voor state-objecten). Bewaar 'm
+  in een `shallowRef` en `toRaw(props.editor)` vóór elke `.chain()`/`.isActive`/
+  `.on()`-aanroep. Zie `FormatToolbar.vue` / `LinkBar.vue`.
+- **Tiptap input-rules in Vitest**: `editor.commands.insertContent('...')` vuurt
+  geen input-rules. Simuleer echt typen door per teken
+  `view.someProp('handleTextInput', fn => fn(view, from, to, ch, deflt))` aan te
+  roepen (zie `kaomoji.integration.test.ts` / `markdownLink.test.ts`).
 - **Preview-backend herstart**: de `:8090`-preview draait zonder
   `--reload`. Bij backend-code-wijzigingen expliciet killen + opnieuw
   starten, anders zie je `{"error":"not found"}` op nieuwe endpoints.

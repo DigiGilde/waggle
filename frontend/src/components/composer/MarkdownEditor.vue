@@ -130,17 +130,37 @@ onUnmounted(() => {
 /* The .md-prose class is applied via editorProps.attributes in the script above. */
 :global(.md-prose) {
   min-height: 2.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 0.5rem;
   font-family: inherit;
   font-size: var(--text-base);
   line-height: 1.45;
   color: var(--semantics-content-color);
+  caret-color: var(--semantics-content-color);
   outline: none;
 }
 
 :global(.md-prose p) {
   margin: 0.25rem 0;
 }
+
+/* Balanced heading scale: H1 stays modest (not the browser's ~2em), and H5/H6
+   never drop below body size - they read as headings via weight/colour instead. */
+:global(.md-prose h1),
+:global(.md-prose h2),
+:global(.md-prose h3),
+:global(.md-prose h4),
+:global(.md-prose h5),
+:global(.md-prose h6) {
+  font-weight: var(--font-weight-bold, 700);
+  line-height: 1.25;
+  margin: 0.5rem 0 0.25rem;
+}
+:global(.md-prose h1) { font-size: 1.5rem; }
+:global(.md-prose h2) { font-size: 1.3rem; }
+:global(.md-prose h3) { font-size: 1.15rem; }
+:global(.md-prose h4) { font-size: 1.05rem; }
+:global(.md-prose h5) { font-size: 1rem; }
+:global(.md-prose h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
 
 :global(.md-prose ul),
 :global(.md-prose ol) {
@@ -149,6 +169,13 @@ onUnmounted(() => {
 }
 :global(.md-prose li > p) {
   margin: 0;
+}
+
+/* Make a converted/typed link visible while composing (the sent message and
+   previews already style links; the editor did not). */
+:global(.md-prose a) {
+  color: var(--semantics-links-color);
+  text-decoration: underline;
 }
 
 :global(.md-prose code) {

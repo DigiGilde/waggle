@@ -3,7 +3,8 @@
   Orchestrates MarkdownEditor, SendButton, SavedIndicator, ScheduledStripModal.
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, shallowRef } from 'vue';
+import type { Editor } from '@tiptap/core';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useCreateReply } from '../../api/hooks';
@@ -18,6 +19,9 @@ import { useReplyDraft } from '../../composables/useReplyDraft';
 import { useServerDraftSync } from '../../composables/useServerDraftSync';
 import type { ScheduledPost } from '../../types/api';
 import MarkdownEditor from './MarkdownEditor.vue';
+import FormatToolbar from './FormatToolbar.vue';
+import LinkBar from './LinkBar.vue';
+import EmojiPicker from './EmojiPicker.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
 import ScheduledStripModal from '../scheduling/ScheduledStripModal.vue';
@@ -48,6 +52,27 @@ const lastSent = ref<SentSnapshot | null>(null);
 const errorMsg = ref<string | null>(null);
 let sendingGuard = false;
 const fileInputRef = ref<HTMLInputElement | null>(null);
+
+// shallowRef: keep the Tiptap editor out of Vue's deep reactivity (proxying it
+// breaks ProseMirror transactions). Captured once the editor is ready.
+const editor = shallowRef<Editor | null>(null);
+const linkBarOpen = ref(false);
+const emojiPickerOpen = ref(false);
+function handleEditorReady(e: Editor): void {
+  editor.value = e;
+}
+function openLinkBar(): void {
+  if (state.value === 'sending' || props.disabled) return;
+  linkBarOpen.value = true;
+}
+function openEmojiPicker(): void {
+  if (state.value === 'sending' || props.disabled) return;
+  emojiPickerOpen.value = !emojiPickerOpen.value;
+}
+function insertEmoji(emoji: { name: string; unicode: string }): void {
+  editor.value?.chain().focus().insertContent(emoji.unicode).run();
+  emojiPickerOpen.value = false;
+}
 
 const { mutateAsync } = useCreateReply();
 const createScheduled = useCreateScheduled();
@@ -221,6 +246,13 @@ function handleEdit(post: ScheduledPost): void {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
+  // Ctrl/Cmd+K opens the link-bar regardless of compose-state (works on an
+  // empty composer too, to insert a fresh link).
+  if ((e.metaKey || e.ctrlKey) && (e.key === 'k' || e.key === 'K')) {
+    e.preventDefault();
+    openLinkBar();
+    return;
+  }
   if (state.value !== 'typing') return;
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault();
@@ -285,8 +317,9 @@ function onDrop(e: DragEvent): void {
 }
 
 function handleWrapperClick(e: MouseEvent): void {
-  // Leave clicks on buttons or interactive chips alone.
-  if ((e.target as HTMLElement).closest('button')) return;
+  // Leave clicks on buttons, the link-bar field, or the toolbar alone -- they
+  // manage their own focus and must not be hijacked back into the editor.
+  if ((e.target as HTMLElement).closest('button, input, [role="toolbar"]')) return;
   // Focus the contenteditable so a click somewhere in the composer padding
   // also puts the cursor in the editor (like in notes).
   const pm = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[contenteditable="true"]');
@@ -296,13 +329,20 @@ function handleWrapperClick(e: MouseEvent): void {
 
 <template>
   <!-- Sent confirmation view -->
-  <div v-if="state === 'sent' && lastSent" :class="$style.wrapper" data-state="sent">
+  <div
+    v-if="state === 'sent' && lastSent"
+    :class="$style.wrapper"
+    data-state="sent"
+  >
     <div
       :class="$style.preview"
       data-testid="reply-preview"
       v-html="renderSafeMarkdown(lastSent.message)"
     />
-    <div v-if="lastSent.attachments.length > 0" :class="$style.attachments">
+    <div
+      v-if="lastSent.attachments.length > 0"
+      :class="$style.attachments"
+    >
       <span
         v-for="a in lastSent.attachments"
         :key="a.fileId"
@@ -312,7 +352,11 @@ function handleWrapperClick(e: MouseEvent): void {
       </span>
     </div>
     <div :class="$style.footer">
-      <button type="button" :class="$style.newReplyBtn" @click="handleNewReply">
+      <button
+        type="button"
+        :class="$style.newReplyBtn"
+        @click="handleNewReply"
+      >
         Zojuist verzonden, start een nieuw antwoord
       </button>
     </div>
@@ -328,7 +372,10 @@ function handleWrapperClick(e: MouseEvent): void {
     @drop="onDrop"
     @dragover.prevent
   >
-    <ScheduledStripModal :card-id="cardId" @edit="handleEdit" />
+    <ScheduledStripModal
+      :card-id="cardId"
+      @edit="handleEdit"
+    />
     <MarkdownEditor
       :value="draft.text.value"
       :on-change="handleTextChange"
@@ -336,8 +383,24 @@ function handleWrapperClick(e: MouseEvent): void {
       :on-key-down="onKeyDown"
       :read-only="isSending || disabled"
       :extra-extensions="mentionExtensions"
+      :on-ready="handleEditorReady"
     />
-    <div v-if="files.length > 0" :class="$style.attachments">
+    <LinkBar
+      v-if="linkBarOpen"
+      :editor="editor"
+      @close="linkBarOpen = false"
+    />
+    <div :class="$style.emojiAnchor">
+      <EmojiPicker
+        v-if="emojiPickerOpen"
+        @select="insertEmoji"
+        @close="emojiPickerOpen = false"
+      />
+    </div>
+    <div
+      v-if="files.length > 0"
+      :class="$style.attachments"
+    >
       <span
         v-for="f in files"
         :key="f.localId"
@@ -346,7 +409,10 @@ function handleWrapperClick(e: MouseEvent): void {
         :title="f.error"
       >
         {{ f.name }}
-        <span v-if="f.status === 'uploading'" :class="$style.spinner" />
+        <span
+          v-if="f.status === 'uploading'"
+          :class="$style.spinner"
+        />
         <button
           v-if="f.status === 'error'"
           type="button"
@@ -365,7 +431,12 @@ function handleWrapperClick(e: MouseEvent): void {
         </button>
       </span>
     </div>
-    <div v-if="errorMsg" :class="$style.error">{{ errorMsg }}</div>
+    <div
+      v-if="errorMsg"
+      :class="$style.error"
+    >
+      {{ errorMsg }}
+    </div>
     <div :class="$style.footer">
       <input
         ref="fileInputRef"
@@ -373,15 +444,15 @@ function handleWrapperClick(e: MouseEvent): void {
         multiple
         hidden
         @change="onPickedFiles"
-      />
-      <button
-        type="button"
-        :class="$style.attachBtn"
-        :disabled="isSending"
-        @click="handleFilePick"
       >
-        <nldd-icon name="paperclip" size="sm" aria-hidden="true" /> Bijlage
-      </button>
+      <div :class="$style.footerLeft">
+        <FormatToolbar
+          :editor="editor"
+          @open-link="openLinkBar"
+          @attach="handleFilePick"
+          @open-emoji="openEmojiPicker"
+        />
+      </div>
       <SavedIndicator :error="draftSync.error.value" />
       <SendButton
         :on-send="handleSend"
@@ -410,7 +481,9 @@ function handleWrapperClick(e: MouseEvent): void {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-2);
+  /* Equal inset on all sides (top = left = right); the text inset is finished
+     off by .md-prose's own small padding. */
+  padding: var(--space-1);
   min-height: 96px;
   cursor: text;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
@@ -541,11 +614,34 @@ function handleWrapperClick(e: MouseEvent): void {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  /* Query container for the toolbar's responsive overflow (FormatToolbar). */
+  container: composer / inline-size;
   padding-top: var(--space-1);
-  /* Bijlage (left) sits at editor-border edge; Verzend (right) aligns with
-     editor text-right edge. Asymmetric padding by design. */
-  padding-right: 0.75rem;
+  /* Verzend's right edge sits ~12px from the box (wrapper padding + this), to
+     match the visible left inset of the "Paragraaf" label. */
+  padding-right: var(--space-2);
   gap: var(--space-2);
+}
+
+.footerLeft {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+/* Anchor so the emoji picker pops up above the toolbar instead of pushing
+   the layout. The picker root (EmojiPicker's own absolute element) is the
+   direct child div. */
+.emojiAnchor {
+  position: relative;
+}
+.emojiAnchor > div {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  top: auto;
 }
 
 .wrapper[data-state='sent'] {
@@ -605,6 +701,20 @@ function handleWrapperClick(e: MouseEvent): void {
 .preview :global(p:last-child) { margin-bottom: 0; }
 .preview :global(strong) { font-weight: var(--font-weight-bold); }
 .preview :global(em) { font-style: italic; }
+/* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
+   body size. */
+.preview :global(h1), .preview :global(h2), .preview :global(h3),
+.preview :global(h4), .preview :global(h5), .preview :global(h6) {
+  font-weight: var(--font-weight-bold);
+  line-height: 1.25;
+  margin: 0.5rem 0 0.25rem;
+}
+.preview :global(h1) { font-size: 1.5rem; }
+.preview :global(h2) { font-size: 1.3rem; }
+.preview :global(h3) { font-size: 1.15rem; }
+.preview :global(h4) { font-size: 1.05rem; }
+.preview :global(h5) { font-size: 1rem; }
+.preview :global(h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
 .preview :global(s) { text-decoration: line-through; }
 .preview :global(code) {
   font-family: var(--font-mono);
