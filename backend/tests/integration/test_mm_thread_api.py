@@ -224,6 +224,9 @@ async def test_thread_response_groups_reactions_and_marks_mine(
                 "create_at": 1_700_000_000_000,
                 "metadata": {
                     "reactions": [
+                        # Non-dict entry: exercises the route's reactor-id
+                        # collection skip branch (and is ignored downstream).
+                        "not-a-dict",
                         {"user_id": "me-user", "emoji_name": "thumbsup"},
                         {"user_id": "other-user", "emoji_name": "thumbsup"},
                         {"user_id": "me-user", "emoji_name": "tada"},
