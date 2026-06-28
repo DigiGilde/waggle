@@ -493,9 +493,7 @@ async def test_custom_emoji_unknown_name_404(
     assert r.json()["detail"] == "emoji not found"
 
 
-async def test_custom_emoji_upstream_401(
-    logged_in_client, session, user_id, monkeypatch
-) -> None:
+async def test_custom_emoji_upstream_401(logged_in_client, session, user_id, monkeypatch) -> None:
     acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -531,3 +529,65 @@ async def test_custom_emoji_bad_mime_returns_placeholder(
     assert r.status_code == 200
     assert r.content == _TRANSPARENT_PNG
     assert "max-age=60" in r.headers["cache-control"]
+
+
+async def test_custom_emoji_non_json_meta_404(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """Hop-1 returns 200 with a non-JSON body -> 404 (no unhandled 500)."""
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"<html>not json</html>", headers={"content-type": "text/html"}
+        )
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/emoji/name/partyparrot?account_id={acct.id}")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "emoji not found"
+
+
+async def test_custom_emoji_missing_id_404(logged_in_client, session, user_id, monkeypatch) -> None:
+    """Hop-1 JSON without a usable id -> 404."""
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"name": "partyparrot"})
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/emoji/name/partyparrot?account_id={acct.id}")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "emoji not found"
+
+
+async def test_custom_emoji_image_hop_401(logged_in_client, session, user_id, monkeypatch) -> None:
+    """Hop-2 (image) 401 -> 401."""
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/emoji/name/partyparrot"):
+            return httpx.Response(200, json={"id": _TEST_EMOJI_ID, "name": "partyparrot"})
+        return httpx.Response(401, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/emoji/name/partyparrot?account_id={acct.id}")
+    assert r.status_code == 401
+    assert r.json()["detail"] == "token invalid"
+
+
+async def test_custom_emoji_image_hop_404(logged_in_client, session, user_id, monkeypatch) -> None:
+    """Hop-2 (image) 404 -> 404."""
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path.endswith("/emoji/name/partyparrot"):
+            return httpx.Response(200, json={"id": _TEST_EMOJI_ID, "name": "partyparrot"})
+        return httpx.Response(404, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/emoji/name/partyparrot?account_id={acct.id}")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "emoji not found"
