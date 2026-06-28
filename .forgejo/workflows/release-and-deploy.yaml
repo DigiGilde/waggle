@@ -91,7 +91,7 @@ jobs:
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ vars.ZAD_PROJECT_ID }}
-          deployment-name: production
+          deployment-name: ${{ vars.ZAD_DEPLOYMENT_NAME || 'productie' }}
           wait-for-ready: 'true'
           health-endpoint: /api/health
           components: ${{ steps.refs.outputs.components }}

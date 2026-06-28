@@ -43,6 +43,8 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- ZAD-deployment-naam is nu configureerbaar via de Forgejo-variabele
+  `ZAD_DEPLOYMENT_NAME` (default `productie`), i.p.v. hardcoded `production`.
 - `package-lock.json` opnieuw gegenereerd met npm 11 (de versie in de
   CI-container) zodat verplichte peer-packages - `emojibase` en
   `vue-eslint-parser` - weer in de lockfile staan. Een eerdere herberekening

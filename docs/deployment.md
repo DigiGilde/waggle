@@ -57,7 +57,7 @@ is gekoppeld aan precies die commit/tag. Deployen gebeurt **alleen** in
 5. `release-and-deploy.yaml` draait: `build` (push `:VERSION` + `:sha`), `release`
    (Forgejo-release uit de `## [v2026.5.12]`-changelog-sectie; faalt als die sectie
    ontbreekt of leeg is) en `deploy`.
-6. De `deploy`-job deployt backend + frontend naar de ZAD-`production`-deployment
+6. De `deploy`-job deployt backend + frontend naar de ZAD-`productie`-deployment
    met de `:VERSION`-images - maar **alleen als build én release geslaagd zijn**
    (`needs: [build, release]`). Een gefaalde release (bv. ontbrekende changelog)
    blokkeert dus de deploy. Handmatig de versie-tag pinnen in Operations Manager UI
@@ -70,18 +70,20 @@ Deployen gebeurt **alleen** bij een CalVer-tag (een nieuwe versie). PR's draaien
 (`just preview`). De `deploy`-job heeft `needs: [build, release]`, dus het start pas
 na een geslaagde build én Forgejo-release. Het draait dan een guard (forward-only +
 tag-op-main) en zet backend + frontend in één atomaire `zad-actions/deploy@v4`-call
-op de `production`-deployment, gegate op het `ZAD_API_KEY`-secret (no-op waar ZAD
+op de `productie`-deployment, gegate op het `ZAD_API_KEY`-secret (no-op waar ZAD
 niet geconfigureerd is).
 
 #### Eenmalige ZAD-setup (checklist)
 
 1. **Forgejo Actions** (Settings -> Actions): secret `ZAD_API_KEY` + variabele
-   `ZAD_PROJECT_ID`. Zonder deze no-op't de deploy-stap.
-2. **Componenten** `backend` en `frontend` bestaan in het ZAD-project met
-   deployment-naam `production`, matchend met wat de workflow stuurt - anders maakt
-   de upsert nieuwe componenten aan i.p.v. de bestaande bij te werken. Het image moet
-   public zijn (of zet een image-pull-secret op de deployment).
-3. **Productie-env** (op de `production`-deployment, Operations Manager UI): de
+   `ZAD_PROJECT_ID`. Zonder deze no-op't de deploy-stap. Optioneel: variabele
+   `ZAD_DEPLOYMENT_NAME` om de deployment-naam te overschrijven (default `productie`).
+2. **Componenten** `backend` en `frontend` bestaan in het ZAD-project op de
+   deployment uit `ZAD_DEPLOYMENT_NAME` (default `productie`), matchend met wat de
+   workflow stuurt - anders maakt de upsert nieuwe componenten aan i.p.v. de
+   bestaande bij te werken. Het image moet public zijn (of zet een
+   image-pull-secret op de deployment).
+3. **Productie-env** (op de `productie`-deployment, Operations Manager UI): de
    echte `WAGGLE_SECRET_KEY`, echte OIDC, `WAGGLE_DRY_RUN=0`. `WAGGLE_ENVIRONMENT`
    blijft de image-default `production`. Zet hier **nooit** `WAGGLE_DEV_SYNTHETIC_AUTH`
    of `WAGGLE_ENVIRONMENT=development` - dat is een passwordless auth-bypass; de
