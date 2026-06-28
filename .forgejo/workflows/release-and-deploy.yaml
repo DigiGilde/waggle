@@ -85,7 +85,7 @@ jobs:
           REG="${FORGEJO_SERVER_URL#*://}/${FORGEJO_REPOSITORY}"
           VERSION="${FORGEJO_REF_NAME#v}"
           printf 'components=[{"name":"backend","image":"%s/waggle-backend:%s"},{"name":"frontend","image":"%s/waggle-frontend:%s"}]\n' \
-            "$REG" "$VERSION" "$REG" "$VERSION" >> "$FORGEJO_OUTPUT"
+            "$REG" "$VERSION" "$REG" "$VERSION" >> "$GITHUB_OUTPUT"
       - if: ${{ secrets.ZAD_API_KEY != '' }}
         uses: https://github.com/RijksICTGilde/zad-actions/deploy@13434cd415db0cd195a2c5f12bf67645acfcb635 # v4.0.6
         with:
