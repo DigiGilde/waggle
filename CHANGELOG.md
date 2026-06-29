@@ -13,7 +13,9 @@ gedocumenteerd.
 ### Opgelost
 
 - De profielkaart van een @-mention toont nu de avatar (de proxy-URL miste het
-  vereiste `account_id`); zonder avatar blijven de initialen staan.
+  vereiste `account_id`); zonder avatar blijven de initialen staan. Dezelfde
+  fix geldt voor de @-mention-autocomplete tijdens het opstellen van een
+  antwoord.
 - De sluit-knop op die profielkaart sluit alleen de kaart zelf, niet ook de
   onderliggende kaart-modal.
 - De thread-toon/verberg-knop in de kaart-modal toont weer een icoon (de oude

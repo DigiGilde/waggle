@@ -34,6 +34,9 @@ export interface ReplyComposerProps {
   /** When the card is on the reading-list, the schedule-popover swaps
    * 'voltooid' wording for 'gelezen' on the auto-complete checkbox. */
   cardTrack?: 'inbox' | 'reading_list';
+  /** MM account of the card; threaded to the mention autocomplete so it can
+   * load candidate avatars via the account-scoped proxy. */
+  accountId?: string | null;
 }
 
 interface SentSnapshot {
@@ -95,7 +98,10 @@ async function fetchMentionCandidates(query: string): Promise<MentionCandidate[]
   return res.users;
 }
 const mentionExtensions = [
-  MentionSuggest.configure({ fetch: fetchMentionCandidates }),
+  MentionSuggest.configure({
+    fetch: fetchMentionCandidates,
+    accountId: props.accountId ?? null,
+  }),
 ];
 
 // Mirror typed text to server draft endpoint (500ms debounce). On mount it

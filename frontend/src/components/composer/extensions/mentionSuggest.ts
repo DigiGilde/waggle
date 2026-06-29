@@ -29,6 +29,9 @@ export interface MentionSuggestOptions {
   /** Resolves channel-scoped candidates. Injected by the composer so the
    * extension stays free of the API/Vue-Query layer. */
   fetch: MentionFetcher | null;
+  /** MM account the candidates belong to; required by the avatar proxy.
+   * null -> render initials instead of a doomed avatar request. */
+  accountId: string | null;
 }
 
 interface MentionCommandProps {
@@ -61,7 +64,7 @@ interface DropdownInstance {
 
 let inputCounter = 0;
 
-function createDropdown(initial: DropdownState): DropdownInstance {
+function createDropdown(initial: DropdownState, accountId: string | null): DropdownInstance {
   inputCounter += 1;
   const inputId = `mention-suggest-${inputCounter}`;
 
@@ -144,21 +147,33 @@ function createDropdown(initial: DropdownState): DropdownInstance {
       li.setAttribute('aria-selected', String(isSelected));
       if (isSelected) li.classList.add(dropdownStyles.itemSelected);
 
-      const avatar = document.createElement('img');
-      avatar.className = dropdownStyles.avatar;
-      avatar.alt = '';
-      avatar.loading = 'lazy';
-      // `?v=` cache-bust: a new MM avatar yields a fresh URL. Empty string
-      // when no version is known (still a valid, per-user cache key).
-      const v = entry.avatar_version ? String(entry.avatar_version) : '';
-      avatar.src = `/api/mm/avatar/${entry.id}?v=${v}`;
-      avatar.addEventListener('error', () => {
+      function makeAvatarFallback(): HTMLElement {
         const fallback = document.createElement('span');
         fallback.className = dropdownStyles.avatarFallback;
         fallback.setAttribute('aria-hidden', 'true');
         fallback.textContent = initials(entry.display_name || entry.username);
-        avatar.replaceWith(fallback);
-      });
+        return fallback;
+      }
+
+      // The avatar proxy needs account_id; without it the request would 422,
+      // so render initials straight away instead of a doomed <img>.
+      let avatar: HTMLElement;
+      if (accountId) {
+        const img = document.createElement('img');
+        img.className = dropdownStyles.avatar;
+        img.alt = '';
+        img.loading = 'lazy';
+        // `?v=` cache-bust: a new MM avatar yields a fresh URL. Empty string
+        // when no version is known (still a valid, per-user cache key).
+        const v = entry.avatar_version ? String(entry.avatar_version) : '';
+        img.src = `/api/mm/avatar/${entry.id}?v=${v}&account_id=${accountId}`;
+        img.addEventListener('error', () => {
+          img.replaceWith(makeAvatarFallback());
+        });
+        avatar = img;
+      } else {
+        avatar = makeAvatarFallback();
+      }
 
       const names = document.createElement('span');
       names.className = dropdownStyles.names;
@@ -327,7 +342,7 @@ function createRender(getOptions: () => MentionSuggestOptions): SuggestionRender
         onErrorClick: () => {
           window.location.href = '/instellingen';
         },
-      });
+      }, getOptions().accountId);
       document.body.appendChild(dropdown.el);
       editorDom = (props.editor?.view?.dom as HTMLElement | undefined) ?? null;
       document.addEventListener('pointerdown', onDocPointerDown, true);
@@ -484,6 +499,7 @@ export const MentionSuggest = Extension.create<MentionSuggestOptions>({
       char: '@',
       pluginKey: PLUGIN_KEY,
       fetch: null,
+      accountId: null,
     };
   },
   addProseMirrorPlugins() {

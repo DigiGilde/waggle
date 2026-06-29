@@ -28,12 +28,15 @@ const SAMPLE: MentionCandidate[] = [
   { id: 'u-2', username: 'bob', display_name: 'Bob B', avatar_version: 0 },
 ];
 
-function mountEditor(fetcher: MentionFetcher): Promise<Editor> {
+function mountEditor(
+  fetcher: MentionFetcher,
+  accountId: string | null = 'acc-1',
+): Promise<Editor> {
   return new Promise((resolve) => {
     const Harness = defineComponent({
       setup() {
         const value = ref('');
-        const extras = [MentionSuggest.configure({ fetch: fetcher })];
+        const extras = [MentionSuggest.configure({ fetch: fetcher, accountId })];
         function handleChange(md: string) {
           value.value = md;
         }
@@ -148,15 +151,30 @@ describe('@mention autocomplete', () => {
     expect(fetcher).toHaveBeenCalledWith('al');
   });
 
-  it('renders the avatar with the ?v= cache-buster', async () => {
+  it('renders the avatar with the ?v= cache-buster + account_id', async () => {
     const fetcher = vi.fn<MentionFetcher>().mockResolvedValue(SAMPLE);
-    const editor = await mountEditor(fetcher);
+    const editor = await mountEditor(fetcher, 'acc-9');
     typeInEditor(editor, '@al');
     await waitFor(() => {
       const d = findDropdown();
       const img = d?.querySelector('img');
       expect(img).toBeTruthy();
-      expect(img!.getAttribute('src')).toBe('/api/mm/avatar/u-1?v=1700000000000');
+      expect(img!.getAttribute('src')).toBe(
+        '/api/mm/avatar/u-1?v=1700000000000&account_id=acc-9',
+      );
+    });
+  });
+
+  it('renders initials (no img) when no account is available', async () => {
+    const fetcher = vi.fn<MentionFetcher>().mockResolvedValue(SAMPLE);
+    const editor = await mountEditor(fetcher, null);
+    typeInEditor(editor, '@al');
+    await waitFor(() => {
+      const d = findDropdown();
+      const firstItem = listItems(d!)[0];
+      expect(firstItem.querySelector('img')).toBeNull();
+      // initials('Alice A') -> 'AA'
+      expect(firstItem.textContent).toContain('AA');
     });
   });
 

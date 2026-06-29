@@ -297,7 +297,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
           :class="$style.replySection"
         >
           <h3 :class="$style.sectionHeader">Antwoord in thread</h3>
-          <ReplyComposer :card-id="card.id" :card-track="card.track" />
+          <ReplyComposer :card-id="card.id" :card-track="card.track" :account-id="card.account_id" />
         </section>
 
         <!-- Notes (toggleable) -->
