@@ -211,7 +211,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
           @click="threadOpen = !threadOpen"
           :aria-expanded="threadOpen"
         >
-          <nldd-icon name="messages" size="sm" /> {{ toggleLabel }}
+          <nldd-icon name="message-rectangle-text" size="sm" /> {{ toggleLabel }}
         </button>
 
         <!-- Thread view when expanded -->
@@ -317,6 +317,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
           :show-reply="showReply"
           :on-toggle-notes="toggleNotes"
           :on-toggle-reply="toggleReply"
+          :on-completed="onClose"
         />
       </div>
     </div>

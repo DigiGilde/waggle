@@ -21,6 +21,9 @@ const props = defineProps<{
   showReply: boolean;
   onToggleNotes: () => void;
   onToggleReply: () => void;
+  // Called after the card is marked completed (Voltooid / Gelezen) so the
+  // modal can close in one click instead of mark-then-close.
+  onCompleted?: () => void;
 }>();
 
 const patch = usePatchCard();
@@ -62,6 +65,7 @@ function completeWithCleanup() {
       cancel: (id) => cancelCleanup.mutateAsync(id),
     });
   }
+  props.onCompleted?.();
 }
 
 function setStage(stage: Exclude<InboxStage, 'bubble-up'>) {

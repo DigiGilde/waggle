@@ -11,6 +11,10 @@ gedocumenteerd.
   vereiste `account_id`); zonder avatar blijven de initialen staan.
 - De sluit-knop op die profielkaart sluit alleen de kaart zelf, niet ook de
   onderliggende kaart-modal.
+- De thread-toon/verberg-knop in de kaart-modal toont weer een icoon (de oude
+  icoonnaam bestond niet meer in de NLDD-set).
+- Een kaart op Voltooid (of Gelezen) zetten in de modal sluit de modal nu
+  meteen, in plaats van markeren-en-dan-zelf-sluiten.
 
 ## [v2026.6.28]
 
