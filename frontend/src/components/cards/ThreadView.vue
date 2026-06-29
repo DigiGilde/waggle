@@ -212,6 +212,7 @@ function formatPosted(postedAt: string): string {
     <MentionProfilePopover
       v-if="mentionPopover"
       :user="mentionPopover.user"
+      :account-id="accountId"
       :anchor="mentionPopover.anchor"
       @close="closeMentionPopover"
     />

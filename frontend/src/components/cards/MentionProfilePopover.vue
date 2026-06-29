@@ -11,7 +11,11 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { ResolvedMention } from '../../lib/mentions';
 import { initials } from './cardViewUtils';
 
-const props = defineProps<{ user: ResolvedMention; anchor: HTMLElement }>();
+const props = defineProps<{
+  user: ResolvedMention;
+  accountId: string | null;
+  anchor: HTMLElement;
+}>();
 const emit = defineEmits<{ close: [] }>();
 
 interface NlddPopoverEl extends HTMLElement {
@@ -58,6 +62,7 @@ onBeforeUnmount(() => {
     role="dialog"
     :accessible-label="`Profiel van ${user.displayName}`"
     @close="onClose"
+    @click.stop
   >
     <div :class="$style.body">
       <button
@@ -71,9 +76,9 @@ onBeforeUnmount(() => {
 
       <div :class="$style.head">
         <img
-          v-if="!avatarError"
+          v-if="user.userId && accountId && !avatarError"
           :class="$style.avatar"
-          :src="`/api/mm/avatar/${user.userId}?v=${user.avatarVersion || ''}`"
+          :src="`/api/mm/avatar/${user.userId}?v=${user.avatarVersion || ''}&account_id=${accountId}`"
           alt=""
           @error="avatarError = true"
         />

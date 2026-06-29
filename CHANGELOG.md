@@ -5,6 +5,13 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Opgelost
+
+- De profielkaart van een @-mention toont nu de avatar (de proxy-URL miste het
+  vereiste `account_id`); zonder avatar blijven de initialen staan.
+- De sluit-knop op die profielkaart sluit alleen de kaart zelf, niet ook de
+  onderliggende kaart-modal.
+
 ## [v2026.6.28]
 
 ### Verbeteringen aan de editor

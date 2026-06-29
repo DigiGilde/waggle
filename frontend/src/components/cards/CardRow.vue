@@ -494,6 +494,7 @@ const isDimmed = computed(() => {
     <MentionProfilePopover
       v-if="mentionPopover"
       :user="mentionPopover.user"
+      :account-id="card.account_id"
       :anchor="mentionPopover.anchor"
       @close="closeMentionPopover"
     />
