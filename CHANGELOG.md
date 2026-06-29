@@ -5,6 +5,11 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Verbeterd
+
+- Een kaart op Voltooid (of Gelezen) zetten in de modal sluit de modal nu
+  meteen, in plaats van markeren-en-dan-zelf-sluiten.
+
 ### Opgelost
 
 - De profielkaart van een @-mention toont nu de avatar (de proxy-URL miste het
@@ -13,8 +18,6 @@ gedocumenteerd.
   onderliggende kaart-modal.
 - De thread-toon/verberg-knop in de kaart-modal toont weer een icoon (de oude
   icoonnaam bestond niet meer in de NLDD-set).
-- Een kaart op Voltooid (of Gelezen) zetten in de modal sluit de modal nu
-  meteen, in plaats van markeren-en-dan-zelf-sluiten.
 
 ## [v2026.6.28]
 
