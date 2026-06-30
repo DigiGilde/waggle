@@ -5,6 +5,8 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+## [v2026.6.30]
+
 ### Verbeterd
 
 - Een kaart op Voltooid (of Gelezen) zetten in de modal sluit de modal nu
@@ -394,7 +396,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.6.28...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.6.30...main
+[v2026.6.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.30
 [v2026.6.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.28
 [v2026.6.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.16
 [v2026.5.18]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.5.18
