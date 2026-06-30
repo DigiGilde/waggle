@@ -10,6 +10,7 @@ import { EditorContent, useEditor } from '@tiptap/vue-3';
 import { onUnmounted, ref, watch } from 'vue';
 
 import { buildExtensions } from './tiptap-extensions';
+import { getEditorMarkdown } from './markdownSerialize';
 
 export interface MarkdownEditorProps {
   value: string;
@@ -50,10 +51,6 @@ const props = withDefaults(defineProps<MarkdownEditorProps>(), {
   extraExtensions: () => [],
 });
 
-function getMarkdownFromEditor(editor: Editor): string {
-  return (editor.storage as unknown as { markdown: { getMarkdown: () => string } })
-    .markdown.getMarkdown();
-}
 
 const lastEmitted = ref(props.value);
 
@@ -80,13 +77,13 @@ const editor = useEditor({
       : undefined,
   },
   onCreate: ({ editor: e }) => {
-    const md = getMarkdownFromEditor(e);
+    const md = getEditorMarkdown(e);
     lastEmitted.value = md;
     props.onChange(md);
     props.onReady?.(e);
   },
   onUpdate: ({ editor: e }) => {
-    const md = getMarkdownFromEditor(e);
+    const md = getEditorMarkdown(e);
     if (md === lastEmitted.value) return;
     lastEmitted.value = md;
     props.onChange(md);
