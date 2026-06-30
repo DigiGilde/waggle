@@ -20,7 +20,7 @@
   offset is added, so it stays anchored even when the page is scrolled.
 -->
 <script setup lang="ts">
-import { computed, ref, watch, watchEffect, onMounted, onBeforeUnmount, nextTick, useId } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick, useId } from 'vue';
 
 import { toLocalDatetimeInput, type TimePreset } from '../../lib/scheduledTime';
 
@@ -107,91 +107,80 @@ const minDateString = computed(() =>
 // --- Teleport positioning ---
 // The menu is rendered in <body> via <Teleport> to escape overflow:hidden on
 // NLDD card's inner shadow-DOM. We compute fixed-position coords from the
-// trigger's bounding rect so the menu visually anchors to its trigger button.
+// trigger's bounding rect and fit the menu in the viewport: open in the
+// anchor's preferred direction, flip to the side with more room when the menu
+// would overflow, and cap the height with an internal scroll as a last resort
+// (so a menu opened near the bottom edge stays fully reachable).
+//
+// CSP-strict: setProperty bypasses style-src 'self', whereas :style="{...}"
+// produces an inline style attribute the policy blocks.
 
-interface MenuPos {
-  top?: number;
-  bottom?: number;
-  left?: number;
-  right?: number;
-}
+const GAP = 4; // px between trigger and menu edge
+const VIEWPORT_MARGIN = 8; // min gap to the viewport edge
+const MENU_MIN_WIDTH = 280;
 
-const menuPos = ref<MenuPos>({});
-
-function computePos() {
-  const trigger = props.triggerRef;
-  if (!trigger) return;
-  const rect = trigger.getBoundingClientRect();
-  const GAP = 4; // pixels between trigger and menu edge
-  const MENU_MIN_WIDTH = 280;
-  const vw = window.innerWidth;
-
-  if (props.anchor === 'above') {
-    // Menu opens upward, left-aligned with the trigger. The menu is
-    // position:fixed, so coordinates are viewport-relative — same as
-    // getBoundingClientRect. Do NOT add window.scrollX/Y or the menu lands
-    // off-screen whenever the page is scrolled (e.g. a long card in the modal).
-    let left = rect.left;
-    // Clamp right edge within viewport.
-    if (left + MENU_MIN_WIDTH > vw) {
-      left = Math.max(0, vw - MENU_MIN_WIDTH - 8);
-    }
-    menuPos.value = {
-      top: rect.top - GAP, // will be converted to bottom via CSS
-      left,
-    };
-  } else {
-    // 'below-right': menu opens downward, right-aligned with the trigger's
-    // VISUAL right edge (the icon inside the button) rather than the button's
-    // bounding-box. An icon-button is typically wider than the icon itself
-    // (28px button, ~18px centered icon = ~5px gap on each side), so aligning
-    // to the button-box makes the menu look offset to the right of the icon.
-    const innerIcon = trigger.querySelector('nldd-icon, img, svg');
-    const visualRight = innerIcon
-      ? innerIcon.getBoundingClientRect().right
-      : rect.right;
-    const right = vw - visualRight;
-    menuPos.value = {
-      top: rect.bottom + GAP,
-      right,
-    };
-  }
-}
-
-// Recompute position whenever the trigger or anchor changes, and on scroll/resize.
-watch(() => props.triggerRef, computePos, { immediate: true });
-watch(() => props.anchor, computePos);
-
-// Apply positioning to menu via DOM API (CSP-strict: setProperty bypasses
-// style-src 'self', whereas :style="{...}" produces inline style attribute).
-function applyMenuStyle(pos: MenuPos, anchor: typeof props.anchor) {
+function reposition() {
   const el = rootRef.value;
-  if (!el) return;
-  // Reset all positioning properties first to clear stale values when
-  // direction or anchor changes between renders.
-  el.style.removeProperty('top');
-  el.style.removeProperty('bottom');
-  el.style.removeProperty('left');
-  el.style.removeProperty('right');
-  el.style.removeProperty('transform');
-  el.style.setProperty('top', `${pos.top}px`);
-  if (anchor === 'above') {
-    // Translate the menu upward by its own height so its bottom edge aligns
-    // with the trigger's top edge (minus gap).
-    el.style.setProperty('left', `${pos.left}px`);
-    el.style.setProperty('transform', 'translateY(-100%)');
+  const trigger = props.triggerRef;
+  if (!el || !trigger) return;
+
+  // Clear prior writes so we measure the natural height and start clean when
+  // direction/anchor changes between renders.
+  for (const p of ['top', 'bottom', 'left', 'right', 'transform', 'max-height']) {
+    el.style.removeProperty(p);
+  }
+
+  const rect = trigger.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  // Horizontal placement (viewport coords - the menu is position:fixed; never
+  // add scrollX/Y or it lands off-screen on a scrolled page).
+  if (props.anchor === 'above') {
+    let left = rect.left;
+    if (left + MENU_MIN_WIDTH > vw) left = Math.max(0, vw - MENU_MIN_WIDTH - VIEWPORT_MARGIN);
+    el.style.setProperty('left', `${left}px`);
   } else {
-    if (pos.right !== undefined) {
-      el.style.setProperty('right', `${pos.right}px`);
-    } else if (pos.left !== undefined) {
-      el.style.setProperty('left', `${pos.left}px`);
-    }
+    // 'below-right': right-align to the icon inside the trigger button rather
+    // than its wider bounding-box, so the menu sits under the visible glyph.
+    const innerIcon = trigger.querySelector('nldd-icon, img, svg');
+    const visualRight = innerIcon ? innerIcon.getBoundingClientRect().right : rect.right;
+    el.style.setProperty('right', `${vw - visualRight}px`);
+  }
+
+  // Vertical placement: keep the preferred direction unless the menu overflows
+  // it and the other side has more room. offsetHeight is 0 under jsdom (no
+  // layout), so tests keep the preferred direction and add no max-height.
+  const menuHeight = el.offsetHeight;
+  const spaceBelow = vh - rect.bottom - GAP - VIEWPORT_MARGIN;
+  const spaceAbove = rect.top - GAP - VIEWPORT_MARGIN;
+  const prefersDown = props.anchor !== 'above';
+  const preferredSpace = prefersDown ? spaceBelow : spaceAbove;
+  const otherSpace = prefersDown ? spaceAbove : spaceBelow;
+
+  let openDown = prefersDown;
+  if (menuHeight > preferredSpace && otherSpace > preferredSpace) {
+    openDown = !prefersDown;
+  }
+  const available = openDown ? spaceBelow : spaceAbove;
+
+  if (openDown) {
+    el.style.setProperty('top', `${rect.bottom + GAP}px`);
+  } else {
+    // Anchor the menu's bottom edge to the trigger top via translateY(-100%).
+    el.style.setProperty('top', `${rect.top - GAP}px`);
+    el.style.setProperty('transform', 'translateY(-100%)');
+  }
+  if (menuHeight > available) {
+    el.style.setProperty('max-height', `${Math.max(0, available)}px`);
   }
 }
 
-watchEffect(() => {
-  applyMenuStyle(menuPos.value, props.anchor);
-});
+// Reposition when the trigger/anchor/view changes; the viewport listeners are
+// registered in onMounted (the fit depends on available space).
+watch(() => props.triggerRef, () => nextTick(reposition));
+watch(() => props.anchor, () => nextTick(reposition));
+watch(showCustom, () => nextTick(reposition)); // preset<->custom changes height
 
 // ---
 
@@ -234,12 +223,16 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  computePos();
+  reposition();
+  window.addEventListener('resize', reposition);
+  window.addEventListener('scroll', reposition, true);
   document.addEventListener('mousedown', onMouseDown);
   document.addEventListener('keydown', onKeyDown);
 });
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', reposition);
+  window.removeEventListener('scroll', reposition, true);
   document.removeEventListener('mousedown', onMouseDown);
   document.removeEventListener('keydown', onKeyDown);
 });
@@ -351,6 +344,10 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   padding: var(--space-1);
+  /* reposition() caps max-height to the available viewport space when the menu
+   * would otherwise overflow; scroll the overflow instead of clipping it. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @media (max-width: 480px) {

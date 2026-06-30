@@ -237,6 +237,63 @@ describe('TimePresetPicker', () => {
     Object.defineProperty(window, 'scrollY', { value: origY, configurable: true });
   });
 
+  // Regression: a menu opened near the bottom edge ran off-screen and could
+  // not be scrolled to (position:fixed). It must flip upward when there is not
+  // enough room below and more room above.
+  it('flips a below-right menu upward when it would overflow the bottom', async () => {
+    const triggerEl = document.createElement('button');
+    triggerEl.getBoundingClientRect = () =>
+      ({ top: 700, bottom: 730, left: 100, right: 140, width: 40, height: 30, x: 100, y: 700, toJSON() {} }) as DOMRect;
+    document.body.appendChild(triggerEl);
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
+      attachTo: document.body,
+    });
+    await wrapper.vm.$nextTick();
+
+    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    // jsdom computes no layout (offsetHeight === 0); force a tall menu so the
+    // viewport-fit logic has something to flip.
+    Object.defineProperty(menu, 'offsetHeight', { value: 400, configurable: true });
+    window.dispatchEvent(new Event('resize')); // re-runs reposition()
+    await wrapper.vm.$nextTick();
+
+    // spaceBelow ~26px < menu(400); spaceAbove ~688px -> opens upward.
+    expect(menu.style.transform).toBe('translateY(-100%)');
+    expect(menu.style.top).toBe('696px'); // rect.top - GAP(4)
+
+    wrapper.unmount();
+    document.body.removeChild(triggerEl);
+  });
+
+  it('caps the menu height and scrolls when it cannot fully fit either side', async () => {
+    const triggerEl = document.createElement('button');
+    triggerEl.getBoundingClientRect = () =>
+      ({ top: 300, bottom: 330, left: 100, right: 140, width: 40, height: 30, x: 100, y: 300, toJSON() {} }) as DOMRect;
+    document.body.appendChild(triggerEl);
+    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
+      attachTo: document.body,
+    });
+    await wrapper.vm.$nextTick();
+
+    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    Object.defineProperty(menu, 'offsetHeight', { value: 500, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    await wrapper.vm.$nextTick();
+
+    // spaceAbove = 300-4-8 = 288; menu(500) > 288 -> capped to 288 + scroll.
+    expect(menu.style.maxHeight).toBe('288px');
+
+    wrapper.unmount();
+    document.body.removeChild(triggerEl);
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+  });
+
   it('Escape inside the date input goes back to presets without closing the menu', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
