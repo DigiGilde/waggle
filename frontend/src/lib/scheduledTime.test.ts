@@ -127,4 +127,16 @@ describe('schedulePresets', () => {
     expect(presets.find((p) => p.key === 'tomorrow-am')).toBeTruthy();
     expect(presets.find((p) => p.key === 'monday')).toBeUndefined();
   });
+
+  it('offers Vandaag 08:00 first when it is still before 08:00', () => {
+    const presets = schedulePresets(new Date(2026, 3, 25, 7, 0));
+    expect(presets[0]?.key).toBe('today-am');
+    expect(presets[0]?.label).toBe('Vandaag 08:00');
+    expect(new Date(presets[0]!.iso).getHours()).toBe(8);
+  });
+
+  it('omits Vandaag 08:00 once 08:00 has passed', () => {
+    expect(schedulePresets(new Date(2026, 3, 25, 8, 0)).find((p) => p.key === 'today-am')).toBeUndefined();
+    expect(schedulePresets(new Date(2026, 3, 25, 14, 0)).find((p) => p.key === 'today-am')).toBeUndefined();
+  });
 });

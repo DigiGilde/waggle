@@ -125,6 +125,13 @@ export function bubblePresets(now: Date = new Date()): TimePreset[] {
 export function schedulePresets(now: Date = new Date()): TimePreset[] {
   const presets: TimePreset[] = [];
 
+  // Vandaag 08:00 - only while it is still in the future (i.e. before 08:00),
+  // so an early-morning composer can still aim for the start of the workday.
+  const todayAm = atTime(now, 8, 0);
+  if (todayAm.getTime() > now.getTime()) {
+    presets.push({ key: 'today-am', label: 'Vandaag 08:00', iso: todayAm.toISOString() });
+  }
+
   const tomorrow = new Date(now);
   tomorrow.setDate(tomorrow.getDate() + 1);
   tomorrow.setHours(8, 0, 0, 0);
