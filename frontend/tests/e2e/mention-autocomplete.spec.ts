@@ -4,8 +4,9 @@
  * The e2e backend has no connected Mattermost account, so the real
  * /mention-candidates endpoint would 404. We stub it via page.route so the
  * test exercises the full frontend flow: trigger `@`, debounced fetch,
- * dropdown render with avatar+name, keyboard/mouse selection, and the
- * literal `@username ` insertion that MM parses server-side.
+ * dropdown render with initials+name (no connected account in e2e, so no
+ * avatar proxy), keyboard/mouse selection, and the literal `@username `
+ * insertion that MM parses server-side.
  */
 import { expect, test } from '@playwright/test';
 import { promises as fs } from 'fs';
@@ -81,15 +82,6 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     // Bare `@` -> channel members (recent-prefill); a query -> autocomplete.
     await route.fulfill({ json: { users: q ? [alice, bob] : [bob, alice] } });
   });
-  // Avoid a real avatar proxy round-trip; serve a valid 1x1 PNG so the
-  // <img> loads (an empty body would fire `error` -> initials fallback).
-  const onePxPng = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGNgAAIAAAUAAeImBZsAAAAASUVORK5CYII=',
-    'base64',
-  );
-  await page.route('**/api/mm/avatar/**', (route) =>
-    route.fulfill({ status: 200, contentType: 'image/png', body: onePxPng }),
-  );
 
   try {
     await page.goto('/instellingen');
@@ -133,9 +125,10 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await expect(options.first()).toContainText('Alice Anderson');
     await expect(options.first()).toContainText('@alice');
 
-    // Avatar uses the ?v= cache-buster.
-    const avatarSrc = await dropdown.locator('img').first().getAttribute('src');
-    expect(avatarSrc).toBe('/api/mm/avatar/mm-alice?v=1700000000000');
+    // No connected Mattermost account in the e2e env, so the avatar proxy is
+    // unaddressable (it needs account_id) and the dropdown shows initials.
+    await expect(dropdown.locator('img')).toHaveCount(0);
+    await expect(options.first()).toContainText('AA');
 
     // Pick the first suggestion with Enter.
     await page.keyboard.press('Enter');
