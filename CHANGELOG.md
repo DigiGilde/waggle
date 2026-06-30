@@ -11,6 +11,11 @@ gedocumenteerd.
 
 - Een kaart op Voltooid (of Gelezen) zetten in de modal sluit de modal nu
   meteen, in plaats van markeren-en-dan-zelf-sluiten.
+- Scheduled-send biedt 's ochtends vóór 08:00 nu ook "Vandaag 08:00" als
+  snelkeuze, naast "Morgen 08:00".
+- De scheduled-send-popover klapt naar boven (of scrollt intern) wanneer er
+  onderaan het scherm te weinig ruimte is, zodat hij niet meer buiten beeld
+  valt.
 
 ### Opgelost
 
@@ -22,6 +27,9 @@ gedocumenteerd.
   onderliggende kaart-modal.
 - De thread-toon/verberg-knop in de kaart-modal toont weer een icoon (de oude
   icoonnaam bestond niet meer in de NLDD-set).
+- Een `>`-citaat (en losse `<`/`&`) in een antwoord kwam als HTML-entiteit
+  (`&gt;`) in Mattermost aan, waardoor de blockquote-opmaak wegviel; de
+  markdown wordt nu letterlijk verstuurd.
 
 ## [v2026.6.28]
 
