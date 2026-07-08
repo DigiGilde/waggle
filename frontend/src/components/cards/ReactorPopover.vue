@@ -92,7 +92,6 @@ onMounted(() => {
 .avatarFallback {
   width: 24px;
   height: 24px;
-  margin-top: 1px; /* align avatar top with the name's cap-height */
   border-radius: 50%;
   flex-shrink: 0;
   background: var(--semantics-buttons-neutral-tinted-background-color);
@@ -110,6 +109,9 @@ onMounted(() => {
 }
 .name {
   font-size: var(--text-sm);
+  /* Match the avatar height so the first line's text centers against the
+   * avatar (row uses flex-start); wrapped lines flow below, left-aligned. */
+  line-height: 24px;
   color: var(--semantics-content-color);
   overflow-wrap: anywhere;
 }

@@ -9,6 +9,7 @@ gedocumenteerd.
 
 - Een link met een dubbele punt in de URL (bv. een LinkedIn-permalink) werd als
   platte tekst getoond; emoji-shortcodes binnen URLs worden nu met rust gelaten.
+- In de reageerders-hover staat de naam weer netjes uitgelijnd met de avatar.
 
 ## [v2026.6.30]
 
