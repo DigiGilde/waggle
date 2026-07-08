@@ -5,6 +5,11 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Opgelost
+
+- Een link met een dubbele punt in de URL (bv. een LinkedIn-permalink) werd als
+  platte tekst getoond; emoji-shortcodes binnen URLs worden nu met rust gelaten.
+
 ## [v2026.6.30]
 
 ### Verbeterd

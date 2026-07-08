@@ -192,5 +192,21 @@ describe('renderSafeMarkdown', () => {
       const out = renderSafeMarkdown('<img src="/api/mm/emoji/../secret.png">', undefined, 'acc-1');
       expect(out).not.toContain('secret.png');
     });
+
+    it('does not treat a URL colon-segment (`urn:li:activity`) as an emoji', () => {
+      const url = 'https://www.linkedin.com/feed/update/urn:li:activity:7478404557526581248';
+      const out = renderSafeMarkdown(`[post](${url}) is live.`, undefined, 'acc-1');
+      // The whole URL must survive as a single link, not be split by an <img>.
+      expect(out).toContain(`href="${url}"`);
+      expect(out).not.toContain('<img');
+      expect(out).not.toContain('/api/mm/emoji/name/li');
+    });
+  });
+
+  it('does not emojify a real :shortcode: inside a URL', () => {
+    const url = 'https://example.com/path/:tada:/end';
+    const out = renderSafeMarkdown(`see [x](${url})`);
+    expect(out).toContain(`href="${url}"`);
+    expect(out).not.toContain('🎉');
   });
 });

@@ -40,33 +40,57 @@ DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
 // matching the format used by Mattermost / Slack / GitHub.
 const SHORTCODE_RE = /:([a-zA-Z0-9_+-]+):/g;
 
+// Bare URLs (GFM auto-links) and markdown link/image destinations. Emoji
+// shortcode substitution must skip these: a LinkedIn permalink like
+// `.../urn:li:activity:123` contains `:li:`, which would otherwise be rewritten
+// as an emoji and shatter the link. Matches Mattermost, which parses links first.
+const URL_RE = /(?:https?:\/\/|www\.)[^\s<>]+/gi;
+
+// Apply `replacer` only to the parts of `src` that fall outside a URL, leaving
+// URL spans verbatim. Same split-and-transform shape as relaxMattermostEmphasis.
+function replaceOutsideUrls(src: string, replacer: (segment: string) => string): string {
+  let out = '';
+  let last = 0;
+  for (const m of src.matchAll(URL_RE)) {
+    out += replacer(src.slice(last, m.index));
+    out += m[0];
+    last = m.index + m[0].length;
+  }
+  return out + replacer(src.slice(last));
+}
+
 /**
  * Convert Mattermost-style emoji shortcodes (`:see_no_evil:`, `:+1:`) to
  * Unicode emoji. Null-safe: empty/missing input yields an empty string.
  * Unknown shortcodes are left as-is.
  *
  * Shared helper so the markdown render pipeline and plain-text previews
- * use the same conversion. NB: shortcodes inside URLs or code blocks are
- * also replaced - same limitation as in v1.
+ * use the same conversion. Shortcodes inside URLs are left alone (a colon
+ * segment like `urn:li:activity` is not an emoji); code blocks are not yet
+ * protected - same limitation as in v1.
  */
 export function emojify(src: string | null | undefined): string {
   if (!src) return '';
-  return src.replace(SHORTCODE_RE, (match, name: string) => {
-    const emoji = emojiFromName(name);
-    // emojiFromName returns `:name:` when unknown; treat that as no match.
-    return emoji.startsWith(':') && emoji.endsWith(':') ? match : emoji;
-  });
+  return replaceOutsideUrls(src, (segment) =>
+    segment.replace(SHORTCODE_RE, (match, name: string) => {
+      const emoji = emojiFromName(name);
+      // emojiFromName returns `:name:` when unknown; treat that as no match.
+      return emoji.startsWith(':') && emoji.endsWith(':') ? match : emoji;
+    }),
+  );
 }
 
 // After emojify(), any remaining :name: is a non-Unicode (maybe custom) emoji.
 // Render it as an <img> to the proxy; alt=":name:" is the graceful fallback the
 // browser shows if the image 404s (sanitized HTML has no @error handler).
 function substituteCustomEmoji(src: string, accountId: string): string {
-  return src.replace(SHORTCODE_RE, (match, name: string) => {
-    if (!emojiFromName(name).startsWith(':')) return match; // known Unicode (defensive)
-    const url = customEmojiImageUrl(name, accountId);
-    return `<img class="custom-emoji" src="${url}" alt=":${name}:" />`;
-  });
+  return replaceOutsideUrls(src, (segment) =>
+    segment.replace(SHORTCODE_RE, (match, name: string) => {
+      if (!emojiFromName(name).startsWith(':')) return match; // known Unicode (defensive)
+      const url = customEmojiImageUrl(name, accountId);
+      return `<img class="custom-emoji" src="${url}" alt=":${name}:" />`;
+    }),
+  );
 }
 
 // Strong (`**`/`__`) and strikethrough (`~~`) delimiter pairs whose inner
