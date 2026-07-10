@@ -11,6 +11,12 @@ gedocumenteerd.
   platte tekst getoond; emoji-shortcodes binnen URLs worden nu met rust gelaten.
 - In de reageerders-hover staat de naam weer netjes uitgelijnd met de avatar.
 
+### Onder de motorkap
+
+- `frontend/package-lock.json` was niet in sync (de `emojibase`-peer van
+  `emojibase-data` ontbrak), waardoor `npm ci` in de node-24 container-build
+  faalde. Lockfile geregenereerd zodat de `build (frontend)`-CI weer slaagt.
+
 ## [v2026.6.30]
 
 ### Verbeterd
