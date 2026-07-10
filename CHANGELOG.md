@@ -16,6 +16,9 @@ gedocumenteerd.
 - `frontend/package-lock.json` was niet in sync (de `emojibase`-peer van
   `emojibase-data` ontbrak), waardoor `npm ci` in de node-24 container-build
   faalde. Lockfile geregenereerd zodat de `build (frontend)`-CI weer slaagt.
+- De `e2e`-CI-job wacht niet meer op `frontend-test`; hij bouwt zijn eigen
+  frontend en deelt er niets mee. De jobs draaien nu parallel, wat de langste
+  CI-stap eerder laat starten.
 
 ## [v2026.6.30]
 
