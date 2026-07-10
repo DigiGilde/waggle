@@ -16,16 +16,16 @@ on:
 
 env:
   # renovate: datasource=github-releases depName=aquasecurity/trivy
-  TRIVY_BIN_VERSION: 0.71.2
+  TRIVY_BIN_VERSION: 0.72.0
   # sha256 of trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz; refresh on bump (fails closed).
-  TRIVY_BIN_SHA256: 0510e71e2fd39bf863856d499c8dc19feb4e7336546394c502a8f5cc7ab27460
+  TRIVY_BIN_SHA256: bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea
 
 jobs:
   python-sca:
     name: Python SCA (pip-audit)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/astral-sh/uv:0.11.25-python3.13-trixie-slim@sha256:dc6831ca75771711b69e2fcaf47f2b4938bcfd7721daf254c1131791249d000d
+      image: ghcr.io/astral-sh/uv:0.11.28-python3.13-trixie-slim@sha256:08477888ac23d6cfbeb8c7dc6fc70cf297fd38b7bf35522be33ce832750ca242
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -50,7 +50,7 @@ jobs:
     name: Python SAST (bandit)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/astral-sh/uv:0.11.25-python3.13-trixie-slim@sha256:dc6831ca75771711b69e2fcaf47f2b4938bcfd7721daf254c1131791249d000d
+      image: ghcr.io/astral-sh/uv:0.11.28-python3.13-trixie-slim@sha256:08477888ac23d6cfbeb8c7dc6fc70cf297fd38b7bf35522be33ce832750ca242
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -89,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     # alpine trivy image: no bash (shell: sh), no Node (node-free clone).
     container:
-      image: ghcr.io/aquasecurity/trivy:0.71.2@sha256:f5d0e600ecda7449e2a9b272805aef698631d3bb3f3a739a750de2c6819acdc9
+      image: ghcr.io/aquasecurity/trivy:0.72.0@sha256:cffe3f5161a47a6823fbd23d985795b3ed72a4c806da4c4df16266c02accdd6f
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
