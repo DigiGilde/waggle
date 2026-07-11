@@ -5,6 +5,9 @@
   "timezone": "Europe/Amsterdam",
   "labels": ["dependencies"],
   "prHourlyLimit": 5,
+  "constraints": {
+    "npm": ">=11"
+  },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "labels": ["dependencies", "security"]
