@@ -20,6 +20,14 @@ gedocumenteerd.
 
 ### Verbeterd
 
+- Sectie-iconen zeggen nu wat ze bedoelen: "Doe nu" is een vlag (was een oog,
+  dat in NLDD "tonen" betekent), "Voltooid" en "Gelezen" zijn een archiefdoos
+  en de leeslijst een boek - overal hetzelfde icoon voor hetzelfde begrip.
+- De status- en actie-knoppen in de kaart-modal hebben dezelfde iconen als de
+  secties waar ze de kaart heen sturen, en de statusrij staat nu in dezelfde
+  volgorde als die secties: Doe nu, Nieuw, Backlog, Bubble up, Voltooid.
+- De toggle "Toon/verberg (concept) antwoord" is weg; de antwoord-composer
+  staat altijd open. Scheelt een klik en een knop.
 - De notities-editor kreeg links (met Cmd/Ctrl+K) en emoji, plus een
   takenlijst-knop. De takenlijst is nu ook in de thread-composer beschikbaar
   (Mattermost rendert `- [ ]` als checklist).
