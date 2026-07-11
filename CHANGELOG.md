@@ -51,6 +51,9 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
+  vallen die `markdown-it` importeert, waardoor de build en alle composer-tests
+  breken. Geblokkeerd tot markdown-it meegaat.
 - Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
   (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
   Geblokkeerd tot beide tools 7 ondersteunen.
