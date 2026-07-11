@@ -142,7 +142,7 @@ export interface CardListViewConfig {
 const inboxQuickActions: CardRowQuickAction[] = [
   {
     key: 'to-doe-nu',
-    icon: 'eye',
+    icon: 'flag',
     label: 'Naar doe nu',
     show: ({ buckets }) =>
       buckets.isNew || buckets.isBacklog || buckets.isBubbleFuture || buckets.isCompleted,
@@ -157,7 +157,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'to-reading-list',
-    icon: 'rectangle-stack',
+    icon: 'book',
     label: 'Naar leeslijst',
     show: ({ buckets }) => buckets.isNew,
     run: ({ card, patch }) => patch.mutate({ id: card.id, track: 'reading_list' }),
@@ -209,7 +209,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
 const readingListQuickActions: CardRowQuickAction[] = [
   {
     key: 'pop-bubble',
-    icon: 'rectangle-stack',
+    icon: 'book',
     label: 'Naar nog te lezen',
     show: ({ buckets }) => buckets.isBubbled,
     run: ({ card, patch }) => patch.mutate({ id: card.id, bubble_up_at: null }),
@@ -217,7 +217,7 @@ const readingListQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'toggle-read',
-    icon: ({ buckets }) => (buckets.isRead ? 'rectangle-stack' : 'check-mark'),
+    icon: ({ buckets }) => (buckets.isRead ? 'book' : 'check-mark'),
     label: ({ buckets }) => (buckets.isRead ? 'Naar nog te lezen' : 'Markeer als gelezen'),
     show: () => true,
     run: ({ card, patch, cancelCleanup, buckets }) => {
@@ -298,7 +298,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'doe-nu',
       label: 'Doe nu',
-      icon: 'eye',
+      icon: 'flag',
       sortable: true,
       pick: (p) => p['doe-nu'] ?? [],
       emptyText: 'Niks dat nu gedaan moet worden.',
@@ -335,7 +335,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'voltooid',
       label: 'Voltooid',
-      icon: 'check-mark',
+      icon: 'file-box',
       sortable: false,
       pick: (p) => p['voltooid'] ?? [],
       emptyText: 'Nog niks voltooid.',
@@ -371,7 +371,7 @@ export const readingListCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'leeslijst-ongelezen',
       label: 'Nog te lezen',
-      icon: 'rectangle-stack',
+      icon: 'book',
       sortable: true,
       pick: (p) => p['leeslijst-ongelezen'] ?? [],
       emptyText: 'Niks te lezen.',
@@ -391,7 +391,7 @@ export const readingListCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'leeslijst-gelezen',
       label: 'Gelezen',
-      icon: 'check-mark',
+      icon: 'file-box',
       sortable: false,
       pick: (p) => p['leeslijst-gelezen'] ?? [],
       emptyText: 'Niks gelezen.',
@@ -406,7 +406,7 @@ export const readingListCardListConfig: CardListViewConfig = {
   scheduledScope: 'own-cards',
   searchExpand: false,
   emptyState: {
-    icon: 'rectangle-stack',
+    icon: 'book',
     text: 'Nog niks in je leeslijst. Gebruik de Leeslijst-knop op een kaart om \'m hierheen te verplaatsen.',
   },
   rowConfig: readingListCardRowConfig,

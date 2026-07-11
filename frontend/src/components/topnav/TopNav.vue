@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
       @select="onMenuSelect"
     >
       <nldd-menu-item value="inbox" text="Inbox" icon="inbox" />
-      <nldd-menu-item value="leeslijst" text="Leeslijst" icon="rectangle-stack" />
+      <nldd-menu-item value="leeslijst" text="Leeslijst" icon="book" />
       <nldd-menu-divider />
       <nldd-menu-item
         v-if="showSearch"
