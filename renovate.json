@@ -35,12 +35,12 @@
       "groupSlug": "npm-dev"
     },
     {
-      "description": "npm-overrides (linkify-it, markdown-it) zijn transitieve pins, geen directe deps. Met de default update-lockfile-strategie draait Renovate `npm install --package-lock-only <pkg>@<versie>`, en npm weigert dat met EOVERRIDE ('Override ... conflicts with direct dependency'). Met bump herschrijft Renovate de range in het overrides-blok zelf en volstaat een gewone lockfile-refresh.",
+      "description": "npm overrides (linkify-it, markdown-it) are transitive pins, not direct deps. Under the default update-lockfile strategy Renovate runs `npm install --package-lock-only <pkg>@<version>`, which npm rejects with EOVERRIDE ('Override ... conflicts with direct dependency'). With bump, Renovate rewrites the range inside the overrides block itself and a plain lockfile refresh suffices.",
       "matchDepTypes": ["overrides"],
       "rangeStrategy": "bump"
     },
     {
-      "description": "@nldd/design-system levert vaak feature-dragende 0.8.x-releases die binnen de caret-range vallen; de default replace-strategy bumpt die daarom nooit (de lockfile blijft achter op de versie die hij ooit resolvede). Eigen lane met rangeStrategy=bump zodat elke release als losse PR verschijnt en de changelog per release te reviewen is.",
+      "description": "@nldd/design-system ships feature-carrying 0.8.x releases that fall inside the caret range, so the default replace strategy never bumps them (the lockfile stays on whatever version it once resolved). Give it its own lane with rangeStrategy=bump so every release shows up as its own PR and the changelog can be reviewed per release.",
       "matchPackageNames": ["@nldd/design-system"],
       "rangeStrategy": "bump",
       "groupName": "nldd-design-system",
@@ -64,7 +64,7 @@
       "enabled": false
     },
     {
-      "description": "Digest-pin every container image (Containerfile FROM + COPY --from, compose-services). Beperkt tot de container-managers: de pyenv-manager (backend/.python-version) gebruikt ook datasource docker, maar kan geen digest opnemen - een pinDigest-update daarop breekt de branch af met 'update failure'.",
+      "description": "Digest-pin every container image (Containerfile FROM + COPY --from, compose services). Scoped to the container managers: the pyenv manager (backend/.python-version) also uses datasource docker, but a .python-version file cannot carry a digest - a pinDigest update on it kills the branch with 'update failure'.",
       "matchManagers": ["dockerfile", "docker-compose"],
       "matchDatasources": ["docker"],
       "pinDigests": true,
@@ -77,7 +77,7 @@
       "extractVersion": "^v?(?<version>.+)$"
     },
     {
-      "description": "Bundel de runtime/base container-images (Containerfile FROM + compose.dev.yaml) in een 'container images'-lane. Alleen tag-versie-bumps; digests blijven hun eigen 'at any time'-PR (de digest-regel bovenaan) zodat een herbouwde base-image binnen een dag los zichtbaar blijft. Majors splitst Renovate vanzelf af in een eigen '(major)'-PR (separateMajorMinor).",
+      "description": "Bundle the runtime/base container images (Containerfile FROM + compose.dev.yaml) into a 'container images' lane. Tag-version bumps only; digests keep their own 'at any time' PR (the digest rule at the top) so a rebuilt base image stays separately visible within a day. Renovate splits majors off into their own '(major)' PR anyway (separateMajorMinor).",
       "matchManagers": ["dockerfile", "docker-compose"],
       "matchDatasources": ["docker"],
       "matchUpdateTypes": ["major", "minor", "patch", "pin"],
@@ -85,19 +85,19 @@
       "groupSlug": "containers"
     },
     {
-      "description": "trivy + uv zijn build-tooling, geen runtime-images: trek al hun deps (github-releases-binaries, de custom-manager VERSION/IMAGE-deps en de ghcr-images) terug in de CI-lane. Staat na de container-images-regel zodat die de ghcr-images niet wegkaapt.",
+      "description": "trivy + uv are build tooling, not runtime images: pull all of their deps (github-releases binaries, the custom-manager VERSION/IMAGE deps and the ghcr images) back into the CI lane. Placed after the container-images rule so that one does not claim the ghcr images.",
       "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv", "ghcr.io/aquasecurity/trivy", "ghcr.io/astral-sh/uv"],
       "groupName": "CI images and actions",
       "groupSlug": "ci"
     },
     {
-      "description": "ZAD (productie) draait Postgres 17; houd de dev-compose op dezelfde major. Blokkeer major-bumps naar 18+ zodat dev en prod gelijk blijven - tot ZAD zelf naar 18 gaat. 17.x-patches komen nog via de digest-lane.",
+      "description": "ZAD (production) runs Postgres 17; keep the dev compose on the same major. Block major bumps to 18+ so dev and prod stay aligned - until ZAD itself moves to 18. 17.x patches still arrive via the digest lane.",
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
       "allowedVersions": "<18"
     },
     {
-      "description": "TypeScript 7 exporteert `typescript/lib/tsc` niet meer; vue-tsc roept dat pad aan en crasht (ERR_PACKAGE_PATH_NOT_EXPORTED), en typescript-eslint eist `typescript <6.1.0`. legacy-peer-deps verbergt dat bij install, dus de PR ziet er groen uit tot de typecheck draait. Houd TS op 6.x tot beide tools 7 ondersteunen.",
+      "description": "TypeScript 7 no longer exports `typescript/lib/tsc`; vue-tsc resolves exactly that path and crashes (ERR_PACKAGE_PATH_NOT_EXPORTED), and typescript-eslint peers on `typescript <6.1.0`. legacy-peer-deps hides this at install time, so the PR looks fine until the typecheck runs. Hold TS on 6.x until both tools support 7.",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
     }
