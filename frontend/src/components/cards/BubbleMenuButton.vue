@@ -7,6 +7,7 @@
 import { computed, ref } from 'vue';
 
 import { usePatchCard } from '../../api/hooks';
+import { STAGE_ICON } from '../../lib/cardIcons';
 import { bubblePresets, formatScheduleLabel } from '../../lib/scheduledTime';
 import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
 import type { Card } from '../../types/api';
@@ -78,7 +79,7 @@ const clearAction = computed(() =>
       :title="triggerTitle"
       @click.stop="showMenu = !showMenu"
     >
-      <nldd-icon name="timer" size="sm" aria-hidden="true" />
+      <nldd-icon :name="STAGE_ICON['bubble-up']" size="sm" aria-hidden="true" />
       <span v-if="label">{{ label }}</span>
     </button>
     <TimePresetPicker

@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue';
 
 import type { Card } from '../../types/api';
+import { STAGE_ICON } from '../../lib/cardIcons';
 import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
 } from '../../api/hooks';
@@ -284,7 +285,7 @@ const isDimmed = computed(() => {
           color="neutral"
           size="sm"
           variant="icon-and-text"
-          icon="timer"
+          :icon="STAGE_ICON['bubble-up']"
           :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
           :title="new Date(card.bubble_up_at).toLocaleString()"
         />
@@ -466,7 +467,7 @@ const isDimmed = computed(() => {
         <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
         <span :class="$style.rowDate">
           <template v-if="isBubbled && card.bubble_up_at">
-            <nldd-icon name="timer" size="xs" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
+            <nldd-icon :name="STAGE_ICON['bubble-up']" size="xs" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
           </template>
           <template v-else>
             {{ formatRelative(meta.postedAt ?? card.updated_at) }}

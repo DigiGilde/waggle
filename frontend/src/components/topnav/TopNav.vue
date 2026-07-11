@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
+import { TRACK_ICON } from '../../lib/cardIcons';
 import { useSearchOverlay } from '../../stores/searchOverlay';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 
@@ -101,8 +102,8 @@ onBeforeUnmount(() => {
       width="220px"
       @select="onMenuSelect"
     >
-      <nldd-menu-item value="inbox" text="Inbox" icon="inbox" />
-      <nldd-menu-item value="leeslijst" text="Leeslijst" icon="book" />
+      <nldd-menu-item value="inbox" text="Inbox" :icon="TRACK_ICON.inbox" />
+      <nldd-menu-item value="leeslijst" text="Leeslijst" :icon="TRACK_ICON.reading_list" />
       <nldd-menu-divider />
       <nldd-menu-item
         v-if="showSearch"

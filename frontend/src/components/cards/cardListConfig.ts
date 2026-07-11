@@ -1,5 +1,6 @@
 import type { Card, MattermostSourceData, ScheduledPost } from '../../types/api';
 import type { PatchCardArgs } from '../../api/hooks';
+import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { INBOX_SECTION_DEFAULTS } from '../../lib/inboxSections';
 
 // ---------------------------------------------------------------------------
@@ -142,7 +143,7 @@ export interface CardListViewConfig {
 const inboxQuickActions: CardRowQuickAction[] = [
   {
     key: 'to-doe-nu',
-    icon: 'flag',
+    icon: STAGE_ICON['doe-nu'],
     label: 'Naar doe nu',
     show: ({ buckets }) =>
       buckets.isNew || buckets.isBacklog || buckets.isBubbleFuture || buckets.isCompleted,
@@ -157,7 +158,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'to-reading-list',
-    icon: 'book',
+    icon: TRACK_ICON.reading_list,
     label: 'Naar leeslijst',
     show: ({ buckets }) => buckets.isNew,
     run: ({ card, patch }) => patch.mutate({ id: card.id, track: 'reading_list' }),
@@ -165,7 +166,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'to-backlog-new',
-    icon: 'inbox',
+    icon: STAGE_ICON.backlog,
     label: 'Naar backlog',
     show: ({ buckets }) => buckets.isNew,
     run: ({ card, markViewed }) => markViewed.mutate(card.id),
@@ -173,7 +174,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'to-backlog-other',
-    icon: 'inbox',
+    icon: STAGE_ICON.backlog,
     label: 'Naar backlog',
     show: ({ buckets }) =>
       !buckets.isNew && (buckets.isDoeNu || buckets.isBubbleFuture || buckets.isCompleted),
@@ -183,7 +184,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'complete',
-    icon: 'check-mark',
+    icon: ACTION_ICON.complete,
     label: 'Voltooi',
     show: ({ card }) => card.completed_at === null,
     run: ({ card, patch, cancelCleanup }) => {
@@ -209,7 +210,7 @@ const inboxQuickActions: CardRowQuickAction[] = [
 const readingListQuickActions: CardRowQuickAction[] = [
   {
     key: 'pop-bubble',
-    icon: 'book',
+    icon: STAGE_ICON.ongelezen,
     label: 'Naar nog te lezen',
     show: ({ buckets }) => buckets.isBubbled,
     run: ({ card, patch }) => patch.mutate({ id: card.id, bubble_up_at: null }),
@@ -217,7 +218,7 @@ const readingListQuickActions: CardRowQuickAction[] = [
   },
   {
     key: 'toggle-read',
-    icon: ({ buckets }) => (buckets.isRead ? 'book' : 'check-mark'),
+    icon: ({ buckets }) => (buckets.isRead ? STAGE_ICON.ongelezen : ACTION_ICON.complete),
     label: ({ buckets }) => (buckets.isRead ? 'Naar nog te lezen' : 'Markeer als gelezen'),
     show: () => true,
     run: ({ card, patch, cancelCleanup, buckets }) => {
@@ -298,7 +299,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'doe-nu',
       label: 'Doe nu',
-      icon: 'flag',
+      icon: STAGE_ICON['doe-nu'],
       sortable: true,
       pick: (p) => p['doe-nu'] ?? [],
       emptyText: 'Niks dat nu gedaan moet worden.',
@@ -307,7 +308,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'nieuw',
       label: 'Nieuw',
-      icon: 'sparkles',
+      icon: STAGE_ICON.nieuw,
       sortable: false,
       pick: (p) => p['nieuw'] ?? [],
       emptyText: 'Geen nieuwe kaarten.',
@@ -316,7 +317,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'backlog',
       label: 'Backlog',
-      icon: 'inbox',
+      icon: STAGE_ICON.backlog,
       sortable: true,
       pick: (p) => p['backlog'] ?? [],
       emptyText: 'Backlog is leeg.',
@@ -326,7 +327,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'bubble-up',
       label: 'Bubble up in de toekomst',
-      icon: 'timer',
+      icon: STAGE_ICON['bubble-up'],
       sortable: false,
       pick: (p) => p['bubble-up'] ?? [],
       emptyText: 'Geen kaarten geparkeerd.',
@@ -335,7 +336,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'voltooid',
       label: 'Voltooid',
-      icon: 'file-box',
+      icon: STAGE_ICON.voltooid,
       sortable: false,
       pick: (p) => p['voltooid'] ?? [],
       emptyText: 'Nog niks voltooid.',
@@ -371,7 +372,7 @@ export const readingListCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'leeslijst-ongelezen',
       label: 'Nog te lezen',
-      icon: 'book',
+      icon: STAGE_ICON.ongelezen,
       sortable: true,
       pick: (p) => p['leeslijst-ongelezen'] ?? [],
       emptyText: 'Niks te lezen.',
@@ -382,7 +383,7 @@ export const readingListCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'leeslijst-bubble',
       label: 'Bubble up in de toekomst',
-      icon: 'timer',
+      icon: STAGE_ICON['bubble-up'],
       sortable: false,
       pick: (p) => p['leeslijst-bubble'] ?? [],
       emptyText: 'Geen kaarten in de wacht.',
@@ -391,7 +392,7 @@ export const readingListCardListConfig: CardListViewConfig = {
       kind: 'cards',
       key: 'leeslijst-gelezen',
       label: 'Gelezen',
-      icon: 'file-box',
+      icon: STAGE_ICON.gelezen,
       sortable: false,
       pick: (p) => p['leeslijst-gelezen'] ?? [],
       emptyText: 'Niks gelezen.',
@@ -406,7 +407,7 @@ export const readingListCardListConfig: CardListViewConfig = {
   scheduledScope: 'own-cards',
   searchExpand: false,
   emptyState: {
-    icon: 'book',
+    icon: TRACK_ICON.reading_list,
     text: 'Nog niks in je leeslijst. Gebruik de Leeslijst-knop op een kaart om \'m hierheen te verplaatsen.',
   },
   rowConfig: readingListCardRowConfig,

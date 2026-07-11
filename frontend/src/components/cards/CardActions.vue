@@ -12,6 +12,7 @@ import { computed } from 'vue';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
 import { scheduleCleanupToast } from '../../lib/cleanupToast';
+import { STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import type { Card } from '../../types/api';
 import BubbleMenuButton from './BubbleMenuButton.vue';
 
@@ -123,7 +124,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'doe-nu'"
           @click="setStage('doe-nu')"
         >
-          <nldd-icon name="flag" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON['doe-nu']" size="sm" aria-hidden="true" />
           Doe nu
         </button>
         <button
@@ -132,7 +133,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'nieuw'"
           @click="setStage('nieuw')"
         >
-          <nldd-icon name="sparkles" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.nieuw" size="sm" aria-hidden="true" />
           Nieuw
         </button>
         <button
@@ -141,7 +142,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'backlog'"
           @click="setStage('backlog')"
         >
-          <nldd-icon name="inbox" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.backlog" size="sm" aria-hidden="true" />
           Backlog
         </button>
         <BubbleMenuButton :card="card" variant="full" />
@@ -151,7 +152,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'voltooid'"
           @click="setStage('voltooid')"
         >
-          <nldd-icon name="file-box" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.voltooid" size="sm" aria-hidden="true" />
           Voltooid
         </button>
       </div>
@@ -167,7 +168,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
           @click="setReadingStage('ongelezen')"
         >
-          <nldd-icon name="book" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.ongelezen" size="sm" aria-hidden="true" />
           Ongelezen
         </button>
         <BubbleMenuButton :card="card" variant="full" />
@@ -177,7 +178,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
           @click="setReadingStage('gelezen')"
         >
-          <nldd-icon name="file-box" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.gelezen" size="sm" aria-hidden="true" />
           Gelezen
         </button>
       </div>
@@ -203,7 +204,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value"
           @click="moveToReadingList"
         >
-          <nldd-icon name="book" size="sm" /> Verplaats naar leeslijst
+          <nldd-icon :name="TRACK_ICON.reading_list" size="sm" /> Verplaats naar leeslijst
         </button>
         <button
           v-else
@@ -212,7 +213,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value"
           @click="returnToInbox"
         >
-          <nldd-icon name="inbox" size="sm" /> Verplaats naar inbox
+          <nldd-icon :name="TRACK_ICON.inbox" size="sm" /> Verplaats naar inbox
         </button>
       </div>
     </div>
