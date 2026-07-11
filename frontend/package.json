@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@floating-ui/dom": "^1.7.6",
-    "@nldd/design-system": "^0.8.63",
+    "@nldd/design-system": "^0.8.65",
     "@tanstack/vue-query": "^5.100.6",
     "@tiptap/extension-highlight": "3.27.1",
     "@tiptap/extension-link": "3.27.1",
