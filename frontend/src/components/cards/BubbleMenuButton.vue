@@ -78,7 +78,7 @@ const clearAction = computed(() =>
       :title="triggerTitle"
       @click.stop="showMenu = !showMenu"
     >
-      <nldd-icon name="moon" size="sm" aria-hidden="true" />
+      <nldd-icon name="timer" size="sm" aria-hidden="true" />
       <span v-if="label">{{ label }}</span>
     </button>
     <TimePresetPicker
