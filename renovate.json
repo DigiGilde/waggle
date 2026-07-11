@@ -25,7 +25,7 @@
       "groupSlug": "npm"
     },
     {
-      "matchManagers": ["uv"],
+      "matchManagers": ["pep621"],
       "groupName": "Python dependencies",
       "groupSlug": "python"
     },
@@ -33,6 +33,11 @@
       "matchDepTypes": ["devDependencies"],
       "groupName": "npm dev dependencies",
       "groupSlug": "npm-dev"
+    },
+    {
+      "description": "npm-overrides (linkify-it, markdown-it) zijn transitieve pins, geen directe deps. Met de default update-lockfile-strategie draait Renovate `npm install --package-lock-only <pkg>@<versie>`, en npm weigert dat met EOVERRIDE ('Override ... conflicts with direct dependency'). Met bump herschrijft Renovate de range in het overrides-blok zelf en volstaat een gewone lockfile-refresh.",
+      "matchDepTypes": ["overrides"],
+      "rangeStrategy": "bump"
     },
     {
       "description": "@nldd/design-system levert vaak feature-dragende 0.8.x-releases die binnen de caret-range vallen; de default replace-strategy bumpt die daarom nooit (de lockfile blijft achter op de versie die hij ooit resolvede). Eigen lane met rangeStrategy=bump zodat elke release als losse PR verschijnt en de changelog per release te reviewen is.",
@@ -59,7 +64,8 @@
       "enabled": false
     },
     {
-      "description": "Digest-pin every container image (Containerfile FROM + COPY --from). matchDatasources:docker covers all registries/prefixes (docker.io/, ghcr.io/, bare library images) without a brittle per-image name list.",
+      "description": "Digest-pin every container image (Containerfile FROM + COPY --from, compose-services). Beperkt tot de container-managers: de pyenv-manager (backend/.python-version) gebruikt ook datasource docker, maar kan geen digest opnemen - een pinDigest-update daarop breekt de branch af met 'update failure'.",
+      "matchManagers": ["dockerfile", "docker-compose"],
       "matchDatasources": ["docker"],
       "pinDigests": true,
       "rangeStrategy": "bump"
@@ -107,16 +113,6 @@
       "datasourceTemplate": "docker",
       "matchStrings": [
         "# renovate: datasource=docker depName=(?<depName>\\S+)\\s+[A-Z_]*IMAGE:\\s*\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]+)"
-      ]
-    },
-    {
-      "description": "Bump the SHA-pinned zad-actions/* refs in Forgejo workflows. The built-in github-actions manager does not recognise the full https://github.com/... form (needed because the Forgejo runner resolves a GitHub action via full URL), so a dedicated regex bumps the SHA + version-comment together via the github-tags datasource.",
-      "customType": "regex",
-      "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
-      "datasourceTemplate": "github-tags",
-      "depNameTemplate": "RijksICTGilde/zad-actions",
-      "matchStrings": [
-        "uses:\\s*https://github\\.com/RijksICTGilde/zad-actions/[a-z-]+@(?<currentDigest>[0-9a-f]{40})\\s*#\\s*(?<currentValue>v[0-9.]+)"
       ]
     }
   ]

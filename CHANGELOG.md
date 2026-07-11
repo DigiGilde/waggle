@@ -67,6 +67,12 @@ gedocumenteerd.
 - De `e2e`-CI-job wacht niet meer op `frontend-test`; hij bouwt zijn eigen
   frontend en deelt er niets mee. De jobs draaien nu parallel, wat de langste
   CI-stap eerder laat starten.
+- Renovate brak elke run af (`lockfile-error`) en werkte daardoor het
+  dependency-dashboard niet meer bij: npm weigert de `overrides` als
+  lockfile-update (`EOVERRIDE`, nu `rangeStrategy: bump`) en de digest-pin-regel
+  raakte ook `backend/.python-version`, dat geen digest kan bevatten.
+- Renovate-config opgeschoond: `forgejo`-platform, Python-groep op `pep621` (de
+  `uv`-manager bestaat niet) en de dubbele regex-manager voor `zad-actions` weg.
 
 ## [v2026.6.30]
 

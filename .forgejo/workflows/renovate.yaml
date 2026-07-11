@@ -34,8 +34,7 @@ jobs:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
     env:
-      # Forgejo speaks the Gitea API dialect that Renovate's `gitea` platform targets.
-      RENOVATE_PLATFORM: gitea
+      RENOVATE_PLATFORM: forgejo
       RENOVATE_ENDPOINT: ${{ forgejo.server_url }}/api/v1
       RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
       # github.com PAT for changelogs + github datasources (dodges API rate limit).
