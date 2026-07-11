@@ -74,6 +74,23 @@ All UI icons are `<nldd-icon>` (the NLDD icon set; no Lucide - that is not a
 dependency). No more emoji for semantic UI indicators (🚧/💤/📖). Exception:
 purely decorative use in button labels is fine (e.g. "📋 Zet op takenlijst").
 
+### Card icons come from one mapping
+
+Every concept has exactly one icon, defined in `frontend/src/lib/cardIcons.ts`:
+`STAGE_ICON` (where a card sits), `TRACK_ICON` (which list it lives in) and
+`ACTION_ICON`. Never type an icon name straight into a section, a quick action,
+a status button or a nav item: a section header and the button that sends a card
+there must not be able to drift apart.
+
+`ACTION_ICON` is deliberately separate from `STAGE_ICON`. "Voltooi" and "Markeer
+als gelezen" are verbs and keep a check-mark, while the *state* they lead to is
+an archive box - one flat map would promise "archive this" on the button.
+
+Verify a new name against the NLDD icon registry
+(`@nldd/design-system/dist/components/content/icon/icon-registry.js`). The `icon`
+field is typed `string` and `<nldd-icon>` fails silently on an unknown name, so a
+typo compiles and then renders an empty box.
+
 ### Markdown rendering
 
 Every Mattermost message we render goes through `renderSafeMarkdown()` from
@@ -209,7 +226,7 @@ frontend/src/
 │   ├── settings/            # AccountPanel, SyncPanel, PreferencesPanel, ExportPanel, ImportPanel, RecoveryKeyModal
 │   └── nldd/                # Shared NLDD wrappers
 ├── api/                     # TanStack Vue Query hooks + fetch client
-├── lib/                     # Framework-agnostic logic (markdown, focusSections, mmLinks, ...)
+├── lib/                     # Framework-agnostic logic (markdown, cardIcons, focusSections, mmLinks, ...)
 ├── composables/             # Reactive helpers (useSlashFocus, useCardKeyboardNav, useFocusTrap, ...)
 ├── stores/                  # Module-level ref state (focusSections.ts, theme.ts)
 └── types/api.ts             # Shared type defs (Card, ThreadMessage, etc.)
@@ -454,6 +471,12 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - **Restarting the preview backend**: the `:8090` preview runs without
   `--reload`. On backend code changes, kill and restart it explicitly, or you
   will get `{"error":"not found"}` on new endpoints.
+- **Preview port taken by another worktree**: uvicorn then fails to bind and
+  exits quietly, while `curl` still returns 200 - from that other server, serving
+  a build without your changes. You screenshot someone else's branch and conclude
+  your code is broken. Compare the bundle hash in the served `index.html` against
+  your own `dist/`; that is the only check that catches it. Full recipe in the
+  `run-waggle` skill.
 - **Frontend bundle cache**: after `npm run build` the browser caches the old
   `index.html` with the old bundle hashes. Hard-refresh (Ctrl/Cmd+Shift+R) or
   DevTools -> Network -> "Disable cache" to actually see the new build.
