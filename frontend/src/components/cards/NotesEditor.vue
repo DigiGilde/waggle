@@ -2,7 +2,8 @@
   Notes editor: a debounced tiptap markdown editor for card notes.
   Saves 500 ms after the last keystroke. Shows an error alert when the
   last auto-save failed. Has a formatting toolbar incl. a takenlijst (task-list)
-  toggle, but no insert group (link/bijlage/emoji are composer-only).
+  toggle and an insert group for links + emoji (no attachments: notes have no
+  Mattermost upload target).
 -->
 <script setup lang="ts">
 import { EditorContent, useEditor, type Editor as VueEditor } from '@tiptap/vue-3';
@@ -10,6 +11,8 @@ import { onUnmounted, ref, watch } from 'vue';
 
 import { buildExtensions } from '../composer/tiptap-extensions';
 import FormatToolbar from '../composer/FormatToolbar.vue';
+import LinkBar from '../composer/LinkBar.vue';
+import EmojiPicker from '../composer/EmojiPicker.vue';
 
 const props = defineProps<{
   value: string;
@@ -22,6 +25,19 @@ const DEBOUNCE_MS = 500;
 
 const pendingSave = ref<ReturnType<typeof setTimeout> | null>(null);
 const lastEmitted = ref<string>(props.value);
+
+const linkBarOpen = ref(false);
+const emojiPickerOpen = ref(false);
+function openLinkBar(): void {
+  linkBarOpen.value = true;
+}
+function openEmojiPicker(): void {
+  emojiPickerOpen.value = !emojiPickerOpen.value;
+}
+function insertEmoji(emoji: { name: string; unicode: string }): void {
+  editor.value?.chain().focus().insertContent(emoji.unicode).run();
+  emojiPickerOpen.value = false;
+}
 
 function getMarkdown(editor: ReturnType<typeof useEditor>['value']): string {
   if (!editor) return '';
@@ -42,6 +58,16 @@ const editor = useEditor({
     highlight: true,
   }),
   content: props.value,
+  editorProps: {
+    handleKeyDown: (_view, event) => {
+      if ((event.metaKey || event.ctrlKey) && (event.key === 'k' || event.key === 'K')) {
+        event.preventDefault();
+        openLinkBar();
+        return true;
+      }
+      return false;
+    },
+  },
   onCreate: ({ editor: e }) => {
     const md = getMarkdown(e as unknown as VueEditor);
     lastEmitted.value = md;
@@ -78,13 +104,28 @@ onUnmounted(() => {
 <template>
   <div :class="$style.wrapper">
     <EditorContent :editor="editor" />
+    <LinkBar
+      v-if="linkBarOpen"
+      :editor="editor ?? null"
+      @close="linkBarOpen = false"
+    />
+    <div :class="$style.emojiAnchor">
+      <EmojiPicker
+        v-if="emojiPickerOpen"
+        @select="insertEmoji"
+        @close="emojiPickerOpen = false"
+      />
+    </div>
     <div :class="$style.toolbarRow">
       <FormatToolbar
         :editor="editor ?? null"
-        :show-insert="false"
+        :show-insert="true"
+        :show-attach="false"
         :show-todo="true"
         :show-underline="true"
         :show-highlight="true"
+        @open-link="openLinkBar"
+        @open-emoji="openEmojiPicker"
       />
     </div>
     <div v-if="error" :class="$style.error" role="alert">
@@ -100,6 +141,19 @@ onUnmounted(() => {
   padding-top: var(--space-1);
 }
 
+/* Anchor so the emoji picker pops up above the toolbar instead of pushing the
+   layout (mirrors ReplyComposer). The picker root is the direct child div. */
+.emojiAnchor {
+  position: relative;
+}
+.emojiAnchor > div {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  top: auto;
+  z-index: 1;
+}
+
 .wrapper {
   display: flex;
   flex-direction: column;
@@ -110,10 +164,9 @@ onUnmounted(() => {
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
   background: var(--semantics-surfaces-base-background-color);
-  /* Match ReplyComposer.wrapper outer padding so text alignment is identical
-     across both Tiptap editors. ReplyComposer adds 8px outer + 12px inner
-     (.md-prose) for total 20px text-from-border; we mirror that. */
-  padding: var(--space-2);
+  /* Keep the text inset identical to ReplyComposer: space-1 outer here plus
+     0.5rem inner on .ProseMirror below = 12px, matching its wrapper + .md-prose. */
+  padding: var(--space-1);
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -129,9 +182,8 @@ onUnmounted(() => {
   font-size: var(--text-base);
   line-height: 1.45;
   color: var(--semantics-content-color);
-  /* Match MarkdownEditor (.md-prose) inner padding so the first character
-     and first line align across both editors. */
-  padding: 0.5rem 0.75rem;
+  /* Match MarkdownEditor's .md-prose inner padding. */
+  padding: 0.5rem 0.5rem;
 }
 
 .wrapper :global(.ProseMirror p) {
@@ -143,6 +195,26 @@ onUnmounted(() => {
   padding-left: var(--space-2);
   color: var(--semantics-content-secondary-color);
   margin: 0.25rem 0;
+}
+
+.wrapper :global(.ProseMirror code) {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  padding: 0 0.2rem;
+  border-radius: 3px;
+  font-size: 0.9em;
+}
+.wrapper :global(.ProseMirror pre) {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  padding: 0.5rem;
+  border-radius: 4px;
+  overflow-x: auto;
+  margin: 0.25rem 0;
+}
+.wrapper :global(.ProseMirror pre code) {
+  display: block;
+  background: none;
+  padding: 0;
+  font-size: inherit;
 }
 
 /* Restore list indentation - the global reset (`* { padding: 0 }` in

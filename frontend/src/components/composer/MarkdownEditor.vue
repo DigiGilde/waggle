@@ -189,6 +189,13 @@ onUnmounted(() => {
   overflow-x: auto;
 }
 
+:global(.md-prose pre code) {
+  display: block;
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
 :global(.md-prose blockquote) {
   border-left: 3px solid var(--semantics-dividers-color);
   padding-left: 0.75rem;
