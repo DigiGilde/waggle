@@ -5,14 +5,34 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Verbeterd
+
+- De notities-editor kreeg links (met Cmd/Ctrl+K) en emoji, plus een
+  takenlijst-knop. De takenlijst is nu ook in de thread-composer beschikbaar
+  (Mattermost rendert `- [ ]` als checklist).
+- Opmaak-werkbalk: de lijst-soorten (opsomming, genummerd, takenlijst) staan
+  nu gegroepeerd, gescheiden van citaat en codeblok.
+- Het snooze-icoon (bubble-up) is nu een timer in plaats van een maan; past
+  logischer bij "laat deze kaart later terugkomen".
+- Doorhalen, markeren en codeblok in de opmaak-werkbalk gebruiken nu native
+  NLDD-iconen (`strikethrough` / `highlighter` / `code-block`) in plaats van
+  eigen inline-SVG's, met uniforme icoongrootte.
+
 ### Opgelost
 
+- In een codeblok sprong het eerste teken in (inline `<code>`-padding); nu
+  staat elke regel vlak, in zowel de composer als de notities-editor.
+- De tekst-inspringing van de notities-editor is gelijkgetrokken met de
+  thread-composer.
 - Een link met een dubbele punt in de URL (bv. een LinkedIn-permalink) werd als
   platte tekst getoond; emoji-shortcodes binnen URLs worden nu met rust gelaten.
 - In de reageerders-hover staat de naam weer netjes uitgelijnd met de avatar.
 
 ### Onder de motorkap
 
+- NLDD design-system naar 0.8.65: popovers en menu's flitsen niet meer kort op
+  een default-positie voordat ze geplaatst worden, en de pagina blijft verborgen
+  tot de web-components geladen zijn (geen flash of unstyled content).
 - `frontend/package-lock.json` was niet in sync (de `emojibase`-peer van
   `emojibase-data` ontbrak), waardoor `npm ci` in de node-24 container-build
   faalde. Lockfile geregenereerd zodat de `build (frontend)`-CI weer slaagt.
