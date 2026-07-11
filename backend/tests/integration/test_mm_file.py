@@ -6,6 +6,7 @@ import os
 from collections.abc import Callable
 
 import httpx
+import pytest
 
 from waggle.api import mm_avatar as mm_avatar_module
 from waggle.crypto import encrypt_token
@@ -59,7 +60,10 @@ async def test_mm_file_inline_for_png(logged_in_client, session, user_id, monkey
     r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
     assert r.status_code == 200, r.text
     assert r.headers["content-type"] == "image/png"
-    assert r.headers["content-disposition"] == "inline"
+    # Inline, but the filename rides along so the browser viewer shows it.
+    cd = r.headers["content-disposition"]
+    assert cd.startswith("inline;")
+    assert "pic.png" in cd
 
 
 async def test_mm_file_attachment_for_docx(logged_in_client, session, user_id, monkeypatch) -> None:
@@ -159,6 +163,153 @@ async def test_mm_file_filename_sanitization(
     assert "..\\" not in cd
     # Sanitized form: slashes replaced, no traversal sequences.
     assert ".._.._etc_passwd" in cd
+
+
+async def test_mm_file_video_inline_by_default(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"\x00\x00\x00\x18ftypmp42",
+            headers={"content-type": "video/mp4", "accept-ranges": "bytes"},
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "video/mp4"
+    # Video plays inline; the download button uses ?disposition=attachment.
+    assert r.headers["content-disposition"] == "inline"
+
+
+async def test_mm_file_range_request_relays_206(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    seen: dict[str, str] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["range"] = request.headers.get("range", "")
+        return httpx.Response(
+            206,
+            content=b"partial",
+            headers={
+                "content-type": "video/mp4",
+                "content-range": "bytes 0-6/100",
+                "accept-ranges": "bytes",
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(
+        f"/api/mm/file/abc123?account_id={acct.id}",
+        headers={"Range": "bytes=0-6"},
+    )
+    assert r.status_code == 206
+    # The client's Range header is forwarded upstream.
+    assert seen["range"] == "bytes=0-6"
+    assert r.headers["content-range"] == "bytes 0-6/100"
+    assert r.headers["accept-ranges"] == "bytes"
+    assert r.content == b"partial"
+
+
+async def test_mm_file_disposition_attachment_override(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"\x89PNG\r\n\x1a\n",
+            headers={
+                "content-type": "image/png",
+                "content-disposition": 'attachment; filename="pic.png"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    # Even an inline-safe PNG downloads when the UI asks for it.
+    r = await logged_in_client.get(
+        f"/api/mm/file/abc123?account_id={acct.id}&disposition=attachment"
+    )
+    assert r.status_code == 200
+    cd = r.headers["content-disposition"]
+    assert cd.startswith("attachment;")
+    assert "pic.png" in cd
+
+
+async def test_mm_file_preview_html_sandboxed(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            content=b"<html><body><script>1</script></body></html>",
+            headers={
+                "content-type": "text/html",
+                "content-disposition": 'attachment; filename="report.html"',
+            },
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}&preview=html")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/html")
+    assert r.headers["content-disposition"] == "inline"
+    assert r.headers["x-content-type-options"] == "nosniff"
+    csp = r.headers["content-security-policy"]
+    assert "default-src 'none'" in csp
+    assert "script-src 'unsafe-inline'" in csp
+    # CSP sandbox makes even a direct top-level navigation an opaque origin.
+    assert "sandbox allow-scripts" in csp
+    # No exfiltration channel: connect-src falls under default-src 'none'.
+    assert "connect-src" not in csp or "connect-src 'none'" in csp
+    # Must be framable by our own app (the middleware would otherwise set DENY,
+    # which would block the same-origin sandboxed preview iframe).
+    assert r.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert "frame-ancestors 'self'" in csp
+
+
+async def test_mm_file_named_route_serves_same_bytes(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        # The trailing display name must NOT leak into the upstream call.
+        assert request.url.path.endswith("/files/abc123")
+        assert "notulen" not in request.url.path
+        return httpx.Response(200, content=b"%PDF-1.4", headers={"content-type": "application/pdf"})
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123/notulen.pdf?account_id={acct.id}")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "application/pdf"
+    assert r.content == b"%PDF-1.4"
+
+
+async def test_mm_file_raises_for_other_upstream_errors(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, content=b"upstream burned down")
+
+    _patch_upstream(monkeypatch, handler)
+    with pytest.raises(httpx.HTTPStatusError):
+        await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
 
 
 async def test_mm_avatar_passes_png(logged_in_client, session, user_id, monkeypatch) -> None:

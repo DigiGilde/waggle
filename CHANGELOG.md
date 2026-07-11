@@ -5,6 +5,19 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Bijlagen: previews en grotere kaartjes
+
+- Niet-afbeelding-bijlagen zijn nu grotere kaartjes in een grid (met type-icoon,
+  naam op leesbare grootte, bestandsgrootte en een aparte download-knop) in
+  plaats van kleine chips.
+- Video's speel je direct op de pagina af in een modal-speler (met download);
+  de file-proxy ondersteunt nu HTTP Range zodat je vlot kunt scrubben.
+- PDF's open je in-page in een preview-modal (met download + open-in-tabblad).
+- HTML-bijlagen (bv. rapporten) open je standaard in een veilige, afgeschermde
+  sandbox-preview (scripts/grafieken werken, maar het bestand kan niet bij je
+  sessie). Los te downloaden, of - met waarschuwing - buiten de sandbox in een
+  nieuw tabblad te openen.
+
 ### Verbeterd
 
 - De notities-editor kreeg links (met Cmd/Ctrl+K) en emoji, plus een
@@ -30,6 +43,9 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De file-proxy serveert HTML-previews met een strikte CSP (`sandbox
+  allow-scripts` + geen netwerk) en `X-Frame-Options: SAMEORIGIN`, zodat een
+  rapport rendert maar niet bij je sessie kan of gegevens kan exfiltreren.
 - NLDD design-system naar 0.8.65: popovers en menu's flitsen niet meer kort op
   een default-positie voordat ze geplaatst worden, en de pagina blijft verborgen
   tot de web-components geladen zijn (geen flash of unstyled content).

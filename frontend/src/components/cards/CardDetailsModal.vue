@@ -22,8 +22,8 @@ import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import type { Card, MattermostSourceData } from '../../types/api';
-import { attachmentKind } from '../attachments/AttachmentPreview.vue';
-import { formatFileSize, initials, isInlineFileMime } from './cardViewUtils';
+import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
+import { initials } from './cardViewUtils';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import NotesEditor from './NotesEditor.vue';
@@ -252,25 +252,13 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
             </button>
           </div>
 
-          <!-- Non-image file attachments -->
-          <ul v-if="fileAttachments.length > 0" :class="$style.fileList">
-            <li v-for="att in fileAttachments" :key="att.id" :class="$style.fileItem">
-              <nldd-icon name="file-text" :class="$style.fileIcon" size="md" aria-hidden="true" />
-              <span :class="$style.fileName">{{ att.name || 'bijlage' }}</span>
-              <span v-if="formatFileSize(att.size)" :class="$style.fileSize">{{ formatFileSize(att.size) }}</span>
-              <a
-                :href="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
-                target="_blank"
-                rel="noopener noreferrer"
-                :class="$style.fileOpen"
-                :title="isInlineFileMime(att.mime_type) ? 'Openen in nieuwe tab' : 'Bestand downloaden'"
-              >
-                <nldd-icon v-if="isInlineFileMime(att.mime_type)" name="square-arrow-right-top" size="sm" />
-                <nldd-icon v-else name="arrow-down-in-bucket" size="sm" />
-                {{ isInlineFileMime(att.mime_type) ? 'Openen' : 'Downloaden' }}
-              </a>
-            </li>
-          </ul>
+          <!-- Non-image file attachments: cards with in-page video/html preview -->
+          <AttachmentPreview
+            v-if="fileAttachments.length > 0"
+            :attachments="fileAttachments"
+            :account-id="card.account_id"
+            :class="$style.attachments"
+          />
 
           <div :class="$style.reactionBarWrap">
             <ReactionBar
@@ -620,68 +608,6 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
   width: auto;
   height: auto;
   object-fit: contain;
-}
-
-.fileList {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.fileItem {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  background: var(--semantics-surfaces-tinted-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-  /* Hug the content; cap to row width so very long names still truncate. */
-  width: fit-content;
-  max-width: 100%;
-}
-
-.fileIcon {
-  color: var(--semantics-content-secondary-color);
-  flex-shrink: 0;
-}
-
-.fileName {
-  color: var(--semantics-content-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  /* Cap individual filenames so they truncate before pushing the row to 100%. */
-  max-width: 28rem;
-}
-
-.fileSize {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.fileOpen {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  color: var(--semantics-links-color);
-  background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  text-decoration: none;
-  flex-shrink: 0;
-}
-.fileOpen:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-color: var(--semantics-links-color);
 }
 
 .notesSection {

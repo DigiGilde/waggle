@@ -10,7 +10,7 @@ from typing import Annotated
 from urllib.parse import quote, unquote
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +52,24 @@ _INLINE_MIMES = frozenset(
 )
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+# Strict CSP for HTML previews: a self-contained report renders, but every
+# network channel is closed (default-src 'none'; img/font only data:) and
+# `sandbox allow-scripts` forces an opaque origin even on direct navigation,
+# so the report can never reach the Waggle session.
+_HTML_PREVIEW_CSP = (
+    "default-src 'none'; "
+    "script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; "
+    "img-src data:; "
+    "font-src data:; "
+    "media-src data:; "
+    "base-uri 'none'; "
+    "form-action 'none'; "
+    # Only our own app may frame the preview (it lives in a sandboxed iframe).
+    "frame-ancestors 'self'; "
+    "sandbox allow-scripts"
+)
 
 
 async def _require_mm_account(
@@ -110,13 +128,21 @@ def _ascii_fallback_filename(name: str) -> str:
     return encoded.replace("?", "_").replace('"', "_").replace("\\", "_")
 
 
-def _content_disposition(mime: str, filename: str | None) -> str:
-    if mime in _INLINE_MIMES:
+def _is_inline_media(mime: str) -> bool:
+    return mime.startswith(("video/", "audio/"))
+
+
+def _content_disposition(mime: str, filename: str | None, *, force_attachment: bool = False) -> str:
+    inline = not force_attachment and (mime in _INLINE_MIMES or _is_inline_media(mime))
+    disposition = "inline" if inline else "attachment"
+    # Carry the filename even when inline so the browser's built-in viewer
+    # (PDF, video) shows the real name instead of the file_id from the URL.
+    if inline and not filename:
         return "inline"
     safe = _sanitize_filename(filename)
     ascii_name = _ascii_fallback_filename(safe)
     quoted = quote(safe, safe="")
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
+    return f"{disposition}; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
 
 
 def _extract_upstream_filename(headers: httpx.Headers) -> str | None:
@@ -193,9 +219,12 @@ async def mm_avatar(
 async def mm_file(
     file_id: str,
     account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    request: Request,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
+    disposition: Annotated[str | None, Query(max_length=16)] = None,
+    preview: Annotated[str | None, Query(max_length=16)] = None,
 ) -> Response:
     # MM file_ids are alphanumeric 26-char strings; strict filtering blocks
     # URL injection / path traversal in the upstream call.
@@ -204,31 +233,88 @@ async def mm_file(
 
     base_url, token = await _require_mm_account(session, settings, user.id, account_id)
 
+    # Forward Range so the browser can scrub video without pulling the whole file.
+    upstream_headers: dict[str, str] = {}
+    range_header = request.headers.get("range")
+    if range_header:
+        upstream_headers["Range"] = range_header
+
     async with _make_http_client(base_url, token, 30.0) as client:
-        r = await client.get(f"/files/{file_id}")
+        r = await client.get(f"/files/{file_id}", headers=upstream_headers or None)
         if r.status_code == 401:
             raise HTTPException(status_code=401, detail="token invalid")
         if r.status_code == 404:
             raise HTTPException(status_code=404, detail="file not found")
-        r.raise_for_status()
+        if r.status_code not in (200, 206):
+            r.raise_for_status()
 
     content_type = r.headers.get("content-type", "application/octet-stream").split(";")[0].strip()
 
-    # Inline-safe MIMEs render in a tab; everything else (incl. svg/html/js,
-    # office docs, archives) is forced to download. Combined with nosniff +
-    # CSP, attachment disposition prevents the browser from executing the
-    # bytes as same-origin active content.
+    headers = {
+        "Cache-Control": f"private, max-age={_FILE_CACHE_SECONDS}",
+        "X-Content-Type-Options": "nosniff",
+    }
+
+    # Opt-in HTML preview: serve as text/html inline under a strict CSP. The
+    # frontend loads this into a sandboxed iframe; the CSP is the second layer.
+    # Default (no ?preview=html) keeps the "HTML = download" policy.
+    if preview == "html":
+        return Response(
+            content=r.content,
+            media_type="text/html",
+            headers={
+                **headers,
+                "Content-Disposition": "inline",
+                "Content-Security-Policy": _HTML_PREVIEW_CSP,
+                # Override the middleware's default X-Frame-Options: DENY so our
+                # own same-origin sandboxed iframe can render the preview.
+                "X-Frame-Options": "SAMEORIGIN",
+            },
+        )
+
+    # Inline-safe MIMEs (incl. video/audio) render/stream in a tab; everything
+    # else is forced to download. ?disposition=attachment lets the UI download
+    # an otherwise-inline type (used by the card's download button).
     upstream_filename = _extract_upstream_filename(r.headers)
-    disposition = _content_disposition(content_type, upstream_filename)
+    force_attachment = disposition == "attachment"
+    headers["Content-Disposition"] = _content_disposition(
+        content_type, upstream_filename, force_attachment=force_attachment
+    )
+
+    # Relay range/streaming headers so the browser knows partial fetches work.
+    for h in ("accept-ranges", "content-range"):
+        if h in r.headers:
+            headers[h.title()] = r.headers[h]
 
     return Response(
-        content=r.content,
-        media_type=content_type,
-        headers={
-            "Cache-Control": f"private, max-age={_FILE_CACHE_SECONDS}",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": disposition,
-        },
+        content=r.content, status_code=r.status_code, media_type=content_type, headers=headers
+    )
+
+
+@router.get("/file/{file_id}/{display_name}")
+async def mm_file_named(
+    file_id: str,
+    display_name: str,
+    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    request: Request,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    disposition: Annotated[str | None, Query(max_length=16)] = None,
+    preview: Annotated[str | None, Query(max_length=16)] = None,
+) -> Response:
+    # Same bytes as /file/{file_id}; the trailing display_name is cosmetic - it
+    # is the last URL path segment, which the browser's built-in PDF viewer uses
+    # as its title (it ignores Content-Disposition there). Not used upstream.
+    return await mm_file(
+        file_id=file_id,
+        account_id=account_id,
+        request=request,
+        user=user,
+        session=session,
+        settings=settings,
+        disposition=disposition,
+        preview=preview,
     )
 
 

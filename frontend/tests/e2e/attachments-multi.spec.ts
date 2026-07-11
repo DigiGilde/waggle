@@ -31,6 +31,12 @@ interface AttachmentSeed {
   kind?: 'image' | 'pdf' | 'other';
 }
 
+const MEDIA_ATTACHMENTS: AttachmentSeed[] = [
+  { id: 'media-vid', name: 'clip.mp4', mime_type: 'video/mp4' },
+  { id: 'media-html', name: 'report.html', mime_type: 'text/html' },
+  { id: 'media-pdf', name: 'notulen.pdf', mime_type: 'application/pdf', kind: 'pdf' },
+];
+
 function makeImageAttachments(n: number, prefix: string): AttachmentSeed[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `${prefix}-img-${i}`,
@@ -79,7 +85,7 @@ function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: st
 // IDs that the bundle uses internally; the import-service stores cards with
 // fresh UUIDs (so cross-user imports cannot collide on global UNIQUE id),
 // so callers must translate via the cardIdMap below before driving the DOM.
-const BUNDLE_CARD_IDS = ['c4', 'c12', 'p6', 'p9', 'narrow'] as const;
+const BUNDLE_CARD_IDS = ['c4', 'c12', 'p6', 'p9', 'narrow', 'media'] as const;
 const cardIdMap = new Map<string, string>();
 
 // Seed all test cards via the REST API (no import wizard UI, no bcrypt overhead per test).
@@ -107,6 +113,7 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
         makeCard({ id: 'p6',     attachments: makePdfAttachments(6,   'p6'),     message: '6 pdfs' }),
         makeCard({ id: 'p9',     attachments: makePdfAttachments(9,   'p9'),     message: '9 pdfs' }),
         makeCard({ id: 'narrow', attachments: makeImageAttachments(8,  'narrow'), message: 'narrow' }),
+        makeCard({ id: 'media',  attachments: MEDIA_ATTACHMENTS,                  message: 'video + html' }),
       ],
       settings: {
         sync_interval_seconds: 600,
@@ -240,6 +247,45 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await expect(card).toBeVisible();
     await expect(card.locator('a[href*="/api/mm/file/"]')).toHaveCount(MAX_VISIBLE_ATTACHMENTS - 1);
     await expect(card.getByText('+2', { exact: true })).toBeVisible();
+  });
+
+  test('video-kaart: klik opent een in-page <video>-speler', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /clip\.mp4 afspelen/i }).click();
+    // Media lightbox is teleported to <body>, so query the page, not the card.
+    const video = page.locator('video[src*="/api/mm/file/media-vid"]');
+    await expect(video).toBeVisible();
+    // Closing restores the list.
+    await page.getByRole('button', { name: 'Sluiten' }).click();
+    await expect(video).toHaveCount(0);
+  });
+
+  test('html-kaart: klik opent direct sandboxed preview; nieuw tabblad waarschuwt', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /report\.html previewen/i }).click();
+    // Default is the safe preview: sandboxed iframe (allow-scripts, NO allow-same-origin).
+    const frame = page.locator('iframe[sandbox="allow-scripts"]');
+    await expect(frame).toBeVisible();
+    await expect(frame).toHaveAttribute('src', /preview=html/);
+    // No warning until the unsafe path is chosen.
+    await expect(page.getByText(/Buiten de beveiligde sandbox/i)).toHaveCount(0);
+    await page.getByRole('button', { name: /Nieuw tabblad/i }).click();
+    await expect(page.getByText(/Buiten de beveiligde sandbox/i)).toBeVisible();
+  });
+
+  test('pdf-kaart: klik opent een in-page pdf-preview (geen sandbox)', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /notulen\.pdf openen/i }).click();
+    const dialog = page.getByRole('dialog', { name: 'PDF-voorvertoning' });
+    await expect(dialog).toBeVisible();
+    const frame = dialog.locator('iframe');
+    // Loaded via the named URL so the browser viewer shows the real filename.
+    await expect(frame).toHaveAttribute('src', /\/api\/mm\/file\/media-pdf\/notulen\.pdf/);
+    // PDF is inline-safe; it is NOT routed through the sandboxed html preview.
+    await expect(frame).not.toHaveAttribute('src', /preview=html/);
   });
 
   test('smalle viewport (500x900): kaart heeft geen horizontal-overflow', async ({ page }) => {

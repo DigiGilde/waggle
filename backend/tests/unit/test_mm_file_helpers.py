@@ -39,11 +39,19 @@ def test_sanitize_filename_keeps_unicode() -> None:
 
 
 def test_content_disposition_inline_for_png() -> None:
-    assert _content_disposition("image/png", "x.png") == "inline"
+    out = _content_disposition("image/png", "x.png")
+    assert out.startswith("inline;")
+    assert "x.png" in out
+
+
+def test_content_disposition_inline_without_filename() -> None:
+    assert _content_disposition("image/png", None) == "inline"
 
 
 def test_content_disposition_inline_for_pdf() -> None:
-    assert _content_disposition("application/pdf", "doc.pdf") == "inline"
+    out = _content_disposition("application/pdf", "doc.pdf")
+    assert out.startswith("inline;")
+    assert "doc.pdf" in out
 
 
 def test_content_disposition_attachment_for_docx() -> None:

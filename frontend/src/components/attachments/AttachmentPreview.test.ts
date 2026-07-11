@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import AttachmentPreview, { MAX_VISIBLE_ATTACHMENTS } from './AttachmentPreview.vue';
+import AttachmentPreview, { MAX_VISIBLE_ATTACHMENTS, attachmentKind } from './AttachmentPreview.vue';
 import type { MattermostAttachment } from '../../types/api';
 
 function makeImages(n: number): MattermostAttachment[] {
@@ -106,12 +106,12 @@ describe('AttachmentPreview - account_id threading', () => {
     );
   });
 
-  it('appends account_id to file chip href', () => {
+  it('appends account_id + disposition to the file-card download link', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments: makePdfs(1), accountId: 'acc-9' },
     });
     expect(wrapper.find('a').attributes('href')).toBe(
-      '/api/mm/file/pdf0?account_id=acc-9',
+      '/api/mm/file/pdf0?account_id=acc-9&disposition=attachment',
     );
   });
 });
@@ -138,6 +138,70 @@ describe('AttachmentPreview - file chip rendering', () => {
     });
     const moreElements = wrapper.findAll('span').filter((el) => el.text().match(/^\+\d+$/));
     expect(moreElements.length).toBeGreaterThan(0);
+  });
+});
+
+describe('attachmentKind classification', () => {
+  it('classifies by mime type and html extension fallback', () => {
+    expect(attachmentKind({ id: '1', name: 'a.mp4', mime_type: 'video/mp4' })).toBe('video');
+    expect(attachmentKind({ id: '2', name: 'r.html', mime_type: 'text/html' })).toBe('html');
+    // extension fallback when MM reports a generic mime for an .htm report
+    expect(attachmentKind({ id: '3', name: 'r.htm', mime_type: 'application/octet-stream' })).toBe(
+      'html',
+    );
+    expect(attachmentKind({ id: '4', name: 'd.pdf', mime_type: 'application/pdf' })).toBe('pdf');
+    expect(attachmentKind({ id: '5', name: 'p.png', mime_type: 'image/png' })).toBe('image');
+    expect(attachmentKind({ id: '6', name: 'z.zip', mime_type: 'application/zip' })).toBe('other');
+  });
+});
+
+describe('AttachmentPreview - file cards', () => {
+  it('renders a type label + download link per non-image card', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [{ id: 'v1', name: 'clip.mp4', mime_type: 'video/mp4', size: 12_400_000 }],
+        accountId: 'a1',
+      },
+    });
+    expect(wrapper.text()).toContain('clip.mp4');
+    expect(wrapper.text()).toContain('Video');
+    const dl = wrapper.find('a');
+    expect(dl.attributes('href')).toBe('/api/mm/file/v1?account_id=a1&disposition=attachment');
+    expect(dl.attributes('download')).toBeDefined();
+  });
+
+  it('video card click opens an in-page <video> player (not a download)', async () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [{ id: 'v1', name: 'clip.mp4', mime_type: 'video/mp4' }],
+        accountId: 'a1',
+      },
+      attachTo: document.body,
+    });
+    await wrapper.find('button').trigger('click');
+    const video = document.querySelector('video');
+    expect(video).not.toBeNull();
+    expect(video?.getAttribute('src')).toBe('/api/mm/file/v1?account_id=a1');
+    wrapper.unmount();
+  });
+
+  it('html card click opens a sandboxed preview iframe directly', async () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [{ id: 'h1', name: 'report.html', mime_type: 'text/html' }],
+        accountId: 'a1',
+      },
+      attachTo: document.body,
+    });
+    await wrapper.find('button').trigger('click');
+    const frame = document.querySelector('iframe');
+    expect(frame).not.toBeNull();
+    // sandbox WITHOUT allow-same-origin + the ?preview=html endpoint.
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(frame?.getAttribute('src')).toContain('preview=html');
+    // The risk warning only appears for the unsafe "new tab" path.
+    expect(document.body.textContent).not.toContain('Buiten de beveiligde sandbox');
+    wrapper.unmount();
   });
 });
 

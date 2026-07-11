@@ -1,15 +1,11 @@
 <!--
-  Shared attachment-preview block. Used by CardView (Inbox + reading-list
-  rows) and QueuedRow (scheduled-post list) so the visual is identical.
-
-  Renders ALL image thumbs and ALL file chips up to MAX_VISIBLE_ATTACHMENTS
-  per group. Beyond the threshold, shows MAX-1 items + a "+N"-chip. The
-  image "+N"-chip is a button that opens the lightbox at the first hidden
-  image (so the user can browse the rest via prev/next). The file "+N"-chip
-  is visual-only.
-
-  Non-image links open the file in a new tab via /api/mm/file/{id} so the
-  backend's MM-proxy serves the bytes (and applies token auth).
+  Shared attachment-preview block, used by CardRow and QueuedRow. Images render
+  as a thumbnail row (click -> parent lightbox via onOpenImages); non-image
+  attachments render as a grid of file-cards whose click opens an in-page
+  preview (video/pdf) or the sandboxed HTML preview, else downloads. Each card
+  also has an explicit download button. The video/pdf/html previews are
+  self-contained here and Teleported to <body> so they escape any ancestor
+  transform/stacking context.
 -->
 <script lang="ts">
 import type { MattermostAttachment } from '../../types/api';
@@ -19,17 +15,25 @@ export type { LightboxImage };
 export { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
 import { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
 
-export function attachmentKind(att: MattermostAttachment): 'image' | 'pdf' | 'other' {
-  if (att.kind === 'image' || att.kind === 'pdf') return att.kind;
+export type AttachmentKind = 'image' | 'video' | 'html' | 'pdf' | 'other';
+
+export function attachmentKind(att: MattermostAttachment): AttachmentKind {
   const mime = (att.mime_type || '').toLowerCase();
-  if (mime.startsWith('image/')) return 'image';
-  if (mime === 'application/pdf') return 'pdf';
+  if (att.kind === 'image' || mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime === 'text/html' || /\.html?$/i.test(att.name || '')) return 'html';
+  if (att.kind === 'pdf' || mime === 'application/pdf') return 'pdf';
   return 'other';
 }
 </script>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+
+import { formatFileSize } from '../cards/cardViewUtils';
+import ImageLightbox from '../cards/ImageLightbox.vue';
+import HtmlPreviewModal from './HtmlPreviewModal.vue';
+import PdfPreviewModal from './PdfPreviewModal.vue';
 
 const props = defineProps<{
   attachments?: MattermostAttachment[];
@@ -45,8 +49,9 @@ const images = computed(() => list.value.filter((a) => attachmentKind(a) === 'im
 const nonImages = computed(() => list.value.filter((a) => attachmentKind(a) !== 'image'));
 const hasContent = computed(() => images.value.length > 0 || nonImages.value.length > 0);
 
-function fileUrl(id: string): string {
-  return `/api/mm/file/${id}?account_id=${props.accountId ?? ''}`;
+function fileUrl(id: string, opts?: { download?: boolean }): string {
+  const base = `/api/mm/file/${id}?account_id=${props.accountId ?? ''}`;
+  return opts?.download ? `${base}&disposition=attachment` : base;
 }
 
 const allImagesAsLightbox = computed<LightboxImage[]>(() =>
@@ -75,11 +80,79 @@ function openAtIndex(index: number, e: MouseEvent) {
   e.stopPropagation();
   props.onOpenImages?.(allImagesAsLightbox.value, index);
 }
+
+const ICONS: Record<AttachmentKind, string> = {
+  image: 'file-text',
+  video: 'media',
+  html: 'code',
+  pdf: 'file-text',
+  other: 'file',
+};
+const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
+  video: 'Video',
+  html: 'HTML',
+  pdf: 'PDF',
+};
+
+function fileTypeLabel(att: MattermostAttachment): string {
+  return TYPE_LABELS[attachmentKind(att)] ?? 'Bestand';
+}
+
+function downloadFile(att: MattermostAttachment) {
+  const a = document.createElement('a');
+  a.href = fileUrl(att.id, { download: true });
+  a.download = att.name || 'bijlage';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+type Viewer = { mode: 'video' | 'html' | 'pdf'; att: MattermostAttachment } | null;
+const viewer = ref<Viewer>(null);
+function closeViewer() {
+  viewer.value = null;
+}
+
+function onCardClick(att: MattermostAttachment) {
+  switch (attachmentKind(att)) {
+    case 'video':
+      viewer.value = { mode: 'video', att };
+      break;
+    case 'html':
+      viewer.value = { mode: 'html', att };
+      break;
+    case 'pdf':
+      viewer.value = { mode: 'pdf', att };
+      break;
+    default:
+      downloadFile(att);
+  }
+}
+
+function cardActionHint(att: MattermostAttachment): string {
+  const name = att.name || 'bijlage';
+  switch (attachmentKind(att)) {
+    case 'video':
+      return `${name} afspelen`;
+    case 'html':
+      return `${name} previewen`;
+    case 'pdf':
+      return `${name} openen`;
+    default:
+      return `${name} downloaden`;
+  }
+}
 </script>
 
 <template>
-  <div v-if="hasContent" :class="$props.class">
-    <div v-if="visibleImages.length > 0" :class="$style.attachmentRow">
+  <div
+    v-if="hasContent"
+    :class="$props.class"
+  >
+    <div
+      v-if="visibleImages.length > 0"
+      :class="$style.attachmentRow"
+    >
       <template v-if="onOpenImages">
         <button
           v-for="(img, i) in visibleImages"
@@ -94,7 +167,7 @@ function openAtIndex(index: number, e: MouseEvent) {
             :src="fileUrl(img.id)"
             :alt="img.name || 'bijlage'"
             loading="lazy"
-          />
+          >
         </button>
       </template>
       <template v-else>
@@ -105,7 +178,7 @@ function openAtIndex(index: number, e: MouseEvent) {
           :src="fileUrl(img.id)"
           :alt="img.name || 'bijlage'"
           loading="lazy"
-        />
+        >
       </template>
       <button
         v-if="hiddenImageCount > 0 && onOpenImages"
@@ -123,24 +196,83 @@ function openAtIndex(index: number, e: MouseEvent) {
         +{{ hiddenImageCount }}
       </span>
     </div>
-    <div v-if="visibleFiles.length > 0" :class="$style.fileChipRow">
-      <a
+
+    <div
+      v-if="visibleFiles.length > 0"
+      :class="$style.fileCardGrid"
+    >
+      <div
         v-for="att in visibleFiles"
         :key="att.id"
-        :href="fileUrl(att.id)"
-        target="_blank"
-        rel="noopener noreferrer"
-        :class="$style.fileChip"
-        :title="att.name || 'bijlage openen'"
-        @click.stop
+        :class="$style.fileCard"
       >
-        <nldd-icon name="file-text" size="xs" aria-hidden="true" />
-        <span :class="$style.fileChipName">{{ att.name || 'bijlage' }}</span>
-      </a>
-      <span v-if="hiddenFileCount > 0" :class="$style.attachmentMore">
+        <button
+          type="button"
+          :class="$style.fileCardMain"
+          :title="cardActionHint(att)"
+          :aria-label="cardActionHint(att)"
+          @click.stop="onCardClick(att)"
+        >
+          <span :class="[$style.fileIcon, $style[`kind_${attachmentKind(att)}`]]">
+            <nldd-icon
+              :name="ICONS[attachmentKind(att)]"
+              size="md"
+              aria-hidden="true"
+            />
+          </span>
+          <span :class="$style.fileText">
+            <span :class="$style.fileName">{{ att.name || 'bijlage' }}</span>
+            <span :class="$style.fileSub">
+              {{ fileTypeLabel(att) }}<template v-if="formatFileSize(att.size)"> &middot; {{ formatFileSize(att.size) }}</template>
+            </span>
+          </span>
+        </button>
+        <a
+          :class="$style.fileCardDownload"
+          :href="fileUrl(att.id, { download: true })"
+          download
+          :aria-label="`${att.name || 'bijlage'} downloaden`"
+          title="Downloaden"
+          @click.stop
+        >
+          <nldd-icon
+            name="download"
+            size="sm"
+            aria-hidden="true"
+          />
+        </a>
+      </div>
+      <span
+        v-if="hiddenFileCount > 0"
+        :class="[$style.fileCard, $style.moreCard]"
+      >
         +{{ hiddenFileCount }}
       </span>
     </div>
+
+    <Teleport to="body">
+      <ImageLightbox
+        v-if="viewer?.mode === 'video'"
+        kind="video"
+        :src="fileUrl(viewer.att.id)"
+        :download-href="fileUrl(viewer.att.id, { download: true })"
+        :on-close="closeViewer"
+      />
+      <HtmlPreviewModal
+        v-else-if="viewer?.mode === 'html'"
+        :file-id="viewer.att.id"
+        :account-id="accountId"
+        :filename="viewer.att.name"
+        :on-close="closeViewer"
+      />
+      <PdfPreviewModal
+        v-else-if="viewer?.mode === 'pdf'"
+        :file-id="viewer.att.id"
+        :account-id="accountId"
+        :filename="viewer.att.name"
+        :on-close="closeViewer"
+      />
+    </Teleport>
   </div>
 </template>
 
@@ -201,41 +333,103 @@ function openAtIndex(index: number, e: MouseEvent) {
   font-weight: var(--font-weight-semibold);
 }
 
-.fileChipRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
+.fileCardGrid {
+  display: grid;
+  /* Equal-width columns across every row; min() guards against overflow when
+     the container is narrower than a single track. */
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-2);
 }
-
-/* When both image-row and file-row are present, add breathing room. */
-.attachmentRow + .fileChipRow {
+.attachmentRow + .fileCardGrid {
   margin-top: var(--space-2);
 }
 
-.fileChip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  max-width: 100%;
-  padding: 2px 8px;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
+.fileCard {
+  position: relative;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
-  text-decoration: none;
-  line-height: 1.4;
-}
-.fileChip:hover {
-  background: var(--semantics-surfaces-tinted-background-color);
-  color: var(--semantics-content-color);
-  border-color: var(--semantics-links-color);
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  overflow: hidden;
 }
 
-.fileChipName {
+.fileCardMain {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  /* room for the corner download button */
+  padding: var(--space-2) 40px var(--space-2) var(--space-2);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  color: var(--semantics-content-color);
+}
+.fileCard:hover {
+  border-color: var(--semantics-links-color);
+}
+.fileCard:hover .fileCardMain {
+  background: var(--semantics-surfaces-tinted-background-color);
+}
+
+.fileIcon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--semantics-surfaces-base-background-color, white);
+  color: var(--semantics-content-secondary-color);
+}
+.kind_video { color: var(--semantics-links-color); }
+.kind_html { color: var(--semantics-buttons-critical-tinted-content-color, #b3261e); }
+
+.fileText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fileName {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 180px;
+  font-weight: var(--font-weight-semibold);
+  color: var(--semantics-content-color);
+}
+.fileSub {
+  font-size: var(--text-sm);
+  color: var(--semantics-content-secondary-color);
+}
+
+.fileCardDownload {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--semantics-content-secondary-color);
+  text-decoration: none;
+}
+.fileCardDownload:hover {
+  background: var(--semantics-surfaces-base-background-color, white);
+  color: var(--semantics-content-color);
+}
+
+.moreCard {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 56px;
+  flex: 0 0 auto;
+  padding: var(--space-2) var(--space-3);
+  font-weight: var(--font-weight-semibold);
+  color: var(--semantics-content-secondary-color);
 }
 </style>

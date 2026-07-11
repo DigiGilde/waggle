@@ -1,12 +1,15 @@
 <!--
-  Full-screen image lightbox overlay. Rendered above the card-detail modal
-  (z-index 200 > 100). Escape closes the lightbox only (stopImmediatePropagation
-  prevents the underlying modal from also closing).
+  Full-screen media lightbox overlay (image or video). Rendered above the
+  card-detail modal (z-index 200 > 100). Escape closes the lightbox only
+  (stopImmediatePropagation prevents the underlying modal from also closing).
 
   Optional carousel UI: when `position.total > 1` AND the matching
   onPrev/onNext handler is supplied, the corresponding nav button and the
-  counter render, and ArrowLeft/ArrowRight keys are bound. Single-image
+  counter render, and ArrowLeft/ArrowRight keys are bound. Single-item
   call-sites omit position+handlers and get the original behavior.
+
+  kind='video' renders a <video controls> instead of an <img>; downloadHref
+  adds a download button next to the close button.
 -->
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
@@ -16,6 +19,8 @@ import { useScrollLock } from '../../composables/useScrollLock';
 const props = defineProps<{
   src: string;
   alt?: string;
+  kind?: 'image' | 'video';
+  downloadHref?: string;
   position?: { index: number; total: number };
   onPrev?: () => void;
   onNext?: () => void;
@@ -23,6 +28,26 @@ const props = defineProps<{
 }>();
 
 const closeRef = ref<HTMLButtonElement | null>(null);
+
+// Size the <video> box to the clip's own aspect ratio so the native controls
+// sit right beneath the picture instead of floating below a letterboxed box.
+const videoRef = ref<HTMLVideoElement | null>(null);
+const videoStyle = ref<Record<string, string>>({});
+
+function fitVideo() {
+  const v = videoRef.value;
+  if (!v || !v.videoWidth || !v.videoHeight) return;
+  const availW = window.innerWidth * 0.95;
+  const availH = window.innerHeight * 0.9;
+  const ratio = v.videoWidth / v.videoHeight;
+  let w = availW;
+  let h = w / ratio;
+  if (h > availH) {
+    h = availH;
+    w = h * ratio;
+  }
+  videoStyle.value = { width: `${Math.round(w)}px`, height: `${Math.round(h)}px` };
+}
 
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
@@ -52,10 +77,12 @@ useScrollLock();
 onMounted(() => {
   closeRef.value?.focus();
   document.addEventListener('keydown', onKey, true);
+  window.addEventListener('resize', fitVideo);
 });
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onKey, true);
+  window.removeEventListener('resize', fitVideo);
 });
 </script>
 
@@ -64,7 +91,7 @@ onUnmounted(() => {
     :class="$style.overlay"
     role="dialog"
     aria-modal="true"
-    aria-label="Afbeeldingsvoorvertoning"
+    :aria-label="kind === 'video' ? 'Videovoorvertoning' : 'Afbeeldingsvoorvertoning'"
     @click="onClose"
   >
     <button
@@ -74,7 +101,11 @@ onUnmounted(() => {
       aria-label="Vorige afbeelding"
       @click.stop="onPrev"
     >
-      <nldd-icon name="chevron-left-small" size="xl" aria-hidden="true" />
+      <nldd-icon
+        name="chevron-left-small"
+        size="xl"
+        aria-hidden="true"
+      />
     </button>
     <button
       v-if="onNext && position && position.total > 1"
@@ -83,9 +114,16 @@ onUnmounted(() => {
       aria-label="Volgende afbeelding"
       @click.stop="onNext"
     >
-      <nldd-icon name="chevron-right-small" size="xl" aria-hidden="true" />
+      <nldd-icon
+        name="chevron-right-small"
+        size="xl"
+        aria-hidden="true"
+      />
     </button>
-    <div :class="$style.topRight" @click.stop>
+    <div
+      :class="$style.topRight"
+      @click.stop
+    >
       <span
         v-if="position && position.total > 1"
         :class="$style.counter"
@@ -93,6 +131,20 @@ onUnmounted(() => {
       >
         {{ position.index + 1 }} / {{ position.total }}
       </span>
+      <a
+        v-if="downloadHref"
+        :href="downloadHref"
+        download
+        :class="$style.downloadBtn"
+        title="Downloaden"
+      >
+        <nldd-icon
+          name="download"
+          size="sm"
+          aria-hidden="true"
+        />
+        <span>Download</span>
+      </a>
       <button
         ref="closeRef"
         type="button"
@@ -100,15 +152,31 @@ onUnmounted(() => {
         aria-label="Sluiten"
         @click="onClose"
       >
-        <nldd-icon name="dismiss" size="xl" />
+        <nldd-icon
+          name="dismiss"
+          size="xl"
+        />
       </button>
     </div>
+    <video
+      v-if="kind === 'video'"
+      ref="videoRef"
+      :class="[$style.media, $style.video]"
+      :src="src"
+      :style="videoStyle"
+      controls
+      autoplay
+      playsinline
+      @loadedmetadata="fitVideo"
+      @click.stop
+    />
     <img
-      :class="$style.image"
+      v-else
+      :class="[$style.media, $style.image]"
       :src="src"
       :alt="alt || ''"
       @click.stop
-    />
+    >
   </div>
 </template>
 
@@ -131,13 +199,21 @@ onUnmounted(() => {
   to { opacity: 1; }
 }
 
-.image {
+.media {
   max-width: 95vw;
   max-height: 95vh;
-  object-fit: contain;
   border-radius: var(--radius-sm);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
   cursor: default;
+  background: black;
+}
+.image {
+  object-fit: contain;
+}
+/* width/height are set inline by fitVideo(). */
+.video {
+  max-width: 95vw;
+  max-height: 90vh;
 }
 
 .topRight {
@@ -152,7 +228,7 @@ onUnmounted(() => {
 .close {
   width: 40px;
   height: 40px;
-  border-radius: 50%;
+  border-radius: var(--radius-sm);
   border: none;
   background: rgba(255, 255, 255, 0.15);
   color: white;
@@ -165,9 +241,27 @@ onUnmounted(() => {
 .close:hover {
   background: rgba(255, 255, 255, 0.3);
 }
-.close:focus-visible {
+.close:focus-visible,
+.downloadBtn:focus-visible {
   outline: 2px solid white;
   outline-offset: 2px;
+}
+
+.downloadBtn {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--font-weight-semibold);
+  transition: background var(--transition-fast);
+}
+.downloadBtn:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .navBtn {
@@ -176,7 +270,7 @@ onUnmounted(() => {
   transform: translateY(-50%);
   width: 48px;
   height: 48px;
-  border-radius: 50%;
+  border-radius: var(--radius-sm);
   border: none;
   background: rgba(255, 255, 255, 0.15);
   color: white;

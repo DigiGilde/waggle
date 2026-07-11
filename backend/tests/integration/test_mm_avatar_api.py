@@ -180,7 +180,9 @@ def test_ascii_fallback_filename_replaces_unsafe_chars() -> None:
 
 
 def test_content_disposition_inline_for_image() -> None:
-    assert _content_disposition("image/png", "anything.png") == "inline"
+    out = _content_disposition("image/png", "anything.png")
+    assert out.startswith("inline;")
+    assert "anything.png" in out
 
 
 def test_content_disposition_attachment_for_unknown_mime() -> None:

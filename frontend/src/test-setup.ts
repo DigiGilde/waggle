@@ -1,5 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 
+// happy-dom eagerly fetches <iframe src>, which throws a NetworkError in the
+// test env. The preview-iframe tests only assert on attributes, so switch it off.
+const happyWindow = window as unknown as {
+  happyDOM?: { settings: { disableIframePageLoading?: boolean } };
+};
+if (happyWindow.happyDOM) {
+  happyWindow.happyDOM.settings.disableIframePageLoading = true;
+}
+
 const NLDD_TAGS = [
   'nldd-button', 'nldd-button-group', 'nldd-split-button', 'nldd-icon-button', 'nldd-text-field', 'nldd-password-field',
   'nldd-number-field', 'nldd-search-field', 'nldd-form-field', 'nldd-dropdown',
