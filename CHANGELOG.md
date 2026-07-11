@@ -51,6 +51,10 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De frontend-container-build faalde op `npm ci` (`Missing: emojibase@17.0.0 from
+  lock file`): de Containerfile kopieerde `frontend/.npmrc` niet mee, waardoor npm
+  daar zonder `legacy-peer-deps` draaide en de lockfile afkeurde die juist mét die
+  vlag is gegenereerd.
 - De file-proxy serveert HTML-previews met een strikte CSP (`sandbox
   allow-scripts` + geen netwerk) en `X-Frame-Options: SAMEORIGIN`, zodat een
   rapport rendert maar niet bij je sessie kan of gegevens kan exfiltreren.

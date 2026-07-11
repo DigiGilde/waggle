@@ -5,8 +5,10 @@ FROM docker.io/node:24.18.0-alpine@sha256:a0b9bf06e4e6193cf7a0f58816cc935ff8c2a9
 
 WORKDIR /app
 
-# Copy manifest + lockfile first for build-cache on dep-only changes.
-COPY frontend/package.json frontend/package-lock.json ./
+# Copy manifest + lockfile first for build-cache on dep-only changes. .npmrc must
+# come along: it sets legacy-peer-deps, which is how the lockfile was resolved.
+# Without it npm ci enforces peers and rejects the lockfile it just got handed.
+COPY frontend/package.json frontend/package-lock.json frontend/.npmrc ./
 RUN npm ci --no-audit --no-fund
 
 # Copy source and build.
