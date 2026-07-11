@@ -36,9 +36,7 @@ function mountActions(card: Card, onCompleted = vi.fn()) {
     props: {
       card,
       showNotes: false,
-      showReply: false,
       onToggleNotes: vi.fn(),
-      onToggleReply: vi.fn(),
       onCompleted,
     },
     global: { config: { compilerOptions: { isCustomElement: (t: string) => t.startsWith('nldd-') } } },

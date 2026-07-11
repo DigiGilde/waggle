@@ -32,11 +32,6 @@ describe('useCardSectionVisibility', () => {
     expect(getResult().showNotes.value).toBe(true);
   });
 
-  it('defaults reply composer to shown', () => {
-    const { getResult } = mountHook('c1', false);
-    expect(getResult().showReply.value).toBe(true);
-  });
-
   it('stored "hidden" preference overrides hasNotes default', () => {
     window.localStorage.setItem('waggle:card:c1:notes-visible', '0');
     const { getResult } = mountHook('c1', true);
@@ -49,10 +44,12 @@ describe('useCardSectionVisibility', () => {
     expect(getResult().showNotes.value).toBe(true);
   });
 
-  it('stored "hidden" preference applies to reply composer', () => {
+  // A stale reply-visible pref from when the composer was toggleable must not
+  // resurface: there is no button left to undo it.
+  it('ignores a legacy reply-visible preference', () => {
     window.localStorage.setItem('waggle:card:c1:reply-visible', '0');
     const { getResult } = mountHook('c1', false);
-    expect(getResult().showReply.value).toBe(false);
+    expect(getResult()).not.toHaveProperty('showReply');
   });
 
   it('toggleNotes flips state and persists to LocalStorage', async () => {
@@ -62,15 +59,6 @@ describe('useCardSectionVisibility', () => {
     await nextTick();
     expect(getResult().showNotes.value).toBe(true);
     expect(window.localStorage.getItem('waggle:card:c1:notes-visible')).toBe('1');
-  });
-
-  it('toggleReply flips state and persists to LocalStorage', async () => {
-    const { getResult } = mountHook('c1', false);
-    expect(getResult().showReply.value).toBe(true);
-    getResult().toggleReply();
-    await nextTick();
-    expect(getResult().showReply.value).toBe(false);
-    expect(window.localStorage.getItem('waggle:card:c1:reply-visible')).toBe('0');
   });
 
   it('scopes preferences per cardId', () => {

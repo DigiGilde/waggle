@@ -4,7 +4,7 @@
   Status row mirrors the precedence used by partitionInboxSections() so the
   active button matches the section the card visually lives in. Inbox cards
   get Nieuw / Backlog / Doe nu / Bubble-up / Voltooid; reading-list cards
-  get Ongelezen / Bubble-up / Gelezen. Action row holds view toggles plus
+  get Ongelezen / Bubble-up / Gelezen. Action row holds the notes toggle plus
   the track-switch button at the end.
 -->
 <script setup lang="ts">
@@ -18,9 +18,7 @@ import BubbleMenuButton from './BubbleMenuButton.vue';
 const props = defineProps<{
   card: Card;
   showNotes: boolean;
-  showReply: boolean;
   onToggleNotes: () => void;
-  onToggleReply: () => void;
   // Called after the card is marked completed (Voltooid / Gelezen) so the
   // modal can close in one click instead of mark-then-close.
   onCompleted?: () => void;
@@ -179,35 +177,17 @@ function returnToInbox() {
       </div>
     </div>
 
-    <!-- Action row: view-toggles + track-switch (last). -->
+    <!-- Action row: notes toggle + track-switch (last). -->
     <div :class="$style.section">
       <div :class="$style.sectionTitle">Actie</div>
       <div :class="$style.btnGroup">
-        <button
-          v-if="card.source === 'mattermost'"
-          type="button"
-          :class="$style.btn"
-          :aria-pressed="showReply"
-          @click="onToggleReply"
-        >
-          <nldd-icon
-            :name="showReply ? 'eye-slash' : 'eye'"
-            size="sm"
-            aria-hidden="true"
-          />
-          {{ showReply ? 'Verberg (concept) antwoord' : 'Toon (concept) antwoord' }}
-        </button>
         <button
           type="button"
           :class="$style.btn"
           :aria-pressed="showNotes"
           @click="onToggleNotes"
         >
-          <nldd-icon
-            :name="showNotes ? 'eye-slash' : 'eye'"
-            size="sm"
-            aria-hidden="true"
-          />
+          <nldd-icon name="file-text-pencil" size="sm" aria-hidden="true" />
           {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
         </button>
         <button
@@ -217,7 +197,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value"
           @click="moveToReadingList"
         >
-          <nldd-icon name="rectangle-stack" size="sm" /> Verplaats naar leeslijst
+          <nldd-icon name="book" size="sm" /> Verplaats naar leeslijst
         </button>
         <button
           v-else

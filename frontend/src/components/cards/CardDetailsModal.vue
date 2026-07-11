@@ -131,10 +131,10 @@ function saveNotes(md: string) {
   updateNotes.mutate({ id: props.card.id, notes: md });
 }
 
-// --- Section visibility (notes editor + reply composer) ---
-// Notes default to hidden unless the card already has content; reply composer
-// is shown by default. User choice is persisted per card in LocalStorage.
-const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibility(
+// --- Section visibility (notes editor) ---
+// Notes default to hidden unless the card already has content. User choice is
+// persisted per card in LocalStorage.
+const { showNotes, toggleNotes } = useCardSectionVisibility(
   props.card.id,
   Boolean(props.card.notes && props.card.notes.trim()),
 );
@@ -279,9 +279,9 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
           :on-close="closeLightbox"
         />
 
-        <!-- Reply composer (Mattermost cards only, toggleable) -->
+        <!-- Reply composer (Mattermost cards only) -->
         <section
-          v-if="card.source === 'mattermost' && showReply"
+          v-if="card.source === 'mattermost'"
           :class="$style.replySection"
         >
           <h3 :class="$style.sectionHeader">Antwoord in thread</h3>
@@ -302,9 +302,7 @@ const { showNotes, showReply, toggleNotes, toggleReply } = useCardSectionVisibil
         <CardActions
           :card="card"
           :show-notes="showNotes"
-          :show-reply="showReply"
           :on-toggle-notes="toggleNotes"
-          :on-toggle-reply="toggleReply"
           :on-completed="onClose"
         />
       </div>

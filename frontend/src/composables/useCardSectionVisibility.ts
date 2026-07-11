@@ -1,16 +1,12 @@
 import { ref, watch, type Ref } from 'vue';
 
-const LS_PREFIX = 'waggle:card:';
-
-type SectionKind = 'notes' | 'reply';
-
-function keyFor(cardId: string, kind: SectionKind): string {
-  return `${LS_PREFIX}${cardId}:${kind}-visible`;
+function keyFor(cardId: string): string {
+  return `waggle:card:${cardId}:notes-visible`;
 }
 
-function readPref(cardId: string, kind: SectionKind): boolean | null {
+function readPref(cardId: string): boolean | null {
   try {
-    const v = window.localStorage.getItem(keyFor(cardId, kind));
+    const v = window.localStorage.getItem(keyFor(cardId));
     if (v === '1') return true;
     if (v === '0') return false;
     return null;
@@ -19,49 +15,35 @@ function readPref(cardId: string, kind: SectionKind): boolean | null {
   }
 }
 
-function writePref(cardId: string, kind: SectionKind, value: boolean): void {
+function writePref(cardId: string, value: boolean): void {
   try {
-    window.localStorage.setItem(keyFor(cardId, kind), value ? '1' : '0');
+    window.localStorage.setItem(keyFor(cardId), value ? '1' : '0');
   } catch {
     // Storage quota / private mode - silently drop; UX survives.
   }
 }
 
 /**
- * Per-card visibility state for the notes editor and reply composer in the
- * card-detail modal. Defaults:
- *   - notes:  hidden unless the card already has note content
- *   - reply:  always shown
- *
- * Once the user toggles a section, the choice is stored in LocalStorage and
- * overrides the default the next time the modal opens for that card.
+ * Per-card visibility state for the notes editor in the card-detail modal.
+ * Notes are hidden unless the card already has note content; once the user
+ * toggles the section, the choice is stored in LocalStorage and overrides the
+ * default the next time the modal opens for that card.
  */
 export function useCardSectionVisibility(
   cardId: string,
   hasNotes: boolean,
 ): {
   showNotes: Ref<boolean>;
-  showReply: Ref<boolean>;
   toggleNotes: () => void;
-  toggleReply: () => void;
 } {
-  const notesPref = readPref(cardId, 'notes');
-  const replyPref = readPref(cardId, 'reply');
+  const showNotes = ref(readPref(cardId) ?? hasNotes);
 
-  const showNotes = ref(notesPref ?? hasNotes);
-  const showReply = ref(replyPref ?? true);
-
-  watch(showNotes, (v) => writePref(cardId, 'notes', v));
-  watch(showReply, (v) => writePref(cardId, 'reply', v));
+  watch(showNotes, (v) => writePref(cardId, v));
 
   return {
     showNotes,
-    showReply,
     toggleNotes: () => {
       showNotes.value = !showNotes.value;
-    },
-    toggleReply: () => {
-      showReply.value = !showReply.value;
     },
   };
 }
