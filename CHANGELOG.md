@@ -51,6 +51,9 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
+  (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
+  Geblokkeerd tot beide tools 7 ondersteunen.
 - De frontend-container-build faalde op `npm ci` (`Missing: emojibase@17.0.0 from
   lock file`): de Containerfile kopieerde `frontend/.npmrc` niet mee, waardoor npm
   daar zonder `legacy-peer-deps` draaide en de lockfile afkeurde die juist mét die

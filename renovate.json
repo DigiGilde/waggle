@@ -95,6 +95,11 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
       "allowedVersions": "<18"
+    },
+    {
+      "description": "TypeScript 7 exporteert `typescript/lib/tsc` niet meer; vue-tsc roept dat pad aan en crasht (ERR_PACKAGE_PATH_NOT_EXPORTED), en typescript-eslint eist `typescript <6.1.0`. legacy-peer-deps verbergt dat bij install, dus de PR ziet er groen uit tot de typecheck draait. Houd TS op 6.x tot beide tools 7 ondersteunen.",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
     }
   ],
   "customManagers": [
