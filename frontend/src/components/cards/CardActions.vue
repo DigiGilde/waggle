@@ -3,7 +3,7 @@
 
   Status row mirrors the precedence used by partitionInboxSections() so the
   active button matches the section the card visually lives in. Inbox cards
-  get Nieuw / Backlog / Doe nu / Bubble-up / Voltooid; reading-list cards
+  get Doe nu / Nieuw / Backlog / Bubble-up / Voltooid; reading-list cards
   get Ongelezen / Bubble-up / Gelezen. Action row holds the notes toggle plus
   the track-switch button at the end.
 -->
@@ -119,10 +119,20 @@ function returnToInbox() {
       <div :class="$style.btnGroup">
         <button
           type="button"
+          :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
+          :disabled="patch.isPending.value || activeStage === 'doe-nu'"
+          @click="setStage('doe-nu')"
+        >
+          <nldd-icon name="flag" size="sm" aria-hidden="true" />
+          Doe nu
+        </button>
+        <button
+          type="button"
           :class="[$style.btn, activeStage === 'nieuw' ? $style.btnActive : '']"
           :disabled="patch.isPending.value || activeStage === 'nieuw'"
           @click="setStage('nieuw')"
         >
+          <nldd-icon name="sparkles" size="sm" aria-hidden="true" />
           Nieuw
         </button>
         <button
@@ -131,15 +141,8 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'backlog'"
           @click="setStage('backlog')"
         >
+          <nldd-icon name="inbox" size="sm" aria-hidden="true" />
           Backlog
-        </button>
-        <button
-          type="button"
-          :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeStage === 'doe-nu'"
-          @click="setStage('doe-nu')"
-        >
-          Doe nu
         </button>
         <BubbleMenuButton :card="card" variant="full" />
         <button
@@ -148,6 +151,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'voltooid'"
           @click="setStage('voltooid')"
         >
+          <nldd-icon name="file-box" size="sm" aria-hidden="true" />
           Voltooid
         </button>
       </div>
@@ -163,6 +167,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
           @click="setReadingStage('ongelezen')"
         >
+          <nldd-icon name="book" size="sm" aria-hidden="true" />
           Ongelezen
         </button>
         <BubbleMenuButton :card="card" variant="full" />
@@ -172,12 +177,13 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
           @click="setReadingStage('gelezen')"
         >
+          <nldd-icon name="file-box" size="sm" aria-hidden="true" />
           Gelezen
         </button>
       </div>
     </div>
 
-    <!-- Action row: notes toggle + track-switch (last). -->
+    <!-- Action row: view-toggles + track-switch (last). -->
     <div :class="$style.section">
       <div :class="$style.sectionTitle">Actie</div>
       <div :class="$style.btnGroup">
