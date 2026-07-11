@@ -55,11 +55,11 @@ describe('composerCommands - format toggles', () => {
     editor.destroy();
   });
 
-  it('every FORMAT_ITEM has a Dutch label, an icon-or-customIcon and runs without throwing', () => {
+  it('every FORMAT_ITEM has a Dutch label, an icon and runs without throwing', () => {
     const editor = makeEditor();
     for (const item of FORMAT_ITEMS) {
       expect(item.label).toBeTruthy();
-      expect(item.icon || item.customIcon).toBeTruthy();
+      expect(item.icon).toBeTruthy();
       editor.commands.selectAll();
       expect(() => runFormat(editor, item.key)).not.toThrow();
     }

@@ -28,8 +28,11 @@ import {
 const props = withDefaults(
   defineProps<{
     editor: Editor | null;
-    /** Show the link/bijlage/emoji insert group (composer). Off for notes. */
+    /** Show the insert group (link/bijlage/emoji). Off for a bare editor. */
     showInsert?: boolean;
+    /** Include the bijlage (attachment) button in the insert group. Composer
+     * uploads to Mattermost; notes have no upload target, so they opt out. */
+    showAttach?: boolean;
     /** Show the takenlijst (task-list) toggle. On for notes (tasks enabled). */
     showTodo?: boolean;
     /** Show the underline mark toggle (notes-only). */
@@ -37,7 +40,13 @@ const props = withDefaults(
     /** Show the highlight mark toggle (notes-only). */
     showHighlight?: boolean;
   }>(),
-  { showInsert: true, showTodo: false, showUnderline: false, showHighlight: false },
+  {
+    showInsert: true,
+    showAttach: true,
+    showTodo: false,
+    showUnderline: false,
+    showHighlight: false,
+  },
 );
 const emit = defineEmits<{
   (e: 'open-link'): void;
@@ -50,6 +59,10 @@ const emit = defineEmits<{
 const MARK_KEYS = new Set(['strike', 'code']);
 const OVERFLOW_MARKS = OVERFLOW_FORMAT_ITEMS.filter((i) => MARK_KEYS.has(i.key));
 const OVERFLOW_BLOCKS = OVERFLOW_FORMAT_ITEMS.filter((i) => !MARK_KEYS.has(i.key));
+// The list-type blocks group with the task-list; quote/codeblock sit past a divider.
+const BLOCK_LIST_KEYS = new Set(['bulletList', 'orderedList']);
+const OVERFLOW_LIST_BLOCKS = OVERFLOW_BLOCKS.filter((i) => BLOCK_LIST_KEYS.has(i.key));
+const OVERFLOW_OTHER_BLOCKS = OVERFLOW_BLOCKS.filter((i) => !BLOCK_LIST_KEYS.has(i.key));
 
 // Insert actions (open a popover / file picker) rather than editor toggles.
 // They sit inline on wide screens and collapse into the "Meer" menu on narrow.
@@ -60,19 +73,15 @@ const INSERT_ITEMS = [
 ] as const;
 const INSERT_KEYS = new Set<string>(['link', 'attach', 'emoji']);
 
+const insertItems = computed(() =>
+  props.showAttach ? INSERT_ITEMS : INSERT_ITEMS.filter((i) => i.key !== 'attach'),
+);
+
 function onInsert(key: string): void {
   if (key === 'link') emit('open-link');
   else if (key === 'attach') emit('attach');
   else if (key === 'emoji') emit('open-emoji');
 }
-
-// Material "border_color" path — NLDD has no highlight/marker icon yet (#134).
-const HIGHLIGHT_PATH =
-  'M15.6 5.29l3.11 3.11-9.2 9.2H6.4v-3.11l9.2-9.2zM18.71 2.18a1 1 0 0 0-1.41 0l-1.46 1.46 3.11 3.11 1.46-1.46a1 1 0 0 0 0-1.41l-1.7-1.7zM4 20h16v2H4z';
-
-// Material "format_strikethrough" path — NLDD has no strikethrough icon.
-const STRIKE_PATH =
-  'M7.24 8.75c-.26-.48-.39-1.03-.39-1.67 0-.61.13-1.16.4-1.67.26-.51.63-.94 1.11-1.29.48-.35 1.05-.63 1.7-.83.66-.19 1.39-.29 2.18-.29.81 0 1.54.11 2.21.34.66.22 1.23.54 1.69.94.47.4.83.88 1.08 1.43.25.55.38 1.15.38 1.81h-3.01c0-.31-.05-.59-.15-.85-.09-.27-.24-.49-.44-.68-.2-.19-.45-.33-.75-.44-.3-.1-.66-.16-1.06-.16-.39 0-.74.04-1.03.13s-.53.21-.72.36c-.19.16-.34.34-.44.55-.1.21-.15.43-.15.66 0 .48.25.88.74 1.21.38.25.77.48 1.41.7H7.39c-.05-.08-.1-.16-.15-.24zM21 12v-2H3v2h9.62c.18.07.4.14.55.2.37.17.66.34.87.51.21.17.35.36.43.57.07.2.11.43.11.69 0 .23-.05.45-.14.66-.09.2-.23.38-.42.53-.19.15-.42.26-.71.35-.29.08-.63.13-1.01.13-.43 0-.83-.04-1.18-.13s-.66-.23-.91-.42c-.25-.19-.45-.44-.59-.75-.14-.31-.25-.76-.25-1.21H6.4c0 .55.08 1.13.24 1.58.16.45.37.85.65 1.21.28.35.6.66.98.92.37.26.78.48 1.22.65.44.17.9.3 1.38.39.48.08.96.13 1.44.13.8 0 1.53-.09 2.18-.28s1.21-.45 1.67-.79c.46-.34.82-.77 1.07-1.27s.38-1.07.38-1.71c0-.6-.1-1.14-.31-1.61-.05-.11-.11-.23-.17-.33H21z';
 
 // A Tiptap editor received through reactive props gets proxied; issuing
 // commands on the proxy throws "mismatched transaction". Always unwrap first.
@@ -249,6 +258,7 @@ onBeforeUnmount(() => {
     <nldd-icon-button
       v-for="item in PRIMARY_FORMAT_ITEMS"
       :key="item.key"
+      :icon="item.icon"
       :text="item.label"
       :accessible-label="item.label"
       size="sm"
@@ -256,13 +266,7 @@ onBeforeUnmount(() => {
       :data-testid="`fmt-${item.key}`"
       :disabled="!editor"
       @click="onFormat(item.key)"
-    >
-      <nldd-icon
-        slot="icon"
-        :name="item.icon"
-        size="16"
-      />
-    </nldd-icon-button>
+    />
 
     <!-- Inline group: extra marks (underline, strike, code, highlight). Part of
          the inline-mark block with vet/cursief, so no leading divider here. -->
@@ -281,7 +285,7 @@ onBeforeUnmount(() => {
       <nldd-icon-button
         v-for="item in OVERFLOW_MARKS"
         :key="item.key"
-        :icon="item.customIcon ? undefined : item.icon"
+        :icon="item.icon"
         :text="item.label"
         :accessible-label="item.label"
         size="sm"
@@ -289,22 +293,10 @@ onBeforeUnmount(() => {
         :data-testid="`fmt-${item.key}`"
         :disabled="!editor"
         @click="onFormat(item.key)"
-      >
-        <svg
-          v-if="item.customIcon === 'strike'"
-          slot="icon"
-          :class="$style.strikeIcon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            fill="currentColor"
-            :d="STRIKE_PATH"
-          />
-        </svg>
-      </nldd-icon-button>
+      />
       <nldd-icon-button
         v-if="showHighlight"
+        icon="highlighter"
         text="Markeren"
         accessible-label="Markeren"
         size="sm"
@@ -312,29 +304,17 @@ onBeforeUnmount(() => {
         data-testid="fmt-highlight"
         :disabled="!editor"
         @click="toggleHighlight"
-      >
-        <svg
-          slot="icon"
-          :class="$style.strikeIcon"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <path
-            fill="currentColor"
-            :d="HIGHLIGHT_PATH"
-          />
-        </svg>
-      </nldd-icon-button>
+      />
     </span>
 
-    <!-- Inline group: block formats (lijsten, citaat, codeblok) -->
+    <!-- Inline group: lists (opsomming, genummerd, takenlijst) | citaat, codeblok -->
     <span :class="$style.iBlock">
       <span
         :class="$style.divider"
         aria-hidden="true"
       />
       <nldd-icon-button
-        v-for="item in OVERFLOW_BLOCKS"
+        v-for="item in OVERFLOW_LIST_BLOCKS"
         :key="item.key"
         :icon="item.icon"
         :text="item.label"
@@ -356,6 +336,22 @@ onBeforeUnmount(() => {
         :disabled="!editor"
         @click="toggleTodo"
       />
+      <span
+        :class="$style.divider"
+        aria-hidden="true"
+      />
+      <nldd-icon-button
+        v-for="item in OVERFLOW_OTHER_BLOCKS"
+        :key="item.key"
+        :icon="item.icon"
+        :text="item.label"
+        :accessible-label="item.label"
+        size="sm"
+        :variant="variantFor(item.key)"
+        :data-testid="`fmt-${item.key}`"
+        :disabled="!editor"
+        @click="onFormat(item.key)"
+      />
     </span>
 
     <!-- Inline group: insert actions (link, bijlage, emoji). Collapses first. -->
@@ -368,7 +364,7 @@ onBeforeUnmount(() => {
         aria-hidden="true"
       />
       <nldd-icon-button
-        v-for="item in INSERT_ITEMS"
+        v-for="item in insertItems"
         :key="item.key"
         :icon="item.icon"
         :text="item.label"
@@ -382,8 +378,7 @@ onBeforeUnmount(() => {
     </span>
 
     <!-- "Meer" overflow button: shown once any group collapses. The menu items
-         are text-only (aligned; strike has no NLDD icon) and reveal per group at
-         the same widths their inline buttons hide. -->
+         reveal per group at the same widths their inline buttons hide. -->
     <span :class="$style.moreWrap">
       <button
         ref="moreTriggerRef"
@@ -419,20 +414,21 @@ onBeforeUnmount(() => {
         <nldd-menu-item
           v-for="item in OVERFLOW_MARKS"
           :key="item.key"
-          :class="[$style.mMarks, item.customIcon ? $style.noIcon : '']"
+          :class="$style.mMarks"
           :value="item.key"
           :text="item.label"
-          :icon="item.customIcon ? undefined : item.icon"
+          :icon="item.icon"
         />
         <nldd-menu-item
           v-if="showHighlight"
-          :class="[$style.mMarks, $style.noIcon]"
+          :class="$style.mMarks"
           value="highlight"
           text="Markeren"
+          icon="highlighter"
         />
         <nldd-menu-divider :class="$style.dBlock" />
         <nldd-menu-item
-          v-for="item in OVERFLOW_BLOCKS"
+          v-for="item in OVERFLOW_LIST_BLOCKS"
           :key="item.key"
           :class="$style.mBlock"
           :value="item.key"
@@ -446,10 +442,18 @@ onBeforeUnmount(() => {
           text="Takenlijst"
           icon="check-list"
         />
+        <nldd-menu-item
+          v-for="item in OVERFLOW_OTHER_BLOCKS"
+          :key="item.key"
+          :class="$style.mBlock"
+          :value="item.key"
+          :text="item.label"
+          :icon="item.icon"
+        />
         <template v-if="showInsert">
           <nldd-menu-divider :class="$style.dInsert" />
           <nldd-menu-item
-            v-for="item in INSERT_ITEMS"
+            v-for="item in insertItems"
             :key="item.key"
             :class="$style.mInsert"
             :value="item.key"
@@ -558,17 +562,6 @@ onBeforeUnmount(() => {
   .dBlock { display: block; }
 }
 
-/* Strikethrough has no NLDD icon, so it's a slotted SVG. Its glyph is lighter
-   than bold/italic, so it carries a touch more size; nudge down to optically
-   centre the bar (its viewBox sits slightly high). */
-.strikeIcon {
-  display: block;
-  width: 18px;
-  height: 18px;
-  margin: auto;
-  transform: translateY(0.5px);
-}
-
 /* Menu items render at NLDD body-md (18px). The menu relocates out of the
    toolbar (popover escaping the modal clip), so target it with a global class.
    Custom properties cross the shadow boundary; remapping the body-md token plus
@@ -577,11 +570,5 @@ onBeforeUnmount(() => {
 :global(.composer-fmt-menu nldd-menu-item) {
   --primitives-font-body-md-regular-tight: 400 var(--text-base) / 1.4 var(--font-sans);
   font-size: var(--text-base);
-}
-
-/* "Doorhalen" (strike) has no NLDD icon, so reserve the icon column (24px cell +
-   gap) so its text lines up with the icon-bearing items. */
-.noIcon {
-  padding-left: 28px;
 }
 </style>

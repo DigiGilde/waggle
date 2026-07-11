@@ -9,15 +9,8 @@ import type { EditorState } from '@tiptap/pm/state';
 export interface FormatItem {
   /** stable key (data-testid, active-set membership) */
   key: string;
-  /** NLDD icon name (aliases resolve, e.g. code/blockquote); '' when a custom
-   * inline SVG is used instead (NLDD has no strikethrough icon). */
+  /** NLDD icon name (aliases resolve, e.g. code/blockquote). */
   icon: string;
-  /** Custom-icon marker for items NLDD has no icon for (e.g. 'strike'). */
-  customIcon?: string;
-  /** Render the icon a step smaller. NLDD's letterform icons (bold/italic) fill
-   * their viewBox more than the line-icons, so they look oversized at the same
-   * button size; pin them to 16px for optical balance. */
-  small?: boolean;
   /** Dutch accessible label / tooltip */
   label: string;
   /** mark/node name for isActive() */
@@ -31,14 +24,14 @@ export interface FormatItem {
 }
 
 export const FORMAT_ITEMS: FormatItem[] = [
-  { key: 'bold', icon: 'bold', label: 'Vet', active: 'bold', small: true, run: (e) => e.chain().focus().toggleBold().run() },
-  { key: 'italic', icon: 'italic', label: 'Cursief', active: 'italic', small: true, run: (e) => e.chain().focus().toggleItalic().run() },
-  { key: 'strike', icon: '', customIcon: 'strike', label: 'Doorhalen', active: 'strike', overflow: true, run: (e) => e.chain().focus().toggleStrike().run() },
+  { key: 'bold', icon: 'bold', label: 'Vet', active: 'bold', run: (e) => e.chain().focus().toggleBold().run() },
+  { key: 'italic', icon: 'italic', label: 'Cursief', active: 'italic', run: (e) => e.chain().focus().toggleItalic().run() },
+  { key: 'strike', icon: 'strikethrough', label: 'Doorhalen', active: 'strike', overflow: true, run: (e) => e.chain().focus().toggleStrike().run() },
   { key: 'code', icon: 'code', label: 'Code', active: 'code', overflow: true, run: (e) => e.chain().focus().toggleCode().run() },
   { key: 'bulletList', icon: 'bullet-list', label: 'Opsomming', active: 'bulletList', groupStart: true, overflow: true, run: (e) => e.chain().focus().toggleBulletList().run() },
   { key: 'orderedList', icon: 'numbered-list', label: 'Genummerde lijst', active: 'orderedList', overflow: true, run: (e) => e.chain().focus().toggleOrderedList().run() },
   { key: 'blockquote', icon: 'blockquote', label: 'Citaat', active: 'blockquote', overflow: true, run: (e) => e.chain().focus().toggleBlockquote().run() },
-  { key: 'codeBlock', icon: 'stack-code', label: 'Codeblok', active: 'codeBlock', overflow: true, run: (e) => e.chain().focus().toggleCodeBlock().run() },
+  { key: 'codeBlock', icon: 'code-block', label: 'Codeblok', active: 'codeBlock', overflow: true, run: (e) => e.chain().focus().toggleCodeBlock().run() },
 ];
 
 /** Items that stay inline at every width (bold/italic). */

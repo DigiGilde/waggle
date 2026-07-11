@@ -454,6 +454,7 @@ function handleWrapperClick(e: MouseEvent): void {
       <div :class="$style.footerLeft">
         <FormatToolbar
           :editor="editor"
+          :show-todo="true"
           @open-link="openLinkBar"
           @attach="handleFilePick"
           @open-emoji="openEmojiPicker"

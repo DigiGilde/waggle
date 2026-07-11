@@ -112,9 +112,8 @@ export interface BuildExtensionsOptions {
    * dialect, matches markdown-it's `breaks` option). */
   breaks?: boolean;
   /**
-   * Enable checkbox task-lists (`- [ ]` / `- [x]`). Default true for notes.
-   * Set false for Mattermost-bound composers - MM doesn't support interactive
-   * task-items in posts, so they should just be a plain bullet-list there.
+   * Enable checkbox task-lists (`- [ ]` / `- [x]`). Default true; Mattermost
+   * renders the same task-list markdown, so it round-trips to a checklist there.
    */
   tasks?: boolean;
   /**
