@@ -15,6 +15,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     String,
@@ -52,6 +53,26 @@ class OutgoingPost(Base):
     __table_args__ = (
         # Idempotency: dedupe POSTs with the same (card_id, idempotency_key).
         UniqueConstraint("card_id", "idempotency_key", name="ux_outgoing_idempotency"),
+        # A row's card belongs to that row's owner, and so does the account whose
+        # token sends it. The tick-loop runs outside the request path and has no
+        # require_user guard rail; these constraints are the isolation. They also
+        # subsume the single-column FKs on the columns themselves, which stay because
+        # the card_id one was created unnamed and cannot be dropped in a SQLite batch
+        # migration without rebuilding the table.
+        # NULL columns skip the check (MATCH SIMPLE), so a row without an account -
+        # or, from the card-less message on, without a card - does not violate these.
+        ForeignKeyConstraint(
+            ["card_id", "user_id"],
+            ["cards.id", "cards.user_id"],
+            ondelete="CASCADE",
+            name="fk_outgoing_card_user",
+        ),
+        ForeignKeyConstraint(
+            ["account_id", "user_id"],
+            ["connected_accounts.id", "connected_accounts.user_id"],
+            ondelete="CASCADE",
+            name="fk_outgoing_account_user",
+        ),
         # Tick-loop scan: due rows by state.
         Index("ix_outgoing_due", "state", "scheduled_at", "sequence"),
         # Per-card pending lookup.

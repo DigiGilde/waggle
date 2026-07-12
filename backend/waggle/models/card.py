@@ -13,6 +13,10 @@ class Card(Base):
     __tablename__ = "cards"
     __table_args__ = (
         UniqueConstraint("source", "account_id", "source_id", name="ux_cards_source_account"),
+        # FK target for outgoing_posts(card_id, user_id): an outgoing post's card
+        # belongs to that post's owner. `id` is already the PK, so this constraint
+        # adds no restriction - it exists only so a composite FK can reference it.
+        UniqueConstraint("id", "user_id", name="ux_cards_id_user"),
         Index("ix_cards_user_track_position", "user_id", "track", "position"),
     )
 
