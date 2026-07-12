@@ -6,6 +6,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import SettingsRow
 from ..models.base import utcnow
 
+KNOWN_HINT_KEYS = frozenset({"hint.token.v1", "hint.inbox-tour.v1"})
+
 
 async def get_settings_row(session: AsyncSession, user_id: str) -> SettingsRow:
     """Fetch this user's settings row, creating with defaults if absent."""
@@ -35,4 +37,27 @@ async def update_settings(
         row.open_links_in_desktop_app = open_links_in_desktop_app
     row.updated_at = utcnow()
     await session.flush()
+    return row
+
+
+async def mark_hint_seen(session: AsyncSession, user_id: str, key: str) -> SettingsRow:
+    """Append `key` to the user's seen-hints list (idempotent). Reassign a new
+    list so SQLAlchemy detects the JSON change."""
+    if key not in KNOWN_HINT_KEYS:
+        raise ValueError(f"Unknown hint key: {key}")
+    row = await get_settings_row(session, user_id)
+    if key not in row.hints_seen:
+        row.hints_seen = [*row.hints_seen, key]
+        row.updated_at = utcnow()
+        await session.flush()
+    return row
+
+
+async def reset_hints_seen(session: AsyncSession, user_id: str) -> SettingsRow:
+    """Clear the user's seen-hints list so every one-time hint shows again."""
+    row = await get_settings_row(session, user_id)
+    if row.hints_seen:
+        row.hints_seen = []
+        row.updated_at = utcnow()
+        await session.flush()
     return row

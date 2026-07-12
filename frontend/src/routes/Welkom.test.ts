@@ -23,7 +23,9 @@ vi.mock('../components/settings/AccountPanel.vue', () => ({
     name: 'AccountPanel',
     props: ['provider'],
     emits: ['connected'],
-    template: '<div data-testid="account-panel-stub" @click="$emit(\'connected\')" />',
+    template:
+      '<div data-testid="account-panel-stub" @click="$emit(\'connected\')">'
+      + '<slot name="secondary-action" /></div>',
   },
 }));
 

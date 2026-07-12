@@ -3,7 +3,7 @@
   Auto-scrolls to the saved message on first load.
 -->
 <script setup lang="ts">
-import { nextTick, reactive, ref, watch } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 
 import { useThread } from '../../api/hooks';
 import { useImageLightbox } from '../../composables/useImageLightbox';
@@ -11,7 +11,7 @@ import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import type { MmScheme } from '../../lib/mmLinks';
-import type { MattermostAttachment } from '../../types/api';
+import type { MattermostAttachment, ThreadMessage } from '../../types/api';
 import { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import MentionProfilePopover from './MentionProfilePopover.vue';
@@ -23,15 +23,20 @@ const props = defineProps<{
   channelId?: string;
   permalink?: string | null;
   scheme?: MmScheme;
+  /** Supplied for the tour's demo card, which has no thread to fetch. */
+  messages?: ThreadMessage[];
 }>();
 
-const { data, isLoading, isError, refetch } = useThread(props.cardId, true);
+const { data, isLoading, isError, refetch } = useThread(props.cardId, !props.messages);
 const { isOpen, currentImage, openImage, close } = useImageLightbox();
+
+const messages = computed(() => props.messages ?? data.value?.messages ?? []);
+const failed = computed(() => !props.messages && (isError.value || !data.value));
 
 const mentions = useMessageMentions({
   cardId: () => props.cardId,
   channelId: () => props.channelId ?? null,
-  texts: () => (data.value?.messages ?? []).map((m) => m.message),
+  texts: () => messages.value.map((m) => m.message),
   permalink: () => props.permalink ?? null,
   scheme: () => props.scheme ?? 'https',
 });
@@ -89,13 +94,13 @@ function formatPosted(postedAt: string): string {
 <template>
   <div :class="$style.container">
     <!-- Spinner is decorative; the text stays in role=status for the announcement. -->
-    <div v-if="isLoading" :class="$style.status" role="status">
+    <div v-if="isLoading && !messages.length" :class="$style.status" role="status">
       <nldd-activity-indicator size="20" aria-hidden="true" />
       Thread laden...
     </div>
 
     <!-- Error -->
-    <div v-else-if="isError || !data" :class="$style.errorBox" role="alert">
+    <div v-else-if="failed" :class="$style.errorBox" role="alert">
       <span>Thread niet beschikbaar.</span>
       <button type="button" :class="$style.retryBtn" @click="handleRetry">
         Opnieuw proberen
@@ -106,7 +111,7 @@ function formatPosted(postedAt: string): string {
     <template v-else>
       <div :ref="bindMentions" :class="$style.scroll" role="group" aria-label="Thread-berichten">
         <ol :class="$style.list" role="list">
-          <template v-for="msg in data.messages" :key="msg.post_id">
+          <template v-for="msg in messages" :key="msg.post_id">
           <li
             :ref="(el) => { if (msg.is_saved) savedRef = el as HTMLElement | null; }"
             :class="[
@@ -186,13 +191,13 @@ function formatPosted(postedAt: string): string {
                   :post-id="msg.post_id"
                   :reactions="msg.reactions ?? []"
                   :account-id="accountId"
-                  :current-user="data.current_user ?? null"
+                  :current-user="data?.current_user ?? null"
                 />
               </div>
             </div>
           </li>
           <li
-            v-if="msg.is_root && data.messages.length > 1"
+            v-if="msg.is_root && messages.length > 1"
             :class="$style.threadDivider"
             aria-hidden="true"
           />

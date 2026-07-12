@@ -10,6 +10,8 @@ import {
 } from '../../api/hooks';
 import type { AccountStatus } from '../../types/api';
 import { ApiError } from '../../api/client';
+import Hint from '../hints/Hint.vue';
+import { useHint } from '../../composables/useHint';
 
 type NlddModalDialogElement = HTMLElement & {
   show(): void;
@@ -56,6 +58,10 @@ function onSyncNow(account: AccountStatus) {
 }
 
 const hasAccounts = computed(() => mattermostAccounts.value.length > 0);
+
+const tokenHint = useHint('hint.token.v1');
+// Only active while the user still needs to connect their first account.
+const tokenHintActive = computed(() => tokenHint.active.value && !hasAccounts.value);
 
 // A connected server is the normal state and needs no badge. Only surface
 // something when there is a problem the user must act on.
@@ -350,27 +356,40 @@ const errorMessage = computed(() => {
       </li>
     </ul>
 
-    <nldd-button
+    <nldd-button-group
       v-if="hasAccounts && !showCreateForm"
-      type="button"
-      variant="primary"
-      text="Mattermost-server toevoegen"
-      @click="openCreateForm"
-    />
+      orientation="horizontal"
+    >
+      <nldd-button
+        type="button"
+        variant="primary"
+        text="Mattermost-server toevoegen"
+        @click="openCreateForm"
+      />
+      <slot name="secondary-action" />
+    </nldd-button-group>
 
     <form
       v-if="showCreateForm"
       :class="$style.form"
       @submit="handleSubmit"
     >
-      <nldd-form-field label="Token">
-        <nldd-password-field
-          :value="token"
-          placeholder="plak je token hier"
-          autocomplete="off"
-          @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
-        />
-      </nldd-form-field>
+      <Hint
+        :active="tokenHintActive"
+        text="Plak hier je Mattermost-token"
+        supporting-text="Nog geen token? Verderop staat stap-voor-stap uitleg om er een te maken."
+        placement="bottom"
+        @close="tokenHint.dismiss()"
+      >
+        <nldd-form-field label="Token">
+          <nldd-password-field
+            :value="token"
+            placeholder="plak je token hier"
+            autocomplete="off"
+            @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
+          />
+        </nldd-form-field>
+      </Hint>
 
       <nldd-form-field label="Basis-URL (optioneel)">
         <nldd-text-field
@@ -417,6 +436,7 @@ const errorMessage = computed(() => {
           text="Annuleren"
           @click="closeForm"
         />
+        <slot name="secondary-action" />
       </nldd-button-group>
     </form>
 

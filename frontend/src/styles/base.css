@@ -154,10 +154,16 @@ nldd-menu:popover-open {
 }
 
 body,
-.full-vh,
 .page-shell {
   min-height: 100vh;
   min-height: 100svh;
+}
+
+.full-vh {
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: visible;
+  overscroll-behavior: auto;
 }
 
 .page-shell {

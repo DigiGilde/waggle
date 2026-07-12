@@ -65,10 +65,11 @@ async def require_user_problem(
     if payload.get("sub") == "waggle-user":
         if not settings.dev_synthetic_auth:
             raise authentication_required()
-        from ..config import DEV_SYNTHETIC_OIDC_SUB
+        # Resolve the (possibly switched) dev-user, like deps.require_user does.
+        from ..config import synthetic_sub_for
 
         user = (
-            await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+            await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
         ).scalar_one_or_none()
         if user is None:
             raise authentication_required()

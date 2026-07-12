@@ -48,7 +48,7 @@ vi.mock('../../composables/useImageLightbox', () => ({
 
 import * as hooks from '../../api/hooks';
 import CardRow from './CardRow.vue';
-import { readingListCardRowConfig } from './cardListConfig';
+import { inboxCardRowConfig, readingListCardRowConfig } from './cardListConfig';
 
 function makeSourceData(overrides: Partial<MattermostSourceData> = {}): MattermostSourceData {
   return {
@@ -180,6 +180,85 @@ describe('CardRow reading-list avatar fallback', () => {
     const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), null);
     expect(wrapper.find('img').exists()).toBe(false);
     expect(wrapper.text()).toContain('SE');
+  });
+});
+
+describe('CardRow hint anchors', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  it('shows an active Hint when actionsHintActive is true (reading-list)', () => {
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: readingListCardRowConfig,
+        onOpen: () => {},
+        actionsHintActive: true,
+      },
+    });
+    const hints = wrapper.findAllComponents({ name: 'Hint' });
+    expect(hints.some((h) => h.props('active') === true)).toBe(true);
+  });
+
+  it('shows an active Hint when actionsHintActive is true (inbox)', () => {
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: inboxCardRowConfig,
+        onOpen: () => {},
+        actionsHintActive: true,
+      },
+    });
+    const hints = wrapper.findAllComponents({ name: 'Hint' });
+    expect(hints.some((h) => h.props('active') === true)).toBe(true);
+  });
+
+  it('shows an active Hint when rowHintActive is true', () => {
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: readingListCardRowConfig,
+        onOpen: () => {},
+        rowHintActive: true,
+      },
+    });
+    const hints = wrapper.findAllComponents({ name: 'Hint' });
+    expect(hints.some((h) => h.props('active') === true)).toBe(true);
+  });
+
+  it('no active Hint when neither actionsHintActive nor rowHintActive', () => {
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: readingListCardRowConfig,
+        onOpen: () => {},
+      },
+    });
+    const hints = wrapper.findAllComponents({ name: 'Hint' });
+    expect(hints.every((h) => h.props('active') === false)).toBe(true);
   });
 });
 

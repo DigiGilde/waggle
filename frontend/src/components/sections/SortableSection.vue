@@ -6,6 +6,7 @@ import { computed, ref, watch, type VNodeChild } from 'vue';
 const ItemSlot = (p: { node: unknown }) => p.node as VNodeChild;
 
 import { useSectionDnd } from '../../composables/useSortable';
+import Hint from '../hints/Hint.vue';
 
 export interface SortableSectionProps {
   sectionId: string;
@@ -28,9 +29,16 @@ export interface SortableSectionProps {
   }) => void;
   /** Shown when count=0 and open=true. Skipped when null/undefined. */
   emptyText?: string;
+  /** Tour coach-mark on the section header (not the whole section, which is too
+   *  tall to anchor a callout to). */
+  hintActive?: boolean;
+  hintText?: string;
+  hintSupportingText?: string;
 }
 
 const props = defineProps<SortableSectionProps>();
+
+const emit = defineEmits<{ hintClose: [reason: string] }>();
 
 const bodyId = computed(() => `section-body-${props.sectionId}`);
 
@@ -87,20 +95,30 @@ function handleKeyDown(e: KeyboardEvent): void {
 
 <template>
   <section :class="$style.section" role="region" :aria-label="label">
-    <button
-      type="button"
-      :class="$style.toggle"
-      :aria-expanded="open"
-      :aria-controls="bodyId"
-      @click="onToggle"
-    >
-      <nldd-icon v-if="open" name="chevron-down-small" :class="$style.caret" size="sm" aria-hidden="true" />
-      <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="sm" aria-hidden="true" />
-      <!-- icon slot -->
-      <slot name="icon" />
-      <span :class="$style.label">{{ label }}</span>
+    <div :class="$style.header">
+      <Hint
+        :active="!!hintActive"
+        :text="hintText ?? ''"
+        :supporting-text="hintSupportingText"
+        placement="top"
+        @close="emit('hintClose', $event)"
+      >
+        <button
+          type="button"
+          :class="$style.toggle"
+          :aria-expanded="open"
+          :aria-controls="bodyId"
+          @click="onToggle"
+        >
+          <nldd-icon v-if="open" name="chevron-down-small" :class="$style.caret" size="sm" aria-hidden="true" />
+          <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="sm" aria-hidden="true" />
+          <!-- icon slot -->
+          <slot name="icon" />
+          <span :class="$style.label">{{ label }}</span>
+        </button>
+      </Hint>
       <span :class="$style.count">{{ count }}</span>
-    </button>
+    </div>
     <ul
       v-if="open"
       ref="containerRef"
@@ -141,6 +159,15 @@ function handleKeyDown(e: KeyboardEvent): void {
   margin-bottom: var(--space-3);
 }
 
+/* The toggle is only as wide as its label, so the tour's coach-mark arrow lands on
+   the section name instead of the middle of an empty row. */
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
 .toggle {
   display: flex;
   align-items: center;
@@ -153,7 +180,6 @@ function handleKeyDown(e: KeyboardEvent): void {
   font-weight: var(--font-weight-medium);
   color: var(--semantics-content-color);
   text-align: left;
-  width: 100%;
 }
 
 .toggle:hover {
@@ -171,7 +197,6 @@ function handleKeyDown(e: KeyboardEvent): void {
 }
 
 .label {
-  flex: 1;
   min-width: 0;
 }
 

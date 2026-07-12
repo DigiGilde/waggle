@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 
-import { getClientConfig, switchDevUser, type DevUser } from '../../api/config';
+import {
+  getClientConfig,
+  resetDevTerms,
+  resetOnboardingHints,
+  switchDevUser,
+  type DevUser,
+} from '../../api/config';
 
 const STORAGE_KEY = 'waggle.devUser';
 const devBuild = import.meta.env.DEV || import.meta.env.VITE_DEV_LOGIN === '1';
 
 const users = ref<DevUser[]>([]);
 const switching = ref(false);
+const resetting = ref(false);
 const activeKey = ref<string>('');
 
 const currentLabel = computed(() => {
@@ -51,6 +58,16 @@ async function onChange(e: Event) {
     select.value = '';
   }
 }
+
+async function onResetOnboarding() {
+  resetting.value = true;
+  try {
+    await Promise.all([resetOnboardingHints(), resetDevTerms()]);
+    window.location.reload();
+  } catch {
+    resetting.value = false;
+  }
+}
 </script>
 
 <template>
@@ -64,6 +81,15 @@ async function onChange(e: Event) {
       <option value="">{{ currentLabel }}</option>
       <option v-for="u in users" :key="u.key" :value="u.key">{{ u.name }}</option>
     </select>
+    <button
+      type="button"
+      :class="$style.devButton"
+      :disabled="resetting"
+      title="Wis je geziene onboarding-hints zodat ze opnieuw verschijnen"
+      @click="onResetOnboarding"
+    >
+      Onboarding opnieuw
+    </button>
   </div>
 </template>
 
@@ -75,6 +101,7 @@ async function onChange(e: Event) {
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
 }
 
 .devSelect {
@@ -94,6 +121,26 @@ async function onChange(e: Event) {
   cursor: progress;
 }
 .devSelect:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.devButton {
+  font-family: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-primary-fg);
+  background: var(--semantics-links-color);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 4px var(--space-2);
+  cursor: pointer;
+}
+.devButton:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.devButton:focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }

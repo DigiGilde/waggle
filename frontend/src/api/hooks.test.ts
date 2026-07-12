@@ -3,9 +3,9 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError } from './client';
-import type { Card, CardList } from '../types/api';
-import { qk, useCancelCleanup, usePatchCard, useUpdateNotes } from './hooks';
+import { ApiError, api } from './client';
+import type { Card, CardList, Settings } from '../types/api';
+import { qk, useCancelCleanup, useMarkHintSeen, usePatchCard, useUpdateNotes } from './hooks';
 
 function makeCard(overrides: Partial<Card> = {}): Card {
   return {
@@ -308,5 +308,40 @@ describe('useUpdateNotes - targeted cache write', () => {
     expect(list?.items).toHaveLength(1);
     expect(list?.items[0].id).toBe('other');
     expect(list?.items[0].notes).toBe('keep');
+  });
+});
+
+describe('useMarkHintSeen - optimistic update', () => {
+  let qc: QueryClient;
+
+  beforeEach(() => {
+    qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('optimistically adds the key to cached settings', async () => {
+    qc.setQueryData(qk.settings, {
+      sync_interval_seconds: 300,
+      theme: 'system',
+      open_links_in_desktop_app: false,
+      hints_seen: [],
+    });
+    vi.spyOn(api, 'post').mockResolvedValue({
+      sync_interval_seconds: 300,
+      theme: 'system',
+      open_links_in_desktop_app: false,
+      hints_seen: ['hint.token.v1'],
+    });
+    const mut = withQueryClient(() => useMarkHintSeen(), qc);
+    mut.mutate('hint.token.v1');
+    // Optimistic update is synchronous in onMutate.
+    expect(qc.getQueryData<Settings>(qk.settings)?.hints_seen).toContain('hint.token.v1');
+    await flushPromises();
+    expect(api.post).toHaveBeenCalledWith('/api/settings/hints-seen', { key: 'hint.token.v1' });
   });
 });

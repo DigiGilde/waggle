@@ -161,6 +161,7 @@ export interface Settings {
   sync_interval_seconds: number;
   theme: 'system' | 'light' | 'dark';
   open_links_in_desktop_app: boolean;
+  hints_seen: string[];
 }
 
 export interface SyncStatusEntry {

@@ -20,6 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from waggle.auth import sign_session
 from waggle.config import get_settings
 from waggle.crypto import encrypt_oidc_token
+from waggle.main import create_app
 from waggle.models import OidcSession
 
 EVIL_ORIGIN = "http://evil.example"
@@ -160,15 +161,23 @@ async def test_me_rejects_legacy_synthetic_when_disabled(app_with_session, monke
         get_settings.cache_clear()
 
 
-async def test_dev_login_returns_404_when_synthetic_disabled(app_with_session, monkeypatch) -> None:
-    """The dev synthetic-cookie endpoint must vanish when synthetic-auth is off."""
+async def test_dev_login_returns_404_when_synthetic_disabled(monkeypatch) -> None:
+    """The dev synthetic-cookie endpoint must vanish when synthetic-auth is off.
+
+    Not merely answer 404: the route is never mounted, so it is absent from the
+    URL space and the schema. That means a fresh app, not a flipped env var.
+    """
     monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
     get_settings.cache_clear()
-
     try:
-        async with _client(app_with_session) as c:
-            r = await c.post("/api/auth/login")
-        assert r.status_code == 404
+        app = create_app(enable_lifespan=False)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            r = await ac.post("/api/auth/login")
+        # 405, not 404: the path still exists for the OIDC GET. Only the passwordless
+        # POST is gone.
+        assert r.status_code == 405
+        assert "/api/auth/dev-switch" not in app.openapi()["paths"]
     finally:
         monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
         get_settings.cache_clear()
@@ -185,6 +194,49 @@ async def test_dev_login_mints_synthetic_cookie_when_enabled(app_with_session) -
     assert r.status_code == 200
     assert r.json()["authenticated"] is True
     assert "waggle_session" in r.cookies
+
+
+async def test_dev_reset_terms_nulls_terms(app_with_session) -> None:
+    """Dev terms-reset endpoint NULLs terms so /welkom shows again."""
+    settings = get_settings()
+    cookie = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
+    async with _client(app_with_session, cookie=cookie) as c:
+        r = await c.post("/api/auth/dev-reset-terms")
+        assert r.status_code == 200
+        me = await c.get("/api/auth/me")
+    assert me.json()["terms_accepted"] is False
+
+
+async def test_dev_reset_terms_404_when_disabled(monkeypatch) -> None:
+    """Dev terms-reset and hints-reset are not mounted when synthetic-auth is off."""
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
+    get_settings.cache_clear()
+    try:
+        app = create_app(enable_lifespan=False)
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+            assert (await ac.post("/api/auth/dev-reset-terms")).status_code == 404
+            assert (await ac.post("/api/settings/hints-reset")).status_code == 404
+    finally:
+        monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
+        get_settings.cache_clear()
+
+
+async def test_dev_reset_terms_noop_when_user_absent(app_with_session, session) -> None:
+    """dev-reset-terms returns {reset: True} even when the user row is absent."""
+    from sqlalchemy import delete
+
+    from waggle.config import DEV_SYNTHETIC_OIDC_SUB
+    from waggle.models import User
+
+    settings = get_settings()
+    cookie = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
+    await session.execute(delete(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    await session.commit()
+    async with _client(app_with_session, cookie=cookie) as c:
+        r = await c.post("/api/auth/dev-reset-terms")
+    assert r.status_code == 200
+    assert r.json() == {"reset": True}
 
 
 # ---------------------------------------------------------------------------
@@ -568,6 +620,29 @@ async def test_logout_when_metadata_has_no_end_session_endpoint(
 # ---------------------------------------------------------------------------
 # Callback rate-limit
 # ---------------------------------------------------------------------------
+
+
+async def test_me_synthetic_reflects_real_terms_status(app_with_session, session) -> None:
+    """Synthetic dev-user terms_accepted must mirror DB - NULL terms routes to /welkom."""
+    from sqlalchemy import update
+
+    from waggle.config import DEV_SYNTHETIC_OIDC_SUB
+    from waggle.models import User
+
+    settings = get_settings()
+    cookie = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
+    # Bootstrap sets terms_accepted_at -> true.
+    async with _client(app_with_session, cookie=cookie) as c:
+        r = await c.get("/api/auth/me")
+    assert r.json()["terms_accepted"] is True
+    # Null the terms -> must now report false.
+    await session.execute(
+        update(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB).values(terms_accepted_at=None)
+    )
+    await session.commit()
+    async with _client(app_with_session, cookie=cookie) as c:
+        r = await c.get("/api/auth/me")
+    assert r.json()["terms_accepted"] is False
 
 
 async def test_callback_rate_limit_fires_in_production(app_with_session, monkeypatch) -> None:

@@ -150,6 +150,11 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     if settings.dev_synthetic_auth:
         app.include_router(config.router)
     app.include_router(auth.router)
+    # Dev-only routes (passwordless login, user switch, onboarding reset). They exist
+    # only when the flag is on, which production cannot set - create_app vetoes it.
+    if settings.dev_synthetic_auth:
+        app.include_router(auth.dev_router)
+        app.include_router(settings_api.dev_router)
     app.include_router(cards.router)
     app.include_router(accounts.router)
     app.include_router(settings_api.router)

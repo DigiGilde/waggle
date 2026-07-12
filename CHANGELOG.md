@@ -5,6 +5,18 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Onboarding
+
+- Onboarding-hints herontworpen: token-hint op het token-veld en een 8-staps
+  inbox-rondleiding (menu, secties, snelle acties, kaart openen, thread,
+  antwoorden, status en acties, verzenden).
+- De rondleiding zet er tijdelijk een voorbeeldbericht bovenaan, zodat er altijd
+  iets is om naar te wijzen - ook met een lege "Doe nu". Het verdwijnt zodra je
+  de rondleiding afrondt of overslaat.
+- "Rondleiding overslaan" staat als knop onderin beeld, op desktop en mobiel.
+- Bestaande gebruikers met een gekoppelde server krijgen de rondleiding niet
+  alsnog te zien (datamigratie).
+
 ### Bijlagen: previews en grotere kaartjes
 
 - Niet-afbeelding-bijlagen zijn nu grotere kaartjes in een grid (met type-icoon,
@@ -59,6 +71,9 @@ gedocumenteerd.
 - Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
   vallen die `markdown-it` importeert, waardoor de build en alle composer-tests
   breken. Geblokkeerd tot markdown-it meegaat.
+- De dev-only endpoints (wachtwoordloze login, gebruiker wisselen, onboarding
+  resetten) bestaan in productie niet meer: ze worden alleen geregistreerd als
+  de dev-vlag aanstaat, en die vlag weigert de app te starten in productie.
 - Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
   (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
   Geblokkeerd tot beide tools 7 ondersteunen.

@@ -72,3 +72,34 @@ async def test_dev_switch_404_when_synthetic_auth_off(monkeypatch, session) -> N
         assert r.status_code == 404
     finally:
         get_settings.cache_clear()
+
+
+async def test_dev_switch_applies_to_me_router(logged_in_client, session) -> None:
+    """/api/me/* must resolve the switched persona, not the default dev-user.
+
+    me.py has its own resolver (require_user_problem); when it ignored the switch,
+    accepting the terms as "noor" silently wrote them to the default dev-user - so
+    noor stayed stuck on /welkom, and DELETE /api/me would have hit the wrong row.
+    """
+
+    async def default_terms():
+        row = (
+            await session.execute(select(User).where(User.oidc_sub == "dev-synthetic"))
+        ).scalar_one()
+        return row.terms_accepted_at
+
+    before = await default_terms()
+
+    await logged_in_client.post("/api/auth/dev-switch", json={"user": "noor"}, headers=_ORIGIN)
+
+    r = await logged_in_client.post("/api/me/accept-terms", json={"version": 1}, headers=_ORIGIN)
+    assert r.status_code == 200
+    assert r.json()["email"] == "noor@waggle.local"
+
+    noor = (
+        await session.execute(select(User).where(User.oidc_sub == "dev-synthetic-noor"))
+    ).scalar_one()
+    assert noor.terms_accepted_at is not None
+
+    # The default dev-user must be untouched by noor accepting the terms.
+    assert await default_terms() == before

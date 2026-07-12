@@ -19,10 +19,12 @@ async def test_read_settings_returns_settings_read_shape(logged_in_client) -> No
         "sync_interval_seconds",
         "theme",
         "open_links_in_desktop_app",
+        "hints_seen",
     }
     assert isinstance(body["sync_interval_seconds"], int)
     assert body["theme"] in {"system", "light", "dark"}
     assert isinstance(body["open_links_in_desktop_app"], bool)
+    assert isinstance(body["hints_seen"], list)
 
 
 async def test_update_settings_returns_settings_read_shape(logged_in_client) -> None:
@@ -40,10 +42,12 @@ async def test_update_settings_returns_settings_read_shape(logged_in_client) -> 
         "sync_interval_seconds",
         "theme",
         "open_links_in_desktop_app",
+        "hints_seen",
     }
     assert body["sync_interval_seconds"] == 900
     assert body["theme"] == "light"
     assert body["open_links_in_desktop_app"] is True
+    assert isinstance(body["hints_seen"], list)
 
 
 async def test_update_settings_with_empty_body_returns_current_state(logged_in_client) -> None:

@@ -8,10 +8,22 @@ import type { APIRequestContext, Page } from '@playwright/test';
  * WAGGLE_DEV_SYNTHETIC_AUTH=1 (set by start-stack.sh); it takes no body and
  * mints a synthetic-user session.
  */
-export async function login(page: Page): Promise<void> {
+export async function login(page: Page, opts: { onboarding?: boolean } = {}): Promise<void> {
   const res = await page.request.post('/api/auth/login');
   if (!res.ok()) {
     throw new Error(`dev-login failed: ${res.status()} ${await res.text()}`);
+  }
+  // The stack starts on an empty database, so without this every spec that seeds
+  // cards is a first-time user: the tour adds a demo card, a coach-mark in the top
+  // layer and a floating skip button, which shifts card counts and swallows clicks.
+  // Pass { onboarding: true } to test the tour itself.
+  if (!opts.onboarding) {
+    for (const key of ['hint.token.v1', 'hint.inbox-tour.v1']) {
+      const seen = await page.request.post('/api/settings/hints-seen', { data: { key } });
+      if (!seen.ok()) {
+        throw new Error(`marking ${key} seen failed: ${seen.status()} ${await seen.text()}`);
+      }
+    }
   }
   await page.goto('/');
 }
