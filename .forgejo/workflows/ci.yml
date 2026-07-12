@@ -155,6 +155,9 @@ jobs:
           done
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE USER waggle WITH PASSWORD 'waggle' SUPERUSER;\""
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE DATABASE waggle OWNER waggle;\""
+          # Own database for the Alembic run: the migration test creates the schema
+          # itself and must not race the suite's create_all/drop_all.
+          su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE DATABASE waggle_migrations OWNER waggle;\""
 
       - name: Cache uv packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -183,6 +186,15 @@ jobs:
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
         run: uv run pytest
+
+      - name: Alembic migrations against Postgres
+        # test_migrations.py defaults to a throwaway SQLite file. Point it at a real
+        # Postgres so the batch-mode difference is exercised: SQLite rebuilds the
+        # table, Postgres emits ALTER TABLE. A revision can pass on one and fail on
+        # the other, and this migration runs at application startup.
+        env:
+          WAGGLE_TEST_MIGRATION_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle_migrations
+        run: uv run pytest tests/integration/test_migrations.py -v
 
   frontend-test:
     runs-on: ubuntu-latest
