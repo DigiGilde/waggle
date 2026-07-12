@@ -9,6 +9,7 @@ mid-flight MM API call.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import timedelta
 
 import httpx
@@ -20,10 +21,10 @@ from ..config import get_settings
 from ..db import session_scope
 from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
-from ..models import Card, ConnectedAccount
+from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.base import utcnow
 from ..security import mm_api_base_url, validate_base_url_safe
-from . import account_service
+from . import account_service, outgoing_files
 from .audit_service import purge_old_audit_events
 from .oidc_jti_service import purge_old_logout_jtis
 from .sync_service import _sanitize_error
@@ -37,6 +38,10 @@ CLEANUP_TICK_SECONDS = 2
 
 # Audit-retention purge interval: once per 24 hours is sufficient.
 AUDIT_PURGE_INTERVAL_SECONDS = 86400
+
+# Orphan-attachment sweep: a parked ref not on any row after 7 days is abandoned.
+ORPHAN_FILE_MAX_AGE_SECONDS = 7 * 86400
+ORPHAN_SWEEP_INTERVAL_SECONDS = 86400
 
 
 async def _process_due_cards() -> None:
@@ -280,6 +285,42 @@ async def run_audit_purge_once() -> int:
 
 
 # ---------------------------------------------------------------------------
+# Orphaned-attachment sweep
+# ---------------------------------------------------------------------------
+
+
+async def run_orphan_file_sweep_once(now: float | None = None) -> int:
+    """Delete parked attachment dirs no row references, older than the age cutoff.
+
+    A ref detached in the composer (chip removed, tab closed before the debounced
+    draft-save ran) hangs on no row; without this it lingers on the volume forever.
+    The referenced set is drawn from every outgoing_posts row across all users, so a
+    ref that any draft or scheduled post still holds is safe.
+
+    Returns the number of dirs removed.
+    """
+    async with session_scope() as s:
+        rows = list((await s.execute(select(OutgoingPost.files))).scalars().all())
+    referenced: set[str] = {f["ref"] for files in rows for f in (files or []) if f.get("ref")}
+    stamp = now if now is not None else time.time()
+    return outgoing_files.sweep_orphans(referenced, ORPHAN_FILE_MAX_AGE_SECONDS, stamp)
+
+
+async def orphan_file_sweep_loop() -> None:
+    """Daily loop that reaps abandoned parked attachments."""
+    log.info("orphan_file_sweep_loop_started", max_age_seconds=ORPHAN_FILE_MAX_AGE_SECONDS)
+    while True:
+        try:
+            removed = await run_orphan_file_sweep_once()
+            log.info("orphan_files_swept", removed=removed)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("orphan_file_sweep_loop_error", error=str(e))
+        await asyncio.sleep(ORPHAN_SWEEP_INTERVAL_SECONDS)
+
+
+# ---------------------------------------------------------------------------
 # OIDC backchannel-logout jti cleanup
 # ---------------------------------------------------------------------------
 
@@ -321,10 +362,14 @@ __all__ = [
     "AUDIT_PURGE_INTERVAL_SECONDS",
     "CLEANUP_TICK_SECONDS",
     "JTI_PURGE_INTERVAL_SECONDS",
+    "ORPHAN_FILE_MAX_AGE_SECONDS",
+    "ORPHAN_SWEEP_INTERVAL_SECONDS",
     "audit_purge_loop",
     "cleanup_loop",
     "jti_purge_loop",
+    "orphan_file_sweep_loop",
     "run_audit_purge_once",
     "run_jti_purge_once",
     "run_one_tick",
+    "run_orphan_file_sweep_once",
 ]

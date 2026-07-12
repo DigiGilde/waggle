@@ -353,8 +353,9 @@ async def delete_account(
     refs_to_purge = await account_service.delete_user(session, user_id)
     await session.commit()
 
-    # Storage cleanup is best-effort. Anything left behind is an orphan, and the
-    # cleanup_runner's TTL sweep reaps it; failing here would mask a successful deletion.
+    # Storage cleanup is best-effort. Anything left behind is an orphan, which the
+    # cleanup_runner's orphan-file sweep reaps after its TTL; failing here would mask a
+    # successful deletion.
     for ref in refs_to_purge:
         try:
             delete_ref(ref, user_id)

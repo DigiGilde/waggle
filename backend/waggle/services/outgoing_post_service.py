@@ -110,19 +110,27 @@ async def upsert_draft(
     user_id: str,
     card_id: str,
     content: str,
-    file_refs: list[str],
+    file_refs: list[str] | None,
 ) -> OutgoingPost:
-    """Create or update the draft for a card. Single-tenant on (card_id, draft)."""
-    file_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
+    """Create or update the draft for a card. Single-tenant on (card_id, draft).
+
+    `file_refs is None` means "leave the attachments untouched" - only content changes.
+    A list (including []) replaces them; refs that drop off are deleted from disk.
+    """
     existing = await get_draft(session, user_id, card_id)
     if existing is not None:
-        old_refs = {f["ref"] for f in (existing.files or [])}
-        new_refs = {f["ref"] for f in file_entries}
         existing.content = content
-        existing.files = file_entries
-        existing.updated_at = utcnow()
-        await session.flush()
-        await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+        if file_refs is not None:
+            file_entries = _file_entries_from_refs(file_refs, user_id)
+            old_refs = {f["ref"] for f in (existing.files or [])}
+            new_refs = {f["ref"] for f in file_entries}
+            existing.files = file_entries
+            existing.updated_at = utcnow()
+            await session.flush()
+            await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+        else:
+            existing.updated_at = utcnow()
+            await session.flush()
         return existing
 
     op = OutgoingPost(
@@ -131,7 +139,7 @@ async def upsert_draft(
         account_id=await _card_account_id(session, user_id, card_id),
         state=STATE_DRAFT,
         content=content,
-        files=file_entries,
+        files=_file_entries_from_refs(file_refs, user_id) if file_refs else [],
     )
     session.add(op)
     await session.flush()
@@ -388,8 +396,14 @@ async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: st
     if not refs:
         return
     # An "active" row is anything not in a terminal state (terminal rows get
-    # wiped via wipe_done; until then their files stay on disk).
-    q = select(OutgoingPost).where(OutgoingPost.state.notin_(TERMINAL_STATES))
+    # wiped via wipe_done; until then their files stay on disk). Scoped to the
+    # owner: refs are per-user-unique, so another tenant's rows can never hold
+    # them - filtering by user_id makes that an explicit invariant, not a bet on
+    # uuid collisions, and keeps the scan off every other tenant's rows.
+    q = select(OutgoingPost).where(
+        OutgoingPost.user_id == user_id,
+        OutgoingPost.state.notin_(TERMINAL_STATES),
+    )
     rows = list((await session.execute(q)).scalars().all())
     still_used: set[str] = set()
     for op in rows:
@@ -402,6 +416,45 @@ async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: st
 
 def _ensure_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+# ---------- Upload-at-send-time (shared by the runner and the reply route) ---
+
+
+class FileMissingOnDiskError(Exception):
+    """A ref on a row no longer has bytes on disk when we try to send it."""
+
+
+async def upload_files_to_mm(
+    client: Any, channel_id: str, files: list[dict[str, Any]], user_id: str
+) -> list[str]:
+    """Upload each parked file to Mattermost, return the MM file_ids in order.
+
+    Shared by the tick-loop and the immediate-reply route so both send an attachment
+    the same way: read from disk, upload at send-time (this is why bytes are parked
+    rather than pushed to MM at attach-time - it dodges MM's 7-day unattached-file
+    expiry). The caller decides what to clean up afterwards; this only uploads.
+
+    `mm_file_id` is memoised back onto the entry so a retry does not re-upload and
+    create a duplicate in MM. The reply route's files are ephemeral, so it simply
+    ignores that.
+    """
+    out: list[str] = []
+    for entry in files:
+        if entry.get("mm_file_id"):
+            out.append(entry["mm_file_id"])
+            continue
+        ref = entry.get("ref")
+        if not ref:
+            continue
+        try:
+            name, content = outgoing_files.read_file_bytes(ref, user_id)
+        except outgoing_files.FileNotFoundLocalError as exc:
+            raise FileMissingOnDiskError(ref) from exc
+        info = await client.upload_file(channel_id=channel_id, filename=name, content=content)
+        entry["mm_file_id"] = info.id
+        out.append(info.id)
+    return out
 
 
 # ---------- Read-side helpers (for serialization) --------------------------

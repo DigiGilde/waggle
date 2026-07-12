@@ -41,7 +41,7 @@ const saveDraft = useSaveDraft();
  */
 function handleRetry(post: ScheduledPost) {
   saveDraft.mutate(
-    { cardId: post.card_id, content: post.content, fileRefs: [] },
+    { cardId: post.card_id, content: post.content, fileRefs: post.files.map((f) => f.ref) },
     { onSuccess: () => emit('openCard', post.card_id) },
   );
 }

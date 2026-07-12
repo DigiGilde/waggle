@@ -40,7 +40,11 @@ class DraftRead(BaseModel):
 
 class DraftWrite(BaseModel):
     content: str = Field(default="", max_length=200_000)
-    file_refs: list[str] = Field(default_factory=list, max_length=5)
+    # None means "leave the attachments as they are". An omitted list must never read
+    # as "clear them": upsert_draft deletes omitted refs from disk, so a keystroke-save
+    # that forgot the list would wipe a bijlage the user is still writing with. Sending
+    # [] to clear is explicit and deliberate.
+    file_refs: list[str] | None = Field(default=None, max_length=5)
 
 
 class ScheduledPostRead(BaseModel):

@@ -706,3 +706,209 @@ async def test_run_audit_purge_once_returns_deleted_count(
     await engine.dispose()
     reset_engine_for_tests()
     get_settings.cache_clear()
+
+
+# ---------------------------------------------------------------------------
+# Orphan attachment sweep
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_orphan_file_sweep_reaps_only_old_unreferenced_refs(
+    monkeypatch,
+    tmp_path,
+) -> None:
+    """A parked ref that no row holds and that is older than the TTL is deleted.
+
+    A young orphan is spared (its draft-save may not have run yet), and a ref a draft
+    still holds is spared regardless of age.
+    """
+    from waggle.config import get_settings
+    from waggle.db import get_engine, get_session_factory, reset_engine_for_tests
+    from waggle.models import Base, Card, OutgoingPost, User
+    from waggle.models.outgoing_post import STATE_DRAFT
+    from waggle.services import outgoing_files
+
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    factory = get_session_factory()
+    async with factory() as s:
+        user = User(oidc_sub="sweep-sub", email="s@example.com", terms_version=1)
+        s.add(user)
+        await s.flush()
+        # A ref a draft still holds.
+        held = outgoing_files.store_upload(
+            user_id=user.id, filename="held.txt", content=b"keep", mime="text/plain"
+        )
+        card = Card(
+            user_id=user.id,
+            source="mattermost",
+            source_id="p-sweep",
+            track="inbox",
+            position=1,
+            source_data={},
+        )
+        s.add(card)
+        await s.flush()
+        s.add(
+            OutgoingPost(
+                user_id=user.id,
+                card_id=card.id,
+                state=STATE_DRAFT,
+                content="draft",
+                files=[{"ref": held.ref, "name": "held.txt", "mime": "text/plain", "size": 4}],
+            )
+        )
+        await s.commit()
+
+    old_orphan = outgoing_files.store_upload(
+        user_id="sweep-sub-user", filename="old.txt", content=b"gone", mime="text/plain"
+    )
+    young_orphan = outgoing_files.store_upload(
+        user_id="sweep-sub-user", filename="young.txt", content=b"stay", mime="text/plain"
+    )
+
+    from pathlib import Path
+
+    outgoing = Path(tmp_path) / "outgoing-files"
+    real_now = (outgoing / young_orphan.ref).stat().st_mtime
+    # Rewind old_orphan's mtime 8 days so only it crosses the 7-day TTL.
+    eight_days = 8 * 86400
+    os.utime(outgoing / old_orphan.ref, (real_now - eight_days, real_now - eight_days))
+
+    removed = await cleanup_runner.run_orphan_file_sweep_once(now=real_now)
+
+    assert removed == 1
+    # old orphan gone, young orphan and held ref survive
+    assert outgoing_files.stat_ref(young_orphan.ref, "sweep-sub-user").ref == young_orphan.ref
+    with pytest.raises(outgoing_files.FileNotFoundLocalError):
+        outgoing_files.stat_ref(old_orphan.ref, "sweep-sub-user")
+
+    reset_engine_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_orphan_file_sweep_removes_an_ownerless_dir(monkeypatch, tmp_path) -> None:
+    """A stale dir whose .meta.json lost its owner is still reaped (no owner to scope to)."""
+    import json
+
+    from waggle.config import get_settings
+    from waggle.db import get_engine, reset_engine_for_tests
+    from waggle.models import Base
+    from waggle.services import outgoing_files
+
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    reset_engine_for_tests()
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    from pathlib import Path
+
+    stored = outgoing_files.store_upload(
+        user_id="u", filename="x.txt", content=b"x", mime="text/plain"
+    )
+    ref_dir = Path(tmp_path) / "outgoing-files" / stored.ref
+    meta_path = ref_dir / ".meta.json"
+    meta = json.loads(meta_path.read_text())
+    del meta["user_id"]
+    meta_path.write_text(json.dumps(meta))
+
+    now = ref_dir.stat().st_mtime + 8 * 86400
+    removed = await cleanup_runner.run_orphan_file_sweep_once(now=now)
+
+    assert removed == 1
+    assert not ref_dir.is_dir()
+    reset_engine_for_tests()
+
+
+@pytest.mark.asyncio
+async def test_orphan_file_sweep_loop_swallows_error_and_continues(
+    monkeypatch,
+) -> None:
+    """An error in the sweep is logged and swallowed; the loop runs on until cancel."""
+    boom_calls = {"n": 0}
+
+    async def boom_sweep(now=None):
+        boom_calls["n"] += 1
+        raise RuntimeError("sweep boom")
+
+    monkeypatch.setattr(cleanup_runner, "run_orphan_file_sweep_once", boom_sweep)
+    monkeypatch.setattr(cleanup_runner, "ORPHAN_SWEEP_INTERVAL_SECONDS", 0)
+
+    task = asyncio.create_task(cleanup_runner.orphan_file_sweep_loop())
+    for _ in range(200):
+        await asyncio.sleep(0.005)
+        if boom_calls["n"] >= 2:
+            break
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert boom_calls["n"] >= 2
+
+
+def test_sweep_orphans_skips_a_dir_that_vanishes_mid_walk(monkeypatch, tmp_path) -> None:
+    """A ref dir removed between listing and stat() is skipped, not crashed on."""
+    from pathlib import Path
+
+    from waggle.config import get_settings
+    from waggle.services import outgoing_files
+
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+
+    stored = outgoing_files.store_upload(
+        user_id="u", filename="a.txt", content=b"x", mime="text/plain"
+    )
+    ref_dir = Path(tmp_path) / "outgoing-files" / stored.ref
+
+    real_stat = Path.stat
+
+    def racing_stat(self, *args, **kwargs):
+        if self == ref_dir:
+            raise OSError("vanished")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", racing_stat)
+    # now far in the future so age would otherwise cross the TTL.
+    removed = outgoing_files.sweep_orphans(set(), 0.0, 10_000_000_000.0)
+    assert removed == 0
+
+
+@pytest.mark.asyncio
+async def test_orphan_file_sweep_loop_logs_success_then_reraises_on_cancel(
+    monkeypatch,
+) -> None:
+    """One full iteration logs its result; a cancel mid-sweep then propagates.
+
+    The first sweep returns normally so the success-log line runs. The second blocks
+    so we can cancel while the loop is suspended *inside* the sweep - the only way the
+    CancelledError arm of the try is reached (a cancel during the sleep would raise
+    outside the try and skip it).
+    """
+    calls = {"n": 0}
+    second_started = asyncio.Event()
+
+    async def sweep(now=None):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            second_started.set()
+            await asyncio.Event().wait()  # never resolves; we cancel it
+        return 0
+
+    monkeypatch.setattr(cleanup_runner, "run_orphan_file_sweep_once", sweep)
+    monkeypatch.setattr(cleanup_runner, "ORPHAN_SWEEP_INTERVAL_SECONDS", 0)
+
+    task = asyncio.create_task(cleanup_runner.orphan_file_sweep_loop())
+    await second_started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert calls["n"] >= 2

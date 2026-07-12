@@ -1,4 +1,9 @@
-"""Integration tests for POST /api/cards/{card_id}/{files,reply}."""
+"""Integration tests for POST /api/cards/{card_id}/reply.
+
+The immediate-reply path now speaks refs, not MM file_ids: it uploads the parked
+bytes to Mattermost at send-time through the same helper the tick-loop uses. The old
+POST /{card_id}/files route (upload straight to MM, hand back a file_id) is gone.
+"""
 
 from unittest.mock import AsyncMock
 
@@ -7,8 +12,18 @@ from httpx import AsyncClient
 
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
-from waggle.integrations.mattermost import MMFileUploaded
+from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Card, ConnectedAccount
+from waggle.services import outgoing_files
+
+
+@pytest.fixture(autouse=True)
+def _isolated_data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("WAGGLE_ALLOWED_ORIGINS", "http://localhost:5173")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
@@ -34,6 +49,7 @@ async def _seed_card(session, user_id: str, account: ConnectedAccount | None = N
         source_id="p-1",
         track="inbox",
         position=100,
+        thread_root_id="root-post",  # so create_reply does not fetch a thread
         source_data={"channel_id": "chan-1", "message": "hi"},
     )
     session.add(c)
@@ -42,65 +58,19 @@ async def _seed_card(session, user_id: str, account: ConnectedAccount | None = N
     return c
 
 
-@pytest.mark.asyncio
-async def test_upload_file_requires_auth(client: AsyncClient, session, user_id):
-    card = await _seed_card(session, user_id)
-    r = await client.post(f"/api/cards/{card.id}/files", files={"file": ("x.png", b"px")})
-    assert r.status_code == 401
-
-
-@pytest.mark.asyncio
-async def test_upload_file_happy_path(logged_in_client: AsyncClient, session, user_id, monkeypatch):
-    account = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account)
-
+def _create_post_stub(monkeypatch) -> AsyncMock:
     fake = AsyncMock(
-        return_value=MMFileUploaded(
-            id="file-xyz",
-            name="x.png",
-            mime_type="image/png",
-            size=2,
+        return_value=MMPost(
+            id="post-new",
+            channel_id="chan-1",
+            user_id="u-1",
+            message="hoi",
+            create_at_ms=1700000000000,
+            root_id="root-post",
         )
     )
-    monkeypatch.setattr(
-        "waggle.api.cards.MattermostClient.upload_file",
-        fake,
-        raising=True,
-    )
-
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.png", b"px", "image/png")},
-    )
-    assert r.status_code == 201, r.text
-    body = r.json()
-    assert body == {"file_id": "file-xyz", "name": "x.png", "size": 2, "mime": "image/png"}
-    fake.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_upload_file_too_large_returns_413(
-    logged_in_client: AsyncClient,
-    session,
-    user_id,
-    monkeypatch,
-):
-    from waggle.integrations.mattermost import MattermostFileTooLargeError
-
-    account = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account)
-    monkeypatch.setattr(
-        "waggle.api.cards.MattermostClient.upload_file",
-        AsyncMock(side_effect=MattermostFileTooLargeError("too big")),
-        raising=True,
-    )
-
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.png", b"px", "image/png")},
-    )
-    assert r.status_code == 413
-    assert "too big" in r.json().get("detail", "").lower()
+    monkeypatch.setattr("waggle.api.cards.MattermostClient.create_post", fake, raising=True)
+    return fake
 
 
 @pytest.mark.asyncio
@@ -111,60 +81,105 @@ async def test_reply_happy_path_caches_thread_root(
     monkeypatch,
 ):
     account = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account)
+    card = Card(
+        user_id=user_id,
+        account_id=account.id,
+        source="mattermost",
+        source_id="p-1",
+        track="inbox",
+        position=100,
+        source_data={"channel_id": "chan-1"},
+    )
+    session.add(card)
+    await session.commit()
+    await session.refresh(card)
     assert card.thread_root_id is None
 
-    thread_fake = AsyncMock(
-        return_value={
-            "order": ["root-post", "p-1"],
-            "posts": {
-                "root-post": {"id": "root-post", "root_id": ""},
-                "p-1": {"id": "p-1", "root_id": "root-post"},
-            },
-        }
-    )
     monkeypatch.setattr(
         "waggle.api.cards.MattermostClient.get_thread",
-        thread_fake,
+        AsyncMock(
+            return_value={
+                "order": ["root-post", "p-1"],
+                "posts": {
+                    "root-post": {"id": "root-post", "root_id": ""},
+                    "p-1": {"id": "p-1", "root_id": "root-post"},
+                },
+            }
+        ),
         raising=True,
     )
-
-    from waggle.integrations.mattermost import MMPost
-
-    create_fake = AsyncMock(
-        return_value=MMPost(
-            id="post-new",
-            channel_id="chan-1",
-            user_id="u-1",
-            message="hoi",
-            create_at_ms=1700000000000,
-            root_id="root-post",
-        )
-    )
-    monkeypatch.setattr(
-        "waggle.api.cards.MattermostClient.create_post",
-        create_fake,
-        raising=True,
-    )
+    create_fake = _create_post_stub(monkeypatch)
 
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "hoi", "file_ids": []},
+        json={"message": "hoi", "file_refs": []},
     )
     assert r.status_code == 201, r.text
-    body = r.json()
-    assert body["post_id"] == "post-new"
+    assert r.json()["post_id"] == "post-new"
 
-    # thread_root_id is cached on the card after first reply
     await session.refresh(card)
     assert card.thread_root_id == "root-post"
-
-    # create_post called with resolved root_id
-    create_fake.assert_awaited_once()
     kwargs = create_fake.await_args.kwargs
     assert kwargs["root_id"] == "root-post"
-    assert kwargs["channel_id"] == "chan-1"
-    assert kwargs["message"] == "hoi"
+    assert kwargs["file_ids"] == []
+
+
+@pytest.mark.asyncio
+async def test_reply_uploads_a_parked_ref_and_attaches_it(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    """A reply with a ref uploads the bytes to MM at send-time and attaches the id."""
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="a.txt", content=b"hello", mime="text/plain"
+    )
+
+    upload_fake = AsyncMock(
+        return_value=MMFileUploaded(id="mm-file-1", name="a.txt", mime_type="text/plain", size=5)
+    )
+    monkeypatch.setattr("waggle.api.cards.MattermostClient.upload_file", upload_fake, raising=True)
+    create_fake = _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "met bijlage", "file_refs": [stored.ref]},
+    )
+    assert r.status_code == 201, r.text
+
+    upload_fake.assert_awaited_once()
+    assert create_fake.await_args.kwargs["file_ids"] == ["mm-file-1"]
+
+    # The reply is out and nothing else holds the ref, so it is cleaned up.
+    with pytest.raises(outgoing_files.FileNotFoundLocalError):
+        outgoing_files.stat_ref(stored.ref, user_id)
+
+
+@pytest.mark.asyncio
+async def test_reply_with_a_foreign_ref_is_rejected(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    """A ref belonging to someone else is a 400, same as a missing one."""
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    stored = outgoing_files.store_upload(
+        user_id="someone-else", filename="x.txt", content=b"x", mime="text/plain"
+    )
+    _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "x", "file_refs": [stored.ref]},
+    )
+    assert r.status_code == 400
+    assert "file ref not found" in r.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -175,45 +190,30 @@ async def test_reply_uses_cached_thread_root_id(
     monkeypatch,
 ):
     account = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account)
-    card.thread_root_id = "cached-root"
-    await session.commit()
+    card = await _seed_card(session, user_id, account)  # thread_root_id already "root-post"
 
-    thread_fake = AsyncMock()  # should NOT be called
-    from waggle.integrations.mattermost import MMPost
-
-    create_fake = AsyncMock(
-        return_value=MMPost(
-            id="post-2",
-            channel_id="chan-1",
-            user_id="u-1",
-            message="test",
-            create_at_ms=1,
-            root_id="cached-root",
-        )
-    )
+    thread_fake = AsyncMock()  # must NOT be called
     monkeypatch.setattr("waggle.api.cards.MattermostClient.get_thread", thread_fake, raising=True)
-    monkeypatch.setattr("waggle.api.cards.MattermostClient.create_post", create_fake, raising=True)
+    create_fake = _create_post_stub(monkeypatch)
 
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "test", "file_ids": []},
+        json={"message": "test", "file_refs": []},
     )
     assert r.status_code == 201
     thread_fake.assert_not_awaited()
-    assert create_fake.await_args.kwargs["root_id"] == "cached-root"
+    assert create_fake.await_args.kwargs["root_id"] == "root-post"
 
 
 @pytest.mark.asyncio
-async def test_reply_rejects_more_than_5_files(logged_in_client: AsyncClient, session, user_id):
+async def test_reply_rejects_more_than_5_refs(logged_in_client: AsyncClient, session, user_id):
     account = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, account)
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": ["a", "b", "c", "d", "e", "f"]},
+        json={"message": "x", "file_refs": ["a", "b", "c", "d", "e", "f"]},
     )
-    assert r.status_code == 400
-    assert "5" in r.json().get("detail", "")
+    assert r.status_code == 422  # Pydantic max_length on file_refs
 
 
 @pytest.mark.asyncio
@@ -221,6 +221,50 @@ async def test_reply_requires_auth(client: AsyncClient, session, user_id):
     card = await _seed_card(session, user_id)
     r = await client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_the_direct_to_mm_files_route_is_gone(
+    logged_in_client: AsyncClient, session, user_id
+):
+    """POST /api/cards/{id}/files was retired: refs are the one upload currency now."""
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/files",
+        files={"file": ("x.png", b"px", "image/png")},
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_reply_with_a_ref_whose_bytes_vanished_returns_400(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    """A ref validated at request time but gone from disk at send time -> 400, not 500."""
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="a.txt", content=b"hi", mime="text/plain"
+    )
+    # Remove the payload but keep the .meta.json sidecar, so ownership validation
+    # passes and the failure only surfaces when the runner reads the bytes to upload.
+    from pathlib import Path
+
+    from waggle.config import get_settings as _gs
+
+    (Path(_gs().data_dir) / "outgoing-files" / stored.ref / "a.txt").unlink()
+    _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "x", "file_refs": [stored.ref]},
+    )
+    assert r.status_code == 400
+    assert "no longer on disk" in r.json()["detail"]

@@ -97,6 +97,11 @@ export async function uploadOutgoingFile(file: File): Promise<OutgoingFile> {
         : `HTTP ${r.status}`;
     throw new ApiError(r.status, body, detail);
   }
+  // A 2xx without a usable ref would surface as a "done" chip that silently drops
+  // out of every send (the ref filter skips it); treat it as an upload failure.
+  if (!body || typeof body !== 'object' || typeof (body as { ref?: unknown }).ref !== 'string') {
+    throw new ApiError(r.status, body, 'Upload gaf geen bruikbare verwijzing terug');
+  }
   return body as OutgoingFile;
 }
 

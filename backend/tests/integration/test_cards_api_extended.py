@@ -2,7 +2,7 @@
 
 Covers branches not yet exercised by tests/integration/test_cards_api.py
 and tests/integration/test_cards_reply.py: 404 paths, dry-run mode, token
-errors on /files and /reply, missing channel_id, thread-root fallback when
+errors on /reply, missing channel_id, thread-root fallback when
 the MM thread payload contains no root post, etc.
 """
 
@@ -19,7 +19,6 @@ from waggle.crypto import encrypt_token
 from waggle.integrations.mattermost import (
     MattermostFileTooLargeError,
     MattermostTokenInvalidError,
-    MMFileUploaded,
     MMPost,
 )
 from waggle.models import Card, ConnectedAccount
@@ -147,237 +146,6 @@ async def test_retry_cleanup_unknown_returns_404(logged_in_client: AsyncClient) 
 
 
 # ---------------------------------------------------------------------------
-# POST /api/cards/{id}/files - error paths
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_upload_file_dry_run_returns_503(
-    session, user_id, logged_in_client: AsyncClient, monkeypatch
-) -> None:
-    """When WAGGLE_DRY_RUN=1 is active, uploads are blocked."""
-    monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
-    get_settings.cache_clear()
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.png", b"px", "image/png")},
-    )
-    assert r.status_code == 503
-    assert "read-only" in r.json()["detail"].lower()
-
-
-@pytest.mark.asyncio
-async def test_upload_file_unknown_card_returns_404(
-    session, user_id, logged_in_client: AsyncClient
-) -> None:
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.post(
-        "/api/cards/missing-id/files",
-        files={"file": ("x.png", b"px", "image/png")},
-    )
-    assert r.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_upload_file_non_mattermost_card_returns_400(
-    session, user_id, logged_in_client: AsyncClient
-) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, source_id="gh-1")
-    # Mutate after seeding (cards default source is mattermost).
-    card.source = "github"
-    await session.commit()
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.png", b"px", "image/png")},
-    )
-    assert r.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_upload_file_missing_channel_id_returns_409(
-    session, user_id, logged_in_client: AsyncClient
-) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, source_id="nochan", channel_id=None)
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.png", b"px", "image/png")},
-    )
-    assert r.status_code == 409
-
-
-@pytest.mark.asyncio
-async def test_upload_file_content_length_header_too_large_returns_413(
-    session, user_id, logged_in_client: AsyncClient
-) -> None:
-    """Header-based pre-check rejects oversized uploads before reading the body."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-    too_big = 60 * 1024 * 1024
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.bin", b"p", "application/octet-stream")},
-        headers={"content-length": str(too_big)},
-    )
-    assert r.status_code == 413
-
-
-@pytest.mark.asyncio
-async def test_upload_file_content_length_header_invalid_falls_through(
-    session, user_id, logged_in_client: AsyncClient, monkeypatch
-) -> None:
-    """A non-numeric content-length must be ignored (ValueError swallowed)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-
-    fake = AsyncMock(
-        return_value=MMFileUploaded(
-            id="file-OK", name="x.bin", mime_type="application/octet-stream", size=1
-        )
-    )
-    monkeypatch.setattr("waggle.api.cards.MattermostClient.upload_file", fake, raising=True)
-
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.bin", b"p", "application/octet-stream")},
-        headers={"content-length": "not-a-number"},
-    )
-    assert r.status_code == 201
-
-
-@pytest.mark.asyncio
-async def test_upload_file_token_invalid_returns_401(
-    session, user_id, logged_in_client: AsyncClient, monkeypatch
-) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-    monkeypatch.setattr(
-        "waggle.api.cards.MattermostClient.upload_file",
-        AsyncMock(side_effect=MattermostTokenInvalidError("nope")),
-        raising=True,
-    )
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.png", b"p", "image/png")},
-    )
-    assert r.status_code == 401
-    assert "mattermost" in r.json()["detail"].lower()
-
-
-@pytest.mark.asyncio
-async def test_upload_file_size_attribute_too_large_returns_413(
-    session, user_id, logged_in_client: AsyncClient, monkeypatch
-) -> None:
-    """file.size > MAX_FILE_BYTES -> 413 (cards.py:213-214).
-
-    Strips Content-Length so the cl-pre-check is skipped, then lowers
-    MAX_FILE_BYTES so the parser-reported file.size exceeds it.
-    """
-    from starlette import datastructures as starlette_ds
-
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-
-    monkeypatch.setattr("waggle.api.cards.MAX_FILE_BYTES", 2)
-
-    real_get = starlette_ds.Headers.get
-
-    def stripped_get(self, key, default=None):
-        if key.lower() == "content-length":
-            return None
-        return real_get(self, key, default)
-
-    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
-
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.bin", b"abcdef", "application/octet-stream")},  # 6 > 2
-    )
-    assert r.status_code == 413
-    assert "55 MB" in r.json()["detail"]
-
-
-@pytest.mark.asyncio
-async def test_upload_file_post_read_body_too_large_returns_413(
-    session, user_id, logged_in_client: AsyncClient, monkeypatch
-) -> None:
-    """Body > MAX after read -> 413 (cards.py:217-218).
-
-    Strips Content-Length, nulls file.size after parsing, lowers the limit;
-    only the post-read len() check is left to fire.
-    """
-    from starlette import datastructures as starlette_ds
-
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-
-    monkeypatch.setattr("waggle.api.cards.MAX_FILE_BYTES", 4)
-
-    real_get = starlette_ds.Headers.get
-
-    def stripped_get(self, key, default=None):
-        if key.lower() == "content-length":
-            return None
-        return real_get(self, key, default)
-
-    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
-
-    real_init = starlette_ds.UploadFile.__init__
-
-    def patched_init(self, *args, **kwargs):
-        real_init(self, *args, **kwargs)
-        self.size = None
-
-    monkeypatch.setattr(starlette_ds.UploadFile, "__init__", patched_init)
-
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.bin", b"abcdef", "application/octet-stream")},  # 6 > 4
-    )
-    assert r.status_code == 413
-
-
-@pytest.mark.asyncio
-async def test_upload_file_without_content_length_header(
-    session, user_id, logged_in_client: AsyncClient, monkeypatch
-) -> None:
-    """When Content-Length is absent, the pre-check is skipped and the request
-    still proceeds (cards.py:207->213)."""
-    from starlette import datastructures as starlette_ds
-
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id)
-
-    fake_upload = AsyncMock(
-        return_value=MMFileUploaded(
-            id="file-OK", name="x.bin", mime_type="application/octet-stream", size=1
-        )
-    )
-    monkeypatch.setattr("waggle.api.cards.MattermostClient.upload_file", fake_upload, raising=True)
-
-    real_get = starlette_ds.Headers.get
-    captured = {"seen_none": False}
-
-    def stripped_get(self, key, default=None):
-        if key.lower() == "content-length":
-            captured["seen_none"] = True
-            return None
-        return real_get(self, key, default)
-
-    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
-
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/files",
-        files={"file": ("x.bin", b"p", "application/octet-stream")},
-    )
-    assert r.status_code == 201
-    assert captured["seen_none"] is True
-
-
-# ---------------------------------------------------------------------------
 # POST /api/cards/{id}/reply - error and edge paths
 # ---------------------------------------------------------------------------
 
@@ -392,7 +160,7 @@ async def test_reply_dry_run_returns_503(
     card = await _seed_mm_card(session, user_id)
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 503
 
@@ -404,7 +172,7 @@ async def test_reply_unknown_card_returns_404(
     await _seed_mm_account(session, user_id)
     r = await logged_in_client.post(
         "/api/cards/missing/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 404
 
@@ -419,7 +187,7 @@ async def test_reply_non_mattermost_card_returns_400(
     await session.commit()
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 400
 
@@ -432,7 +200,7 @@ async def test_reply_missing_channel_id_returns_409(
     card = await _seed_mm_card(session, user_id, source_id="no-chan", channel_id=None)
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 409
 
@@ -453,7 +221,7 @@ async def test_reply_token_invalid_returns_401(
     )
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 401
 
@@ -475,7 +243,7 @@ async def test_reply_value_error_returns_400(
     )
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": ["maybe-fake"]},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 400
     assert "bad file_id" in r.json()["detail"]
@@ -522,7 +290,7 @@ async def test_reply_thread_root_fallback_to_source_id(
     )
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 201
     await session.refresh(card)
@@ -558,7 +326,7 @@ async def test_reply_thread_root_handles_empty_order_and_posts(
     )
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_ids": []},
+        json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 201
     await session.refresh(card)

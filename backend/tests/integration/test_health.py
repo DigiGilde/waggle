@@ -31,12 +31,13 @@ async def test_health_returns_ok(client) -> None:
         "scheduled": "absent",
         "audit_purge": "absent",
         "jti_purge": "absent",
+        "orphan_file_sweep": "absent",
     }
 
 
 @pytest.fixture
 async def alive_tasks(monkeypatch):
-    """Pin the four sync_runner globals to long-running asyncio.Tasks."""
+    """Pin the sync_runner loop globals to long-running asyncio.Tasks."""
     tasks: list[asyncio.Task] = []
 
     async def _idle() -> None:
@@ -48,6 +49,7 @@ async def alive_tasks(monkeypatch):
         "_scheduled_loop_task",
         "_audit_purge_loop_task",
         "_jti_purge_loop_task",
+        "_orphan_sweep_loop_task",
     ):
         t = asyncio.create_task(_idle())
         tasks.append(t)
@@ -70,6 +72,7 @@ async def test_health_reports_all_tasks_running(client, alive_tasks) -> None:
         "scheduled": "running",
         "audit_purge": "running",
         "jti_purge": "running",
+        "orphan_file_sweep": "running",
     }
 
 

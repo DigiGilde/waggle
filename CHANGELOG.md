@@ -5,6 +5,13 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Bijlagen bij concepten en geplande berichten
+
+- Je kunt nu ook een bijlage meesturen met een concept en een gepland bericht;
+  voorheen kon dat alleen bij een direct antwoord.
+- Mislukt een upload, dan zie je meteen waarom, en inplannen wacht tot je
+  bijlagen klaar zijn met uploaden.
+
 ## [v2026.7.24]
 
 ### Verbeterd
@@ -98,6 +105,9 @@ gedocumenteerd.
   volgorde als die secties: Doe nu, Nieuw, Backlog, Bubble up, Voltooid.
 - De toggle "Toon/verberg (concept) antwoord" is weg; de antwoord-composer
   staat altijd open. Scheelt een klik en een knop.
+- Bijlagen bij een antwoord overleven nu een herlaad of het heropenen van een
+  kaart. Een mislukte upload blokkeert het versturen niet meer stilzwijgend maar
+  meldt wat er aan de hand is (met een schermlezer-melding en niet enkel kleur).
 - De notities-editor kreeg links (met Cmd/Ctrl+K) en emoji, plus een
   takenlijst-knop. De takenlijst is nu ook in de thread-composer beschikbaar
   (Mattermost rendert `- [ ]` als checklist).

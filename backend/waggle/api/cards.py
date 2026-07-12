@@ -3,20 +3,19 @@
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
 from ..integrations.mattermost import (
     MattermostClient,
-    MattermostFileTooLargeError,
     MattermostTokenInvalidError,
 )
 from ..models import Card, User
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import card_service
-from ..units import mb
+from ..services import outgoing_post_service as ops
 from .auth import limiter
 from .deps import (
     db_session,
@@ -28,20 +27,12 @@ from .deps import (
 
 router = APIRouter(prefix="/api/cards", tags=["cards"])
 
-MAX_FILE_BYTES = 55 * 1024 * 1024  # MM default 50 MB + multipart overhead
-_TOO_LARGE_DETAIL = f"file exceeds {mb(MAX_FILE_BYTES)} MB limit"
-
-
-class FileUploadResponse(BaseModel):
-    file_id: str
-    name: str
-    size: int | None
-    mime: str
-
 
 class ReplyRequest(BaseModel):
     message: str
-    file_ids: list[str] = []
+    # Local parked-file refs, not MM file_ids. One currency for both send modes: the
+    # runner and this route upload refs to MM at send-time (see outgoing_post_service).
+    file_refs: list[str] = Field(default_factory=list, max_length=5)
 
 
 class ReplyResponse(BaseModel):
@@ -188,69 +179,6 @@ async def cancel_cleanup(
     return CardRead.from_card(result)
 
 
-@router.post("/{card_id}/files", status_code=201)
-@limiter.limit("30/minute")
-async def upload_reply_file(
-    request: Request,
-    card_id: str,
-    file: Annotated[UploadFile, File(...)],
-    session: Annotated[AsyncSession, Depends(db_session)],
-    user: Annotated[User, Depends(require_user)],
-    settings: Annotated[Settings, Depends(settings_dep)],
-) -> FileUploadResponse:
-    """Upload a single file to MM for later attachment to a reply post."""
-    if get_settings().dry_run:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
-                "Mattermost write operations are disabled."
-            ),
-        )
-    card = await session.get(Card, card_id)
-    if card is None or card.user_id != user.id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
-    if card.source != "mattermost":
-        raise HTTPException(status_code=400, detail="card is not a Mattermost card")
-    mm = await get_mm_client_for_card(session, settings, user.id, card.account_id)
-
-    channel_id = (card.source_data or {}).get("channel_id")
-    if not channel_id:
-        raise HTTPException(status_code=409, detail="card missing channel_id")
-
-    cl_header = request.headers.get("content-length")
-    if cl_header is not None:
-        try:
-            if int(cl_header) > MAX_FILE_BYTES:
-                raise HTTPException(status_code=413, detail=_TOO_LARGE_DETAIL)
-        except ValueError:
-            pass
-    if file.size is not None and file.size > MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail=_TOO_LARGE_DETAIL)
-
-    content = await file.read()
-    if len(content) > MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail=_TOO_LARGE_DETAIL)
-
-    try:
-        info = await mm.upload_file(
-            channel_id=channel_id,
-            filename=file.filename or "upload.bin",
-            content=content,
-        )
-    except MattermostTokenInvalidError as exc:
-        raise HTTPException(status_code=401, detail="Mattermost token invalid") from exc
-    except MattermostFileTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
-
-    return FileUploadResponse(
-        file_id=info.id,
-        name=info.name,
-        size=info.size,
-        mime=info.mime_type,
-    )
-
-
 async def _resolve_thread_root(card: Card, mm: MattermostClient, session: AsyncSession) -> str:
     """Return the cached thread_root_id on the card; fetch and persist if missing."""
     if card.thread_root_id:
@@ -290,8 +218,6 @@ async def create_reply(
                 "Mattermost write operations are disabled."
             ),
         )
-    if len(payload.file_ids) > 5:
-        raise HTTPException(status_code=400, detail="max 5 file_ids per post")
 
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
@@ -304,18 +230,33 @@ async def create_reply(
     if not channel_id:
         raise HTTPException(status_code=409, detail="card missing channel_id")
 
+    # Validate ownership and build the files payload in one place - a ref belonging to
+    # someone else raises the same 400 as one that does not exist.
+    try:
+        files = ops._file_entries_from_refs(payload.file_refs, user.id)
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+
     root_id = await _resolve_thread_root(card, mm, session)
 
     try:
+        file_ids = await ops.upload_files_to_mm(mm, channel_id, files, user.id)
         post = await mm.create_post(
             channel_id=channel_id,
             message=payload.message,
             root_id=root_id,
-            file_ids=list(payload.file_ids),
+            file_ids=file_ids,
         )
     except MattermostTokenInvalidError as exc:
         raise HTTPException(status_code=401, detail="Mattermost token invalid") from exc
+    except ops.FileMissingOnDiskError as exc:
+        raise HTTPException(status_code=400, detail=f"file no longer on disk: {exc}") from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # The reply is out; free the refs it used, unless a draft or scheduled row still
+    # holds one (edit-then-reply can share a ref). Same rule as the runner and wipe_done.
+    await ops._delete_orphan_refs(session, {f["ref"] for f in files}, user.id)
+    await session.commit()
 
     return ReplyResponse(post_id=post.id, created_at=post.create_at_ms)

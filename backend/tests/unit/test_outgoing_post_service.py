@@ -143,6 +143,28 @@ async def test_upsert_draft_updates_existing_and_orphans_old_refs(
 
 
 @pytest.mark.asyncio
+async def test_upsert_draft_none_refs_leaves_attachments_untouched(
+    session, user_id, monkeypatch
+) -> None:
+    """file_refs=None means content-only: a keystroke-save must not drop a bijlage.
+
+    The frontend sends the full list, but this is the belt: an omitted list can never
+    read as "clear", because upsert_draft deletes omitted refs from disk.
+    """
+    card = await _make_card(session, user_id)
+    _stub_stat_ref(monkeypatch, {"ref-a": {"name": "a.txt", "mime": "text/plain", "size": 1}})
+    deleted = _stub_delete_ref(monkeypatch)
+
+    await ops.upsert_draft(session, user_id, card.id, content="v1", file_refs=["ref-a"])
+    # A save that omits file_refs entirely.
+    op = await ops.upsert_draft(session, user_id, card.id, content="v2", file_refs=None)
+
+    assert op.content == "v2"
+    assert {f["ref"] for f in op.files} == {"ref-a"}
+    assert deleted == []  # nothing deleted: the attachment is left alone
+
+
+@pytest.mark.asyncio
 async def test_upsert_draft_unknown_ref_raises(session, user_id, monkeypatch) -> None:
     _stub_stat_ref(monkeypatch, {})
     card = await _make_card(session, user_id)

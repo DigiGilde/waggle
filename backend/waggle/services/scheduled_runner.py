@@ -36,7 +36,7 @@ from ..models.outgoing_post import (
     STATE_SENT,
 )
 from ..security import mm_api_base_url, validate_base_url_safe
-from . import account_service, outgoing_files, outgoing_post_service
+from . import account_service, outgoing_post_service
 from .sync_service import _sanitize_error
 
 log = structlog.get_logger(__name__)
@@ -338,13 +338,16 @@ async def _settle_sent(
             sent_post_id=sent_post_id,
             sent_update_at_ms=sent_update_at_ms,
         )
-        # Not an unconditional delete: the row's draft is not removed when it is
-        # scheduled, so a draft and this now-sent row can share a ref. Deleting it here
-        # would wipe a file the user is still writing with - the exact bug wipe_done was
-        # hardened against. This row is already STATE_SENT (terminal), so it is excluded
-        # by _delete_orphan_refs and only a genuinely orphaned ref goes.
-        refs = {entry["ref"] for entry in files if entry.get("ref")}
-        await outgoing_post_service._delete_orphan_refs(s, refs, user_id)
+    # File cleanup runs only after STATE_SENT has committed. If it ran inside the
+    # transaction and the process died before the commit, recover_interrupted_sends
+    # would mark this (already-sent) row FAILED while its bytes were already gone, so
+    # a resend could never find them. Anything left behind is a plain orphan the sweep
+    # reaps. Not an unconditional delete: a still-scheduled draft may share a ref, and
+    # this row is now terminal, so _delete_orphan_refs spares a ref still in use.
+    refs = {entry["ref"] for entry in files if entry.get("ref")}
+    if refs:
+        async with session_scope() as s:
+            await outgoing_post_service._delete_orphan_refs(s, refs, user_id)
     if mark_done and card_id is not None:
         await _mark_card_done_after_send(card_id)
 
@@ -507,34 +510,10 @@ async def _handle_token_invalid(op_ids: list[str]) -> None:
 
 # ---------- File upload + thread-root resolution ----------------------------
 
-
-class FileMissingOnDiskError(Exception):
-    pass
-
-
-async def _upload_files_for_post(
-    client: MattermostClient, channel_id: str, files: list[dict[str, Any]], user_id: str
-) -> list[str]:
-    """Upload each local file to MM, return MM file_ids in original order."""
-    out: list[str] = []
-    for entry in files:
-        if entry.get("mm_file_id"):
-            # Already uploaded in a prior attempt; reuse.
-            out.append(entry["mm_file_id"])
-            continue
-        ref = entry.get("ref")
-        if not ref:
-            continue
-        try:
-            name, content = outgoing_files.read_file_bytes(ref, user_id)
-        except outgoing_files.FileNotFoundLocalError as exc:
-            raise FileMissingOnDiskError(ref) from exc
-        info = await client.upload_file(channel_id=channel_id, filename=name, content=content)
-        # Persist mm_file_id so a later retry doesn't re-upload (and risks
-        # creating duplicate files in MM).
-        entry["mm_file_id"] = info.id
-        out.append(info.id)
-    return out
+# The upload helper lives in outgoing_post_service so the immediate-reply route can
+# share it; re-exported here under the names the runner and its tests already use.
+FileMissingOnDiskError = outgoing_post_service.FileMissingOnDiskError
+_upload_files_for_post = outgoing_post_service.upload_files_to_mm
 
 
 async def _resolve_thread_root_for_send(client: MattermostClient, card_id: str) -> str:

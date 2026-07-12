@@ -81,9 +81,19 @@ vi.mock('../../api/hooks', () => ({
   }),
 }));
 
+const deleteDraftMutate = vi.fn();
+// Per-test upload behaviour: default resolves; the error test overrides it.
+let uploadImpl: (f: File) => Promise<unknown> = async () => ({
+  ref: 'r-1',
+  name: 'a',
+  size: 1,
+  mime: 'text/plain',
+});
+
 vi.mock('../../api/outgoingPosts', () => ({
   useCreateScheduled: () => ({ mutate: vi.fn() }),
   useCancelScheduled: () => ({ mutate: vi.fn() }),
+  useDeleteDraft: () => ({ mutate: deleteDraftMutate }),
   useDraft: () => ({
     isLoading: { value: false },
     data: { value: null },
@@ -92,6 +102,7 @@ vi.mock('../../api/outgoingPosts', () => ({
     mutate: vi.fn(),
     isPending: { value: false },
   }),
+  uploadOutgoingFile: (f: File) => uploadImpl(f),
 }));
 
 function createWrapper() {
@@ -106,6 +117,8 @@ describe('ReplyComposer', () => {
   beforeEach(() => {
     window.localStorage.clear();
     vi.stubGlobal('fetch', vi.fn());
+    deleteDraftMutate.mockClear();
+    uploadImpl = async () => ({ ref: 'r-1', name: 'a', size: 1, mime: 'text/plain' });
   });
 
   afterEach(() => {
@@ -167,6 +180,51 @@ describe('ReplyComposer', () => {
 
     expect(wrapper.find('[data-testid="reply-preview"]').exists()).toBe(true);
     expect(wrapper.text()).toContain('hallo wereld');
+  });
+
+  it('drops the server draft after an immediate reply', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'hallo');
+    const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+    await sendBtn?.trigger('click');
+    await flushPromises();
+
+    expect(deleteDraftMutate).toHaveBeenCalledWith('c-1');
+  });
+
+  it('a failed attachment blocks scheduling with an actionable reason, announced live', async () => {
+    uploadImpl = async () => {
+      throw { detail: 'Dit bestand is te groot.' };
+    };
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'hallo');
+    await wrapper.find('[data-state]').trigger('drop', {
+      dataTransfer: { files: [new File(['x'], 'big.zip', { type: 'application/zip' })] },
+    });
+    await flushPromises();
+
+    // Live region announces the failure (WCAG 4.1.3), not just a color change.
+    const status = wrapper.find('[role="status"]');
+    expect(status.exists()).toBe(true);
+    expect(status.text().toLowerCase()).toContain('mislukt');
+
+    // The schedule chevron is disabled and its reason is the actionable one, not the
+    // misleading "wait until uploads finish".
+    const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
+      b.attributes('aria-label') ?? '',
+    ));
+    expect(chevron?.attributes('disabled')).toBeDefined();
+    expect(chevron?.attributes('title')).toMatch(/mislukt/i);
   });
 
   it('clicking nieuw antwoord resets the composer', async () => {

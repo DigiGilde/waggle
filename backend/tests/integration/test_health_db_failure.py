@@ -32,6 +32,7 @@ async def test_health_returns_degraded_when_session_execute_raises(
         "scheduled",
         "audit_purge",
         "jti_purge",
+        "orphan_file_sweep",
     }
 
 

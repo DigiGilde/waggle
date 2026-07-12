@@ -684,7 +684,7 @@ async def test_task_status_absent_for_cancelled_task() -> None:
 
 
 def test_get_task_statuses_keys() -> None:
-    """All five loop names are reported, regardless of state."""
+    """All loop names are reported, regardless of state."""
     statuses = sync_runner.get_task_statuses()
     assert set(statuses.keys()) == {
         "sync",
@@ -692,4 +692,5 @@ def test_get_task_statuses_keys() -> None:
         "scheduled",
         "audit_purge",
         "jti_purge",
+        "orphan_file_sweep",
     }

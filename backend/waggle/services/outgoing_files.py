@@ -152,7 +152,12 @@ def stat_ref(ref: str, user_id: str) -> StoredFile:
     404 tells an attacker nothing a 403 would not.
     """
     meta = _read_meta(ref)
-    if meta is None or meta.get("user_id") != user_id:
+    if meta is None:
+        raise FileNotFoundLocalError(ref)
+    owner = meta.get("user_id")
+    # `owner is None` first so a sidecar with no owner never matches a None caller
+    # id: an ownerless capability must fail closed, not fall through `None != None`.
+    if owner is None or owner != user_id:
         raise FileNotFoundLocalError(ref)
     return StoredFile(
         ref=ref,
@@ -178,7 +183,8 @@ def delete_ref(ref: str, user_id: str) -> None:
     are the only currency attachments travel in.
     """
     meta = _read_meta(ref)
-    if meta is None or meta.get("user_id") != user_id:
+    owner = meta.get("user_id") if meta else None
+    if owner is None or owner != user_id:
         return
     # The meta came out of that directory, so it exists. ignore_errors covers the race
     # where a concurrent delete got there first.
@@ -204,6 +210,39 @@ def _dir_bytes(sub: Path) -> int:
 def total_bytes() -> int:
     """Sum of all stored file sizes - for the Settings disk-usage indicator."""
     return sum(_dir_bytes(sub) for sub in _iter_ref_dirs())
+
+
+def sweep_orphans(referenced: set[str], max_age_seconds: float, now: float) -> int:
+    """Delete parked dirs that no row references and that are older than the cutoff.
+
+    A ref detached in the composer (chip removed, tab closed) is attached to no row, so
+    nothing else ever cleans it up. This is that backstop. The age guard keeps it from
+    racing a fresh upload that has not been attached to a draft yet - the debounced
+    draft-save may not have run.
+
+    Returns the number of dirs removed.
+    """
+    removed = 0
+    for sub in _iter_ref_dirs():
+        ref = sub.name
+        if ref in referenced:
+            continue
+        try:
+            age = now - sub.stat().st_mtime
+        except OSError:
+            continue
+        if age < max_age_seconds:
+            continue
+        meta = _read_meta(ref)
+        owner = meta.get("user_id") if meta else None
+        if owner is None:
+            # No owner to attribute it to; remove the dir directly. This only reaches a
+            # sidecar-less dir, which no owner-scoped path can read anyway.
+            shutil.rmtree(sub, ignore_errors=True)
+        else:
+            delete_ref(ref, owner)
+        removed += 1
+    return removed
 
 
 def total_bytes_for_user(user_id: str) -> int:

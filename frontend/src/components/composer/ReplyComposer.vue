@@ -8,7 +8,7 @@ import type { Editor } from '@tiptap/core';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useCreateReply } from '../../api/hooks';
-import { useCancelScheduled, useCreateScheduled } from '../../api/outgoingPosts';
+import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
 import type { MentionCandidate, MentionCandidatesResponse } from '../../types/api';
 import { MentionSuggest } from './extensions/mentionSuggest';
@@ -46,7 +46,7 @@ export interface ReplyComposerProps {
 
 interface SentSnapshot {
   message: string;
-  attachments: { name: string; mime: string; fileId: string }[];
+  attachments: { name: string; mime: string; ref: string }[];
   at: number;
 }
 
@@ -54,7 +54,32 @@ const props = defineProps<ReplyComposerProps>();
 const emit = defineEmits<{ hintClose: [reason: string] }>();
 
 const draft = useReplyDraft(props.cardId);
-const { files, addFile, removeFile, retry } = useFileUpload(props.cardId);
+const { files, addFile, seedDone, removeFile, retry } = useFileUpload();
+
+// The refs of files that finished parking - the only ones that can travel with a
+// send or a schedule. Feeds the draft sync so a bijlage survives a reload.
+const doneRefs = computed(() =>
+  files.value.flatMap((f) => (f.status === 'done' && f.ref ? [f.ref] : [])),
+);
+
+const uploadingCount = computed(
+  () => files.value.filter((f) => f.status === 'pending' || f.status === 'uploading').length,
+);
+const erroredFiles = computed(() => files.value.filter((f) => f.status === 'error'));
+
+// Sent to an aria-live region so a screen-reader (and any keyboard) user hears why
+// Verzend is disabled, instead of hitting a silently dead button.
+const attachmentStatus = computed(() => {
+  if (erroredFiles.value.length > 0) {
+    return `Uploaden mislukt: ${erroredFiles.value.map((f) => f.name).join(', ')}. Verwijder de bijlage of probeer opnieuw.`;
+  }
+  if (uploadingCount.value > 0) {
+    return uploadingCount.value === 1
+      ? 'Een bijlage wordt geüpload...'
+      : `${uploadingCount.value} bijlagen worden geüpload...`;
+  }
+  return '';
+});
 
 const state = ref<State>(draft.text.value ? 'typing' : 'idle');
 const lastSent = ref<SentSnapshot | null>(null);
@@ -86,6 +111,7 @@ function insertEmoji(emoji: { name: string; unicode: string }): void {
 const { mutateAsync } = useCreateReply();
 const createScheduled = useCreateScheduled();
 const cancelScheduled = useCancelScheduled();
+const deleteDraft = useDeleteDraft();
 
 // @-mention autocomplete. Resolve through the query-cache so repeated `@`
 // triggers in one session (1s staleTime) skip extra MM round-trips.
@@ -113,10 +139,16 @@ const mentionExtensions = [
 // Mirror typed text to server draft endpoint (500ms debounce). On mount it
 // also loads any existing server-side draft into the editor when local is
 // empty - covers the cross-device "type at home, finish at work" flow.
-const draftSync = useServerDraftSync(props.cardId, draft.text, (loaded) => {
-  draft.setText(loaded);
-  if (loaded.trim()) state.value = 'typing';
-});
+const draftSync = useServerDraftSync(
+  props.cardId,
+  draft.text,
+  (loaded) => {
+    draft.setText(loaded);
+    if (loaded.trim()) state.value = 'typing';
+  },
+  doneRefs,
+  seedDone,
+);
 
 const isSending = computed(() => state.value === 'sending');
 const canSend = computed(
@@ -144,10 +176,9 @@ function handleSend(): void {
   state.value = 'sending';
   errorMsg.value = null;
 
-  type DoneFile = { localId: string; name: string; mime: string; status: 'done'; fileId: string; size: number; source: File };
   const attachments = files.value
-    .filter((f): f is DoneFile => f.status === 'done' && !!f.fileId)
-    .map((f) => ({ name: f.name, mime: f.mime, fileId: f.fileId }));
+    .filter((f) => f.status === 'done' && !!f.ref)
+    .map((f) => ({ name: f.name, mime: f.mime, ref: f.ref as string }));
   const snapshotText = draft.text.value;
 
   scheduleDelayedSend({
@@ -157,11 +188,14 @@ function handleSend(): void {
       await mutateAsync({
         cardId: props.cardId,
         message: snapshotText,
-        fileIds: attachments.map((a) => a.fileId),
+        fileRefs: attachments.map((a) => a.ref),
       });
       lastSent.value = { message: snapshotText, attachments, at: Date.now() };
       state.value = 'sent';
       draft.clear();
+      // The reply consumed the draft; drop the server copy too, else its content and
+      // now-sent refs linger (and reload later via the draft sync).
+      deleteDraft.mutate(props.cardId);
       sendingGuard = false;
     },
     onCancel: () => {
@@ -207,7 +241,7 @@ function handleSchedule(args: {
       scheduledAt: args.iso,
       abortOnThreadChange: args.abortOnThreadChange,
       markCardDoneOnSend: args.markCardDoneOnSend,
-      fileRefs: [],
+      fileRefs: [...doneRefs.value],
       idempotencyKey,
     },
     {
@@ -357,7 +391,7 @@ function handleWrapperClick(e: MouseEvent): void {
     >
       <span
         v-for="a in lastSent.attachments"
-        :key="a.fileId"
+        :key="a.ref"
         :class="$style.chip"
       >
         {{ a.name }}
@@ -424,11 +458,19 @@ function handleWrapperClick(e: MouseEvent): void {
         <span
           v-if="f.status === 'uploading'"
           :class="$style.spinner"
+          aria-hidden="true"
         />
+        <span
+          v-if="f.status === 'error'"
+          :class="$style.chipError"
+        >
+          Mislukt
+        </span>
         <button
           v-if="f.status === 'error'"
           type="button"
           :class="$style.retryBtn"
+          :aria-label="`Opnieuw uploaden: ${f.name}`"
           @click="retry(f.localId)"
         >
           Opnieuw
@@ -442,6 +484,15 @@ function handleWrapperClick(e: MouseEvent): void {
           &times;
         </button>
       </span>
+    </div>
+    <div
+      v-if="attachmentStatus"
+      :class="$style.attachmentStatus"
+      :data-tone="erroredFiles.length > 0 ? 'error' : 'info'"
+      role="status"
+      aria-live="polite"
+    >
+      {{ attachmentStatus }}
     </div>
     <div
       v-if="errorMsg"
@@ -483,9 +534,11 @@ function handleWrapperClick(e: MouseEvent): void {
           :schedule-disabled-reason="
             !draft.text.value.trim()
               ? 'Schrijf eerst een bericht'
-              : files.length > 0
-                ? 'Bijlagen worden nog niet ondersteund bij ingeplande berichten'
-                : undefined
+              : erroredFiles.length > 0
+                ? 'Een bijlage is mislukt. Verwijder de bijlage of probeer opnieuw.'
+                : uploadingCount > 0
+                  ? 'Wacht tot de bijlagen klaar zijn met uploaden'
+                  : undefined
           "
         />
       </Hint>
@@ -591,6 +644,22 @@ function handleWrapperClick(e: MouseEvent): void {
 
 .chip[data-status='error'] {
   background: color-mix(in oklab, var(--semantics-content-error-color) 15%, var(--semantics-buttons-neutral-tinted-background-color));
+}
+
+/* Non-color cue for the error state (WCAG 1.4.1): a text label, not only the tint. */
+.chipError {
+  color: var(--semantics-content-error-color);
+  font-size: var(--text-sm);
+  font-weight: var(--font-weight-bold);
+}
+
+.attachmentStatus {
+  padding: 0 var(--space-2);
+  font-size: var(--text-sm);
+  color: var(--semantics-content-secondary-color);
+}
+.attachmentStatus[data-tone='error'] {
+  color: var(--semantics-content-error-color);
 }
 
 .spinner {

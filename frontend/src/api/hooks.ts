@@ -439,7 +439,8 @@ export function useTriggerAccountSync() {
 export interface CreateReplyInput {
   cardId: string;
   message: string;
-  fileIds: string[];
+  /** Local parked-file refs; the backend uploads them to MM at send-time. */
+  fileRefs: string[];
 }
 
 export interface CreateReplyResponse {
@@ -455,7 +456,7 @@ export function useCreateReply() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ message: input.message, file_ids: input.fileIds }),
+        body: JSON.stringify({ message: input.message, file_refs: input.fileRefs }),
       });
       if (!r.ok) {
         const body = await r.json().catch(() => ({}));
