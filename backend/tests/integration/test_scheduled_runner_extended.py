@@ -515,7 +515,9 @@ async def test_file_upload_token_invalid(shared_session, user_id, monkeypatch) -
     """upload_file raises MattermostTokenInvalidError -> lines 240-242."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
-    stored = outgoing_files.store_upload(filename="a.txt", content=b"a", mime="text/plain")
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="a.txt", content=b"a", mime="text/plain"
+    )
     op = await _seed_op(
         shared_session,
         card,
@@ -564,7 +566,9 @@ async def test_file_upload_mm_error_retries(shared_session, user_id, monkeypatch
     """upload_file raises MattermostError -> _settle_retry (lines 246-248)."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
-    stored = outgoing_files.store_upload(filename="b.txt", content=b"b", mime="text/plain")
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="b.txt", content=b"b", mime="text/plain"
+    )
     op = await _seed_op(
         shared_session,
         card,
@@ -907,9 +911,9 @@ async def test_create_post_generic_exception_retries(
 # ---------- _settle_* op-missing branches ----------------------------------
 
 
-async def test_settle_sent_returns_when_op_missing(shared_session) -> None:
+async def test_settle_sent_returns_when_op_missing(shared_session, user_id) -> None:
     """Cover line 304."""
-    await scheduled_runner._settle_sent("does-not-exist", "p", 1, [])
+    await scheduled_runner._settle_sent("does-not-exist", "p", 1, [], user_id)
 
 
 async def test_settle_cancelled_returns_when_op_missing(shared_session) -> None:
@@ -959,9 +963,9 @@ async def test_settle_sent_skips_files_without_ref(
     deleted: list[str] = []
     real_delete = outgoing_files.delete_ref
 
-    def tracking_delete(ref):
+    def tracking_delete(ref, owner):
         deleted.append(ref)
-        return real_delete(ref)
+        return real_delete(ref, owner)
 
     monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
     monkeypatch.setattr(outgoing_files, "delete_ref", tracking_delete)

@@ -162,6 +162,39 @@ Env-vars (ZAD injecteert de gemarkeerde automatisch via service-binding):
 | `WAGGLE_ENVIRONMENT` | `production` | Containerfile-default |
 | `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR van ZAD-ingress-controller-pods | **Ons - vragen aan ZAD-team** |
 | `WAGGLE_DRY_RUN` | `0` voor productie (niet de Containerfile-default `1`) | Ons |
+| `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Plafond op geparkeerde bijlagen per gebruiker; default 1 GB | Ons (alleen zetten als je wilt afwijken) |
+
+## Persistent volume op `/app/data`
+
+**Zonder dit volume verdwijnen alle geparkeerde bijlagen bij elke deploy** - en elke
+release is een herstart.
+
+De backend parkeert bijlagen van concepten en geplande berichten op schijf onder
+`/app/data/outgoing-files/`, en uploadt ze pas naar Mattermost op het moment van
+verzenden (zo omzeilen we MM's 7-dagen-vervaltermijn voor niet-gekoppelde bestanden).
+Een bericht dat je maandag inplant, houdt zijn bijlage dus het hele weekend op dat
+volume.
+
+De database staat in productie in Postgres (via de ZAD-service-binding), dus `/app/data`
+draagt uitsluitend die bijlagen.
+
+- **Mount**: persistent volume op `/app/data` van de backend-component.
+- **Grootte**: reken met 5 bijlagen per bericht x de bestandslimiet van je
+  Mattermost-server (standaard 100 MB) x het aantal openstaande concepten en geplande
+  berichten per gebruiker. `WAGGLE_MAX_PARKED_BYTES_PER_USER` (default 1 GB) begrenst
+  dat per gebruiker; het volume moet dus ruwweg `1 GB x aantal gebruikers` aankunnen,
+  plus marge - de uploadroute weigert al bij minder dan 100 MB vrije ruimte.
+
+Stond deze eis eerder alleen in een comment in `containers/backend/Containerfile`. Dat
+was te dun voor iets waar bijlagen van afhangen: een comment is geen configuratie.
+
+## Go-live-checklist (aanvullingen)
+
+- [ ] Persistent volume op `/app/data` gekoppeld en gecontroleerd (zie hierboven).
+- [ ] Handmatige toegankelijkheidstoets op inbox, kaartdetail, composer en instellingen.
+      Automatische checks dekken 20 tot 30 procent van de WCAG-succescriteria; alleen
+      axe is niet genoeg.
+- [ ] Gepubliceerde toegankelijkheidsverklaring, met een link ernaartoe in de app.
 
 Probes:
 

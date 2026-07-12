@@ -353,11 +353,11 @@ async def delete_account(
     refs_to_purge = await account_service.delete_user(session, user_id)
     await session.commit()
 
-    # Storage cleanup is best-effort. Orphaned dirs can be reaped by an
-    # offline tool later; failing here would mask a successful deletion.
+    # Storage cleanup is best-effort. Anything left behind is an orphan, and the
+    # cleanup_runner's TTL sweep reaps it; failing here would mask a successful deletion.
     for ref in refs_to_purge:
         try:
-            delete_ref(ref)
+            delete_ref(ref, user_id)
         except Exception as exc:  # noqa: BLE001 - best-effort, never block delete
             logger.warning("account.deleted.purge_failed ref=%s err=%s", ref, exc)
 

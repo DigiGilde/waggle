@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # outgoing-files for drafts / scheduled posts. Tests may point this at a
     # tmp dir; production defaults to ./data alongside the DB.
     data_dir: str = "./data"
+    # Ceiling on the bytes one user may park on disk waiting to be sent. Several
+    # users share one pod and one volume, so without it a single account filling
+    # the disk takes everyone else's attachments with it. The disk-full guard in
+    # outgoing_files refuses the last write; it does not stop the filling.
+    max_parked_bytes_per_user: int = 1024 * 1024 * 1024
     mattermost_base_url: str = "https://digilab.overheid.nl/chat/api/v4"
     cookie_name: str = "waggle_session"
     cookie_max_age: int = 60 * 60 * 24 * 7

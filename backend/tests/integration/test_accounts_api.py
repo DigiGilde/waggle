@@ -16,6 +16,16 @@ def _stub_verify(monkeypatch, *, username: str = "rob") -> None:
     monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
 
 
+def _stub_client_config(monkeypatch, *, max_file_size: int | None, enabled: bool = True) -> None:
+    from waggle.integrations import mattermost as mm_module
+    from waggle.integrations.mattermost import MMServerLimits
+
+    async def fake_config(self):
+        return MMServerLimits(max_file_size=max_file_size, file_attachments_enabled=enabled)
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_client_config", fake_config)
+
+
 async def test_list_accounts_empty_returns_empty_list(logged_in_client) -> None:
     r = await logged_in_client.get("/api/accounts")
     assert r.status_code == 200
@@ -81,6 +91,77 @@ async def test_create_account_stores_encrypted_token(
 
     secret = get_settings().secret_key.get_secret_value()
     assert decrypt_token(acc.token_encrypted, secret) == token
+
+
+async def test_create_account_stores_server_file_limits(
+    logged_in_client, session, monkeypatch
+) -> None:
+    """The server's own limits land on the account meta at link time."""
+    _stub_verify(monkeypatch)
+    _stub_client_config(monkeypatch, max_file_size=52428800, enabled=True)
+    r = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij12345", "base_url": "https://chat.example.com/api/v4"},
+    )
+    assert r.status_code == 201, r.text
+
+    from sqlalchemy import select
+
+    acc = (
+        await session.execute(select(ConnectedAccount).where(ConnectedAccount.id == r.json()["id"]))
+    ).scalar_one()
+    assert acc.meta["mm_max_file_size"] == 52428800
+    assert acc.meta["mm_file_attachments_enabled"] is True
+
+
+async def test_create_account_server_without_max_file_size(
+    logged_in_client, session, monkeypatch
+) -> None:
+    """A server that does not report MaxFileSize leaves the key off - the uploader
+    then falls back to the MM default rather than to a guess of ours."""
+    _stub_verify(monkeypatch)
+    _stub_client_config(monkeypatch, max_file_size=None, enabled=False)
+    r = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij12345", "base_url": "https://chat.example.com/api/v4"},
+    )
+    assert r.status_code == 201, r.text
+
+    from sqlalchemy import select
+
+    acc = (
+        await session.execute(select(ConnectedAccount).where(ConnectedAccount.id == r.json()["id"]))
+    ).scalar_one()
+    assert "mm_max_file_size" not in acc.meta
+    assert acc.meta["mm_file_attachments_enabled"] is False
+
+
+async def test_create_account_survives_client_config_failure(
+    logged_in_client, session, monkeypatch
+) -> None:
+    """The limits probe is best-effort: a server that refuses it is still linkable."""
+    from waggle.integrations import mattermost as mm_module
+
+    _stub_verify(monkeypatch)
+
+    async def boom(self):
+        raise mm_module.MattermostError("403 forbidden")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_client_config", boom)
+    r = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15678", "base_url": "https://chat.example.com/api/v4"},
+    )
+    assert r.status_code == 201, r.text
+
+    from sqlalchemy import select
+
+    acc = (
+        await session.execute(select(ConnectedAccount).where(ConnectedAccount.id == r.json()["id"]))
+    ).scalar_one()
+    assert acc.meta["username"] == "rob"
+    assert "mm_max_file_size" not in acc.meta
+    assert "mm_file_attachments_enabled" not in acc.meta
 
 
 async def test_create_account_custom_label(logged_in_client, monkeypatch) -> None:

@@ -505,6 +505,7 @@ async def test_files_uploaded_then_attached_to_post(shared_session, user_id, mon
     card = await _seed_card(shared_session, user_id, account_id=account.id)
 
     stored = outgoing_files.store_upload(
+        user_id=user_id,
         filename="hello.txt",
         content=b"hello",
         mime="text/plain",

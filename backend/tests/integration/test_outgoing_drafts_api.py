@@ -1,4 +1,4 @@
-"""Integration tests for /api/cards/{id}/draft and /api/cards/{id}/outgoing-files."""
+"""Integration tests for /api/cards/{id}/draft and /api/outgoing-files."""
 
 import pytest
 from httpx import AsyncClient
@@ -110,10 +110,9 @@ async def test_draft_404_for_missing_card(logged_in_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_outgoing_file_upload_returns_ref(logged_in_client: AsyncClient, session, user_id):
-    card = await _seed_card(session, user_id)
+async def test_outgoing_file_upload_returns_ref(logged_in_client: AsyncClient):
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("hello.txt", b"hello world", "text/plain")},
     )
     assert r.status_code == 201, r.text
@@ -130,7 +129,7 @@ async def test_outgoing_file_attached_to_draft(
 ):
     card = await _seed_card(session, user_id)
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("a.txt", b"abc", "text/plain")},
     )
     assert r.status_code == 201
@@ -147,11 +146,10 @@ async def test_outgoing_file_attached_to_draft(
 
 @pytest.mark.asyncio
 async def test_outgoing_file_delete_removes_local_dir(
-    logged_in_client: AsyncClient, session, user_id, isolated_data_dir
+    logged_in_client: AsyncClient, isolated_data_dir
 ):
-    card = await _seed_card(session, user_id)
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("a.txt", b"a", "text/plain")},
     )
     ref = r.json()["ref"]

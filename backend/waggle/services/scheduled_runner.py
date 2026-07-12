@@ -230,6 +230,7 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
         # Snapshot the bits we need outside the session.
         content = op.content
         files = list(op.files or [])
+        row_user_id = op.user_id
         abort_on_change = op.abort_on_thread_change
         baseline = op.thread_baseline
         attempts = op.sending_attempts
@@ -255,7 +256,7 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
 
     # Upload files to MM (lazy: may have been done partially in a prior attempt).
     try:
-        file_ids = await _upload_files_for_post(client, channel_id, files)
+        file_ids = await _upload_files_for_post(client, channel_id, files, row_user_id)
     except MattermostTokenInvalidError:
         await _handle_token_invalid([op_id])
         return
@@ -295,7 +296,7 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
         return
 
     # Success.
-    await _settle_sent(op_id, post.id, post.update_at_ms, files)
+    await _settle_sent(op_id, post.id, post.update_at_ms, files, row_user_id)
     log.info("scheduled_post_sent", op_id=op_id, post_id=post.id, attempt=attempts + 1)
 
 
@@ -307,6 +308,7 @@ async def _settle_sent(
     sent_post_id: str,
     sent_update_at_ms: int,
     files: list[dict[str, Any]],
+    user_id: str,
 ) -> None:
     """Mark sent + clean up local files + optionally complete the card.
 
@@ -339,7 +341,7 @@ async def _settle_sent(
     for entry in files:
         ref = entry.get("ref")
         if ref:
-            outgoing_files.delete_ref(ref)
+            outgoing_files.delete_ref(ref, user_id)
     if mark_done and card_id is not None:
         await _mark_card_done_after_send(card_id)
 
@@ -508,7 +510,7 @@ class FileMissingOnDiskError(Exception):
 
 
 async def _upload_files_for_post(
-    client: MattermostClient, channel_id: str, files: list[dict[str, Any]]
+    client: MattermostClient, channel_id: str, files: list[dict[str, Any]], user_id: str
 ) -> list[str]:
     """Upload each local file to MM, return MM file_ids in original order."""
     out: list[str] = []
@@ -521,7 +523,7 @@ async def _upload_files_for_post(
         if not ref:
             continue
         try:
-            name, content = outgoing_files.read_file_bytes(ref)
+            name, content = outgoing_files.read_file_bytes(ref, user_id)
         except outgoing_files.FileNotFoundLocalError as exc:
             raise FileMissingOnDiskError(ref) from exc
         info = await client.upload_file(channel_id=channel_id, filename=name, content=content)

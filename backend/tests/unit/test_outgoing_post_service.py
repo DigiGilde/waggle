@@ -45,11 +45,15 @@ async def _make_card(session, user_id: str, source_id: str = "p-unit") -> Card:
     return c
 
 
-def _stub_stat_ref(monkeypatch, known_refs: dict[str, dict]) -> None:
-    """Patch outgoing_files.stat_ref to return data for known refs only."""
+def _stub_stat_ref(monkeypatch, known_refs: dict[str, dict], owner: str | None = None) -> None:
+    """Patch outgoing_files.stat_ref to return data for known refs only.
 
-    def _fake_stat(ref: str):
-        if ref in known_refs:
+    `owner` (when given) is the only user_id the stub answers for; every other
+    caller sees the ref as missing, mirroring the real ownership check.
+    """
+
+    def _fake_stat(ref: str, user_id: str):
+        if ref in known_refs and (owner is None or user_id == owner):
             d = known_refs[ref]
             return outgoing_files.StoredFile(
                 ref=ref, name=d["name"], mime=d["mime"], size=d["size"]
@@ -59,12 +63,12 @@ def _stub_stat_ref(monkeypatch, known_refs: dict[str, dict]) -> None:
     monkeypatch.setattr(outgoing_files, "stat_ref", _fake_stat)
 
 
-def _stub_delete_ref(monkeypatch) -> list[str]:
-    """Patch outgoing_files.delete_ref to record calls instead of touching disk."""
-    calls: list[str] = []
+def _stub_delete_ref(monkeypatch) -> list[tuple[str, str]]:
+    """Patch outgoing_files.delete_ref to record (ref, user_id) instead of touching disk."""
+    calls: list[tuple[str, str]] = []
 
-    def _fake_delete(ref: str):
-        calls.append(ref)
+    def _fake_delete(ref: str, user_id: str):
+        calls.append((ref, user_id))
 
     monkeypatch.setattr(outgoing_files, "delete_ref", _fake_delete)
     return calls
@@ -134,7 +138,7 @@ async def test_upsert_draft_updates_existing_and_orphans_old_refs(
     )
     assert op.content == "v2"
     assert {f["ref"] for f in op.files} == {"ref-b", "ref-c"}
-    assert deleted == ["ref-a"]
+    assert deleted == [("ref-a", user_id)]
 
 
 @pytest.mark.asyncio
@@ -143,6 +147,19 @@ async def test_upsert_draft_unknown_ref_raises(session, user_id, monkeypatch) ->
     card = await _make_card(session, user_id)
     with pytest.raises(ops.FileRefMissingError):
         await ops.upsert_draft(session, user_id, card.id, content="x", file_refs=["nope"])
+
+
+@pytest.mark.asyncio
+async def test_upsert_draft_someone_elses_ref_raises(session, user_id, monkeypatch) -> None:
+    """A ref owned by another user is as missing as one that never existed."""
+    _stub_stat_ref(
+        monkeypatch,
+        {"theirs": {"name": "t.txt", "mime": "text/plain", "size": 1}},
+        owner="other-user",
+    )
+    card = await _make_card(session, user_id)
+    with pytest.raises(ops.FileRefMissingError):
+        await ops.upsert_draft(session, user_id, card.id, content="x", file_refs=["theirs"])
 
 
 @pytest.mark.asyncio
@@ -160,7 +177,7 @@ async def test_delete_draft_removes_row_and_orphans(session, user_id, monkeypatc
     await ops.upsert_draft(session, user_id, card.id, content="x", file_refs=["r1"])
     ok = await ops.delete_draft(session, user_id, card.id)
     assert ok is True
-    assert deleted == ["r1"]
+    assert deleted == [("r1", user_id)]
 
     # Re-deleting (no draft) returns False without touching disk.
     deleted.clear()
@@ -768,7 +785,7 @@ async def test_patch_scheduled_updates_all_fields(session, user_id, monkeypatch)
     assert out.scheduled_at.tzinfo is not None
     assert {f["ref"] for f in out.files} == {"new"}
     # 'old' ref no longer used -> deleted on disk.
-    assert deleted == ["old"]
+    assert deleted == [("old", user_id)]
 
 
 @pytest.mark.asyncio
@@ -799,7 +816,7 @@ async def test_patch_scheduled_clearing_files_to_empty(session, user_id, monkeyp
         abort_on_thread_change=None,
     )
     assert out.files == []
-    assert deleted == ["r"]
+    assert deleted == [("r", user_id)]
 
 
 @pytest.mark.asyncio
@@ -957,7 +974,7 @@ async def test_wipe_done_removes_terminal_and_files(session, user_id, monkeypatc
 
     n = await ops.wipe_done(session, user_id)
     assert n == 3
-    assert sorted(deleted) == ["ref-1", "ref-2"]
+    assert sorted(deleted) == [("ref-1", user_id), ("ref-2", user_id)]
 
     rows = (await session.execute(select(OutgoingPost))).scalars().all()
     assert {r.content for r in rows} == {"alive"}
@@ -986,9 +1003,9 @@ async def test_wipe_done_no_terminals_returns_zero(session, user_id, monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_delete_orphan_refs_empty_set_is_noop(session, monkeypatch) -> None:
+async def test_delete_orphan_refs_empty_set_is_noop(session, user_id, monkeypatch) -> None:
     deleted = _stub_delete_ref(monkeypatch)
-    await ops._delete_orphan_refs(session, set())
+    await ops._delete_orphan_refs(session, set(), user_id)
     assert deleted == []
 
 
@@ -1011,9 +1028,9 @@ async def test_delete_orphan_refs_keeps_still_used(session, user_id, monkeypatch
     await session.flush()
 
     # Caller asks to clean up {shared, lonely}.
-    await ops._delete_orphan_refs(session, {"shared", "lonely"})
+    await ops._delete_orphan_refs(session, {"shared", "lonely"}, user_id)
     # 'shared' is still used by the active row; 'lonely' is gone.
-    assert deleted == ["lonely"]
+    assert deleted == [("lonely", user_id)]
 
 
 # --- Read-side helpers ------------------------------------------------------

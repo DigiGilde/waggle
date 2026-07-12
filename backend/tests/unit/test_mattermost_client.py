@@ -497,3 +497,104 @@ async def test_list_channel_members_non_list_payload_returns_empty():
     transport = httpx.MockTransport(lambda _r: httpx.Response(200, json={"not": "a list"}))
     client = MattermostClient("https://mm.example.org", "tok", transport=transport)
     assert await client.list_channel_members("chan-1") == []
+
+
+# ---------- get_client_config ----------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_get_client_config_parses_the_servers_own_limits():
+    """MM hands its file limits to every logged-in client, as strings."""
+    captured: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(
+            200,
+            json={
+                "MaxFileSize": "52428800",
+                "EnableFileAttachments": "true",
+                "Version": "9.5.0",
+            },
+        )
+
+    client = MattermostClient(
+        "https://mm.example/api/v4", "tok", transport=httpx.MockTransport(handler)
+    )
+    limits = await client.get_client_config()
+
+    assert "/config/client" in captured["url"]
+    assert "format=old" in captured["url"]
+    assert limits.max_file_size == 52428800
+    assert limits.file_attachments_enabled is True
+
+
+@pytest.mark.asyncio
+async def test_get_client_config_reports_attachments_disabled():
+    """A server with attachments off must not get a paperclip pointed at it."""
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"MaxFileSize": "104857600", "EnableFileAttachments": "false"}
+        )
+
+    client = MattermostClient(
+        "https://mm.example/api/v4", "tok", transport=httpx.MockTransport(handler)
+    )
+    limits = await client.get_client_config()
+
+    assert limits.file_attachments_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_get_client_config_leaves_max_file_size_none_when_unusable():
+    """A missing or non-numeric MaxFileSize means "the server did not tell us".
+
+    None, not a guess: the caller then falls back to Mattermost's own default rather
+    than to a number of ours that could be wrong in either direction.
+    """
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        # Two ways a server can decline to tell us: a value we cannot parse, and no
+        # value at all.
+        if "second" in str(request.url):
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json={"MaxFileSize": "not-a-number"})
+
+    client = MattermostClient(
+        "https://mm.example/api/v4", "tok", transport=httpx.MockTransport(handler)
+    )
+    limits = await client.get_client_config()
+
+    assert limits.max_file_size is None
+    # EnableFileAttachments absent -> MM's default of enabled.
+    assert limits.file_attachments_enabled is True
+
+    absent = MattermostClient(
+        "https://mm.example/api/v4/second", "tok", transport=httpx.MockTransport(handler)
+    )
+    assert (await absent.get_client_config()).max_file_size is None
+
+
+@pytest.mark.asyncio
+async def test_get_client_config_raises_on_invalid_token():
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"message": "unauthorized"})
+
+    client = MattermostClient(
+        "https://mm.example/api/v4", "tok", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.get_client_config()
+
+
+@pytest.mark.asyncio
+async def test_get_client_config_raises_on_server_error():
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, text="boom")
+
+    client = MattermostClient(
+        "https://mm.example/api/v4", "tok", transport=httpx.MockTransport(handler)
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get_client_config()

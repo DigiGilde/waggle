@@ -1,5 +1,6 @@
 """Integration tests for DELETE /api/me - account self-service deletion."""
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -114,6 +115,17 @@ async def test_delete_purges_outgoing_files_from_disk(
     ref_dir = Path(tmp_path) / "outgoing-files" / ref
     ref_dir.mkdir(parents=True)
     (ref_dir / "file.bin").write_bytes(b"hello")
+    # The owner in the sidecar is what makes delete_ref act on this ref.
+    (ref_dir / ".meta.json").write_text(
+        json.dumps(
+            {
+                "name": "file.bin",
+                "mime": "application/octet-stream",
+                "size": 5,
+                "user_id": oidc_user.id,
+            }
+        )
+    )
 
     post = OutgoingPost(
         user_id=oidc_user.id,
@@ -188,7 +200,7 @@ async def test_delete_purge_failure_is_logged_but_returns_200(
     )
     await session.commit()
 
-    def boom(_ref: str) -> None:
+    def boom(_ref: str, _user_id: str) -> None:
         raise RuntimeError("disk explode")
 
     monkeypatch.setattr("waggle.api.me.delete_ref", boom)

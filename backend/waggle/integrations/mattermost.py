@@ -11,6 +11,7 @@ Endpoints based on the Mattermost v4 REST API:
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from time import time
 from typing import Any, cast
@@ -67,6 +68,18 @@ class MMPost:
     # Last edit timestamp (ms) from MM. Used by sync to detect message edits
     # for already-imported cards. 0 = never edited or missing from the payload.
     update_at_ms: int = 0
+
+
+@dataclass(frozen=True)
+class MMServerLimits:
+    """What the target Mattermost server accepts, straight from its own client config.
+
+    max_file_size is None when the server did not tell us - the caller then falls back
+    to Mattermost's own default rather than to a guess of ours.
+    """
+
+    max_file_size: int | None
+    file_attachments_enabled: bool
 
 
 @dataclass
@@ -184,6 +197,36 @@ class MattermostClient:
                     or data.get("username", "")
                 ),
             )
+
+    async def get_client_config(self) -> MMServerLimits:
+        """The server's own file limits, from GET /config/client?format=old.
+
+        Mattermost hands these to every logged-in client (server/config/client.go,
+        GenerateClientConfig), so there is no reason for us to hardcode them - and every
+        reason not to: FileSettings.MaxFileSize is server configuration, admins move it,
+        and MM itself raised its default from 50 to 100 MB. Two constants in this repo
+        disagreed for exactly that reason.
+
+        Values come back as strings; the caller gets them parsed.
+        """
+        async with self._client() as client:
+            r = await client.get("/config/client", params={"format": "old"})
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json()
+
+        raw_size = data.get("MaxFileSize")
+        max_file_size: int | None = None
+        if raw_size is not None:
+            with contextlib.suppress(TypeError, ValueError):
+                max_file_size = int(raw_size)
+
+        return MMServerLimits(
+            max_file_size=max_file_size,
+            file_attachments_enabled=str(data.get("EnableFileAttachments", "true")).lower()
+            != "false",
+        )
 
     async def list_flagged_post_ids(self, user_id: str) -> list[str]:
         # MM v4: GET /users/{user_id}/preferences/{category} — no /category/ in the path.

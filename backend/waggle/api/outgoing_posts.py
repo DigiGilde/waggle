@@ -4,6 +4,7 @@ All mutating verbs are protected by the existing Origin-CSRF middleware. Per-IP
 rate-limits via slowapi (auth.limiter).
 """
 
+import contextlib
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -31,7 +32,38 @@ from .deps import db_session, require_user
 
 router = APIRouter(tags=["outgoing-posts"])
 
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # MM cap; matches outgoing_files.PER_FILE_BYTES_LIMIT
+
+async def _max_file_bytes_for(session: AsyncSession, user_id: str) -> int:
+    """The biggest file the user's Mattermost server(s) will actually accept.
+
+    We do not own this number: FileSettings.MaxFileSize is server configuration, and an
+    admin can move it. Mattermost hands it to every logged-in client, so we read it at
+    link time and store it on the account rather than hardcoding a constant that goes
+    stale - which is exactly what happened to the two contradictory constants this
+    replaces (50 MB in one file, 100 MB in another; MM raised its default in MM-31277
+    and one comment never caught up).
+
+    With several servers linked, take the smallest: a file parked here has to fit
+    wherever the user ends up sending it.
+    """
+    rows = (
+        (
+            await session.execute(
+                select(ConnectedAccount.meta).where(
+                    ConnectedAccount.user_id == user_id,
+                    ConnectedAccount.provider == "mattermost",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    limits = [
+        int(meta["mm_max_file_size"])
+        for meta in rows
+        if isinstance(meta, dict) and meta.get("mm_max_file_size")
+    ]
+    return min(limits) if limits else outgoing_files.DEFAULT_MAX_FILE_BYTES
 
 
 def _serialize_draft(op) -> DraftRead:
@@ -346,47 +378,71 @@ async def wipe_done(
 # ---------- Outgoing-file uploads -------------------------------------------
 
 
-@router.post(
-    "/api/cards/{card_id}/outgoing-files",
-    status_code=201,
-)
+def _mb(num_bytes: int) -> int:
+    return num_bytes // (1024 * 1024)
+
+
+@router.post("/api/outgoing-files", status_code=201)
 @limiter.limit("30/minute")
 async def upload_outgoing_file(
     request: Request,
-    card_id: str,
     file: Annotated[UploadFile, File(...)],
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> OutgoingFileUpload:
-    await _ensure_card(session, user.id, card_id)
+    """Park an attachment on local disk and hand back a ref.
+
+    No card in the path. A parked ref records no relationship to a card - the card_id
+    on the old route did nothing but an ownership check, which require_user already
+    does. This is the one upload route: the reply path used to push straight to
+    Mattermost and hand back an MM file_id, which is a different currency and the
+    reason attachments could not be scheduled.
+    """
+    max_bytes = await _max_file_bytes_for(session, user.id)
+    settings = get_settings()
 
     # Reject oversized uploads at the boundary (header first, then size, then
-    # post-read final guard) so a malicious client cannot force a 100 MB buffer.
+    # post-read final guard) so a malicious client cannot force a huge buffer.
+    too_large = HTTPException(
+        status_code=413, detail=f"Dit bestand is groter dan {_mb(max_bytes)} MB."
+    )
     cl_header = request.headers.get("content-length")
     if cl_header is not None:
-        try:
-            if int(cl_header) > MAX_UPLOAD_BYTES:
-                raise HTTPException(status_code=413, detail="file exceeds 100 MB limit")
-        except ValueError:
-            pass
-    if file.size is not None and file.size > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="file exceeds 100 MB limit")
+        with contextlib.suppress(ValueError):
+            if int(cl_header) > max_bytes:
+                raise too_large
+    if file.size is not None and file.size > max_bytes:
+        raise too_large
 
     content = await file.read()
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="file exceeds 100 MB limit")
+    if len(content) > max_bytes:
+        raise too_large
 
     try:
         stored = outgoing_files.store_upload(
+            user_id=user.id,
             filename=file.filename or "upload.bin",
             content=content,
             mime=file.content_type or "application/octet-stream",
+            max_file_bytes=max_bytes,
+            quota_bytes=settings.max_parked_bytes_per_user,
         )
     except outgoing_files.FileTooLargeError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
-    except outgoing_files.DiskFullError as exc:
+        raise too_large from exc
+    except outgoing_files.QuotaExceededError as exc:
         raise HTTPException(
-            status_code=status.HTTP_507_INSUFFICIENT_STORAGE, detail=str(exc)
+            status_code=413,
+            detail=(
+                "Je hebt te veel bijlagen geparkeerd. Verwijder er een, of verstuur je"
+                " geplande berichten."
+            ),
+        ) from exc
+    except outgoing_files.DiskFullError as exc:
+        # Never the free-byte count from str(exc): that is a server number, and the
+        # client has no business knowing it.
+        raise HTTPException(
+            status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
+            detail="Er is nu te weinig opslagruimte voor deze bijlage. Probeer het later opnieuw.",
         ) from exc
     return OutgoingFileUpload(ref=stored.ref, name=stored.name, mime=stored.mime, size=stored.size)
 
@@ -394,17 +450,19 @@ async def upload_outgoing_file(
 @router.delete("/api/outgoing-files/{ref}", status_code=204)
 async def delete_outgoing_file(
     ref: str,
-    _user: Annotated[User, Depends(require_user)],
+    user: Annotated[User, Depends(require_user)],
 ) -> None:
     """Delete a not-yet-attached upload. Idempotent: 204 even if the ref is gone.
 
-    We don't check whether the ref is referenced by a row - that would force
-    the client to coordinate composer state with deletes. Instead, attached
-    refs are protected because the row's `files` JSON keeps them; a delete on
-    an attached ref only removes the on-disk bytes, which the tick-loop will
-    detect and fail the row with a clear error.
+    Someone else's ref is a no-op, not an error: a ref is a bare uuid, so without the
+    ownership check in delete_ref this endpoint would be a destructive IDOR.
+
+    We don't check whether the ref is referenced by a row - that would force the client
+    to coordinate composer state with deletes. Attached refs are protected because the
+    row's `files` JSON keeps them; deleting the bytes under one makes the tick-loop fail
+    that row with a clear error.
     """
     try:
-        outgoing_files.delete_ref(ref)
+        outgoing_files.delete_ref(ref, user.id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -56,12 +56,19 @@ class FileRefMissingError(Exception):
     """A file_ref in the request doesn't exist on disk."""
 
 
-def _file_entries_from_refs(refs: list[str]) -> list[dict[str, Any]]:
-    """Build the JSON `files` payload from refs, validating existence on disk."""
+def _file_entries_from_refs(refs: list[str], user_id: str) -> list[dict[str, Any]]:
+    """Build the JSON `files` payload from refs the caller owns.
+
+    Every route that accepts file_refs goes through here, so ownership is enforced in
+    one place rather than in five. A ref belonging to someone else raises the same
+    FileRefMissingError as one that does not exist: no row can ever point at another
+    user's file, which is what makes _delete_orphan_refs and wipe_done safe by
+    construction.
+    """
     entries: list[dict[str, Any]] = []
     for ref in refs:
         try:
-            info = outgoing_files.stat_ref(ref)
+            info = outgoing_files.stat_ref(ref, user_id)
         except outgoing_files.FileNotFoundLocalError as exc:
             raise FileRefMissingError(ref) from exc
         entries.append({"ref": info.ref, "name": info.name, "mime": info.mime, "size": info.size})
@@ -106,7 +113,7 @@ async def upsert_draft(
     file_refs: list[str],
 ) -> OutgoingPost:
     """Create or update the draft for a card. Single-tenant on (card_id, draft)."""
-    file_entries = _file_entries_from_refs(file_refs) if file_refs else []
+    file_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
     existing = await get_draft(session, user_id, card_id)
     if existing is not None:
         old_refs = {f["ref"] for f in (existing.files or [])}
@@ -115,7 +122,7 @@ async def upsert_draft(
         existing.files = file_entries
         existing.updated_at = utcnow()
         await session.flush()
-        await _delete_orphan_refs(session, old_refs - new_refs)
+        await _delete_orphan_refs(session, old_refs - new_refs, user_id)
         return existing
 
     op = OutgoingPost(
@@ -138,7 +145,7 @@ async def delete_draft(session: AsyncSession, user_id: str, card_id: str) -> boo
     refs = {f["ref"] for f in (existing.files or [])}
     await session.delete(existing)
     await session.flush()
-    await _delete_orphan_refs(session, refs)
+    await _delete_orphan_refs(session, refs, user_id)
     return True
 
 
@@ -175,7 +182,7 @@ async def create_scheduled(
         if existing is not None:
             return existing
 
-    file_entries = _file_entries_from_refs(file_refs) if file_refs else []
+    file_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
     op = OutgoingPost(
         user_id=user_id,
         card_id=card_id,
@@ -321,11 +328,11 @@ async def patch_scheduled(
         op.abort_on_thread_change = abort_on_thread_change
     if file_refs is not None:
         old_refs = {f["ref"] for f in (op.files or [])}
-        new_entries = _file_entries_from_refs(file_refs) if file_refs else []
+        new_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
         op.files = new_entries
         new_refs = {f["ref"] for f in new_entries}
         await session.flush()
-        await _delete_orphan_refs(session, old_refs - new_refs)
+        await _delete_orphan_refs(session, old_refs - new_refs, user_id)
     op.updated_at = utcnow()
     await session.flush()
     return op
@@ -365,16 +372,18 @@ async def wipe_done(session: AsyncSession, user_id: str) -> int:
             refs_to_delete.add(f["ref"])
         await session.delete(op)
     await session.flush()
-    # Refs from wiped rows are unconditionally orphan now (the rows are gone).
-    for ref in refs_to_delete:
-        outgoing_files.delete_ref(ref)
+    # NOT unconditionally orphan: editing a scheduled post cancels the row and hangs the
+    # same refs on the new draft, so a terminal row and a live one can point at the same
+    # file. Deleting them here would wipe a bijlage the user is still writing with.
+    # _delete_orphan_refs knows the rule; keep it in one place.
+    await _delete_orphan_refs(session, refs_to_delete, user_id)
     return len(rows)
 
 
 # ---------- Internal helpers ------------------------------------------------
 
 
-async def _delete_orphan_refs(session: AsyncSession, refs: set[str]) -> None:
+async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: str) -> None:
     """Delete on-disk files for refs no longer attached to any active row."""
     if not refs:
         return
@@ -388,7 +397,7 @@ async def _delete_orphan_refs(session: AsyncSession, refs: set[str]) -> None:
             if f.get("ref") in refs:
                 still_used.add(f["ref"])
     for ref in refs - still_used:
-        outgoing_files.delete_ref(ref)
+        outgoing_files.delete_ref(ref, user_id)
 
 
 def _ensure_utc(dt: datetime) -> datetime:

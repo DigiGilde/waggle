@@ -700,32 +700,50 @@ async def test_delete_outgoing_file_invalid_ref_returns_400(
     assert r.status_code == 400
 
 
-# --- upload-outgoing-file size guards (api/outgoing_posts.py:357-368) -------
+# --- upload-outgoing-file size guards ---------------------------------------
+
+
+def _strip_content_length(monkeypatch, seen: dict | None = None) -> None:
+    """Make request.headers.get('content-length') return None.
+
+    Lets a test skip the header pre-check and reach the later size guards.
+    """
+    from starlette import datastructures as starlette_ds
+
+    real_get = starlette_ds.Headers.get
+
+    def stripped_get(self, key, default=None):
+        if key.lower() == "content-length":
+            if seen is not None:
+                seen["none"] = True
+            return None
+        return real_get(self, key, default)
+
+    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
 
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_cl_header_too_large_returns_413(
-    logged_in_client: AsyncClient, session, user_id
+    logged_in_client: AsyncClient,
 ) -> None:
-    """Content-Length header > MAX_UPLOAD_BYTES -> 413."""
-    card = await _seed_card(session, user_id, sid="up-cl")
+    """Content-Length header above the per-file limit -> 413."""
     too_big = 200 * 1024 * 1024
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"x", "application/octet-stream")},
         headers={"content-length": str(too_big)},
     )
     assert r.status_code == 413
+    assert "groter dan" in r.json()["detail"]
 
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_cl_header_invalid_falls_through(
-    logged_in_client: AsyncClient, session, user_id
+    logged_in_client: AsyncClient,
 ) -> None:
     """Non-numeric Content-Length is swallowed (ValueError) and request proceeds."""
-    card = await _seed_card(session, user_id, sid="up-cl-invalid")
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"x", "application/octet-stream")},
         headers={"content-length": "not-a-number"},
     )
@@ -733,58 +751,70 @@ async def test_upload_outgoing_cl_header_invalid_falls_through(
 
 
 @pytest.mark.asyncio
-async def test_upload_outgoing_file_size_too_large_returns_413(
-    logged_in_client: AsyncClient, session, user_id, monkeypatch
+async def test_upload_outgoing_limit_comes_from_account_meta(
+    logged_in_client: AsyncClient, session, user_id
 ) -> None:
-    """file.size > MAX_UPLOAD_BYTES -> 413 (api/outgoing_posts.py:363-364).
-
-    Strips Content-Length so the cl-pre-check is skipped, then lowers
-    MAX_UPLOAD_BYTES so the parser-reported file.size exceeds it.
-    """
-    from starlette import datastructures as starlette_ds
-
-    monkeypatch.setattr("waggle.api.outgoing_posts.MAX_UPLOAD_BYTES", 2)
-    card = await _seed_card(session, user_id, sid="up-size")
-
-    real_get = starlette_ds.Headers.get
-
-    def stripped_get(self, key, default=None):
-        if key.lower() == "content-length":
-            return None
-        return real_get(self, key, default)
-
-    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
+    """The ceiling is the MM server's FileSettings.MaxFileSize, not our fallback."""
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            base_url="https://mm.example/api/v4",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"user_id": "u1", "mm_max_file_size": 5 * 1024 * 1024},
+        )
+    )
+    await session.commit()
 
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
+        files={"file": ("x.bin", b"x" * 10, "application/octet-stream")},
+        headers={"content-length": str(6 * 1024 * 1024)},
+    )
+    assert r.status_code == 413
+    # The server's 5 MB, not the 100 MB fallback.
+    assert "5 MB" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_file_size_too_large_returns_413(
+    logged_in_client: AsyncClient, monkeypatch
+) -> None:
+    """The parser-reported file.size above the limit -> 413.
+
+    Strips Content-Length so the header pre-check is skipped, then lowers the
+    fallback limit so the parser-reported file.size exceeds it.
+    """
+    from waggle.services import outgoing_files
+
+    monkeypatch.setattr(outgoing_files, "DEFAULT_MAX_FILE_BYTES", 2)
+    _strip_content_length(monkeypatch)
+
+    r = await logged_in_client.post(
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"abcdef", "application/octet-stream")},  # 6 > 2
     )
     assert r.status_code == 413
-    assert "100 MB" in r.json()["detail"]
+    assert "groter dan" in r.json()["detail"]
 
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_post_read_body_too_large_returns_413(
-    logged_in_client: AsyncClient, session, user_id, monkeypatch
+    logged_in_client: AsyncClient, monkeypatch
 ) -> None:
-    """Post-read body > MAX -> 413 (api/outgoing_posts.py:367-368).
+    """Post-read body above the limit -> 413.
 
     Strips Content-Length, nulls file.size, lowers the limit; only the
     post-read len() check is left to fire.
     """
     from starlette import datastructures as starlette_ds
 
-    monkeypatch.setattr("waggle.api.outgoing_posts.MAX_UPLOAD_BYTES", 4)
-    card = await _seed_card(session, user_id, sid="up-body")
+    from waggle.services import outgoing_files
 
-    real_get = starlette_ds.Headers.get
-
-    def stripped_get(self, key, default=None):
-        if key.lower() == "content-length":
-            return None
-        return real_get(self, key, default)
-
-    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
+    monkeypatch.setattr(outgoing_files, "DEFAULT_MAX_FILE_BYTES", 4)
+    _strip_content_length(monkeypatch)
 
     real_init = starlette_ds.UploadFile.__init__
 
@@ -795,7 +825,7 @@ async def test_upload_outgoing_post_read_body_too_large_returns_413(
     monkeypatch.setattr(starlette_ds.UploadFile, "__init__", patched_init)
 
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"abcdef", "application/octet-stream")},  # 6 > 4
     )
     assert r.status_code == 413
@@ -803,24 +833,14 @@ async def test_upload_outgoing_post_read_body_too_large_returns_413(
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_without_content_length_header(
-    logged_in_client: AsyncClient, session, user_id, monkeypatch
+    logged_in_client: AsyncClient, monkeypatch
 ) -> None:
-    """When Content-Length is absent the pre-check is skipped (branch 357->363)."""
-    from starlette import datastructures as starlette_ds
+    """When Content-Length is absent the pre-check is skipped."""
+    seen: dict = {"none": False}
+    _strip_content_length(monkeypatch, seen)
 
-    card = await _seed_card(session, user_id, sid="up-no-cl")
-    real_get = starlette_ds.Headers.get
-    seen = {"none": False}
-
-    def stripped_get(self, key, default=None):
-        if key.lower() == "content-length":
-            seen["none"] = True
-            return None
-        return real_get(self, key, default)
-
-    monkeypatch.setattr(starlette_ds.Headers, "get", stripped_get)
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"p", "application/octet-stream")},
     )
     assert r.status_code == 201
@@ -829,44 +849,63 @@ async def test_upload_outgoing_without_content_length_header(
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_store_too_large_returns_413(
-    logged_in_client: AsyncClient, session, user_id, monkeypatch
+    logged_in_client: AsyncClient, monkeypatch
 ) -> None:
-    """outgoing_files.store_upload raises FileTooLargeError -> 413 (api line 376-377)."""
+    """outgoing_files.store_upload raises FileTooLargeError -> 413."""
     from waggle.services import outgoing_files
 
-    card = await _seed_card(session, user_id, sid="up-fTL")
-
     def boom(**_kw):
-        raise outgoing_files.FileTooLargeError("file too large for storage")
+        raise outgoing_files.FileTooLargeError(1024)
 
     monkeypatch.setattr(outgoing_files, "store_upload", boom)
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"p", "application/octet-stream")},
     )
     assert r.status_code == 413
-    assert "too large" in r.json()["detail"]
+    assert "groter dan" in r.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_upload_outgoing_store_quota_exceeded_returns_413(
+    logged_in_client: AsyncClient, monkeypatch
+) -> None:
+    """outgoing_files.store_upload raises QuotaExceededError -> 413, no server numbers."""
+    from waggle.services import outgoing_files
+
+    def boom(**_kw):
+        raise outgoing_files.QuotaExceededError(1024)
+
+    monkeypatch.setattr(outgoing_files, "store_upload", boom)
+    r = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("x.bin", b"p", "application/octet-stream")},
+    )
+    assert r.status_code == 413
+    detail = r.json()["detail"]
+    assert "te veel bijlagen geparkeerd" in detail
+    assert "1024" not in detail
 
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_store_disk_full_returns_507(
-    logged_in_client: AsyncClient, session, user_id, monkeypatch
+    logged_in_client: AsyncClient, monkeypatch
 ) -> None:
-    """outgoing_files.store_upload raises DiskFullError -> 507 (api line 378-381)."""
+    """outgoing_files.store_upload raises DiskFullError -> 507, free bytes not leaked."""
     from waggle.services import outgoing_files
 
-    card = await _seed_card(session, user_id, sid="up-dF")
-
     def boom(**_kw):
-        raise outgoing_files.DiskFullError("insufficient disk space")
+        raise outgoing_files.DiskFullError("insufficient disk space: 4096 bytes free")
 
     monkeypatch.setattr(outgoing_files, "store_upload", boom)
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/outgoing-files",
+        "/api/outgoing-files",
         files={"file": ("x.bin", b"p", "application/octet-stream")},
     )
     assert r.status_code == 507
-    assert "disk" in r.json()["detail"]
+    detail = r.json()["detail"]
+    assert "opslagruimte" in detail
+    assert "4096" not in detail
 
 
 # --- auth (no cookie) -------------------------------------------------------

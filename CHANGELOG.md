@@ -19,6 +19,15 @@ gedocumenteerd.
 - Frontend-CSP: `${OIDC_ISSUER}` uit `connect-src`/`form-action` gehaald - de
   SPA praat alleen met de eigen backend, dus de Keycloak-origin was overbodig.
   De nginx-config is nu statisch (geen template/entrypoint-substitutie meer).
+- Geparkeerde bijlagen hebben nu een eigenaar. Een bijlage-verwijzing was een kale
+  UUID zonder eigenaar, waardoor de verwijder-endpoint in theorie het bestand van een
+  andere gebruiker kon wissen. Elke lees-, schrijf- en verwijderactie noemt nu de
+  eigenaar, en er geldt een plafond van 1 GB per gebruiker: meerdere gebruikers delen
+  één volume, dus wie de schijf volschrijft nam voorheen de bijlagen van iedereen mee.
+- De maximale bestandsgrootte wordt niet meer gegokt maar aan de Mattermost-server
+  gevraagd (die geeft hem aan elke ingelogde client). Er stonden drie constanten in de
+  code die elkaar tegenspraken: Mattermost verhoogde zijn eigen standaard van 50 naar
+  100 MB en één comment liep achter.
 
 ## [v2026.7.20]
 

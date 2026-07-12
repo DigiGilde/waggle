@@ -58,11 +58,26 @@ async def _verify_token(base_url: str, token: str) -> dict:
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Mattermost verification failed: {type(e).__name__}",
         ) from None
-    return {
+
+    meta: dict = {
         "user_id": mm_user.id,
         "username": mm_user.username,
         "display_name": mm_user.display_name,
     }
+
+    # Ask the server what it actually accepts, rather than hardcoding a number we do
+    # not own. Best-effort on purpose: /config/client can be refused on some
+    # deployments, and a server that will not tell us its limits is still a server you
+    # can link. The uploader then falls back to Mattermost's own default.
+    try:
+        limits = await client.get_client_config()
+    except Exception:  # noqa: BLE001 - never fail a link over an optional probe
+        return meta
+
+    if limits.max_file_size is not None:
+        meta["mm_max_file_size"] = limits.max_file_size
+    meta["mm_file_attachments_enabled"] = limits.file_attachments_enabled
+    return meta
 
 
 @router.get("")
