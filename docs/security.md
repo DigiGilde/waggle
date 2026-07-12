@@ -8,8 +8,8 @@ productie-deploy-stappen en environment-variabelen: zie
 
 ## Threat model
 
-Single-user single-tenant SaaS-app gehost op de Nederlandse overheids-
-cloud (ZAD / `rijksapp.nl`). De primaire schermwaarde:
+Meerdere gebruikers, één proces, één pod, één gedeeld volume. Gehost op de
+Nederlandse overheidscloud (ZAD / `rijksapp.nl`). De primaire schermwaarde:
 
 - Mattermost-tokens voor het persoonlijke account van de gebruiker
 - OIDC refresh-tokens voor Keycloak-sessie
@@ -21,13 +21,28 @@ De primaire aanvalsvectoren:
 - Token-exfiltratie via SQL-injection of file-read
 - XSS / CSRF tegen de SPA
 - Replay-aanvallen op login-tokens
+- **Cross-tenant lekken**: de gegevens, tokens of uitgaande berichten van de ene
+  gebruiker bereikbaar via de sessie van een andere
 - Man-in-the-middle op de transport-laag (ZAD-ingress regelt TLS)
 - Compromittering van de ZAD-Keycloak-realm (out-of-scope; aanname:
   ZAD-platform veiliger dan onze app)
 
-Wat **buiten** scope valt: multi-tenant-isolatie (we zijn single-user),
-geavanceerde DoS-bescherming (ZAD-ingress regelt rate-limiting op
-netwerk-niveau), en gerichte aanvallen op ZAD-infrastructuur.
+### Cross-tenant-isolatie is een primaire eis
+
+Sinds de OIDC-login draaien er meerdere gebruikers in hetzelfde proces. Isolatie is
+daarmee geen buiten-scope-item maar een kerneis, en ze rust op twee lagen:
+
+- **Op het requestpad**: elke tenant-tabel heeft een `user_id`-FK en elke query loopt
+  via `Depends(require_user)`.
+- **Buiten het requestpad**: de uitgaande wachtrij (`scheduled_runner`) draait zonder
+  gebruiker en heeft die vangrail niet. Daar is de isolatie een *databasegarantie*.
+  `outgoing_posts` heeft composite foreign keys naar `cards(id, user_id)` en
+  `connected_accounts(id, user_id)`: een rij kan niet aan de kaart van een ander hangen,
+  en het account waarvan het token de rij verstuurt is per constraint een account van de
+  eigenaar van die rij. De runner leest zijn afzender van de rij, nooit van de kaart.
+
+Wat **buiten** scope valt: geavanceerde DoS-bescherming (ZAD-ingress regelt
+rate-limiting op netwerk-niveau) en gerichte aanvallen op ZAD-infrastructuur.
 
 ## Crypto-primitieven
 

@@ -81,6 +81,15 @@ gedocumenteerd.
 - De dev-only endpoints (wachtwoordloze login, gebruiker wisselen, onboarding
   resetten) bestaan in productie niet meer: ze worden alleen geregistreerd als
   de dev-vlag aanstaat, en die vlag weigert de app te starten in productie.
+- De uitgaande wachtrij kan geen bericht meer versturen met het Mattermost-token
+  van een andere gebruiker. `outgoing_posts` heeft nu composite foreign keys naar
+  de kaart en het account van de eigenaar, en de runner leest de afzender van de
+  rij in plaats van van de kaart. Niet exploiteerbaar, maar de garantie zat in een
+  gewoonte in plaats van in het schema.
+- Alembic-migraties worden voortaan getest: `upgrade`, `downgrade` en opnieuw
+  `upgrade` op zowel SQLite als Postgres, met een controle dat het gemigreerde
+  schema overeenkomt met de modellen. De testsuite bouwde haar schema rechtstreeks
+  uit de modellen, dus een kapotte of ontbrekende revisie bleef groen.
 - Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
   (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
   Geblokkeerd tot beide tools 7 ondersteunen.
