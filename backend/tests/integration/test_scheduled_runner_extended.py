@@ -4,7 +4,8 @@ Covers:
 - `_ensure_aware` helper (naive + aware + None inputs).
 - `_build_mm_client_for_row`: identity comes from the row, not the card;
   rejection paths (no account, account not ok, base_url missing/unsafe).
-- `_group_rows_by_card` skipping a missing op id.
+- `_group_rows_by_target`: keyed on (card_id, account_id) so one client per group is
+  safe; skips a missing op id.
 - `_mark_all_failed` (currently unused-helper but kept for symmetry).
 - `_process_one` early returns: missing channel_id, op flipped out of
   state='sending' mid-tick.
@@ -301,18 +302,38 @@ async def test_build_mm_client_returns_none_when_account_status_not_ok(
     assert client is None
 
 
-# ---------- _group_rows_by_card --------------------------------------------
+# ---------- _group_rows_by_target ------------------------------------------
 
 
 async def test_group_rows_skips_missing_id(shared_session, user_id) -> None:
-    """An id passed in but no row in DB -> the loop body continues (line 182)."""
-    card = await _seed_card(shared_session, user_id)
+    """An id passed in but no row in the DB -> the loop body continues."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
-    out = await scheduled_runner._group_rows_by_card([op.id, "missing-id"])
-    assert list(out.keys()) == [card.id]
-    assert out[card.id] == [op.id]
+    out = await scheduled_runner._group_rows_by_target([op.id, "missing-id"])
+    assert list(out.keys()) == [(card.id, account.id)]
+    assert out[(card.id, account.id)] == [op.id]
+
+
+async def test_group_rows_separates_rows_with_different_accounts(shared_session, user_id) -> None:
+    """One client is built per group and reused for every row in it, so a group must be
+    single-account. Grouping on the card alone would put these two in one bucket and
+    send both with whichever account happened to come first."""
+    account_a = await _seed_account(shared_session, user_id, base_url="https://a.example/api/v4")
+    account_b = await _seed_account(shared_session, user_id, base_url="https://b.example/api/v4")
+    card = await _seed_card(shared_session, user_id, account_id=account_a.id)
+    op_a = await _seed_op(shared_session, card, account_id=account_a.id)
+    op_b = await _seed_op(shared_session, card, account_id=account_b.id)
+    await shared_session.commit()
+
+    out = await scheduled_runner._group_rows_by_target([op_a.id, op_b.id])
+
+    assert out == {
+        (card.id, account_a.id): [op_a.id],
+        (card.id, account_b.id): [op_b.id],
+    }
 
 
 # ---------- _mark_all_failed (currently unused helper) ---------------------
