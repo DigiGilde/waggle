@@ -33,18 +33,31 @@ from .deps import db_session, require_user
 router = APIRouter(tags=["outgoing-posts"])
 
 
+def _parse_positive_int(value: object) -> int | None:
+    """A usable byte count, or None. Guards a value that comes off a linked server."""
+    if not isinstance(value, int | str):
+        return None
+    try:
+        parsed = int(value)
+    except ValueError:
+        return None
+    return parsed if parsed > 0 else None
+
+
 async def _max_file_bytes_for(session: AsyncSession, user_id: str) -> int:
-    """The biggest file the user's Mattermost server(s) will actually accept.
+    """The biggest file we will accept for this user - never above the hard cap.
 
-    We do not own this number: FileSettings.MaxFileSize is server configuration, and an
-    admin can move it. Mattermost hands it to every logged-in client, so we read it at
-    link time and store it on the account rather than hardcoding a constant that goes
-    stale - which is exactly what happened to the two contradictory constants this
-    replaces (50 MB in one file, 100 MB in another; MM raised its default in MM-31277
-    and one comment never caught up).
+    Two numbers combine. The dynamic one is the target Mattermost server's own
+    MaxFileSize, read from its client config at link time (we do not own it: an admin
+    moves it, and it is exactly the pair of contradictory constants this replaces - 50
+    MB in one file, 100 MB in another, because MM raised its own default in MM-31277).
+    With several servers linked, take the smallest: a parked file has to fit wherever
+    the user sends it.
 
-    With several servers linked, take the smallest: a file parked here has to fit
-    wherever the user ends up sending it.
+    But that number is attacker-influenced - a user can link a public server they
+    control and have it advertise 10 GB - so it may only ever LOWER the cap. The
+    operator-owned absolute_max_upload_bytes is the ceiling that actually bounds the
+    request buffer.
     """
     rows = (
         (
@@ -58,12 +71,15 @@ async def _max_file_bytes_for(session: AsyncSession, user_id: str) -> int:
         .scalars()
         .all()
     )
+    hard_cap = get_settings().absolute_max_upload_bytes
     limits = [
-        int(meta["mm_max_file_size"])
+        parsed
         for meta in rows
-        if isinstance(meta, dict) and meta.get("mm_max_file_size")
+        if isinstance(meta, dict)
+        and (parsed := _parse_positive_int(meta.get("mm_max_file_size"))) is not None
     ]
-    return min(limits) if limits else outgoing_files.DEFAULT_MAX_FILE_BYTES
+    dynamic = min(limits) if limits else outgoing_files.DEFAULT_MAX_FILE_BYTES
+    return min(dynamic, hard_cap)
 
 
 def _serialize_draft(op) -> DraftRead:
@@ -401,8 +417,8 @@ async def upload_outgoing_file(
     max_bytes = await _max_file_bytes_for(session, user.id)
     settings = get_settings()
 
-    # Reject oversized uploads at the boundary (header first, then size, then
-    # post-read final guard) so a malicious client cannot force a huge buffer.
+    # Reject oversized uploads at the boundary (header first, then size) so an honest
+    # client is turned away before we read anything.
     too_large = HTTPException(
         status_code=413, detail=f"Dit bestand is groter dan {_mb(max_bytes)} MB."
     )
@@ -414,7 +430,10 @@ async def upload_outgoing_file(
     if file.size is not None and file.size > max_bytes:
         raise too_large
 
-    content = await file.read()
+    # Read at most one byte past the cap. A lied-about Content-Length cannot force a
+    # buffer larger than that, which is the whole point of the operator hard cap above:
+    # without it, max_bytes could be a linked server's advertised 10 GB.
+    content = await file.read(max_bytes + 1)
     if len(content) > max_bytes:
         raise too_large
 

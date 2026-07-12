@@ -22,20 +22,22 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
+from waggle.auth import sign_session
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MattermostTokenInvalidError
-from waggle.models import Card, ConnectedAccount, OutgoingPost
+from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.outgoing_post import (
     STATE_CANCELLED,
     STATE_FAILED,
     STATE_SCHEDULED,
     STATE_SENT,
 )
+from waggle.services import outgoing_files
 
 
 @pytest.fixture(autouse=True)
@@ -1027,3 +1029,219 @@ async def test_list_scheduled_for_card_with_include_terminal(
     assert r.status_code == 200
     items = r.json()["items"]
     assert {i["content"] for i in items} == {"done", "active"}
+
+
+# ---------- Cross-user IDOR + quota + hard cap, through the real endpoints --
+#
+# The ownership checks in outgoing_files are unit-tested directly. The actual attack
+# is a SECOND logged-in user spending someone else's ref through the API. Removing the
+# guards leaves the whole suite green except the unit file, so these tests are what make
+# that mutation fail.
+#
+# logged_in_client and logged_in_oidc_client share one AsyncClient (one cookie jar), so
+# they cannot both be "logged in" at once. Build two independent clients instead.
+
+
+async def _synthetic_user_id(session) -> str:
+    from waggle.config import DEV_SYNTHETIC_OIDC_SUB
+
+    return (
+        await session.execute(select(User.id).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one()
+
+
+def _client_as(app, sub_payload: dict) -> AsyncClient:
+    settings = get_settings()
+    token = sign_session(settings.secret_key.get_secret_value(), sub_payload)
+    client = AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+        headers={"Origin": "http://localhost:5173"},
+    )
+    client.cookies.set("waggle_session", token)
+    return client
+
+
+async def _mallory_card(session, oidc_user) -> Card:
+    account = ConnectedAccount(
+        user_id=oidc_user.id,
+        provider="mattermost",
+        base_url="https://mm.example",
+        token_encrypted=encrypt_token("tok", get_settings().secret_key.get_secret_value()),
+        meta={"user_id": "mm-mallory"},
+        status="ok",
+    )
+    session.add(account)
+    await session.flush()
+    card = Card(
+        user_id=oidc_user.id,
+        account_id=account.id,
+        source="mattermost",
+        source_id="p-mallory",
+        track="inbox",
+        position=10,
+        source_data={"channel_id": "c-mallory"},
+    )
+    session.add(card)
+    await session.commit()
+    await session.refresh(card)
+    return card
+
+
+@pytest.mark.asyncio
+async def test_a_second_user_cannot_spend_alices_ref(
+    isolated_data_dir,
+    app_with_session,
+    session,
+    user_id,
+    oidc_user,
+    oidc_session_for_user,
+) -> None:
+    """Alice parks a file; Mallory tries every route that takes a ref. All refused,
+    Alice's file untouched."""
+    alice = _client_as(app_with_session, {"sub": "waggle-user"})
+    mallory = _client_as(
+        app_with_session,
+        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+    )
+    try:
+        upload = await alice.post(
+            "/api/outgoing-files",
+            files={"file": ("secret.txt", b"alice-only", "text/plain")},
+        )
+        assert upload.status_code == 201
+        ref = upload.json()["ref"]
+        assert (await _synthetic_user_id(session)) == user_id  # sanity: Alice is the owner
+
+        card = await _mallory_card(session, oidc_user)
+
+        draft = await mallory.put(
+            f"/api/cards/{card.id}/draft",
+            json={"content": "gimme", "file_refs": [ref]},
+        )
+        assert draft.status_code == 400
+
+        sched = await mallory.post(
+            f"/api/cards/{card.id}/scheduled-posts",
+            json={"content": "later", "scheduled_at": _future_iso(), "file_refs": [ref]},
+        )
+        assert sched.status_code == 400
+
+        deleted = await mallory.delete(f"/api/outgoing-files/{ref}")
+        assert deleted.status_code == 204  # idempotent by contract...
+
+        # ...but Alice's bytes survived, and no row of Mallory's holds the ref.
+        assert outgoing_files.read_file_bytes(ref, user_id)[1] == b"alice-only"
+        rows = (
+            (
+                await session.execute(
+                    select(OutgoingPost).where(OutgoingPost.user_id == oidc_user.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert all(ref not in {f.get("ref") for f in (r.files or [])} for r in rows)
+
+        # And Alice can still attach her own ref: the guard is ownership, not a blanket 400.
+        own_card = await _seed_card(session, user_id, sid="p-alice")
+        ok = await alice.put(
+            f"/api/cards/{own_card.id}/draft",
+            json={"content": "mine", "file_refs": [ref]},
+        )
+        assert ok.status_code == 200
+    finally:
+        await alice.aclose()
+        await mallory.aclose()
+
+
+@pytest.mark.asyncio
+async def test_the_upload_endpoint_enforces_the_parked_quota_from_settings(
+    isolated_data_dir,
+    logged_in_client: AsyncClient,
+    monkeypatch,
+) -> None:
+    """End-to-end: the endpoint threads settings.max_parked_bytes_per_user through.
+
+    Not the store_upload stub the other quota test uses - this proves the wiring, which
+    a mutation dropping quota_bytes= from the endpoint would otherwise leave green.
+    """
+    monkeypatch.setenv("WAGGLE_MAX_PARKED_BYTES_PER_USER", "100")
+    get_settings.cache_clear()
+
+    under = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("a.bin", b"x" * 80, "application/octet-stream")},
+    )
+    assert under.status_code == 201
+
+    over = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("b.bin", b"x" * 80, "application/octet-stream")},
+    )
+    assert over.status_code == 413
+    assert "geparkeerd" in over.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_linked_servers_huge_limit_cannot_raise_the_hard_cap(
+    isolated_data_dir,
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """A malicious server advertising 10 GB must not let a 10 GB body be buffered.
+
+    The dynamic server limit may only lower the cap; the operator ceiling bounds it.
+    """
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url="https://evil.example",
+        token_encrypted=encrypt_token("tok", get_settings().secret_key.get_secret_value()),
+        meta={"user_id": "mm-me", "mm_max_file_size": 10 * 1024 * 1024 * 1024},
+        status="ok",
+    )
+    session.add(account)
+    await session.commit()
+
+    monkeypatch.setenv("WAGGLE_ABSOLUTE_MAX_UPLOAD_BYTES", "1000")
+    get_settings.cache_clear()
+
+    resp = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("big.bin", b"x" * 2000, "application/octet-stream")},
+    )
+    assert resp.status_code == 413
+
+
+@pytest.mark.asyncio
+async def test_a_bogus_advertised_limit_falls_back_to_the_default(
+    isolated_data_dir,
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+) -> None:
+    """A server meta with an unparseable or non-positive MaxFileSize is ignored.
+
+    It must not crash the upload or become a zero-byte ceiling that rejects everything;
+    the account simply does not contribute a limit and the default applies.
+    """
+    for bad in ("not-a-number", 0, -5, ["nonsense"], {"a": 1}):
+        account = ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            base_url=f"https://mm-{bad}.example",
+            token_encrypted=encrypt_token("tok", get_settings().secret_key.get_secret_value()),
+            meta={"user_id": "mm-me", "mm_max_file_size": bad},
+            status="ok",
+        )
+        session.add(account)
+    await session.commit()
+
+    resp = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("small.txt", b"x" * 10, "text/plain")},
+    )
+    assert resp.status_code == 201

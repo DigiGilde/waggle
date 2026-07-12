@@ -36,7 +36,7 @@ from ..models.outgoing_post import (
     STATE_SENT,
 )
 from ..security import mm_api_base_url, validate_base_url_safe
-from . import account_service, outgoing_files
+from . import account_service, outgoing_files, outgoing_post_service
 from .sync_service import _sanitize_error
 
 log = structlog.get_logger(__name__)
@@ -338,10 +338,13 @@ async def _settle_sent(
             sent_post_id=sent_post_id,
             sent_update_at_ms=sent_update_at_ms,
         )
-    for entry in files:
-        ref = entry.get("ref")
-        if ref:
-            outgoing_files.delete_ref(ref, user_id)
+        # Not an unconditional delete: the row's draft is not removed when it is
+        # scheduled, so a draft and this now-sent row can share a ref. Deleting it here
+        # would wipe a file the user is still writing with - the exact bug wipe_done was
+        # hardened against. This row is already STATE_SENT (terminal), so it is excluded
+        # by _delete_orphan_refs and only a genuinely orphaned ref goes.
+        refs = {entry["ref"] for entry in files if entry.get("ref")}
+        await outgoing_post_service._delete_orphan_refs(s, refs, user_id)
     if mark_done and card_id is not None:
         await _mark_card_done_after_send(card_id)
 

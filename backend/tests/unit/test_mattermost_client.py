@@ -531,7 +531,9 @@ async def test_get_client_config_parses_the_servers_own_limits():
 
 @pytest.mark.asyncio
 async def test_get_client_config_reports_attachments_disabled():
-    """A server with attachments off must not get a paperclip pointed at it."""
+    """A server with attachments off is parsed as disabled. Enforcing it - hiding
+    the paperclip - lands with the composer in phase 2b; here we only prove the value
+    survives the round-trip so 2b has something true to read."""
 
     async def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(

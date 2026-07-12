@@ -20,6 +20,7 @@ from waggle.models import Card, OutgoingPost
 from waggle.models.outgoing_post import (
     REASON_USER,
     STATE_CANCELLED,
+    STATE_DRAFT,
     STATE_FAILED,
     STATE_SCHEDULED,
     STATE_SENDING,
@@ -978,6 +979,47 @@ async def test_wipe_done_removes_terminal_and_files(session, user_id, monkeypatc
 
     rows = (await session.execute(select(OutgoingPost))).scalars().all()
     assert {r.content for r in rows} == {"alive"}
+
+
+@pytest.mark.asyncio
+async def test_wipe_done_keeps_ref_shared_with_a_live_draft(session, user_id, monkeypatch) -> None:
+    """Editing a scheduled post cancels the row and hangs its refs on a new draft.
+
+    The cancelled row is terminal, so wipe_done removes it - but the draft the user is
+    still writing points at the same file. The bytes have to survive the wipe.
+    """
+    deleted = _stub_delete_ref(monkeypatch)
+    card = await _make_card(session, user_id)
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=card.id,
+            state=STATE_CANCELLED,
+            content="edited away",
+            files=[
+                {"ref": "shared", "name": "a", "mime": "m", "size": 1},
+                {"ref": "dropped", "name": "b", "mime": "m", "size": 1},
+            ],
+        )
+    )
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=card.id,
+            state=STATE_DRAFT,
+            content="still writing",
+            files=[{"ref": "shared", "name": "a", "mime": "m", "size": 1}],
+        )
+    )
+    await session.flush()
+
+    n = await ops.wipe_done(session, user_id)
+    assert n == 1
+    # 'shared' is still held by the live draft; only 'dropped' is orphan.
+    assert deleted == [("dropped", user_id)]
+
+    rows = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert {r.content for r in rows} == {"still writing"}
 
 
 @pytest.mark.asyncio

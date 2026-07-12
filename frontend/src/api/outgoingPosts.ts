@@ -76,13 +76,10 @@ export function useDeleteDraft() {
  * Upload a single file. Multipart form-data, no JSON body. We bypass the
  * shared api.* wrapper (it sets JSON content-type) and call fetch directly.
  */
-export async function uploadOutgoingFile(
-  cardId: string,
-  file: File,
-): Promise<OutgoingFile> {
+export async function uploadOutgoingFile(file: File): Promise<OutgoingFile> {
   const fd = new FormData();
   fd.append('file', file);
-  const r = await fetch(`/api/cards/${cardId}/outgoing-files`, {
+  const r = await fetch('/api/outgoing-files', {
     method: 'POST',
     credentials: 'include',
     body: fd,

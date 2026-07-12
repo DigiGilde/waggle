@@ -40,7 +40,7 @@ import pytest_asyncio
 from waggle.crypto import encrypt_token
 from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
-from waggle.integrations.mattermost import MMPost
+from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
 from waggle.models.outgoing_post import (
     REASON_MM_FAILURE,
@@ -1327,3 +1327,70 @@ async def test_handle_token_invalid_op_without_account_id(
     await shared_session.refresh(op)
     assert op.state == STATE_FAILED
     assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+
+
+async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """A sent scheduled post must not wipe a file a draft is still holding.
+
+    Scheduling does not delete the card's draft, so a draft row and the scheduled row
+    can point at the same parked file. When the scheduled post fires, deleting the ref
+    unconditionally would take the draft's attachment with it - the exact bug wipe_done
+    was hardened against. _settle_sent must route through _delete_orphan_refs.
+    """
+    from waggle.models.outgoing_post import STATE_DRAFT
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="shared.txt", content=b"keep me", mime="text/plain"
+    )
+    shared_file = {
+        "ref": stored.ref,
+        "name": stored.name,
+        "mime": stored.mime,
+        "size": stored.size,
+    }
+
+    # A live draft holding the ref...
+    draft = OutgoingPost(
+        card_id=card.id,
+        user_id=user_id,
+        account_id=account.id,
+        state=STATE_DRAFT,
+        content="draft with attachment",
+        files=[shared_file],
+    )
+    shared_session.add(draft)
+    # ...and a scheduled row about to fire, holding the same ref.
+    scheduled = await _seed_op(shared_session, card, files=[dict(shared_file)])
+    await shared_session.commit()
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        return MMPost(
+            id="sent-post",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    async def fake_upload(self, *, channel_id, filename, content):
+        return MMFileUploaded(id="mm-1", name=filename, mime_type="text/plain", size=len(content))
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", fake_upload)
+
+    await scheduled_runner.run_one_tick()
+
+    # The scheduled row sent, and the shared file is still on disk for the draft.
+    await shared_session.refresh(scheduled)
+    assert scheduled.state == STATE_SENT
+    assert outgoing_files.stat_ref(stored.ref, user_id).name == "shared.txt"
