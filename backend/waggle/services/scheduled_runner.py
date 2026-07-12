@@ -117,8 +117,9 @@ async def _process_due_rows() -> None:
 
     async def _worker(card_id: str, op_ids: list[str]) -> None:
         async with sem:
-            # Resolve the MM account for this card's owning user.
-            client_or_none = await _build_mm_client_for_card(card_id, secret)
+            # One client per group. A group is one card, so one owner and one
+            # account - guaranteed by fk_outgoing_card_user / fk_outgoing_account_user.
+            client_or_none = await _build_mm_client_for_row(op_ids[0], secret)
             if client_or_none is None:
                 # No usable account - mark these rows failed.
                 for op_id in op_ids:
@@ -138,16 +139,20 @@ async def _process_due_rows() -> None:
     )
 
 
-async def _build_mm_client_for_card(card_id: str, secret: str) -> MattermostClient | None:
-    """Return an MattermostClient for the card's owning user, or None if unavailable."""
-    async with session_scope() as s:
-        from ..models import Card as _Card
+async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient | None:
+    """Return a MattermostClient for the row's own account, or None if unavailable.
 
-        card = await s.get(_Card, card_id)
-        if card is None or not card.user_id:
+    Identity comes from the row, never from the card. The card is not what we are
+    sending, and a card-less message will not have one at all. The composite FK on
+    (account_id, user_id) is what makes this safe: the account is provably the row
+    owner's, so the token that sends a row can never be someone else's.
+    """
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
             return None
-        user_id = card.user_id
-        account_id = card.account_id
+        user_id = op.user_id
+        account_id = op.account_id
 
     if not account_id:
         return None
