@@ -16,6 +16,7 @@ describe('ImageLightbox', () => {
     const wrapper = mount(ImageLightbox, {
       props: { src: '/x', onClose: vi.fn() },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     expect(wrapper.find('[aria-label="Sluiten"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="Vorige afbeelding"]').exists()).toBe(false);
@@ -34,6 +35,7 @@ describe('ImageLightbox', () => {
         onClose: vi.fn(),
       },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     expect(wrapper.find('[aria-label="Vorige afbeelding"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="Volgende afbeelding"]').exists()).toBe(true);
@@ -51,6 +53,7 @@ describe('ImageLightbox', () => {
         onClose: vi.fn(),
       },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     expect(wrapper.find('[aria-label="Vorige afbeelding"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Volgende afbeelding"]').exists()).toBe(false);
@@ -69,6 +72,7 @@ describe('ImageLightbox', () => {
         onClose: vi.fn(),
       },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     dispatchKey('ArrowRight');
     expect(onNext).toHaveBeenCalledTimes(1);
@@ -86,6 +90,7 @@ describe('ImageLightbox', () => {
         onClose: vi.fn(),
       },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     dispatchKey('ArrowLeft');
     expect(onPrev).toHaveBeenCalledTimes(1);
@@ -96,6 +101,7 @@ describe('ImageLightbox', () => {
     const wrapper = mount(ImageLightbox, {
       props: { src: '/x', onClose: vi.fn() },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     dispatchKey('ArrowRight');
     expect(wrapper.exists()).toBe(true);
@@ -106,6 +112,7 @@ describe('ImageLightbox', () => {
     const wrapper = mount(ImageLightbox, {
       props: { src: '/x', onClose: vi.fn() },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     dispatchKey('ArrowLeft');
     expect(wrapper.exists()).toBe(true);
@@ -119,6 +126,7 @@ describe('ImageLightbox', () => {
       const wrapper = mount(ImageLightbox, {
         props: { src: '/x', onClose: vi.fn() },
         attachTo: document.body,
+      global: { stubs: { teleport: true } },
       });
       dispatchKey('ArrowRight');
       expect(parentHandler).not.toHaveBeenCalled();
@@ -133,6 +141,7 @@ describe('ImageLightbox', () => {
     const wrapper = mount(ImageLightbox, {
       props: { src: '/x', onClose },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     dispatchKey('Escape');
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -150,6 +159,7 @@ describe('ImageLightbox', () => {
         onClose: vi.fn(),
       },
       attachTo: document.body,
+      global: { stubs: { teleport: true } },
     });
     await wrapper.find('[aria-label="Volgende afbeelding"]').trigger('click');
     expect(onNext).toHaveBeenCalledTimes(1);

@@ -87,97 +87,99 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div
-    :class="$style.overlay"
-    role="dialog"
-    aria-modal="true"
-    :aria-label="kind === 'video' ? 'Videovoorvertoning' : 'Afbeeldingsvoorvertoning'"
-    @click="onClose"
-  >
-    <button
-      v-if="onPrev && position && position.total > 1"
-      type="button"
-      :class="[$style.navBtn, $style.prevBtn]"
-      aria-label="Vorige afbeelding"
-      @click.stop="onPrev"
-    >
-      <nldd-icon
-        name="chevron-left-small"
-        size="xl"
-        aria-hidden="true"
-      />
-    </button>
-    <button
-      v-if="onNext && position && position.total > 1"
-      type="button"
-      :class="[$style.navBtn, $style.nextBtn]"
-      aria-label="Volgende afbeelding"
-      @click.stop="onNext"
-    >
-      <nldd-icon
-        name="chevron-right-small"
-        size="xl"
-        aria-hidden="true"
-      />
-    </button>
+  <Teleport to="body">
     <div
-      :class="$style.topRight"
-      @click.stop
+      :class="$style.overlay"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="kind === 'video' ? 'Videovoorvertoning' : 'Afbeeldingsvoorvertoning'"
+      @click="onClose"
     >
-      <span
-        v-if="position && position.total > 1"
-        :class="$style.counter"
-        aria-live="polite"
-      >
-        {{ position.index + 1 }} / {{ position.total }}
-      </span>
-      <a
-        v-if="downloadHref"
-        :href="downloadHref"
-        download
-        :class="$style.downloadBtn"
-        title="Downloaden"
+      <button
+        v-if="onPrev && position && position.total > 1"
+        type="button"
+        :class="[$style.navBtn, $style.prevBtn]"
+        aria-label="Vorige afbeelding"
+        @click.stop="onPrev"
       >
         <nldd-icon
-          name="download"
-          size="sm"
+          name="chevron-left-small"
+          size="xl"
           aria-hidden="true"
         />
-        <span>Download</span>
-      </a>
+      </button>
       <button
-        ref="closeRef"
+        v-if="onNext && position && position.total > 1"
         type="button"
-        :class="$style.close"
-        aria-label="Sluiten"
-        @click="onClose"
+        :class="[$style.navBtn, $style.nextBtn]"
+        aria-label="Volgende afbeelding"
+        @click.stop="onNext"
       >
         <nldd-icon
-          name="dismiss"
+          name="chevron-right-small"
           size="xl"
+          aria-hidden="true"
         />
       </button>
+      <div
+        :class="$style.topRight"
+        @click.stop
+      >
+        <span
+          v-if="position && position.total > 1"
+          :class="$style.counter"
+          aria-live="polite"
+        >
+          {{ position.index + 1 }} / {{ position.total }}
+        </span>
+        <a
+          v-if="downloadHref"
+          :href="downloadHref"
+          download
+          :class="$style.downloadBtn"
+          title="Downloaden"
+        >
+          <nldd-icon
+            name="download"
+            size="sm"
+            aria-hidden="true"
+          />
+          <span>Download</span>
+        </a>
+        <button
+          ref="closeRef"
+          type="button"
+          :class="$style.close"
+          aria-label="Sluiten"
+          @click="onClose"
+        >
+          <nldd-icon
+            name="dismiss"
+            size="xl"
+          />
+        </button>
+      </div>
+      <video
+        v-if="kind === 'video'"
+        ref="videoRef"
+        :class="[$style.media, $style.video]"
+        :src="src"
+        :style="videoStyle"
+        controls
+        autoplay
+        playsinline
+        @loadedmetadata="fitVideo"
+        @click.stop
+      />
+      <img
+        v-else
+        :class="[$style.media, $style.image]"
+        :src="src"
+        :alt="alt || ''"
+        @click.stop
+      >
     </div>
-    <video
-      v-if="kind === 'video'"
-      ref="videoRef"
-      :class="[$style.media, $style.video]"
-      :src="src"
-      :style="videoStyle"
-      controls
-      autoplay
-      playsinline
-      @loadedmetadata="fitVideo"
-      @click.stop
-    />
-    <img
-      v-else
-      :class="[$style.media, $style.image]"
-      :src="src"
-      :alt="alt || ''"
-      @click.stop
-    >
-  </div>
+  </Teleport>
 </template>
 
 <style module>

@@ -41,6 +41,9 @@ gedocumenteerd.
 
 ### Opgelost
 
+- De beeld-lightbox lag onder de bovenbalk: linksboven klikken raakte de
+  navigatie in plaats van de lightbox te sluiten. Hij wordt nu naar `body`
+  geteleporteerd, net als de andere modals.
 - In een codeblok sprong het eerste teken in (inline `<code>`-padding); nu
   staat elke regel vlak, in zowel de composer als de notities-editor.
 - De tekst-inspringing van de notities-editor is gelijkgetrokken met de
