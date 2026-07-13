@@ -51,6 +51,8 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
+  pip-audit-gate op elke PR afging. Transitief via `typer`.
 - Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
   vallen die `markdown-it` importeert, waardoor de build en alle composer-tests
   breken. Geblokkeerd tot markdown-it meegaat.
