@@ -545,3 +545,172 @@ def test_the_backfill_repairs_rows_the_new_constraints_would_reject(migration_ur
 
     violations = asyncio.run(_integrity_violations(migration_url))
     assert violations == [], f"the migrated database still holds rows the FKs reject: {violations}"
+
+
+def _cl_outgoing() -> sa.TableClause:
+    """outgoing_posts with the card-less target columns (the seed def omits them)."""
+    return sa.table(
+        "outgoing_posts",
+        sa.column("id", sa.String),
+        sa.column("user_id", sa.String),
+        sa.column("card_id", sa.String),
+        sa.column("account_id", sa.String),
+        sa.column("channel_id", sa.String),
+        sa.column("state", sa.String),
+        sa.column("content", sa.String),
+        sa.column("sequence", sa.Integer),
+        sa.column("abort_on_thread_change", sa.Boolean),
+        sa.column("files", sa.JSON),
+        sa.column("mark_card_done_on_send", sa.Boolean),
+        sa.column("sending_attempts", sa.Integer),
+        sa.column("created_at", sa.DateTime(timezone=True)),
+        sa.column("updated_at", sa.DateTime(timezone=True)),
+    )
+
+
+def _cl_row(post_id, *, card_id, account_id, channel_id, state, now):
+    return {
+        "id": post_id,
+        "user_id": "u-a",
+        "card_id": card_id,
+        "account_id": account_id,
+        "channel_id": channel_id,
+        "state": state,
+        "content": "x",
+        "sequence": 0,
+        "abort_on_thread_change": False,
+        "files": [],
+        "mark_card_done_on_send": False,
+        "sending_attempts": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def test_migrated_check_rejects_a_card_less_scheduled_row_without_a_route(migration_url):
+    """The ck_outgoing_sendable_has_route invariant works on the MIGRATED schema:
+    a scheduled row with no card and no channel+account is refused; one with a
+    channel+account is accepted."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    users, accounts, _cards, _outgoing = _seed_tables()
+    op = _cl_outgoing()
+
+    async def exercise() -> tuple[bool, bool]:
+        engine = create_async_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                if migration_url.startswith("sqlite"):
+                    await conn.execute(text("PRAGMA foreign_keys=ON"))
+                await conn.execute(users.insert(), _user_row("u-a", now))
+                await conn.execute(accounts.insert(), _account_row("a", now))
+        finally:
+            await engine.dispose()
+
+        rejected = False
+        engine2 = create_async_engine(migration_url)
+        try:
+            async with engine2.begin() as conn:
+                if migration_url.startswith("sqlite"):
+                    await conn.execute(text("PRAGMA foreign_keys=ON"))
+                try:
+                    await conn.execute(
+                        op.insert(),
+                        _cl_row(
+                            "op-noroute",
+                            card_id=None,
+                            account_id=None,
+                            channel_id=None,
+                            state="scheduled",
+                            now=now,
+                        ),
+                    )
+                except sa.exc.IntegrityError:
+                    rejected = True
+        finally:
+            await engine2.dispose()
+
+        accepted = False
+        engine3 = create_async_engine(migration_url)
+        try:
+            async with engine3.begin() as conn:
+                if migration_url.startswith("sqlite"):
+                    await conn.execute(text("PRAGMA foreign_keys=ON"))
+                await conn.execute(
+                    op.insert(),
+                    _cl_row(
+                        "op-routed",
+                        card_id=None,
+                        account_id="acc-a",
+                        channel_id="chan-x",
+                        state="scheduled",
+                        now=now,
+                    ),
+                )
+                accepted = True
+        finally:
+            await engine3.dispose()
+        return rejected, accepted
+
+    rejected, accepted = asyncio.run(exercise())
+    assert rejected, "a routeless scheduled card-less row must violate the migrated CHECK"
+    assert accepted, "a card-less row with a channel and account must be insertable"
+
+
+def test_downgrade_deletes_card_less_rows_but_keeps_card_rows(migration_url):
+    """The lossy downgrade drops exactly the card_id IS NULL rows the old schema
+    cannot hold, and leaves card-bearing rows intact."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    users, accounts, cards, _outgoing = _seed_tables()
+    op = _cl_outgoing()
+
+    async def seed() -> None:
+        engine = create_async_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                if migration_url.startswith("sqlite"):
+                    await conn.execute(text("PRAGMA foreign_keys=ON"))
+                await conn.execute(users.insert(), _user_row("u-a", now))
+                await conn.execute(accounts.insert(), _account_row("a", now))
+                await conn.execute(cards.insert(), _card_row("card-a", "u-a", "acc-a", now))
+                await conn.execute(
+                    op.insert(),
+                    _cl_row(
+                        "op-card",
+                        card_id="card-a",
+                        account_id="acc-a",
+                        channel_id=None,
+                        state="scheduled",
+                        now=now,
+                    ),
+                )
+                await conn.execute(
+                    op.insert(),
+                    _cl_row(
+                        "op-cardless",
+                        card_id=None,
+                        account_id="acc-a",
+                        channel_id="chan-x",
+                        state="scheduled",
+                        now=now,
+                    ),
+                )
+        finally:
+            await engine.dispose()
+
+    async def surviving_ids() -> set[str]:
+        engine = create_async_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                rows = await conn.execute(text("SELECT id FROM outgoing_posts"))
+                return {r[0] for r in rows}
+        finally:
+            await engine.dispose()
+
+    asyncio.run(seed())
+    command.downgrade(cfg, "-1")
+    remaining = asyncio.run(surviving_ids())
+    assert remaining == {"op-card"}, "downgrade must drop the card-less row, keep the card row"

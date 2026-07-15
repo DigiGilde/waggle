@@ -11,7 +11,13 @@ from sqlalchemy.exc import IntegrityError
 
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.base import utcnow
-from waggle.models.outgoing_post import STATE_SCHEDULED
+from waggle.models.outgoing_post import (
+    STATE_DRAFT,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+)
+
+_CHAN = "channelaaaaaaaaaaaaaaaaaaaa"
 
 
 async def _other_user(session) -> str:
@@ -116,3 +122,136 @@ async def test_own_card_and_own_account_is_accepted(session, user_id):
     await session.flush()
 
     assert op.id is not None
+
+
+# --- The card-less invariant (ck_outgoing_sendable_has_route) --------------
+
+
+async def test_scheduled_card_less_row_without_a_route_is_rejected(session, user_id):
+    """A scheduled row with no card and no (channel + account) violates the check."""
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=None,
+            account_id=None,
+            channel_id=None,
+            state=STATE_SCHEDULED,
+            content="hallo",
+            scheduled_at=utcnow(),
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+
+async def test_scheduled_card_less_row_with_channel_and_account_is_accepted(session, user_id):
+    account = await _account(session, user_id, "https://mine.example.com")
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        account_id=account.id,
+        channel_id=_CHAN,
+        channel_type="O",
+        state=STATE_SCHEDULED,
+        content="hallo",
+        scheduled_at=utcnow(),
+    )
+    session.add(op)
+    await session.flush()
+    assert op.id is not None
+
+
+async def test_card_less_draft_needs_no_route(session, user_id):
+    """A draft is exempt: compose-first means the target is chosen later."""
+    op = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="wip")
+    session.add(op)
+    await session.flush()
+    assert op.id is not None
+
+
+async def test_failed_card_less_row_needs_no_route(session, user_id):
+    """A terminal row is exempt - this is the unroutable import-as-failed path."""
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        account_id=None,
+        channel_id=_CHAN,
+        state=STATE_FAILED,
+        content="hallo",
+        cancellation_detail="geen Mattermost-account gekoppeld",
+    )
+    session.add(op)
+    await session.flush()
+    assert op.id is not None
+
+
+# --- Idempotency is now per-user (ux_outgoing_idempotency) -----------------
+
+
+async def test_same_idempotency_key_for_one_user_is_rejected(session, user_id):
+    account = await _account(session, user_id, "https://mine.example.com")
+    for _ in range(2):
+        session.add(
+            OutgoingPost(
+                user_id=user_id,
+                card_id=None,
+                account_id=account.id,
+                channel_id=_CHAN,
+                state=STATE_SCHEDULED,
+                content="hallo",
+                scheduled_at=utcnow(),
+                idempotency_key="dup-key",
+            )
+        )
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+
+async def test_same_idempotency_key_across_users_is_allowed(session, user_id):
+    mine = await _account(session, user_id, "https://mine.example.com")
+    other_id = await _other_user(session)
+    theirs = await _account(session, other_id, "https://other.example.com")
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            account_id=mine.id,
+            channel_id=_CHAN,
+            state=STATE_SCHEDULED,
+            content="a",
+            scheduled_at=utcnow(),
+            idempotency_key="shared",
+        )
+    )
+    session.add(
+        OutgoingPost(
+            user_id=other_id,
+            account_id=theirs.id,
+            channel_id=_CHAN,
+            state=STATE_SCHEDULED,
+            content="b",
+            scheduled_at=utcnow(),
+            idempotency_key="shared",
+        )
+    )
+    await session.flush()  # no IntegrityError - the key is scoped to the user
+
+
+# --- One card-less draft per user (ux_outgoing_one_new_message_draft) ------
+
+
+async def test_two_card_less_drafts_for_one_user_are_rejected(session, user_id):
+    for _ in range(2):
+        session.add(OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content=""))
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+
+async def test_a_card_draft_and_a_card_less_draft_coexist(session, user_id):
+    account = await _account(session, user_id, "https://mine.example.com")
+    card = await _card(session, user_id, account.id, "post-mine")
+    session.add(OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_DRAFT, content="a"))
+    session.add(OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="b"))
+    await session.flush()  # the partial index only covers card_id IS NULL

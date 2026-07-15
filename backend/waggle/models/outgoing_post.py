@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -51,8 +52,26 @@ REASON_SCHEDULE_EXPIRED = (
 class OutgoingPost(Base):
     __tablename__ = "outgoing_posts"
     __table_args__ = (
-        # Idempotency: dedupe POSTs with the same (card_id, idempotency_key).
-        UniqueConstraint("card_id", "idempotency_key", name="ux_outgoing_idempotency"),
+        # Idempotency: dedupe POSTs with the same (user_id, idempotency_key). Keyed on
+        # user_id, not card_id, so a card-less message (card_id IS NULL) still dedupes:
+        # NULLs compare distinct in SQLite and Postgres, so a card_id-based key would
+        # silently let a double-submit through.
+        UniqueConstraint("user_id", "idempotency_key", name="ux_outgoing_idempotency"),
+        # Only a row about to send (scheduled/sending) must have a target and a
+        # route. A draft may have neither (compose-first flow), and a terminal row
+        # (sent/cancelled/failed) never sends again - notably the import path inserts
+        # an unroutable card-less row straight as `failed` (no account_id) so it shows
+        # in Verzendproblemen; the spec's draft-only wording would make that row
+        # violate the check. Schema-level validation (400) is the first line; this is
+        # the net beneath it. Alembic autogenerate does not see CHECK constraints, so
+        # the migration adds this by hand - without it the test suite (create_all)
+        # runs without the net.
+        CheckConstraint(
+            "state NOT IN ('scheduled', 'sending') "
+            "OR card_id IS NOT NULL "
+            "OR (channel_id IS NOT NULL AND account_id IS NOT NULL)",
+            name="ck_outgoing_sendable_has_route",
+        ),
         # A row's card belongs to that row's owner, and so does the account whose
         # token sends it. The tick-loop runs outside the request path and has no
         # require_user guard rail; these constraints are the isolation. They also
@@ -77,16 +96,20 @@ class OutgoingPost(Base):
         Index("ix_outgoing_due", "state", "scheduled_at", "sequence"),
         # Per-card pending lookup.
         Index("ix_outgoing_card_state", "card_id", "state"),
+        # Per-user pending lookup (card-less rows have no card_id to scope on).
+        Index("ix_outgoing_user_state", "user_id", "state"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    card_id: Mapped[str] = mapped_column(
+    # NULL for a card-less message (composed in the new-message composer). A row
+    # with a card takes the card's channel; a card-less row carries its own below.
+    card_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("cards.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
     )
     # The server-instance to send this post to. Nullable only so the
     # additive migration can backfill legacy rows from the parent card.
@@ -96,6 +119,19 @@ class OutgoingPost(Base):
         nullable=True,
         index=True,
     )
+    # Target of a card-less row. channel_id is the route once resolved; a sendable
+    # row always has one. The denormalised names let the queue draw a row without a
+    # Mattermost call. They are Mattermost-supplied plain text: interpolate with
+    # {{ }} only, never through renderSafeMarkdown or into an attribute/href.
+    channel_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    channel_type: Mapped[str | None] = mapped_column(String(2), nullable=True)  # O|P|D|G
+    channel_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    team_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # A draft can target a person with whom no DM channel exists yet; the DM is
+    # created at submit-time, so until then the person is the target. dm_* is only
+    # ever set on a draft - a sendable row has resolved it into channel_id.
+    dm_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dm_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     state: Mapped[str] = mapped_column(String(16), nullable=False, default=STATE_DRAFT)
     content: Mapped[str] = mapped_column(String, nullable=False, default="")
     # NULL for drafts; required when state >= scheduled.
@@ -139,4 +175,14 @@ Index(
     unique=True,
     sqlite_where=OutgoingPost.state == STATE_DRAFT,
     postgresql_where=OutgoingPost.state == STATE_DRAFT,
+)
+
+# At most one card-less (new-message) draft per user - the singleton the
+# /api/new-message-draft endpoint rounds-trips.
+Index(
+    "ux_outgoing_one_new_message_draft",
+    OutgoingPost.user_id,
+    unique=True,
+    sqlite_where=(OutgoingPost.state == STATE_DRAFT) & OutgoingPost.card_id.is_(None),
+    postgresql_where=(OutgoingPost.state == STATE_DRAFT) & OutgoingPost.card_id.is_(None),
 )

@@ -96,6 +96,10 @@ def _serialize_scheduled(op) -> ScheduledPostRead:
     return ScheduledPostRead(
         id=op.id,
         card_id=op.card_id,
+        channel_id=op.channel_id,
+        channel_type=op.channel_type,
+        channel_display_name=op.channel_display_name,
+        team_display_name=op.team_display_name,
         state=op.state,
         content=op.content,
         scheduled_at=op.scheduled_at,

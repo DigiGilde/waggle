@@ -17,9 +17,15 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api import problems
-from ..models import Card, OutgoingPost
+from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.base import new_uuid
-from ..models.outgoing_post import REASON_SCHEDULE_EXPIRED
+from ..models.outgoing_post import (
+    REASON_SCHEDULE_EXPIRED,
+    REASON_TOKEN_EXPIRED,
+    STATE_DRAFT,
+    STATE_FAILED,
+    STATE_SCHEDULED,
+)
 from ..schemas.portable_data import (
     Bundle,
     CardCounts,
@@ -139,9 +145,18 @@ async def compute_diff(
             settings=1,  # always 1 settings row
         )
 
-        # All bundle posts added in replace mode (no dedup check needed).
-        bundle_drafts = [p for p in bundle.data.outgoing_posts if p.state == "draft"]
-        bundle_scheduled = [p for p in bundle.data.outgoing_posts if p.state == "scheduled"]
+        # All bundle posts added in replace mode (no dedup check needed), except a
+        # card-less record with no channel, which _insert drops as targetless - keep
+        # the "added" count in step with what actually lands.
+        def _targetless(p) -> bool:
+            return p.card_id is None and p.channel_id is None
+
+        bundle_drafts = [
+            p for p in bundle.data.outgoing_posts if p.state == "draft" and not _targetless(p)
+        ]
+        bundle_scheduled = [
+            p for p in bundle.data.outgoing_posts if p.state == "scheduled" and not _targetless(p)
+        ]
         added_drafts = len(bundle_drafts)
         skipped_drafts = 0
         added_scheduled = len(bundle_scheduled)
@@ -182,8 +197,16 @@ async def compute_diff(
             )
         ).all()
         existing_pairs = {(card_id, key) for card_id, key in existing_pairs_rows}
+        existing_cardless = await _existing_cardless_keys(session, user_id)
 
         def _post_will_skip(p) -> bool:
+            if p.card_id is None:
+                # A card-less record with no channel has no target: _insert drops it,
+                # so it must not count as "added" here either (spec: keep the preview
+                # count and the insert in step). Otherwise dedup on the card-less key.
+                if p.channel_id is None:
+                    return True
+                return _cardless_key(p) in existing_cardless
             if p.card_id not in bundle_to_existing_db_id:
                 return False  # post attaches to a fresh card; no conflict possible
             db_card_id = bundle_to_existing_db_id[p.card_id]
@@ -410,6 +433,75 @@ async def _insert_new_cards(
     return card_id_map
 
 
+def _norm_dt(dt: datetime | None) -> str | None:
+    """Canonical UTC-ISO form so a DB-read value and a JSON-parsed value compare
+    equal in the dedup key (SQLite may return scheduled_at tz-naive)."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC).isoformat()
+
+
+def _cardless_key(record) -> tuple[str | None, str | None, str]:
+    """Merge-dedup key for a card-less row: it has no card_id or idempotency_key."""
+    return (record.channel_id, _norm_dt(record.scheduled_at), record.content)
+
+
+async def _single_mm_account_id(session: AsyncSession, user_id: str) -> str | None:
+    """The user's one connected Mattermost account, or None if zero or several.
+
+    Mirrors _insert_new_cards' rule: a card-less row has no parent card to take a
+    route from, so with exactly one server we route through it and otherwise cannot
+    disambiguate.
+    """
+    ids = (
+        (
+            await session.execute(
+                select(ConnectedAccount.id).where(
+                    ConnectedAccount.user_id == user_id,
+                    ConnectedAccount.provider == "mattermost",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return ids[0] if len(ids) == 1 else None
+
+
+async def _user_has_cardless_draft(session: AsyncSession, user_id: str) -> bool:
+    """Whether the user already holds their one card-less draft (the singleton index)."""
+    row = (
+        await session.execute(
+            select(OutgoingPost.id)
+            .where(
+                OutgoingPost.user_id == user_id,
+                OutgoingPost.card_id.is_(None),
+                OutgoingPost.state == STATE_DRAFT,
+            )
+            .limit(1)
+        )
+    ).first()
+    return row is not None
+
+
+async def _existing_cardless_keys(
+    session: AsyncSession, user_id: str
+) -> set[tuple[str | None, str | None, str]]:
+    """(channel_id, scheduled_at, content) of the user's existing card-less rows."""
+    rows = (
+        await session.execute(
+            select(OutgoingPost.channel_id, OutgoingPost.scheduled_at, OutgoingPost.content).where(
+                OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_(None)
+            )
+        )
+    ).all()
+    return {
+        (channel_id, _norm_dt(scheduled_at), content) for channel_id, scheduled_at, content in rows
+    }
+
+
 async def _insert_outgoing_posts(
     session: AsyncSession,
     user_id: str,
@@ -440,10 +532,15 @@ async def _insert_outgoing_posts(
         )
     ).all()
     card_account: dict[str, str | None] = {r[0]: r[1] for r in rows}
+    # Card-less rows route through the user's single connected MM account; with
+    # zero or several there is no unambiguous route (see _single_mm_account_id).
+    default_account_id = await _single_mm_account_id(session, user_id)
 
     if mode == "merge":
-        # Build set of (card_id, idempotency_key) pairs already in DB for
-        # this user, so we can skip duplicates on second-import.
+        # Dedup keys for a second import. Card rows key on (card_id, idempotency_key)
+        # - the table's old UNIQUE, and imports land with idempotency_key=None.
+        # Card-less rows have neither, so they key on (channel_id, scheduled_at,
+        # content), the same key _post_will_skip uses for the preview count.
         existing_pairs_rows = (
             await session.execute(
                 select(OutgoingPost.card_id, OutgoingPost.idempotency_key).where(
@@ -452,30 +549,80 @@ async def _insert_outgoing_posts(
             )
         ).all()
         existing_pairs = {(card_id, key) for card_id, key in existing_pairs_rows}
+        existing_cardless = await _existing_cardless_keys(session, user_id)
     else:
         existing_pairs = set()
+        existing_cardless = set()
+
+    # At most one card-less draft per user (ux_outgoing_one_new_message_draft). A
+    # bundle carrying two, or a second one on top of an existing draft, would raise
+    # an IntegrityError that aborts the whole import; skip the surplus instead.
+    cardless_draft_taken = await _user_has_cardless_draft(session, user_id)
 
     for record in bundle.data.outgoing_posts:
-        # Skip if the referenced card was not imported (no entry in the map).
-        if record.card_id not in card_id_map:
+        if record.card_id is not None:
+            # Skip if the referenced card was not imported (no entry in the map).
+            if record.card_id not in card_id_map:
+                continue
+            new_card_id = card_id_map[record.card_id]
+            if mode == "merge" and (new_card_id, None) in existing_pairs:
+                continue
+            session.add(
+                OutgoingPost(
+                    id=new_uuid(),
+                    user_id=user_id,
+                    card_id=new_card_id,
+                    account_id=card_account.get(new_card_id),
+                    state=record.state,
+                    content=record.content,
+                    scheduled_at=record.scheduled_at,
+                    sequence=record.sequence,
+                    abort_on_thread_change=record.abort_on_thread_change,
+                    mark_card_done_on_send=record.mark_card_done_on_send,
+                    idempotency_key=None,
+                    created_at=record.created_at,
+                    updated_at=record.updated_at,
+                )
+            )
             continue
-        new_card_id = card_id_map[record.card_id]
-        # idempotency_key is excluded from OutgoingPostRecord (runtime-only field).
-        # Imported posts always land with idempotency_key=None.
-        if mode == "merge" and (new_card_id, None) in existing_pairs:
+
+        # Card-less row. A record with neither a card nor a channel has no target.
+        if record.channel_id is None:
             continue
+        if mode == "merge" and _cardless_key(record) in existing_cardless:
+            continue
+        if record.state == STATE_DRAFT:
+            if cardless_draft_taken:
+                continue
+            cardless_draft_taken = True
+        state = record.state
+        reason: str | None = None
+        detail: str | None = None
+        # A scheduled row with no route cannot satisfy the invariant and would sit
+        # unclaimable in the loop; land it straight in Verzendproblemen instead,
+        # with the same reason/detail as the runner's no-account path.
+        if state == STATE_SCHEDULED and default_account_id is None:
+            state = STATE_FAILED
+            reason = REASON_TOKEN_EXPIRED
+            detail = "geen Mattermost-account gekoppeld"
         session.add(
             OutgoingPost(
                 id=new_uuid(),
                 user_id=user_id,
-                card_id=new_card_id,
-                account_id=card_account.get(new_card_id),
-                state=record.state,
+                card_id=None,
+                account_id=default_account_id,
+                channel_id=record.channel_id,
+                channel_type=record.channel_type,
+                channel_display_name=record.channel_display_name,
+                team_display_name=record.team_display_name,
+                state=state,
                 content=record.content,
                 scheduled_at=record.scheduled_at,
                 sequence=record.sequence,
                 abort_on_thread_change=record.abort_on_thread_change,
                 mark_card_done_on_send=record.mark_card_done_on_send,
+                cancellation_reason=reason,
+                cancellation_detail=detail,
                 idempotency_key=None,
                 created_at=record.created_at,
                 updated_at=record.updated_at,

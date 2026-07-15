@@ -186,6 +186,12 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Het datamodel kan nu een kaartloos bericht (een nieuw bericht aan een kanaal of
+  persoon) uitdrukken: `outgoing_posts` krijgt doelkolommen en `card_id` mag leeg
+  zijn, met een CheckConstraint die borgt dat alleen een rij die gaat verzenden een
+  doel én route heeft. De uitgaande wachtrij leidt de afzender van de rij af (niet
+  van een kaart), en export/import nemen kaartloze rijen mee (met dedupe en, zonder
+  eenduidig account, netjes in Verzendproblemen in plaats van stil verkeerd).
 - De uitgaande wachtrij kan geen bericht meer versturen met het Mattermost-token
   van een andere gebruiker. `outgoing_posts` heeft nu composite foreign keys naar
   de kaart en het account van de eigenaar, en de runner leest de afzender van de

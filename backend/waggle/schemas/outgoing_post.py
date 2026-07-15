@@ -49,7 +49,11 @@ class DraftWrite(BaseModel):
 
 class ScheduledPostRead(BaseModel):
     id: str
-    card_id: str
+    card_id: str | None
+    channel_id: str | None = None
+    channel_type: str | None = None
+    channel_display_name: str | None = None
+    team_display_name: str | None = None
     state: OutgoingState
     content: str
     scheduled_at: UtcDatetime | None

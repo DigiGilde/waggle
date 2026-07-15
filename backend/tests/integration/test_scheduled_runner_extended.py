@@ -313,8 +313,9 @@ async def test_group_rows_skips_missing_id(shared_session, user_id) -> None:
     await shared_session.commit()
 
     out = await scheduled_runner._group_rows_by_target([op.id, "missing-id"])
-    assert list(out.keys()) == [(card.id, account.id)]
-    assert out[(card.id, account.id)] == [op.id]
+    # Key: (user_id, card_id, account_id, channel_id); a card row has channel_id None.
+    assert list(out.keys()) == [(user_id, card.id, account.id, None)]
+    assert out[(user_id, card.id, account.id, None)] == [op.id]
 
 
 async def test_group_rows_separates_rows_with_different_accounts(shared_session, user_id) -> None:
@@ -331,8 +332,8 @@ async def test_group_rows_separates_rows_with_different_accounts(shared_session,
     out = await scheduled_runner._group_rows_by_target([op_a.id, op_b.id])
 
     assert out == {
-        (card.id, account_a.id): [op_a.id],
-        (card.id, account_b.id): [op_b.id],
+        (user_id, card.id, account_a.id, None): [op_a.id],
+        (user_id, card.id, account_b.id, None): [op_b.id],
     }
 
 
@@ -1495,3 +1496,76 @@ async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
     await shared_session.refresh(scheduled)
     assert scheduled.state == STATE_SENT
     assert outgoing_files.stat_ref(stored.ref, user_id).name == "shared.txt"
+
+
+async def test_process_one_skips_when_card_deleted_but_row_survives(
+    shared_session, user_id
+) -> None:
+    """card_id set but the card is gone - a mid-tick race the ON DELETE CASCADE
+    normally prevents. The defensive guard returns and leaves the row for later."""
+    from sqlalchemy import delete
+
+    from tests.conftest import fk_checks_disabled
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card, state=STATE_SENDING)
+    await shared_session.commit()
+
+    async with fk_checks_disabled(shared_session):
+        await shared_session.execute(delete(Card).where(Card.id == card.id))
+        await shared_session.commit()
+
+    class _DummyClient:
+        pass
+
+    await scheduled_runner._process_one(_DummyClient(), card.id, op.id)
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENDING  # untouched
+
+
+async def test_card_less_row_is_sent_using_its_own_channel(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """A card-less scheduled row sends via its own channel_id, with no thread root
+    and no card-peer baseline patch."""
+    account = await _seed_account(shared_session, user_id)
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        account_id=account.id,
+        channel_id="c" * 26,
+        channel_type="O",
+        state=STATE_SCHEDULED,
+        content="nieuw bericht",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        sequence=0,
+        files=[],
+    )
+    shared_session.add(op)
+    await shared_session.flush()
+    await shared_session.commit()
+
+    captured: dict = {}
+
+    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["channel_id"] = channel_id
+        captured["root_id"] = root_id
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", fake_create)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT
+    assert captured["channel_id"] == "c" * 26  # from the row, not a card
+    assert captured["root_id"] is None  # card-less: not a reply, no thread root

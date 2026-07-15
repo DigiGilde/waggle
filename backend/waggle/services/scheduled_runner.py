@@ -115,8 +115,10 @@ async def _process_due_rows() -> None:
     rows_by_target = await _group_rows_by_target(ids)
     sem = asyncio.Semaphore(MAX_PARALLEL_CARDS)
 
-    async def _worker(target: tuple[str, str | None], op_ids: list[str]) -> None:
-        card_id, _account_id = target
+    async def _worker(
+        target: tuple[str, str | None, str | None, str | None], op_ids: list[str]
+    ) -> None:
+        _user_id, card_id, _account_id, _channel_id = target
         async with sem:
             client_or_none = await _build_mm_client_for_row(op_ids[0], secret)
             if client_or_none is None:
@@ -182,8 +184,10 @@ async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient 
     return MattermostClient(base_url, token)
 
 
-async def _group_rows_by_target(ids: list[str]) -> dict[tuple[str, str | None], list[str]]:
-    """Group ids by (card_id, account_id), preserving (scheduled_at, sequence) order.
+async def _group_rows_by_target(
+    ids: list[str],
+) -> dict[tuple[str, str | None, str | None, str | None], list[str]]:
+    """Group ids by (user_id, card_id, account_id, channel_id), preserving order.
 
     Grouping by card serializes the sends within one thread. account_id is in the key
     because the worker builds ONE client per group and reuses it for every row in it, so
@@ -193,13 +197,17 @@ async def _group_rows_by_target(ids: list[str]) -> dict[tuple[str, str | None], 
     it means the grouping cannot go wrong even if that ever stops holding, and it is
     what the card-less message will need anyway.
     """
-    out: dict[tuple[str, str | None], list[str]] = {}
+    out: dict[tuple[str, str | None, str | None, str | None], list[str]] = {}
     async with session_scope() as s:
         for op_id in ids:
             op = await s.get(OutgoingPost, op_id)
             if op is None:
                 continue
-            out.setdefault((op.card_id, op.account_id), []).append(op_id)
+            # user_id and channel_id join the key so a card-less row groups by its own
+            # channel (not by the NULL card_id, which would lump every card-less row of
+            # one account together) and so one user's expired token cannot fail another
+            # user's rows - two users can share a channel_id (a mutual DM).
+            out.setdefault((op.user_id, op.card_id, op.account_id, op.channel_id), []).append(op_id)
     return out
 
 
@@ -219,13 +227,16 @@ async def _mark_all_failed(ids: list[str], reason: str, detail: str) -> None:
 # ---------- One-row pipeline ------------------------------------------------
 
 
-async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> None:
-    """Run abort-check, file uploads, post-create for a single claimed row."""
+async def _process_one(client: MattermostClient, card_id: str | None, op_id: str) -> None:
+    """Run abort-check, file uploads, post-create for a single claimed row.
+
+    A card-less row (card_id is None) takes its channel from the row itself and has
+    no thread to reply into, so the root-resolution step is skipped.
+    """
     # Re-load fresh so we see the latest attempts/error counters.
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
-        card = await s.get(Card, card_id)
-        if op is None or op.state != STATE_SENDING or card is None:
+        if op is None or op.state != STATE_SENDING:
             return
         # Snapshot the bits we need outside the session.
         content = op.content
@@ -234,7 +245,15 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
         abort_on_change = op.abort_on_thread_change
         baseline = op.thread_baseline
         attempts = op.sending_attempts
-        channel_id = (card.source_data or {}).get("channel_id")
+        if card_id is not None:
+            card = await s.get(Card, card_id)
+            if card is None:
+                return
+            channel_id = (card.source_data or {}).get("channel_id")
+        else:
+            channel_id = op.channel_id
+        # A card-less sendable row always has a channel (the invariant), so in
+        # practice this only fires for a card whose source_data lost its channel-id.
         if not channel_id:
             await _settle_failed(op_id, "kaart mist kanaal-id", REASON_MM_FAILURE)
             return
@@ -273,15 +292,18 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
         return
     await _persist_files_memo(op_id, files)
 
-    # Resolve thread root and create the post.
-    try:
-        root_id = await _resolve_thread_root_for_send(client, card_id)
-    except MattermostTokenInvalidError:
-        await _handle_token_invalid([op_id])
-        return
-    except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
-        await _settle_retry(op_id, _sanitize_error(exc))
-        return
+    # Resolve thread root and create the post. A card-less message is not a reply,
+    # so it has no thread root.
+    root_id: str | None = None
+    if card_id is not None:
+        try:
+            root_id = await _resolve_thread_root_for_send(client, card_id)
+        except MattermostTokenInvalidError:
+            await _handle_token_invalid([op_id])
+            return
+        except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
+            await _settle_retry(op_id, _sanitize_error(exc))
+            return
 
     try:
         post = await client.create_post(
@@ -355,13 +377,17 @@ async def _settle_sent(
                 {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
                 user_id=user_id,
             )
-        await _patch_peer_baselines_after_send(
-            s,
-            card_id=card_id,
-            sent_op_id=op_id,
-            sent_post_id=sent_post_id,
-            sent_update_at_ms=sent_update_at_ms,
-        )
+        # A card-less send has no peers on a card. Skipping this also avoids the query
+        # degrading to an unscoped card_id IS NULL match that would touch other users'
+        # card-less rows.
+        if card_id is not None:
+            await _patch_peer_baselines_after_send(
+                s,
+                card_id=card_id,
+                sent_op_id=op_id,
+                sent_post_id=sent_post_id,
+                sent_update_at_ms=sent_update_at_ms,
+            )
     # File cleanup runs only after STATE_SENT has committed. If it ran inside the
     # transaction and the process died before the commit, recover_interrupted_sends
     # would mark this (already-sent) row FAILED while its bytes were already gone, so

@@ -78,6 +78,10 @@ async def build_export_bundle(session: AsyncSession, user_id: str) -> PlainBundl
             {
                 "id": p.id,
                 "card_id": p.card_id,
+                "channel_id": p.channel_id,
+                "channel_type": p.channel_type,
+                "channel_display_name": p.channel_display_name,
+                "team_display_name": p.team_display_name,
                 "state": p.state,
                 "content": p.content or "",
                 "scheduled_at": p.scheduled_at,

@@ -59,7 +59,16 @@ class OutgoingPostRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str
-    card_id: str
+    # None for a card-less message. Without the channel_* fields below, an imported
+    # card-less row would violate the outgoing_posts CheckConstraint. The lengths
+    # mirror the columns so an over-length value fails validation with a clean 400
+    # instead of a Postgres DataError 500 (and SQLite, which does not enforce
+    # VARCHAR length, rejects it identically).
+    card_id: str | None = None
+    channel_id: str | None = Field(default=None, max_length=64)
+    channel_type: str | None = Field(default=None, max_length=2)
+    channel_display_name: str | None = Field(default=None, max_length=255)
+    team_display_name: str | None = Field(default=None, max_length=255)
     state: Literal["draft", "scheduled", "sent", "cancelled", "failed"]  # "sending" is excluded
     content: str = ""
     scheduled_at: datetime | None = None
