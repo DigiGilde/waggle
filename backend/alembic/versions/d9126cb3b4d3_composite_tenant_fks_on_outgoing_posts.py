@@ -9,11 +9,9 @@ convention: a row's card belongs to the row's owner, and so does the account who
 token sends it.
 
 The single-column FKs on card_id and account_id stay. They are subsumed by the
-composite ones, but the card_id FK was created unnamed in dbbe69a3867d, and an
-unnamed constraint cannot be dropped in a batch_alter_table on SQLite without
-rebuilding the table from a hand-written copy_from. This migration runs at
-application startup (sync_runner._ensure_schema); a table rebuild is not worth the
-redundancy it would save.
+composite ones but harmless; dropping the card_id one - created unnamed in
+dbbe69a3867d - would take a naming_convention-assisted drop_constraint in the
+SQLite batch rebuild. Extra migration surface for no behavioural gain.
 
 """
 

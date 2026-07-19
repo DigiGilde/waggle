@@ -56,9 +56,9 @@ class OutgoingPost(Base):
         # A row's card belongs to that row's owner, and so does the account whose
         # token sends it. The tick-loop runs outside the request path and has no
         # require_user guard rail; these constraints are the isolation. They also
-        # subsume the single-column FKs on the columns themselves, which stay because
-        # the card_id one was created unnamed and cannot be dropped in a SQLite batch
-        # migration without rebuilding the table.
+        # subsume the single-column FKs on the columns themselves, which stay:
+        # dropping the unnamed card_id one is extra SQLite batch-migration surface
+        # for no behavioural gain (see revision d9126cb3b4d3).
         # NULL columns skip the check (MATCH SIMPLE), so a row without an account -
         # or, from the card-less message on, without a card - does not violate these.
         ForeignKeyConstraint(
