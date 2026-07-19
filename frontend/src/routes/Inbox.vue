@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, watch } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useAccounts, useCards, useReadingList } from '../api/hooks';
 import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
+import { useHint } from '../composables/useHint';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
 import TopNav from '../components/topnav/TopNav.vue';
+import SkipTourButton from '../components/hints/SkipTourButton.vue';
 import { inboxCardListConfig } from '../components/cards/cardListConfig';
+import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
 
 // Lazy-load the modal: defers Tiptap, ProseMirror, and the rest of the
 // composer stack until the user actually opens a card. Trims about half
@@ -42,27 +45,99 @@ const mmConnected = computed(() =>
 const hasCards = computed(() => (cards.data.value?.items.length ?? 0) > 0);
 
 const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
-  ...(cards.data.value?.items ?? []),
+  ...listCards.value,
   ...(readingList.data.value?.items ?? []),
 ]);
+
+const tour = useHint('hint.inbox-tour.v1');
+// 1=menu, 2=section, 3=card actions, 4=open card, 5-8 inside the card modal.
+// 'menuWait' bridges step 1->2: opening the menu fires completed, but step 2 waits
+// for the menu to close so its coach-mark never lands behind the open menu.
+const LAST_STEP = 8;
+const tourStep = ref(1);
+const menuWait = ref(false);
+
+const tourRunning = computed(() => tour.active.value && hasCards.value);
+const menuHintActive = computed(() => tourRunning.value && tourStep.value === 1 && !menuWait.value);
+const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 2);
+const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 3);
+const rowHintActive = computed(() => tourRunning.value && tourStep.value === 4);
+
+// The tour points at a card of its own, so it never opens someone's real conversation
+// and "Doe nu" is never empty while it explains sections.
+const onboardingCard = computed(() => buildOnboardingCard(new Date()));
+const listCards = computed(() => {
+  const real = cards.data.value?.items ?? [];
+  return tourRunning.value ? [onboardingCard.value, ...real] : real;
+});
+
+// Completing scrolls you back to the top; skipping leaves the page where it is.
+// Either way the demo card and its modal go away.
+function endTour(scrollUp: boolean) {
+  if (selected.value) closeCard();
+  tour.dismiss();
+  if (!scrollUp) return;
+  // Closing a coach-mark hands focus back to its control and the browser scrolls that
+  // into view, so drop the focus first and scroll after.
+  setTimeout(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, 50);
+}
+
+function advance() {
+  if (tourStep.value >= LAST_STEP) return endTour(true);
+  tourStep.value += 1;
+  // Step 5 lives inside the card, so open it on the tour's behalf.
+  if (tourStep.value === 5) openCard(ONBOARDING_CARD_ID);
+}
+
+function onMenuHintClose(reason: string) {
+  if (reason === 'ignored') return endTour(false);
+  if (reason === 'completed') { menuWait.value = true; return; } // wait for menuClosed
+  advance(); // dismissed (X) -> straight to step 2
+}
+
+function onMenuClosed() {
+  if (menuWait.value) { menuWait.value = false; advance(); }
+}
+
+function onStepClose(reason: string) {
+  if (reason === 'ignored') return endTour(false);
+  advance();
+}
 </script>
 
 <template>
   <div class="page-shell">
-    <TopNav :show-search="!cards.isLoading.value && hasCards" />
+    <TopNav
+      :show-search="!cards.isLoading.value && hasCards"
+      :hint-active="menuHintActive"
+      @hint-close="onMenuHintClose"
+      @menu-closed="onMenuClosed"
+    />
+    <SkipTourButton v-if="tourRunning" @skip="endTour(false)" />
     <div v-if="cards.isLoading.value" :class="$style.loading">Items laden...</div>
     <EmptyState v-else-if="!hasCards && !mmConnected" />
     <CardListView
       v-else
-      :cards="cards.data.value?.items ?? []"
+      :cards="listCards"
       :context-cards="readingList.data.value?.items ?? []"
       :config="inboxCardListConfig"
+      :section-hint-active="sectionHintActive"
+      :actions-hint-active="actionsHintActive"
+      :row-hint-active="rowHintActive"
       @open-card="openCard"
+      @section-hint-close="onStepClose"
+      @actions-hint-close="onStepClose"
+      @row-hint-close="onStepClose"
     />
     <CardDetailsModal
       v-if="selected"
       :card="selected"
+      :tour-step="tourRunning ? tourStep : undefined"
       @close="closeCard"
+      @tour-close="onStepClose"
     />
   </div>
 </template>

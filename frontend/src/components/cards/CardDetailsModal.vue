@@ -31,12 +31,23 @@ import ReactionBar from '../composer/ReactionBar.vue';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import CardActions from './CardActions.vue';
 import ThreadView from './ThreadView.vue';
+import Hint from '../hints/Hint.vue';
+import { buildOnboardingThread, isOnboardingCard } from '../../lib/onboardingCard';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 
 const props = defineProps<{
   card: Card;
   onClose: () => void;
+  /** Steps 5-8 of the inbox tour live in here. Absent outside the tour. */
+  tourStep?: number;
 }>();
+
+const emit = defineEmits<{ tourClose: [reason: string] }>();
+
+// The onboarding card is no real Mattermost post: no thread to fetch, nothing it
+// could send. Its controls stay visible but inert, so the tour can point at them.
+const demo = computed(() => isOnboardingCard(props.card));
+const demoThread = computed(() => (demo.value ? buildOnboardingThread(new Date()) : undefined));
 
 const modalRef = ref<HTMLElement | null>(null);
 
@@ -111,7 +122,7 @@ const toggleLabel = computed(() => {
 const authorAvatarError = ref(false);
 
 // Fetch thread eagerly so saved-post reactions are visible without opening the thread-view.
-const { data: threadData } = useThread(props.card.id, true);
+const { data: threadData } = useThread(props.card.id, !demo.value);
 const savedPostReactions = computed(
   () => threadData.value?.messages.find((m) => m.is_saved)?.reactions ?? [],
 );
@@ -204,19 +215,28 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
           <span :class="$style.muted">{{ formattedDate }}</span>
         </div>
 
-        <button
-          v-if="threadAvailable"
-          type="button"
-          :class="$style.threadToggle"
-          @click="threadOpen = !threadOpen"
-          :aria-expanded="threadOpen"
+        <Hint
+          :active="tourStep === 5"
+          text="De hele thread"
+          supporting-text="Zat er een gesprek achter dit bericht? Vouw het hier uit."
+          placement="auto"
+          @close="emit('tourClose', $event)"
         >
-          <nldd-icon name="message-rectangle-text" size="sm" /> {{ toggleLabel }}
-        </button>
+          <button
+            v-if="threadAvailable"
+            type="button"
+            :class="$style.threadToggle"
+            @click="threadOpen = !threadOpen"
+            :aria-expanded="threadOpen"
+          >
+            <nldd-icon name="message-rectangle-text" size="sm" /> {{ toggleLabel }}
+          </button>
+        </Hint>
 
         <!-- Thread view when expanded -->
         <ThreadView
           v-if="threadOpen"
+          :messages="demoThread"
           :card-id="card.id"
           :account-id="card.account_id"
           :channel-id="sd.channel_id"
@@ -285,7 +305,24 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
           :class="$style.replySection"
         >
           <h3 :class="$style.sectionHeader">Antwoord in thread</h3>
-          <ReplyComposer :card-id="card.id" :card-track="card.track" :account-id="card.account_id" />
+          <Hint
+            :active="tourStep === 6"
+            text="Antwoorden"
+            :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht.\nOpmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
+            placement="auto"
+            @close="emit('tourClose', $event)"
+          >
+            <ReplyComposer
+              :card-id="card.id"
+              :card-track="card.track"
+              :account-id="card.account_id"
+              :disabled="demo"
+              :hint-active="tourStep === 8"
+              hint-text="Nu of later versturen"
+              :hint-supporting-text="`Verzend stuurt je antwoord meteen.\nVia het pijltje plan je het in voor later.`"
+              @hint-close="emit('tourClose', $event)"
+            />
+          </Hint>
         </section>
 
         <!-- Notes (toggleable) -->
@@ -298,13 +335,24 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
           />
         </section>
 
-        <!-- Card actions -->
-        <CardActions
-          :card="card"
-          :show-notes="showNotes"
-          :on-toggle-notes="toggleNotes"
-          :on-completed="onClose"
-        />
+        <!-- inert sits inside the Hint: it applies to the flat tree, so wrapping the
+             Hint would make its own callout unclickable too. -->
+        <Hint
+          :active="tourStep === 7"
+          text="Status en acties"
+          :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien).\nEn je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
+          placement="auto"
+          @close="emit('tourClose', $event)"
+        >
+          <div :inert="demo">
+            <CardActions
+              :card="card"
+              :show-notes="showNotes"
+              :on-toggle-notes="toggleNotes"
+              :on-completed="onClose"
+            />
+          </div>
+        </Hint>
       </div>
     </div>
 

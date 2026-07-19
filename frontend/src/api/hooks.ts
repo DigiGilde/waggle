@@ -367,6 +367,22 @@ export function usePutSettings() {
   });
 }
 
+export function useMarkHintSeen() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (key: string) => api.post<Settings>('/api/settings/hints-seen', { key }),
+    // Optimistic: hide the hint immediately. No rollback on error - the dismissal
+    // sticks for this session; a later refetch may resurface it. That is fine.
+    onMutate: (key: string) => {
+      const prev = qc.getQueryData<Settings>(qk.settings);
+      if (prev && !prev.hints_seen.includes(key)) {
+        qc.setQueryData<Settings>(qk.settings, { ...prev, hints_seen: [...prev.hints_seen, key] });
+      }
+    },
+    onSuccess: (data) => qc.setQueryData(qk.settings, data),
+  });
+}
+
 export function useSyncStatus(): UseQueryReturnType<SyncStatus, Error> {
   return useQuery({
     queryKey: qk.syncStatus,

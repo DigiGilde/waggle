@@ -10,23 +10,17 @@ const router = useRouter();
 const me = useMe();
 const acceptTerms = useAcceptTerms();
 
-// True once the user already accepted the terms (e.g. when they re-visit
-// /welkom directly after acceptance). The form is then read-only.
+// Mutually exclusive: accepting swaps the disclaimer out for the connect step.
 const alreadyAccepted = computed(() => me.data.value?.terms_accepted === true);
-
-// Show the Mattermost connection step once terms are accepted.
 const showConnectStep = computed(() => alreadyAccepted.value);
 
 // Checkbox state for the disclaimer confirmation.
 const understood = ref(false);
-const checkboxChecked = computed(() => alreadyAccepted.value || understood.value);
 
 async function handleAccept() {
   if (!understood.value || alreadyAccepted.value) return;
   await acceptTerms.mutateAsync({ version: 1 });
-  // Stay on /welkom to show the Mattermost connect step. showConnectStep
-  // will become true as soon as the me query refetches (invalidated by
-  // useAcceptTerms onSuccess hook).
+  // Stay on /welkom; the me query refetch flips us to the connect step.
 }
 
 function onConnected() {
@@ -43,7 +37,7 @@ function onConnected() {
       </nldd-title>
       <nldd-spacer size="32" direction="vertical" />
 
-      <nldd-card>
+      <nldd-card v-if="!alreadyAccepted">
         <div :class="$style.panel">
           <nldd-title size="4">
             <h2>Eerst even aandacht voor de risico's</h2>
@@ -68,15 +62,15 @@ function onConnected() {
           <div :class="$style.acceptRow">
             <nldd-checkbox-field
               label="Ik begrijp deze risico's"
-              :checked="checkboxChecked"
-              :disabled="alreadyAccepted || acceptTerms.isPending.value"
+              :checked="understood"
+              :disabled="acceptTerms.isPending.value"
               @change="(e: Event) => understood = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
             />
 
             <nldd-button
               variant="primary"
-              :text="alreadyAccepted ? 'Geaccepteerd' : (acceptTerms.isPending.value ? 'Accepteren...' : 'Accepteren')"
-              :disabled="alreadyAccepted || !understood || acceptTerms.isPending.value"
+              :text="acceptTerms.isPending.value ? 'Accepteren...' : 'Accepteren'"
+              :disabled="!understood || acceptTerms.isPending.value"
               @click="handleAccept"
             ></nldd-button>
 
@@ -88,7 +82,6 @@ function onConnected() {
       </nldd-card>
 
       <template v-if="showConnectStep">
-        <nldd-spacer size="32" direction="vertical" />
 
         <nldd-card>
           <div :class="$style.panel">
@@ -103,13 +96,15 @@ function onConnected() {
             <AccountPanel
               provider="mattermost"
               @connected="onConnected"
-            />
-
-            <nldd-button
-              variant="neutral-transparent"
-              text="Sla over voor nu"
-              @click="router.replace('/')"
-            />
+            >
+              <template #secondary-action>
+                <nldd-button
+                  variant="neutral-tinted"
+                  text="Sla over voor nu"
+                  @click="router.replace('/')"
+                />
+              </template>
+            </AccountPanel>
           </div>
         </nldd-card>
       </template>

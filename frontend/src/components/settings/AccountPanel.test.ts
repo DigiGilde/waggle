@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
 import type { AccountStatus } from '../../types/api';
 import AccountPanel from './AccountPanel.vue';
@@ -13,9 +13,16 @@ vi.mock('../../api/hooks', () => ({
   useUpdateAccount: vi.fn(),
   useDeleteAccount: vi.fn(),
   useTriggerAccountSync: vi.fn(),
+  useSettings: vi.fn(),
+  useMarkHintSeen: vi.fn(),
+}));
+
+vi.mock('../../composables/useHint', () => ({
+  useHint: vi.fn(),
 }));
 
 import * as hooks from '../../api/hooks';
+import * as hintComposable from '../../composables/useHint';
 
 function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
   return {
@@ -69,6 +76,10 @@ describe('AccountPanel', () => {
     vi.mocked(hooks.useMattermostAccounts).mockReturnValue(
       makeMattermostAccountsMock([]) as ReturnType<typeof hooks.useMattermostAccounts>,
     );
+    (hintComposable.useHint as Mock).mockReturnValue({
+      active: computed(() => true),
+      dismiss: vi.fn(),
+    });
   });
 
   it('shows the create-form open by default when no servers are connected', () => {
@@ -212,5 +223,15 @@ describe('AccountPanel', () => {
     expect(updateMock.mutate).toHaveBeenCalled();
     const callArg = updateMock.mutate.mock.calls[0][0] as { id: string };
     expect(callArg.id).toBe('acc-9');
+  });
+
+  it('shows the token hint when no account is connected', () => {
+    vi.mocked(hooks.useMattermostAccounts).mockReturnValue(
+      makeMattermostAccountsMock([]) as ReturnType<typeof hooks.useMattermostAccounts>,
+    );
+    const wrapper = mount(AccountPanel, { props: { provider: 'mattermost' } });
+    const hint = wrapper.findComponent({ name: 'Hint' });
+    expect(hint.exists()).toBe(true);
+    expect(hint.props('active')).toBe(true);
   });
 });

@@ -22,6 +22,8 @@ import ImageLightbox from './ImageLightbox.vue';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 import { initials } from './cardViewUtils';
 import type { CardRowConfig, CardRowActionCtx, CardRowBuckets } from './cardListConfig';
+import Hint from '../hints/Hint.vue';
+import { isOnboardingCard } from '../../lib/onboardingCard';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -33,6 +35,13 @@ const props = defineProps<{
   isDragging?: boolean;
   posInSet?: number;
   setSize?: number;
+  actionsHintActive?: boolean;
+  rowHintActive?: boolean;
+}>();
+
+const emit = defineEmits<{
+  actionsHintClose: [reason: string];
+  rowHintClose: [reason: string];
 }>();
 
 const markViewed = useMarkViewed();
@@ -246,6 +255,9 @@ const ariaLabel = computed(() =>
   }),
 );
 
+// The tour's own card: visible, pointed at, but none of its controls do anything.
+const isDemo = computed(() => isOnboardingCard(props.card));
+
 const isDimmed = computed(() => {
   if (props.config.bodyStyleVariant === 'inbox') return isCompleted.value;
   return isRead.value;
@@ -253,6 +265,13 @@ const isDimmed = computed(() => {
 </script>
 
 <template>
+  <Hint
+    :active="!!rowHintActive"
+    text="Open het gesprek"
+    supporting-text="Klik een kaart om het bericht te openen."
+    placement="auto"
+    @close="emit('rowHintClose', $event)"
+  >
   <CardShell
     :class="isDimmed ? (config.bodyStyleVariant === 'inbox' ? $style.completed : $style.rowRead) : ''"
     :is-dragging="isDragging"
@@ -302,7 +321,14 @@ const isDimmed = computed(() => {
           <span>wordt opgeruimd</span>
         </span>
 
-        <div :class="$style.cardActions">
+        <Hint
+          :active="!!actionsHintActive"
+          text="Snelle acties"
+          supporting-text="Hiermee zet je een bericht snel op voltooid, plan je het in, plaats je het op de backlog, of open je het in Mattermost."
+          placement="auto"
+          @close="emit('actionsHintClose', $event)"
+        >
+        <div :class="$style.cardActions" :inert="isDemo">
           <template v-for="action in config.quickActions" :key="action.key">
             <button
               v-if="action.show(buildCtx())"
@@ -333,6 +359,7 @@ const isDimmed = computed(() => {
             <nldd-icon name="square-arrow-right-top" size="sm" />
           </a>
         </div>
+        </Hint>
       </header>
 
       <div :class="$style.metaRow">
@@ -417,6 +444,13 @@ const isDimmed = computed(() => {
             :server-url="serverBadge?.url"
           />
         </span>
+        <Hint
+          :active="!!actionsHintActive"
+          text="Snelle acties"
+          supporting-text="Hiermee zet je een bericht snel op voltooid, plan je het in, plaats je het op de backlog, of open je het in Mattermost."
+          placement="auto"
+          @close="emit('actionsHintClose', $event)"
+        >
         <div :class="$style.rowActions">
           <template v-for="action in config.quickActions" :key="action.key">
             <button
@@ -448,6 +482,7 @@ const isDimmed = computed(() => {
             <nldd-icon name="square-arrow-right-top" size="sm" />
           </a>
         </div>
+        </Hint>
       </div>
 
       <div :class="$style.rowMeta">
@@ -500,6 +535,7 @@ const isDimmed = computed(() => {
       @close="closeMentionPopover"
     />
   </CardShell>
+  </Hint>
 </template>
 
 <style module>

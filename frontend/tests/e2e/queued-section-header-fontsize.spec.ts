@@ -99,8 +99,10 @@ test('QueuedSection header font-size matches SortableSection header', async ({ p
     const queuedToggle = page
       .locator('section[aria-label="Wacht op verzending"] > button')
       .first();
+    // Not a direct child: the toggle sits inside the header row, wrapped in the
+    // tour's coach-mark anchor.
     const sortableToggle = page
-      .locator('section[aria-label="Nog te lezen"] > button')
+      .locator('section[aria-label="Nog te lezen"] button')
       .first();
     await expect(queuedToggle).toBeVisible();
     await expect(sortableToggle).toBeVisible();

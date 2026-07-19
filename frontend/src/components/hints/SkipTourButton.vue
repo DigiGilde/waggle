@@ -1,0 +1,27 @@
+<script setup lang="ts">
+defineOptions({ name: 'SkipTourButton' });
+
+const emit = defineEmits<{ skip: [] }>();
+</script>
+
+<template>
+  <div :class="$style.dock">
+    <nldd-button
+      variant="neutral-tinted"
+      text="Rondleiding overslaan"
+      @click="emit('skip')"
+    />
+  </div>
+</template>
+
+<style module>
+/* Above the card modal (z-index 100): steps 5-8 run inside it, and that is exactly
+   where you must still be able to get out. */
+.dock {
+  position: fixed;
+  bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 200;
+}
+</style>

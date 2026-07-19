@@ -5,12 +5,22 @@ import { useRouter } from 'vue-router';
 import { useLogout } from '../../api/hooks';
 import { TRACK_ICON } from '../../lib/cardIcons';
 import { useSearchOverlay } from '../../stores/searchOverlay';
+import Hint from '../hints/Hint.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 
 defineProps<{
   /** Whether to include the "Zoeken" item in the dropdown. Pages without
    *  searchable content (Settings) should pass `false`. */
   showSearch?: boolean;
+  /** When true, shows a coach-mark anchored to the menu trigger. */
+  hintActive?: boolean;
+}>();
+
+const emit = defineEmits<{
+  hintClose: [reason: string];
+  /** Fires when the dropdown closes. The inbox tour waits for this before
+   *  advancing to step 2, so its coach-mark never lands behind the open menu. */
+  menuClosed: [];
 }>();
 
 const router = useRouter();
@@ -39,6 +49,7 @@ function toggle() {
 function onMenuToggle(e: Event) {
   const ev = e as ToggleEvent;
   open.value = ev.newState === 'open';
+  if (ev.newState !== 'open') emit('menuClosed');
 }
 
 function onMenuSelect(e: Event) {
@@ -78,24 +89,32 @@ onBeforeUnmount(() => {
 
 <template>
   <header :class="$style.header">
-    <button
-      ref="triggerRef"
-      type="button"
-      :class="$style.trigger"
-      :aria-expanded="open"
-      aria-haspopup="menu"
-      aria-label="Waggle-menu"
-      @click="toggle"
+    <Hint
+      :active="!!hintActive"
+      text="Het menu en zoeken"
+      supporting-text="Inbox, leeslijst, instellingen en zoeken zitten hier - of druk op / om direct te zoeken."
+      placement="bottom"
+      @close="emit('hintClose', $event)"
     >
-      <span :class="$style.logo" aria-hidden="true">W</span>
-      <span :class="$style.wordmark" aria-hidden="true">aggle</span>
-      <nldd-icon
-        name="chevron-down"
-        :class="[$style.chevron, open ? $style.chevronOpen : '']"
-        size="md"
-        aria-hidden="true"
-      />
-    </button>
+      <button
+        ref="triggerRef"
+        type="button"
+        :class="$style.trigger"
+        :aria-expanded="open"
+        aria-haspopup="menu"
+        aria-label="Waggle-menu"
+        @click="toggle"
+      >
+        <span :class="$style.logo" aria-hidden="true">W</span>
+        <span :class="$style.wordmark" aria-hidden="true">aggle</span>
+        <nldd-icon
+          name="chevron-down"
+          :class="[$style.chevron, open ? $style.chevronOpen : '']"
+          size="md"
+          aria-hidden="true"
+        />
+      </button>
+    </Hint>
     <nldd-menu
       ref="menuRef"
       placement="bottom"

@@ -34,6 +34,11 @@ from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+# Only mounted when WAGGLE_DEV_SYNTHETIC_AUTH=1 (see create_app). Not registering
+# them keeps the passwordless routes out of the schema and off the URL space
+# entirely, rather than answering 404 from inside the handler.
+dev_router = APIRouter(prefix="/api/auth", tags=["dev"], include_in_schema=False)
 limiter = Limiter(key_func=get_remote_address)
 
 logger = logging.getLogger(__name__)
@@ -419,7 +424,7 @@ async def me(
         ).scalar_one_or_none()
         result: dict = {
             "authenticated": True,
-            "terms_accepted": True,
+            "terms_accepted": synth_user is not None and synth_user.terms_accepted_at is not None,
         }
         if synth_user is not None:
             result["user_id"] = synth_user.id
@@ -463,7 +468,7 @@ async def me(
     return result
 
 
-@router.post("/login")
+@dev_router.post("/login")
 async def dev_password_login(
     response: Response,
     settings: Annotated[Settings, Depends(settings_dep)],
@@ -476,13 +481,7 @@ async def dev_password_login(
     the legacy {"sub": "waggle-user"} payload which require_user resolves to
     the synthetic dev-user via the same dev-fallback path.
 
-    Returns 404 in production so the endpoint is invisible there.
     """
-    if not settings.dev_synthetic_auth:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="not found",
-        )
     # Loud on purpose: this mints a passwordless session. It must only ever
     # appear in dev/test logs - a single line in a production log stream is an
     # incident signal (the Settings validator already vetoes prod+flag).
@@ -508,7 +507,7 @@ class _DevSwitchBody(BaseModel):
     user: str
 
 
-@router.post("/dev-switch")
+@dev_router.post("/dev-switch")
 async def dev_switch_user(
     body: _DevSwitchBody,
     response: Response,
@@ -517,13 +516,10 @@ async def dev_switch_user(
 ) -> dict:
     """Dev-only: switch the active synthetic user (build-gated UI calls this).
 
-    Same gate as the passwordless dev-login: 404 in production. The chosen
-    persona must be in the fixed DEV_SYNTHETIC_USERS allowlist - it cannot
-    name an arbitrary user. The target row is created on demand so switching
-    works even before `just dev-seed` has run for that persona.
+    The chosen persona must be in the fixed DEV_SYNTHETIC_USERS allowlist - it
+    cannot name an arbitrary user. The target row is created on demand so
+    switching works even before `just dev-seed` has run for that persona.
     """
-    if not settings.dev_synthetic_auth:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not found")
 
     from ..config import synthetic_user_by_key
 
@@ -566,6 +562,25 @@ async def dev_switch_user(
         path="/",
     )
     return {"user": persona["key"]}
+
+
+@dev_router.post("/dev-reset-terms")
+async def dev_reset_terms(
+    payload: Annotated[dict, Depends(require_session)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> dict:
+    """Dev-only: clear the current synthetic user's terms so /welkom shows again."""
+    from ..config import synthetic_sub_for
+
+    user = (
+        await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
+    ).scalar_one_or_none()
+    if user is not None:
+        user.terms_accepted_at = None
+        user.terms_version = None
+        await session.commit()
+    return {"reset": True}
 
 
 def _reset_lockout_for_tests() -> None:

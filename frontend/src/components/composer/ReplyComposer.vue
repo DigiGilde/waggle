@@ -24,6 +24,7 @@ import LinkBar from './LinkBar.vue';
 import EmojiPicker from './EmojiPicker.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
+import Hint from '../hints/Hint.vue';
 import ScheduledStripModal from '../scheduling/ScheduledStripModal.vue';
 
 type State = 'idle' | 'typing' | 'sending' | 'sent';
@@ -37,6 +38,10 @@ export interface ReplyComposerProps {
   /** MM account of the card; threaded to the mention autocomplete so it can
    * load candidate avatars via the account-scoped proxy. */
   accountId?: string | null;
+  /** Tour coach-mark on the send button (the tour explains sending from here). */
+  hintActive?: boolean;
+  hintText?: string;
+  hintSupportingText?: string;
 }
 
 interface SentSnapshot {
@@ -46,6 +51,7 @@ interface SentSnapshot {
 }
 
 const props = defineProps<ReplyComposerProps>();
+const emit = defineEmits<{ hintClose: [reason: string] }>();
 
 const draft = useReplyDraft(props.cardId);
 const { files, addFile, removeFile, retry } = useFileUpload(props.cardId);
@@ -461,20 +467,28 @@ function handleWrapperClick(e: MouseEvent): void {
         />
       </div>
       <SavedIndicator :error="draftSync.error.value" />
-      <SendButton
-        :on-send="handleSend"
-        :on-schedule="handleSchedule"
-        :disabled="!canSend || isSending"
-        :is-sending="isSending"
-        :card-completion-style="cardTrack === 'reading_list' ? 'gelezen' : 'voltooid'"
-        :schedule-disabled-reason="
-          !draft.text.value.trim()
-            ? 'Schrijf eerst een bericht'
-            : files.length > 0
-              ? 'Bijlagen worden nog niet ondersteund bij ingeplande berichten'
-              : undefined
-        "
-      />
+      <Hint
+        :active="!!hintActive"
+        :text="hintText ?? ''"
+        :supporting-text="hintSupportingText"
+        placement="auto"
+        @close="emit('hintClose', $event)"
+      >
+        <SendButton
+          :on-send="handleSend"
+          :on-schedule="handleSchedule"
+          :disabled="!canSend || isSending"
+          :is-sending="isSending"
+          :card-completion-style="cardTrack === 'reading_list' ? 'gelezen' : 'voltooid'"
+          :schedule-disabled-reason="
+            !draft.text.value.trim()
+              ? 'Schrijf eerst een bericht'
+              : files.length > 0
+                ? 'Bijlagen worden nog niet ondersteund bij ingeplande berichten'
+                : undefined
+          "
+        />
+      </Hint>
     </div>
   </div>
 </template>

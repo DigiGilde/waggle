@@ -24,10 +24,16 @@ const props = defineProps<{
   /** Extra cards used only for QueuedSection context lookup (inbox only). */
   contextCards?: Card[];
   config: CardListViewConfig;
+  sectionHintActive?: boolean;
+  actionsHintActive?: boolean;
+  rowHintActive?: boolean;
 }>();
 
 const emit = defineEmits<{
   openCard: [id: string];
+  sectionHintClose: [reason: string];
+  actionsHintClose: [reason: string];
+  rowHintClose: [reason: string];
 }>();
 
 // ---------------------------------------------------------------------------
@@ -71,6 +77,17 @@ const partitioned = computed(() => {
 const cardSectionDefs = computed(() =>
   props.config.sections.filter((s): s is CardSectionDef => s.kind === 'cards'),
 );
+
+const firstCardSection = computed(() =>
+  cardSectionDefs.value.find((d) => d.pick(partitioned.value).length > 0),
+);
+// Steps 3 and 4 anchor to a real card, so they follow the cards; step 2 explains a
+// specific section and stays put even when it is empty.
+const hintSectionKey = computed(() => props.config.hintSectionKey ?? firstCardSection.value?.key);
+const firstCardId = computed(() => {
+  const def = firstCardSection.value;
+  return def ? def.pick(partitioned.value)[0]?.id : undefined;
+});
 
 // ---------------------------------------------------------------------------
 // Scheduled posts
@@ -176,6 +193,10 @@ function renderCard(sectionCards: Card[]) {
       onOpen: () => emit('openCard', id),
       posInSet,
       setSize,
+      actionsHintActive: !!props.actionsHintActive && id === firstCardId.value,
+      rowHintActive: !!props.rowHintActive && id === firstCardId.value,
+      onActionsHintClose: (reason: string) => emit('actionsHintClose', reason),
+      onRowHintClose: (reason: string) => emit('rowHintClose', reason),
     });
   };
 }
@@ -224,6 +245,10 @@ function renderCard(sectionCards: Card[]) {
               :render-item="renderCard(sectionDef.pick(partitioned))"
               :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
               :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
+              :hint-active="!!sectionHintActive && sectionDef.key === hintSectionKey"
+              hint-text="Secties"
+              :hint-supporting-text="`Hier groepeer je berichten, zodat je focus kan houden op het werk.\nSleep berichten omhoog als je ze meer urgentie wilt geven.\nSecties kun je in en uitklappen.`"
+              @hint-close="emit('sectionHintClose', $event)"
             >
               <template #icon><nldd-icon :name="sectionDef.icon" size="sm" /></template>
             </SortableSection>

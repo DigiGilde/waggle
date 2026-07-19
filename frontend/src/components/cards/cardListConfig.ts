@@ -126,6 +126,10 @@ export type SectionDef =
 
 export interface CardListViewConfig {
   sections: SectionDef[];
+  // Section the tour's section-hint anchors to. Fixed rather than "first non-empty"
+  // so the hint keeps explaining the same section; a newcomer's cards all land in
+  // "nieuw", and the hint would otherwise drift there.
+  hintSectionKey?: string;
   collapseDefaults: Record<string, boolean>;
   buildSections: (filtered: Card[], nowMs: number) => Record<string, Card[]>;
   scheduledScope: 'all' | 'own-cards';
@@ -293,6 +297,7 @@ function buildInboxSections(filtered: Card[], nowMs: number): Record<string, Car
 }
 
 export const inboxCardListConfig: CardListViewConfig = {
+  hintSectionKey: 'doe-nu',
   sections: [
     { kind: 'problems' },
     {
