@@ -1,7 +1,7 @@
 """composite tenant fks on outgoing_posts
 
 Revision ID: d9126cb3b4d3
-Revises: 3d025601e502
+Revises: c1f0a7d92b41
 Create Date: 2026-07-12 14:23:39.822135
 
 Makes the owner of an outgoing post a database guarantee instead of an application
@@ -23,7 +23,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "d9126cb3b4d3"
-down_revision: Union[str, Sequence[str], None] = "3d025601e502"
+down_revision: Union[str, Sequence[str], None] = "c1f0a7d92b41"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

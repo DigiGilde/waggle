@@ -41,7 +41,7 @@ from waggle.config import get_settings
 from waggle.models import Base
 
 # The revision under test, and the one it upgrades from.
-_BEFORE = "3d025601e502"
+_BEFORE = "c1f0a7d92b41"
 _COMPOSITE_FKS = "d9126cb3b4d3"
 
 # A database this test is allowed to wipe. CI creates `waggle_migrations`.
