@@ -1,5 +1,6 @@
 """FastAPI app factory."""
 
+import logging
 import os
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
@@ -32,6 +33,8 @@ from .api.middleware import make_origin_middleware
 from .config import get_settings
 from .logging_config import configure_logging
 from .sync_runner import lifespan
+
+logger = logging.getLogger(__name__)
 
 STATIC_DIR_ENV = "WAGGLE_STATIC_DIR"
 
@@ -67,6 +70,29 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
         raise RuntimeError(
             "WAGGLE_DEV_ALLOW_INSECURE_BASE_URL must not be enabled when "
             "WAGGLE_ENVIRONMENT=production (SSRF guard bypass)."
+        )
+
+    # In production the redirect_uri and post-logout URLs must be absolute and
+    # trusted. Without an explicit public_host, get_public_host() falls back to
+    # the request Host header (client-controlled). Fail-fast when OIDC is
+    # configured but public_host is not.
+    if settings.environment == "production" and settings.oidc_issuer and not settings.public_host:
+        raise RuntimeError(
+            "WAGGLE_PUBLIC_HOST must be set when WAGGLE_ENVIRONMENT=production "
+            "and OIDC is configured (redirect_uri must not depend on the Host header)."
+        )
+
+    # No minimum assurance level (eIDAS LoA) is enforced unless
+    # WAGGLE_OIDC_REQUIRED_ACR is set; warn so accepting any LoA in production is
+    # a deliberate choice, not an oversight.
+    if (
+        settings.environment == "production"
+        and settings.oidc_issuer
+        and not settings.oidc_required_acr
+    ):
+        logger.warning(
+            "OIDC configured without WAGGLE_OIDC_REQUIRED_ACR: no minimum "
+            "assurance level (eIDAS LoA) is enforced on logins."
         )
 
     app = FastAPI(

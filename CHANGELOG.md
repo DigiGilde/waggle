@@ -66,6 +66,13 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Productie weigert te starten zonder `WAGGLE_PUBLIC_HOST` als OIDC aan staat:
+  de redirect- en post-logout-URL mogen niet van de (spoofbare) Host-header
+  afhangen.
+- Backchannel-logout heeft nu een rate-limit (60/min in productie).
+- Opstart-waarschuwing als OIDC in productie draait zonder
+  `WAGGLE_OIDC_REQUIRED_ACR`: er wordt dan geen minimaal betrouwbaarheidsniveau
+  (eIDAS LoA) afgedwongen.
 - `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
   pip-audit-gate op elke PR afging. Transitief via `typer`.
 - Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export

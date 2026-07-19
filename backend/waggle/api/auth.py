@@ -277,7 +277,12 @@ async def logout(
 
 
 @router.post("/backchannel-logout")
+@limiter.limit(
+    "60/minute",
+    exempt_when=lambda: get_settings().environment != "production",
+)
 async def backchannel_logout(
+    request: Request,
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
     logout_token: Annotated[str, Form()],
