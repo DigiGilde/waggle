@@ -5,6 +5,12 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Onder de motorkap
+
+- Uitloggen beëindigt nu ook de centrale Keycloak-sessie: de app navigeert
+  top-level naar het end-session-endpoint (RP-initiated logout) i.p.v. via een
+  fetch-redirect, zodat de volgende inlog niet stil via SSO doorgaat.
+
 ### Bijlagen: previews en grotere kaartjes
 
 - Niet-afbeelding-bijlagen zijn nu grotere kaartjes in een grid (met type-icoon,
