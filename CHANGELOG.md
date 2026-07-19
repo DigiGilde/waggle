@@ -69,6 +69,10 @@ gedocumenteerd.
 - Uitloggen beëindigt nu ook de centrale Keycloak-sessie: de app navigeert
   top-level naar het end-session-endpoint (RP-initiated logout) i.p.v. via een
   fetch-redirect, zodat de volgende inlog niet stil via SSO doorgaat.
+- De onboarding-datamigratie faalde op Postgres: een tekstvergelijking op de
+  json-kolom `hints_seen` kent daar geen `=`-operator, en de migratie draait bij
+  het opstarten - een deploy zou de pod niet laten booten. Herschreven met
+  getypte constructen die op SQLite én Postgres werken.
 - `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
   pip-audit-gate op elke PR afging. Transitief via `typer`.
 - Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
