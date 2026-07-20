@@ -5,27 +5,9 @@ gedocumenteerd.
 
 ## [Unreleased]
 
-### Onboarding
+## [v2026.7.20]
 
-- Onboarding-hints herontworpen: token-hint op het token-veld en een 8-staps
-  inbox-rondleiding (menu, secties, snelle acties, kaart openen, thread,
-  antwoorden, status en acties, verzenden).
-- De rondleiding zet er tijdelijk een voorbeeldbericht bovenaan, zodat er altijd
-  iets is om naar te wijzen - ook met een lege "Doe nu". Het verdwijnt zodra je
-  de rondleiding afrondt of overslaat.
-- "Rondleiding overslaan" staat als knop onderin beeld, op desktop en mobiel.
-- Bestaande gebruikers met een gekoppelde server krijgen de rondleiding niet
-  alsnog te zien (datamigratie).
-
-### Onder de motorkap
-
-- OIDC-inloggen blijft werken tijdens Keycloak-sleutelrotatie: de JWKS wordt
-  bij een onbekende sleutel-id direct herophaald i.p.v. tot een uur te falen.
-- OIDC-tokenvalidatie gehard: asymmetrische-algoritme-allowlist, `sub` en `exp`
-  verplicht, en malformed tokens worden netjes geweigerd i.p.v. een
-  onafgehandelde 500.
-
-### Bijlagen: previews en grotere kaartjes
+### Bijlagen: previews van bestanden en grotere kaartjes
 
 - Niet-afbeelding-bijlagen zijn nu grotere kaartjes in een grid (met type-icoon,
   naam op leesbare grootte, bestandsgrootte en een aparte download-knop) in
@@ -37,6 +19,17 @@ gedocumenteerd.
   sandbox-preview (scripts/grafieken werken, maar het bestand kan niet bij je
   sessie). Los te downloaden, of - met waarschuwing - buiten de sandbox in een
   nieuw tabblad te openen.
+
+### Onboarding
+
+- Onboarding-hints: token-hint op het token-veld en een 8-staps
+  inbox-rondleiding (menu, secties, snelle acties, kaart openen, thread,
+  antwoorden, status en acties, verzenden).
+- De rondleiding komt met een voorbeeldbericht zodat er altijd iets is om
+  naar te wijzen - ook met een lege "Doe nu". Het verdwijnt zodra je
+  de rondleiding afrondt of overslaat.
+- Bestaande gebruikers met een gekoppelde server krijgen de rondleiding niet
+  alsnog te zien (datamigratie).
 
 ### Verbeterd
 
@@ -74,34 +67,35 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
-- Productie weigert te starten zonder `WAGGLE_PUBLIC_HOST` als OIDC aan staat:
-  de redirect- en post-logout-URL mogen niet van de (spoofbare) Host-header
-  afhangen.
-- Backchannel-logout heeft nu een rate-limit (60/min in productie).
-- Uitloggen beëindigt nu ook de centrale Keycloak-sessie: de app navigeert
-  top-level naar het end-session-endpoint (RP-initiated logout) i.p.v. via een
-  fetch-redirect, zodat de volgende inlog niet stil via SSO doorgaat.
-- De onboarding-datamigratie faalde op Postgres: een tekstvergelijking op de
-  json-kolom `hints_seen` kent daar geen `=`-operator, en de migratie draait bij
-  het opstarten - een deploy zou de pod niet laten booten. Herschreven met
-  getypte constructen die op SQLite én Postgres werken.
-- `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
-  pip-audit-gate op elke PR afging. Transitief via `typer`.
-- Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
-  vallen die `markdown-it` importeert, waardoor de build en alle composer-tests
-  breken. Geblokkeerd tot markdown-it meegaat.
-- De dev-only endpoints (wachtwoordloze login, gebruiker wisselen, onboarding
-  resetten) bestaan in productie niet meer: ze worden alleen geregistreerd als
-  de dev-vlag aanstaat, en die vlag weigert de app te starten in productie.
 - De uitgaande wachtrij kan geen bericht meer versturen met het Mattermost-token
   van een andere gebruiker. `outgoing_posts` heeft nu composite foreign keys naar
   de kaart en het account van de eigenaar, en de runner leest de afzender van de
   rij in plaats van van de kaart. Niet exploiteerbaar, maar de garantie zat in een
   gewoonte in plaats van in het schema.
+- Uitloggen beëindigt nu ook de centrale Keycloak-sessie: de app navigeert
+  top-level naar het end-session-endpoint (RP-initiated logout) i.p.v. via een
+  fetch-redirect, zodat de volgende inlog niet stil via SSO doorgaat.
+- Backchannel-logout heeft nu een rate-limit (60/min in productie).
+- OIDC-inloggen blijft werken tijdens Keycloak-sleutelrotatie: de JWKS wordt
+  bij een onbekende sleutel-id direct herophaald i.p.v. tot een uur te falen.
+- OIDC-tokenvalidatie gehard: asymmetrische-algoritme-allowlist, `sub` en `exp`
+  verplicht, en malformed tokens worden netjes geweigerd i.p.v. een
+  onafgehandelde 500.
+- Productie weigert te starten zonder `WAGGLE_PUBLIC_HOST` als OIDC aan staat:
+  de redirect- en post-logout-URL mogen niet van de (spoofbare) Host-header
+  afhangen. Op ZAD staat deze variabele al automatisch goed.
+- De dev-only endpoints (wachtwoordloze login, gebruiker wisselen, onboarding
+  resetten) bestaan in productie niet meer: ze worden alleen geregistreerd als
+  de dev-vlag aanstaat.
 - Alembic-migraties worden voortaan getest: `upgrade`, `downgrade` en opnieuw
   `upgrade` op zowel SQLite als Postgres, met een controle dat het gemigreerde
   schema overeenkomt met de modellen. De testsuite bouwde haar schema rechtstreeks
   uit de modellen, dus een kapotte of ontbrekende revisie bleef groen.
+- `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
+  pip-audit-gate op elke PR afging. Transitief via `typer`.
+- Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
+  vallen die `markdown-it` importeert, waardoor de build en alle composer-tests
+  breken. Geblokkeerd tot markdown-it meegaat.
 - Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
   (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
   Geblokkeerd tot beide tools 7 ondersteunen.
@@ -112,12 +106,9 @@ gedocumenteerd.
 - De file-proxy serveert HTML-previews met een strikte CSP (`sandbox
   allow-scripts` + geen netwerk) en `X-Frame-Options: SAMEORIGIN`, zodat een
   rapport rendert maar niet bij je sessie kan of gegevens kan exfiltreren.
-- NLDD design-system naar 0.8.65: popovers en menu's flitsen niet meer kort op
+- NLDD design-system naar 0.8.69: popovers en menu's flitsen niet meer kort op
   een default-positie voordat ze geplaatst worden, en de pagina blijft verborgen
   tot de web-components geladen zijn (geen flash of unstyled content).
-- `frontend/package-lock.json` was niet in sync (de `emojibase`-peer van
-  `emojibase-data` ontbrak), waardoor `npm ci` in de node-24 container-build
-  faalde. Lockfile geregenereerd zodat de `build (frontend)`-CI weer slaagt.
 - npm >= 11 vastgelegd (`engines` in `package.json` + Renovate `constraints`)
   zodat de lockfile niet opnieuw scheef raakt: npm < 11 gooit `emojibase` uit
   `package-lock.json`, wat Renovate's lockfile-onderhoud liet afbreken
@@ -125,12 +116,12 @@ gedocumenteerd.
 - De `e2e`-CI-job wacht niet meer op `frontend-test`; hij bouwt zijn eigen
   frontend en deelt er niets mee. De jobs draaien nu parallel, wat de langste
   CI-stap eerder laat starten.
-- Renovate brak elke run af (`lockfile-error`) en werkte daardoor het
-  dependency-dashboard niet meer bij: npm weigert de `overrides` als
-  lockfile-update (`EOVERRIDE`, nu `rangeStrategy: bump`) en de digest-pin-regel
-  raakte ook `backend/.python-version`, dat geen digest kan bevatten.
 - Renovate-config opgeschoond: `forgejo`-platform, Python-groep op `pep621` (de
   `uv`-manager bestaat niet) en de dubbele regex-manager voor `zad-actions` weg.
+- Afhankelijkheids- en digest-bumps: TipTap 3.27.1 -> 3.28.0, linkify-it 5.0.2 +
+  markdown-it 14.3.0 (npm-overrides), uv -> 0.11.29, renovate-image -> 43.259.2,
+  dev-Keycloak 26.6 -> 26.7, nginx-unprivileged 1.31.2 -> 1.31.3 en verse
+  digest-pins voor Postgres 17 en Python 3.14.6.
 
 ## [v2026.6.30]
 
@@ -531,7 +522,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.6.30...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.7.20...main
+[v2026.7.20]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.20
 [v2026.6.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.30
 [v2026.6.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.28
 [v2026.6.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.16
