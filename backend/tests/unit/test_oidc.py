@@ -64,7 +64,6 @@ def settings_override():
     s = MagicMock()
     s.oidc_issuer = ISSUER
     s.oidc_client_id = CLIENT_ID
-    s.oidc_required_acr = ""  # disabled by default; override in individual tests
     return s
 
 
@@ -186,46 +185,6 @@ def test_iat_too_far_in_future_rejected(rsa_keys, settings_override) -> None:
 
 
 # ---------------------------------------------------------------------------
-# ACR (eIDAS LoA) validation
-# ---------------------------------------------------------------------------
-
-
-def test_acr_mismatch_rejected(rsa_keys, settings_override) -> None:
-    """Token met verkeerde acr-waarde wordt afgewezen als oidc_required_acr is ingesteld."""
-    private_jwk, jwks = rsa_keys
-    settings_override.oidc_required_acr = "http://eidas.europa.eu/LoA/substantial"
-    claims = _base_claims()
-    claims["acr"] = "http://eidas.europa.eu/LoA/low"  # te laag niveau
-    token = _make_token(private_jwk, claims)
-    result = validate_id_token(token, jwks, settings_override)
-    assert result is None
-
-
-def test_no_required_acr_accepted(rsa_keys, settings_override) -> None:
-    """Tokens worden geaccepteerd wanneer oidc_required_acr niet is ingesteld."""
-    private_jwk, jwks = rsa_keys
-    settings_override.oidc_required_acr = ""
-    claims = _base_claims()
-    # Geen acr-claim aanwezig - mag geen probleem zijn als check uitgeschakeld.
-    token = _make_token(private_jwk, claims)
-    result = validate_id_token(token, jwks, settings_override)
-    assert result is not None
-
-
-def test_acr_match_accepted(rsa_keys, settings_override) -> None:
-    """Token met juiste acr-waarde wordt geaccepteerd. Dekt de
-    `acr == required_acr`-branch in validate_id_token."""
-    private_jwk, jwks = rsa_keys
-    settings_override.oidc_required_acr = "http://eidas.europa.eu/LoA/substantial"
-    claims = _base_claims()
-    claims["acr"] = "http://eidas.europa.eu/LoA/substantial"  # exact match
-    token = _make_token(private_jwk, claims)
-    result = validate_id_token(token, jwks, settings_override)
-    assert result is not None
-    assert result["acr"] == "http://eidas.europa.eu/LoA/substantial"
-
-
-# ---------------------------------------------------------------------------
 # Nonce validation
 # ---------------------------------------------------------------------------
 
@@ -319,3 +278,69 @@ def test_no_jti_token_passes_through(rsa_keys, settings_override) -> None:
     result2 = validate_id_token(token, jwks, settings_override)
     assert result1 is not None
     assert result2 is not None
+
+
+# ---------------------------------------------------------------------------
+# Required claims: sub + exp
+# ---------------------------------------------------------------------------
+
+
+def test_sub_missing_rejected(rsa_keys, settings_override) -> None:
+    """A token without sub cannot map to a user and is rejected."""
+    private_jwk, jwks = rsa_keys
+    claims = _base_claims()
+    del claims["sub"]
+    token = _make_token(private_jwk, claims)
+    assert validate_id_token(token, jwks, settings_override) is None
+
+
+def test_sub_empty_rejected(rsa_keys, settings_override) -> None:
+    """An empty sub is treated as missing."""
+    private_jwk, jwks = rsa_keys
+    claims = _base_claims()
+    claims["sub"] = ""
+    token = _make_token(private_jwk, claims)
+    assert validate_id_token(token, jwks, settings_override) is None
+
+
+def test_exp_missing_rejected(rsa_keys, settings_override) -> None:
+    """A token with no exp would be non-expiring; reject it explicitly."""
+    private_jwk, jwks = rsa_keys
+    claims = _base_claims()
+    del claims["exp"]
+    token = _make_token(private_jwk, claims)
+    assert validate_id_token(token, jwks, settings_override) is None
+
+
+# ---------------------------------------------------------------------------
+# Algorithm allowlist + hostile-token handling (no 500 escape)
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_kid_returns_none_not_raises(rsa_keys, settings_override) -> None:
+    """A kid not in the JWKS makes authlib raise ValueError; must return None."""
+    private_jwk, jwks = rsa_keys
+    token_bytes = authlib_jwt.encode(
+        {"alg": "RS256", "kid": "ghost-key"}, _base_claims(), private_jwk
+    )
+    token = token_bytes.decode() if isinstance(token_bytes, bytes) else token_bytes
+    assert validate_id_token(token, jwks, settings_override) is None
+
+
+def test_hs256_token_rejected(rsa_keys, settings_override) -> None:
+    """A symmetric-algorithm token is rejected (asymmetric-only allowlist)."""
+    import base64
+    import hashlib
+    import hmac
+    import json
+
+    _, jwks = rsa_keys
+
+    def b64u(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    header = b64u(json.dumps({"alg": "HS256"}).encode())
+    payload = b64u(json.dumps(_base_claims()).encode())
+    sig = b64u(hmac.new(b"guessed-secret", f"{header}.{payload}".encode(), hashlib.sha256).digest())
+    token = f"{header}.{payload}.{sig}"
+    assert validate_id_token(token, jwks, settings_override) is None

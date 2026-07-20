@@ -180,3 +180,60 @@ async def test_login_endpoint_returns_501_without_oidc_config(client):
     """GET /api/auth/login returns 501 when OIDC is not configured."""
     r = await client.get("/api/auth/login", follow_redirects=False)
     assert r.status_code == 501
+
+
+# ---------------------------------------------------------------------------
+# _jwks_for_token: refetch exactly once on a kid-miss (Keycloak key rotation)
+# ---------------------------------------------------------------------------
+
+
+async def test_jwks_for_token_refetches_on_kid_miss():
+    from waggle.api import auth as auth_mod
+
+    old, new = MagicMock(name="old"), MagicMock(name="new")
+    with (
+        patch.object(auth_mod, "get_jwks", new_callable=AsyncMock, side_effect=[old, new]) as m,
+        patch.object(auth_mod, "jwks_missing_token_kid", return_value=True),
+    ):
+        result = await auth_mod._jwks_for_token(MagicMock(), "tok")
+    assert result is new
+    assert m.await_count == 2
+
+
+async def test_jwks_for_token_no_refetch_when_kid_present():
+    from waggle.api import auth as auth_mod
+
+    old = MagicMock(name="old")
+    with (
+        patch.object(auth_mod, "get_jwks", new_callable=AsyncMock, side_effect=[old]) as m,
+        patch.object(auth_mod, "jwks_missing_token_kid", return_value=False),
+    ):
+        result = await auth_mod._jwks_for_token(MagicMock(), "tok")
+    assert result is old
+    assert m.await_count == 1
+
+
+async def test_jwks_for_token_keeps_original_when_refetch_returns_none():
+    from waggle.api import auth as auth_mod
+
+    old = MagicMock(name="old")
+    with (
+        patch.object(auth_mod, "get_jwks", new_callable=AsyncMock, side_effect=[old, None]) as m,
+        patch.object(auth_mod, "jwks_missing_token_kid", return_value=True),
+    ):
+        result = await auth_mod._jwks_for_token(MagicMock(), "tok")
+    assert result is old
+    assert m.await_count == 2
+
+
+async def test_jwks_for_token_returns_none_when_jwks_unavailable():
+    from waggle.api import auth as auth_mod
+
+    with (
+        patch.object(auth_mod, "get_jwks", new_callable=AsyncMock, side_effect=[None]) as m,
+        patch.object(auth_mod, "jwks_missing_token_kid", return_value=True) as miss,
+    ):
+        result = await auth_mod._jwks_for_token(MagicMock(), "tok")
+    assert result is None
+    assert m.await_count == 1
+    miss.assert_not_called()

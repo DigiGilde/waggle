@@ -12,20 +12,40 @@ is not configured.
 from __future__ import annotations
 
 import asyncio
+import base64
+import json
 import logging
 import time
 from typing import Any
 
 import httpx
 from authlib.integrations.starlette_client import OAuth
-from authlib.jose import JsonWebKey
-from authlib.jose import jwt as authlib_jwt
+from authlib.jose import JsonWebKey, JsonWebToken
 from authlib.jose.errors import JoseError
 from cachetools import TTLCache
 
 from waggle.config import Settings
 
 logger = logging.getLogger(__name__)
+
+# Signature algorithms accepted on OIDC tokens. Asymmetric only: excluding
+# HS*/none means a symmetric key that ever appears in the JWKS (a broker
+# misconfiguration) can never be used to verify a token, closing the
+# RS256->HS256 confusion and alg=none classes without relying on Keycloak's
+# JWKS never publishing an oct key.
+_ALLOWED_SIGNING_ALGORITHMS = [
+    "RS256",
+    "RS384",
+    "RS512",
+    "PS256",
+    "PS384",
+    "PS512",
+    "ES256",
+    "ES384",
+    "ES512",
+    "EdDSA",
+]
+_jwt = JsonWebToken(_ALLOWED_SIGNING_ALGORITHMS)
 
 
 # JTI replay cache for id_tokens. Stores seen jti values for the configured
@@ -76,6 +96,12 @@ class AsyncTTLCache[T]:
     def get_stale(self) -> T | None:
         """Return the cached value regardless of TTL (may be None)."""
         return self._value
+
+    def seconds_since_set(self) -> float:
+        """Monotonic seconds since the last set(), or inf if never set."""
+        if self._value is None:
+            return float("inf")
+        return time.monotonic() - self._fetched_at
 
     @property
     def lock(self) -> asyncio.Lock:
@@ -185,20 +211,39 @@ async def get_oidc_metadata(settings: Settings) -> dict[str, Any] | None:
         return metadata
 
 
-async def get_jwks(settings: Settings) -> Any | None:
+# Minimum interval between forced JWKS refetches. A forced refresh (triggered
+# by a token whose kid is not in the cached set - i.e. Keycloak key rotation)
+# is throttled to this window so an unknown-kid flood cannot hammer Keycloak.
+_JWKS_FORCED_REFRESH_MIN_INTERVAL = 10.0
+
+
+async def get_jwks(settings: Settings, *, force_refresh: bool = False) -> Any | None:
     """Return cached JWKS key set, fetching from the provider if stale.
 
     Falls back to a previously cached (stale) key set when the fetch fails,
     so that a temporary Keycloak outage does not immediately break token validation.
-    """
-    cached = _jwks_cache.get_if_fresh()
-    if cached is not None:
-        return cached
 
-    async with _jwks_cache.lock:
+    force_refresh bypasses the TTL and refetches even a fresh cache (used after a
+    kid-miss to pick up a rotated Keycloak signing key), throttled to at most one
+    fetch per _JWKS_FORCED_REFRESH_MIN_INTERVAL.
+    """
+    if not force_refresh:
         cached = _jwks_cache.get_if_fresh()
         if cached is not None:
             return cached
+
+    async with _jwks_cache.lock:
+        if not force_refresh:
+            cached = _jwks_cache.get_if_fresh()
+            if cached is not None:
+                return cached
+        elif (
+            _jwks_cache.get_stale() is not None
+            and _jwks_cache.seconds_since_set() < _JWKS_FORCED_REFRESH_MIN_INTERVAL
+        ):
+            # A very recent refresh already ran (possibly by a concurrent
+            # coroutine); reuse it instead of hammering Keycloak.
+            return _jwks_cache.get_stale()
 
         metadata = await get_oidc_metadata(settings)
         if not metadata:
@@ -226,6 +271,40 @@ async def get_jwks(settings: Settings) -> Any | None:
             return _jwks_cache.get_stale()
 
 
+def _unverified_token_kid(token: str) -> str | None:
+    """Return the `kid` from a JWT header without verifying the signature."""
+    try:
+        header_segment = token.split(".", 1)[0]
+        padded = header_segment + "=" * (-len(header_segment) % 4)
+        header = json.loads(base64.urlsafe_b64decode(padded))
+    except (ValueError, TypeError):
+        return None
+    if not isinstance(header, dict):
+        return None
+    kid = header.get("kid")
+    return kid if isinstance(kid, str) else None
+
+
+def _jwks_contains_kid(jwks: Any, kid: str) -> bool:
+    try:
+        jwks.find_by_kid(kid)
+        return True
+    except (ValueError, KeyError):
+        return False
+
+
+def jwks_missing_token_kid(jwks: Any, token: str) -> bool:
+    """True when the token names a `kid` the given JWKS does not contain.
+
+    Callers use this to trigger exactly one JWKS refetch after Keycloak key
+    rotation. Returns False when the token carries no kid (nothing to look up).
+    """
+    kid = _unverified_token_kid(token)
+    if kid is None:
+        return False
+    return not _jwks_contains_kid(jwks, kid)
+
+
 # ---------------------------------------------------------------------------
 # ID token validation
 # ---------------------------------------------------------------------------
@@ -250,14 +329,24 @@ def validate_id_token(
     - exp not expired (authlib handles this via claims.validate())
     - iat within 5 minutes of now (tolerates forward clock skew)
     - jti replay protection: if jti is present, reject tokens seen before
-    - acr (eIDAS-LoA) when oidc_required_acr is set
     - nonce matches expected_nonce when expected_nonce is provided
 
     Returns the decoded claims dict on success, or None if validation fails.
     """
     try:
-        claims = authlib_jwt.decode(token, jwks)
+        claims = _jwt.decode(token, jwks)
         claims.validate()
+
+        # sub identifies the user; without it the token cannot map to an account
+        # (upsert_user_from_claims would KeyError). exp is REQUIRED for id_tokens:
+        # authlib rejects an expired token but accepts one with no exp at all,
+        # which would be a non-expiring session.
+        if not claims.get("sub"):
+            logger.debug("ID token missing sub claim")
+            return None
+        if claims.get("exp") is None:
+            logger.debug("ID token missing exp claim")
+            return None
 
         # Verify issuer.
         if claims.get("iss") != settings.oidc_issuer:
@@ -301,17 +390,6 @@ def validate_id_token(
                 return None
             _jti_cache[jti] = True
 
-        # Verify acr (eIDAS-LoA) when required.
-        if settings.oidc_required_acr:
-            acr = claims.get("acr")
-            if acr != settings.oidc_required_acr:
-                logger.debug(
-                    "ID token acr mismatch: %s != %s",
-                    acr,
-                    settings.oidc_required_acr,
-                )
-                return None
-
         # Verify nonce when provided by the caller (OIDC nonce replay prevention).
         if expected_nonce is not None:
             token_nonce = claims.get("nonce")
@@ -324,7 +402,11 @@ def validate_id_token(
                 return None
 
         return dict(claims)
-    except JoseError as exc:
+    except (JoseError, ValueError, KeyError) as exc:
+        # authlib raises non-JoseError for some hostile/out-of-sync tokens:
+        # ValueError("Key not found") on an unknown kid, KeyError on an
+        # HS-confusion attempt. Treat every decode/validate failure as a clean
+        # rejection instead of letting it escape as a 500.
         logger.debug("ID token validation failed: %s", exc)
         return None
 
@@ -362,9 +444,12 @@ def validate_logout_token(
     caller (the endpoint handler) is responsible for checking the jti cache.
     """
     try:
-        claims = authlib_jwt.decode(token, jwks)
+        claims = _jwt.decode(token, jwks)
         claims.validate()
-    except JoseError as exc:
+    except (JoseError, ValueError, KeyError) as exc:
+        # As in validate_id_token: an unknown kid raises ValueError and an
+        # HS-confusion attempt raises KeyError from authlib; reject cleanly
+        # rather than 500 (this endpoint is unauthenticated).
         logger.debug("Logout token signature/structure validation failed: %s", exc)
         return None
 

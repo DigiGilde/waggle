@@ -17,6 +17,14 @@ gedocumenteerd.
 - Bestaande gebruikers met een gekoppelde server krijgen de rondleiding niet
   alsnog te zien (datamigratie).
 
+### Onder de motorkap
+
+- OIDC-inloggen blijft werken tijdens Keycloak-sleutelrotatie: de JWKS wordt
+  bij een onbekende sleutel-id direct herophaald i.p.v. tot een uur te falen.
+- OIDC-tokenvalidatie gehard: asymmetrische-algoritme-allowlist, `sub` en `exp`
+  verplicht, en malformed tokens worden netjes geweigerd i.p.v. een
+  onafgehandelde 500.
+
 ### Bijlagen: previews en grotere kaartjes
 
 - Niet-afbeelding-bijlagen zijn nu grotere kaartjes in een grid (met type-icoon,

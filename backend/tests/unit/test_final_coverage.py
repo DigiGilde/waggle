@@ -182,7 +182,7 @@ def test_validate_id_token_rejects_iat_too_far_in_future_via_decoded_claims() ->
     mapping_claims = _Mapping(forged_claims_dict)
     mapping_claims.validate = MagicMock()
 
-    with patch.object(oidc_mod.authlib_jwt, "decode", return_value=mapping_claims):
+    with patch.object(oidc_mod._jwt, "decode", return_value=mapping_claims):
         result = oidc_mod.validate_id_token("any.token.here", MagicMock(), fake_settings)
     assert result is None
 

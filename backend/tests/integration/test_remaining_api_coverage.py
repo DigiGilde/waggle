@@ -1307,7 +1307,6 @@ def test_oidc_iat_no_iat_claim_is_skipped() -> None:
     s = MagicMock()
     s.oidc_issuer = "https://kc.example.com/realms/waggle"
     s.oidc_client_id = "waggle"
-    s.oidc_required_acr = ""  # disabled; MagicMock auto-value would be truthy
 
     now = int(_t.time())
     payload = {

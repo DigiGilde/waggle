@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import secrets
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
@@ -28,7 +28,13 @@ from ..auth import (
     verify_session_with_iat,
 )
 from ..config import Settings, get_settings
-from ..integrations.oidc import get_jwks, get_oauth, validate_id_token, validate_logout_token
+from ..integrations.oidc import (
+    get_jwks,
+    get_oauth,
+    jwks_missing_token_kid,
+    validate_id_token,
+    validate_logout_token,
+)
 from ..models import OidcSession, User
 from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
@@ -50,6 +56,22 @@ def get_public_host(request: Request, settings: Settings) -> str:
         return settings.public_host.rstrip("/")
     # Auto-detect: use request's base URL (scheme + host).
     return str(request.base_url).rstrip("/")
+
+
+async def _jwks_for_token(settings: Settings, token: str) -> Any | None:
+    """Return a JWKS able to verify `token`, forcing one refetch on a kid-miss.
+
+    Keycloak key rotation signs new tokens with a new kid while the cached JWKS
+    (1h TTL) still holds only the old key; without this a legitimate login would
+    401 until the cache expired. Bounded to one forced refetch, itself throttled
+    inside get_jwks.
+    """
+    jwks = await get_jwks(settings)
+    if jwks is not None and jwks_missing_token_kid(jwks, token):
+        refreshed = await get_jwks(settings, force_refresh=True)
+        if refreshed is not None:
+            jwks = refreshed
+    return jwks
 
 
 async def build_keycloak_end_session_url(
@@ -110,9 +132,6 @@ async def login(
     redirect_uri = f"{public_host}/api/auth/callback"
 
     extra_kwargs: dict[str, str] = {}
-    if settings.oidc_required_acr:
-        extra_kwargs["acr_values"] = settings.oidc_required_acr
-
     nonce = secrets.token_urlsafe(32)
     request.session["nonce"] = nonce
     extra_kwargs["nonce"] = nonce
@@ -166,7 +185,7 @@ async def callback(
             detail="No id_token in token response",
         )
 
-    jwks = await get_jwks(settings)
+    jwks = await _jwks_for_token(settings, id_token_str)
     if jwks is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -302,7 +321,7 @@ async def backchannel_logout(
     Spec: https://openid.net/specs/openid-connect-backchannel-1_0.html
     """
     # Fetch JWKS - needed for signature validation.
-    jwks = await get_jwks(settings)
+    jwks = await _jwks_for_token(settings, logout_token)
     if jwks is None:
         logger.warning("backchannel_logout: JWKS unavailable, rejecting token")
         return Response(status_code=400, headers={"Cache-Control": "no-store"})

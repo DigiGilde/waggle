@@ -55,6 +55,17 @@ def test_cache_set_then_get_if_fresh() -> None:
     assert c.get_stale() == "hello"
 
 
+def test_cache_seconds_since_set_inf_when_unset() -> None:
+    c = oidc_mod.AsyncTTLCache[int](ttl=10)
+    assert c.seconds_since_set() == float("inf")
+
+
+def test_cache_seconds_since_set_after_set() -> None:
+    c = oidc_mod.AsyncTTLCache[str](ttl=10)
+    c.set("v")
+    assert 0 <= c.seconds_since_set() < 5
+
+
 def test_cache_returns_none_after_ttl_expires() -> None:
     c = oidc_mod.AsyncTTLCache[str](ttl=0.05)
     c.set("x")
@@ -458,3 +469,106 @@ def test_validate_id_token_returns_none_on_jose_error() -> None:
 def test_integrations_package_exports_mattermost_client() -> None:
     """waggle.integrations re-exports MattermostClient as a public symbol."""
     assert hasattr(integrations, "MattermostClient")
+
+
+# ---------------------------------------------------------------------------
+# kid inspection + refetch-on-kid-miss
+# ---------------------------------------------------------------------------
+
+
+def _rsa_jwks_and_token(kid_in_jwks: str | None, kid_in_token: str | None):
+    from authlib.jose import JsonWebKey, RSAKey
+    from authlib.jose import jwt as _ajwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    pk = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    priv = RSAKey.import_key(pk)
+    pub = RSAKey.import_key(pk.public_key()).as_dict()
+    if kid_in_jwks is not None:
+        pub["kid"] = kid_in_jwks
+    jwks = JsonWebKey.import_key_set({"keys": [pub]})
+    header = {"alg": "RS256"}
+    if kid_in_token is not None:
+        header["kid"] = kid_in_token
+    tok = _ajwt.encode(header, {"sub": "x"}, priv)
+    return jwks, (tok.decode() if isinstance(tok, bytes) else tok)
+
+
+def test_jwks_missing_token_kid_true_when_absent() -> None:
+    jwks, token = _rsa_jwks_and_token("key-A", "key-B")
+    assert oidc_mod.jwks_missing_token_kid(jwks, token) is True
+
+
+def test_jwks_missing_token_kid_false_when_present() -> None:
+    jwks, token = _rsa_jwks_and_token("key-A", "key-A")
+    assert oidc_mod.jwks_missing_token_kid(jwks, token) is False
+
+
+def test_jwks_missing_token_kid_false_without_kid() -> None:
+    jwks, token = _rsa_jwks_and_token("key-A", None)
+    assert oidc_mod.jwks_missing_token_kid(jwks, token) is False
+
+
+def test_jwks_missing_token_kid_false_on_garbage_token() -> None:
+    jwks, _ = _rsa_jwks_and_token("key-A", "key-A")
+    assert oidc_mod.jwks_missing_token_kid(jwks, "not-a-jwt") is False
+
+
+def test_unverified_token_kid_non_dict_header_returns_none() -> None:
+    import base64
+    import json
+
+    header = base64.urlsafe_b64encode(json.dumps([1, 2]).encode()).rstrip(b"=").decode()
+    assert oidc_mod._unverified_token_kid(f"{header}.body.sig") is None
+
+
+def test_validate_logout_token_unknown_kid_returns_none() -> None:
+    """An unknown kid makes authlib raise ValueError; validate must return None."""
+    from waggle.integrations.oidc import validate_logout_token
+
+    jwks, token = _rsa_jwks_and_token("key-A", "ghost-key")
+    s = MagicMock()
+    s.oidc_issuer = "i"
+    s.oidc_client_id = "c"
+    assert validate_logout_token(token, jwks, s) is None
+
+
+async def test_get_jwks_force_refresh_throttled_returns_stale() -> None:
+    s = _settings_with(issuer="https://kc.example.com/realms/waggle")
+    primed = MagicMock(name="just-fetched")
+    oidc_mod._jwks_cache.set(primed)  # fetched_at = now -> inside throttle window
+    fake_client = MagicMock()
+    fake_client.get = AsyncMock()
+    with patch.object(oidc_mod, "get_http_client", return_value=fake_client):
+        result = await oidc_mod.get_jwks(s, force_refresh=True)
+    assert result is primed
+    fake_client.get.assert_not_called()
+
+
+async def test_get_jwks_force_refresh_refetches_when_stale_enough() -> None:
+    s = _settings_with(issuer="https://kc.example.com/realms/waggle")
+    from authlib.jose import RSAKey
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    pk = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    keyset_dict = {"keys": [RSAKey.import_key(pk.public_key()).as_dict()]}
+
+    # Old value present but ancient, so the forced-refresh throttle does not apply.
+    oidc_mod._jwks_cache._value = MagicMock(name="old")
+    oidc_mod._jwks_cache._fetched_at = 0
+
+    fake_resp = MagicMock()
+    fake_resp.json.return_value = keyset_dict
+    fake_resp.raise_for_status = MagicMock()
+    fake_client = MagicMock()
+    fake_client.get = AsyncMock(return_value=fake_resp)
+
+    with (
+        patch.object(oidc_mod, "get_oidc_metadata", new_callable=AsyncMock) as mock_meta,
+        patch.object(oidc_mod, "get_http_client", return_value=fake_client),
+    ):
+        mock_meta.return_value = {"jwks_uri": "https://kc.example.com/jwks"}
+        result = await oidc_mod.get_jwks(s, force_refresh=True)
+
+    fake_client.get.assert_awaited_once()
+    assert result is not None

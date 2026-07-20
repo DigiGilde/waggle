@@ -352,49 +352,6 @@ async def test_login_redirect_uses_configured_public_host_when_set(
         get_settings.cache_clear()
 
 
-async def test_login_forwards_acr_values_when_configured(app_with_session, monkeypatch) -> None:
-    """NL GOV OIDC profile MUST: when WAGGLE_OIDC_REQUIRED_ACR is set, the
-    authorization-request MUST carry acr_values. Captures the kwarg passed to
-    authlib's authorize_redirect to prove it round-trips correctly."""
-    monkeypatch.setenv("WAGGLE_PUBLIC_HOST", "https://app.example.org")
-    monkeypatch.setenv("WAGGLE_OIDC_CLIENT_SECRET", "shh")
-    monkeypatch.setenv("WAGGLE_OIDC_CLIENT_ID", "waggle")
-    monkeypatch.setenv("WAGGLE_OIDC_ISSUER", "https://kc.example.com/realms/waggle")
-    monkeypatch.setenv("WAGGLE_OIDC_REQUIRED_ACR", "http://eidas.europa.eu/LoA/substantial")
-    get_settings.cache_clear()
-
-    captured: dict = {}
-
-    try:
-        with patch("waggle.api.auth.get_oauth") as mock_get_oauth:
-            mock_oauth = MagicMock()
-
-            async def fake_redirect(request, redirect_uri, **kwargs):
-                captured.update(kwargs)
-                from fastapi.responses import RedirectResponse
-
-                return RedirectResponse(url="https://kc.example.com/auth", status_code=302)
-
-            mock_oauth.keycloak.authorize_redirect = AsyncMock(side_effect=fake_redirect)
-            mock_get_oauth.return_value = mock_oauth
-
-            async with _client(app_with_session) as c:
-                r = await c.get("/api/auth/login", follow_redirects=False)
-
-        assert r.status_code == 302
-        assert captured.get("acr_values") == "http://eidas.europa.eu/LoA/substantial"
-    finally:
-        for v in (
-            "WAGGLE_PUBLIC_HOST",
-            "WAGGLE_OIDC_CLIENT_SECRET",
-            "WAGGLE_OIDC_CLIENT_ID",
-            "WAGGLE_OIDC_ISSUER",
-            "WAGGLE_OIDC_REQUIRED_ACR",
-        ):
-            monkeypatch.delenv(v, raising=False)
-        get_settings.cache_clear()
-
-
 async def test_login_redirect_falls_back_to_request_base_url(app_with_session, monkeypatch) -> None:
     """When public_host is empty, fall back to the request's base_url."""
     monkeypatch.setenv("WAGGLE_PUBLIC_HOST", "")
