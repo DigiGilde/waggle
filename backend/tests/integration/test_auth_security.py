@@ -490,7 +490,7 @@ async def test_callback_returns_503_when_jwks_unavailable(app_with_session) -> N
 async def test_logout_clears_session_cookie(logged_in_oidc_client) -> None:
     """Logout must include a Set-Cookie that deletes waggle_session."""
     r = await logged_in_oidc_client.post("/api/auth/logout", follow_redirects=False)
-    assert r.status_code == 302
+    assert r.status_code == 200
     set_cookie = r.headers.get("set-cookie", "")
     assert "waggle_session=" in set_cookie
     # delete_cookie sets Max-Age=0 or expires in the past.
@@ -520,8 +520,9 @@ async def test_logout_uses_keycloak_end_session_url_when_metadata_provides_it(
             async with _client(app_with_session, cookie=cookie) as c:
                 r = await c.post("/api/auth/logout", follow_redirects=False)
 
-        assert r.status_code == 302
-        loc = r.headers["location"]
+        assert r.status_code == 200
+        loc = r.json()["logout_url"]
+        assert loc is not None
         assert "logout" in loc
         # post_logout_redirect_uri parameter present.
         assert "post_logout_redirect_uri=" in loc
@@ -563,21 +564,22 @@ async def test_logout_handles_undecryptable_id_token(
             }
             async with _client(app_with_session, cookie=cookie) as c:
                 r = await c.post("/api/auth/logout", follow_redirects=False)
-        assert r.status_code == 302
+        assert r.status_code == 200
         # No id_token_hint when decryption failed.
-        assert "id_token_hint=" not in r.headers["location"]
+        assert "id_token_hint=" not in r.json()["logout_url"]
     finally:
         monkeypatch.delenv("WAGGLE_OIDC_ISSUER", raising=False)
         get_settings.cache_clear()
 
 
 async def test_logout_when_oidc_session_id_missing_in_payload(app_with_session) -> None:
-    """Synthetic-dev cookie has no oidc_session_id; logout must still 302 cleanly."""
+    """Synthetic-dev cookie has no oidc_session_id; logout still succeeds cleanly."""
     settings_obj = get_settings()
     cookie = sign_session(settings_obj.secret_key.get_secret_value(), {"sub": "waggle-user"})
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.post("/api/auth/logout", follow_redirects=False)
-    assert r.status_code == 302
+    assert r.status_code == 200
+    assert r.json()["logout_url"] is None
 
 
 async def test_logout_when_oidc_session_row_not_found(app_with_session, oidc_user) -> None:
@@ -589,13 +591,14 @@ async def test_logout_when_oidc_session_row_not_found(app_with_session, oidc_use
     )
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.post("/api/auth/logout", follow_redirects=False)
-    assert r.status_code == 302
+    assert r.status_code == 200
+    assert r.json()["logout_url"] is None
 
 
 async def test_logout_when_metadata_has_no_end_session_endpoint(
     app_with_session, oidc_user, oidc_session_for_user, monkeypatch
 ) -> None:
-    """Discovery returns no end_session_endpoint -> logout falls back to public_host."""
+    """Discovery returns no end_session_endpoint -> logout_url is null."""
     settings_obj = get_settings()
     cookie = sign_session(
         settings_obj.secret_key.get_secret_value(),
@@ -611,7 +614,8 @@ async def test_logout_when_metadata_has_no_end_session_endpoint(
             mock_meta.return_value = {"issuer": "x"}  # no end_session_endpoint
             async with _client(app_with_session, cookie=cookie) as c:
                 r = await c.post("/api/auth/logout", follow_redirects=False)
-        assert r.status_code == 302
+        assert r.status_code == 200
+        assert r.json()["logout_url"] is None
     finally:
         monkeypatch.delenv("WAGGLE_OIDC_ISSUER", raising=False)
         get_settings.cache_clear()

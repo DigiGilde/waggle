@@ -50,8 +50,11 @@ async def test_login_returns_501_when_oidc_not_configured(client) -> None:
 
 async def test_logout_clears_cookie(logged_in_client) -> None:
     r = await logged_in_client.post("/api/auth/logout", follow_redirects=False)
-    # Logout redirects; session cookie should be cleared.
-    assert r.status_code in (302, 200)
+    assert r.status_code == 200
+    # Synthetic dev cookie has no OIDC session -> no Keycloak end-session URL.
+    assert r.json()["logout_url"] is None
+    set_cookie = r.headers.get("set-cookie", "")
+    assert "waggle_session=" in set_cookie
 
 
 async def test_me_with_wrong_origin_returns_403(app_with_session) -> None:

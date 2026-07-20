@@ -69,19 +69,24 @@ export function useDeleteMe() {
   });
 }
 
+export interface LogoutResponse {
+  logout_url: string | null;
+}
+
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => api.post('/api/auth/logout'),
-    // Navigate from onSettled (not the caller) so the redirect waits for
-    // the POST response. A premature window.location.href aborts the
-    // in-flight fetch and the Set-Cookie deletion header never lands,
-    // leaving the session cookie valid.
-    onSettled: () => {
+    mutationFn: () => api.post<LogoutResponse>('/api/auth/logout'),
+    // Navigate from onSettled (not the caller) so navigation waits for the
+    // POST response: the Set-Cookie that clears waggle_session must land
+    // before we leave the page. Navigate top-level to the Keycloak
+    // end-session URL so the SSO session is actually terminated - a fetch
+    // that follows the 302 would swallow that cross-origin request.
+    onSettled: (data) => {
       qc.clear();
       // wipe persisted personal data too, not just the query cache
       clearMentionCache();
-      window.location.href = '/inloggen';
+      window.location.href = data?.logout_url ?? '/inloggen';
     },
   });
 }

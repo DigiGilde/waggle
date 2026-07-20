@@ -70,9 +70,13 @@ gedocumenteerd.
   de redirect- en post-logout-URL mogen niet van de (spoofbare) Host-header
   afhangen.
 - Backchannel-logout heeft nu een rate-limit (60/min in productie).
-- Opstart-waarschuwing als OIDC in productie draait zonder
-  `WAGGLE_OIDC_REQUIRED_ACR`: er wordt dan geen minimaal betrouwbaarheidsniveau
-  (eIDAS LoA) afgedwongen.
+- Uitloggen beëindigt nu ook de centrale Keycloak-sessie: de app navigeert
+  top-level naar het end-session-endpoint (RP-initiated logout) i.p.v. via een
+  fetch-redirect, zodat de volgende inlog niet stil via SSO doorgaat.
+- De onboarding-datamigratie faalde op Postgres: een tekstvergelijking op de
+  json-kolom `hints_seen` kent daar geen `=`-operator, en de migratie draait bij
+  het opstarten - een deploy zou de pod niet laten booten. Herschreven met
+  getypte constructen die op SQLite én Postgres werken.
 - `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
   pip-audit-gate op elke PR afging. Transitief via `typer`.
 - Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
@@ -81,6 +85,15 @@ gedocumenteerd.
 - De dev-only endpoints (wachtwoordloze login, gebruiker wisselen, onboarding
   resetten) bestaan in productie niet meer: ze worden alleen geregistreerd als
   de dev-vlag aanstaat, en die vlag weigert de app te starten in productie.
+- De uitgaande wachtrij kan geen bericht meer versturen met het Mattermost-token
+  van een andere gebruiker. `outgoing_posts` heeft nu composite foreign keys naar
+  de kaart en het account van de eigenaar, en de runner leest de afzender van de
+  rij in plaats van van de kaart. Niet exploiteerbaar, maar de garantie zat in een
+  gewoonte in plaats van in het schema.
+- Alembic-migraties worden voortaan getest: `upgrade`, `downgrade` en opnieuw
+  `upgrade` op zowel SQLite als Postgres, met een controle dat het gemigreerde
+  schema overeenkomt met de modellen. De testsuite bouwde haar schema rechtstreeks
+  uit de modellen, dus een kapotte of ontbrekende revisie bleef groen.
 - Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
   (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
   Geblokkeerd tot beide tools 7 ondersteunen.

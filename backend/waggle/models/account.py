@@ -15,6 +15,10 @@ class ConnectedAccount(Base):
         UniqueConstraint(
             "provider", "base_url", "user_id", name="ux_accounts_provider_base_url_user"
         ),
+        # FK target for outgoing_posts(account_id, user_id): the token that sends a
+        # row belongs to that row's owner. `id` is already the PK, so this constraint
+        # adds no restriction - it exists only so a composite FK can reference it.
+        UniqueConstraint("id", "user_id", name="ux_accounts_id_user"),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)

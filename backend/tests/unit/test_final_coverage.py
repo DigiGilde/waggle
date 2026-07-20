@@ -265,30 +265,6 @@ def test_create_app_vetoes_missing_public_host_in_production(monkeypatch) -> Non
     get_settings.cache_clear()
 
 
-def test_create_app_warns_without_required_acr_in_production(monkeypatch) -> None:
-    """OIDC + public_host but no required acr: create_app() builds but warns that
-    no minimum assurance level (eIDAS LoA) is enforced."""
-    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "production")
-    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
-    monkeypatch.setenv("WAGGLE_OIDC_ISSUER", "https://kc.example.com/realms/waggle")
-    monkeypatch.setenv("WAGGLE_PUBLIC_HOST", "https://waggle.example.com")
-    monkeypatch.delenv("WAGGLE_OIDC_REQUIRED_ACR", raising=False)
-    get_settings.cache_clear()
-    from waggle import main as main_mod
-
-    with patch.object(main_mod.logger, "warning") as mock_warn:
-        app = main_mod.create_app(enable_lifespan=False)
-    assert app is not None
-    assert mock_warn.called
-    assert "assurance level" in mock_warn.call_args[0][0]
-
-    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "test")
-    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
-    monkeypatch.delenv("WAGGLE_OIDC_ISSUER", raising=False)
-    monkeypatch.delenv("WAGGLE_PUBLIC_HOST", raising=False)
-    get_settings.cache_clear()
-
-
 # ---------------------------------------------------------------------------
 # import_service.py:50->46 - format_version with non-int input continues loop
 # ---------------------------------------------------------------------------

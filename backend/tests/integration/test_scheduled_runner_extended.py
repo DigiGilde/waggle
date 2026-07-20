@@ -2,9 +2,10 @@
 
 Covers:
 - `_ensure_aware` helper (naive + aware + None inputs).
-- `_build_mm_client_for_card` rejection paths (no user, account not ok,
-  meta missing base_url, base_url unsafe).
-- `_group_rows_by_card` skipping a missing op id.
+- `_build_mm_client_for_row`: identity comes from the row, not the card;
+  rejection paths (no account, account not ok, base_url missing/unsafe).
+- `_group_rows_by_target`: keyed on (card_id, account_id) so one client per group is
+  safe; skips a missing op id.
 - `_mark_all_failed` (currently unused-helper but kept for symmetry).
 - `_process_one` early returns: missing channel_id, op flipped out of
   state='sending' mid-tick.
@@ -192,41 +193,56 @@ def test_ensure_aware_passthrough_paths() -> None:
     assert out.tzinfo is UTC
 
 
-# ---------- _build_mm_client_for_card --------------------------------------
+# ---------- _build_mm_client_for_row ---------------------------------------
 
 
-async def test_build_mm_client_returns_none_when_card_has_no_user(
+async def test_build_mm_client_uses_the_rows_account_not_the_cards(
     shared_session,
     user_id,
-    monkeypatch,
 ) -> None:
-    """Hit the `not card.user_id` branch on line 148.
+    """The sender is the row's account, not the card's.
 
-    FK constraints prevent setting user_id='' via a normal UPDATE, so
-    disable enforcement for this single statement (dialect-portable).
+    A card carries the account it was synced from; a row carries the account it
+    must be sent through. Those are the same today, but the runner must not depend
+    on that - the card is not what we are sending, and from the card-less message
+    on there may not be one.
     """
-    from sqlalchemy import update
-
-    from tests.conftest import fk_checks_disabled
-    from waggle.models import Card as CardModel
-
-    card = await _seed_card(shared_session, user_id)
+    card_account = await _seed_account(
+        shared_session, user_id, base_url="https://card-server.example/api/v4"
+    )
+    row_account = await _seed_account(
+        shared_session, user_id, base_url="https://row-server.example/api/v4"
+    )
+    card = await _seed_card(shared_session, user_id, account_id=card_account.id)
+    op = await _seed_op(shared_session, card, account_id=row_account.id)
     await shared_session.commit()
 
-    async with fk_checks_disabled(shared_session):
-        await shared_session.execute(
-            update(CardModel).where(CardModel.id == card.id).values(user_id="")
-        )
-        await shared_session.commit()
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await scheduled_runner._build_mm_client_for_row(op.id, secret)
+
+    assert client is not None
+    assert "row-server.example" in client.base_url
+
+
+async def test_build_mm_client_returns_none_when_row_has_no_account(
+    shared_session,
+    user_id,
+) -> None:
+    """A row without an account has no route: it fails visibly instead of
+    borrowing an identity from its card."""
+    card_account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=card_account.id)
+    op = await _seed_op(shared_session, card, account_id=None)
+    await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await scheduled_runner._build_mm_client_for_card(card.id, secret)
+    client = await scheduled_runner._build_mm_client_for_row(op.id, secret)
     assert client is None
 
 
-async def test_build_mm_client_returns_none_for_missing_card(shared_session) -> None:
+async def test_build_mm_client_returns_none_for_missing_row(shared_session) -> None:
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await scheduled_runner._build_mm_client_for_card("does-not-exist", secret)
+    client = await scheduled_runner._build_mm_client_for_row("does-not-exist", secret)
     assert client is None
 
 
@@ -234,17 +250,18 @@ async def test_build_mm_client_returns_none_for_meta_without_base_url(
     shared_session,
     user_id,
 ) -> None:
-    """Account has an empty base_url -> client is None (line 166-167).
+    """Account has an empty base_url -> client is None.
 
-    base_url is now a first-class column (no longer inside meta); an empty
-    value still routes through the same `if not base_url` rejection.
+    base_url is a first-class column (no longer inside meta); an empty value
+    still routes through the same `if not base_url` rejection.
     """
     account = await _seed_account(shared_session, user_id, base_url="", meta={"user_id": "u1"})
     card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await scheduled_runner._build_mm_client_for_card(card.id, secret)
+    client = await scheduled_runner._build_mm_client_for_row(op.id, secret)
     assert client is None
 
 
@@ -253,7 +270,7 @@ async def test_build_mm_client_returns_none_for_unsafe_base_url(
     user_id,
     monkeypatch,
 ) -> None:
-    """validate_base_url_safe raises ValueError -> line 169-170."""
+    """validate_base_url_safe raises ValueError -> None."""
     from waggle.services import scheduled_runner as sr
 
     def _raise(_url):
@@ -263,10 +280,11 @@ async def test_build_mm_client_returns_none_for_unsafe_base_url(
 
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await sr._build_mm_client_for_card(card.id, secret)
+    client = await sr._build_mm_client_for_row(op.id, secret)
     assert client is None
 
 
@@ -276,25 +294,46 @@ async def test_build_mm_client_returns_none_when_account_status_not_ok(
 ) -> None:
     account = await _seed_account(shared_session, user_id, status="expired")
     card = await _seed_card(shared_session, user_id, account_id=account.id)
-    await shared_session.commit()
-
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await scheduled_runner._build_mm_client_for_card(card.id, secret)
-    assert client is None
-
-
-# ---------- _group_rows_by_card --------------------------------------------
-
-
-async def test_group_rows_skips_missing_id(shared_session, user_id) -> None:
-    """An id passed in but no row in DB -> the loop body continues (line 182)."""
-    card = await _seed_card(shared_session, user_id)
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
-    out = await scheduled_runner._group_rows_by_card([op.id, "missing-id"])
-    assert list(out.keys()) == [card.id]
-    assert out[card.id] == [op.id]
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await scheduled_runner._build_mm_client_for_row(op.id, secret)
+    assert client is None
+
+
+# ---------- _group_rows_by_target ------------------------------------------
+
+
+async def test_group_rows_skips_missing_id(shared_session, user_id) -> None:
+    """An id passed in but no row in the DB -> the loop body continues."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    out = await scheduled_runner._group_rows_by_target([op.id, "missing-id"])
+    assert list(out.keys()) == [(card.id, account.id)]
+    assert out[(card.id, account.id)] == [op.id]
+
+
+async def test_group_rows_separates_rows_with_different_accounts(shared_session, user_id) -> None:
+    """One client is built per group and reused for every row in it, so a group must be
+    single-account. Grouping on the card alone would put these two in one bucket and
+    send both with whichever account happened to come first."""
+    account_a = await _seed_account(shared_session, user_id, base_url="https://a.example/api/v4")
+    account_b = await _seed_account(shared_session, user_id, base_url="https://b.example/api/v4")
+    card = await _seed_card(shared_session, user_id, account_id=account_a.id)
+    op_a = await _seed_op(shared_session, card, account_id=account_a.id)
+    op_b = await _seed_op(shared_session, card, account_id=account_b.id)
+    await shared_session.commit()
+
+    out = await scheduled_runner._group_rows_by_target([op_a.id, op_b.id])
+
+    assert out == {
+        (card.id, account_a.id): [op_a.id],
+        (card.id, account_b.id): [op_b.id],
+    }
 
 
 # ---------- _mark_all_failed (currently unused helper) ---------------------

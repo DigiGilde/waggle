@@ -111,14 +111,14 @@ async def _process_due_rows() -> None:
     settings = get_settings()
     secret = settings.secret_key.get_secret_value()
 
-    # Group by card_id so we can serialize within a card.
-    rows_by_card = await _group_rows_by_card(ids)
+    # Group so we can serialize within a card, and so that one client per group is safe.
+    rows_by_target = await _group_rows_by_target(ids)
     sem = asyncio.Semaphore(MAX_PARALLEL_CARDS)
 
-    async def _worker(card_id: str, op_ids: list[str]) -> None:
+    async def _worker(target: tuple[str, str | None], op_ids: list[str]) -> None:
+        card_id, _account_id = target
         async with sem:
-            # Resolve the MM account for this card's owning user.
-            client_or_none = await _build_mm_client_for_card(card_id, secret)
+            client_or_none = await _build_mm_client_for_row(op_ids[0], secret)
             if client_or_none is None:
                 # No usable account - mark these rows failed.
                 for op_id in op_ids:
@@ -133,21 +133,25 @@ async def _process_due_rows() -> None:
                 await _process_one(client, card_id, op_id)
 
     await asyncio.gather(
-        *[_worker(card_id, op_ids) for card_id, op_ids in rows_by_card.items()],
+        *[_worker(target, op_ids) for target, op_ids in rows_by_target.items()],
         return_exceptions=True,
     )
 
 
-async def _build_mm_client_for_card(card_id: str, secret: str) -> MattermostClient | None:
-    """Return an MattermostClient for the card's owning user, or None if unavailable."""
-    async with session_scope() as s:
-        from ..models import Card as _Card
+async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient | None:
+    """Return a MattermostClient for the row's own account, or None if unavailable.
 
-        card = await s.get(_Card, card_id)
-        if card is None or not card.user_id:
+    Identity comes from the row, never from the card. The card is not what we are
+    sending, and a card-less message will not have one at all. The composite FK on
+    (account_id, user_id) is what makes this safe: the account is provably the row
+    owner's, so the token that sends a row can never be someone else's.
+    """
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is None:
             return None
-        user_id = card.user_id
-        account_id = card.account_id
+        user_id = op.user_id
+        account_id = op.account_id
 
     if not account_id:
         return None
@@ -178,15 +182,24 @@ async def _build_mm_client_for_card(card_id: str, secret: str) -> MattermostClie
     return MattermostClient(base_url, token)
 
 
-async def _group_rows_by_card(ids: list[str]) -> dict[str, list[str]]:
-    """Return ids grouped by card_id, preserving (scheduled_at, sequence) order."""
-    out: dict[str, list[str]] = {}
+async def _group_rows_by_target(ids: list[str]) -> dict[tuple[str, str | None], list[str]]:
+    """Group ids by (card_id, account_id), preserving (scheduled_at, sequence) order.
+
+    Grouping by card serializes the sends within one thread. account_id is in the key
+    because the worker builds ONE client per group and reuses it for every row in it, so
+    a group has to be single-account. fk_outgoing_card_user makes a card group one
+    *owner*; that it is also one *account* rests on account_id being copied off the card
+    at creation and never changed afterwards - an invariant nothing enforces. Keying on
+    it means the grouping cannot go wrong even if that ever stops holding, and it is
+    what the card-less message will need anyway.
+    """
+    out: dict[tuple[str, str | None], list[str]] = {}
     async with session_scope() as s:
         for op_id in ids:
             op = await s.get(OutgoingPost, op_id)
             if op is None:
                 continue
-            out.setdefault(op.card_id, []).append(op_id)
+            out.setdefault((op.card_id, op.account_id), []).append(op_id)
     return out
 
 

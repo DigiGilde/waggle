@@ -239,11 +239,17 @@ async def logout(
     _session_payload: Annotated[dict, Depends(require_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
     response: Response,
-) -> Response:
-    """Revoke OIDC tokens, clear the session cookie, redirect to Keycloak end-session.
+) -> dict:
+    """Revoke OIDC tokens, clear the session cookie, return the Keycloak end-session URL.
 
     Best-effort: revocation failures are logged but do not block logout.
     The local OidcSession row is always deleted.
+
+    Returns the Keycloak end-session URL as `logout_url` (or null) instead of a
+    302. The frontend navigates the browser there top-level so Keycloak's SSO
+    session is actually terminated; a fetch that merely follows a 302 swallows
+    that cross-origin end-session request, leaving the SSO session alive.
+    Mirrors DELETE /api/me.
     """
     payload = _session_payload
     oidc_session_id = payload.get("oidc_session_id")
@@ -268,12 +274,8 @@ async def logout(
             await session.delete(oidc_session)
             await session.commit()
 
-    redirect_response = RedirectResponse(
-        url=keycloak_end_session_url or settings.public_host or "/",
-        status_code=302,
-    )
-    redirect_response.delete_cookie(key=settings.cookie_name, path="/")
-    return redirect_response
+    response.delete_cookie(key=settings.cookie_name, path="/")
+    return {"logout_url": keycloak_end_session_url}
 
 
 @router.post("/backchannel-logout")
