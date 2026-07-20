@@ -35,7 +35,6 @@ OUTGOING_DIR_NAME = "outgoing-files"
 # MM-31277, for when that call failed.
 DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024
 DISK_FREE_MARGIN_BYTES = 100 * 1024 * 1024  # refuse an upload that would leave less
-DISK_FREE_WARN_BYTES = 500 * 1024 * 1024  # 500 MB free -> warn in the Settings indicator
 META_FILENAME = ".meta.json"
 
 

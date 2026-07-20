@@ -77,9 +77,6 @@ class Settings(BaseSettings):
     cookie_renewal_threshold_seconds: int = 60 * 60 * 24
     environment: Literal["development", "production", "test"] = "development"
     allowed_origins: str = "http://localhost:5173,http://localhost:8000"
-    global_lockout_limit: int = 20
-    global_lockout_window_seconds: int = 3600
-    extension_dir: str | None = None
     # Default fail-safe: ON. Blocks every Mattermost write (scheduled posts,
     # cleanup-unsave, reactions, card-status side-effects). Production must set
     # WAGGLE_DRY_RUN=0 explicitly to enable real writes. Prevents
