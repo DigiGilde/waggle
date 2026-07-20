@@ -207,7 +207,7 @@ img-src 'self' data:;
 font-src 'self' data:;
 connect-src 'self';
 frame-ancestors 'none';
-frame-src 'none';
+frame-src 'self';
 object-src 'none';
 media-src 'none';
 worker-src 'self';
@@ -221,6 +221,13 @@ met de eigen same-origin backend. De redirect naar Keycloak is een top-level
 navigatie (valt onder geen van beide directives), dus de Keycloak-origin
 hoeft hier niet op de whitelist. De config is statisch (geen
 `${OIDC_ISSUER}`-substitutie meer).
+
+`frame-src 'self'` staat de HTML-bijlage-preview toe: die laadt het
+same-origin endpoint `/api/mm/file/...?preview=html` in een afgeschermde
+iframe. Dat antwoord is zelf dichtgetimmerd (backend-CSP `sandbox
+allow-scripts`, opaque origin, geen netwerk), dus same-origin frames
+toestaan blijft veilig terwijl `frame-ancestors 'none'` nog steeds verbiedt
+dat iemand de SPA zelf inbedt.
 
 Plus zeven andere security-headers: HSTS met preload-token, X-Frame,
 X-Content-Type, Referrer-Policy, Permissions-Policy, COOP, CORP. Zie

@@ -6,8 +6,9 @@
     WITHOUT allow-same-origin -> opaque origin, no access to cookies/API/
     localStorage. The backend (?preview=html) also sets a strict CSP (sandbox +
     no network), so a self-contained report renders but cannot exfiltrate.
-  - "Open in nieuw tabblad" is the only unsafe path (same-origin), so THAT is
-    what triggers a risk warning, every time.
+  - "Nieuw tabblad" opens that same ?preview=html endpoint. The CSP `sandbox`
+    directive forces an opaque origin even on top-level navigation, so the
+    report renders yet still cannot reach the Waggle session.
 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -22,7 +23,6 @@ const props = defineProps<{
   onClose: () => void;
 }>();
 
-const confirmNewTab = ref(false);
 const containerRef = ref<HTMLElement | null>(null);
 
 const baseUrl = computed(
@@ -32,17 +32,14 @@ const previewUrl = computed(() => `${baseUrl.value}&preview=html`);
 const downloadUrl = computed(() => `${baseUrl.value}&disposition=attachment`);
 
 function openInNewTab() {
-  window.open(baseUrl.value, '_blank', 'noopener,noreferrer');
-  confirmNewTab.value = false;
+  window.open(previewUrl.value, '_blank', 'noopener,noreferrer');
 }
 
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape') return;
   e.stopImmediatePropagation();
   e.preventDefault();
-  // Escape backs out of the warning first, then closes the preview.
-  if (confirmNewTab.value) confirmNewTab.value = false;
-  else props.onClose();
+  props.onClose();
 }
 
 useScrollLock();
@@ -85,8 +82,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
           <button
             type="button"
             :class="$style.barBtn"
-            title="Open in een nieuw tabblad (buiten de sandbox)"
-            @click="confirmNewTab = true"
+            title="Open in een nieuw tabblad"
+            @click="openInNewTab"
           >
             <nldd-icon
               name="external-link"
@@ -118,50 +115,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
           :class="$style.frame"
           title="HTML-voorvertoning"
         />
-
-        <div
-          v-if="confirmNewTab"
-          :class="$style.confirmOverlay"
-          @click.self="confirmNewTab = false"
-        >
-          <div
-            :class="$style.confirm"
-            role="alertdialog"
-            aria-label="Buiten sandbox openen"
-          >
-            <div :class="$style.confirmHead">
-              <nldd-icon
-                name="warning"
-                size="lg"
-                aria-hidden="true"
-              />
-              <nldd-title size="5">
-                <h2>Buiten de beveiligde sandbox openen?</h2>
-              </nldd-title>
-            </div>
-            <p>
-              In een nieuw tabblad draait dit HTML-bestand <strong>met je
-                Waggle-sessie</strong>, zonder de sandbox. Een kwaadaardig rapport
-              zou dan je sessie kunnen misbruiken of gegevens naar buiten sturen.
-            </p>
-            <p :class="$style.confirmHint">
-              De preview is veilig (afgeschermde sandbox). Open alleen in een
-              nieuw tabblad als je de bron vertrouwt.
-            </p>
-            <div :class="$style.confirmActions">
-              <nldd-button
-                variant="critical-tinted"
-                text="Toch openen in nieuw tabblad"
-                @click="openInNewTab"
-              />
-              <nldd-button
-                variant="neutral-transparent"
-                text="Annuleren"
-                @click="confirmNewTab = false"
-              />
-            </div>
-          </div>
-        </div>
       </div>
     </div>
   </div>
@@ -261,40 +214,5 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   width: 100%;
   height: 100%;
   background: white;
-}
-
-.confirmOverlay {
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--space-4);
-}
-.confirm {
-  background: var(--semantics-surfaces-base-background-color, white);
-  color: var(--semantics-content-color);
-  border-radius: var(--primitives-corner-radius-md, var(--radius-sm));
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
-  max-width: 460px;
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-.confirm p { margin: 0; color: var(--semantics-content-color); }
-.confirmHead {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--semantics-buttons-critical-tinted-content-color, #b3261e);
-}
-.confirmHint { color: var(--semantics-content-secondary-color); }
-.confirmActions {
-  display: flex;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-  margin-top: var(--space-1);
 }
 </style>

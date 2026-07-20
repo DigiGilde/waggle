@@ -261,7 +261,10 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await expect(video).toHaveCount(0);
   });
 
-  test('html-kaart: klik opent direct sandboxed preview; nieuw tabblad waarschuwt', async ({ page }) => {
+  test('html-kaart: klik opent direct sandboxed preview; nieuw tabblad opent de preview-URL', async ({
+    page,
+    context,
+  }) => {
     const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: /report\.html previewen/i }).click();
@@ -269,10 +272,12 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     const frame = page.locator('iframe[sandbox="allow-scripts"]');
     await expect(frame).toBeVisible();
     await expect(frame).toHaveAttribute('src', /preview=html/);
-    // No warning until the unsafe path is chosen.
-    await expect(page.getByText(/Buiten de beveiligde sandbox/i)).toHaveCount(0);
+    // "Nieuw tabblad" opens the same sandboxed ?preview=html endpoint - no warning.
+    const popupPromise = context.waitForEvent('page');
     await page.getByRole('button', { name: /Nieuw tabblad/i }).click();
-    await expect(page.getByText(/Buiten de beveiligde sandbox/i)).toBeVisible();
+    const popup = await popupPromise;
+    expect(popup.url()).toMatch(/preview=html/);
+    await popup.close();
   });
 
   test('pdf-kaart: klik opent een in-page pdf-preview (geen sandbox)', async ({ page }) => {

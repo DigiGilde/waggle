@@ -5,6 +5,15 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Opgelost
+
+- HTML-bijlage-preview werkte niet in productie: de SPA-CSP (`frame-src
+  'none'`) blokkeerde de sandbox-iframe. Nu `frame-src 'self'`, zodat de
+  afgeschermde preview laadt.
+- "Nieuw tabblad" toonde de HTML-broncode i.p.v. de pagina en waarschuwde
+  onterecht. Het opent nu de gesandboxede `?preview=html` (rendert correct en
+  kan niet bij je sessie), zonder waarschuwing.
+
 ### Onder de motorkap
 
 - Frontend-CSP: `${OIDC_ISSUER}` uit `connect-src`/`form-action` gehaald - de
