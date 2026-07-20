@@ -28,6 +28,9 @@ gedocumenteerd.
   gevraagd (die geeft hem aan elke ingelogde client). Er stonden drie constanten in de
   code die elkaar tegenspraken: Mattermost verhoogde zijn eigen standaard van 50 naar
   100 MB en één comment liep achter.
+- De SQLite-databaselocatie volgt nu `WAGGLE_DATA_DIR`, zodat db en geparkeerde
+  bijlagen altijd op hetzelfde volume staan. Enkele ongebruikte config-variabelen
+  verwijderd. (In productie draait Postgres; dit raakt alleen de SQLite-fallback.)
 
 ## [v2026.7.20]
 

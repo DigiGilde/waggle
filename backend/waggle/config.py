@@ -29,13 +29,15 @@ class Settings(BaseSettings):
     # `waggle rotate-keys` re-encrypts them in batch. Remove the env-var
     # after rotation completes.
     secret_key_legacy: SecretStr = SecretStr("")
-    # Two-step resolution (see _resolve_database_url validator):
+    # Resolution order (see _resolve_database_url validator):
     #   1. WAGGLE_DATABASE_URL (explicit override, used in dev/tests)
     #   2. ZAD's Postgres service-binding via discrete DATABASE_* env-vars
     #      (DATABASE_SERVER_HOST/PORT/USER, DATABASE_PASSWORD, DATABASE_DB,
     #      DATABASE_SCHEMA) - the validator assembles them into a
     #      `postgresql+asyncpg://` DSN.
-    database_url: str = "sqlite+aiosqlite:///./data/waggle.db"
+    #   3. otherwise a SQLite file under data_dir (kept in one place so the DB
+    #      and the parked attachments always share the same volume).
+    database_url: str = ""
     # Discrete Postgres connection-parts injected by ZAD's service-binding
     # (no WAGGLE_ prefix). Used by _resolve_database_url to build a DSN when
     # WAGGLE_DATABASE_URL is not set. Empty defaults keep dev (SQLite) and
@@ -60,9 +62,10 @@ class Settings(BaseSettings):
     # this dict to asyncpg via
     # `create_async_engine(connect_args={"server_settings": ...})`.
     database_server_settings: dict[str, str] = Field(default_factory=dict)
-    # Root directory for runtime artifacts: SQLite db (via database_url) and
-    # outgoing-files for drafts / scheduled posts. Tests may point this at a
-    # tmp dir; production defaults to ./data alongside the DB.
+    # Root directory for runtime artifacts: the SQLite db (derived into
+    # database_url) and outgoing-files for drafts / scheduled posts. Point this
+    # at the mounted volume (e.g. WAGGLE_DATA_DIR=/data) to persist both. Tests
+    # may point it at a tmp dir.
     data_dir: str = "./data"
     # Per-user cap on parked (unsent) bytes; users share one volume, so the
     # disk-full guard alone would let one account starve the rest.
@@ -150,13 +153,16 @@ class Settings(BaseSettings):
         """Assemble a Postgres DSN from discrete ZAD service-binding vars
         when no explicit WAGGLE_DATABASE_URL is set, and forward
         DATABASE_SCHEMA as asyncpg server_settings.search_path."""
-        if "WAGGLE_DATABASE_URL" not in os.environ and self.database_server_host:
-            password = quote_plus(self.database_password.get_secret_value())
-            self.database_url = (
-                f"postgresql+asyncpg://{self.database_server_user}:{password}"
-                f"@{self.database_server_host}:{self.database_server_port}"
-                f"/{self.database_db}"
-            )
+        if "WAGGLE_DATABASE_URL" not in os.environ:
+            if self.database_server_host:
+                password = quote_plus(self.database_password.get_secret_value())
+                self.database_url = (
+                    f"postgresql+asyncpg://{self.database_server_user}:{password}"
+                    f"@{self.database_server_host}:{self.database_server_port}"
+                    f"/{self.database_db}"
+                )
+            else:
+                self.database_url = f"sqlite+aiosqlite:///{self.data_dir}/waggle.db"
         if self.database_schema:
             self.database_server_settings = {"search_path": self.database_schema}
         return self
