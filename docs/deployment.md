@@ -163,22 +163,33 @@ Env-vars (ZAD injecteert de gemarkeerde automatisch via service-binding):
 | `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR van ZAD-ingress-controller-pods | **Ons - vragen aan ZAD-team** |
 | `WAGGLE_DRY_RUN` | `0` voor productie (niet de Containerfile-default `1`) | Ons |
 | `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Plafond op geparkeerde bijlagen per gebruiker; default 1 GB | Ons (alleen zetten als je wilt afwijken) |
+| `WAGGLE_DATA_DIR` | Map voor runtime-data (geparkeerde bijlagen; ook de SQLite-db als die gebruikt wordt). Default `./data` -> `/app/data` onder `WORKDIR`. Zet gelijk aan het mountpad van het volume | Ons (alleen zetten bij een ander mountpad dan `/app/data`) |
 
-## Persistent volume op `/app/data`
+## Persistent volume voor runtime-data
 
 **Zonder dit volume verdwijnen alle geparkeerde bijlagen bij elke deploy** - en elke
 release is een herstart.
 
 De backend parkeert bijlagen van concepten en geplande berichten op schijf onder
-`/app/data/outgoing-files/`, en uploadt ze pas naar Mattermost op het moment van
+`<data_dir>/outgoing-files/`, en uploadt ze pas naar Mattermost op het moment van
 verzenden (zo omzeilen we MM's 7-dagen-vervaltermijn voor niet-gekoppelde bestanden).
 Een bericht dat je maandag inplant, houdt zijn bijlage dus het hele weekend op dat
 volume.
 
-De database staat in productie in Postgres (via de ZAD-service-binding), dus `/app/data`
+De database staat in productie in Postgres (via de ZAD-service-binding), dus het volume
 draagt uitsluitend die bijlagen.
 
-- **Mount**: persistent volume op `/app/data` van de backend-component.
+- **Pad**: `data_dir` is standaard `/app/data` (`WAGGLE_DATA_DIR=./data` onder `WORKDIR
+  /app`). Het is configureerbaar: zet `WAGGLE_DATA_DIR` gelijk aan het mountpad als je
+  het volume ergens anders mount (bv. `WAGGLE_DATA_DIR=/data` om het buiten `/app` te
+  houden - zie issue #143 voor de bijbehorende read-only-`/app`-hardening).
+- **Mount**: persistent volume op dat pad van de backend-component.
+- **Schrijfrechten**: de container draait non-root als uid **10001** (`waggle`). Een vers
+  gemount volume overschaduwt de `chown` uit het image, dus de root van het volume moet
+  schrijfbaar zijn voor uid 10001 - via `securityContext.fsGroup: 10001` of gelijkwaardige
+  ownership. De app schrijft pas bij de eerste bijlage-upload (niet bij het opstarten),
+  dus een gezonde pod is geen bewijs dat het volume schrijfbaar is; test met een upload of
+  een one-shot job-pod (zie "Sleutelrotatie" voor het job-pod-mechanisme).
 - **Grootte**: reken met 5 bijlagen per bericht x de bestandslimiet van je
   Mattermost-server (standaard 100 MB) x het aantal openstaande concepten en geplande
   berichten per gebruiker. `WAGGLE_MAX_PARKED_BYTES_PER_USER` (default 1 GB) begrenst
@@ -190,7 +201,8 @@ was te dun voor iets waar bijlagen van afhangen: een comment is geen configurati
 
 ## Go-live-checklist (aanvullingen)
 
-- [ ] Persistent volume op `/app/data` gekoppeld en gecontroleerd (zie hierboven).
+- [ ] Persistent volume gekoppeld op `data_dir` (default `/app/data`) en schrijfbaar
+      voor uid 10001 - gecontroleerd met een test-upload of job-pod (zie hierboven).
 - [ ] Handmatige toegankelijkheidstoets op inbox, kaartdetail, composer en instellingen.
       Automatische checks dekken 20 tot 30 procent van de WCAG-succescriteria; alleen
       axe is niet genoeg.
