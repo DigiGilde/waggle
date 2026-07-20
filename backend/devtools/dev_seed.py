@@ -8,6 +8,7 @@ Refuses to run outside dev environments or against non-local databases.
 
 from __future__ import annotations
 
+import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -166,23 +167,43 @@ _CHANNELS = [
     ("koffiehoek", "Koffiehoek"),
 ]
 
+# file ids follow the devtools.fake_files prefix convention (alnum, so they
+# pass the file-proxy's isalnum guard) and are served by a running fake-mm.
 _IMAGE_ATTACHMENT = {
-    "id": "att-img-001",
+    "id": "devimg001",
     "name": "schema.png",
     "mime_type": "image/png",
-    "width": 800,
-    "height": 600,
+    "width": 480,
+    "height": 270,
     "size": 12345,
     "kind": "image",
 }
 
 _PDF_ATTACHMENT = {
-    "id": "att-pdf-001",
+    "id": "devpdf001",
     "name": "notitie.pdf",
     "mime_type": "application/pdf",
     "size": 4096,
     "kind": "pdf",
 }
+
+_HTML_ATTACHMENT = {
+    "id": "devhtml001",
+    "name": "rapport.html",
+    "mime_type": "text/html",
+    "size": 8192,
+    "kind": "other",
+}
+
+# Server root for the seeded MM account. Points at a local fake-mm so seeded
+# attachments (and avatars) resolve in a preview. Requires the backend to run
+# with WAGGLE_DEV_ALLOW_INSECURE_BASE_URL=1 (create_app fail-fasts on that in
+# production). Override for a fake-mm on another host/port.
+_DEV_MM_BASE_URL = os.environ.get("WAGGLE_DEV_MM_BASE_URL", "http://localhost:18065")
+# Sam's second server needs a distinct base_url string (unique per
+# provider+base_url+user), but must still reach the same fake-mm - so swap the
+# host to 127.0.0.1. Both resolve to the one fake-mm on that port.
+_DEV_MM_BASE_URL_2 = _DEV_MM_BASE_URL.replace("localhost", "127.0.0.1")
 
 
 async def _seed_into(session: AsyncSession) -> dict[str, int]:
@@ -388,24 +409,25 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         cards.append(card)
         n += 1
 
-    # Add attachments to cards 5-12 (image + pdf alternating)
-    for idx in range(5, min(13, len(cards))):
-        sd = dict(cards[idx].source_data)
-        if idx % 2 == 0:
-            sd["attachments"] = [_IMAGE_ATTACHMENT]
-        else:
-            sd["attachments"] = [_PDF_ATTACHMENT]
-        cards[idx].source_data = sd
+    # Add attachments (html / image / pdf cycling) to a few inbox cards - where
+    # the focus view renders them inline - plus a few reading-list cards.
+    _attach_cycle = [_HTML_ATTACHMENT, _IMAGE_ATTACHMENT, _PDF_ATTACHMENT]
+    _attach_targets = [c for c in cards if c.track == "inbox"][:6]
+    _attach_targets += [c for c in cards if c.track == "reading_list"][:3]
+    for i, card in enumerate(_attach_targets):
+        sd = dict(card.source_data)
+        sd["attachments"] = [_attach_cycle[i % len(_attach_cycle)]]
+        card.source_data = sd
 
     # ConnectedAccount must exist before cards so each card can carry its
     # account_id (sync/cleanup/avatar all resolve the server via that FK).
     account = ConnectedAccount(
         user_id=uid,
         provider="mattermost",
-        base_url="https://chat.localhost",
+        base_url=_DEV_MM_BASE_URL,
         status="ok",
         meta={
-            "base_url": "https://chat.localhost",
+            "base_url": _DEV_MM_BASE_URL,
             "username": "lokale-dev",
             "display_name": "Lokale dev",
             "label": "Lokale testserver",
@@ -551,10 +573,10 @@ async def _seed_persona(
         account = ConnectedAccount(
             user_id=uid,
             provider="mattermost",
-            base_url=f"https://chat-{host}.localhost",
+            base_url=_DEV_MM_BASE_URL,
             status="ok",
             meta={
-                "base_url": f"https://chat-{host}.localhost",
+                "base_url": _DEV_MM_BASE_URL,
                 "username": host,
                 "display_name": host.capitalize(),
                 "label": f"Testserver {host}",
@@ -613,10 +635,10 @@ async def _split_primary_across_two_servers(session: AsyncSession) -> int:
     server2 = ConnectedAccount(
         user_id=primary.id,
         provider="mattermost",
-        base_url="https://community.localhost",
+        base_url=_DEV_MM_BASE_URL_2,
         status="ok",
         meta={
-            "base_url": "https://community.localhost",
+            "base_url": _DEV_MM_BASE_URL_2,
             "username": "lokale-dev",
             "display_name": "Lokale dev",
             "label": "Community-server",

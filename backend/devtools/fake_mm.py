@@ -20,7 +20,17 @@ from typing import Any
 
 from fastapi import FastAPI, Response
 
+from devtools.fake_files import fixture_for
+
 _PORT = 18065
+
+# Attachment kinds cycled onto ~1 in 3 generated posts. file ids follow the
+# devtools.fake_files prefix convention so the /files route can serve them.
+_ATTACH_KINDS = [
+    ("devhtml", "rapport.html", "text/html"),
+    ("devimg", "schema.png", "image/png"),
+    ("devpdf", "notitie.pdf", "application/pdf"),
+]
 _ME = {
     "id": "fake-me",
     "username": "preview-user",
@@ -80,7 +90,7 @@ def _make_post() -> str:
     ch = random.choice(_CHANNELS)  # noqa: S311 - not security-sensitive
     author = random.choice(_AUTHORS)  # noqa: S311
     now_ms = int(time.time() * 1000)
-    _posts[pid] = {
+    post: dict[str, Any] = {
         "id": pid,
         "channel_id": ch["id"],
         "user_id": author["id"],
@@ -90,6 +100,11 @@ def _make_post() -> str:
         "root_id": "",
         "reply_count": 0,
     }
+    if _seq % 3 == 0:
+        prefix, name, mime = _ATTACH_KINDS[(_seq // 3) % len(_ATTACH_KINDS)]
+        file = {"id": f"{prefix}{_seq:05d}", "name": name, "mime_type": mime}
+        post["metadata"] = {"files": [file]}
+    _posts[pid] = post
     _flagged.append(pid)
     return pid
 
@@ -214,6 +229,19 @@ _PNG = bytes.fromhex(
 @app.get("/api/v4/users/{user_id}/image")
 async def avatar(user_id: str) -> Response:
     return Response(content=_PNG, media_type="image/png")
+
+
+@app.get("/api/v4/files/{file_id}")
+async def file_one(file_id: str) -> Response:
+    fixture = fixture_for(file_id)
+    if fixture is None:
+        return Response(status_code=404)
+    content, content_type, filename = fixture
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+    )
 
 
 async def _dribble() -> None:
