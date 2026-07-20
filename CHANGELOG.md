@@ -5,6 +5,12 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Onder de motorkap
+
+- Frontend-CSP: `${OIDC_ISSUER}` uit `connect-src`/`form-action` gehaald - de
+  SPA praat alleen met de eigen backend, dus de Keycloak-origin was overbodig.
+  De nginx-config is nu statisch (geen template/entrypoint-substitutie meer).
+
 ## [v2026.7.20]
 
 ### Bijlagen: previews van bestanden en grotere kaartjes

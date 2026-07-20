@@ -205,20 +205,26 @@ script-src 'self';
 style-src 'self';
 img-src 'self' data:;
 font-src 'self' data:;
-connect-src 'self' ${OIDC_ISSUER};
+connect-src 'self';
 frame-ancestors 'none';
 frame-src 'none';
 object-src 'none';
 media-src 'none';
 worker-src 'self';
 base-uri 'self';
-form-action 'self' ${OIDC_ISSUER};
+form-action 'self';
 upgrade-insecure-requests
 ```
 
+`connect-src` en `form-action` zijn `'self'`-only: de SPA praat uitsluitend
+met de eigen same-origin backend. De redirect naar Keycloak is een top-level
+navigatie (valt onder geen van beide directives), dus de Keycloak-origin
+hoeft hier niet op de whitelist. De config is statisch (geen
+`${OIDC_ISSUER}`-substitutie meer).
+
 Plus zeven andere security-headers: HSTS met preload-token, X-Frame,
 X-Content-Type, Referrer-Policy, Permissions-Policy, COOP, CORP. Zie
-`containers/frontend/default.conf.template`.
+`containers/frontend/default.conf`.
 
 ## Sleutelrotatie
 
@@ -230,7 +236,7 @@ Stap-voor-stap-procedure: zie `docs/deployment.md` sectie
 `/.well-known/security.txt` redirect naar
 `https://www.ncsc.nl/.well-known/security.txt` (NCSC voert het
 CVD-proces uit voor Rijksoverheid). Configuratie in
-`containers/frontend/default.conf.template` (nginx) +
+`containers/frontend/default.conf` (nginx) +
 `backend/waggle/main.py` (FastAPI-route, fallback voor lokale dev). Zie
 `SECURITY.md` voor disclosure-policy.
 
@@ -271,4 +277,4 @@ Nightly `audit_purge`-background-loop verwijdert oudere rijen.
 - `.forgejo/workflows/security-scan.yaml` - CI-scans
 - `backend/waggle/crypto.py` - alle crypto-primitieven
 - `backend/waggle/integrations/oidc.py` - OIDC-validatie
-- `containers/frontend/default.conf.template` - frontend CSP + headers
+- `containers/frontend/default.conf` - frontend CSP + headers

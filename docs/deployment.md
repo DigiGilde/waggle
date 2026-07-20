@@ -185,11 +185,9 @@ readinessProbe:
 
 Image: zie hierboven.
 
-Env-vars:
-
-| Var | Waarde | Door |
-|---|---|---|
-| `OIDC_ISSUER` | `${OIDC_ISSUER}` | ZAD (auto) - voor CSP `connect-src` en `form-action` |
+Env-vars: geen. De nginx-config is statisch (`containers/frontend/default.conf`);
+de CSP heeft geen Keycloak-origin nodig omdat de SPA uitsluitend met de eigen
+same-origin backend praat. (De vroegere `OIDC_ISSUER`-var is vervallen.)
 
 Probe: `GET /` (port 8080) - nginx serveert de SPA-index.
 

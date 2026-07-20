@@ -31,15 +31,10 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # Top-level nginx config (overrides default).
 COPY containers/frontend/nginx.conf /etc/nginx/nginx.conf
 
-# Server-block template, rendered by entrypoint.
-COPY containers/frontend/default.conf.template /etc/nginx/templates/default.conf.template
+# Server-block config. The base image's default entrypoint starts nginx.
+COPY containers/frontend/default.conf /etc/nginx/conf.d/default.conf
 
-# Entrypoint that envsubst's the template then execs nginx.
-COPY --chown=101:101 containers/frontend/entrypoint.sh /entrypoint.sh
+# Fail the build on a broken config instead of crash-looping at runtime.
+RUN nginx -t
 
 EXPOSE 8080
-
-# We invoke entrypoint.sh via `/bin/sh` rather than relying on its executable
-# bit. The COPY-layer preserves the host file mode but a misconfigured CI
-# checkout could drop it; `sh <script>` works either way.
-ENTRYPOINT ["/bin/sh", "/entrypoint.sh"]
