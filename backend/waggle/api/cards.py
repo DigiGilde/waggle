@@ -16,6 +16,7 @@ from ..integrations.mattermost import (
 from ..models import Card, User
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import card_service
+from ..units import mb
 from .auth import limiter
 from .deps import (
     db_session,
@@ -27,7 +28,8 @@ from .deps import (
 
 router = APIRouter(prefix="/api/cards", tags=["cards"])
 
-MAX_FILE_BYTES = 55 * 1024 * 1024  # 55 MB — MM default 50 MB + multipart overhead
+MAX_FILE_BYTES = 55 * 1024 * 1024  # MM default 50 MB + multipart overhead
+_TOO_LARGE_DETAIL = f"file exceeds {mb(MAX_FILE_BYTES)} MB limit"
 
 
 class FileUploadResponse(BaseModel):
@@ -220,15 +222,15 @@ async def upload_reply_file(
     if cl_header is not None:
         try:
             if int(cl_header) > MAX_FILE_BYTES:
-                raise HTTPException(status_code=413, detail="file exceeds 55 MB limit")
+                raise HTTPException(status_code=413, detail=_TOO_LARGE_DETAIL)
         except ValueError:
             pass
     if file.size is not None and file.size > MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail="file exceeds 55 MB limit")
+        raise HTTPException(status_code=413, detail=_TOO_LARGE_DETAIL)
 
     content = await file.read()
     if len(content) > MAX_FILE_BYTES:
-        raise HTTPException(status_code=413, detail="file exceeds 55 MB limit")
+        raise HTTPException(status_code=413, detail=_TOO_LARGE_DETAIL)
 
     try:
         info = await mm.upload_file(

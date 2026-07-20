@@ -27,6 +27,7 @@ from ..schemas.outgoing_post import (
 )
 from ..services import outgoing_files
 from ..services import outgoing_post_service as ops
+from ..units import mb
 from .auth import limiter
 from .deps import db_session, require_user
 
@@ -394,10 +395,6 @@ async def wipe_done(
 # ---------- Outgoing-file uploads -------------------------------------------
 
 
-def _mb(num_bytes: int) -> int:
-    return num_bytes // (1024 * 1024)
-
-
 @router.post("/api/outgoing-files", status_code=201)
 @limiter.limit("30/minute")
 async def upload_outgoing_file(
@@ -420,7 +417,7 @@ async def upload_outgoing_file(
     # Reject oversized uploads at the boundary (header first, then size) so an honest
     # client is turned away before we read anything.
     too_large = HTTPException(
-        status_code=413, detail=f"Dit bestand is groter dan {_mb(max_bytes)} MB."
+        status_code=413, detail=f"Dit bestand is groter dan {mb(max_bytes)} MB."
     )
     cl_header = request.headers.get("content-length")
     if cl_header is not None:

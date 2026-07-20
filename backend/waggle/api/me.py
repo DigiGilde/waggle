@@ -184,13 +184,13 @@ async def import_data(
     if cl is not None:
         try:
             if int(cl) > MAX_IMPORT_BYTES:
-                raise payload_too_large()
+                raise payload_too_large(MAX_IMPORT_BYTES)
         except ValueError:
             pass
 
     body = await request.body()
     if len(body) > MAX_IMPORT_BYTES:
-        raise payload_too_large()
+        raise payload_too_large(MAX_IMPORT_BYTES)
 
     response.headers["Cache-Control"] = "no-store"
 

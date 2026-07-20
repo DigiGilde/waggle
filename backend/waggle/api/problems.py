@@ -17,6 +17,8 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from ..units import mb
+
 PROBLEM_BASE = "/problems"
 
 
@@ -120,12 +122,12 @@ def rate_limit_exceeded() -> Problem:
     )
 
 
-def payload_too_large() -> Problem:
+def payload_too_large(max_bytes: int) -> Problem:
     return Problem(
         status=413,
         type_uri=f"{PROBLEM_BASE}/payload-too-large",
         title="Bestand te groot",
-        detail="Het bestand is groter dan 50 MB.",
+        detail=f"Het bestand is groter dan {mb(max_bytes)} MB.",
     )
 
 
