@@ -56,6 +56,10 @@ jobs:
       RENOVATE_AUTODISCOVER: "false"
       RENOVATE_REPOSITORIES: ${{ forgejo.repository }}
       RENOVATE_GIT_AUTHOR: "Renovate Bot <renovate@code.overheid.nl>"
+      # Allow only the sha-refresh postUpgradeTask (renovate.json) - refreshes the
+      # UV_SHA256 / TRIVY_BIN_SHA256 pin after a version bump. Regex matches the
+      # handlebars-compiled command.
+      RENOVATE_ALLOWED_COMMANDS: '["^bash \\.forgejo/scripts/refresh-release-sha\\.sh "]'
       LOG_LEVEL: ${{ inputs.log_level || 'info' }}
     steps:
       - name: Run Renovate

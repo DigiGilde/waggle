@@ -5,6 +5,12 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Onder de motorkap
+
+- Renovate ververst voortaan zelf de `UV_SHA256`/`TRIVY_BIN_SHA256`-pin bij een
+  uv- of trivy-bump (postUpgradeTask). Voorheen bumpte renovate alleen de versie
+  en faalde CI closed tot de sha handmatig werd bijgewerkt.
+
 ## [v2026.7.21]
 
 ### Opgelost

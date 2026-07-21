@@ -71,10 +71,15 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "trivy (SBOM binary in security-scan.yaml) + uv release tags drive the download URL only (the trust anchor is the hardcoded sha256 in the workflow). extractVersion strips an optional leading `v` (trivy tag `vX.Y.Z`; uv tags `X.Y.Z`). trivy is ALSO a digest-pinned docker image elsewhere - that is the matchDatasources:docker rule, a separate dep from this github-releases binary.",
+      "description": "trivy (SBOM binary in security-scan.yaml) + uv release tags drive the download URL only; the trust anchor is a hardcoded sha256 in the workflow. extractVersion strips an optional leading `v` (trivy tag `vX.Y.Z`; uv tags `X.Y.Z`). The customManager bumps the version but not the sha, so a postUpgradeTask refreshes the companion *_SHA256 pin into the same PR - CI fails closed otherwise. trivy is ALSO a digest-pinned docker image elsewhere - that is the matchDatasources:docker rule, a separate dep from this github-releases binary.",
       "matchDatasources": ["github-releases"],
       "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv"],
-      "extractVersion": "^v?(?<version>.+)$"
+      "extractVersion": "^v?(?<version>.+)$",
+      "postUpgradeTasks": {
+        "commands": ["bash .forgejo/scripts/refresh-release-sha.sh {{{depName}}} {{{newVersion}}}"],
+        "fileFilters": [".forgejo/workflows/ci.yml", ".forgejo/workflows/security-scan.yaml"],
+        "executionMode": "update"
+      }
     },
     {
       "description": "Bundle the runtime/base container images (Containerfile FROM + compose.dev.yaml) into a 'container images' lane. Tag-version bumps only; digests keep their own 'at any time' PR (the digest rule at the top) so a rebuilt base image stays separately visible within a day. Renovate splits majors off into their own '(major)' PR anyway (separateMajorMinor).",
