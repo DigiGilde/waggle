@@ -12,6 +12,11 @@ gedocumenteerd.
 - De "Voltooid"-teller toont nu het echte totaal aantal voltooide kaarten in
   plaats van maximaal het geladen aantal (dat op 50 bleef hangen).
 
+### Opgelost
+
+- De teller bij "Wacht op verzending" had een afwijkend omkaderd boxje; hij is
+  nu opgemaakt als de tellers van de andere secties.
+
 ### Onder de motorkap
 
 - Renovate ververst voortaan zelf de `UV_SHA256`/`TRIVY_BIN_SHA256`-pin bij een
