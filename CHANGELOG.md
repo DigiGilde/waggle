@@ -5,6 +5,8 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+## [v2026.7.21]
+
 ### Opgelost
 
 - HTML-bijlage-preview werkte niet in productie: de SPA-CSP (`frame-src
@@ -19,12 +21,9 @@ gedocumenteerd.
 - Frontend-CSP: `${OIDC_ISSUER}` uit `connect-src`/`form-action` gehaald - de
   SPA praat alleen met de eigen backend, dus de Keycloak-origin was overbodig.
   De nginx-config is nu statisch (geen template/entrypoint-substitutie meer).
-- Geparkeerde bijlagen hebben nu een eigenaar. Een bijlage-verwijzing was een kale
-  UUID zonder eigenaar, waardoor de verwijder-endpoint in theorie het bestand van een
-  andere gebruiker kon wissen. Elke lees-, schrijf- en verwijderactie noemt nu de
-  eigenaar, en er geldt een plafond van 1 GB per gebruiker: meerdere gebruikers delen
-  één volume, dus wie de schijf volschrijft nam voorheen de bijlagen van iedereen mee.
-- De maximale bestandsgrootte wordt niet meer gegokt maar aan de Mattermost-server
+- Geparkeerde bijlagen hebben nu een eigenaar. Elke lees-, schrijf- en verwijderactie
+  noemt nu de eigenaar, en er geldt een plafond van 1 GB per gebruiker.
+- De maximale bestandsgrootte wordt niet meer gegokt, maar aan de Mattermost-server
   gevraagd (die geeft hem aan elke ingelogde client). Er stonden drie constanten in de
   code die elkaar tegenspraken: Mattermost verhoogde zijn eigen standaard van 50 naar
   100 MB en één comment liep achter.
@@ -34,6 +33,9 @@ gedocumenteerd.
 - CI `release-scripts`-job was flaky op de runner: de changelog-check las
   intermitterend een lege sectie. De teststap heeft nu een retry met diagnostiek
   bij een gefaalde poging.
+- Afhankelijkheden en CI-tooling bijgewerkt: npm-(dev-)dependencies, diverse
+  GitHub-actions en de CI/container-images (o.a. `setup-node` en `jest-dom` naar
+  v7, uv 0.11.30, `actions/checkout` 7.0.1 en herbouwde base-images).
 
 ## [v2026.7.20]
 
@@ -552,7 +554,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.7.20...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.7.21...main
+[v2026.7.21]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.21
 [v2026.7.20]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.20
 [v2026.6.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.30
 [v2026.6.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.28
