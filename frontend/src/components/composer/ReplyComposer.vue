@@ -71,7 +71,10 @@ const erroredFiles = computed(() => files.value.filter((f) => f.status === 'erro
 // Verzend is disabled, instead of hitting a silently dead button.
 const attachmentStatus = computed(() => {
   if (erroredFiles.value.length > 0) {
-    return `Uploaden mislukt: ${erroredFiles.value.map((f) => f.name).join(', ')}. Verwijder de bijlage of probeer opnieuw.`;
+    const detail = erroredFiles.value
+      .map((f) => (f.error ? `${f.name} (${f.error})` : f.name))
+      .join(', ');
+    return `Uploaden mislukt: ${detail}. Verwijder de bijlage of probeer opnieuw.`;
   }
   if (uploadingCount.value > 0) {
     return uploadingCount.value === 1
@@ -325,6 +328,18 @@ function handleFilePick(): void {
   fileInputRef.value?.click();
 }
 
+// Removing or retrying a chip deletes the focused button; return focus to the
+// editor so a keyboard user is not dumped on <body>.
+function onRemoveFile(localId: string): void {
+  removeFile(localId);
+  editor.value?.chain().focus().run();
+}
+
+function onRetryFile(localId: string): void {
+  retry(localId);
+  editor.value?.chain().focus().run();
+}
+
 function onPickedFiles(e: Event): void {
   const input = e.target as HTMLInputElement;
   addFilesUpToCap(Array.from(input.files ?? []));
@@ -471,7 +486,7 @@ function handleWrapperClick(e: MouseEvent): void {
           type="button"
           :class="$style.retryBtn"
           :aria-label="`Opnieuw uploaden: ${f.name}`"
-          @click="retry(f.localId)"
+          @click="onRetryFile(f.localId)"
         >
           Opnieuw
         </button>
@@ -479,14 +494,16 @@ function handleWrapperClick(e: MouseEvent): void {
           type="button"
           :class="$style.removeBtn"
           :aria-label="`Verwijder ${f.name}`"
-          @click="removeFile(f.localId)"
+          @click="onRemoveFile(f.localId)"
         >
           &times;
         </button>
       </span>
     </div>
+    <!-- Live regions stay in the DOM (empty -> 0 height) so a screen reader is
+         already observing them before the text appears; toggling text on a
+         freshly-inserted node is not reliably announced. -->
     <div
-      v-if="attachmentStatus"
       :class="$style.attachmentStatus"
       :data-tone="erroredFiles.length > 0 ? 'error' : 'info'"
       role="status"
@@ -495,8 +512,8 @@ function handleWrapperClick(e: MouseEvent): void {
       {{ attachmentStatus }}
     </div>
     <div
-      v-if="errorMsg"
       :class="$style.error"
+      role="alert"
     >
       {{ errorMsg }}
     </div>

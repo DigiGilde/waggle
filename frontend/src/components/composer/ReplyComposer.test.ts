@@ -218,13 +218,18 @@ describe('ReplyComposer', () => {
     expect(status.exists()).toBe(true);
     expect(status.text().toLowerCase()).toContain('mislukt');
 
-    // The schedule chevron is disabled and its reason is the actionable one, not the
+    // The schedule chevron is disabled (aria-disabled so it stays focusable and
+    // its reason is read) and that reason is the actionable one, not the
     // misleading "wait until uploads finish".
     const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
       b.attributes('aria-label') ?? '',
     ));
-    expect(chevron?.attributes('disabled')).toBeDefined();
+    expect(chevron?.attributes('aria-disabled')).toBe('true');
     expect(chevron?.attributes('title')).toMatch(/mislukt/i);
+    // The reason is wired to the button for assistive tech, not only the tooltip.
+    const describedBy = chevron?.attributes('aria-describedby');
+    expect(describedBy).toBeTruthy();
+    expect(wrapper.find(`#${describedBy}`).text()).toMatch(/mislukt/i);
   });
 
   it('clicking nieuw antwoord resets the composer', async () => {

@@ -12,7 +12,7 @@
   stack visually.
 -->
 <script setup lang="ts">
-import { ref } from 'vue';
+import { ref, useId } from 'vue';
 
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
 
@@ -34,6 +34,15 @@ const props = defineProps<SendButtonProps>();
 
 const showMenu = ref(false);
 const chevronRef = ref<HTMLElement | null>(null);
+// Stable id linking the chevron to its reason text via aria-describedby.
+const reasonId = useId();
+
+function onChevronClick() {
+  // The chevron stays focusable (aria-disabled, not the disabled attribute) so a
+  // screen reader can read its reason; the guard here is what actually blocks it.
+  if (props.disabled || props.scheduleDisabledReason) return;
+  showMenu.value = !showMenu.value;
+}
 
 function handleSchedule(args: {
   iso: string;
@@ -61,14 +70,19 @@ function handleSchedule(args: {
       ref="chevronRef"
       type="button"
       :class="$style.chevron"
-      :disabled="disabled || !!scheduleDisabledReason"
+      :aria-disabled="disabled || !!scheduleDisabledReason"
       :title="scheduleDisabledReason ?? 'Inplannen voor later'"
       aria-label="Inplannen voor later"
+      :aria-describedby="scheduleDisabledReason ? reasonId : undefined"
       :aria-expanded="showMenu"
-      @click="showMenu = !showMenu"
+      @click="onChevronClick"
     >
       <nldd-icon name="chevron-down" size="sm" aria-hidden="true" />
     </button>
+    <span
+      :id="reasonId"
+      class="visually-hidden"
+    >{{ scheduleDisabledReason }}</span>
     <SchedulePopover
       v-if="showMenu"
       anchor="below-right"
@@ -123,7 +137,7 @@ function handleSchedule(args: {
 .primary:hover:not(:disabled) {
   filter: brightness(0.95);
 }
-.chevron:hover:not(:disabled) {
+.chevron:hover:not([aria-disabled='true']) {
   background: color-mix(in srgb, var(--color-primary-fg) 10%, transparent);
 }
 
@@ -131,9 +145,10 @@ function handleSchedule(args: {
   opacity: 0.5;
   cursor: not-allowed;
 }
-/* Chevron disabled: transparent bg avoids opacity-stacking on primary's
-   fade; the divider stays subtly visible so the split stays legible. */
-.chevron:disabled {
+/* Chevron disabled: aria-disabled (not the attribute) keeps it focusable so a
+   screen reader can read its reason; transparent bg avoids opacity-stacking on
+   primary's fade; the divider stays subtly visible so the split stays legible. */
+.chevron[aria-disabled='true'] {
   cursor: not-allowed;
   border-left-color: color-mix(in srgb, var(--color-primary-fg) 12%, transparent);
 }
