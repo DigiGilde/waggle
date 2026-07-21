@@ -132,19 +132,6 @@ const showBubbledUpPill = computed(() => {
 const cleanupFailed = computed(() =>
   props.config.statusPills === 'inbox' && props.card.cleanup_status === 'failed',
 );
-const cleanupPending = computed(() =>
-  props.config.statusPills === 'inbox'
-  && (
-    props.card.cleanup_status === 'running'
-    || (
-      props.card.cleanup_status === 'pending'
-      && (
-        props.card.cleanup_scheduled_at === null
-        || new Date(props.card.cleanup_scheduled_at).getTime() <= Date.now()
-      )
-    )
-  ),
-);
 
 // ---------------------------------------------------------------------------
 // Action context builder
@@ -308,18 +295,6 @@ const isDimmed = computed(() => {
           :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
           :title="new Date(card.bubble_up_at).toLocaleString()"
         />
-
-        <span
-          v-if="cleanupPending"
-          :class="$style.cleanupPending"
-          role="status"
-          aria-live="polite"
-          aria-label="Wordt opgeruimd bij volgende sync"
-          title="Wordt opgeruimd bij volgende sync"
-        >
-          <nldd-icon name="arrow-2-counter-clockwise" size="xs" aria-hidden="true" :class="$style.cleanupPendingIcon" />
-          <span>wordt opgeruimd</span>
-        </span>
 
         <Hint
           :active="!!actionsHintActive"
@@ -599,34 +574,6 @@ const isDimmed = computed(() => {
   cursor: default;
 }
 
-
-.cleanupPending {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  background: var(--color-warning-bg);
-  color: var(--color-warning);
-  font-size: 10px;
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  font-weight: var(--font-weight-semibold);
-  white-space: nowrap;
-}
-
-.cleanupPendingIcon {
-  animation: pulse 2s infinite;
-}
-
-@keyframes pulse {
-  0%, 100% { opacity: 0.45; }
-  50% { opacity: 1; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cleanupPendingIcon {
-    animation: none;
-  }
-}
 
 .metaRow {
   display: flex;

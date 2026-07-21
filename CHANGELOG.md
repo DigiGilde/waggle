@@ -11,6 +11,9 @@ gedocumenteerd.
   en kanaal).
 - De "Voltooid"-teller toont nu het echte totaal aantal voltooide kaarten in
   plaats van maximaal het geladen aantal (dat op 50 bleef hangen).
+- Het tijdelijke "wordt opgeruimd"-label op net-voltooide kaarten is weg: het
+  vroeg geen actie (de opruiming loopt vanzelf) en flikkerde. Mislukt de
+  opruiming toch, dan blijft de aparte foutmelding wel staan.
 
 ### Opgelost
 
