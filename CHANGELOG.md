@@ -31,6 +31,9 @@ gedocumenteerd.
 - De SQLite-databaselocatie volgt nu `WAGGLE_DATA_DIR`, zodat db en geparkeerde
   bijlagen altijd op hetzelfde volume staan. Enkele ongebruikte config-variabelen
   verwijderd. (In productie draait Postgres; dit raakt alleen de SQLite-fallback.)
+- CI `release-scripts`-job was flaky op de runner: de changelog-check las
+  intermitterend een lege sectie. De teststap heeft nu een retry met diagnostiek
+  bij een gefaalde poging.
 
 ## [v2026.7.20]
 
