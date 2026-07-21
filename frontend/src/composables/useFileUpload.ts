@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { onScopeDispose, ref } from 'vue';
 
 import { api } from '../api/client';
 import type { OutgoingFile } from '../types/api';
@@ -16,6 +16,9 @@ export interface UploadFile {
   /** The raw File, retained so a failed upload can be retried. Absent for a file
    * seeded from an existing draft: it was parked in a previous session. */
   source?: File;
+  /** Object-URL thumbnail for an image just picked. Client-side only (there is no
+   * read-back route), so a rehydrated image has none - it falls back to an icon. */
+  previewUrl?: string;
 }
 
 export interface UseFileUploadResult {
@@ -71,6 +74,7 @@ export function useFileUpload() {
         mime: file.type || 'application/octet-stream',
         status: 'pending',
         source: file,
+        previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined,
       },
     ];
     void upload(id, file);
@@ -95,6 +99,7 @@ export function useFileUpload() {
 
   function removeFile(id: string): void {
     const target = files.value.find((f) => f.localId === id);
+    if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
     files.value = files.value.filter((f) => f.localId !== id);
     // Free the parked bytes. A ref detached in the composer is attached to no row, so
     // nothing else cleans it up until the 7-day TTL sweep. Best-effort: a failed delete
@@ -109,6 +114,12 @@ export function useFileUpload() {
     if (!f?.source) return;
     void upload(id, f.source);
   }
+
+  onScopeDispose(() => {
+    for (const f of files.value ?? []) {
+      if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
+    }
+  });
 
   return { files, addFile, seedDone, removeFile, retry };
 }

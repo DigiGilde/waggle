@@ -147,6 +147,10 @@ export function buildExtensions({
       hardBreak: false,
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: false,
+      // A dragged file is caught by the composer wrapper and always attached,
+      // never inserted at a text position. The ProseMirror drop-cursor (a caret
+      // line) would falsely promise placement, so it stays off.
+      dropcursor: false,
       // StarterKit bundles Underline and enables it by default; keep it off
       // unless explicitly requested (notes), so `<u>` never reaches Mattermost.
       underline: underline ? {} : false,

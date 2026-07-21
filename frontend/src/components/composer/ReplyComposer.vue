@@ -372,8 +372,29 @@ function onPaste(e: ClipboardEvent): void {
   }
 }
 
+// Dragover feedback. dragenter/leave fire per child element, so count depth
+// rather than toggling a bool - otherwise the overlay flickers over the editor.
+const isDraggingFile = ref(false);
+let dragDepth = 0;
+
+function onDragEnter(e: DragEvent): void {
+  if (!e.dataTransfer?.types.includes('Files')) return;
+  dragDepth += 1;
+  isDraggingFile.value = true;
+}
+
+function onDragLeave(): void {
+  dragDepth -= 1;
+  if (dragDepth <= 0) {
+    dragDepth = 0;
+    isDraggingFile.value = false;
+  }
+}
+
 function onDrop(e: DragEvent): void {
   e.preventDefault();
+  dragDepth = 0;
+  isDraggingFile.value = false;
   addFilesUpToCap(Array.from(e.dataTransfer?.files ?? []));
 }
 
@@ -430,9 +451,18 @@ function handleWrapperClick(e: MouseEvent): void {
     :data-state="state"
     @click="handleWrapperClick"
     @paste="onPaste"
-    @drop="onDrop"
+    @dragenter.prevent="onDragEnter"
     @dragover.prevent
+    @dragleave="onDragLeave"
+    @drop="onDrop"
   >
+    <div
+      v-if="isDraggingFile"
+      :class="$style.dropzone"
+      aria-hidden="true"
+    >
+      Sleep bestanden hier om ze bij te voegen
+    </div>
     <ScheduledStripModal
       :card-id="cardId"
       @edit="handleEdit"
@@ -469,6 +499,18 @@ function handleWrapperClick(e: MouseEvent): void {
         :data-status="f.status"
         :title="f.error"
       >
+        <img
+          v-if="f.previewUrl"
+          :class="$style.chipThumb"
+          :src="f.previewUrl"
+          alt=""
+        >
+        <nldd-icon
+          v-else
+          name="paperclip"
+          size="sm"
+          aria-hidden="true"
+        />
         {{ f.name }}
         <span
           v-if="f.status === 'uploading'"
@@ -585,6 +627,28 @@ function handleWrapperClick(e: MouseEvent): void {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantics-links-color) 20%, transparent);
 }
 
+/* Drag-a-file overlay. pointer-events:none so the drop still reaches the wrapper. */
+.dropzone {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-3);
+  text-align: center;
+  border: 2px dashed var(--semantics-links-color);
+  border-radius: var(--radius-md);
+  background: color-mix(
+    in srgb,
+    var(--semantics-links-color) 8%,
+    var(--semantics-surfaces-base-background-color)
+  );
+  color: var(--semantics-content-color);
+  font-size: var(--text-sm);
+  pointer-events: none;
+}
+
 .wrapper[data-state='sending'] :global(.ProseMirror) {
   opacity: 0.5;
   pointer-events: none;
@@ -657,6 +721,14 @@ function handleWrapperClick(e: MouseEvent): void {
   border-radius: 999px;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   font-size: 0.85rem;
+}
+
+.chipThumb {
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 3px;
+  object-fit: cover;
+  flex: none;
 }
 
 .chip[data-status='error'] {
