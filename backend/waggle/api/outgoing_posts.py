@@ -25,11 +25,11 @@ from ..schemas.outgoing_post import (
     ScheduledPostRead,
     WipeDoneResponse,
 )
-from ..services import outgoing_files
+from ..services import audit_service, outgoing_files
 from ..services import outgoing_post_service as ops
 from ..units import mb
 from .auth import limiter
-from .deps import db_session, require_user
+from .deps import _ip_hash, db_session, require_user
 
 router = APIRouter(tags=["outgoing-posts"])
 
@@ -446,6 +446,14 @@ async def upload_outgoing_file(
     except outgoing_files.FileTooLargeError as exc:
         raise too_large from exc
     except outgoing_files.QuotaExceededError as exc:
+        await audit_service.emit_event(
+            session,
+            "outgoing_attachment_quota",
+            {"quota_bytes": settings.max_parked_bytes_per_user},
+            user_id=user.id,
+            ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
+        )
+        await session.commit()
         raise HTTPException(
             status_code=413,
             detail=(

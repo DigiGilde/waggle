@@ -154,6 +154,23 @@ async def test_reply_uploads_a_parked_ref_and_attaches_it(
     upload_fake.assert_awaited_once()
     assert create_fake.await_args.kwargs["file_ids"] == ["mm-file-1"]
 
+    # Sending an attachment to MM is audited (data leaving to a third party).
+    from sqlalchemy import select
+
+    from waggle.models.audit_event import AuditEvent
+
+    events = (
+        (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(events) == 1
+    assert events[0].detail_json["count"] == 1
+
     # The reply is out and nothing else holds the ref, so it is cleaned up.
     with pytest.raises(outgoing_files.FileNotFoundLocalError):
         outgoing_files.stat_ref(stored.ref, user_id)

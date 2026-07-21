@@ -36,7 +36,7 @@ from ..models.outgoing_post import (
     STATE_SENT,
 )
 from ..security import mm_api_base_url, validate_base_url_safe
-from . import account_service, outgoing_post_service
+from . import account_service, audit_service, outgoing_post_service
 from .sync_service import _sanitize_error
 
 log = structlog.get_logger(__name__)
@@ -347,6 +347,14 @@ async def _settle_sent(
         op.updated_at = utcnow()
         mark_done = bool(op.mark_card_done_on_send)
         card_id = op.card_id
+        att_count = sum(1 for entry in files if entry.get("ref"))
+        if att_count:
+            await audit_service.emit_event(
+                s,
+                "outgoing_attachment_sent",
+                {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
+                user_id=user_id,
+            )
         await _patch_peer_baselines_after_send(
             s,
             card_id=card_id,

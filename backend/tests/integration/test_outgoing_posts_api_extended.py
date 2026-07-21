@@ -870,9 +870,12 @@ async def test_upload_outgoing_store_too_large_returns_413(
 
 @pytest.mark.asyncio
 async def test_upload_outgoing_store_quota_exceeded_returns_413(
-    logged_in_client: AsyncClient, monkeypatch
+    logged_in_client: AsyncClient, session, monkeypatch
 ) -> None:
     """outgoing_files.store_upload raises QuotaExceededError -> 413, no server numbers."""
+    from sqlalchemy import select
+
+    from waggle.models.audit_event import AuditEvent
     from waggle.services import outgoing_files
 
     def boom(**_kw):
@@ -887,6 +890,18 @@ async def test_upload_outgoing_store_quota_exceeded_returns_413(
     detail = r.json()["detail"]
     assert "te veel bijlagen geparkeerd" in detail
     assert "1024" not in detail
+
+    # The refusal is audited (BIO capacity/abuse signal).
+    events = (
+        (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_quota")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(events) == 1
 
 
 @pytest.mark.asyncio

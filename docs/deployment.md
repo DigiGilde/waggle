@@ -195,6 +195,19 @@ draagt uitsluitend die bijlagen.
   berichten per gebruiker. `WAGGLE_MAX_PARKED_BYTES_PER_USER` (default 1 GB) begrenst
   dat per gebruiker; het volume moet dus ruwweg `1 GB x aantal gebruikers` aankunnen,
   plus marge - de uploadroute weigert al bij minder dan 100 MB vrije ruimte.
+  Let op: dit per-gebruiker-plafond is een zachte grens - gelijktijdige uploads kunnen
+  het begrensd overschrijden (ruwweg `gelijktijdigheid x per-bestand-limiet`). De
+  globale disk-vol-guard beschermt het volume; reken bij de sizing met wat marge.
+- **Versleuteling & privacy**: de bijlage-inhoud wordt op app-niveau versleuteld (Fernet,
+  eigen HKDF-domein `waggle-parkedfile-v1`), dus een volume-snapshot of backup geeft de
+  inhoud niet prijs. Versleutel het volume zelf als defense-in-depth. Bijlagen kunnen
+  persoonsgegevens (mogelijk bijzondere categorieën) bevatten: leg deze verwerking en de
+  bewaartermijn vast in het verwerkingsregister/de DPIA. Bewaartermijn: een bijlage die
+  aan een concept of gepland bericht hangt blijft staan tot het bericht verzonden (of
+  verwijderd) is - ook als het maanden vooruit is ingepland; de opruimloop raakt 'm niet.
+  De 7-daagse opruiming geldt alléén voor *losgekoppelde* bijlagen (chip verwijderd,
+  tabblad gesloten) die geen enkel bericht meer refereert. Concept-bijlagen kennen nog
+  geen maximale leeftijd - zie issue #146.
 
 Stond deze eis eerder alleen in een comment in `containers/backend/Containerfile`. Dat
 was te dun voor iets waar bijlagen van afhangen: een comment is geen configuratie.
@@ -203,6 +216,8 @@ was te dun voor iets waar bijlagen van afhangen: een comment is geen configurati
 
 - [ ] Persistent volume gekoppeld op `data_dir` (default `/app/data`) en schrijfbaar
       voor uid 10001 - gecontroleerd met een test-upload of job-pod (zie hierboven).
+- [ ] Volume versleuteld-at-rest (defense-in-depth naast de app-encryptie), en de
+      bijlage-verwerking + bewaartermijn vastgelegd in het verwerkingsregister/DPIA.
 - [ ] Handmatige toegankelijkheidstoets op inbox, kaartdetail, composer en instellingen.
       Automatische checks dekken 20 tot 30 procent van de WCAG-succescriteria; alleen
       axe is niet genoeg.

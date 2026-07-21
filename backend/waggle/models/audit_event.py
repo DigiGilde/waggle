@@ -47,5 +47,10 @@ VALID_EVENT_TYPES = frozenset(
         # could be silently re-attached without these audit-trails):
         "mm_token_connected",
         "mm_token_removed",
+        # Attachment data leaving the system to Mattermost, and the quota-refusal
+        # abuse/capacity signal. Draft-level attach/remove churn is deliberately
+        # NOT logged - it is self-service editing, not a trust-boundary crossing.
+        "outgoing_attachment_sent",
+        "outgoing_attachment_quota",
     }
 )
