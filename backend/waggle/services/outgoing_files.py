@@ -15,6 +15,11 @@ unowned one is a capability anybody can spend. A sidecar without a `user_id`
 therefore reads as "not found" - fail closed, no grandfathering.
 
 Directory mode is 0700 and files are 0600. Paths never leave the server.
+
+File bytes are Fernet-encrypted at rest (own HKDF domain `waggle-parkedfile-v1`,
+see crypto.py), so a volume snapshot or backup does not expose attachment
+contents. The sidecar (name/mime/size/owner) stays plaintext - it carries no
+file content and the owner field is needed for the ownership check without a key.
 """
 
 from __future__ import annotations
@@ -27,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import get_settings
+from ..crypto import decrypt_parked_file, encrypt_parked_file
 
 OUTGOING_DIR_NAME = "outgoing-files"
 # Fallback only. The real ceiling is the target server's FileSettings.MaxFileSize,
@@ -97,6 +103,12 @@ def _read_meta(ref: str) -> dict | None:
     return None
 
 
+def _parked_secret() -> tuple[str, str | None]:
+    s = get_settings()
+    legacy = s.secret_key_legacy.get_secret_value() or None
+    return s.secret_key.get_secret_value(), legacy
+
+
 def store_upload(
     *,
     user_id: str,
@@ -132,7 +144,8 @@ def store_upload(
     dir_path.mkdir(parents=True, exist_ok=False, mode=0o700)
     safe_name = _sanitize_filename(filename)
     file_path = dir_path / safe_name
-    file_path.write_bytes(content)
+    secret, secret_legacy = _parked_secret()
+    file_path.write_bytes(encrypt_parked_file(content, secret, secret_legacy=secret_legacy))
     file_path.chmod(0o600)
 
     meta_path = dir_path / META_FILENAME
@@ -168,12 +181,15 @@ def stat_ref(ref: str, user_id: str) -> StoredFile:
 
 
 def read_file_bytes(ref: str, user_id: str) -> tuple[str, bytes]:
-    """Return (filename, content) for a ref the caller owns."""
+    """Return (filename, decrypted content) for a ref the caller owns."""
     info = stat_ref(ref, user_id)
     file_path = _ref_dir(ref) / info.name
     if not file_path.is_file():
         raise FileNotFoundLocalError(ref)
-    return info.name, file_path.read_bytes()
+    secret, secret_legacy = _parked_secret()
+    return info.name, decrypt_parked_file(
+        file_path.read_bytes(), secret, secret_legacy=secret_legacy
+    )
 
 
 def delete_ref(ref: str, user_id: str) -> None:
@@ -199,12 +215,15 @@ def _iter_ref_dirs() -> list[Path]:
 
 
 def _dir_bytes(sub: Path) -> int:
-    total = 0
-    for f in sub.iterdir():
-        if f.is_file() and f.name != META_FILENAME:
-            with contextlib.suppress(OSError):
-                total += f.stat().st_size
-    return total
+    """Logical (plaintext) bytes in a ref dir, from its sidecar `size`.
+
+    Counts the recorded plaintext size, not the on-disk file size, so at-rest
+    encryption overhead never inflates the quota or the usage indicator.
+    """
+    meta_path = sub / META_FILENAME
+    with contextlib.suppress(json.JSONDecodeError, OSError, KeyError, TypeError, ValueError):
+        return int(json.loads(meta_path.read_text(encoding="utf-8"))["size"])
+    return 0
 
 
 def total_bytes() -> int:

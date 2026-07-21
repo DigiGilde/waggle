@@ -2,6 +2,7 @@
 
 from typing import Annotated, Literal, cast
 
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +21,10 @@ from ..schemas.account import (
 )
 from ..security import mm_api_base_url, normalize_mm_base_url
 from ..services import account_service, audit_service
+from ..services.outgoing_files import delete_ref
 from .deps import _ip_hash, db_session, require_user, settings_dep
+
+logger = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
@@ -189,7 +193,9 @@ async def delete_account(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> dict:
-    deleted = await account_service.delete_account_by_id(session, user.id, account_id)
+    deleted, refs_to_purge = await account_service.delete_account_by_id(
+        session, user.id, account_id
+    )
     if deleted:
         await audit_service.emit_event(
             session,
@@ -199,4 +205,10 @@ async def delete_account(
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
         )
     await session.commit()
+    # Purge parked attachments only after the DB delete commits.
+    for ref in refs_to_purge:
+        try:
+            delete_ref(ref, user.id)
+        except Exception as exc:  # noqa: BLE001 - best-effort disk purge, must not 500
+            logger.warning("account.unlinked.purge_failed", ref=ref, error=str(exc))
     return {"deleted": deleted}

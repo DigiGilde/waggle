@@ -255,17 +255,23 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
             return
 
     # Upload files to MM (lazy: may have been done partially in a prior attempt).
+    # Persist the mm_file_id memos back onto the row after any upload work, so a
+    # retry (here or at a later step) reuses them instead of re-uploading and
+    # posting a duplicate attachment.
     try:
         file_ids = await _upload_files_for_post(client, channel_id, files, row_user_id)
     except MattermostTokenInvalidError:
+        await _persist_files_memo(op_id, files)
         await _handle_token_invalid([op_id])
         return
     except FileMissingOnDiskError as exc:
         await _settle_failed(op_id, f"lokaal bestand niet meer aanwezig: {exc}", REASON_MM_FAILURE)
         return
     except MattermostError as exc:
+        await _persist_files_memo(op_id, files)
         await _settle_retry(op_id, _sanitize_error(exc))
         return
+    await _persist_files_memo(op_id, files)
 
     # Resolve thread root and create the post.
     try:
@@ -301,6 +307,16 @@ async def _process_one(client: MattermostClient, card_id: str, op_id: str) -> No
 
 
 # ---------- Settle helpers --------------------------------------------------
+
+
+async def _persist_files_memo(op_id: str, files: list[dict[str, Any]]) -> None:
+    """Write the mm_file_id memos back onto the row so a retry does not re-upload."""
+    if not files:
+        return
+    async with session_scope() as s:
+        op = await s.get(OutgoingPost, op_id)
+        if op is not None:
+            op.files = files
 
 
 async def _settle_sent(

@@ -286,6 +286,34 @@ async def test_delete_account_by_id(logged_in_client, monkeypatch) -> None:
     assert r2.json()["deleted"] is False
 
 
+async def test_delete_account_purges_returned_refs_best_effort(
+    logged_in_client, monkeypatch
+) -> None:
+    """The delete route purges the refs the service returns; a failing purge is
+    swallowed so the endpoint still succeeds (P2)."""
+    from waggle.api import accounts as accounts_module
+    from waggle.services import account_service
+
+    async def fake_delete(session, user_id, account_id):
+        return True, ["ref-ok", "ref-boom"]
+
+    monkeypatch.setattr(account_service, "delete_account_by_id", fake_delete)
+
+    purged: list[str] = []
+
+    def fake_delete_ref(ref, user_id):
+        if ref == "ref-boom":
+            raise OSError("disk gone")
+        purged.append(ref)
+
+    monkeypatch.setattr(accounts_module, "delete_ref", fake_delete_ref)
+
+    r = await logged_in_client.delete("/api/accounts/whatever")
+    assert r.status_code == 200
+    assert r.json()["deleted"] is True
+    assert purged == ["ref-ok"]  # ref-boom raised and was swallowed
+
+
 async def test_update_account_token_and_label_together(logged_in_client, monkeypatch) -> None:
     _stub_verify(monkeypatch)
     created = await logged_in_client.post(

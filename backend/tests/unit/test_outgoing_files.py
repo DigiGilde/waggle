@@ -10,7 +10,6 @@ All tests use a tmp_path-backed data_dir so nothing leaks to /backend/data.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
@@ -67,7 +66,9 @@ def test_store_upload_writes_file_and_meta(isolated_data_dir) -> None:
 
     dir_path = isolated_data_dir / outgoing_files.OUTGOING_DIR_NAME / stored.ref
     assert dir_path.is_dir()
-    assert (dir_path / "hello.txt").read_bytes() == b"hello world"
+    # Encrypted at rest: the raw file is not the plaintext, but decrypts back to it.
+    assert (dir_path / "hello.txt").read_bytes() != b"hello world"
+    assert outgoing_files.read_file_bytes(stored.ref, OWNER) == ("hello.txt", b"hello world")
     meta = json.loads((dir_path / outgoing_files.META_FILENAME).read_text())
     assert meta == {"name": "hello.txt", "mime": "text/plain", "size": 11, "user_id": OWNER}
 
@@ -299,10 +300,13 @@ def test_total_bytes_sums_file_sizes_and_skips_meta(isolated_data_dir) -> None:
 def test_total_bytes_for_user_counts_only_own_refs(isolated_data_dir) -> None:
     outgoing_files.store_upload(user_id=OWNER, filename="a.txt", content=b"aaa", mime="text/plain")
     outgoing_files.store_upload(user_id=OTHER, filename="b.txt", content=b"bbbb", mime="text/plain")
-    # An ownerless dir belongs to nobody's total.
+    # An ownerless dir belongs to nobody's per-user total, but still counts on disk.
     orphan = isolated_data_dir / outgoing_files.OUTGOING_DIR_NAME / "orphan"
     orphan.mkdir(parents=True)
     (orphan / "c.txt").write_bytes(b"ccccc")
+    (orphan / outgoing_files.META_FILENAME).write_text(
+        json.dumps({"name": "c.txt", "mime": "text/plain", "size": 5})
+    )
 
     assert outgoing_files.total_bytes_for_user(OWNER) == 3
     assert outgoing_files.total_bytes_for_user(OTHER) == 4
@@ -311,34 +315,17 @@ def test_total_bytes_for_user_counts_only_own_refs(isolated_data_dir) -> None:
     assert outgoing_files.total_bytes() == 12
 
 
-def test_total_bytes_swallows_oserror(isolated_data_dir, monkeypatch) -> None:
-    """stat() raising OSError must be silently skipped (contextlib.suppress).
+def test_total_bytes_ignores_unreadable_sidecar(isolated_data_dir) -> None:
+    """A dir whose sidecar is corrupt/missing contributes 0, never raises.
 
-    The suppress block wraps `total += f.stat().st_size` - we patch stat()
-    only on the data file itself (after `is_file()` already returned True)
-    by triggering the failure when `.st_size` is read off the result.
+    _dir_bytes reads the recorded plaintext size from the sidecar; a malformed
+    sidecar must be swallowed (contextlib.suppress) rather than crash the sum.
     """
-    outgoing_files.store_upload(user_id=OWNER, filename="a.txt", content=b"aa", mime="text/plain")
+    bad = isolated_data_dir / outgoing_files.OUTGOING_DIR_NAME / "bad"
+    bad.mkdir(parents=True)
+    (bad / "x.bin").write_bytes(b"xx")
+    (bad / outgoing_files.META_FILENAME).write_text("{ not valid json")
 
-    real_stat = Path.stat
-
-    import stat as stat_module
-
-    class _BadStat:
-        # Regular-file mode so is_file() returns True.
-        st_mode = stat_module.S_IFREG | 0o600
-
-        @property
-        def st_size(self):
-            raise OSError("transient stat")
-
-    def boom_stat(self, *args, **kwargs):
-        if self.name == "a.txt":
-            return _BadStat()
-        return real_stat(self, *args, **kwargs)
-
-    monkeypatch.setattr(Path, "stat", boom_stat)
-    # Must not raise; the bad-stat file contributes 0 bytes.
     assert outgoing_files.total_bytes() == 0
 
 

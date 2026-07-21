@@ -201,7 +201,7 @@ async def test_delete_account_cannot_delete_other_users_account(session, alice, 
     await session.flush()
 
     # alice tries to delete bob's account by its id (scoped to alice.id)
-    deleted = await account_service.delete_account_by_id(session, alice.id, bob_account.id)
+    deleted, _refs = await account_service.delete_account_by_id(session, alice.id, bob_account.id)
     assert deleted is False, "alice should not be able to delete bob's account"
 
     # bob's account still present

@@ -125,13 +125,41 @@ async def set_label(
     return account
 
 
-async def delete_account_by_id(session: AsyncSession, user_id: str, account_id: str) -> bool:
+async def delete_account_by_id(
+    session: AsyncSession, user_id: str, account_id: str
+) -> tuple[bool, list[str]]:
+    """Delete one connected account; return (deleted, outgoing-file refs to purge).
+
+    The account's outgoing_posts cascade away with it, so their parked attachment
+    refs are collected first and returned for the caller to purge from disk after
+    the commit succeeds - otherwise unlinking an account would leave the (now
+    encrypted, but still present) attachment bytes on the volume until the 7-day
+    orphan sweep. Mirrors delete_user.
+    """
     account = await get_account_by_id(session, user_id, account_id)
     if account is None:
-        return False
+        return False, []
+    posts = list(
+        (
+            await session.execute(
+                select(OutgoingPost.files).where(
+                    OutgoingPost.account_id == account_id,
+                    OutgoingPost.user_id == user_id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    refs: list[str] = []
+    for files in posts:
+        for entry in files or []:
+            ref = entry.get("ref") if isinstance(entry, dict) else None
+            if ref:
+                refs.append(ref)
     await session.delete(account)
     await session.flush()
-    return True
+    return True, refs
 
 
 async def mark_account_status(

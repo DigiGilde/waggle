@@ -1,10 +1,11 @@
 """Crypto primitives: HKDF-derived keys for token encryption and cookie signing.
 
-The raw `WAGGLE_SECRET_KEY` is never used directly. Four domains:
+The raw `WAGGLE_SECRET_KEY` is never used directly. Five domains:
 - `waggle-fernet-v1` -> Fernet key for token encryption (Mattermost tokens at rest)
 - `waggle-cookie-v1` -> key for itsdangerous.TimedSerializer (session-cookie signing)
 - `waggle-oidc-refresh-v1` -> Fernet key for OIDC refresh/access/id tokens at rest
 - `waggle-oidc-state-v1` -> SessionMiddleware secret for transient PKCE-state cookie
+- `waggle-parkedfile-v1` -> Fernet key for parked outgoing attachments at rest
 
 Domain separation ensures that compromising one domain does not affect the others.
 """
@@ -19,6 +20,7 @@ FERNET_DOMAIN = b"waggle-fernet-v1"
 COOKIE_DOMAIN = b"waggle-cookie-v1"
 OIDC_REFRESH_DOMAIN = b"waggle-oidc-refresh-v1"
 OIDC_STATE_DOMAIN = b"waggle-oidc-state-v1"
+PARKED_FILE_DOMAIN = b"waggle-parkedfile-v1"
 
 # Application-level HKDF salt. Fixed value (not rotatable) - prevents
 # zero-salt fallback per RFC 5869. Versioned suffix for future bumps.
@@ -131,3 +133,41 @@ def decrypt_oidc_token(
     if ttl_seconds is not None:
         return fernet.decrypt(ciphertext, ttl=ttl_seconds).decode("utf-8")
     return fernet.decrypt(ciphertext).decode("utf-8")
+
+
+def _fernet_for_parked_file(
+    secret: str | bytes,
+    secret_legacy: str | bytes | None = None,
+) -> Fernet | MultiFernet:
+    """Return a Fernet (or MultiFernet for rotation-aware read-fallback) for parked files."""
+    new = Fernet(base64.urlsafe_b64encode(_derive_key(_decode_secret(secret), PARKED_FILE_DOMAIN)))
+    if secret_legacy is None:
+        return new
+    legacy = Fernet(
+        base64.urlsafe_b64encode(_derive_key(_decode_secret(secret_legacy), PARKED_FILE_DOMAIN))
+    )
+    return MultiFernet([new, legacy])
+
+
+def encrypt_parked_file(
+    data: bytes,
+    secret: str | bytes,
+    *,
+    secret_legacy: str | bytes | None = None,
+) -> bytes:
+    """Encrypt a parked outgoing attachment at rest.
+
+    Own HKDF domain, so compromising the token or OIDC key does not expose
+    attachments. Operates on raw bytes (files, not text).
+    """
+    return _fernet_for_parked_file(secret, secret_legacy).encrypt(data)
+
+
+def decrypt_parked_file(
+    token: bytes,
+    secret: str | bytes,
+    *,
+    secret_legacy: str | bytes | None = None,
+) -> bytes:
+    """Decrypt a parked attachment previously encrypted with encrypt_parked_file."""
+    return _fernet_for_parked_file(secret, secret_legacy).decrypt(token)

@@ -648,6 +648,107 @@ async def test_file_upload_reuses_existing_mm_file_id(
     assert captured["file_ids"] == ["already-uploaded"]
 
 
+async def test_file_upload_not_repeated_after_post_retry(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """Upload succeeds but create_post fails -> retry. The mm_file_id memo is
+    persisted onto the row, so the retry reuses it instead of re-uploading a
+    duplicate attachment (S1)."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="c.txt", content=b"cc", mime="text/plain"
+    )
+    op = await _seed_op(
+        shared_session,
+        card,
+        files=[{"ref": stored.ref, "name": stored.name, "mime": stored.mime, "size": stored.size}],
+    )
+    await shared_session.commit()
+
+    uploads = {"n": 0}
+
+    async def counting_upload(self, *, channel_id, filename, content):
+        uploads["n"] += 1
+        return MMFileUploaded(id="mm-c-1", name=filename, mime_type="text/plain", size=len(content))
+
+    async def fake_thread(self, post_id):
+        return {
+            "order": [post_id],
+            "posts": {post_id: {"id": post_id, "root_id": "", "update_at": 1}},
+        }
+
+    async def create_fails(self, *, channel_id, message, root_id=None, file_ids=None):
+        raise mm_module.MattermostError("create failed: HTTP 500")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "upload_file", counting_upload)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", create_fails)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert uploads["n"] == 1
+    assert op.files[0]["mm_file_id"] == "mm-c-1"  # memo persisted for the retry
+
+    # Make it due again and let create_post succeed; upload must not run twice.
+    op.scheduled_at = datetime.now(UTC) - timedelta(seconds=1)
+    await shared_session.commit()
+
+    captured: dict = {}
+
+    async def create_ok(self, *, channel_id, message, root_id=None, file_ids=None):
+        captured["file_ids"] = list(file_ids or [])
+        return MMPost(
+            id="p",
+            channel_id=channel_id,
+            user_id="u1",
+            message=message,
+            create_at_ms=1,
+            root_id=root_id or "",
+            update_at_ms=1,
+        )
+
+    monkeypatch.setattr(mm_module.MattermostClient, "create_post", create_ok)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SENT, (op.last_error, op.cancellation_detail)
+    assert uploads["n"] == 1  # no re-upload on the retry
+    assert captured["file_ids"] == ["mm-c-1"]
+
+
+async def test_persist_files_memo_noop_when_op_missing(shared_session) -> None:
+    """_persist_files_memo silently returns if the row vanished mid-tick."""
+    await scheduled_runner._persist_files_memo("does-not-exist", [{"ref": "r", "mm_file_id": "x"}])
+
+
+async def test_delete_account_returns_parked_refs_to_purge(shared_session, user_id) -> None:
+    """Unlinking an account returns its outgoing-posts' parked refs to purge (P2)."""
+    from waggle.services import account_service
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="d.txt", content=b"d", mime="text/plain"
+    )
+    await _seed_op(
+        shared_session,
+        card,
+        sequence=0,
+        files=[{"ref": stored.ref, "name": stored.name, "mime": stored.mime, "size": stored.size}],
+    )
+    # A second row with a ref-less dict and a non-dict entry: neither yields a ref.
+    await _seed_op(shared_session, card, sequence=1, files=[{"name": "no-ref"}, "not-a-dict"])
+    await shared_session.commit()
+
+    deleted, refs = await account_service.delete_account_by_id(shared_session, user_id, account.id)
+    assert deleted is True
+    assert refs == [stored.ref]
+
+
 async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monkeypatch) -> None:
     """A file entry without `ref` and without `mm_file_id` is skipped silently
     (line 500). The post still goes out with no file_ids."""

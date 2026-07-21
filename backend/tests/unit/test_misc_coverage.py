@@ -267,8 +267,9 @@ async def test_delete_account_returns_false_when_absent(
     session, two_users, secret_key_bytes
 ) -> None:
     a, _ = two_users
-    deleted = await account_service.delete_account_by_id(session, a.id, "nonexistent-id")
+    deleted, refs = await account_service.delete_account_by_id(session, a.id, "nonexistent-id")
     assert deleted is False
+    assert refs == []
 
 
 async def test_delete_account_returns_true_when_present(
@@ -277,7 +278,7 @@ async def test_delete_account_returns_true_when_present(
     a, _ = two_users
     secret = secret_key_bytes.decode("ascii")
     acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
-    deleted = await account_service.delete_account_by_id(session, a.id, acc.id)
+    deleted, _refs = await account_service.delete_account_by_id(session, a.id, acc.id)
     assert deleted is True
     assert await account_service.get_account_by_id(session, a.id, acc.id) is None
 

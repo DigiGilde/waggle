@@ -8,7 +8,9 @@ from waggle.crypto import (
     FERNET_DOMAIN,
     _derive_key,
     cookie_signing_key,
+    decrypt_parked_file,
     decrypt_token,
+    encrypt_parked_file,
     encrypt_token,
     fernet_for_tokens,
 )
@@ -52,3 +54,25 @@ def test_cookie_key_differs_from_fernet_key(secret_key_bytes: bytes) -> None:
     # Simpler: verify the derivation domains are different (above).
     assert len(cookie) == 32
     assert fernet is not None
+
+
+def test_parked_file_roundtrip_and_domain_separation(secret_key_bytes: bytes) -> None:
+    data = b"\x89PNG\x00 binary attachment bytes"
+    token = encrypt_parked_file(data, secret_key_bytes)
+    assert token != data
+    assert decrypt_parked_file(token, secret_key_bytes) == data
+    # Own HKDF domain: the token key cannot read a parked-file ciphertext.
+    with pytest.raises(InvalidToken):
+        decrypt_token(token, secret_key_bytes)
+
+
+def test_parked_file_key_rotation(secret_key_bytes: bytes) -> None:
+    old = secret_key_bytes
+    new = b"Zm9v" * 16
+    data = b"secret dossier bytes"
+    token = encrypt_parked_file(data, old)
+    # The new key alone cannot read the old ciphertext...
+    with pytest.raises(InvalidToken):
+        decrypt_parked_file(token, new)
+    # ...but new + legacy=old can (rotation-aware read fallback).
+    assert decrypt_parked_file(token, new, secret_legacy=old) == data

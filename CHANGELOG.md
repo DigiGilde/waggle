@@ -12,6 +12,11 @@ gedocumenteerd.
 - Mislukt een upload, dan zie je meteen waarom, en inplannen wacht tot je
   bijlagen klaar zijn met uploaden.
 
+### Onder de motorkap
+
+- Geparkeerde bijlagen worden nu versleuteld op schijf (eigen sleutel-domein),
+  zodat een volume-snapshot of backup de inhoud niet prijsgeeft.
+
 ## [v2026.7.24]
 
 ### Verbeterd
