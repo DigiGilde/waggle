@@ -23,7 +23,7 @@ class OutgoingFileRef(BaseModel):
 
 
 class OutgoingFileUpload(BaseModel):
-    """Response body of POST /api/cards/{id}/outgoing-files."""
+    """Response body of POST /api/outgoing-files."""
 
     ref: str
     name: str
