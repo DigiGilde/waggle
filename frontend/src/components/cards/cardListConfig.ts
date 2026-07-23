@@ -118,6 +118,10 @@ export interface CardSectionDef {
   pick: (p: Record<string, Card[]>) => Card[];
   emptyText: string;
   emptyTextSearching?: string;
+  // Show the server-side total (via CardListView's `completedTotal`) instead of
+  // the loaded-card count. The completed list is capped server-side, so its
+  // length would otherwise plateau at the cap. Ignored while searching.
+  countFromTotal?: boolean;
 }
 
 export type SectionDef =
@@ -346,6 +350,7 @@ export const inboxCardListConfig: CardListViewConfig = {
       sortable: false,
       pick: (p) => p['voltooid'] ?? [],
       emptyText: 'Nog niks voltooid.',
+      countFromTotal: true,
     },
   ],
   collapseDefaults: INBOX_SECTION_DEFAULTS,

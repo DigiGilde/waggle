@@ -24,10 +24,21 @@ const props = defineProps<{
   /** Extra cards used only for QueuedSection context lookup (inbox only). */
   contextCards?: Card[];
   config: CardListViewConfig;
+  /** Server-side total for a `countFromTotal` section (e.g. capped Voltooid). */
+  completedTotal?: number;
   sectionHintActive?: boolean;
   actionsHintActive?: boolean;
   rowHintActive?: boolean;
 }>();
+
+/** Header count: the real server total for a `countFromTotal` section (unless
+ *  searching, where only loaded matches are meaningful), else the loaded count. */
+function sectionCount(def: CardSectionDef): number {
+  if (def.countFromTotal && props.completedTotal != null && !query.value) {
+    return props.completedTotal;
+  }
+  return def.pick(partitioned.value).length;
+}
 
 const emit = defineEmits<{
   openCard: [id: string];
@@ -237,7 +248,7 @@ function renderCard(sectionCards: Card[]) {
             <SortableSection
               :section-id="sectionDef.key"
               :label="sectionDef.label"
-              :count="sectionDef.pick(partitioned).length"
+              :count="sectionCount(sectionDef)"
               :open="open[sectionDef.key]"
               :on-toggle="() => collapseState.toggle(sectionDef.key)"
               :sortable="sectionDef.sortable"

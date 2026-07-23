@@ -9,6 +9,8 @@ gedocumenteerd.
 
 - Zoeken doorzoekt nu ook je notities bij een kaart (naast berichttekst, auteur
   en kanaal).
+- De "Voltooid"-teller toont nu het echte totaal aantal voltooide kaarten in
+  plaats van maximaal het geladen aantal (dat op 50 bleef hangen).
 
 ### Onder de motorkap
 

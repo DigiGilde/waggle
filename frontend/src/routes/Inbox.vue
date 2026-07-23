@@ -71,6 +71,17 @@ const listCards = computed(() => {
   return tourRunning.value ? [onboardingCard.value, ...real] : real;
 });
 
+// Real completed total for the Voltooid header: the server caps the returned
+// completed cards, so the loaded count plateaus. `total` = active + completed
+// and every active card is loaded, so subtracting the loaded active count
+// leaves the true completed total.
+const completedTotal = computed(() => {
+  const list = cards.data.value;
+  if (!list) return undefined;
+  const activeLoaded = list.items.filter((c) => c.completed_at === null).length;
+  return list.total - activeLoaded;
+});
+
 // Completing scrolls you back to the top; skipping leaves the page where it is.
 // Either way the demo card and its modal go away.
 function endTour(scrollUp: boolean) {
@@ -122,6 +133,7 @@ function onStepClose(reason: string) {
     <CardListView
       v-else
       :cards="listCards"
+      :completed-total="completedTotal"
       :context-cards="readingList.data.value?.items ?? []"
       :config="inboxCardListConfig"
       :section-hint-active="sectionHintActive"
