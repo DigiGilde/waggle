@@ -18,6 +18,7 @@ export function cardMatchesQuery(card: Card, q: string): boolean {
     sd.channel_name ?? '',
     sd.channel_display_name ?? '',
     sd.team_name ?? '',
+    card.notes ?? '',
   ].some((s) => s.toLowerCase().includes(needle));
 }
 

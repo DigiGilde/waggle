@@ -5,6 +5,11 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Verbeterd
+
+- Zoeken doorzoekt nu ook je notities bij een kaart (naast berichttekst, auteur
+  en kanaal).
+
 ### Onder de motorkap
 
 - Renovate ververst voortaan zelf de `UV_SHA256`/`TRIVY_BIN_SHA256`-pin bij een
