@@ -26,6 +26,20 @@ gedocumenteerd.
   sqlalchemy 2.0.51, pydantic 2.13.4, uvicorn 0.51, structlog 26.1) inclusief
   in-range security-patches. fastapi 0.139 wijzigt de route-introspectie; een
   test die `app.routes` uitleest is daarop aangepast.
+- Logging is samengevoegd tot één centrale pijplijn (structlog
+  `ProcessorFormatter` op de root-handler): structlog-, stdlib- én
+  uvicorn-logs gaan door dezelfde redactie en dezelfde rendering (JSON in
+  productie). Voorheen omzeilden structlog en uvicorn de redactie allebei.
+- Redactiepatronen verbreed: ook geciteerde/JSON-vormen (`"token": "..."`),
+  alle cookie-pairs, OAuth-queryparameters (`?code=`/`&state=`),
+  secret-veldnamen en traceback-tekst worden geredact.
+- Logniveau instelbaar via `WAGGLE_LOG_LEVEL` (default INFO); stdlib-INFO
+  (o.a. CSRF-blocks, audit-events) verscheen voorheen helemaal niet.
+  Elke request krijgt een `request_id` in alle bijbehorende logregels.
+- Alembic zet de logging-config niet meer terug bij het opstarten: de
+  in-process migratie sloopte de redactie-handler en dempte de
+  uvicorn-loggers op elke boot (`fileConfig` draait nu alleen nog voor de
+  losse Alembic-CLI).
 
 ## [v2026.7.24]
 

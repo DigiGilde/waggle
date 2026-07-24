@@ -169,16 +169,29 @@ Configureerbaar via `WAGGLE_FORWARDED_ALLOW_IPS` env-var.
 
 ### Logging PII-redactie
 
-Een `RedactingFilter` op de root logger redact tokens, Cookie-values,
-Set-Cookie, en `Authorization`-headers in alle log-records. Patterns:
+Alle logging loopt door één pijplijn: structlog rendert via een
+`ProcessorFormatter` op de root-handler, en dezelfde keten verwerkt ook
+stdlib-`logging`-records en de uvicorn-loggers (die expliciet naar root
+propageren i.p.v. hun eigen handlers te gebruiken). De redactie draait op
+precies één punt in die keten en scrubt bekende secret-vormen, ook in
+geciteerde/JSON-vorm, in geneste veldwaarden en in traceback-tekst:
 
-- `Authorization: Bearer <token>` → `Authorization: Bearer REDACTED`
-- `Cookie: name=value` → `Cookie: name=REDACTED`
-- `token=value` / `token: value` → `token=REDACTED`
+- `Authorization: Bearer <x>` en `"Authorization": "Bearer <x>"`
+- `Cookie:`/`Set-Cookie:`-waarden (alle pairs, niet alleen het eerste)
+- `token=x`, `"token": "x"`, `access_token`, `MMAUTHTOKEN`, ...
+- OAuth-queryparameters (`?code=`, `&state=`) in URLs en access-logregels
+- event-velden met een secret-naam (`token`, `password`, `authorization`)
+  worden integraal vervangen door `REDACTED`
 
-Filter swallows regex-errors zonder de log-record te droppen.
+De redactie is een best-effort vangnet op bekende patronen. De primaire
+verdediging blijft source-side sanitization: log `str(exc)` of een
+allowlist-samenvatting (`_sanitize_error`), nooit rauwe payloads of headers.
 
-Bron: `backend/waggle/logging_config.py:RedactingFilter`.
+Logniveau instelbaar via `WAGGLE_LOG_LEVEL` (default `INFO`). Elke request
+krijgt via middleware een `request_id` dat in alle logregels van die request
+meekomt.
+
+Bron: `backend/waggle/logging_config.py`.
 
 ## Sessie-cookies
 

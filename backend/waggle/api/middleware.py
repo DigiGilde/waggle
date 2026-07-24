@@ -1,12 +1,41 @@
 """Middleware: Origin validation for mutating verbs + security headers."""
 
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 
+import structlog
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
+
+
+def make_request_context_middleware():
+    """Bind a request id to structlog's contextvars for the request's duration.
+
+    Every log line emitted while handling the request (structlog and stdlib
+    alike, via merge_contextvars in the shared processor chain) carries the
+    same request_id, method and path. The path deliberately excludes the query
+    string: OAuth callbacks carry code/state there.
+    """
+
+    async def request_context_middleware(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(
+            request_id=uuid.uuid4().hex[:12],
+            method=request.method,
+            path=request.url.path,
+        )
+        try:
+            return await call_next(request)
+        finally:
+            structlog.contextvars.clear_contextvars()
+
+    return request_context_middleware
+
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 

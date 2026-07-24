@@ -28,7 +28,7 @@ from .api import (
     settings_api,
     sync,
 )
-from .api.middleware import make_origin_middleware
+from .api.middleware import make_origin_middleware, make_request_context_middleware
 from .config import get_settings
 from .logging_config import configure_logging
 from .sync_runner import lifespan
@@ -139,6 +139,10 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             is_production=settings.environment == "production",
         ),
     )
+
+    # Added last = outermost: the request_id is bound before any other
+    # middleware logs, so every line of a request carries it.
+    app.add_middleware(BaseHTTPMiddleware, dispatch=make_request_context_middleware())
 
     @app.get("/.well-known/security.txt", include_in_schema=False)
     async def security_txt() -> RedirectResponse:

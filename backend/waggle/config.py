@@ -79,6 +79,8 @@ class Settings(BaseSettings):
     cookie_max_age: int = 60 * 60 * 24 * 7
     cookie_renewal_threshold_seconds: int = 60 * 60 * 24
     environment: Literal["development", "production", "test"] = "development"
+    # Stdlib level name (DEBUG/INFO/WARNING/...); unknown values fall back to INFO.
+    log_level: str = "INFO"
     allowed_origins: str = "http://localhost:5173,http://localhost:8000"
     # Default fail-safe: ON. Blocks every Mattermost write (scheduled posts,
     # cleanup-unsave, reactions, card-status side-effects). Production must set
