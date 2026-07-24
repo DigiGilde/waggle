@@ -202,7 +202,9 @@ def test_main_skips_static_mount_when_static_dir_missing(monkeypatch, tmp_path) 
     app = create_app(enable_lifespan=False)
     # The SPA fallback route registers a wildcard /{full_path:path} route.
     # When static_dir is missing, that route is NOT registered, so / 404s.
-    paths = [r.path for r in app.routes]
+    # fastapi 0.139: include_router adds _IncludedRouter markers to app.routes
+    # that have no .path; the direct spa_fallback stays a plain APIRoute.
+    paths = [getattr(r, "path", None) for r in app.routes]
     assert "/{full_path:path}" not in paths
     monkeypatch.delenv("WAGGLE_STATIC_DIR", raising=False)
     get_settings.cache_clear()

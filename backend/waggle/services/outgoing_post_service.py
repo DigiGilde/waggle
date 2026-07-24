@@ -478,9 +478,11 @@ def to_card_summary(rows: list[OutgoingPost]) -> dict[str, Any]:
     has_draft = any(r.state == STATE_DRAFT for r in rows)
     pending_count = sum(1 for r in rows if r.state in {STATE_SCHEDULED, STATE_SENDING})
     next_at = None
-    pending = [r for r in rows if r.state == STATE_SCHEDULED and r.scheduled_at is not None]
-    if pending:
-        next_at = min((r.scheduled_at for r in pending), default=None)
+    scheduled_ats = [
+        t for r in rows if r.state == STATE_SCHEDULED and (t := r.scheduled_at) is not None
+    ]
+    if scheduled_ats:
+        next_at = min(scheduled_ats)
     return {
         "has_draft": has_draft,
         "scheduled_count": pending_count,

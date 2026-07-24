@@ -22,6 +22,10 @@ gedocumenteerd.
   `replace` liet `>=`-floors en caret-ranges op hun oude versie staan, waardoor
   routine-updates (inclusief in-range security-patches) stil bleven liggen.
   Grouped per groep; majors blijven een eigen PR.
+- Python-dependencies bijgewerkt naar de laatste versies (o.a. fastapi 0.139,
+  sqlalchemy 2.0.51, pydantic 2.13.4, uvicorn 0.51, structlog 26.1) inclusief
+  in-range security-patches. fastapi 0.139 wijzigt de route-introspectie; een
+  test die `app.routes` uitleest is daarop aangepast.
 
 ## [v2026.7.24]
 
