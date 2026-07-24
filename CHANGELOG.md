@@ -5,6 +5,8 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+## [v2026.7.24]
+
 ### Verbeterd
 
 - Zoeken doorzoekt nu ook je notities bij een kaart (naast berichttekst, auteur
@@ -25,6 +27,8 @@ gedocumenteerd.
 - Renovate ververst voortaan zelf de `UV_SHA256`/`TRIVY_BIN_SHA256`-pin bij een
   uv- of trivy-bump (postUpgradeTask). Voorheen bumpte renovate alleen de versie
   en faalde CI closed tot de sha handmatig werd bijgewerkt.
+- Afhankelijkheden bijgewerkt: `@nldd/design-system` 0.8.70,
+  `@tanstack/vue-query` 5.101.4 en de Keycloak- en Renovate-images.
 
 ## [v2026.7.21]
 
@@ -575,7 +579,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.7.21...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.7.24...main
+[v2026.7.24]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.24
 [v2026.7.21]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.21
 [v2026.7.20]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.20
 [v2026.6.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.6.30
