@@ -144,6 +144,36 @@ def _foreign_keys(url: str, table: str) -> set[tuple[str, ...]]:
     return _reflect(url, collect)
 
 
+def test_in_process_migration_preserves_logging_pipeline(migration_url):
+    """env.py's fileConfig must not run for in-process migrations: it used to
+    strip the app's redacting root handler and disable existing loggers on
+    every boot. Assert the pipeline survives a real `upgrade head`."""
+    import io
+    import logging
+
+    from waggle.logging_config import configure_logging
+
+    configure_logging()
+    root = logging.getLogger()
+    handler_before = root.handlers[0]
+
+    command.upgrade(_alembic_config(), "head")
+
+    assert root.handlers[0] is handler_before
+    assert not logging.getLogger("waggle.api.me").disabled
+    assert not logging.getLogger("uvicorn.access").disabled
+
+    stream = io.StringIO()
+    old_stream = handler_before.setStream(stream)
+    try:
+        logging.getLogger("waggle.post_migration_test").warning("token=post-migration-secret")
+    finally:
+        handler_before.setStream(old_stream)
+    out = stream.getvalue()
+    assert "post-migration-secret" not in out
+    assert "REDACTED" in out
+
+
 def test_upgrade_downgrade_upgrade_is_stable(migration_url):
     """The chain runs both ways and lands back on the same schema."""
     cfg = _alembic_config()

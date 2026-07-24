@@ -7,6 +7,7 @@ logger, capture what the root handler writes, assert on the rendered line.
 
 import io
 import logging
+import time
 import types
 
 import pytest
@@ -65,6 +66,16 @@ def test_redact_text_leaves_ordinary_text_alone():
     assert _redact_text(text) == text
 
 
+def test_redact_text_is_not_quadratic_on_long_tokenless_lines():
+    """Regression: an unbounded [\\w-]* prefix before "token" backtracked
+    quadratically; a 100KB attacker-controlled request line took ~45s per
+    record. The bounded prefix must stay in linear territory."""
+    line = f'GET /{"a" * 100_000} HTTP/1.1'
+    start = time.perf_counter()
+    assert _redact_text(line) == line
+    assert time.perf_counter() - start < 2.0
+
+
 # --- processor layer ---------------------------------------------------------
 
 
@@ -76,6 +87,9 @@ def test_redact_processor_scrubs_sensitive_keys_and_nested_values():
             "event": "sync_failed",
             "error": "Authorization: Bearer leaked-token-xyz",
             "token": "bare-secret-value",
+            "client_secret": "oidc-client-secret",
+            "api_key": "key-secret-value",
+            "secret_key": "hkdf-input-secret",
             "meta": {"response": {"mm_token": "nested-secret"}, "codes": [401, 403]},
             "headers": ["Cookie: a=cookie-secret", "Accept: json"],
         },
@@ -83,6 +97,9 @@ def test_redact_processor_scrubs_sensitive_keys_and_nested_values():
     flat = str(result)
     assert "leaked-token-xyz" not in flat
     assert "bare-secret-value" not in flat
+    assert "oidc-client-secret" not in flat
+    assert "key-secret-value" not in flat
+    assert "hkdf-input-secret" not in flat
     assert "nested-secret" not in flat
     assert "cookie-secret" not in flat
     assert result["meta"]["codes"] == [401, 403]
@@ -94,6 +111,16 @@ def test_redact_processor_leaves_non_string_fields_untouched():
 
 
 # --- the real pipeline -------------------------------------------------------
+
+
+def test_stdlib_info_level_reaches_output(pipeline_output):
+    """INFO from the modules on plain logging (auth, middleware, oidc) must
+    render: before the unification the root stayed at WARNING and these
+    records were dropped before any handler."""
+    logging.getLogger("waggle.api.me").info("info-level-marker token=info-secret")
+    out = pipeline_output.getvalue()
+    assert "info-level-marker" in out
+    assert "info-secret" not in out
 
 
 def test_stdlib_child_logger_is_redacted(pipeline_output):
@@ -114,6 +141,8 @@ def test_structlog_logger_is_redacted_including_kwargs(pipeline_output):
     assert "kwarg-secret" not in out
     assert "cookie-secret" not in out
     assert "mm_sync_failed" in out
+    # The kwargs themselves must survive redaction, not be dropped wholesale.
+    assert "REDACTED" in out
 
 
 def test_uvicorn_access_log_propagates_and_is_redacted(pipeline_output):
@@ -148,6 +177,7 @@ def test_structlog_exception_traceback_is_redacted(pipeline_output):
     except ValueError:
         logger.exception("request failed")
     out = pipeline_output.getvalue()
+    assert "Traceback" in out
     assert "structlog-exc-secret" not in out
 
 
@@ -211,4 +241,16 @@ async def test_request_context_middleware_binds_and_clears_request_id():
     assert len(seen["request_id"]) == 12
     assert seen["method"] == "POST"
     assert seen["path"] == "/api/cards"
+    assert structlog.contextvars.get_contextvars() == {}
+
+
+async def test_request_context_middleware_clears_on_exception():
+    middleware = make_request_context_middleware()
+    request = types.SimpleNamespace(method="GET", url=types.SimpleNamespace(path="/api/boom"))
+
+    async def call_next(_request):
+        raise RuntimeError("handler exploded")
+
+    with pytest.raises(RuntimeError):
+        await middleware(request, call_next)
     assert structlog.contextvars.get_contextvars() == {}

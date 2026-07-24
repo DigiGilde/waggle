@@ -32,9 +32,11 @@ _REDACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         re.compile(r"""((?:set-)?cookie["']?\s*[=:]\s*["']?)[^"'\n]+""", re.IGNORECASE),
         r"\1REDACTED",
     ),
-    # token=x | "token": "x" | access_token: x | MMAUTHTOKEN=x
+    # token=x | "token": "x" | access_token: x | MMAUTHTOKEN=x. The prefix is
+    # bounded: an unbounded [\w-]* backtracks quadratically on long word-runs
+    # without "token" (attacker-reachable via the access-log request line).
     (
-        re.compile(r"""([\w-]*token["']?\s*[=:]\s*["']?)[^\s"',}&;]+""", re.IGNORECASE),
+        re.compile(r"""([\w-]{0,64}token["']?\s*[=:]\s*["']?)[^\s"',}&;]+""", re.IGNORECASE),
         r"\1REDACTED",
     ),
     # OAuth query parameters in URLs and access-log request lines
@@ -47,7 +49,9 @@ _REDACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
 # Event-dict keys whose string value is a secret by definition (no pattern
 # match possible: the value alone carries no "token=" context).
 _SENSITIVE_KEY = re.compile(
-    r"(?:authorization|cookie|set-cookie|password|secret|[\w-]*token)$", re.IGNORECASE
+    r"(?:authorization|cookie|set-cookie|api[-_]?key"
+    r"|[\w-]{0,64}(?:token|secret|password|passwd)[\w-]{0,16})$",
+    re.IGNORECASE,
 )
 
 
