@@ -27,6 +27,7 @@ export interface UseFileUploadResult {
   seedDone: (parked: OutgoingFile[]) => void;
   removeFile: (localId: string) => void;
   retry: (localId: string) => void;
+  clear: () => void;
 }
 
 function makeLocalId(): string {
@@ -115,11 +116,17 @@ export function useFileUpload() {
     void upload(id, f.source);
   }
 
-  onScopeDispose(() => {
+  // Drop all chips WITHOUT deleting the parked refs: used after scheduling/sending,
+  // where the refs are now owned by the created row. Deleting them (removeFile) would
+  // pull the file out from under that row.
+  function clear(): void {
     for (const f of files.value ?? []) {
       if (f.previewUrl) URL.revokeObjectURL(f.previewUrl);
     }
-  });
+    files.value = [];
+  }
 
-  return { files, addFile, seedDone, removeFile, retry };
+  onScopeDispose(clear);
+
+  return { files, addFile, seedDone, removeFile, retry, clear };
 }

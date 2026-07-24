@@ -50,6 +50,25 @@ describe('useFileUpload', () => {
     expect(getResult().files.value[0].ref).toBe('r-1');
   });
 
+  it('clear() drops all chips without deleting the parked refs', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ ref: 'r-1', name: 'photo.png', size: 1, mime: 'image/png' }),
+    });
+    const { getResult } = mountHook();
+    getResult().addFile(makeFile('photo.png'));
+    await flushPromises();
+    expect(getResult().files.value).toHaveLength(1);
+
+    (fetch as ReturnType<typeof vi.fn>).mockClear();
+    getResult().clear();
+
+    expect(getResult().files.value).toEqual([]);
+    // The ref is now owned by the scheduled/sent row, so clear() must NOT delete it.
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('transitions to error on failure', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: false,

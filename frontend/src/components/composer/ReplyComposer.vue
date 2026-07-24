@@ -54,7 +54,7 @@ const props = defineProps<ReplyComposerProps>();
 const emit = defineEmits<{ hintClose: [reason: string] }>();
 
 const draft = useReplyDraft(props.cardId);
-const { files, addFile, seedDone, removeFile, retry } = useFileUpload();
+const { files, addFile, seedDone, removeFile, retry, clear } = useFileUpload();
 
 // The refs of files that finished parking - the only ones that can travel with a
 // send or a schedule. Feeds the draft sync so a bijlage survives a reload.
@@ -249,10 +249,14 @@ function handleSchedule(args: {
     },
     {
       onSuccess: () => {
-        // Clear composer; the strip above will show the new entry.
+        // Clear composer; the strip above will show the new entry. The refs are now
+        // owned by the scheduled row, so drop the chips WITHOUT deleting them (clear,
+        // not removeFile) and drop the server draft so they do not rehydrate on reload.
         cancelDelayedSend(props.cardId);
         sendingGuard = false;
         draft.setText('');
+        clear();
+        deleteDraft.mutate(props.cardId);
         state.value = 'idle';
         errorMsg.value = null;
       },
