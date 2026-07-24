@@ -17,6 +17,11 @@ gedocumenteerd.
 
 - Geparkeerde bijlagen worden nu versleuteld op schijf (eigen sleutel-domein),
   zodat een volume-snapshot of backup de inhoud niet prijsgeeft.
+- Renovate bumpt npm- en Python-dependencies nu ook binnen een bestaande range
+  (`rangeStrategy: bump` op de npm-, npm-dev- en Python-groep). De default
+  `replace` liet `>=`-floors en caret-ranges op hun oude versie staan, waardoor
+  routine-updates (inclusief in-range security-patches) stil bleven liggen.
+  Grouped per groep; majors blijven een eigen PR.
 
 ## [v2026.7.24]
 

@@ -20,17 +20,22 @@
       "schedule": ["at any time"]
     },
     {
+      "description": "The default rangeStrategy=replace only rewrites a constraint when the new version falls OUTSIDE the declared range. npm caret ranges and Python >= floors both keep satisfying newer releases, so replace never bumps them and the lockfile stays on whatever it once resolved (routine freshness updates - including in-range security patches - are silently skipped). rangeStrategy=bump rewrites the range to the new version so these grouped PRs actually fire. Majors still split into their own (major) PR (separateMajorMinor default).",
       "matchManagers": ["npm"],
+      "matchDepTypes": ["dependencies"],
+      "rangeStrategy": "bump",
       "groupName": "npm dependencies",
       "groupSlug": "npm"
     },
     {
       "matchManagers": ["pep621"],
+      "rangeStrategy": "bump",
       "groupName": "Python dependencies",
       "groupSlug": "python"
     },
     {
       "matchDepTypes": ["devDependencies"],
+      "rangeStrategy": "bump",
       "groupName": "npm dev dependencies",
       "groupSlug": "npm-dev"
     },
