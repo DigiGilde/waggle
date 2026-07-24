@@ -284,7 +284,10 @@ function handleEdit(post: ScheduledPost): void {
   cancelScheduled.mutate(post.id, {
     onSuccess: () => {
       draft.setText(post.content);
-      state.value = post.content.trim() ? 'typing' : 'idle';
+      // Restore the post's attachments as chips. cancel_scheduled keeps the files,
+      // so the refs still point at bytes on disk; seedDone dedupes on ref.
+      seedDone(post.files);
+      state.value = post.content.trim() || post.files.length > 0 ? 'typing' : 'idle';
       errorMsg.value = null;
     },
     onError: (err) => {
@@ -465,7 +468,7 @@ function handleWrapperClick(e: MouseEvent): void {
       :class="$style.dropzone"
       aria-hidden="true"
     >
-      Sleep bestanden hier om ze bij te voegen
+      Sleep hier de bijlagen heen die je wilt meesturen
     </div>
     <ScheduledStripModal
       :card-id="cardId"
