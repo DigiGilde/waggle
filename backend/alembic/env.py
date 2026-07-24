@@ -24,7 +24,11 @@ config = context.config
 # SQLite (default) or Postgres (compose / ZAD) without editing alembic.ini.
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
-if config.config_file_name is not None:
+# fileConfig is for the standalone `alembic` CLI only. When the app runs
+# migrations in-process it sets configure_logger=False: fileConfig's default
+# disable_existing_loggers=True would strip the app's redacting root handler
+# and disable every already-created logger (waggle, uvicorn) on each boot.
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata

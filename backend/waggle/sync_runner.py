@@ -248,7 +248,10 @@ def _alembic_config():
     from alembic.config import Config as AlembicConfig
 
     cfg_path = Path(__file__).resolve().parent.parent / "alembic.ini"
-    return AlembicConfig(str(cfg_path))
+    cfg = AlembicConfig(str(cfg_path))
+    # In-process run: keep env.py from re-configuring logging (see alembic/env.py).
+    cfg.attributes["configure_logger"] = False
+    return cfg
 
 
 async def _is_pre_alembic_phase1_db() -> bool:
