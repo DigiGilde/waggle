@@ -12,10 +12,10 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=astral-sh/uv
-  UV_VERSION: 0.11.30
+  UV_VERSION: 0.11.32
   # sha256 of uv-x86_64-unknown-linux-gnu.tar.gz - refresh on bump,
   # or the install step fails closed.
-  UV_SHA256: 04bc7d180d6138bf6dc08387acf507a823f397a98fea55da36b0ccc7fbce3b68
+  UV_SHA256: aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967
 
 jobs:
   pre-commit:
