@@ -327,3 +327,33 @@ async def test_resolve_target_dm_no_shared_team_rejects() -> None:
 async def test_resolve_target_dm_invalid_format() -> None:
     with pytest.raises(svc.TargetValidationError):
         await svc.resolve_target(_FakeClient(), "me", "acc", channel_id=None, dm_user_id="short")
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_dm_refused_in_dry_run() -> None:
+    """Read-only mode forbids the DM path: resolving a person means a
+    create_direct_channel write, so it rejects before touching Mattermost."""
+    client = _FakeClient(
+        me="me",
+        teams=[MMTeam(id="t1", name="dev", display_name="Dev")],
+        members_of={"t1": {_UID}},
+    )
+    with pytest.raises(svc.TargetValidationError):
+        await svc.resolve_target(
+            client, "me", "acc", channel_id=None, dm_user_id=_UID, dry_run=True
+        )
+    assert client.calls == {}  # no MM read or write happened
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_channel_resolves_in_dry_run() -> None:
+    """A channel target is read-only, so dry_run leaves it fully resolvable."""
+    client = _FakeClient(
+        me="me",
+        teams=[MMTeam(id="t1", name="dev", display_name="Dev")],
+        channels=[_chan(_CID, "O", display="Chan", team="t1")],
+    )
+    rt = await svc.resolve_target(
+        client, "me", "acc", channel_id=_CID, dm_user_id=None, dry_run=True
+    )
+    assert rt.channel_id == _CID

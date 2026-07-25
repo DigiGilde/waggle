@@ -147,9 +147,17 @@ async def _seed_op(
 
 
 def _install_create_post_stub(
-    monkeypatch, *, post_id: str = "post-1", error: Exception | None = None
+    monkeypatch,
+    *,
+    post_id: str = "post-1",
+    error: Exception | None = None,
+    seen: dict | None = None,
 ):
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
+        if seen is not None:
+            seen["pending_post_id"] = pending_post_id
         if error is not None:
             raise error
         return MMPost(
@@ -397,6 +405,20 @@ async def test_transient_5xx_with_status_retries(shared_session, user_id, monkey
     assert op.sending_attempts == 1
 
 
+async def test_runner_passes_op_id_as_pending_post_id(shared_session, user_id, monkeypatch) -> None:
+    """The runner sends with pending_post_id = the row id, so a fast re-send after
+    an interrupted attempt dedupes at Mattermost instead of double-posting."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card, content="hi")
+    await shared_session.commit()
+
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, post_id="p-x", seen=seen)
+    await scheduled_runner.run_one_tick()
+    assert seen["pending_post_id"] == op.id
+
+
 async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -> None:
     """5 failures -> state=failed."""
     account = await _seed_account(shared_session, user_id)
@@ -421,6 +443,9 @@ async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -
     await shared_session.refresh(op)
     assert op.state == STATE_FAILED
     assert op.cancellation_reason == REASON_MM_FAILURE
+    # Exhaustion shows a Dutch reason; the technical string stays in last_error.
+    assert op.cancellation_detail == scheduled_runner._TRANSIENT_EXHAUSTED_DETAIL
+    assert op.last_error == "create_post failed: HTTP 500"
 
 
 # ---------- Abort-on-thread-change ----------------------------------------
@@ -573,7 +598,9 @@ async def test_files_uploaded_then_attached_to_post(shared_session, user_id, mon
             id="mm-file-1", name=filename, mime_type="text/plain", size=len(content)
         )
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["create"] = {"file_ids": list(file_ids or [])}
         return MMPost(
             id="post-x",
@@ -611,7 +638,9 @@ async def test_multi_per_card_sequence_order(shared_session, user_id, monkeypatc
 
     sent_messages: list[str] = []
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         sent_messages.append(message)
         return MMPost(
             id=f"p-{len(sent_messages)}",
@@ -683,7 +712,9 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
 
     sent_counter = {"n": 0}
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         sent_counter["n"] += 1
         n = sent_counter["n"]
         post_id = f"p-{n}"
@@ -777,7 +808,9 @@ async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monke
         },
     )
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         return MMPost(
             id="p-now",
             channel_id=channel_id,

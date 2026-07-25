@@ -113,7 +113,7 @@ async def test_cardless_scheduled_creates_and_clears_draft(
     # Seed a draft that the schedule should consume.
     await logged_in_client.put("/api/new-message-draft", json={"content": "d", "account_id": acct})
 
-    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id):
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id, dry_run=False):
         return _resolved(account_id)
 
     monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
@@ -217,7 +217,7 @@ async def test_cardless_scheduled_dedupes_on_idempotency_key(
 ) -> None:
     acct = await _seed_account(session, user_id)
 
-    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id):
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id, dry_run=False):
         return _resolved(account_id)
 
     monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
@@ -256,10 +256,15 @@ async def test_messages_sends_and_returns_post(
 ) -> None:
     acct = await _seed_account(session, user_id)
 
-    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id):
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id, dry_run=False):
         return _resolved(account_id, channel_id="c-26chars")
 
-    async def fake_create_post(self, *, channel_id, message, root_id=None, file_ids=None):
+    seen = {}
+
+    async def fake_create_post(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
+        seen["pending_post_id"] = pending_post_id
         return MMPost(
             id="post-1",
             channel_id=channel_id,
@@ -272,10 +277,18 @@ async def test_messages_sends_and_returns_post(
     monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
     monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", fake_create_post)
     r = await logged_in_client.post(
-        "/api/messages", json={"account_id": acct, "content": "hallo", "channel_id": "c-26chars"}
+        "/api/messages",
+        json={
+            "account_id": acct,
+            "content": "hallo",
+            "channel_id": "c-26chars",
+            "pending_post_id": "ppid-1",
+        },
     )
     assert r.status_code == 201
     assert r.json() == {"post_id": "post-1", "channel_id": "c-26chars"}
+    # The client's pending_post_id is forwarded to Mattermost for retry-safety.
+    assert seen["pending_post_id"] == "ppid-1"
 
 
 async def test_messages_exactly_one_target_400(logged_in_client, session, user_id) -> None:
@@ -306,7 +319,9 @@ async def test_messages_target_validation_400(
 
 
 async def _patch_resolve(monkeypatch, acct: str, channel_id: str = "c-26chars") -> None:
-    async def fake_resolve(client, uid, account_id, *, channel_id=channel_id, dm_user_id=None):
+    async def fake_resolve(
+        client, uid, account_id, *, channel_id=channel_id, dm_user_id=None, dry_run=False
+    ):
         return _resolved(account_id, channel_id=channel_id)
 
     monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
@@ -429,6 +444,77 @@ async def test_messages_create_post_upstream_502(
     assert r.status_code == 502
 
 
+async def test_messages_create_post_permanent_404_maps_to_4xx(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A permanent MM rejection (404) surfaces as that 4xx with a Dutch reason,
+    not an opaque 502 the user would wrongly retry."""
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+
+    async def boom(self, **k):
+        raise MattermostError("gone", status_code=404)
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", boom)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "x", "channel_id": "c-26chars"}
+    )
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Dit kanaal bestaat niet meer."
+
+
+async def test_messages_create_post_no_status_502(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A network-level MM error (no HTTP status) stays a 502 upstream error."""
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+
+    async def boom(self, **k):
+        raise MattermostError("connection reset")
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", boom)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "x", "channel_id": "c-26chars"}
+    )
+    assert r.status_code == 502
+
+
+async def test_messages_empty_channel_id_routes_to_dm(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """An empty channel_id next to a valid dm_user_id is normalized to None, so the
+    request routes to the DM branch instead of failing on the empty channel."""
+    acct = await _seed_account(session, user_id)
+    seen: dict = {}
+
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id, dry_run=False):
+        seen["channel_id"] = channel_id
+        seen["dm_user_id"] = dm_user_id
+        return _resolved(account_id, channel_id="dm-26chars", ctype="D")
+
+    async def fake_create_post(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
+        return MMPost(
+            id="p9",
+            channel_id=channel_id,
+            user_id="me",
+            message=message,
+            create_at_ms=1,
+            root_id=None,
+        )
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", fake_create_post)
+    r = await logged_in_client.post(
+        "/api/messages",
+        json={"account_id": acct, "content": "hi", "channel_id": "", "dm_user_id": "u-26chars"},
+    )
+    assert r.status_code == 201
+    assert seen == {"channel_id": None, "dm_user_id": "u-26chars"}
+
+
 async def test_messages_create_post_value_error_400(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
@@ -481,7 +567,9 @@ async def test_messages_with_files_uploads_and_audits(
     async def fake_upload(client, channel_id, files, user_id):
         return ["fid-1"]
 
-    async def fake_create_post(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create_post(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         assert file_ids == ["fid-1"]
         return MMPost(
             id="p2",
@@ -506,6 +594,24 @@ async def test_messages_with_files_uploads_and_audits(
     )
     assert r.status_code == 201
     assert r.json()["post_id"] == "p2"
+
+    # Sending an attachment to MM is audited (data leaving to a third party); the
+    # message path must log it just like the reply path does.
+    from sqlalchemy import select
+
+    from waggle.models.audit_event import AuditEvent
+
+    events = (
+        (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(events) == 1
+    assert events[0].detail_json["mode"] == "message"
 
 
 async def _noop():

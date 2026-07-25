@@ -571,12 +571,17 @@ class MattermostClient:
         message: str,
         root_id: str | None = None,
         file_ids: list[str] | None = None,
+        pending_post_id: str | None = None,
     ) -> MMPost:
         """Create a post via `POST /posts`.
 
         Mirrors the first-party MM UI limit of 5 file_ids per post (server
         hard-limit is ~10). Rejects >5 client-side to fail fast and keep posts
         consistent with what MM's own clients produce.
+
+        `pending_post_id` makes the create idempotent: Mattermost dedupes a repeat
+        create with the same pending_post_id (short server-side cache) and returns
+        the existing post, so a retry after a lost response does not double-post.
         """
         if file_ids and len(file_ids) > 5:
             raise ValueError(f"max 5 file_ids per post, got {len(file_ids)}")
@@ -585,6 +590,8 @@ class MattermostClient:
             body["root_id"] = root_id
         if file_ids:
             body["file_ids"] = list(file_ids)
+        if pending_post_id:
+            body["pending_post_id"] = pending_post_id
         async with self._client() as client:
             r = await client.post("/posts", json=body)
             if r.status_code == 401:

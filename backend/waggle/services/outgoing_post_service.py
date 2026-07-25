@@ -84,6 +84,24 @@ def _validate_scheduled_at(scheduled_at: datetime) -> None:
         raise ScheduledAtInPastError(f"scheduled_at must be at least {seconds:.0f}s in the future")
 
 
+async def _replace_files(
+    session: AsyncSession, op: OutgoingPost, file_refs: list[str], user_id: str
+) -> None:
+    """Swap op.files to `file_refs` and delete refs no longer held by any active row.
+
+    Owns only the swap + orphan cleanup (and the flush they need); the caller keeps
+    control of updated_at and any further flush. The orphan-deletion rule is
+    safety-critical (see wipe_done), so this stays its single home instead of being
+    copy-pasted into every write path.
+    """
+    file_entries = _file_entries_from_refs(file_refs, user_id)
+    old_refs = {f["ref"] for f in (op.files or [])}
+    new_refs = {f["ref"] for f in file_entries}
+    op.files = file_entries
+    await session.flush()
+    await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+
+
 # ---------- Drafts ----------------------------------------------------------
 
 
@@ -120,16 +138,10 @@ async def upsert_draft(
     existing = await get_draft(session, user_id, card_id)
     if existing is not None:
         existing.content = content
+        existing.updated_at = utcnow()
         if file_refs is not None:
-            file_entries = _file_entries_from_refs(file_refs, user_id)
-            old_refs = {f["ref"] for f in (existing.files or [])}
-            new_refs = {f["ref"] for f in file_entries}
-            existing.files = file_entries
-            existing.updated_at = utcnow()
-            await session.flush()
-            await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+            await _replace_files(session, existing, file_refs, user_id)
         else:
-            existing.updated_at = utcnow()
             await session.flush()
         return existing
 
@@ -224,16 +236,10 @@ async def upsert_new_message_draft(
             dm_user_id=dm_user_id,
             dm_display_name=dm_display_name,
         )
+        op.updated_at = utcnow()
         if file_refs is not None:
-            file_entries = _file_entries_from_refs(file_refs, user_id)
-            old_refs = {f["ref"] for f in (op.files or [])}
-            new_refs = {f["ref"] for f in file_entries}
-            op.files = file_entries
-            op.updated_at = utcnow()
-            await session.flush()
-            await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+            await _replace_files(session, op, file_refs, user_id)
         else:
-            op.updated_at = utcnow()
             await session.flush()
 
     existing = await get_new_message_draft(session, user_id)
@@ -300,20 +306,16 @@ async def create_scheduled(
     thread_baseline: dict[str, Any] | None,
 ) -> OutgoingPost:
     """Create a scheduled post. Idempotency-key dedupe returns existing row."""
-    _validate_scheduled_at(scheduled_at)
-
     if idempotency_key:
-        # Dedupe by (user_id, card_id, idempotency_key). If a prior POST with the same
-        # key already created a row, return it as-is; the client's retry sees
-        # the same response.
-        q = select(OutgoingPost).where(
-            OutgoingPost.user_id == user_id,
-            OutgoingPost.card_id == card_id,
-            OutgoingPost.idempotency_key == idempotency_key,
-        )
-        existing = (await session.execute(q)).scalar_one_or_none()
+        # Dedupe on (user_id, idempotency_key) - the actual DB UNIQUE. Runs before
+        # the scheduled_at check so a boundary retry returns the existing row rather
+        # than tripping "in the past" on wall-clock drift. Not card-scoped: the
+        # unique index ignores card_id, so a card-scoped re-fetch could miss the
+        # blocking row and turn a benign retry into a 500.
+        existing = await _find_by_idempotency(session, user_id, idempotency_key)
         if existing is not None:
             return existing
+    _validate_scheduled_at(scheduled_at)
 
     file_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
     op = OutgoingPost(
@@ -338,12 +340,7 @@ async def create_scheduled(
         # return the existing row.
         await session.rollback()
         if idempotency_key:
-            q = select(OutgoingPost).where(
-                OutgoingPost.user_id == user_id,
-                OutgoingPost.card_id == card_id,
-                OutgoingPost.idempotency_key == idempotency_key,
-            )
-            existing = (await session.execute(q)).scalar_one_or_none()
+            existing = await _find_by_idempotency(session, user_id, idempotency_key)
             if existing is not None:
                 return existing
         raise
@@ -387,13 +384,13 @@ async def create_scheduled_cardless(
     """Create a card-less scheduled post. The caller (endpoint) has already
     validated the target and resolved a DM person to a real channel_id, so the
     row satisfies ck_outgoing_sendable_has_route on insert. Idempotency dedupe is
-    on (user_id, idempotency_key)."""
-    _validate_scheduled_at(scheduled_at)
-
+    on (user_id, idempotency_key), before the scheduled_at check so a boundary retry
+    returns the existing row instead of tripping "in the past" on wall-clock drift."""
     if idempotency_key:
         existing = await _find_by_idempotency(session, user_id, idempotency_key)
         if existing is not None:
             return existing
+    _validate_scheduled_at(scheduled_at)
 
     file_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
     op = OutgoingPost(
@@ -534,12 +531,7 @@ async def patch_scheduled(
     if abort_on_thread_change is not None:
         op.abort_on_thread_change = abort_on_thread_change
     if file_refs is not None:
-        old_refs = {f["ref"] for f in (op.files or [])}
-        new_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
-        op.files = new_entries
-        new_refs = {f["ref"] for f in new_entries}
-        await session.flush()
-        await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+        await _replace_files(session, op, file_refs, user_id)
     op.updated_at = utcnow()
     await session.flush()
     return op

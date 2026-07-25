@@ -45,6 +45,34 @@ async def test_create_post_error_carries_status_code() -> None:
 
 
 @pytest.mark.asyncio
+async def test_create_post_forwards_pending_post_id() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured.update(json.loads(request.content))
+        return httpx.Response(201, json={"id": "p1", "channel_id": "c1", "user_id": "u1"})
+
+    await _make_client(handler).create_post(channel_id="c1", message="hi", pending_post_id="ppid-9")
+    assert captured["pending_post_id"] == "ppid-9"
+
+
+@pytest.mark.asyncio
+async def test_create_post_omits_pending_post_id_when_absent() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        import json
+
+        captured.update(json.loads(request.content))
+        return httpx.Response(201, json={"id": "p1", "channel_id": "c1", "user_id": "u1"})
+
+    await _make_client(handler).create_post(channel_id="c1", message="hi")
+    assert "pending_post_id" not in captured
+
+
+@pytest.mark.asyncio
 async def test_upload_file_error_carries_status_code() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, text="oops")

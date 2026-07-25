@@ -620,7 +620,9 @@ async def test_file_upload_reuses_existing_mm_file_id(
 
     captured: dict = {}
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["file_ids"] = list(file_ids or [])
         return MMPost(
             id="p",
@@ -679,7 +681,9 @@ async def test_file_upload_not_repeated_after_post_retry(
             "posts": {post_id: {"id": post_id, "root_id": "", "update_at": 1}},
         }
 
-    async def create_fails(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def create_fails(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         raise mm_module.MattermostError("create failed: HTTP 500")
 
     monkeypatch.setattr(mm_module.MattermostClient, "upload_file", counting_upload)
@@ -699,7 +703,9 @@ async def test_file_upload_not_repeated_after_post_retry(
 
     captured: dict = {}
 
-    async def create_ok(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def create_ok(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["file_ids"] = list(file_ids or [])
         return MMPost(
             id="p",
@@ -764,7 +770,9 @@ async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monk
 
     captured: dict = {}
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["file_ids"] = list(file_ids or [])
         return MMPost(
             id="p",
@@ -863,7 +871,9 @@ async def test_resolve_thread_root_fetch_and_persist(
 
     captured: dict = {}
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["root_id"] = root_id
         return MMPost(
             id="p",
@@ -915,7 +925,9 @@ async def test_resolve_thread_root_falls_back_to_source_id_when_no_root_in_order
 
     captured: dict = {}
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["root_id"] = root_id
         return MMPost(
             id="p",
@@ -997,7 +1009,9 @@ async def test_create_post_generic_exception_retries(
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
-    async def kaboom(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def kaboom(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         raise RuntimeError("connection reset")
 
     monkeypatch.setattr(mm_module.MattermostClient, "create_post", kaboom)
@@ -1051,7 +1065,9 @@ async def test_settle_sent_skips_files_without_ref(
     )
     await shared_session.commit()
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         return MMPost(
             id="p",
             channel_id=channel_id,
@@ -1472,7 +1488,9 @@ async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
     scheduled = await _seed_op(shared_session, card, files=[dict(shared_file)])
     await shared_session.commit()
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         return MMPost(
             id="sent-post",
             channel_id=channel_id,
@@ -1548,7 +1566,9 @@ async def test_card_less_row_is_sent_using_its_own_channel(
 
     captured: dict = {}
 
-    async def fake_create(self, *, channel_id, message, root_id=None, file_ids=None):
+    async def fake_create(
+        self, *, channel_id, message, root_id=None, file_ids=None, pending_post_id=None
+    ):
         captured["channel_id"] = channel_id
         captured["root_id"] = root_id
         return MMPost(

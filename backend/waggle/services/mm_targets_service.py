@@ -230,10 +230,15 @@ async def resolve_target(
     *,
     channel_id: str | None,
     dm_user_id: str | None,
+    dry_run: bool = False,
 ) -> ResolvedTarget:
     """Validate a submit-time target (the client is not a security boundary) and,
     for a DM, resolve the person to a real channel_id before the row is inserted.
-    Raises TargetValidationError (-> 400) on anything the caller may not send to."""
+    Raises TargetValidationError (-> 400) on anything the caller may not send to.
+
+    `dry_run` (read-only mode) refuses the DM path: resolving a person means a
+    create_direct_channel write on the live server, which read-only mode forbids.
+    A channel target stays fully resolvable (read-only)."""
     if channel_id is not None:
         if not _MM_ID_RE.match(channel_id):
             raise TargetValidationError("ongeldig kanaal-id")
@@ -252,6 +257,10 @@ async def resolve_target(
     # otherwise, and RestrictDirectMessage='team' makes it a real gate).
     if not dm_user_id or not _MM_ID_RE.match(dm_user_id):
         raise TargetValidationError("ongeldige persoon")
+    if dry_run:
+        raise TargetValidationError(
+            "In read-only modus (WAGGLE_DRY_RUN) kun je geen nieuw direct bericht starten."
+        )
     me = await client.verify_token()
     teams = await client.list_my_teams()
     shares_team = False

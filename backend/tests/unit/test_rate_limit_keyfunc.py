@@ -30,6 +30,15 @@ def test_keyfunc_synthetic_cookie_buckets_per_user() -> None:
     assert key.startswith("user:")
 
 
+def test_keyfunc_distinct_users_get_distinct_buckets() -> None:
+    # The isolation property itself (not just the prefix): two authenticated users
+    # never map to the same bucket, so one cannot exhaust the other's budget.
+    a = _user_or_ip_key(_req(cookie=_sign({"user_id": "u-1", "oidc_session_id": "o-1"})))
+    b = _user_or_ip_key(_req(cookie=_sign({"user_id": "u-2", "oidc_session_id": "o-2"})))
+    assert (a, b) == ("user:u-1", "user:u-2")
+    assert a != b
+
+
 def test_keyfunc_no_cookie_falls_back_to_ip() -> None:
     assert _user_or_ip_key(_req(cookie=None, ip="1.2.3.4")) == "1.2.3.4"
 

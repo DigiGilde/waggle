@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings, get_settings
 from ..crypto import decrypt_token
 from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
+from ..mm_errors import permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
 from ..schemas.outgoing_post import (
     CardlessMessageCreate,
@@ -303,6 +304,17 @@ async def _verify_account_owned(
         raise HTTPException(status_code=400, detail="onbekend account")
 
 
+def _http_from_mm_error(exc: MattermostError) -> HTTPException:
+    """A permanent MM rejection (400/403/404/413) surfaces as that same 4xx with a
+    clear Dutch reason; everything else (5xx, timeouts, no status) is a 502 upstream
+    error. Shared by the resolve and direct-send paths so a rejection reads the same."""
+    status = exc.status_code
+    detail = permanent_mm_detail(status)
+    if status is None or detail is None:
+        return HTTPException(status_code=502, detail=f"mattermost error: {type(exc).__name__}")
+    return HTTPException(status_code=status, detail=detail)
+
+
 async def _resolve_target_or_http(
     client: MattermostClient,
     user_id: str,
@@ -310,19 +322,23 @@ async def _resolve_target_or_http(
     *,
     channel_id: str | None,
     dm_user_id: str | None,
+    dry_run: bool = False,
 ) -> mm_targets_service.ResolvedTarget:
     try:
         return await mm_targets_service.resolve_target(
-            client, user_id, account_id, channel_id=channel_id, dm_user_id=dm_user_id
+            client,
+            user_id,
+            account_id,
+            channel_id=channel_id,
+            dm_user_id=dm_user_id,
+            dry_run=dry_run,
         )
     except mm_targets_service.TargetValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.detail) from exc
     except MattermostTokenInvalidError as exc:
         raise HTTPException(status_code=401, detail="mattermost token invalid") from exc
     except MattermostError as exc:
-        raise HTTPException(
-            status_code=502, detail=f"mattermost error: {type(exc).__name__}"
-        ) from exc
+        raise _http_from_mm_error(exc) from exc
 
 
 @router.get("/api/new-message-draft")
@@ -361,7 +377,6 @@ async def put_new_message_draft(
     except ops.FileRefMissingError as exc:
         raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
     await session.commit()
-    await session.refresh(op)
     return _serialize_new_message_draft(op)
 
 
@@ -374,6 +389,35 @@ async def delete_new_message_draft(
     await session.commit()
 
 
+async def _validate_and_resolve(
+    body: CardlessScheduledCreate | CardlessMessageCreate,
+    user: User,
+    session: AsyncSession,
+    settings: Settings,
+) -> tuple[MattermostClient, mm_targets_service.ResolvedTarget]:
+    """Shared preamble for both card-less send endpoints: exactly-one-of target,
+    non-empty content-or-files, resolve the account's owner-checked MM client, and
+    validate/resolve the target (a channel must be yours; a DM person is resolved
+    to a real channel_id). Kept in one place so the validation never drifts between
+    scheduling and direct-send."""
+    # Normalize "" to None so an empty channel_id next to a valid dm_user_id (or
+    # vice versa) routes to the intended branch instead of failing on the empty one.
+    channel_id = body.channel_id or None
+    dm_user_id = body.dm_user_id or None
+    _one_target(channel_id, dm_user_id)
+    _non_empty(body.content, body.file_refs)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
+    target = await _resolve_target_or_http(
+        client,
+        user.id,
+        body.account_id,
+        channel_id=channel_id,
+        dm_user_id=dm_user_id,
+        dry_run=settings.dry_run,
+    )
+    return client, target
+
+
 @router.post("/api/scheduled-posts", status_code=201)
 @limiter.limit("30/hour")
 async def create_scheduled_post_cardless(
@@ -383,12 +427,7 @@ async def create_scheduled_post_cardless(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ScheduledPostRead:
-    _one_target(body.channel_id, body.dm_user_id)
-    _non_empty(body.content, body.file_refs)
-    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
-    target = await _resolve_target_or_http(
-        client, user.id, body.account_id, channel_id=body.channel_id, dm_user_id=body.dm_user_id
-    )
+    _client, target = await _validate_and_resolve(body, user, session, settings)
     try:
         op = await ops.create_scheduled_cardless(
             session,
@@ -411,7 +450,6 @@ async def create_scheduled_post_cardless(
     # The new-message draft is consumed by the schedule; drop it in the same txn.
     await ops.delete_new_message_draft(session, user.id)
     await session.commit()
-    await session.refresh(op)
     return _serialize_scheduled(op)
 
 
@@ -432,12 +470,7 @@ async def create_message(
                 "Mattermost write operations are disabled."
             ),
         )
-    _one_target(body.channel_id, body.dm_user_id)
-    _non_empty(body.content, body.file_refs)
-    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
-    target = await _resolve_target_or_http(
-        client, user.id, body.account_id, channel_id=body.channel_id, dm_user_id=body.dm_user_id
-    )
+    client, target = await _validate_and_resolve(body, user, session, settings)
     try:
         files = ops._file_entries_from_refs(body.file_refs, user.id)
     except ops.FileRefMissingError as exc:
@@ -445,7 +478,10 @@ async def create_message(
     try:
         file_ids = await ops.upload_files_to_mm(client, target.channel_id, files, user.id)
         post = await client.create_post(
-            channel_id=target.channel_id, message=body.content, file_ids=file_ids
+            channel_id=target.channel_id,
+            message=body.content,
+            file_ids=file_ids,
+            pending_post_id=body.pending_post_id,
         )
     except MattermostTokenInvalidError as exc:
         raise HTTPException(status_code=401, detail="mattermost token invalid") from exc
@@ -454,9 +490,7 @@ async def create_message(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except MattermostError as exc:
-        raise HTTPException(
-            status_code=502, detail=f"mattermost error: {type(exc).__name__}"
-        ) from exc
+        raise _http_from_mm_error(exc) from exc
     if files:
         await audit_service.emit_event(
             session,

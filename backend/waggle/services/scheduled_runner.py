@@ -23,6 +23,7 @@ from ..config import get_settings
 from ..db import session_scope
 from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
+from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.base import utcnow
 from ..models.outgoing_post import (
@@ -51,18 +52,12 @@ SCHEDULED_TICK_SECONDS = 60
 BACKOFF_MINUTES = (1, 2, 5, 15)
 MAX_ATTEMPTS = 5
 
-# MM statuses where a retry would only fail again: the request itself is wrong.
-# Everything else (429, 5xx, timeouts, network errors -> status_code None) is
-# transient and goes to the backoff path. 401 is handled separately.
-_PERMANENT_MM_STATUSES = frozenset({400, 403, 404, 413})
-# WCAG 3.3.3: a clear, actionable Dutch reason per permanent status. The sanitized
-# technical string is kept in last_error, not shown as the reason.
-_PERMANENT_MM_DETAIL = {
-    400: "Mattermost weigerde het bericht (mogelijk te lang of ongeldig).",
-    403: "Geen toegang tot dit kanaal (of je mag hier niet posten).",
-    404: "Dit kanaal bestaat niet meer.",
-    413: "Het bericht of de bijlage is te groot voor Mattermost.",
-}
+# Reason shown when a message fails after exhausting the transient-retry backoff:
+# a Dutch, actionable reason (WCAG 3.3.3), while the technical string stays in
+# last_error. Permanent MM rejections use mm_errors.PERMANENT_MM_DETAIL instead.
+_TRANSIENT_EXHAUSTED_DETAIL = (
+    "Mattermost was tijdelijk niet bereikbaar; na meerdere pogingen niet verzonden."
+)
 
 # Per-card serialization gap to avoid hammering MM.
 PER_CARD_SEND_GAP_SECONDS = 1.0
@@ -326,6 +321,9 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
             message=content,
             root_id=root_id,
             file_ids=file_ids,
+            # Stable per row, so a fast re-send after an interrupted attempt dedupes
+            # at Mattermost (short cache) instead of double-posting.
+            pending_post_id=op_id,
         )
     except MattermostTokenInvalidError:
         await _handle_token_invalid([op_id])
@@ -538,10 +536,10 @@ async def _settle_mm_error(op_id: str, exc: MattermostError) -> None:
     """Route an MM send failure. A permanent rejection (400/403/404/413) fails the
     row with a Dutch reason and no retry; anything else (429/5xx/timeout/network)
     takes the backoff retry path. 401 is handled by the caller before this."""
-    if exc.status_code in _PERMANENT_MM_STATUSES:
+    if exc.status_code in PERMANENT_MM_STATUSES:
         await _settle_failed(
             op_id,
-            _PERMANENT_MM_DETAIL[exc.status_code],
+            PERMANENT_MM_DETAIL[exc.status_code],
             REASON_MM_FAILURE,
             last_error=_sanitize_error(exc),
         )
@@ -561,7 +559,7 @@ async def _settle_retry(op_id: str, error: str) -> None:
         if op.sending_attempts >= MAX_ATTEMPTS:
             op.state = STATE_FAILED
             op.cancellation_reason = REASON_MM_FAILURE
-            op.cancellation_detail = error
+            op.cancellation_detail = _TRANSIENT_EXHAUSTED_DETAIL
         else:
             backoff = BACKOFF_MINUTES[min(op.sending_attempts - 1, len(BACKOFF_MINUTES) - 1)]
             op.state = STATE_SCHEDULED

@@ -156,7 +156,10 @@ class CardlessScheduledCreate(BaseModel):
 
 class CardlessMessageCreate(BaseModel):
     """Send a card-less message immediately (no server row). Exactly one of
-    channel_id | dm_user_id; no idempotency_key (nothing to dedupe against)."""
+    channel_id | dm_user_id. There is no server row to dedupe against, so retry
+    safety rides on `pending_post_id`: a client-generated id forwarded to
+    Mattermost, which dedupes a repeat create (so a timeout-retry does not
+    double-post)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -165,6 +168,7 @@ class CardlessMessageCreate(BaseModel):
     channel_id: str | None = Field(default=None, max_length=64)
     dm_user_id: str | None = Field(default=None, max_length=64)
     file_refs: list[str] = Field(default_factory=list, max_length=5)
+    pending_post_id: str | None = Field(default=None, max_length=64)
 
 
 class MessageSentResponse(BaseModel):
