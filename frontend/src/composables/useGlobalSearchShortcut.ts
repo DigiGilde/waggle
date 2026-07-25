@@ -1,13 +1,13 @@
 import { onMounted, onUnmounted } from 'vue';
 
+import { isEditableTarget } from '../lib/editableTarget';
 import { useSearchOverlay } from '../stores/searchOverlay';
 
-function isEditableTarget(el: EventTarget | null): boolean {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (el.isContentEditable) return true;
-  return false;
+/** An open modal owns the keyboard; a single-key shortcut must not reach past
+ *  it to focus the search bar hidden behind it. Matches the card modal
+ *  (aria-modal) and any native <dialog open>. */
+function isModalOpen(): boolean {
+  return document.querySelector('[aria-modal="true"], dialog[open]') !== null;
 }
 
 /**
@@ -18,7 +18,8 @@ export function useGlobalSearchShortcut() {
 
   function onKeyDown(e: KeyboardEvent) {
     if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (isEditableTarget(e.target)) return;
+    if (isEditableTarget(e)) return;
+    if (isModalOpen()) return;
     e.preventDefault();
     overlay.open();
   }

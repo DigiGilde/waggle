@@ -22,6 +22,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick, useId } from 'vue';
 
+import { useFocusTrap } from '../../composables/useFocusTrap';
 import { toLocalDatetimeInput, type TimePreset } from '../../lib/scheduledTime';
 
 export interface TimePresetPickerProps {
@@ -76,11 +77,15 @@ const initialDate = props.customDefault ? new Date(props.customDefault) : defaul
 const customDate = ref(splitLocalDatetime(initialDate).date);
 const customTime = ref(props.customDefault ? splitLocalDatetime(props.customDefault).time : DEFAULT_TIME);
 
-const rootRef = ref<HTMLDivElement | null>(null);
-const customDateRef = ref<HTMLInputElement | null>(null);
+const rootRef = ref<HTMLElement | null>(null);
+
+// The popover is Teleported to <body>, outside any modal's focus trap, so it
+// gets its own: focus enters the dialog on open and returns to the trigger on
+// close. This is what makes the plan-button keyboard-reachable (WCAG 2.1.1).
+useFocusTrap(rootRef);
 
 const timeId = useId ? useId() : 'tpp-time';
-const dateId = useId ? useId() : 'tpp-date';
+const dateLabelId = useId ? useId() : 'tpp-date-label';
 
 const combinedValue = computed(() =>
   customDate.value && customTime.value ? `${customDate.value}T${customTime.value}` : '',
@@ -190,23 +195,14 @@ function submitCustom() {
   emit('select', iso);
 }
 
-function onInputKey(e: KeyboardEvent) {
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    submitCustom();
-  } else if (e.key === 'Escape') {
-    e.preventDefault();
-    e.stopPropagation();
-    showCustom.value = false;
-  }
-}
-
-// Focus the date input when custom view opens.
-watch(showCustom, async (val) => {
-  if (val) {
-    await nextTick();
-    customDateRef.value?.focus();
-  }
+// Keep focus inside the dialog across the preset<->custom swap. A control we
+// just (un)mounted would otherwise drop focus to <body>, defeating the trap and
+// the root-scoped Escape. Focus the dialog root (tabindex=-1), not a field, so
+// the date field is not auto-highlighted as if it were the active control.
+// Submitting is via the explicit button, so the fields need no Enter handler.
+watch(showCustom, async () => {
+  await nextTick();
+  rootRef.value?.focus();
 });
 
 // Outside-click and Escape handling.
@@ -217,9 +213,37 @@ function onMouseDown(e: MouseEvent) {
   emit('close');
 }
 
-function onKeyDown(e: KeyboardEvent) {
-  // Esc-in-input is handled by onInputKey; here only Esc in presets-view closes.
-  if (e.key === 'Escape' && !showCustom.value) emit('close');
+// Escape is handled on the popover root (not a document listener): two document
+// listeners on the same node can't stopPropagation between each other, so a
+// document-level handler would always also reach the modal's Escape and close it.
+// On the root the event is stopped before it bubbles out. Escape in a field
+// bubbles up to here (the fields carry no keydown handler of their own).
+function onRootKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    if (showCustom.value) {
+      showCustom.value = false; // step back to the presets, don't close the popover
+    } else {
+      emit('close');
+    }
+    return;
+  }
+  // Roving arrow-key navigation over the preset list (Tab keeps working too).
+  // The custom view is a form, not a list, so it is left to native Tab order.
+  if (showCustom.value) return;
+  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  const items = Array.from(rootRef.value?.querySelectorAll<HTMLElement>('[data-menu-item]') ?? []);
+  if (items.length === 0) return;
+  e.preventDefault();
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  const delta = e.key === 'ArrowDown' ? 1 : -1;
+  const next =
+    current === -1
+      ? delta === 1
+        ? 0
+        : items.length - 1
+      : (current + delta + items.length) % items.length;
+  items[next].focus();
 }
 
 onMounted(() => {
@@ -227,14 +251,12 @@ onMounted(() => {
   window.addEventListener('resize', reposition);
   window.addEventListener('scroll', reposition, true);
   document.addEventListener('mousedown', onMouseDown);
-  document.addEventListener('keydown', onKeyDown);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', reposition);
   window.removeEventListener('scroll', reposition, true);
   document.removeEventListener('mousedown', onMouseDown);
-  document.removeEventListener('keydown', onKeyDown);
 });
 </script>
 
@@ -243,14 +265,18 @@ onBeforeUnmount(() => {
     <div
       ref="rootRef"
       :class="$style.menu"
-      role="menu"
+      role="dialog"
+      aria-label="Plannen"
+      tabindex="-1"
       @click.stop
+      @keydown="onRootKeydown"
     >
       <template v-if="!showCustom">
         <button
           v-for="p in presets"
           :key="p.key"
           type="button"
+          data-menu-item
           :class="$style.item"
           @click="emit('select', p.iso)"
         >
@@ -258,6 +284,7 @@ onBeforeUnmount(() => {
         </button>
         <button
           type="button"
+          data-menu-item
           :class="$style.item"
           @click="showCustom = true"
         >
@@ -269,6 +296,7 @@ onBeforeUnmount(() => {
         <button
           v-if="clearAction"
           type="button"
+          data-menu-item
           :class="[$style.item, $style.itemDanger]"
           @click="clearAction.onClick()"
         >
@@ -282,27 +310,27 @@ onBeforeUnmount(() => {
             <label :for="timeId" :class="$style.fieldLabel">Tijd</label>
             <input
               :id="timeId"
-              aria-keyshortcuts="Enter Escape"
               type="time"
               :class="$style.fieldInput"
               :value="customTime"
               @change="(e) => customTime = (e.target as HTMLInputElement).value"
-              @keydown="onInputKey"
             />
           </div>
           <div :class="$style.field">
-            <label :for="dateId" :class="$style.fieldLabel">Datum</label>
-            <input
-              ref="customDateRef"
-              :id="dateId"
-              aria-keyshortcuts="Enter Escape"
-              type="date"
-              :class="$style.fieldInput"
+            <label :id="dateLabelId" :class="$style.fieldLabel">Datum</label>
+            <!-- size=sm is NLDD's smallest (16px); its input font is fixed by
+                 `size`, not overridable via host CSS or a ::part, so it sits a
+                 touch above the 14px time input. -->
+            <nldd-date-field
+              accessible-label="Datum"
+              size="sm"
+              width="full"
               :value="customDate"
               :min="minDateString"
-              @change="(e) => customDate = (e.target as HTMLInputElement).value"
-              @keydown="onInputKey"
-            />
+              @change="(e: CustomEvent<{ value: string }>) => customDate = e.detail.value"
+            >
+              <nldd-date-picker slot="picker" week-numbers />
+            </nldd-date-field>
           </div>
         </div>
         <span v-if="showFarFutureNote" :class="$style.farFutureNote">
@@ -424,16 +452,22 @@ onBeforeUnmount(() => {
 
 .fieldInput {
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--semantics-dividers-color);
+  /* Same input-border token as nldd-date-field, so the time input next to it
+     does not read as a lighter (or the date field as a heavier/focused) box. */
+  border: var(--semantics-input-fields-border);
   border-radius: var(--radius-md);
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
-  font-size: var(--text-sm);
+  /* Match nldd-date-field, which is pinned at 16px (its size=sm floor). */
+  font-size: var(--text-base);
   font-family: var(--font-sans);
   width: 100%;
   box-sizing: border-box;
 }
-.fieldInput:focus { border-color: var(--semantics-links-color); outline: none; }
+.fieldInput:focus {
+  outline: var(--semantics-focus-ring-outline);
+  outline-offset: var(--semantics-focus-ring-outline-offset);
+}
 
 @media (max-width: 480px) {
   .custom { min-width: 0; }

@@ -11,7 +11,7 @@ if (happyWindow.happyDOM) {
 
 const NLDD_TAGS = [
   'nldd-button', 'nldd-button-group', 'nldd-split-button', 'nldd-icon-button', 'nldd-text-field', 'nldd-password-field',
-  'nldd-number-field', 'nldd-search-field', 'nldd-form-field', 'nldd-dropdown',
+  'nldd-number-field', 'nldd-date-field', 'nldd-date-picker', 'nldd-search-field', 'nldd-form-field', 'nldd-dropdown',
   'nldd-radio-button', 'nldd-radio-button-field', 'nldd-radio-button-group',
   'nldd-checkbox', 'nldd-checkbox-field', 'nldd-switch', 'nldd-switch-field',
   'nldd-segmented-control', 'nldd-inline-dialog',

@@ -74,6 +74,7 @@ const clearAction = computed(() =>
       ]"
       :tabindex="tabIndex"
       :disabled="patch.isPending.value"
+      aria-haspopup="dialog"
       :aria-expanded="showMenu"
       :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
       :title="triggerTitle"

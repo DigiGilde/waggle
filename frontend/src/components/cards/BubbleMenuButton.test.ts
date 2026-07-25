@@ -65,14 +65,16 @@ describe('BubbleMenuButton', () => {
     });
     const trigger = wrapper.find('button');
     expect(trigger.exists()).toBe(true);
+    // The trigger announces it opens a dialog (matches the popover's role).
+    expect(trigger.attributes('aria-haspopup')).toBe('dialog');
 
     // Open menu - TimePresetPicker is teleported to body, query from there.
     await trigger.trigger('click');
-    expect(document.querySelector('[role="menu"]')).toBeTruthy();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
 
     // Close menu
     await trigger.trigger('click');
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
     wrapper.unmount();
   });
@@ -92,14 +94,14 @@ describe('BubbleMenuButton', () => {
 
     const trigger = wrapper.find('button[aria-expanded]');
     await trigger.trigger('click');
-    expect(document.querySelector('[role="menu"]')).toBeTruthy();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
 
     // Click the outside button - TimePresetPicker handles outside-click itself
     // We can only verify the menu is present right now; outside-click relies
     // on the document-level listener in TimePresetPicker which isn't easily
     // triggered in happy-dom. Verify the trigger button itself closes the menu.
     await trigger.trigger('click');
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
 
     wrapper.unmount();
   });

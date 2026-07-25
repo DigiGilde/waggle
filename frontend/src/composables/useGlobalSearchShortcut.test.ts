@@ -73,6 +73,19 @@ describe('useGlobalSearchShortcut', () => {
     wrapper.unmount();
   });
 
+  it('does not open when a modal dialog is open (it owns the keyboard)', () => {
+    const wrapper = mount(Host, { attachTo: document.body });
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+
+    pressSlash(document);
+    const overlay = useSearchOverlay();
+    expect(overlay.isOpen.value).toBe(false);
+
+    wrapper.unmount();
+  });
+
   it('removes the listener on unmount', () => {
     const wrapper = mount(Host, { attachTo: document.body });
     wrapper.unmount();

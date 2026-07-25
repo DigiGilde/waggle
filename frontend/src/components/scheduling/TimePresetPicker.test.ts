@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TimePresetPicker from './TimePresetPicker.vue';
@@ -37,7 +37,7 @@ describe('TimePresetPicker', () => {
     });
 
     // Find via document since menu is teleported to body.
-    const buttons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     const presetA = buttons.find((b) => b.textContent?.trim() === 'Preset A');
     expect(presetA).toBeTruthy();
     presetA!.click();
@@ -48,34 +48,119 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
-  it('closes on Escape when in presets view', async () => {
+  it('moves focus through the preset list with Arrow keys (Down/Up wrap around)', async () => {
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    const root = document.querySelector('[role="dialog"]') as HTMLElement;
+    const items = Array.from(
+      document.querySelectorAll('[role="dialog"] [data-menu-item]'),
+    ) as HTMLElement[];
+    // Preset A, Preset B, "Zelf kiezen…".
+    expect(items.length).toBe(3);
+
+    const down = () =>
+      root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    const up = () =>
+      root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+
+    items[0].focus();
+    down();
+    expect(document.activeElement).toBe(items[1]);
+    down();
+    expect(document.activeElement).toBe(items[2]);
+    down(); // wraps to the first
+    expect(document.activeElement).toBe(items[0]);
+    up(); // wraps backwards to the last
+    expect(document.activeElement).toBe(items[2]);
+
+    wrapper.unmount();
+  });
+
+  it('closes on Escape when in presets view (handled on the popover root)', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
       attachTo: document.body,
     });
-    // Simulate document keydown Escape
-    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true });
-    document.dispatchEvent(event);
-    // Allow Vue reactivity
+    // Escape is now caught on the popover root, not on document: dispatch it there.
+    const root = document.querySelector('[role="dialog"]')!;
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted('close')).toBeTruthy();
 
     wrapper.unmount();
   });
 
-  it('focuses the date input when "Zelf kiezen..." is clicked', async () => {
+  it('is a dialog (not a menu) and returns focus to the trigger on close', async () => {
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, triggerRef: trigger },
+      attachTo: document.body,
+    });
+    // Focus entered the dialog on open (the trap focuses the root).
+    const root = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(root).toBeTruthy();
+    expect(root.getAttribute('aria-label')).toBe('Plannen');
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(root);
+
+    wrapper.unmount();
+    // Focus is restored to the trigger the popover was opened from.
+    expect(document.activeElement).toBe(trigger);
+    document.body.removeChild(trigger);
+  });
+
+  it('keeps focus inside the dialog when stepping back from the custom view', async () => {
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    const root = document.querySelector('[role="dialog"]') as HTMLElement;
+    const buttons = () =>
+      Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
+
+    buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    await flushPromises();
+    // Step back via "Terug"; the button that had focus is now unmounted.
+    buttons().find((b) => b.textContent?.trim() === 'Terug')!.click();
+    await flushPromises();
+
+    // Focus is pulled back onto the dialog, not lost to <body> (which would
+    // defeat the trap and Escape). Without the fix, activeElement is <body>.
+    expect(document.activeElement).toBe(root);
+    wrapper.unmount();
+  });
+
+  it('Escape on the dialog closes it without reaching a document listener', async () => {
+    const docSpy = vi.fn();
+    document.addEventListener('keydown', docSpy);
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+
+    const root = document.querySelector('[role="dialog"]')!;
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.emitted('close')).toBeTruthy();
+    // stopPropagation keeps the surrounding modal's document Escape listener from
+    // also firing - one Escape closes one layer.
+    expect(docSpy).not.toHaveBeenCalled();
+
+    document.removeEventListener('keydown', docSpy);
+    wrapper.unmount();
+  });
+
+  it('renders the date field when "Zelf kiezen..." is clicked', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
     expect(selfChoose).toBeTruthy();
     selfChoose!.click();
     await wrapper.vm.$nextTick();
-    const dateInput = document.querySelector('[role="menu"] input[type="date"]');
-    expect(dateInput).toBeTruthy();
+    const dateField = document.querySelector('[role="dialog"] nldd-date-field');
+    expect(dateField).toBeTruthy();
 
     wrapper.unmount();
   });
@@ -86,17 +171,18 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
-    const timeInput = document.querySelector('[role="menu"] input[type="time"]') as HTMLInputElement | null;
-    const dateInput = document.querySelector('[role="menu"] input[type="date"]') as HTMLInputElement | null;
+    const timeInput = document.querySelector('[role="dialog"] input[type="time"]') as HTMLInputElement | null;
+    const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement | null;
     expect(timeInput).toBeTruthy();
-    expect(dateInput).toBeTruthy();
+    expect(dateField).toBeTruthy();
     expect(timeInput!.value).toBe('08:00');
-    expect(dateInput!.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // Vue binds :value as an attribute on the (non-booting) custom element.
+    expect(dateField!.getAttribute('value')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     wrapper.unmount();
   });
@@ -128,32 +214,39 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
-  it('submits combined date+time on Enter inside the date input', async () => {
+  it('schedules via the plan button, never on Enter in the fields', async () => {
     // customDefault zet 12:30 als time-default zodat we niet hoeven typen
     // in time-input (jsdom's userEvent.type op type=time is rommelig).
     const customDefault = new Date(2026, 0, 15, 12, 30);
     const wrapper = mount(TimePresetPicker, {
-      props: { presets, customDefault },
+      props: { presets, customDefault, submitLabel: 'Plannen' },
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
-    const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
-    selfChoose!.click();
+    const buttons = () =>
+      Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
+    buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
     await wrapper.vm.$nextTick();
 
-    const dateInput = document.querySelector('[role="menu"] input[type="date"]') as HTMLInputElement;
-    expect(dateInput).toBeTruthy();
-    dateInput.value = '2026-12-31';
-    dateInput.dispatchEvent(new Event('change'));
-    await wrapper.vm.$nextTick();
-    dateInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
+    // nldd-date-field emits a CustomEvent('change') carrying the ISO date in detail.
+    dateField.dispatchEvent(new CustomEvent('change', { detail: { value: '2026-12-31' }, bubbles: true }));
     await wrapper.vm.$nextTick();
 
+    // Enter in either field must NOT schedule - submission is via the button only.
+    const timeInput = document.querySelector('[role="dialog"] input[type="time"]') as HTMLInputElement;
+    timeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    dateField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.emitted('select')).toBeFalsy();
+
+    // The explicit "Plannen" button schedules (its label may carry a far-future
+    // suffix like "Plannen (over N dagen)", so match on the prefix).
+    buttons().find((b) => b.textContent?.trim().startsWith('Plannen'))!.click();
+    await wrapper.vm.$nextTick();
     expect(wrapper.emitted('select')).toBeTruthy();
     // ISO van local 2026-12-31 12:30 - matcht op datum-deel.
-    const emitted = wrapper.emitted('select')![0][0] as string;
-    expect(emitted).toMatch(/^2026-12-31T/);
+    expect(wrapper.emitted('select')![0][0] as string).toMatch(/^2026-12-31T/);
 
     wrapper.unmount();
   });
@@ -166,12 +259,12 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
-    const allButtons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    const allButtons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     const submitBtn = allButtons.find((b) => /Plannen \(over \d+ dagen\)/.test(b.textContent?.trim() ?? ''));
     expect(submitBtn).toBeTruthy();
 
@@ -193,7 +286,7 @@ describe('TimePresetPicker', () => {
       attachTo: container,
     });
 
-    const menu = document.querySelector('[role="menu"]');
+    const menu = document.querySelector('[role="dialog"]');
     expect(menu).toBeTruthy();
     // The menu must NOT be a descendant of the overflow:hidden container.
     expect(container.contains(menu)).toBe(false);
@@ -225,7 +318,7 @@ describe('TimePresetPicker', () => {
     });
     await wrapper.vm.$nextTick();
 
-    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(menu).toBeTruthy();
     // top = rect.top - GAP(4) = 196px. With the bug it was 200 + 500 = 696px.
     expect(menu.style.top).toBe('196px');
@@ -253,7 +346,7 @@ describe('TimePresetPicker', () => {
     });
     await wrapper.vm.$nextTick();
 
-    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
     // jsdom computes no layout (offsetHeight === 0); force a tall menu so the
     // viewport-fit logic has something to flip.
     Object.defineProperty(menu, 'offsetHeight', { value: 400, configurable: true });
@@ -281,7 +374,7 @@ describe('TimePresetPicker', () => {
     });
     await wrapper.vm.$nextTick();
 
-    const menu = document.querySelector('[role="menu"]') as HTMLElement;
+    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
     Object.defineProperty(menu, 'offsetHeight', { value: 500, configurable: true });
     window.dispatchEvent(new Event('resize'));
     await wrapper.vm.$nextTick();
@@ -300,19 +393,19 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
-    expect(document.querySelector('[role="menu"] input[type="date"]')).toBeTruthy();
-    const dateInput = document.querySelector('[role="menu"] input[type="date"]') as HTMLInputElement;
-    dateInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeTruthy();
+    const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
+    dateField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await wrapper.vm.$nextTick();
 
     // Back to presets view.
-    expect(document.querySelector('[role="menu"] input[type="date"]')).toBeNull();
-    const allButtons = Array.from(document.querySelectorAll('[role="menu"] button')) as HTMLButtonElement[];
+    expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeNull();
+    const allButtons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
     expect(allButtons.some((b) => b.textContent?.trim() === 'Preset A')).toBe(true);
     // Menu stays open.
     expect(wrapper.emitted('close')).toBeFalsy();

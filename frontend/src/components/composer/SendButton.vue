@@ -74,6 +74,7 @@ function handleSchedule(args: {
       :title="scheduleDisabledReason ?? 'Inplannen voor later'"
       aria-label="Inplannen voor later"
       :aria-describedby="scheduleDisabledReason ? reasonId : undefined"
+      aria-haspopup="dialog"
       :aria-expanded="showMenu"
       @click="onChevronClick"
     >

@@ -5,6 +5,32 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Toegankelijkheid
+
+- De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
+  dat in een web-component zit (zoals het Mattermost-token-veld); losse-letter-
+  sneltoetsen respecteren nu ook de shadow-DOM (WCAG 2.1.4).
+- De plan- en snooze-popover zijn nu met het toetsenbord te bereiken en te
+  bedienen; het waren muis-only dialogen die buiten de focus-trap vielen. De
+  focus gaat er bij openen in en keert bij sluiten terug naar de knop, en Escape
+  sluit alleen de popover, niet de kaart eronder (WCAG 2.1.1).
+- Focus blijft binnen een geopende modal: de focus-trap zag knoppen in
+  web-components en de tekst-editor (contenteditable) eerder over het hoofd,
+  waardoor Tab naar de achtergrond kon weglopen (WCAG 2.4.3).
+- De sneltoets `/` opent de zoekbalk niet meer achter een geopende kaart: een
+  open venster houdt nu de focus in plaats van 'm ongezien naar de achtergrond
+  te sturen.
+- In de plan- en snooze-popover loop je nu ook met de pijltjestoetsen door de
+  opties (naast Tab), en "Zelf kiezen" gebruikt een echte kalender-datumkiezer
+  (met weeknummers) in plaats van het losse invoerveld dat de popover soms
+  wegklikte.
+
+### Opgelost
+
+- De voorbeeldtekst van een wachtend/mislukt bericht (bij "Verzendproblemen" en
+  "Wacht op verzending") liep over zichzelf heen als het oorspronkelijke bericht
+  een opsomming bevatte; de lijst wordt nu op een leesbare regel samengevat.
+
 ### Bijlagen bij concepten en geplande berichten
 
 - Je kunt nu ook een bijlage meesturen met een concept en een gepland bericht;

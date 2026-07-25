@@ -1,5 +1,7 @@
 import { onMounted, onUnmounted, type Ref } from 'vue';
 
+import { isEditableTarget } from '../lib/editableTarget';
+
 // Selector for all "really" interactive elements within a card.
 // tabindex=-1 is intentionally excluded (not in Tab order). Disabled inputs
 // are also excluded (browser skips them).
@@ -15,14 +17,6 @@ const FOCUSABLE_SELECTOR = [
   'textarea:not([disabled]):not([tabindex="-1"])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
-
-function isEditableTarget(el: EventTarget | null): boolean {
-  if (!el || !(el instanceof HTMLElement)) return false;
-  const tag = el.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (el.isContentEditable) return true;
-  return false;
-}
 
 /**
  * Return one "card" container in the DOM. A card is an element that matches
@@ -94,7 +88,7 @@ export function useCardKeyboardNav({
 
     // Skip when the user is typing in a real editable field within a card
     // (e.g. bubble-menu date-picker). Let the browser handle it.
-    if (isEditableTarget(e.target) && e.key !== 'Escape') {
+    if (isEditableTarget(e) && e.key !== 'Escape') {
       // Including arrows - a date-picker wants those itself, so we stay out of the way.
       return;
     }

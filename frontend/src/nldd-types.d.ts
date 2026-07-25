@@ -11,6 +11,10 @@ type NlddBase = DefineComponent<{
   label?: string;
   name?: string;
   value?: string | number;
+  min?: string | number;
+  max?: string | number;
+  'week-numbers'?: boolean | string;
+  'first-day-of-week'?: number | string;
   placeholder?: string;
   type?: string;
   required?: boolean | string;
@@ -73,6 +77,8 @@ declare module 'vue' {
     'nldd-password-field': NlddBase;
     'nldd-search-field': NlddBase;
     'nldd-number-field': NlddBase;
+    'nldd-date-field': NlddBase;
+    'nldd-date-picker': NlddBase;
     'nldd-dropdown': NlddBase;
     'nldd-combo-box': NlddBase;
     'nldd-stepper': NlddBase;
