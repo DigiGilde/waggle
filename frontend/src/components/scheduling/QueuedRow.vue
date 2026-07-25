@@ -308,6 +308,15 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   margin: 0;
   display: inline;
 }
+/* List items must inline too, or they stay display:list-item inside the
+   -webkit-box clamp and stack on top of each other. A separator keeps them
+   readable once flattened onto one line. */
+.original :global(li) {
+  display: inline;
+}
+.original :global(li + li)::before {
+  content: ' · ';
+}
 .original :global(img) {
   display: none; /* preview is bedoeld als inline-tekst, geen grote inline-image */
 }
