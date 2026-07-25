@@ -1,0 +1,231 @@
+"""Unit tests for mm_targets_service: target composition + ordering + DM name
+hydration + archived filter, the per-(user,account) cache and refresh cooldown,
+invalidate, and the people fan-out (team validation, dedupe, cap)."""
+
+from __future__ import annotations
+
+import pytest
+
+from waggle.integrations.mattermost import MMChannelBrief, MMTeam, MMUser, MMUserAutocomplete
+from waggle.services import mm_targets_service as svc
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache():
+    svc._cache.clear()
+    svc._last_refresh.clear()
+    yield
+    svc._cache.clear()
+    svc._last_refresh.clear()
+
+
+class _FakeClient:
+    def __init__(
+        self, *, me="me", teams=None, channels=None, members=None, users=None, people=None
+    ):
+        self.me = me
+        self.teams = teams or []
+        self.channels = channels or []
+        self.members = members or {}
+        self.users = users or {}
+        self.people = people or {}
+        self.calls: dict[str, int] = {}
+
+    def _tick(self, name: str) -> None:
+        self.calls[name] = self.calls.get(name, 0) + 1
+
+    async def verify_token(self):
+        self._tick("verify_token")
+        return MMUser(id=self.me, username="me", display_name="Me")
+
+    async def list_my_teams(self):
+        self._tick("list_my_teams")
+        return self.teams
+
+    async def list_my_channels(self):
+        self._tick("list_my_channels")
+        return self.channels
+
+    async def list_my_channel_members(self):
+        self._tick("list_my_channel_members")
+        return self.members
+
+    async def get_users_by_ids(self, ids):
+        self._tick("get_users_by_ids")
+        return {i: self.users[i] for i in ids if i in self.users}
+
+    async def search_people(self, query, *, team_id=None, limit=20):
+        self._tick("search_people")
+        return self.people.get(team_id, [])[:limit]
+
+
+def _chan(cid, ctype, name="", display="", team="", last_post=0, delete=0) -> MMChannelBrief:
+    return MMChannelBrief(
+        id=cid,
+        type=ctype,
+        display_name=display,
+        name=name,
+        team_id=team,
+        last_post_at=last_post,
+        delete_at=delete,
+    )
+
+
+# --- targets: composition, ordering, DM hydration, archived filter ----------
+
+
+@pytest.mark.asyncio
+async def test_get_targets_composes_channels_conversations_and_orders() -> None:
+    client = _FakeClient(
+        me="me",
+        teams=[MMTeam(id="t1", name="dev", display_name="Dev Team")],
+        channels=[
+            _chan("c1", "O", display="Zzz Channel", team="t1", last_post=100),
+            _chan("c2", "P", display="Aaa Private", team="t1", last_post=100),
+            _chan("d1", "D", name="me__u9", last_post=500),
+            _chan("g1", "G", display="Group Chat", last_post=50),
+            _chan("arch", "O", display="Archived", team="t1", delete=999),  # filtered
+        ],
+        members={"c1": 3000, "c2": 3000, "d1": 0, "g1": 0},
+        users={"u9": {"first_name": "Noor", "last_name": "B", "last_picture_update": 42}},
+    )
+    targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
+    ids = [t.channel_id for t in targets]
+    # Archived dropped.
+    assert "arch" not in ids
+    # c1 and c2 viewed at 3000 (desc last_viewed then alpha) -> Aaa before Zzz.
+    # d1/g1 never-viewed (0) -> ordered by last_post desc: d1(500) before g1(50).
+    assert ids == ["c2", "c1", "d1", "g1"]
+    # DM hydration: d1's display + avatar come from the other user u9.
+    d1 = next(t for t in targets if t.channel_id == "d1")
+    assert (d1.kind, d1.channel_type) == ("conversation", "D")
+    assert (d1.display_name, d1.mm_user_id, d1.avatar_version) == ("Noor B", "u9", 42)
+    # Channel target carries team name; conversation does not.
+    c2 = next(t for t in targets if t.channel_id == "c2")
+    assert (c2.kind, c2.team_display_name) == ("channel", "Dev Team")
+    g1 = next(t for t in targets if t.channel_id == "g1")
+    assert (g1.team_display_name, g1.display_name) == (None, "Group Chat")
+
+
+@pytest.mark.asyncio
+async def test_get_targets_dm_without_hydration_falls_back() -> None:
+    client = _FakeClient(
+        me="me",
+        channels=[_chan("d1", "D", name="me__ghost")],  # ghost not in users
+        members={},
+        users={},
+    )
+    targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
+    assert targets[0].display_name == "Direct bericht"
+    assert targets[0].mm_user_id == "ghost"
+
+
+@pytest.mark.asyncio
+async def test_get_targets_malformed_dm_name_and_unknown_type_dropped() -> None:
+    client = _FakeClient(
+        me="me",
+        channels=[
+            _chan("dbad", "D", name="single"),  # not a two-id DM name -> no other
+            _chan("x1", "X", display="Weird"),  # unknown type -> dropped from whitelist
+        ],
+        members={},
+        users={},
+    )
+    targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
+    ids = {t.channel_id for t in targets}
+    assert "x1" not in ids
+    dbad = next(t for t in targets if t.channel_id == "dbad")
+    assert (dbad.display_name, dbad.mm_user_id) == ("Direct bericht", None)
+
+
+@pytest.mark.asyncio
+async def test_get_targets_caches_and_refresh_cooldown() -> None:
+    client = _FakeClient(me="me", channels=[_chan("c1", "O", display="One", last_post=1)])
+    first = await svc.get_targets(client, "me", "acc-1", refresh=False)
+    assert [t.channel_id for t in first] == ["c1"]
+    assert client.calls["list_my_channels"] == 1
+
+    # Second non-refresh call is served from cache (no new MM calls).
+    await svc.get_targets(client, "me", "acc-1", refresh=False)
+    assert client.calls["list_my_channels"] == 1
+
+    # refresh=True forces a fetch (cooldown starts) and picks up the new channel.
+    client.channels = [
+        _chan("c1", "O", display="One", last_post=1),
+        _chan("c2", "O", display="Two", last_post=1),
+    ]
+    refreshed = await svc.get_targets(client, "me", "acc-1", refresh=True)
+    assert {t.channel_id for t in refreshed} == {"c1", "c2"}
+    assert client.calls["list_my_channels"] == 2
+
+    # A second refresh within the cooldown window is ignored -> cached list.
+    client.channels.append(_chan("c3", "O", display="Three", last_post=1))
+    cooled = await svc.get_targets(client, "me", "acc-1", refresh=True)
+    assert {t.channel_id for t in cooled} == {"c1", "c2"}
+    assert client.calls["list_my_channels"] == 2
+
+
+@pytest.mark.asyncio
+async def test_invalidate_drops_user_cache_only() -> None:
+    client = _FakeClient(me="me", channels=[_chan("c1", "O", display="One")])
+    await svc.get_targets(client, "u-a", "acc-1", refresh=True)
+    await svc.get_targets(client, "u-b", "acc-1", refresh=True)
+    assert ("u-a", "acc-1") in svc._cache
+    assert ("u-b", "acc-1") in svc._cache
+
+    svc.invalidate("u-a")
+    assert ("u-a", "acc-1") not in svc._cache
+    assert ("u-a", "acc-1") not in svc._last_refresh
+    # Other user's cache is untouched.
+    assert ("u-b", "acc-1") in svc._cache
+
+
+# --- people fan-out ---------------------------------------------------------
+
+
+def _person(uid, username, display="", lpu=0) -> MMUserAutocomplete:
+    return MMUserAutocomplete(
+        id=uid, username=username, display_name=display or username, last_picture_update=lpu
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_people_fans_out_dedupes_and_validates_teams() -> None:
+    client = _FakeClient(
+        teams=[
+            MMTeam(id="t1", name="a", display_name="A"),
+            MMTeam(id="t2", name="b", display_name="B"),
+        ],
+        people={
+            "t1": [_person("u1", "sam"), _person("u2", "noor")],
+            "t2": [_person("u2", "noor"), _person("u3", "alex")],  # u2 dup
+        },
+    )
+    # An unknown team id ("t9") is dropped; only the caller's own teams fan out.
+    people = await svc.get_people(client, "sa", ["t1", "t2", "t9"])
+    ids = [p.mm_user_id for p in people]
+    assert ids == ["u1", "u2", "u3"]  # deduped, insertion order
+    assert all(p.kind == "person" for p in people)
+    assert client.calls["search_people"] == 2  # only t1, t2
+
+
+@pytest.mark.asyncio
+async def test_get_people_defaults_to_first_teams_when_none_given() -> None:
+    client = _FakeClient(
+        teams=[MMTeam(id="t1", name="a", display_name="A")],
+        people={"t1": [_person("u1", "sam", display="Sam Vega", lpu=7)]},
+    )
+    people = await svc.get_people(client, "sa", [])
+    assert len(people) == 1
+    assert (people[0].display_name, people[0].avatar_version, people[0].username) == (
+        "Sam Vega",
+        7,
+        "sam",
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_people_no_teams_returns_empty() -> None:
+    client = _FakeClient(teams=[], people={})
+    assert await svc.get_people(client, "sa", []) == []
+    assert "search_people" not in client.calls

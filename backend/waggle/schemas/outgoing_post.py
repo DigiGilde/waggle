@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ._types import UtcDatetime
 
@@ -95,3 +95,77 @@ class ScheduledPostList(BaseModel):
 
 class WipeDoneResponse(BaseModel):
     deleted: int
+
+
+# ---------- Card-less (new-message composer) --------------------------------
+
+
+class NewMessageDraftRead(BaseModel):
+    """The one card-less draft (singleton per user). Target is EITHER a channel
+    (channel_id + denormalised names), OR a person (dm_user_id + dm_display_name),
+    OR neither (compose-first)."""
+
+    content: str
+    files: list[OutgoingFileRef]
+    channel_id: str | None
+    channel_type: str | None
+    channel_display_name: str | None
+    team_display_name: str | None
+    dm_user_id: str | None
+    dm_display_name: str | None
+    updated_at: UtcDatetime
+
+
+class NewMessageDraftWrite(BaseModel):
+    """Upsert the card-less draft. No target validation here - a draft may point
+    at a person before a DM channel exists; validation happens at submit. `extra`
+    is forbidden so a stray card-only flag is a loud 422, not a silent drop."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(default="", max_length=200_000)
+    # PATCH-under-PUT: None leaves attachments untouched, [] clears them (see
+    # DraftWrite). Omitting is the safety net, not the way to say "keep".
+    file_refs: list[str] | None = Field(default=None, max_length=5)
+    channel_id: str | None = Field(default=None, max_length=64)
+    channel_type: str | None = Field(default=None, max_length=2)
+    channel_display_name: str | None = Field(default=None, max_length=255)
+    team_display_name: str | None = Field(default=None, max_length=255)
+    dm_user_id: str | None = Field(default=None, max_length=64)
+    dm_display_name: str | None = Field(default=None, max_length=255)
+
+
+class CardlessScheduledCreate(BaseModel):
+    """Create a card-less scheduled post. Exactly one of channel_id | dm_user_id
+    must be set (validated in the endpoint for a clean 400). Card-only flags
+    (abort_on_thread_change / mark_card_done_on_send) are rejected via extra."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(default="", max_length=200_000)
+    scheduled_at: UtcDatetime
+    channel_id: str | None = Field(default=None, max_length=64)
+    dm_user_id: str | None = Field(default=None, max_length=64)
+    file_refs: list[str] = Field(default_factory=list, max_length=5)
+    sequence: int = Field(default=0, ge=0)
+    idempotency_key: str | None = Field(default=None, max_length=64)
+
+
+class CardlessMessageCreate(BaseModel):
+    """Send a card-less message immediately (no server row). Exactly one of
+    channel_id | dm_user_id; no idempotency_key (nothing to dedupe against)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(default="", max_length=200_000)
+    channel_id: str | None = Field(default=None, max_length=64)
+    dm_user_id: str | None = Field(default=None, max_length=64)
+    file_refs: list[str] = Field(default_factory=list, max_length=5)
+
+
+class MessageSentResponse(BaseModel):
+    """Result of POST /api/messages - the created MM post's coordinates, so the
+    client can offer 'open in Mattermost' / restore-on-failure."""
+
+    post_id: str
+    channel_id: str

@@ -157,6 +157,126 @@ async def delete_draft(session: AsyncSession, user_id: str, card_id: str) -> boo
     return True
 
 
+# ---------- Card-less (new-message) draft: the per-user singleton -----------
+
+
+async def get_new_message_draft(session: AsyncSession, user_id: str) -> OutgoingPost | None:
+    """The user's one card-less draft (card_id IS NULL, state='draft')."""
+    q = select(OutgoingPost).where(
+        OutgoingPost.user_id == user_id,
+        OutgoingPost.card_id.is_(None),
+        OutgoingPost.state == STATE_DRAFT,
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+def _apply_new_message_draft(
+    op: OutgoingPost,
+    *,
+    content: str,
+    channel_id: str | None,
+    channel_type: str | None,
+    channel_display_name: str | None,
+    team_display_name: str | None,
+    dm_user_id: str | None,
+    dm_display_name: str | None,
+) -> None:
+    op.content = content
+    op.channel_id = channel_id
+    op.channel_type = channel_type
+    op.channel_display_name = channel_display_name
+    op.team_display_name = team_display_name
+    op.dm_user_id = dm_user_id
+    op.dm_display_name = dm_display_name
+
+
+async def upsert_new_message_draft(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    content: str,
+    file_refs: list[str] | None,
+    channel_id: str | None,
+    channel_type: str | None,
+    channel_display_name: str | None,
+    team_display_name: str | None,
+    dm_user_id: str | None,
+    dm_display_name: str | None,
+) -> OutgoingPost:
+    """Upsert the singleton card-less draft. No target validation here - a draft
+    may name a person before a DM channel exists; validation is at submit-time.
+
+    `file_refs is None` leaves attachments untouched (see upsert_draft).
+    """
+
+    async def _write(op: OutgoingPost) -> None:
+        _apply_new_message_draft(
+            op,
+            content=content,
+            channel_id=channel_id,
+            channel_type=channel_type,
+            channel_display_name=channel_display_name,
+            team_display_name=team_display_name,
+            dm_user_id=dm_user_id,
+            dm_display_name=dm_display_name,
+        )
+        if file_refs is not None:
+            file_entries = _file_entries_from_refs(file_refs, user_id)
+            old_refs = {f["ref"] for f in (op.files or [])}
+            new_refs = {f["ref"] for f in file_entries}
+            op.files = file_entries
+            op.updated_at = utcnow()
+            await session.flush()
+            await _delete_orphan_refs(session, old_refs - new_refs, user_id)
+        else:
+            op.updated_at = utcnow()
+            await session.flush()
+
+    existing = await get_new_message_draft(session, user_id)
+    if existing is not None:
+        await _write(existing)
+        return existing
+
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        state=STATE_DRAFT,
+        content=content,
+        channel_id=channel_id,
+        channel_type=channel_type,
+        channel_display_name=channel_display_name,
+        team_display_name=team_display_name,
+        dm_user_id=dm_user_id,
+        dm_display_name=dm_display_name,
+        files=_file_entries_from_refs(file_refs, user_id) if file_refs else [],
+    )
+    session.add(op)
+    try:
+        await session.flush()
+    except IntegrityError:
+        # Race on the ux_outgoing_one_new_message_draft partial-unique index: a
+        # concurrent autosave beat us. Re-fetch the winner and apply this write
+        # onto it (last write wins), rather than surfacing a 500.
+        await session.rollback()
+        winner = await get_new_message_draft(session, user_id)
+        if winner is not None:
+            await _write(winner)
+            return winner
+        raise
+    return op
+
+
+async def delete_new_message_draft(session: AsyncSession, user_id: str) -> bool:
+    existing = await get_new_message_draft(session, user_id)
+    if existing is None:
+        return False
+    refs = {f["ref"] for f in (existing.files or [])}
+    await session.delete(existing)
+    await session.flush()
+    await _delete_orphan_refs(session, refs, user_id)
+    return True
+
+
 # ---------- Scheduled posts -------------------------------------------------
 
 
@@ -219,6 +339,80 @@ async def create_scheduled(
                 OutgoingPost.idempotency_key == idempotency_key,
             )
             existing = (await session.execute(q)).scalar_one_or_none()
+            if existing is not None:
+                return existing
+        raise
+    return op
+
+
+async def _find_by_idempotency(
+    session: AsyncSession, user_id: str, idempotency_key: str
+) -> OutgoingPost | None:
+    """Look up a row by (user_id, idempotency_key) - the card-less dedupe key.
+
+    Deliberately NOT scoped by card_id: the DB UNIQUE is (user_id, idempotency_key)
+    regardless of card, so a card-scoped re-fetch could miss the row that the
+    unique index actually blocked and turn a benign retry into a 500.
+    """
+    return (
+        await session.execute(
+            select(OutgoingPost).where(
+                OutgoingPost.user_id == user_id,
+                OutgoingPost.idempotency_key == idempotency_key,
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def create_scheduled_cardless(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    account_id: str,
+    channel_id: str,
+    channel_type: str | None,
+    channel_display_name: str | None,
+    team_display_name: str | None,
+    content: str,
+    scheduled_at: datetime,
+    file_refs: list[str],
+    sequence: int,
+    idempotency_key: str | None,
+) -> OutgoingPost:
+    """Create a card-less scheduled post. The caller (endpoint) has already
+    validated the target and resolved a DM person to a real channel_id, so the
+    row satisfies ck_outgoing_sendable_has_route on insert. Idempotency dedupe is
+    on (user_id, idempotency_key)."""
+    _validate_scheduled_at(scheduled_at)
+
+    if idempotency_key:
+        existing = await _find_by_idempotency(session, user_id, idempotency_key)
+        if existing is not None:
+            return existing
+
+    file_entries = _file_entries_from_refs(file_refs, user_id) if file_refs else []
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        account_id=account_id,
+        channel_id=channel_id,
+        channel_type=channel_type,
+        channel_display_name=channel_display_name,
+        team_display_name=team_display_name,
+        state=STATE_SCHEDULED,
+        content=content,
+        scheduled_at=_ensure_utc(scheduled_at),
+        sequence=sequence,
+        files=file_entries,
+        idempotency_key=idempotency_key,
+    )
+    session.add(op)
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        if idempotency_key:
+            existing = await _find_by_idempotency(session, user_id, idempotency_key)
             if existing is not None:
                 return existing
         raise

@@ -20,7 +20,14 @@ import httpx
 
 
 class MattermostError(Exception):
-    pass
+    """A non-401 Mattermost failure. `status_code` carries the upstream HTTP
+    status when there was one (None for network/timeout errors), so the runner
+    can tell a permanent rejection (400/403/404/413) from a transient one
+    (408/429/5xx) without re-parsing the message."""
+
+    def __init__(self, message: str, *, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 class MattermostTokenInvalidError(MattermostError):
@@ -28,7 +35,8 @@ class MattermostTokenInvalidError(MattermostError):
 
 
 class MattermostFileTooLargeError(MattermostError):
-    pass
+    def __init__(self, message: str) -> None:
+        super().__init__(message, status_code=413)
 
 
 @dataclass
@@ -89,6 +97,31 @@ class MMChannel:
     display_name: str
     team_id: str
     type: str  # "O"=open, "P"=private, "D"=direct, "G"=group
+
+
+@dataclass
+class MMTeam:
+    id: str
+    name: str
+    display_name: str
+
+
+@dataclass
+class MMChannelBrief:
+    """A channel the current user belongs to, lean enough for the target picker.
+    `last_post_at`/`last_viewed_at` (ms epoch) drive ordering; `delete_at` > 0
+    means archived (filtered out). team_id is empty for D/G channels; the
+    denormalised names are MM plain text (interpolate `{{ }}` only, never markdown
+    or into an attribute)."""
+
+    id: str
+    type: str  # O|P|D|G
+    display_name: str
+    name: str
+    team_id: str
+    last_post_at: int = 0
+    last_viewed_at: int = 0
+    delete_at: int = 0
 
 
 @dataclass
@@ -516,7 +549,9 @@ class MattermostClient:
             if r.status_code >= 400:
                 # Do not embed r.text in the exception: the message may end up
                 # stored in card.cleanup_last_error and surfaced via the API.
-                raise MattermostError(f"upload failed: HTTP {r.status_code}")
+                raise MattermostError(
+                    f"upload failed: HTTP {r.status_code}", status_code=r.status_code
+                )
             payload = r.json() or {}
             infos = payload.get("file_infos") or []
             if not infos:
@@ -556,7 +591,9 @@ class MattermostClient:
                 raise MattermostTokenInvalidError("unauthorized")
             if r.status_code >= 400:
                 # Do not embed r.text — see upload_file for rationale.
-                raise MattermostError(f"create_post failed: HTTP {r.status_code}")
+                raise MattermostError(
+                    f"create_post failed: HTTP {r.status_code}", status_code=r.status_code
+                )
             p = r.json() or {}
             return MMPost(
                 id=p["id"],
@@ -588,6 +625,150 @@ class MattermostClient:
             if r.status_code not in (200, 204):
                 # Do not embed r.text — see upload_file for rationale.
                 raise MattermostError(f"remove_reaction failed: HTTP {r.status_code}")
+
+    # ---- Card-less composer: target & people lookups, DM resolution ----------
+
+    async def list_my_teams(self, ttl: float = 300.0) -> list[MMTeam]:
+        """Teams the current user belongs to (GET /users/me/teams)."""
+        async with self._client() as client:
+            r = await client.get("/users/me/teams")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"list teams failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            raw = r.json() or []
+        out: list[MMTeam] = []
+        for t in raw if isinstance(raw, list) else []:
+            if not isinstance(t, dict):
+                continue
+            tid = t.get("id")
+            if isinstance(tid, str) and tid:
+                out.append(
+                    MMTeam(id=tid, name=t.get("name", ""), display_name=t.get("display_name", ""))
+                )
+        return out
+
+    async def list_my_channels(self) -> list[MMChannelBrief]:
+        """Every channel the current user is a member of, across teams
+        (GET /users/me/channels, MM >= 6.1). Includes D/G channels; the caller
+        filters. team_id is empty for D/G. Returns lean briefs, never raw dicts."""
+        async with self._client() as client:
+            r = await client.get("/users/me/channels")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"list channels failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            raw = r.json() or []
+        out: list[MMChannelBrief] = []
+        for c in raw if isinstance(raw, list) else []:
+            if not isinstance(c, dict):
+                continue
+            cid = c.get("id")
+            if not isinstance(cid, str) or not cid:
+                continue
+            out.append(
+                MMChannelBrief(
+                    id=cid,
+                    type=c.get("type", "O"),
+                    display_name=c.get("display_name", ""),
+                    name=c.get("name", ""),
+                    team_id=c.get("team_id") or "",
+                    last_post_at=int(c.get("last_post_at") or 0),
+                    delete_at=int(c.get("delete_at") or 0),
+                )
+            )
+        return out
+
+    async def list_my_channel_members(self) -> dict[str, int]:
+        """Map channel_id -> last_viewed_at (ms) for the current user
+        (GET /users/me/channel_members, MM >= 6.2). Feeds target ordering: a
+        channel absent here is treated as never-viewed (0)."""
+        async with self._client() as client:
+            r = await client.get("/users/me/channel_members")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"channel members failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            raw = r.json() or []
+        out: dict[str, int] = {}
+        for m in raw if isinstance(raw, list) else []:
+            if not isinstance(m, dict):
+                continue
+            cid = m.get("channel_id")
+            if isinstance(cid, str) and cid:
+                out[cid] = int(m.get("last_viewed_at") or 0)
+        return out
+
+    async def search_people(
+        self, query: str, *, team_id: str | None = None, limit: int = 20
+    ) -> list[MMUserAutocomplete]:
+        """Server-wide (or team-scoped) people search via POST /users/search.
+
+        Unlike autocomplete_users this is NOT channel-scoped: the composer needs
+        to DM anyone the requester may see. MM enforces per-requester visibility
+        and the RestrictDirectMessage config server-side, so an empty result is
+        a valid answer, not an error. `allow_inactive` is off (no deactivated
+        accounts). Errors are wrapped without leaking the response body."""
+        body: dict[str, Any] = {"term": query, "limit": limit, "allow_inactive": False}
+        if team_id:
+            body["team_id"] = team_id
+        async with self._client() as client:
+            r = await client.post("/users/search", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"people search failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            return _parse_mm_users(r.json())[:limit]
+
+    async def is_team_member(self, team_id: str, user_id: str) -> bool:
+        """True if `user_id` is an active member of `team_id`
+        (GET /teams/{team_id}/members/{user_id}). 404 -> not a member (not an
+        error). Used at submit-time to check a DM target shares a team with the
+        requester before the DM channel is created."""
+        async with self._client() as client:
+            r = await client.get(f"/teams/{team_id}/members/{user_id}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 404:
+                return False
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"team member check failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            data = r.json() or {}
+        # MM keeps a member row with delete_at > 0 for a former member.
+        return isinstance(data, dict) and not int(data.get("delete_at") or 0)
+
+    async def create_direct_channel(self, my_user_id: str, other_user_id: str) -> MMChannel:
+        """Get-or-create the DM channel between two users (POST /channels/direct,
+        idempotent - returns the existing DM if present). The body is a JSON
+        array [me, other], not an object. Called at submit-time so a card-less
+        DM row carries a real channel_id before it leaves draft."""
+        async with self._client() as client:
+            r = await client.post("/channels/direct", json=[my_user_id, other_user_id])
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"create direct channel failed: HTTP {r.status_code}",
+                    status_code=r.status_code,
+                )
+            d = r.json() or {}
+        return MMChannel(
+            id=d["id"],
+            name=d.get("name", ""),
+            display_name=d.get("display_name", ""),
+            team_id=d.get("team_id") or "",
+            type=d.get("type", "D"),
+        )
 
     def build_permalink(self, team_name: str, post_id: str) -> str:
         # base_url is /api/v4; strip to reach the web UI. Without a team (DM/GM)
