@@ -1,0 +1,512 @@
+"""Integration tests for the card-less write endpoints:
+GET/PUT/DELETE /api/new-message-draft, POST /api/scheduled-posts (card-less),
+POST /api/messages. Target validation/DM resolution is unit-tested in
+test_mm_targets_service.py and patched here so these stay about endpoint wiring.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime, timedelta
+
+from waggle.config import get_settings
+from waggle.crypto import encrypt_token
+from waggle.integrations.mattermost import MattermostError, MattermostTokenInvalidError, MMPost
+from waggle.models import ConnectedAccount
+from waggle.services import mm_targets_service
+from waggle.services import outgoing_post_service as ops
+from waggle.services.mm_targets_service import ResolvedTarget, TargetValidationError
+
+
+async def _seed_account(session, user_id: str) -> str:
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    acct = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
+        token_encrypted=encrypt_token("placeholder-token-12345", secret),
+        status="ok",
+        meta={},
+    )
+    session.add(acct)
+    await session.flush()
+    return acct.id
+
+
+def _future_iso() -> str:
+    return (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+
+
+def _resolved(account_id: str, channel_id: str = "c-26chars", ctype: str = "O") -> ResolvedTarget:
+    return ResolvedTarget(
+        account_id=account_id,
+        channel_id=channel_id,
+        channel_type=ctype,
+        channel_display_name="Town Square",
+        team_display_name="Dev",
+    )
+
+
+# --- new-message-draft CRUD -------------------------------------------------
+
+
+async def test_new_message_draft_get_null_put_roundtrip_delete(
+    logged_in_client, session, user_id
+) -> None:
+    acct = await _seed_account(session, user_id)
+    # No draft yet.
+    assert (await logged_in_client.get("/api/new-message-draft")).json() is None
+
+    # PUT creates + round-trips content, account_id and a channel target.
+    r = await logged_in_client.put(
+        "/api/new-message-draft",
+        json={
+            "content": "concept",
+            "account_id": acct,
+            "channel_id": "c1",
+            "channel_type": "O",
+            "channel_display_name": "Town Square",
+            "team_display_name": "Dev",
+        },
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert (body["content"], body["account_id"], body["channel_id"]) == ("concept", acct, "c1")
+
+    got = (await logged_in_client.get("/api/new-message-draft")).json()
+    assert got["channel_display_name"] == "Town Square"
+
+    # DELETE removes it.
+    assert (await logged_in_client.delete("/api/new-message-draft")).status_code == 204
+    assert (await logged_in_client.get("/api/new-message-draft")).json() is None
+
+
+async def test_new_message_draft_put_unknown_account_400(logged_in_client) -> None:
+    r = await logged_in_client.put(
+        "/api/new-message-draft", json={"content": "x", "account_id": "nope"}
+    )
+    assert r.status_code == 400
+    assert r.json()["detail"] == "onbekend account"
+
+
+async def test_new_message_draft_put_missing_file_ref_400(logged_in_client) -> None:
+    r = await logged_in_client.put(
+        "/api/new-message-draft", json={"content": "x", "file_refs": ["does-not-exist"]}
+    )
+    assert r.status_code == 400
+
+
+async def test_new_message_draft_put_rejects_card_flags_422(logged_in_client) -> None:
+    r = await logged_in_client.put(
+        "/api/new-message-draft", json={"content": "x", "mark_card_done_on_send": True}
+    )
+    assert r.status_code == 422
+
+
+# --- POST /api/scheduled-posts (card-less) ----------------------------------
+
+
+async def test_cardless_scheduled_creates_and_clears_draft(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    # Seed a draft that the schedule should consume.
+    await logged_in_client.put("/api/new-message-draft", json={"content": "d", "account_id": acct})
+
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id):
+        return _resolved(account_id)
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "hallo",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c-26chars",
+        },
+    )
+    assert r.status_code == 201
+    body = r.json()
+    assert (body["card_id"], body["channel_id"], body["state"]) == (None, "c-26chars", "scheduled")
+    # The new-message draft was consumed.
+    assert (await logged_in_client.get("/api/new-message-draft")).json() is None
+
+
+async def test_cardless_scheduled_exactly_one_target(logged_in_client, session, user_id) -> None:
+    acct = await _seed_account(session, user_id)
+    base = {"account_id": acct, "content": "x", "scheduled_at": _future_iso()}
+    both = await logged_in_client.post(
+        "/api/scheduled-posts", json={**base, "channel_id": "c1", "dm_user_id": "u1"}
+    )
+    assert both.status_code == 400
+    neither = await logged_in_client.post("/api/scheduled-posts", json=base)
+    assert neither.status_code == 400
+
+
+async def test_cardless_scheduled_empty_content_no_files_400(
+    logged_in_client, session, user_id
+) -> None:
+    acct = await _seed_account(session, user_id)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "   ",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c1",
+        },
+    )
+    assert r.status_code == 400
+
+
+async def test_cardless_scheduled_unknown_account_404(logged_in_client) -> None:
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": "nope",
+            "content": "x",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c1",
+        },
+    )
+    assert r.status_code == 404
+
+
+async def test_cardless_scheduled_target_validation_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+
+    async def bad_resolve(*a, **k):
+        raise TargetValidationError("dit kanaal staat niet in je Mattermost-kanalen")
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", bad_resolve)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "x",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c1",
+        },
+    )
+    assert r.status_code == 400
+    assert "kanalen" in r.json()["detail"]
+
+
+async def test_cardless_scheduled_rejects_card_flags_422(
+    logged_in_client, session, user_id
+) -> None:
+    acct = await _seed_account(session, user_id)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "x",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c1",
+            "abort_on_thread_change": True,
+        },
+    )
+    assert r.status_code == 422
+
+
+async def test_cardless_scheduled_dedupes_on_idempotency_key(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id):
+        return _resolved(account_id)
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
+    payload = {
+        "account_id": acct,
+        "content": "hallo",
+        "scheduled_at": _future_iso(),
+        "channel_id": "c-26chars",
+        "idempotency_key": "k-1",
+    }
+    first = await logged_in_client.post("/api/scheduled-posts", json=payload)
+    second = await logged_in_client.post(
+        "/api/scheduled-posts", json={**payload, "content": "other"}
+    )
+    assert first.status_code == 201
+    assert second.status_code == 201
+    assert first.json()["id"] == second.json()["id"]
+    assert second.json()["content"] == "hallo"
+
+
+# --- POST /api/messages -----------------------------------------------------
+
+
+async def test_messages_dry_run_503(logged_in_client, session, user_id, monkeypatch) -> None:
+    monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
+    get_settings.cache_clear()
+    acct = await _seed_account(session, user_id)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "hi", "channel_id": "c1"}
+    )
+    assert r.status_code == 503
+
+
+async def test_messages_sends_and_returns_post(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+
+    async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id):
+        return _resolved(account_id, channel_id="c-26chars")
+
+    async def fake_create_post(self, *, channel_id, message, root_id=None, file_ids=None):
+        return MMPost(
+            id="post-1",
+            channel_id=channel_id,
+            user_id="me",
+            message=message,
+            create_at_ms=1,
+            root_id=None,
+        )
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", fake_create_post)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "hallo", "channel_id": "c-26chars"}
+    )
+    assert r.status_code == 201
+    assert r.json() == {"post_id": "post-1", "channel_id": "c-26chars"}
+
+
+async def test_messages_exactly_one_target_400(logged_in_client, session, user_id) -> None:
+    acct = await _seed_account(session, user_id)
+    r = await logged_in_client.post(
+        "/api/messages",
+        json={"account_id": acct, "content": "x", "channel_id": "c1", "dm_user_id": "u1"},
+    )
+    assert r.status_code == 400
+
+
+async def test_messages_target_validation_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+
+    async def bad_resolve(*a, **k):
+        raise TargetValidationError("je kunt deze persoon geen bericht sturen (geen gedeeld team)")
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", bad_resolve)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "x", "dm_user_id": "u-26chars"}
+    )
+    assert r.status_code == 400
+
+
+# --- shared error mapping + create_post/upload branches ---------------------
+
+
+async def _patch_resolve(monkeypatch, acct: str, channel_id: str = "c-26chars") -> None:
+    async def fake_resolve(client, uid, account_id, *, channel_id=channel_id, dm_user_id=None):
+        return _resolved(account_id, channel_id=channel_id)
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
+
+
+async def test_cardless_scheduled_resolve_token_invalid_401(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+
+    async def boom(*a, **k):
+        raise MattermostTokenInvalidError("nope")
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", boom)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "x",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c1",
+        },
+    )
+    assert r.status_code == 401
+
+
+async def test_cardless_scheduled_resolve_upstream_502(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+
+    async def boom(*a, **k):
+        raise MattermostError("upstream", status_code=500)
+
+    monkeypatch.setattr(mm_targets_service, "resolve_target", boom)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "x",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c1",
+        },
+    )
+    assert r.status_code == 502
+
+
+async def test_cardless_scheduled_at_in_past_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+    past = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={"account_id": acct, "content": "x", "scheduled_at": past, "channel_id": "c-26chars"},
+    )
+    assert r.status_code == 400
+
+
+async def test_cardless_scheduled_missing_file_ref_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+    r = await logged_in_client.post(
+        "/api/scheduled-posts",
+        json={
+            "account_id": acct,
+            "content": "x",
+            "scheduled_at": _future_iso(),
+            "channel_id": "c-26chars",
+            "file_refs": ["nope"],
+        },
+    )
+    assert r.status_code == 400
+
+
+async def test_messages_missing_file_ref_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+    r = await logged_in_client.post(
+        "/api/messages",
+        json={"account_id": acct, "content": "x", "channel_id": "c-26chars", "file_refs": ["nope"]},
+    )
+    assert r.status_code == 400
+
+
+async def test_messages_create_post_token_invalid_401(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+
+    async def boom(self, **k):
+        raise MattermostTokenInvalidError("nope")
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", boom)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "x", "channel_id": "c-26chars"}
+    )
+    assert r.status_code == 401
+
+
+async def test_messages_create_post_upstream_502(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+
+    async def boom(self, **k):
+        raise MattermostError("upstream", status_code=500)
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", boom)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "x", "channel_id": "c-26chars"}
+    )
+    assert r.status_code == 502
+
+
+async def test_messages_create_post_value_error_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+
+    async def boom(self, **k):
+        raise ValueError("too many files")
+
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", boom)
+    r = await logged_in_client.post(
+        "/api/messages", json={"account_id": acct, "content": "x", "channel_id": "c-26chars"}
+    )
+    assert r.status_code == 400
+
+
+async def test_messages_file_missing_on_disk_400(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+    monkeypatch.setattr(
+        ops,
+        "_file_entries_from_refs",
+        lambda refs, uid: [{"ref": "r1", "name": "a", "mime": "text/plain", "size": 1}],
+    )
+
+    async def boom(client, channel_id, files, user_id):
+        raise ops.FileMissingOnDiskError("r1")
+
+    monkeypatch.setattr(ops, "upload_files_to_mm", boom)
+    r = await logged_in_client.post(
+        "/api/messages",
+        json={"account_id": acct, "content": "x", "channel_id": "c-26chars", "file_refs": ["r1"]},
+    )
+    assert r.status_code == 400
+
+
+async def test_messages_with_files_uploads_and_audits(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_account(session, user_id)
+    await _patch_resolve(monkeypatch, acct)
+    monkeypatch.setattr(
+        ops,
+        "_file_entries_from_refs",
+        lambda refs, uid: [{"ref": "r1", "name": "a", "mime": "text/plain", "size": 1}],
+    )
+
+    async def fake_upload(client, channel_id, files, user_id):
+        return ["fid-1"]
+
+    async def fake_create_post(self, *, channel_id, message, root_id=None, file_ids=None):
+        assert file_ids == ["fid-1"]
+        return MMPost(
+            id="p2",
+            channel_id=channel_id,
+            user_id="me",
+            message=message,
+            create_at_ms=1,
+            root_id=None,
+        )
+
+    monkeypatch.setattr(ops, "upload_files_to_mm", fake_upload)
+    monkeypatch.setattr(ops, "_delete_orphan_refs", lambda *a, **k: _noop())
+    monkeypatch.setattr("waggle.api.outgoing_posts.MattermostClient.create_post", fake_create_post)
+    r = await logged_in_client.post(
+        "/api/messages",
+        json={
+            "account_id": acct,
+            "content": "hallo",
+            "channel_id": "c-26chars",
+            "file_refs": ["r1"],
+        },
+    )
+    assert r.status_code == 201
+    assert r.json()["post_id"] == "p2"
+
+
+async def _noop():
+    return None

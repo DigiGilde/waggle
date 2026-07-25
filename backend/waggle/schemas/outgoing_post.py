@@ -103,10 +103,11 @@ class WipeDoneResponse(BaseModel):
 class NewMessageDraftRead(BaseModel):
     """The one card-less draft (singleton per user). Target is EITHER a channel
     (channel_id + denormalised names), OR a person (dm_user_id + dm_display_name),
-    OR neither (compose-first)."""
+    OR neither (compose-first). account_id is the chosen server, if any."""
 
     content: str
     files: list[OutgoingFileRef]
+    account_id: str | None
     channel_id: str | None
     channel_type: str | None
     channel_display_name: str | None
@@ -127,6 +128,7 @@ class NewMessageDraftWrite(BaseModel):
     # PATCH-under-PUT: None leaves attachments untouched, [] clears them (see
     # DraftWrite). Omitting is the safety net, not the way to say "keep".
     file_refs: list[str] | None = Field(default=None, max_length=5)
+    account_id: str | None = Field(default=None, max_length=36)
     channel_id: str | None = Field(default=None, max_length=64)
     channel_type: str | None = Field(default=None, max_length=2)
     channel_display_name: str | None = Field(default=None, max_length=255)
@@ -142,6 +144,7 @@ class CardlessScheduledCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    account_id: str = Field(min_length=1, max_length=36)
     content: str = Field(default="", max_length=200_000)
     scheduled_at: UtcDatetime
     channel_id: str | None = Field(default=None, max_length=64)
@@ -157,6 +160,7 @@ class CardlessMessageCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    account_id: str = Field(min_length=1, max_length=36)
     content: str = Field(default="", max_length=200_000)
     channel_id: str | None = Field(default=None, max_length=64)
     dm_user_id: str | None = Field(default=None, max_length=64)

@@ -6,7 +6,14 @@ from __future__ import annotations
 
 import pytest
 
-from waggle.integrations.mattermost import MMChannelBrief, MMTeam, MMUser, MMUserAutocomplete
+from waggle.integrations.mattermost import (
+    MMChannel,
+    MMChannelBrief,
+    MMTeam,
+    MMUser,
+    MMUserAutocomplete,
+    MMUserShort,
+)
 from waggle.services import mm_targets_service as svc
 
 
@@ -21,7 +28,16 @@ def _clear_cache():
 
 class _FakeClient:
     def __init__(
-        self, *, me="me", teams=None, channels=None, members=None, users=None, people=None
+        self,
+        *,
+        me="me",
+        teams=None,
+        channels=None,
+        members=None,
+        users=None,
+        people=None,
+        members_of=None,
+        user_shorts=None,
     ):
         self.me = me
         self.teams = teams or []
@@ -29,6 +45,8 @@ class _FakeClient:
         self.members = members or {}
         self.users = users or {}
         self.people = people or {}
+        self.members_of = members_of or {}  # team_id -> set of member user ids
+        self.user_shorts = user_shorts or {}
         self.calls: dict[str, int] = {}
 
     def _tick(self, name: str) -> None:
@@ -37,6 +55,22 @@ class _FakeClient:
     async def verify_token(self):
         self._tick("verify_token")
         return MMUser(id=self.me, username="me", display_name="Me")
+
+    async def is_team_member(self, team_id, user_id):
+        self._tick("is_team_member")
+        return user_id in self.members_of.get(team_id, set())
+
+    async def create_direct_channel(self, my_id, other_id):
+        self._tick("create_direct_channel")
+        return MMChannel(
+            id=f"dm-{other_id}", name=f"{my_id}__{other_id}", display_name="", team_id="", type="D"
+        )
+
+    async def get_user_short(self, user_id, ttl=3600.0):
+        self._tick("get_user_short")
+        return self.user_shorts.get(
+            user_id, MMUserShort(id=user_id, username="u", display_name="U")
+        )
 
     async def list_my_teams(self):
         self._tick("list_my_teams")
@@ -229,3 +263,67 @@ async def test_get_people_no_teams_returns_empty() -> None:
     client = _FakeClient(teams=[], people={})
     assert await svc.get_people(client, "sa", []) == []
     assert "search_people" not in client.calls
+
+
+# --- resolve_target: submit-time validation + DM resolution -----------------
+
+_CID = "c" * 26
+_UID = "u" * 26
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_channel_found() -> None:
+    client = _FakeClient(
+        me="me",
+        teams=[MMTeam(id="t1", name="dev", display_name="Dev")],
+        channels=[_chan(_CID, "O", display="Chan", team="t1")],
+    )
+    rt = await svc.resolve_target(client, "me", "acc", channel_id=_CID, dm_user_id=None)
+    assert (rt.channel_id, rt.channel_type, rt.team_display_name) == (_CID, "O", "Dev")
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_channel_invalid_format() -> None:
+    with pytest.raises(svc.TargetValidationError):
+        await svc.resolve_target(_FakeClient(), "me", "acc", channel_id="short", dm_user_id=None)
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_channel_not_in_list_refreshes_then_rejects() -> None:
+    client = _FakeClient(me="me", channels=[])  # target absent even after refresh
+    with pytest.raises(svc.TargetValidationError):
+        await svc.resolve_target(client, "me", "acc", channel_id=_CID, dm_user_id=None)
+    assert client.calls["list_my_channels"] == 2  # refreshed once before rejecting
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_dm_shares_team_resolves_channel() -> None:
+    client = _FakeClient(
+        me="me",
+        teams=[MMTeam(id="t1", name="dev", display_name="Dev")],
+        members_of={"t1": {_UID}},
+        user_shorts={
+            _UID: MMUserShort(
+                id=_UID, username="noor", display_name="Noor B", last_picture_update=5
+            )
+        },
+    )
+    rt = await svc.resolve_target(client, "me", "acc", channel_id=None, dm_user_id=_UID)
+    assert (rt.channel_type, rt.channel_display_name) == ("D", "Noor B")
+    assert rt.channel_id == f"dm-{_UID}"
+    assert rt.team_display_name is None
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_dm_no_shared_team_rejects() -> None:
+    client = _FakeClient(
+        me="me", teams=[MMTeam(id="t1", name="dev", display_name="Dev")], members_of={}
+    )
+    with pytest.raises(svc.TargetValidationError):
+        await svc.resolve_target(client, "me", "acc", channel_id=None, dm_user_id=_UID)
+
+
+@pytest.mark.asyncio
+async def test_resolve_target_dm_invalid_format() -> None:
+    with pytest.raises(svc.TargetValidationError):
+        await svc.resolve_target(_FakeClient(), "me", "acc", channel_id=None, dm_user_id="short")

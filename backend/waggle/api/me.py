@@ -14,7 +14,13 @@ from ..auth import ExpiredSessionError, InvalidSessionError, verify_session
 from ..config import Settings, get_settings
 from ..models import OidcSession, User
 from ..schemas.portable_data import ExportRequest, ExportResponse
-from ..services import account_service, audit_service, crypto_bundle, export_service
+from ..services import (
+    account_service,
+    audit_service,
+    crypto_bundle,
+    export_service,
+    mm_targets_service,
+)
 from ..services.import_service import perform_import
 from ..services.outgoing_files import delete_ref
 from .auth import build_keycloak_end_session_url, get_public_host, limiter
@@ -352,6 +358,7 @@ async def delete_account(
     )
     refs_to_purge = await account_service.delete_user(session, user_id)
     await session.commit()
+    mm_targets_service.invalidate(user_id)
 
     # Storage cleanup is best-effort. Anything left behind is an orphan, which the
     # cleanup_runner's orphan-file sweep reaps after its TTL; failing here would mask a

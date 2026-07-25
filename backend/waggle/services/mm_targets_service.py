@@ -10,6 +10,8 @@ BEFORE any cache read, so a cache hit is never the path that skips authorization
 from __future__ import annotations
 
 import asyncio
+import re
+from dataclasses import dataclass
 from time import monotonic
 from typing import Any
 
@@ -17,6 +19,12 @@ from cachetools import TTLCache
 
 from ..integrations.mattermost import MattermostClient
 from ..schemas.mm_targets import Target
+
+# Mattermost ids (channel/user/team) are 26-char lowercase alphanumerics.
+_MM_ID_RE = re.compile(r"^[a-z0-9]{26}$")
+# A DM person is checked against at most this many of the caller's teams before
+# giving up - bounds the fan-out of is_team_member calls at submit-time.
+_DM_TEAM_CHECK_MAX = 5
 
 _TTL = 300.0  # 5 min
 _MAXSIZE = 200
@@ -175,3 +183,90 @@ async def get_people(client: MattermostClient, query: str, team_ids: list[str]) 
                     avatar_version=u.last_picture_update,
                 )
     return list(seen.values())[:_PEOPLE_MERGED]
+
+
+# ---------- Submit-time target validation + DM resolution -------------------
+
+
+class TargetValidationError(Exception):
+    """A channel/DM the caller may not post to. `detail` is user-facing Dutch."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class ResolvedTarget:
+    """What a sendable card-less row stores, after validation. For a DM the
+    channel_id has already been created (create_direct_channel), so the row
+    always satisfies ck_outgoing_sendable_has_route on insert."""
+
+    account_id: str
+    channel_id: str
+    channel_type: str
+    channel_display_name: str
+    team_display_name: str | None
+
+
+async def _find_channel_target(
+    client: MattermostClient, user_id: str, account_id: str, channel_id: str
+) -> Target | None:
+    """A channel_id must be one the user can actually post to (in their target
+    list). If it is not in the cached list it may just be newer than the cache,
+    so refresh ONCE before rejecting."""
+    targets = await get_targets(client, user_id, account_id, refresh=False)
+    match = next((t for t in targets if t.channel_id == channel_id), None)
+    if match is None:
+        targets = await get_targets(client, user_id, account_id, refresh=True)
+        match = next((t for t in targets if t.channel_id == channel_id), None)
+    return match
+
+
+async def resolve_target(
+    client: MattermostClient,
+    user_id: str,
+    account_id: str,
+    *,
+    channel_id: str | None,
+    dm_user_id: str | None,
+) -> ResolvedTarget:
+    """Validate a submit-time target (the client is not a security boundary) and,
+    for a DM, resolve the person to a real channel_id before the row is inserted.
+    Raises TargetValidationError (-> 400) on anything the caller may not send to."""
+    if channel_id is not None:
+        if not _MM_ID_RE.match(channel_id):
+            raise TargetValidationError("ongeldig kanaal-id")
+        match = await _find_channel_target(client, user_id, account_id, channel_id)
+        if match is None:
+            raise TargetValidationError("dit kanaal staat niet in je Mattermost-kanalen")
+        return ResolvedTarget(
+            account_id=account_id,
+            channel_id=match.channel_id or channel_id,
+            channel_type=match.channel_type or "O",
+            channel_display_name=match.display_name,
+            team_display_name=match.team_display_name,
+        )
+
+    # DM: the person must share a team with the caller (MM would reject a DM
+    # otherwise, and RestrictDirectMessage='team' makes it a real gate).
+    if not dm_user_id or not _MM_ID_RE.match(dm_user_id):
+        raise TargetValidationError("ongeldige persoon")
+    me = await client.verify_token()
+    teams = await client.list_my_teams()
+    shares_team = False
+    for team in teams[:_DM_TEAM_CHECK_MAX]:
+        if await client.is_team_member(team.id, dm_user_id):
+            shares_team = True
+            break
+    if not shares_team:
+        raise TargetValidationError("je kunt deze persoon geen bericht sturen (geen gedeeld team)")
+    channel = await client.create_direct_channel(me.id, dm_user_id)
+    person = await client.get_user_short(dm_user_id)
+    return ResolvedTarget(
+        account_id=account_id,
+        channel_id=channel.id,
+        channel_type="D",
+        channel_display_name=person.display_name,
+        team_display_name=None,
+    )

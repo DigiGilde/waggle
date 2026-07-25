@@ -20,7 +20,7 @@ from ..schemas.account import (
     AccountUpdate,
 )
 from ..security import mm_api_base_url, normalize_mm_base_url
-from ..services import account_service, audit_service
+from ..services import account_service, audit_service, mm_targets_service
 from ..services.outgoing_files import delete_ref
 from .deps import _ip_hash, db_session, require_user, settings_dep
 
@@ -205,6 +205,9 @@ async def delete_account(
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
         )
     await session.commit()
+    # Drop any cached target list for this user - a re-link must not serve the
+    # unlinked server's channels.
+    mm_targets_service.invalidate(user.id)
     # Purge parked attachments only after the DB delete commits.
     for ref in refs_to_purge:
         try:

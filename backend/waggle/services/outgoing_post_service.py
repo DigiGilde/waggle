@@ -174,6 +174,7 @@ def _apply_new_message_draft(
     op: OutgoingPost,
     *,
     content: str,
+    account_id: str | None,
     channel_id: str | None,
     channel_type: str | None,
     channel_display_name: str | None,
@@ -182,6 +183,7 @@ def _apply_new_message_draft(
     dm_display_name: str | None,
 ) -> None:
     op.content = content
+    op.account_id = account_id
     op.channel_id = channel_id
     op.channel_type = channel_type
     op.channel_display_name = channel_display_name
@@ -196,6 +198,7 @@ async def upsert_new_message_draft(
     *,
     content: str,
     file_refs: list[str] | None,
+    account_id: str | None = None,
     channel_id: str | None,
     channel_type: str | None,
     channel_display_name: str | None,
@@ -213,6 +216,7 @@ async def upsert_new_message_draft(
         _apply_new_message_draft(
             op,
             content=content,
+            account_id=account_id,
             channel_id=channel_id,
             channel_type=channel_type,
             channel_display_name=channel_display_name,
@@ -240,6 +244,7 @@ async def upsert_new_message_draft(
     op = OutgoingPost(
         user_id=user_id,
         card_id=None,
+        account_id=account_id,
         state=STATE_DRAFT,
         content=content,
         channel_id=channel_id,

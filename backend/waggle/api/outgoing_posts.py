@@ -11,13 +11,18 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Upl
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import get_settings
+from ..config import Settings, get_settings
 from ..crypto import decrypt_token
-from ..integrations import MattermostClient, MattermostTokenInvalidError
+from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
 from ..models import Card, ConnectedAccount, User
 from ..schemas.outgoing_post import (
+    CardlessMessageCreate,
+    CardlessScheduledCreate,
     DraftRead,
     DraftWrite,
+    MessageSentResponse,
+    NewMessageDraftRead,
+    NewMessageDraftWrite,
     OutgoingFileUpload,
     ScheduledPostCreate,
     ScheduledPostList,
@@ -25,11 +30,18 @@ from ..schemas.outgoing_post import (
     ScheduledPostRead,
     WipeDoneResponse,
 )
-from ..services import audit_service, outgoing_files
+from ..services import audit_service, mm_targets_service, outgoing_files
 from ..services import outgoing_post_service as ops
 from ..units import mb
 from .auth import limiter
-from .deps import _ip_hash, db_session, require_user
+from .deps import (
+    _ip_hash,
+    db_session,
+    get_mm_client_for_card,
+    require_terms_accepted,
+    require_user,
+    settings_dep,
+)
 
 router = APIRouter(tags=["outgoing-posts"])
 
@@ -240,6 +252,222 @@ async def create_scheduled_post(
     await session.commit()
     await session.refresh(op)
     return _serialize_scheduled(op)
+
+
+# ---------- Card-less composer (new-message) --------------------------------
+
+
+def _serialize_new_message_draft(op) -> NewMessageDraftRead:
+    return NewMessageDraftRead(
+        content=op.content,
+        files=ops.to_files_schema(op),
+        account_id=op.account_id,
+        channel_id=op.channel_id,
+        channel_type=op.channel_type,
+        channel_display_name=op.channel_display_name,
+        team_display_name=op.team_display_name,
+        dm_user_id=op.dm_user_id,
+        dm_display_name=op.dm_display_name,
+        updated_at=op.updated_at,
+    )
+
+
+def _one_target(channel_id: str | None, dm_user_id: str | None) -> None:
+    if bool(channel_id) == bool(dm_user_id):
+        raise HTTPException(
+            status_code=400, detail="geef precies één van channel_id of dm_user_id op"
+        )
+
+
+def _non_empty(content: str, file_refs: list[str]) -> None:
+    if not content.strip() and not file_refs:
+        raise HTTPException(status_code=400, detail="content of ten minste één bijlage vereist")
+
+
+async def _verify_account_owned(
+    session: AsyncSession, user_id: str, account_id: str | None
+) -> None:
+    """A card-less draft may carry an account_id (chosen server). It is a route
+    reference (FK), so validate ownership here even though the target-in-channel
+    validation only runs at submit."""
+    if account_id is None:
+        return
+    owned = (
+        await session.execute(
+            select(ConnectedAccount.id).where(
+                ConnectedAccount.id == account_id, ConnectedAccount.user_id == user_id
+            )
+        )
+    ).scalar_one_or_none()
+    if owned is None:
+        raise HTTPException(status_code=400, detail="onbekend account")
+
+
+async def _resolve_target_or_http(
+    client: MattermostClient,
+    user_id: str,
+    account_id: str,
+    *,
+    channel_id: str | None,
+    dm_user_id: str | None,
+) -> mm_targets_service.ResolvedTarget:
+    try:
+        return await mm_targets_service.resolve_target(
+            client, user_id, account_id, channel_id=channel_id, dm_user_id=dm_user_id
+        )
+    except mm_targets_service.TargetValidationError as exc:
+        raise HTTPException(status_code=400, detail=exc.detail) from exc
+    except MattermostTokenInvalidError as exc:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from exc
+    except MattermostError as exc:
+        raise HTTPException(
+            status_code=502, detail=f"mattermost error: {type(exc).__name__}"
+        ) from exc
+
+
+@router.get("/api/new-message-draft")
+async def get_new_message_draft(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> NewMessageDraftRead | None:
+    """The user's one card-less draft, or null if none exists."""
+    op = await ops.get_new_message_draft(session, user.id)
+    return _serialize_new_message_draft(op) if op is not None else None
+
+
+@router.put("/api/new-message-draft")
+@limiter.limit("60/minute")
+async def put_new_message_draft(
+    request: Request,
+    body: NewMessageDraftWrite,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> NewMessageDraftRead:
+    await _verify_account_owned(session, user.id, body.account_id)
+    try:
+        op = await ops.upsert_new_message_draft(
+            session,
+            user.id,
+            content=body.content,
+            file_refs=body.file_refs,
+            account_id=body.account_id,
+            channel_id=body.channel_id,
+            channel_type=body.channel_type,
+            channel_display_name=body.channel_display_name,
+            team_display_name=body.team_display_name,
+            dm_user_id=body.dm_user_id,
+            dm_display_name=body.dm_display_name,
+        )
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_new_message_draft(op)
+
+
+@router.delete("/api/new-message-draft", status_code=204)
+async def delete_new_message_draft(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    await ops.delete_new_message_draft(session, user.id)
+    await session.commit()
+
+
+@router.post("/api/scheduled-posts", status_code=201)
+@limiter.limit("30/hour")
+async def create_scheduled_post_cardless(
+    request: Request,
+    body: CardlessScheduledCreate,
+    user: Annotated[User, Depends(require_terms_accepted)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> ScheduledPostRead:
+    _one_target(body.channel_id, body.dm_user_id)
+    _non_empty(body.content, body.file_refs)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
+    target = await _resolve_target_or_http(
+        client, user.id, body.account_id, channel_id=body.channel_id, dm_user_id=body.dm_user_id
+    )
+    try:
+        op = await ops.create_scheduled_cardless(
+            session,
+            user.id,
+            account_id=target.account_id,
+            channel_id=target.channel_id,
+            channel_type=target.channel_type,
+            channel_display_name=target.channel_display_name,
+            team_display_name=target.team_display_name,
+            content=body.content,
+            scheduled_at=body.scheduled_at,
+            file_refs=body.file_refs,
+            sequence=body.sequence,
+            idempotency_key=body.idempotency_key,
+        )
+    except ops.ScheduledAtInPastError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    # The new-message draft is consumed by the schedule; drop it in the same txn.
+    await ops.delete_new_message_draft(session, user.id)
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_scheduled(op)
+
+
+@router.post("/api/messages", status_code=201)
+@limiter.limit("30/minute")
+async def create_message(
+    request: Request,
+    body: CardlessMessageCreate,
+    user: Annotated[User, Depends(require_terms_accepted)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> MessageSentResponse:
+    if get_settings().dry_run:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
+                "Mattermost write operations are disabled."
+            ),
+        )
+    _one_target(body.channel_id, body.dm_user_id)
+    _non_empty(body.content, body.file_refs)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
+    target = await _resolve_target_or_http(
+        client, user.id, body.account_id, channel_id=body.channel_id, dm_user_id=body.dm_user_id
+    )
+    try:
+        files = ops._file_entries_from_refs(body.file_refs, user.id)
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    try:
+        file_ids = await ops.upload_files_to_mm(client, target.channel_id, files, user.id)
+        post = await client.create_post(
+            channel_id=target.channel_id, message=body.content, file_ids=file_ids
+        )
+    except MattermostTokenInvalidError as exc:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from exc
+    except ops.FileMissingOnDiskError as exc:
+        raise HTTPException(status_code=400, detail=f"file no longer on disk: {exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except MattermostError as exc:
+        raise HTTPException(
+            status_code=502, detail=f"mattermost error: {type(exc).__name__}"
+        ) from exc
+    if files:
+        await audit_service.emit_event(
+            session,
+            "outgoing_attachment_sent",
+            {"count": len(files), "channel_id": target.channel_id, "mode": "message"},
+            user_id=user.id,
+            ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
+        )
+    await ops._delete_orphan_refs(session, {f["ref"] for f in files}, user.id)
+    await session.commit()
+    return MessageSentResponse(post_id=post.id, channel_id=target.channel_id)
 
 
 async def _maybe_build_mm_client(
