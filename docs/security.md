@@ -151,18 +151,28 @@ vanuit JavaScript, dus betrouwbaarder dan Origin alleen. Missing header
 
 Bron: `backend/waggle/api/middleware.py` (zelfde middleware-functie).
 
-### Rate-limiting (per-IP)
+### Rate-limiting (per gebruiker, IP als fallback)
 
-`slowapi` met `key_func=get_remote_address` op:
+`slowapi` met een eigen `key_func`: bij een geldige sessiecookie (alleen een
+HMAC-check, geen database-hit) is de bucket de ingelogde gebruiker; zonder
+geldige cookie valt hij terug op het client-IP. Dit is eerlijker in een
+multi-tenant opstelling - één gebruiker achter een gedeelde NAT vult niet de
+bucket van iedereen - en het blijft een bucket per gebruiker, nooit één globale
+sleutel. Endpoints zonder cookie (`/api/auth/login`, backchannel-logout) blijven
+per-IP.
 
-- `/api/auth/login`: 20/hour
+- `/api/auth/login`: 20/hour (per-IP, geen cookie)
 - `/api/me` DELETE: 3/hour
 - Export: 5/hour
 - Import: 10/hour
+- Nieuw bericht plannen (`POST /api/scheduled-posts`): 30/hour
+- Direct verzenden (`POST /api/messages`): 30/minute
+- Kanaal-/personenkiezer (`GET /api/mm/targets` / `/api/mm/people`): 60 resp.
+  20/minute
 
-Vereist `--forwarded-allow-ips` op uvicorn zodat het echte client-IP uit
-`X-Forwarded-For` (gezet door ZAD-ingress) wordt gebruikt - anders zou
-elke request hetzelfde proxy-pod-IP zien en zouden alle clients één
+De IP-fallback vereist `--forwarded-allow-ips` op uvicorn zodat het echte
+client-IP uit `X-Forwarded-For` (gezet door ZAD-ingress) wordt gebruikt - anders
+zou elke IP-gekeyde request hetzelfde proxy-pod-IP zien en zouden die clients één
 rate-limit-bucket delen.
 
 Configureerbaar via `WAGGLE_FORWARDED_ALLOW_IPS` env-var.

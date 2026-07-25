@@ -356,6 +356,47 @@ async def test_transient_failure_retries_with_backoff(shared_session, user_id, m
     assert sched > datetime.now(UTC)
 
 
+async def test_permanent_failure_marks_failed_with_dutch_reason(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """A 403 (permanent) fails the row immediately with a Dutch reason and keeps
+    the sanitized technical string in last_error - no retry is consumed."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    _install_create_post_stub(
+        monkeypatch,
+        error=mm_module.MattermostError("create_post failed: HTTP 403", status_code=403),
+    )
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_detail == "Geen toegang tot dit kanaal (of je mag hier niet posten)."
+    assert op.last_error == "create_post failed: HTTP 403"
+    assert op.sending_attempts == 0  # permanent errors do not consume a retry
+
+
+async def test_transient_5xx_with_status_retries(shared_session, user_id, monkeypatch) -> None:
+    """A 500 (transient, carrying a status_code) still takes the backoff path."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    _install_create_post_stub(
+        monkeypatch,
+        error=mm_module.MattermostError("create_post failed: HTTP 500", status_code=500),
+    )
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+
+
 async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -> None:
     """5 failures -> state=failed."""
     account = await _seed_account(shared_session, user_id)

@@ -332,11 +332,14 @@ the frontend set `Origin` automatically; CSRF via `<form>` or `<img>` sends a
 different one. When adding API endpoints: the middleware picks up new routes on
 its own — no extra setup.
 
-### Rate limiting per IP, not global
+### Rate limiting: per user, IP as fallback
 
-`@limiter.limit("20/hour")` on `/api/auth/login` and comparable mutating
-endpoints. The keyfunc defaults to the remote IP. Do **not** use
-`key_func=lambda: "global"` — one user with a bad IP would lock out everyone.
+The shared `limiter` (`api/auth.py`) keys on the authenticated user when the
+session cookie verifies (one HMAC, no DB call), and on the remote IP otherwise
+(login and other cookie-less endpoints stay IP-keyed). It is a bucket per user,
+never one global key: `key_func=lambda: "global"` is forbidden, because one user
+with a bad IP would lock out everyone. Any `@limiter.limit(...)` handler MUST
+take `request: Request` as its first parameter (slowapi requires it).
 
 ### bcrypt rounds: 14
 

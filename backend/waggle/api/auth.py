@@ -25,9 +25,10 @@ from ..auth import (
     ExpiredSessionError,
     InvalidSessionError,
     sign_session,
+    verify_session,
     verify_session_with_iat,
 )
-from ..config import Settings, get_settings
+from ..config import Settings, get_settings, synthetic_sub_for
 from ..integrations.oidc import (
     get_jwks,
     get_oauth,
@@ -45,7 +46,40 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 # them keeps the passwordless routes out of the schema and off the URL space
 # entirely, rather than answering 404 from inside the handler.
 dev_router = APIRouter(prefix="/api/auth", tags=["dev"], include_in_schema=False)
-limiter = Limiter(key_func=get_remote_address)
+
+
+def _user_or_ip_key(request: Request) -> str:
+    """Rate-limit bucket: the authenticated user when the session cookie verifies,
+    else the remote IP.
+
+    slowapi's key_func runs before dependency resolution, so this only does the
+    cookie HMAC (no DB): a valid cookie yields a per-user bucket, so one user
+    behind a shared NAT can't exhaust everyone else's budget, while endpoints hit
+    without a cookie (login, backchannel-logout) stay IP-keyed. It is a per-user
+    bucket, never the single global key CLAUDE.md forbids.
+    """
+    settings = get_settings()
+    cookie = request.cookies.get(settings.cookie_name)
+    if cookie:
+        try:
+            payload = verify_session(
+                settings.secret_key.get_secret_value(),
+                cookie,
+                max_age=settings.cookie_max_age,
+                secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
+            )
+        except (ExpiredSessionError, InvalidSessionError):
+            payload = None
+        if payload:
+            uid = payload.get("user_id")
+            if not uid and payload.get("sub") == "waggle-user":
+                uid = synthetic_sub_for(payload)
+            if uid:
+                return f"user:{uid}"
+    return get_remote_address(request)
+
+
+limiter = Limiter(key_func=_user_or_ip_key)
 
 logger = logging.getLogger(__name__)
 

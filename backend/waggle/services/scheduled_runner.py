@@ -45,9 +45,24 @@ log = structlog.get_logger(__name__)
 # is tick + ~60s.
 SCHEDULED_TICK_SECONDS = 60
 
-# Backoff schedule for transient failures (5 attempts, then state=failed).
-BACKOFF_MINUTES = (1, 2, 5, 15, 30)
+# Backoff schedule for transient failures. MAX_ATTEMPTS=5 means 4 retries, so
+# four delays (the fifth attempt fails instead of backing off) - a fifth entry
+# would be dead.
+BACKOFF_MINUTES = (1, 2, 5, 15)
 MAX_ATTEMPTS = 5
+
+# MM statuses where a retry would only fail again: the request itself is wrong.
+# Everything else (429, 5xx, timeouts, network errors -> status_code None) is
+# transient and goes to the backoff path. 401 is handled separately.
+_PERMANENT_MM_STATUSES = frozenset({400, 403, 404, 413})
+# WCAG 3.3.3: a clear, actionable Dutch reason per permanent status. The sanitized
+# technical string is kept in last_error, not shown as the reason.
+_PERMANENT_MM_DETAIL = {
+    400: "Mattermost weigerde het bericht (mogelijk te lang of ongeldig).",
+    403: "Geen toegang tot dit kanaal (of je mag hier niet posten).",
+    404: "Dit kanaal bestaat niet meer.",
+    413: "Het bericht of de bijlage is te groot voor Mattermost.",
+}
 
 # Per-card serialization gap to avoid hammering MM.
 PER_CARD_SEND_GAP_SECONDS = 1.0
@@ -288,7 +303,7 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
         return
     except MattermostError as exc:
         await _persist_files_memo(op_id, files)
-        await _settle_retry(op_id, _sanitize_error(exc))
+        await _settle_mm_error(op_id, exc)
         return
     await _persist_files_memo(op_id, files)
 
@@ -316,8 +331,8 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
         await _handle_token_invalid([op_id])
         return
     except MattermostError as exc:
-        # Retry; max-attempts check happens in _settle_retry.
-        await _settle_retry(op_id, _sanitize_error(exc))
+        # Permanent statuses fail without retry; transient ones back off.
+        await _settle_mm_error(op_id, exc)
         return
     except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
         await _settle_retry(op_id, _sanitize_error(exc))
@@ -501,7 +516,11 @@ async def _settle_cancelled(op_id: str, reason: str, detail: str) -> None:
         op.updated_at = utcnow()
 
 
-async def _settle_failed(op_id: str, detail: str, reason: str) -> None:
+async def _settle_failed(
+    op_id: str, detail: str, reason: str, *, last_error: str | None = None
+) -> None:
+    """Terminal failure. `detail` is the user-facing (Dutch) reason; `last_error`
+    keeps the sanitized technical string for support without leaking it to the UI."""
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
         if op is None:
@@ -509,8 +528,25 @@ async def _settle_failed(op_id: str, detail: str, reason: str) -> None:
         op.state = STATE_FAILED
         op.cancellation_reason = reason
         op.cancellation_detail = detail
+        if last_error is not None:
+            op.last_error = last_error
         op.last_attempt_at = utcnow()
         op.updated_at = utcnow()
+
+
+async def _settle_mm_error(op_id: str, exc: MattermostError) -> None:
+    """Route an MM send failure. A permanent rejection (400/403/404/413) fails the
+    row with a Dutch reason and no retry; anything else (429/5xx/timeout/network)
+    takes the backoff retry path. 401 is handled by the caller before this."""
+    if exc.status_code in _PERMANENT_MM_STATUSES:
+        await _settle_failed(
+            op_id,
+            _PERMANENT_MM_DETAIL[exc.status_code],
+            REASON_MM_FAILURE,
+            last_error=_sanitize_error(exc),
+        )
+    else:
+        await _settle_retry(op_id, _sanitize_error(exc))
 
 
 async def _settle_retry(op_id: str, error: str) -> None:

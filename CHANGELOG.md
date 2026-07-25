@@ -190,8 +190,19 @@ gedocumenteerd.
   persoon) uitdrukken: `outgoing_posts` krijgt doelkolommen en `card_id` mag leeg
   zijn, met een CheckConstraint die borgt dat alleen een rij die gaat verzenden een
   doel én route heeft. De uitgaande wachtrij leidt de afzender van de rij af (niet
-  van een kaart), en export/import nemen kaartloze rijen mee (met dedupe en, zonder
-  eenduidig account, netjes in Verzendproblemen in plaats van stil verkeerd).
+  van een kaart). Export/import nemen kaartloze rijen mee: dubbele rijen worden
+  ontdubbeld, en een rij die na import niet aan één account te koppelen is belandt
+  netjes in "Verzendproblemen" in plaats van stil op de verkeerde plek te landen.
+- De backend-API voor het opstellen van een nieuw bericht staat er: een kanaal- en
+  personenkiezer (met server-side validatie dat je het kanaal echt mag gebruiken),
+  een concept dat bewaard blijft, en een bericht direct verzenden of inplannen.
+  (De composer zelf volgt in een latere stap.)
+- Rate-limits gelden nu per gebruiker in plaats van per IP: bij een geldige sessie
+  is de teller aan de gebruiker gekoppeld (één HMAC, geen database-hit), anders aan
+  het IP. Zo vult één gebruiker achter een gedeeld IP niet de limiet van iedereen.
+- Een gepland bericht dat Mattermost definitief weigert (geen toegang, kanaal weg,
+  te groot) mislukt nu meteen met een duidelijke Nederlandse uitleg in plaats van
+  vergeefs opnieuw te proberen; tijdelijke fouten blijven wel opnieuw geprobeerd.
 - De uitgaande wachtrij kan geen bericht meer versturen met het Mattermost-token
   van een andere gebruiker. `outgoing_posts` heeft nu composite foreign keys naar
   de kaart en het account van de eigenaar, en de runner leest de afzender van de
