@@ -72,7 +72,7 @@ function onConfirmModalDownload() {
       <!-- The page's `.body nldd-card > *` gap rule only reaches .panel; this
            wrapper restores the vertical rhythm for the content one level down. -->
       <div :class="$style.stack">
-        <nldd-title size="5">
+        <nldd-title :size="5">
           <h3>Exporteren</h3>
         </nldd-title>
         <p :class="$style.body">

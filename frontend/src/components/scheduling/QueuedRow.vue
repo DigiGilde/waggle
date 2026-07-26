@@ -145,7 +145,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
           title="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
           @click="emit('edit')"
         >
-          <nldd-icon name="pencil" size="sm" />
+          <nldd-icon name="pencil" size="16" />
         </button>
         <button
           type="button"
@@ -153,7 +153,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
           title="Verzend nu"
           @click="emit('sendNow')"
         >
-          <nldd-icon name="clock-arrow-counter-clockwise" size="sm" />
+          <nldd-icon name="clock-arrow-counter-clockwise" size="16" />
         </button>
         <button
           type="button"
@@ -161,7 +161,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
           title="Annuleren"
           @click="emit('cancel')"
         >
-          <nldd-icon name="trash" size="sm" />
+          <nldd-icon name="trash" size="16" />
         </button>
       </template>
       <button
@@ -171,7 +171,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
         title="Opnieuw proberen (laad de tekst terug in de composer om opnieuw in te plannen)"
         @click="emit('edit')"
       >
-        <nldd-icon name="arrow-2-counter-clockwise" size="sm" />
+        <nldd-icon name="arrow-2-counter-clockwise" size="16" />
         <span :class="$style.btnLabel">Opnieuw</span>
       </button>
     </div>

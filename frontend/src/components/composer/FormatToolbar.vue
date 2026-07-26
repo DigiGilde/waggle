@@ -129,7 +129,7 @@ const headingLabel = computed(() =>
   headingLevel.value === 0 ? 'Paragraaf' : `Kop ${headingLevel.value}`,
 );
 
-function variantFor(key: string): string {
+function variantFor(key: string) {
   return activeMarks.value.has(key) ? 'neutral-tinted' : 'neutral-transparent';
 }
 
@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
       <span>{{ headingLabel }}</span>
       <nldd-icon
         name="chevron-down"
-        size="sm"
+        size="16"
         aria-hidden="true"
       />
     </button>
@@ -393,7 +393,7 @@ onBeforeUnmount(() => {
       >
         <nldd-icon
           name="ellipsis"
-          size="sm"
+          size="16"
           aria-hidden="true"
         />
       </button>

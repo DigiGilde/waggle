@@ -80,7 +80,7 @@ const clearAction = computed(() =>
       :title="triggerTitle"
       @click.stop="showMenu = !showMenu"
     >
-      <nldd-icon :name="STAGE_ICON['bubble-up']" size="sm" aria-hidden="true" />
+      <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" />
       <span v-if="label">{{ label }}</span>
     </button>
     <TimePresetPicker
@@ -147,99 +147,4 @@ const clearAction = computed(() =>
 }
 .iconBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.menu {
-  position: absolute;
-  bottom: calc(100% + 4px);
-  left: 0;
-  z-index: 10;
-  background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  min-width: 280px;
-  max-width: calc(100vw - var(--space-4) * 2);
-  display: flex;
-  flex-direction: column;
-  padding: var(--space-1);
-}
-
-@media (max-width: 480px) {
-  .menu {
-    min-width: 0;
-    max-width: calc(100vw - var(--space-3) * 2);
-  }
-}
-
-/* Icon-variant: menu klapt onder de knop uit (i.p.v. boven), rechts uitgelijnd. */
-.menuBelowRight {
-  bottom: auto;
-  left: auto;
-  top: calc(100% + 4px);
-  right: 0;
-}
-
-.item {
-  background: transparent;
-  border: 0;
-  text-align: left;
-  padding: var(--space-2) var(--space-3);
-  cursor: pointer;
-  color: var(--semantics-content-color);
-  font-size: var(--text-sm);
-  border-radius: var(--radius-sm);
-}
-.item:hover:not(:disabled) { background: var(--semantics-buttons-neutral-tinted-background-color); }
-.item:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.itemDanger {
-  color: var(--semantics-content-error-color);
-  border-top: 1px solid var(--semantics-dividers-color);
-  margin-top: var(--space-1);
-  padding-top: var(--space-2);
-}
-
-.itemPrimary {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-}
-.itemPrimary:hover:not(:disabled) { background: var(--semantics-links-color); filter: brightness(0.95); }
-
-.custom {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  min-width: 260px;
-}
-
-@media (max-width: 480px) {
-  .custom { min-width: 0; }
-  .customInput { width: 100%; box-sizing: border-box; }
-}
-
-.customLabel {
-  font-size: var(--text-xs);
-  color: var(--semantics-content-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-weight: var(--font-weight-semibold);
-}
-
-.customInput {
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  background: var(--semantics-surfaces-base-background-color);
-  color: var(--semantics-content-color);
-  font-size: var(--text-sm);
-  font-family: var(--font-sans);
-}
-.customInput:focus { border-color: var(--semantics-links-color); outline: none; }
-
-.customActions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
-}
 </style>

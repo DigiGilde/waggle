@@ -110,8 +110,8 @@ function handleKeyDown(e: KeyboardEvent): void {
           :aria-controls="bodyId"
           @click="onToggle"
         >
-          <nldd-icon v-if="open" name="chevron-down-small" :class="$style.caret" size="sm" aria-hidden="true" />
-          <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="sm" aria-hidden="true" />
+          <nldd-icon v-if="open" name="chevron-down-small" :class="$style.caret" size="16" aria-hidden="true" />
+          <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="16" aria-hidden="true" />
           <!-- icon slot -->
           <slot name="icon" />
           <span :class="$style.label">{{ label }}</span>

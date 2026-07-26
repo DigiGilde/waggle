@@ -1,6 +1,6 @@
 body {
-  /* NLDD body-MD preset: 18px/1.5 RijksSans. Valt terug op eigen fontvariabelen
-   * als NLDD niet beschikbaar is. */
+  /* NLDD body-MD preset: 18px/1.125 RijksSans. Valt terug op eigen
+   * fontvariabelen als NLDD niet beschikbaar is. */
   font: var(--primitives-font-body-md-regular-flat);
   font-family: var(--font-sans);
   background: var(--semantics-surfaces-base-background-color);
@@ -16,17 +16,6 @@ nldd-button[disabled],
 nldd-icon-button[disabled] {
   cursor: not-allowed;
 }
-
-/* nldd-icon zelf heeft geen size-prop; z'n host vult 100% van z'n parent.
- * Custom size-attribuut als utility zodat we niet overal inline width/height
- * hoeven te zetten. */
-nldd-icon[size="xs"] { width: 12px; height: 12px; }
-nldd-icon[size="sm"] { width: 14px; height: 14px; }
-nldd-icon[size="md"] { width: 16px; height: 16px; }
-nldd-icon[size="lg"] { width: 18px; height: 18px; }
-nldd-icon[size="xl"] { width: 20px; height: 20px; }
-nldd-icon[size="2xl"] { width: 32px; height: 32px; }
-nldd-icon[size="3xl"] { width: 48px; height: 48px; }
 
 #root {
   display: flex;
@@ -98,29 +87,10 @@ input:focus, textarea:focus, select:focus {
   --content-max-width: 58rem;
 }
 
-/* nldd-menu: NLDD's pointer:fine default uses the "small" controls preset
- * (32px item, 6px outer padding) which feels cramped in our TopNav-dropdown.
- * Bump to medium-controls spacing on desktop (matches NLDD's own touch-mode
- * defaults). Compact stays the default for narrow viewports.
- *
- * The CSS variables are defined inside nldd-menu's shadow DOM as
- * `--_menu-*`. They inherit from the host so we can redefine them on the
- * tag-selector and the values cascade in. Same trick for the menu's
- * corner-radius via the global semantic token. */
 nldd-menu {
-  --_menu-item-size: 44px;
-  --_menu-padding: var(--space-2);
-  --_menu-width: 220px;
   /* Match the corner radius of our nldd-buttons so the menu visually
    * belongs to the same family. */
   --semantics-overlays-corner-radius: var(--semantics-controls-md-corner-radius);
-}
-@media (max-width: 600px) {
-  nldd-menu {
-    /* Keep the touch-friendly NLDD defaults on mobile - they're already
-     * appropriately spaced; override only the width so the menu fits. */
-    --_menu-width: min(280px, calc(100vw - 32px));
-  }
 }
 
 /* nldd-menu opens via the Popover API; Floating-UI computes its final

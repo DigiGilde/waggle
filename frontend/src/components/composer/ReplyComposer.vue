@@ -515,7 +515,7 @@ function handleWrapperClick(e: MouseEvent): void {
         <nldd-icon
           v-else
           name="paperclip"
-          size="sm"
+          size="16"
           aria-hidden="true"
         />
         {{ f.name }}
@@ -838,8 +838,6 @@ function handleWrapperClick(e: MouseEvent): void {
   justify-content: flex-end;
 }
 
-.attachBtn,
-.sendBtn,
 .newReplyBtn {
   display: inline-flex;
   align-items: center;
@@ -853,26 +851,9 @@ function handleWrapperClick(e: MouseEvent): void {
   color: var(--semantics-content-secondary-color);
 }
 
-.attachBtn:hover:not(:disabled),
 .newReplyBtn:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-color);
-}
-
-.sendBtn {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-  border-color: var(--semantics-links-color);
-}
-
-.sendBtn:hover:not(:disabled) {
-  background: var(--semantics-links-is-hovered-color);
-}
-
-.sendBtn:disabled,
-.attachBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .preview {

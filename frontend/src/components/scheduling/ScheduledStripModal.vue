@@ -78,7 +78,7 @@ const items = computed(() => data.value?.items ?? []);
               title="Bewerken (annuleert de planning en laadt de tekst terug in de composer)"
               @click="emit('edit', p)"
             >
-              <nldd-icon name="pencil" size="sm" />
+              <nldd-icon name="pencil" size="16" />
             </button>
             <button
               type="button"
@@ -86,7 +86,7 @@ const items = computed(() => data.value?.items ?? []);
               title="Verzend nu"
               @click="sendNow.mutate(p.id)"
             >
-              <nldd-icon name="clock-arrow-counter-clockwise" size="sm" />
+              <nldd-icon name="clock-arrow-counter-clockwise" size="16" />
             </button>
             <button
               type="button"
@@ -94,7 +94,7 @@ const items = computed(() => data.value?.items ?? []);
               title="Annuleren"
               @click="cancel.mutate(p.id)"
             >
-              <nldd-icon name="trash" size="sm" />
+              <nldd-icon name="trash" size="16" />
             </button>
           </template>
         </div>

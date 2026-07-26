@@ -63,7 +63,7 @@ const startDevLogin = async () => {
            WCAG 2.1 4.1.3. -->
       <div role="alert" aria-live="polite" :class="$style.alertRegion">
         <div v-if="errorMessage" :class="$style.error">
-          <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
           <span>{{ errorMessage }}</span>
         </div>
       </div>
@@ -85,7 +85,7 @@ const startDevLogin = async () => {
         ></nldd-button>
         <div role="alert" aria-live="polite" :class="$style.alertRegion">
           <div v-if="devLoginError" :class="$style.error">
-            <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+            <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
             <span>{{ devLoginError }}</span>
           </div>
         </div>

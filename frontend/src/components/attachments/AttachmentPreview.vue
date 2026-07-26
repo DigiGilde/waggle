@@ -216,7 +216,7 @@ function cardActionHint(att: MattermostAttachment): string {
           <span :class="[$style.fileIcon, $style[`kind_${attachmentKind(att)}`]]">
             <nldd-icon
               :name="ICONS[attachmentKind(att)]"
-              size="md"
+              size="16"
               aria-hidden="true"
             />
           </span>
@@ -237,7 +237,7 @@ function cardActionHint(att: MattermostAttachment): string {
         >
           <nldd-icon
             name="download"
-            size="sm"
+            size="16"
             aria-hidden="true"
           />
         </a>

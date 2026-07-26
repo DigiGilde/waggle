@@ -284,8 +284,8 @@ onUnmounted(() => {
   transform: translateX(-50%);
   bottom: var(--space-2);
   font-size: var(--text-xs);
-  color: var(--color-danger-fg);
-  background: var(--semantics-content-error-color);
+  color: var(--semantics-categories-critical-tinted-content-color);
+  background: var(--semantics-categories-critical-tinted-background-color);
   padding: 1px 8px;
   border-radius: var(--radius-sm);
   font-weight: var(--font-weight-medium);

@@ -98,7 +98,7 @@ function handleXClick() {
           aria-label="Sluiten"
           @click="handleXClick"
         >
-          <nldd-icon name="dismiss" size="lg" aria-hidden="true" />
+          <nldd-icon name="dismiss" size="20" aria-hidden="true" />
         </button>
       </div>
 

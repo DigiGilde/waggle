@@ -17,7 +17,7 @@ const putSettings = usePutSettings();
 
     <div :class="$style.body">
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-prefs">
-        <nldd-title slot="header" size="4">
+        <nldd-title slot="header" :size="4">
           <h2 id="sec-prefs">Voorkeuren</h2>
         </nldd-title>
         <nldd-card>
@@ -31,7 +31,7 @@ const putSettings = usePutSettings();
       </nldd-simple-section>
 
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-account">
-        <nldd-title slot="header" size="4">
+        <nldd-title slot="header" :size="4">
           <h2 id="sec-account">Mattermost-koppeling</h2>
         </nldd-title>
         <nldd-card>
@@ -40,7 +40,7 @@ const putSettings = usePutSettings();
       </nldd-simple-section>
 
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-data">
-        <nldd-title slot="header" size="4">
+        <nldd-title slot="header" :size="4">
           <h2 id="sec-data">Mijn data</h2>
         </nldd-title>
         <nldd-card>
@@ -53,7 +53,7 @@ const putSettings = usePutSettings();
       </nldd-simple-section>
 
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-delete">
-        <nldd-title slot="header" size="4">
+        <nldd-title slot="header" :size="4">
           <h2 id="sec-delete">Account verwijderen</h2>
         </nldd-title>
         <nldd-card>

@@ -261,7 +261,7 @@ function renderCard(sectionCards: Card[]) {
               :hint-supporting-text="`Hier groepeer je berichten, zodat je focus kan houden op het werk.\nSleep berichten omhoog als je ze meer urgentie wilt geven.\nSecties kun je in en uitklappen.`"
               @hint-close="emit('sectionHintClose', $event)"
             >
-              <template #icon><nldd-icon :name="sectionDef.icon" size="sm" /></template>
+              <template #icon><nldd-icon :name="sectionDef.icon" size="16" /></template>
             </SortableSection>
           </template>
         </template>
@@ -272,7 +272,7 @@ function renderCard(sectionCards: Card[]) {
         v-if="config.emptyState && isCompletelyEmpty"
         :class="$style.empty"
       >
-        <nldd-icon :name="config.emptyState.icon" size="2xl" />
+        <nldd-icon :name="config.emptyState.icon" size="32" />
         <p>{{ config.emptyState.text }}</p>
       </div>
     </div>

@@ -182,7 +182,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
             :title="sourceLink.label"
             :aria-label="sourceLink.label"
           >
-            <nldd-icon name="square-arrow-right-top" size="md" aria-hidden="true" />
+            <nldd-icon name="square-arrow-right-top" size="16" aria-hidden="true" />
           </a>
           <button
             type="button"
@@ -191,7 +191,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
             aria-label="Sluiten"
             @click="onClose"
           >
-            <nldd-icon name="dismiss" size="md" aria-hidden="true" />
+            <nldd-icon name="dismiss" size="16" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -229,7 +229,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
             @click="threadOpen = !threadOpen"
             :aria-expanded="threadOpen"
           >
-            <nldd-icon name="message-rectangle-text" size="sm" /> {{ toggleLabel }}
+            <nldd-icon name="message-rectangle-text" size="16" /> {{ toggleLabel }}
           </button>
         </Hint>
 
@@ -438,7 +438,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   /* The breadcrumb is "where this came from" - quiet metadata, not a
      heading. Kept as an <h2> for the dialog's accessible name only. */
   font-size: var(--text-sm);
-  font-weight: var(--font-weight-regular);
+  font-weight: var(--font-weight-normal);
   color: var(--semantics-content-secondary-color);
   margin: 0;
   min-width: 0;

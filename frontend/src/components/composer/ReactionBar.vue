@@ -186,7 +186,7 @@ function handlePickerSelect(e: { name: string }) {
       :disabled="disabled"
       @click="pickerOpen = !pickerOpen"
     >
-      <nldd-icon name="face-smiling-badge-plus" size="sm" aria-hidden="true" />
+      <nldd-icon name="face-smiling-badge-plus" size="16" aria-hidden="true" />
     </button>
     <EmojiPicker
       v-if="pickerOpen"

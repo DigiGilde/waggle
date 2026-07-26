@@ -316,7 +316,7 @@ const isDimmed = computed(() => {
             >
               <nldd-icon
                 :name="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
-                size="sm"
+                size="16"
               />
             </button>
           </template>
@@ -331,7 +331,7 @@ const isDimmed = computed(() => {
             title="Open in Mattermost"
             @click.stop
           >
-            <nldd-icon name="square-arrow-right-top" size="sm" />
+            <nldd-icon name="square-arrow-right-top" size="16" />
           </a>
         </div>
         </Hint>
@@ -439,7 +439,7 @@ const isDimmed = computed(() => {
             >
               <nldd-icon
                 :name="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
-                size="sm"
+                size="16"
               />
             </button>
           </template>
@@ -454,7 +454,7 @@ const isDimmed = computed(() => {
             aria-label="Open in Mattermost"
             @click.stop
           >
-            <nldd-icon name="square-arrow-right-top" size="sm" />
+            <nldd-icon name="square-arrow-right-top" size="16" />
           </a>
         </div>
         </Hint>
@@ -477,7 +477,7 @@ const isDimmed = computed(() => {
         <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
         <span :class="$style.rowDate">
           <template v-if="isBubbled && card.bubble_up_at">
-            <nldd-icon :name="STAGE_ICON['bubble-up']" size="xs" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
+            <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
           </template>
           <template v-else>
             {{ formatRelative(meta.postedAt ?? card.updated_at) }}

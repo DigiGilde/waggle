@@ -40,7 +40,7 @@ function onKeyDown(e: KeyboardEvent) {
 <template>
   <div v-if="overlay.isOpen.value" :class="$style.row" role="search">
     <div :class="$style.field">
-      <nldd-icon name="magnifier" :class="$style.icon" size="md" aria-hidden="true" />
+      <nldd-icon name="magnifier" :class="$style.icon" size="16" aria-hidden="true" />
       <input
         ref="inputRef"
         type="search"
@@ -58,7 +58,7 @@ function onKeyDown(e: KeyboardEvent) {
         aria-label="Zoeken sluiten"
         @click="close"
       >
-        <nldd-icon name="dismiss" size="sm" aria-hidden="true" />
+        <nldd-icon name="dismiss" size="16" aria-hidden="true" />
       </button>
     </div>
   </div>

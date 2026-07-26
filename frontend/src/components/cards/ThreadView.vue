@@ -181,7 +181,7 @@ function formatPosted(postedAt: string): string {
                   :class="$style.fileChip"
                   :title="att.name || 'bijlage openen'"
                 >
-                  <nldd-icon name="file-text" size="xs" aria-hidden="true" />
+                  <nldd-icon name="file-text" size="16" aria-hidden="true" />
                   <span>{{ att.name || 'bijlage' }}</span>
                 </a>
               </div>

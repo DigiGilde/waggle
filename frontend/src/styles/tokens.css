@@ -77,9 +77,6 @@
   --transition-fast: 120ms ease-out;
   --transition-base: 200ms ease-out;
 
-  /* 53rem ≈ 850px — matcht Mattermost's channel-kolom. Op content-wrappers. */
-  --content-max-width: 53rem;
-
   /* Default: systeem-voorkeur. Theme-store kan forceren via data-theme. */
   color-scheme: light dark;
 }

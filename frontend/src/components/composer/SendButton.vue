@@ -63,7 +63,7 @@ function handleSchedule(args: {
       title="Verzenden (⌘/Ctrl + Enter)"
       @click="onSend"
     >
-      <nldd-icon name="paper-plane" size="sm" aria-hidden="true" />
+      <nldd-icon name="paper-plane" size="16" aria-hidden="true" />
       <span>{{ isSending ? 'Verzenden…' : 'Verzend' }}</span>
     </button>
     <button
@@ -78,7 +78,7 @@ function handleSchedule(args: {
       :aria-expanded="showMenu"
       @click="onChevronClick"
     >
-      <nldd-icon name="chevron-down" size="sm" aria-hidden="true" />
+      <nldd-icon name="chevron-down" size="16" aria-hidden="true" />
     </button>
     <span
       :id="reasonId"

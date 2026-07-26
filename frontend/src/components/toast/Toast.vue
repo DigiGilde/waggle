@@ -74,7 +74,7 @@ const variantIcon = computed<string | null>(() =>
       <nldd-icon
         v-if="variantIcon"
         :name="variantIcon"
-        size="md"
+        size="16"
         :class="$style.icon"
         aria-hidden="true"
       />
@@ -93,7 +93,7 @@ const variantIcon = computed<string | null>(() =>
           aria-label="Sluit melding"
           @click="handleDismiss"
         >
-          <nldd-icon name="dismiss" size="sm" aria-hidden="true" />
+          <nldd-icon name="dismiss" size="16" aria-hidden="true" />
         </button>
       </div>
     </div>

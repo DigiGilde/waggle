@@ -124,7 +124,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'doe-nu'"
           @click="setStage('doe-nu')"
         >
-          <nldd-icon :name="STAGE_ICON['doe-nu']" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON['doe-nu']" size="16" aria-hidden="true" />
           Doe nu
         </button>
         <button
@@ -133,7 +133,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'nieuw'"
           @click="setStage('nieuw')"
         >
-          <nldd-icon :name="STAGE_ICON.nieuw" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.nieuw" size="16" aria-hidden="true" />
           Nieuw
         </button>
         <button
@@ -142,7 +142,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'backlog'"
           @click="setStage('backlog')"
         >
-          <nldd-icon :name="STAGE_ICON.backlog" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.backlog" size="16" aria-hidden="true" />
           Backlog
         </button>
         <BubbleMenuButton :card="card" variant="full" />
@@ -152,7 +152,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeStage === 'voltooid'"
           @click="setStage('voltooid')"
         >
-          <nldd-icon :name="STAGE_ICON.voltooid" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.voltooid" size="16" aria-hidden="true" />
           Voltooid
         </button>
       </div>
@@ -168,7 +168,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
           @click="setReadingStage('ongelezen')"
         >
-          <nldd-icon :name="STAGE_ICON.ongelezen" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.ongelezen" size="16" aria-hidden="true" />
           Ongelezen
         </button>
         <BubbleMenuButton :card="card" variant="full" />
@@ -178,7 +178,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
           @click="setReadingStage('gelezen')"
         >
-          <nldd-icon :name="STAGE_ICON.gelezen" size="sm" aria-hidden="true" />
+          <nldd-icon :name="STAGE_ICON.gelezen" size="16" aria-hidden="true" />
           Gelezen
         </button>
       </div>
@@ -194,7 +194,7 @@ function returnToInbox() {
           :aria-pressed="showNotes"
           @click="onToggleNotes"
         >
-          <nldd-icon name="file-text-pencil" size="sm" aria-hidden="true" />
+          <nldd-icon name="file-text-pencil" size="16" aria-hidden="true" />
           {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
         </button>
         <button
@@ -204,7 +204,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value"
           @click="moveToReadingList"
         >
-          <nldd-icon :name="TRACK_ICON.reading_list" size="sm" /> Verplaats naar leeslijst
+          <nldd-icon :name="TRACK_ICON.reading_list" size="16" /> Verplaats naar leeslijst
         </button>
         <button
           v-else
@@ -213,7 +213,7 @@ function returnToInbox() {
           :disabled="patch.isPending.value"
           @click="returnToInbox"
         >
-          <nldd-icon :name="TRACK_ICON.inbox" size="sm" /> Verplaats naar inbox
+          <nldd-icon :name="TRACK_ICON.inbox" size="16" /> Verplaats naar inbox
         </button>
       </div>
     </div>

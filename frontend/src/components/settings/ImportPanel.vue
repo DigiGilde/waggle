@@ -260,7 +260,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
     >
       <!-- Restores the vertical rhythm the page gap-rule can't reach here. -->
       <div :class="$style.stack">
-        <nldd-title size="5">
+        <nldd-title :size="5">
           <h3>Importeren</h3>
         </nldd-title>
         <p :class="$style.stepIndicator">
@@ -290,7 +290,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             >
             <nldd-icon
               :name="fileName ? 'file-text' : 'cloud-arrow-up'"
-              size="2xl"
+              size="32"
               aria-hidden="true"
               :class="$style.dropIcon"
             />
@@ -378,7 +378,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
           >
             <nldd-icon
               name="exclamation-triangle"
-              size="xl"
+              size="20"
               aria-hidden="true"
             />
             <span>

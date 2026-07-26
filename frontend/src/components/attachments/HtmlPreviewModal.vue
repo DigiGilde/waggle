@@ -74,7 +74,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
           >
             <nldd-icon
               name="download"
-              size="sm"
+              size="16"
               aria-hidden="true"
             />
             <span>Download</span>
@@ -87,7 +87,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
           >
             <nldd-icon
               name="external-link"
-              size="sm"
+              size="16"
               aria-hidden="true"
             />
             <span>Nieuw tabblad</span>
@@ -101,7 +101,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
           >
             <nldd-icon
               name="dismiss"
-              size="md"
+              size="16"
             />
           </button>
         </div>

@@ -25,7 +25,7 @@ const startLogin = () => {
 <template>
   <div :class="[$style.container, 'full-vh']">
     <div :class="$style.card">
-      <nldd-icon name="check-mark-circle" size="3xl" :class="$style.checkmark" aria-hidden="true" />
+      <nldd-icon name="check-mark-circle" size="48" :class="$style.checkmark" aria-hidden="true" />
       <h1 :class="$style.title">Account verwijderd</h1>
       <p :class="$style.body">
         Je werkruimte en alle gekoppelde data zijn definitief verwijderd. Bedankt voor het

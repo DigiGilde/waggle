@@ -71,7 +71,7 @@ onBeforeUnmount(() => {
         aria-label="Sluiten"
         @click="emit('close')"
       >
-        <nldd-icon name="dismiss" size="sm" aria-hidden="true" />
+        <nldd-icon name="dismiss" size="16" aria-hidden="true" />
       </button>
 
       <div :class="$style.head">
@@ -100,7 +100,7 @@ onBeforeUnmount(() => {
         target="_blank"
         rel="noopener noreferrer"
       >
-        <nldd-icon name="square-arrow-right-top" size="xs" aria-hidden="true" />
+        <nldd-icon name="square-arrow-right-top" size="16" aria-hidden="true" />
         <span>Open in Mattermost</span>
       </a>
     </div>

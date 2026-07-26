@@ -235,7 +235,7 @@ const errorMessage = computed(() => {
 
 <template>
   <div :class="$style.root">
-    <nldd-title size="5">
+    <nldd-title :size="5">
       <h3>Mattermost-servers</h3>
       <p slot="subtitle" :class="$style.meta">
         <template v-if="hasAccounts">
@@ -267,7 +267,7 @@ const errorMessage = computed(() => {
         </p>
 
         <div v-if="serverWarning(account)" :class="$style.warning" role="status">
-          <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
           <span>{{ serverWarning(account) }}</span>
         </div>
 
@@ -332,7 +332,7 @@ const errorMessage = computed(() => {
 
           <div role="alert" :class="$style.alertRegion">
             <div v-if="errorMessage" :class="$style.error">
-              <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+              <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
               <span>{{ errorMessage }}</span>
             </div>
           </div>
@@ -416,7 +416,7 @@ const errorMessage = computed(() => {
            WCAG 2.1 4.1.3. -->
       <div role="alert" :class="$style.alertRegion">
         <div v-if="errorMessage" :class="$style.error">
-          <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
           <span>{{ errorMessage }}</span>
         </div>
       </div>
@@ -482,8 +482,8 @@ const errorMessage = computed(() => {
         aria-controls="mm-token-help"
         @click="toggleHelp"
       >
-        <nldd-icon v-if="helpOpen" name="chevron-down-small" :class="$style.helpCaret" size="sm" aria-hidden="true" />
-        <nldd-icon v-else name="chevron-right-small" :class="$style.helpCaret" size="sm" aria-hidden="true" />
+        <nldd-icon v-if="helpOpen" name="chevron-down-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
+        <nldd-icon v-else name="chevron-right-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
         <span>Hoe kom ik aan een Mattermost-token?</span>
       </button>
       <div v-if="helpOpen" id="mm-token-help" :class="$style.helpBody">

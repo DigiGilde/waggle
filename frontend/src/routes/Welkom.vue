@@ -32,14 +32,14 @@ function onConnected() {
   <nldd-page :class="[$style.page, 'full-vh']">
     <TopNav slot="header" :show-search="false" />
     <div :class="$style.body">
-      <nldd-title size="3" :class="$style.welkomTitle">
+      <nldd-title :size="3" :class="$style.welkomTitle">
         <h1>Welkom bij Waggle</h1>
       </nldd-title>
       <nldd-spacer size="32" direction="vertical" />
 
       <nldd-card v-if="!alreadyAccepted">
         <div :class="$style.panel">
-          <nldd-title size="4">
+          <nldd-title :size="4">
             <h2>Eerst even aandacht voor de risico's</h2>
           </nldd-title>
           <p :class="$style.disclaimer">
@@ -85,7 +85,7 @@ function onConnected() {
 
         <nldd-card>
           <div :class="$style.panel">
-            <nldd-title size="4">
+            <nldd-title :size="4">
               <h2>Mattermost koppelen</h2>
             </nldd-title>
             <p :class="$style.disclaimer">

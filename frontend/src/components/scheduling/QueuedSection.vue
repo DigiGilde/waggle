@@ -87,9 +87,9 @@ function handleEdit(post: ScheduledPost) {
       :aria-controls="sectionBodyId"
       @click="sectionState.toggle('wacht-op-verzending')"
     >
-      <nldd-icon v-if="isOpen" name="chevron-down-small" :class="$style.caret" size="sm" aria-hidden="true" />
-      <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="sm" aria-hidden="true" />
-      <nldd-icon name="clock-arrow-clockwise" size="sm" :class="$style.sectionIcon" aria-hidden="true" />
+      <nldd-icon v-if="isOpen" name="chevron-down-small" :class="$style.caret" size="16" aria-hidden="true" />
+      <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="16" aria-hidden="true" />
+      <nldd-icon name="clock-arrow-clockwise" size="16" :class="$style.sectionIcon" aria-hidden="true" />
       <span :class="$style.label">Wacht op verzending</span>
       <span :class="$style.count">{{ posts.length }}</span>
     </button>

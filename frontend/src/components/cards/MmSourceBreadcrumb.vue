@@ -107,7 +107,7 @@ onBeforeUnmount(removeListeners);
       >
         <nldd-icon
           name="ellipsis"
-          size="sm"
+          size="16"
           aria-hidden="true"
         />
       </button>

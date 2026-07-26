@@ -55,7 +55,7 @@ function handleRetry(post: ScheduledPost) {
     aria-label="Verzendproblemen"
   >
     <header :class="$style.header">
-      <nldd-icon name="exclamation-triangle" :class="$style.icon" size="md" aria-hidden="true" />
+      <nldd-icon name="exclamation-triangle" :class="$style.icon" size="16" aria-hidden="true" />
       <span :class="$style.title">Verzendproblemen ({{ posts.length }})</span>
       <button
         type="button"

@@ -64,8 +64,8 @@ text. Examples:
 
 Do **not** use native `<details>`/`<summary>` or custom triangles (`>`/`v`):
 - `<button>` + `:aria-expanded` + state toggle
-- `<nldd-icon name="chevron-right-small" size="sm">` closed,
-  `<nldd-icon name="chevron-down-small" size="sm">` open
+- `<nldd-icon name="chevron-right-small" size="16">` closed,
+  `<nldd-icon name="chevron-down-small" size="16">` open
 - The caret typically gets `color: var(--semantics-content-secondary-color)`
 
 ### Emoji vs icons
@@ -90,6 +90,34 @@ Verify a new name against the NLDD icon registry
 (`@nldd/design-system/dist/components/content/icon/icon-registry.js`). The `icon`
 field is typed `string` and `<nldd-icon>` fails silently on an unknown name, so a
 typo compiles and then renders an empty box.
+
+### Icon sizes are NLDD's pixel scale, not t-shirt sizes
+
+`<nldd-icon>` has a real `size` prop since 0.8.70, and it takes **pixel strings**:
+`16 | 20 | 24 | 28 | 32 | 40 | 44 | 48 | 56 | 64 | 80 | 96`. There is deliberately
+nothing below 16 - the scale is spacer-aligned. Omitting `size` keeps the default
+"fill the parent", which is right inside a button or a fixed-size box.
+
+`size="sm"` and friends are **not** valid. They used to work only because
+`base.css` carried a `nldd-icon[size="sm"] { width: 14px }` shim; that shim is
+gone. `nldd-icon-button`/`nldd-button` are unaffected - those keep their own
+`xs | sm | md | lg` scale.
+
+### Template types catch invalid attribute values
+
+`src/nldd-types.d.ts` imports `@nldd/design-system/vue`, NLDD's generated Vue
+template types. An invalid `variant`, `color`, `size` or icon `name` now fails
+`npm run typecheck` instead of rendering silently wrong.
+
+Two consequences when writing templates:
+- **Numeric props need a binding.** `nldd-title` takes `size: 1..6`, so write
+  `:size="4"`, not `size="4"` (which passes the string `"4"`).
+- **Do not annotate a helper's return as `string`** when it feeds an NLDD prop -
+  let TypeScript infer the literal union, or the value stops type-checking.
+
+Note the check only runs under `vue-tsc`: plain `npx tsc --noEmit` does not look
+inside `.vue` templates and will report success regardless. Use
+`npm run typecheck` (or `npm run build`, which runs it first).
 
 ### Markdown rendering
 
@@ -438,7 +466,8 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 ## Testing
 
-- `cd frontend && npx tsc --noEmit && npm run build`
+- `cd frontend && npm run typecheck && npm run build` (`npm run typecheck` is
+  `vue-tsc`; plain `npx tsc --noEmit` skips `.vue` templates and passes anything)
 - `cd backend && uv run pytest -x -q`
 - `just test` does both via the Justfile
 - `just coverage` for backend (term/html/xml) + frontend

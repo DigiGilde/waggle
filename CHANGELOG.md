@@ -41,6 +41,12 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Ongeldige waarden op een NLDD-component (variant, kleur, formaat, icoonnaam)
+  falen nu bij het typechecken in plaats van stil verkeerd te renderen; NLDD's
+  gegenereerde template-types vervangen onze eigen losse declaraties.
+- Iconen volgen NLDD's eigen pixelschaal (16-96) in plaats van een eigen
+  `xs`/`sm`-schaal die NLDD niet kent. De kleinste iconen worden daardoor 16px
+  (waren 12-14px).
 - Geparkeerde bijlagen worden nu versleuteld op schijf (eigen sleutel-domein),
   zodat een volume-snapshot of backup de inhoud niet prijsgeeft.
 - Renovate bumpt npm- en Python-dependencies nu ook binnen een bestaande range

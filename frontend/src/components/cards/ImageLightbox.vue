@@ -104,7 +104,7 @@ onUnmounted(() => {
       >
         <nldd-icon
           name="chevron-left-small"
-          size="xl"
+          size="20"
           aria-hidden="true"
         />
       </button>
@@ -117,7 +117,7 @@ onUnmounted(() => {
       >
         <nldd-icon
           name="chevron-right-small"
-          size="xl"
+          size="20"
           aria-hidden="true"
         />
       </button>
@@ -141,7 +141,7 @@ onUnmounted(() => {
         >
           <nldd-icon
             name="download"
-            size="sm"
+            size="16"
             aria-hidden="true"
           />
           <span>Download</span>
@@ -155,7 +155,7 @@ onUnmounted(() => {
         >
           <nldd-icon
             name="dismiss"
-            size="xl"
+            size="20"
           />
         </button>
       </div>

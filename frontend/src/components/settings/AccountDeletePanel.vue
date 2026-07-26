@@ -114,7 +114,7 @@ watch(showModal, async (open) => {
       @close="closeModal"
     >
       <div :class="$style.modalBody">
-        <nldd-title size="3">
+        <nldd-title :size="3">
           <h2>Weet je het zeker?</h2>
         </nldd-title>
         <p :class="$style.modalLead">
@@ -153,7 +153,7 @@ watch(showModal, async (open) => {
         </nldd-form-field>
 
         <div v-if="error" :class="$style.error" role="alert">
-          <nldd-icon name="exclamation-triangle" size="md" aria-hidden="true" />
+          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
           <span>{{ error }}</span>
         </div>
       </div>

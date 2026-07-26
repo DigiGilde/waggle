@@ -110,7 +110,7 @@ onBeforeUnmount(() => {
         <nldd-icon
           name="chevron-down"
           :class="[$style.chevron, open ? $style.chevronOpen : '']"
-          size="md"
+          size="16"
           aria-hidden="true"
         />
       </button>
