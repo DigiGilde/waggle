@@ -47,7 +47,5 @@ const router = useRouter();
 
 .subtitle {
   color: var(--semantics-content-color);
-  font-size: var(--primitives-font-size-90);
-  line-height: var(--primitives-line-height-snug);
 }
 </style>

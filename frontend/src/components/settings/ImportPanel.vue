@@ -643,7 +643,6 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 }
 
 .summaryHeading {
-  font-size: var(--primitives-font-size-90);
   font-weight: var(--font-weight-semibold);
   margin: 0;
 }

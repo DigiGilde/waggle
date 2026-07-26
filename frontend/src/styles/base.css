@@ -85,7 +85,13 @@ input:focus, textarea:focus, select:focus {
   /* 28px = TopNav logo height; --space-3 = .header vertical padding. Keep in sync. */
   --topnav-height: calc(28px + 2 * var(--space-3));
 
+  /* Two measures, as NLDD separates them: a shell constraint and a reading
+   * measure. --content-max-width caps the app shell (card list, search row,
+   * modal) - NLDD's own is 1280px (--semantics-page-sections-body-max-width);
+   * ours is narrower because an inbox is not a dashboard.
+   * --reading-measure caps rendered prose inside it, at NLDD's own value. */
   --content-max-width: 58rem;
+  --reading-measure: var(--primitives-area-720);
 }
 
 nldd-menu {

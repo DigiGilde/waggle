@@ -591,7 +591,9 @@ const isDimmed = computed(() => {
 }
 
 .message {
-  color: var(--semantics-content-color);
+  color: var(--semantics-content-color);  /* Reading measure: prose stops at NLDD's 720px even when the card is wider. */
+  max-width: var(--reading-measure);
+
   line-height: var(--primitives-line-height-snug);
   word-wrap: break-word;
   overflow-wrap: anywhere;
@@ -764,6 +766,8 @@ const isDimmed = computed(() => {
 .rowAction:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .rowBody {
+  /* Reading measure: prose stops at NLDD's 720px even when the card is wider. */
+  max-width: var(--reading-measure);
   position: relative;
   line-height: var(--primitives-line-height-snug);
   color: var(--semantics-content-color);

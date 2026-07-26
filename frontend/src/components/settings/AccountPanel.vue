@@ -577,7 +577,7 @@ const errorMessage = computed(() => {
 
 .meta {
   color: var(--semantics-content-color);
-  font-size: var(--primitives-font-size-90);
+  font-size: var(--primitives-font-size-80);
   margin: 0;
 }
 

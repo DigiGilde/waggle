@@ -549,6 +549,8 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 
 .message {
+  /* Reading measure: prose stops at NLDD's 720px even when the card is wider. */
+  max-width: var(--reading-measure);
   line-height: var(--primitives-line-height-snug);
   color: var(--semantics-content-color);
   word-wrap: break-word;
