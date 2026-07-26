@@ -485,6 +485,21 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   Lit elements that do not boot in happy-dom. Test by dispatching a
   `CustomEvent('change', { detail: { value/checked, ... } })` straight at the host
   element - the Vue listener picks up `detail`.
+- **Events do not reliably bubble through an `nldd-*` ancestor in happy-dom**:
+  dispatching on a light-DOM descendant and expecting a listener on the custom
+  element above it to fire is flaky (measured on happy-dom 20.11.1: ~20% failures
+  on a cold vitest cache, with the listener demonstrably attached and the custom
+  element demonstrably an ancestor). Dispatch on the element that carries the
+  handler instead, and say in a comment why. Suspect this first when a test
+  passes on re-run - a cold cache makes it far more likely, so
+  `rm -rf node_modules/.vite` between runs is the way to reproduce.
+- **Props vs attributes on an `nldd-*` element**: Vue sets a *property* when the
+  custom element defines one and falls back to `setAttribute` when it does not.
+  The stubs in `src/test-setup.ts` are bare `HTMLElement`s, so a binding that
+  becomes `el.initials` in the browser shows up as `attributes('initials')` in a
+  test. Asserting on the attribute is fine, but it is testing the stub - do not
+  conclude the attribute exists in production. Register every new `nldd-*` tag in
+  `NLDD_TAGS` or Vue logs an unknown-element warning.
 - **NLDD web components in Playwright**: `fill()` does not work on a
   custom-element host (e.g. `<nldd-text-field>`). Pierce the shadow DOM with a
   chained locator: `page.locator('#id').locator('input').fill('...')`. The

@@ -192,7 +192,6 @@ function onRowKey(e: KeyboardEvent) {
 const expanded = ref(false);
 const clamped = ref(false);
 const bodyElRef = ref<HTMLElement | null>(null);
-const avatarError = ref(false);
 
 // Reading-list body element doubles as the mention-click delegation root.
 function setBodyEl(el: unknown) {
@@ -338,17 +337,15 @@ const isDimmed = computed(() => {
       </header>
 
       <div :class="$style.metaRow">
-        <img
-          v-if="meta.authorId && card.account_id && !avatarError"
-          :class="$style.avatarImg"
-          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`"
-          alt=""
-          loading="lazy"
-          @error="avatarError = true"
+        <nldd-avatar
+          size="20"
+          :src="meta.authorId && card.account_id
+            ? `/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
+            : undefined"
+          :name="sd.author_display_name || sd.author_username"
+          :initials="initials(sd.author_display_name || sd.author_username)"
+          decorative
         />
-        <span v-else :class="$style.avatar" aria-hidden="true">
-          {{ initials(sd.author_display_name || sd.author_username) }}
-        </span>
         <span :class="$style.author">{{ sd.author_display_name || sd.author_username }}</span>
         <span :class="$style.separator" aria-hidden="true">·</span>
         <span :class="$style.muted">{{ formatRelative(sd.posted_at) }}</span>
@@ -461,18 +458,15 @@ const isDimmed = computed(() => {
       </div>
 
       <div :class="$style.rowMeta">
-        <img
-          v-if="meta.authorId && card.account_id && !avatarError"
-          :class="$style.avatarImg"
-          :src="`/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`"
-          alt=""
-          v-bind="config.avatarSizeAttrs ? { width: '20', height: '20' } : {}"
-          loading="lazy"
-          @error="avatarError = true"
+        <nldd-avatar
+          size="20"
+          :src="meta.authorId && card.account_id
+            ? `/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
+            : undefined"
+          :name="meta.author"
+          :initials="initials(meta.author)"
+          decorative
         />
-        <span v-else :class="$style.avatar" aria-hidden="true">
-          {{ initials(meta.author) }}
-        </span>
         <span v-if="meta.author" :class="$style.rowAuthor">{{ meta.author }}</span>
         <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
         <span :class="$style.rowDate">
@@ -579,29 +573,6 @@ const isDimmed = computed(() => {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-}
-
-.avatar {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
-  font-size: 9px;
-  font-weight: var(--font-weight-bold);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.avatarImg {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  object-fit: cover;
-  flex-shrink: 0;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
 }
 
 .author {

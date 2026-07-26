@@ -14,7 +14,7 @@ vi.mock('../../api/hooks', () => ({
 }));
 
 // Stub mention resolution so the row mounts without a QueryClient (this
-// suite only exercises the avatar fallback).
+// suite only exercises the avatar props).
 vi.mock('../../api/mentions', () => ({
   useResolvedMentions: () => ({ data: { value: {} } }),
 }));
@@ -116,7 +116,7 @@ function mountRow(sd: MattermostSourceData, accountId: string | null = 'acc-1') 
   });
 }
 
-describe('CardRow reading-list avatar fallback', () => {
+describe('CardRow reading-list avatar', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(hooks.usePatchCard).mockReturnValue({
@@ -143,43 +143,43 @@ describe('CardRow reading-list avatar fallback', () => {
     } as unknown as ReturnType<typeof hooks.useAccounts>);
   });
 
-  it('renders the <img> when author_id is present and no error yet', () => {
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }));
-    const img = wrapper.find('img');
-    expect(img.exists()).toBe(true);
-    expect(img.attributes('width')).toBe('20');
-    expect(img.attributes('height')).toBe('20');
-    // Initials fallback must not render while the img is shown.
-    expect(wrapper.text()).not.toContain('SE');
-  });
+  // The image -> initials -> icon fallback now lives inside nldd-avatar, which
+  // is tested in the design system. What stays Waggle's responsibility is which
+  // props it hands over: a src only when both ids are available, and initials
+  // that survive a dead or absent image.
+  //
+  // These read attributes, which only works because nldd-avatar is a bare
+  // HTMLElement stub here: Vue writes a property when the custom element
+  // defines one and falls back to an attribute when it does not. In a real
+  // browser the same bindings land on el.initials / el.name.
 
-  it('renders the initials span immediately when author_id is absent (seed data)', () => {
-    const wrapper = mountRow(makeSourceData({ author_id: undefined }));
-    expect(wrapper.find('img').exists()).toBe(false);
-    expect(wrapper.text()).toContain('SE');
-  });
-
-  it('swaps to the initials span after the img error event (real MM avatar 404)', async () => {
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }));
-    const img = wrapper.find('img');
-    expect(img.exists()).toBe(true);
-
-    await img.trigger('error');
-
-    expect(wrapper.find('img').exists()).toBe(false);
-    expect(wrapper.text()).toContain('SE');
-  });
-
-  it('appends account_id to the avatar URL', () => {
+  it('passes the account-scoped avatar URL when both ids are present', () => {
     const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
-    const img = wrapper.find('img');
-    expect(img.attributes('src')).toContain('account_id=acc-1');
+    const avatar = wrapper.find('nldd-avatar');
+    expect(avatar.exists()).toBe(true);
+    expect(avatar.attributes('src')).toContain('/api/mm/avatar/u1');
+    expect(avatar.attributes('src')).toContain('account_id=acc-1');
   });
 
-  it('skips the avatar img when the card has no account_id', () => {
+  it('omits src when author_id is absent (seed data), leaving the initials', () => {
+    const wrapper = mountRow(makeSourceData({ author_id: undefined }));
+    const avatar = wrapper.find('nldd-avatar');
+    expect(avatar.attributes('src')).toBeUndefined();
+    expect(avatar.attributes('initials')).toBe('SE');
+  });
+
+  it('omits src when the card has no account_id', () => {
     const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), null);
-    expect(wrapper.find('img').exists()).toBe(false);
-    expect(wrapper.text()).toContain('SE');
+    const avatar = wrapper.find('nldd-avatar');
+    expect(avatar.attributes('src')).toBeUndefined();
+    expect(avatar.attributes('initials')).toBe('SE');
+  });
+
+  it('is decorative: the author name sits next to it as text', () => {
+    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
+    const avatar = wrapper.find('nldd-avatar');
+    expect(avatar.attributes('decorative')).toBeDefined();
+    expect(wrapper.text()).toContain(avatar.attributes('name'));
   });
 });
 

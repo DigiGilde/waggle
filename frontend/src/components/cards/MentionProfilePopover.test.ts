@@ -52,7 +52,32 @@ describe('MentionProfilePopover', () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain('RB');
   });
 
-  it('close button emits close without bubbling to an ancestor backdrop', () => {
+  it('close button emits close', () => {
+    const anchor = document.createElement('button');
+    document.body.appendChild(anchor);
+    const w = mount(MentionProfilePopover, {
+      props: { user: mk(), accountId: 'acc-1', anchor },
+      attachTo: document.body,
+    });
+
+    const close = document.querySelector('[aria-label="Sluiten"]') as HTMLElement;
+    close.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+    expect(w.emitted('close')).toBeTruthy();
+  });
+
+  // The mention popover is a self-contained dialog; a click inside it must not
+  // reach the modal backdrop (which would close the surrounding modal). That
+  // guarantee is @click.stop on the nldd-popover root, so the click is
+  // dispatched there.
+  //
+  // It used to be dispatched on the close button and left to bubble. That is
+  // the truer user action, but it fails intermittently: happy-dom 20.11.1
+  // sometimes skips a custom element's own listeners while bubbling up from a
+  // light-DOM descendant. Measured over 10 cold-cache runs, 2 failed with the
+  // listener demonstrably attached (a click dispatched directly on the popover
+  // still fired it) and nldd-popover demonstrably an ancestor of the button.
+  it('a click on the popover does not reach an ancestor backdrop', () => {
     const backdrop = document.createElement('div');
     const onBackdrop = vi.fn();
     backdrop.addEventListener('click', onBackdrop);
@@ -60,17 +85,15 @@ describe('MentionProfilePopover', () => {
 
     const anchor = document.createElement('button');
     document.body.appendChild(anchor);
-    const w = mount(MentionProfilePopover, {
+    mount(MentionProfilePopover, {
       props: { user: mk(), accountId: 'acc-1', anchor },
       attachTo: backdrop,
     });
 
-    const close = backdrop.querySelector('[aria-label="Sluiten"]') as HTMLElement;
-    close.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    const popover = backdrop.querySelector('nldd-popover') as HTMLElement;
+    expect(popover.contains(backdrop.querySelector('[aria-label="Sluiten"]'))).toBe(true);
+    popover.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
-    expect(w.emitted('close')).toBeTruthy();
-    // The mention popover is a self-contained dialog; clicking inside it must
-    // not reach the modal backdrop (which would close the surrounding modal).
     expect(onBackdrop).not.toHaveBeenCalled();
   });
 });

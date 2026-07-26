@@ -100,9 +100,6 @@ export interface CardRowConfig {
   /** 'anchor-and-button': clicking the card shell opens the card (inbox behavior).
    *  'anchor-only': only anchor/button elements open the card (reading-list). */
   openGuard: 'anchor-only' | 'anchor-and-button';
-  /** Whether to emit width/height="20" attributes on the avatar <img>.
-   *  ReadingListRow.test.ts asserts these; carry them into CardRow verbatim. */
-  avatarSizeAttrs: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -266,7 +263,6 @@ export const inboxCardRowConfig: CardRowConfig = {
   quickActions: inboxQuickActions,
   sourceIconSize: 'sm',
   openGuard: 'anchor-and-button',
-  avatarSizeAttrs: false,
 };
 
 export const readingListCardRowConfig: CardRowConfig = {
@@ -281,7 +277,6 @@ export const readingListCardRowConfig: CardRowConfig = {
   quickActions: readingListQuickActions,
   sourceIconSize: 'md',
   openGuard: 'anchor-only',
-  avatarSizeAttrs: true,
 };
 
 // ---------------------------------------------------------------------------

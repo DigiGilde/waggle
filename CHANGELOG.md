@@ -14,6 +14,11 @@ gedocumenteerd.
   en knoppen stonden verspreid op 10 tot 16px terwijl de pagina op 18px staat;
   ze volgen nu de basis. Compacte menu's houden bewust 16px aan, het formaat
   dat NLDD zelf voor dat soort oppervlakken gebruikt.
+- Het datumveld in de plan- en snooze-popover is weer 44px hoog (was 32px) en
+  even groot als het tijdveld ernaast.
+- De initialen-cirkel bij een auteur gebruikt nu `nldd-avatar` in plaats van
+  eigen CSS met een 9px-lettertje; een kapotte profielfoto valt vanzelf terug
+  op de initialen.
 - De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
   dat in een web-component zit (zoals het Mattermost-token-veld); losse-letter-
   sneltoetsen respecteren nu ook de shadow-DOM (WCAG 2.1.4).
