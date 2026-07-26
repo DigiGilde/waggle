@@ -71,7 +71,7 @@ function onConfirmModalDownload() {
     >
       <!-- The page's `.body nldd-card > *` gap rule only reaches .panel; this
            wrapper restores the vertical rhythm for the content one level down. -->
-      <div :class="$style.stack">
+      <nldd-container layout="stack" gap="16">
         <nldd-title :size="5">
           <h3>Exporteren</h3>
         </nldd-title>
@@ -80,20 +80,17 @@ function onConfirmModalDownload() {
           Je Mattermost-token komt niet in de export, andere instellingen wel.
         </p>
 
-        <div :class="$style.checkboxWithHelp">
+        <!-- No label on the form-field: nldd-checkbox-field renders its own. -->
+        <nldd-form-field>
           <nldd-checkbox-field
             label="Versleutel met herstelcode"
             :checked="encrypt"
-            aria-describedby="encrypt-help"
             @change="(e: Event) => encrypt = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
           />
-          <p
-            id="encrypt-help"
-            :class="$style.help"
-          >
+          <nldd-form-field-help-text>
             Het bestand wordt versleuteld met een eenmalig getoonde herstelcode. Zonder die code kun je het bestand later niet meer importeren.
-          </p>
-        </div>
+          </nldd-form-field-help-text>
+        </nldd-form-field>
 
         <nldd-button-group orientation="horizontal">
           <nldd-button
@@ -104,14 +101,12 @@ function onConfirmModalDownload() {
           />
         </nldd-button-group>
 
-        <p
+        <nldd-banner
           v-if="error"
-          :class="$style.error"
-          role="alert"
-        >
-          {{ error }}
-        </p>
-      </div>
+          variant="critical"
+          :text="error"
+        />
+      </nldd-container>
     </nldd-activity-indicator>
 
     <RecoveryKeyModal
@@ -128,40 +123,8 @@ function onConfirmModalDownload() {
   position: relative;
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
-}
-
 .body {
-  color: var(--semantics-content-color);
   margin: 0;
 }
 
-.help {
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
-  margin: 0;
-}
-
-.checkboxWithHelp {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-4);
-}
-
-.checkboxRow {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  cursor: pointer;
-}
-
-.error {
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--color-danger-bg);
-  color: var(--semantics-content-critical-color);
-  border-radius: var(--primitives-corner-radius-sm);
-}
 </style>

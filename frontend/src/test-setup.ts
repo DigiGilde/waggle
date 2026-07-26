@@ -19,6 +19,7 @@ const NLDD_TAGS = [
   'nldd-list', 'nldd-list-item', 'nldd-cells', 'nldd-menu', 'nldd-tooltip',
   'nldd-icon', 'nldd-title', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',
   'nldd-avatar',
+  'nldd-banner', 'nldd-form-field-help-text', 'nldd-activity-indicator',
 ];
 
 class NlddStub extends HTMLElement {}

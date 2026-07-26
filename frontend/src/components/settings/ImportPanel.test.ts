@@ -83,7 +83,9 @@ describe('ImportPanel', () => {
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.text()).toContain('Het bestand is geen geldige JSON.');
+    // The message is a text attribute on nldd-banner now, not slotted content.
+    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
+      .toBe('Het bestand is geen geldige JSON.');
     const startBtn = wrapper.find('nldd-button[variant="primary"]');
     const disabled = startBtn.attributes('disabled');
     expect(disabled === '' || disabled === 'true').toBe(true);
@@ -97,7 +99,8 @@ describe('ImportPanel', () => {
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.text()).toContain('Dit lijkt geen Waggle-export.');
+    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
+      .toBe('Dit lijkt geen Waggle-export.');
     const startBtn = wrapper.find('nldd-button[variant="primary"]');
     const disabled = startBtn.attributes('disabled');
     expect(disabled === '' || disabled === 'true').toBe(true);
@@ -225,6 +228,11 @@ describe('ImportPanel', () => {
     // Setting-keys worden gehumaniseerd: theme -> Thema, light -> Licht, dark -> Donker.
     expect(wrapper.text()).toContain('Thema');
     expect(wrapper.text()).toContain('Donker');
+
+    // The row checkbox must be reachable by the name a user sees, not by the
+    // raw settings key: aria-label overrides the neighbouring <label>.
+    const rowCheckbox = wrapper.find('tbody input[type="checkbox"]');
+    expect(rowCheckbox.attributes('aria-label')).toBe('Toepassen: Thema');
   });
 
   it('replace mode shows warning in preview', async () => {

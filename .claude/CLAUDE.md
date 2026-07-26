@@ -235,12 +235,21 @@ button rows.
 
 Two things the skill does not cover, because they are about our code:
 
-- **NLDD's content colour is not pure black.** It is
-  `var(--semantics-content-color)`, `oklch(0.348 0.02 257.4)`. A `<p>` with no
-  colour rule falls back to `rgb(0,0,0)`, which is darker than every NLDD
-  component beside it and visibly out of tune. Set the token explicitly when you
-  override NLDD-conforming text; use `--semantics-content-secondary-color` for
-  metadata.
+- **The content colour inherits; do not restate it.** NLDD's content colour is
+  `var(--semantics-content-color)`, `oklch(0.348 0.02 257.4)`, and it is not pure
+  black. But you do not need a colour rule to get it: `base.css` sets it on
+  `body` and every element inherits. Measured on a `<p>` whose only rule is
+  `margin: 0` - it resolves to the token, not to `rgb(0,0,0)`.
+
+  NLDD does **not** supply this. Its `reset.css` and `global.css` contain zero
+  colour declarations, exactly as they ship no document font, so the `color` line
+  on `body` is load-bearing for the same reason the `font` line is (see
+  "Two rules that look deletable and are not").
+
+  Reach for `--semantics-content-secondary-color` only for text that labels other
+  text: timestamps, counts, channel and author names, file sub-labels. Not for a
+  sentence the user reads. A greyed-out warning is the bug this rule exists to
+  prevent.
 - **`<h2 slot="header">` on a child of an NLDD component is valid** - they are
   Lit web components, not Vue ones. Vue's `vue/no-deprecated-slot-attribute` is
   disabled for `nldd-*` parents in `eslint.config.js`.

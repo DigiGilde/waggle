@@ -48,8 +48,10 @@ describe('RecoveryKeyModal', () => {
         onCancel: vi.fn(),
       },
     });
-    const checkbox = wrapper.find('input[type="checkbox"]');
-    expect((checkbox.element as HTMLInputElement).checked).toBe(false);
+    // nldd-checkbox-field is a bare stub here: :checked lands as an attribute.
+    const checkbox = wrapper.find('nldd-checkbox-field');
+    const checkedAttr = checkbox.attributes('checked');
+    expect(checkedAttr === undefined || checkedAttr === 'false').toBe(true);
 
     const copyBtn = wrapper.find('nldd-button[variant="neutral-tinted"]');
     await copyBtn.trigger('click');
@@ -71,9 +73,12 @@ describe('RecoveryKeyModal', () => {
         onCancel: vi.fn(),
       },
     });
-    const checkbox = wrapper.find('input[type="checkbox"]');
-    await checkbox.setValue(true);
-    await checkbox.trigger('change');
+    // Dispatch on the host that carries the handler: events do not reliably
+    // bubble through an nldd-* ancestor in happy-dom.
+    const checkbox = wrapper.find('nldd-checkbox-field');
+    checkbox.element.dispatchEvent(
+      new CustomEvent('change', { detail: { checked: true, value: '' }, bubbles: true }),
+    );
     await wrapper.vm.$nextTick();
 
     const downloadBtn = wrapper.find('nldd-button[text="Download bestand"]');

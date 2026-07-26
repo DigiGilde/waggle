@@ -234,18 +234,20 @@ const errorMessage = computed(() => {
 </script>
 
 <template>
-  <div :class="$style.root">
+  <nldd-container layout="stack" gap="16">
     <nldd-title :size="5">
       <h3>Mattermost-servers</h3>
-      <p slot="subtitle" :class="$style.meta">
-        <template v-if="hasAccounts">
-          Verbind een of meer Mattermost-servers om saved-berichten op te halen.
-        </template>
-        <template v-else>
-          Nog niet verbonden - voeg een token toe om te starten.
-        </template>
-      </p>
     </nldd-title>
+    <!-- Not slot="subtitle": nldd-title hard-codes that slot to the secondary
+         colour with !important, and this is an instruction, not a label. -->
+    <p :class="$style.lead">
+      <template v-if="hasAccounts">
+        Verbind een of meer Mattermost-servers om saved-berichten op te halen.
+      </template>
+      <template v-else>
+        Nog niet verbonden - voeg een token toe om te starten.
+      </template>
+    </p>
 
     <p v-if="isLoading" :class="$style.meta">Laden...</p>
 
@@ -312,7 +314,7 @@ const errorMessage = computed(() => {
             />
           </nldd-form-field>
 
-          <nldd-form-field label="Basis-URL (optioneel)">
+          <nldd-form-field label="Basis-URL" :optional="true">
             <nldd-text-field
               :value="baseUrl"
               placeholder="https://digilab.overheid.nl/chat"
@@ -321,7 +323,7 @@ const errorMessage = computed(() => {
             />
           </nldd-form-field>
 
-          <nldd-form-field label="Label (optioneel)">
+          <nldd-form-field label="Label" :optional="true">
             <nldd-text-field
               :value="label"
               placeholder="bijv. Werk of Digilab"
@@ -330,12 +332,11 @@ const errorMessage = computed(() => {
             />
           </nldd-form-field>
 
-          <div role="alert" :class="$style.alertRegion">
-            <div v-if="errorMessage" :class="$style.error">
-              <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
-              <span>{{ errorMessage }}</span>
-            </div>
-          </div>
+          <nldd-banner
+            v-if="errorMessage"
+            variant="critical"
+            :text="errorMessage"
+          />
 
           <nldd-button-group orientation="horizontal">
             <nldd-button
@@ -391,7 +392,7 @@ const errorMessage = computed(() => {
         </nldd-form-field>
       </Hint>
 
-      <nldd-form-field label="Basis-URL (optioneel)">
+      <nldd-form-field label="Basis-URL" :optional="true">
         <nldd-text-field
           :value="baseUrl"
           placeholder="https://digilab.overheid.nl/chat"
@@ -400,7 +401,7 @@ const errorMessage = computed(() => {
         />
       </nldd-form-field>
 
-      <nldd-form-field label="Label (optioneel)">
+      <nldd-form-field label="Label" :optional="true">
         <nldd-text-field
           :value="label"
           placeholder="bijv. Werk of Digilab"
@@ -409,17 +410,11 @@ const errorMessage = computed(() => {
         />
       </nldd-form-field>
 
-      <!-- Always-in-DOM alert region. role=alert (implicitly assertive -
-           no explicit aria-live, which would conflict) is present at
-           hydration so screen readers register the live region up front;
-           the error itself toggles via v-if inside the wrapper.
-           WCAG 2.1 4.1.3. -->
-      <div role="alert" :class="$style.alertRegion">
-        <div v-if="errorMessage" :class="$style.error">
-          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
-          <span>{{ errorMessage }}</span>
-        </div>
-      </div>
+      <nldd-banner
+        v-if="errorMessage"
+        variant="critical"
+        :text="errorMessage"
+      />
 
       <nldd-button-group orientation="horizontal">
         <nldd-button
@@ -446,7 +441,7 @@ const errorMessage = computed(() => {
       accessible-label="Mattermost-koppeling verwijderen?"
       @close="closeDisconnectDialog"
     >
-      <div :class="$style.disconnectBody">
+      <nldd-container layout="stack" gap="12" :class="$style.disconnectBody">
         <nldd-title :size="5">
           <h2>Mattermost-koppeling verwijderen?</h2>
         </nldd-title>
@@ -457,7 +452,7 @@ const errorMessage = computed(() => {
           niet ongedaan maken. Berichten van andere servers blijven staan.
           Je kunt deze server later opnieuw koppelen.
         </p>
-      </div>
+      </nldd-container>
 
       <nldd-button
         slot="actions"
@@ -476,7 +471,7 @@ const errorMessage = computed(() => {
     <!-- Token help: collapsible explanation with steps. Chevron-expand
          pattern identical to the collapsible section headers. Default
          open when there is no server yet, closed once a server is added. -->
-    <div :class="$style.help">
+    <nldd-box background="tinted">
       <button
         type="button"
         :class="$style.helpSummary"
@@ -488,7 +483,7 @@ const errorMessage = computed(() => {
         <nldd-icon v-else name="chevron-right-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
         <span>Hoe kom ik aan een Mattermost-token?</span>
       </button>
-      <div v-if="helpOpen" id="mm-token-help" :class="$style.helpBody">
+      <nldd-container layout="stack" gap="12" v-if="helpOpen" id="mm-token-help" :class="$style.helpBody">
         <p>
           Log eerst in op je Mattermost-omgeving in de browser.
           <template v-if="loginUrl">
@@ -497,7 +492,9 @@ const errorMessage = computed(() => {
           </template>
         </p>
 
-        <h4 :class="$style.helpRoute">Route A - via je accountinstellingen</h4>
+        <nldd-title :size="5" :class="$style.helpRoute">
+          <h4>Route A - via je accountinstellingen</h4>
+        </nldd-title>
         <ol :class="$style.helpSteps">
           <li>Klik linksboven op je profielfoto en kies <strong>Profiel</strong>.</li>
           <li>
@@ -534,7 +531,9 @@ const errorMessage = computed(() => {
           je de optie niet? Gebruik dan route B.
         </p>
 
-        <h4 :class="$style.helpRoute">Route B - via een browser-cookie</h4>
+        <nldd-title :size="5" :class="$style.helpRoute">
+          <h4>Route B - via een browser-cookie</h4>
+        </nldd-title>
         <p>
           Werkt op Mattermost-omgevingen waar persoonlijke tokens
           uitgeschakeld zijn. Je gebruikt de sessie-cookie uit je ingelogde
@@ -564,21 +563,21 @@ const errorMessage = computed(() => {
         <p :class="$style.helpNote">
           Je token wordt versleuteld opgeslagen in Waggle.
         </p>
-      </div>
-    </div>
-  </div>
+      </nldd-container>
+    </nldd-box>
+  </nldd-container>
 </template>
 
 <style module>
 
-.root {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
+
+.lead {
+  margin: 0;
 }
 
+/* "Laden..." - a status that labels the list below it, not a sentence. */
 .meta {
-  color: var(--semantics-content-color);
+  color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
   margin: 0;
 }
@@ -611,7 +610,6 @@ const errorMessage = computed(() => {
 
 .serverMeta {
   margin: 0;
-  color: var(--semantics-content-secondary-color);
 }
 
 .warning {
@@ -627,31 +625,18 @@ const errorMessage = computed(() => {
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--primitives-space-12);
+  gap: var(--semantics-forms-gap-tight);
 }
 
 /* Empty alert region drops out of the flex flow so it doesn't add a gap
  * above the buttons when there is no error to show. */
-.alertRegion:empty { display: none; }
 
-.error {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--color-danger-bg);
-  color: var(--semantics-content-critical-color);
-  border-radius: var(--primitives-corner-radius-sm);
-}
 
 .disconnectDialog {
   --semantics-overlays-corner-radius: var(--primitives-corner-radius-md);
 }
 
 .disconnectBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-12);
   width: 100%;
   text-align: left;
 }
@@ -660,14 +645,6 @@ const errorMessage = computed(() => {
   margin: 0;
   color: var(--semantics-content-color);
   line-height: var(--primitives-line-height-snug);
-}
-
-.help {
-  margin-top: var(--primitives-space-8);
-  background: var(--semantics-surfaces-tinted-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
-  padding: var(--primitives-space-12) var(--primitives-space-16);
 }
 
 .helpSummary {
@@ -695,19 +672,13 @@ const errorMessage = computed(() => {
 
 .helpBody {
   margin-top: var(--primitives-space-12);
-  color: var(--semantics-content-color);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-12);
 }
 
+
+/* The container gap is uniform, but a heading needs more room before it than
+ * after. This is the one place a margin is right rather than double spacing. */
 .helpRoute {
-  margin: var(--primitives-space-8) 0 0 0;
-  font-size: var(--primitives-font-size-80);
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-color);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  margin-top: var(--primitives-space-16);
 }
 
 .helpSteps {
@@ -724,7 +695,6 @@ const errorMessage = computed(() => {
 
 .helpNote {
   margin: 0;
-  color: var(--semantics-content-secondary-color);
 }
 
 .helpLink {

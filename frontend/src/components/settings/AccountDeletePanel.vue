@@ -84,9 +84,16 @@ watch(showModal, async (open) => {
   if (el.updateComplete) await el.updateComplete;
   el.show();
   await nextTick();
-  const checkboxHost = firstCheckboxRef.value as HTMLElement | null;
-  const checkbox = checkboxHost?.shadowRoot?.querySelector<HTMLInputElement>('input[type="checkbox"]');
-  checkbox?.focus();
+  // Two shadow roots deep: nldd-checkbox-field wraps nldd-checkbox, and only
+  // that inner element owns the native input. Neither exposes focus() or
+  // delegatesFocus, and each schedules its first update on its own microtask,
+  // so both updateComplete awaits are needed before the roots exist.
+  type LitHost = HTMLElement & { updateComplete?: Promise<unknown> };
+  const host = firstCheckboxRef.value as LitHost | null;
+  if (host?.updateComplete) await host.updateComplete;
+  const inner = host?.shadowRoot?.querySelector('nldd-checkbox') as LitHost | null;
+  if (inner?.updateComplete) await inner.updateComplete;
+  inner?.shadowRoot?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
 });
 </script>
 
@@ -113,7 +120,7 @@ watch(showModal, async (open) => {
       accessible-label="Account verwijderen bevestigen"
       @close="closeModal"
     >
-      <div :class="$style.modalBody">
+      <nldd-container layout="stack" gap="16" :class="$style.modalBody">
         <nldd-title :size="3">
           <h2>Weet je het zeker?</h2>
         </nldd-title>
@@ -145,18 +152,19 @@ watch(showModal, async (open) => {
             id="confirm-email"
             type="email"
             autocomplete="off"
-            spellcheck="false"
+            no-spellcheck
             :value="typedEmail"
             :placeholder="userEmail"
             @input="(e: CustomEvent<{ value: string }>) => typedEmail = e.detail.value"
           />
         </nldd-form-field>
 
-        <div v-if="error" :class="$style.error" role="alert">
-          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
-          <span>{{ error }}</span>
-        </div>
-      </div>
+        <nldd-banner
+          v-if="error"
+          variant="critical"
+          :text="error"
+        />
+      </nldd-container>
 
       <nldd-button
         slot="actions"
@@ -182,7 +190,6 @@ watch(showModal, async (open) => {
 
 <style module>
 .body {
-  color: var(--semantics-content-color);
   margin: 0;
 }
 
@@ -191,16 +198,12 @@ watch(showModal, async (open) => {
 }
 
 .modalBody {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
   width: 100%;
   text-align: left;
 }
 
 .modalLead {
   margin: 0;
-  color: var(--semantics-content-color);
 }
 
 /* Reset native fieldset chrome - we use it purely for accessible-grouping
@@ -215,14 +218,4 @@ watch(showModal, async (open) => {
   gap: var(--primitives-space-16);
 }
 
-.error {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--primitives-space-8);
-  margin: 0;
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--color-danger-bg);
-  color: var(--semantics-content-critical-color);
-  border-radius: var(--primitives-corner-radius-sm);
-}
 </style>

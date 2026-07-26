@@ -26,6 +26,7 @@ const putSettings = usePutSettings();
             :value="settings.data.value"
             :on-change="(patch) => putSettings.mutate(patch)"
             :pending="putSettings.isPending.value"
+            :failed="putSettings.isError.value"
           />
         </nldd-card>
       </nldd-simple-section>

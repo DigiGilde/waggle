@@ -74,6 +74,10 @@ describe('ExportPanel', () => {
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+    // nldd-banner derives role="alert" from variant at runtime; the happy-dom
+    // stub never boots, so assert on what we hand it.
+    const banner = wrapper.find('nldd-banner[variant="critical"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.attributes('text')).toBe('Export mislukt');
   });
 });

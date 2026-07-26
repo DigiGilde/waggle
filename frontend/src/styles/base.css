@@ -126,6 +126,17 @@ nldd-menu:popover-open {
  * spacer-aligned and deliberately starts at 16px, so 12px cannot go through
  * `nldd-icon size=`. */
 
+/* An nldd-container lays its children out with `gap`. A UA margin does not know
+ * that and simply adds to it, so a <p> or <ul> in a container spaces wider than
+ * the container declares. NLDD's own reset would have handled this, but it is
+ * scoped to `html:has(nldd-app-view)` and we do not use that shell.
+ *
+ * Specificity is deliberate: this is (0,0,1), so any class - `.visually-hidden`
+ * and its -1px clip margins in particular - still wins. */
+nldd-container > * {
+  margin: 0;
+}
+
 .font-mono {
   font-family: ui-monospace, monospace;
 }

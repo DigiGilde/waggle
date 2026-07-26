@@ -141,7 +141,9 @@ describe('AccountPanel', () => {
     await submitBtn.trigger('click');
 
     expect(wrapper.emitted('connected')).toBeFalsy();
-    expect(wrapper.text()).toContain('Token is ongeldig');
+    // The message is a text attribute on nldd-banner now, not slotted content.
+    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
+      .toContain('Token is ongeldig');
   });
 
   it('renders a list with one row per connected server', () => {

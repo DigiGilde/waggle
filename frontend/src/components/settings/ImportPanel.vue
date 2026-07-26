@@ -259,7 +259,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
       :text="step === 'select' ? 'Controleren...' : 'Importeren...'"
     >
       <!-- Restores the vertical rhythm the page gap-rule can't reach here. -->
-      <div :class="$style.stack">
+      <nldd-container layout="stack" gap="16">
         <nldd-title :size="5">
           <h3>Importeren</h3>
         </nldd-title>
@@ -306,13 +306,11 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             {{ fileName ? `Bestand geselecteerd: ${fileName}` : '' }}
           </div>
 
-          <p
+          <nldd-banner
             v-if="error"
-            :class="$style.error"
-            role="alert"
-          >
-            {{ error }}
-          </p>
+            variant="critical"
+            :text="error"
+          />
 
           <template v-if="showRecoveryKeyField">
             <label for="import-recovery-key">Herstelcode</label>
@@ -450,7 +448,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
                     <input
                       :id="`apply-${entry.key}`"
                       type="checkbox"
-                      :aria-label="`Toepassen: ${entry.key}`"
+                      :aria-label="`Toepassen: ${settingLabel(entry.key)}`"
                       :checked="applySettings.includes(entry.key)"
                       :disabled="pending"
                       @change="(e: Event) => toggleApplySetting(entry.key, (e.target as HTMLInputElement).checked)"
@@ -466,28 +464,25 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             </table>
           </div>
 
-          <template v-if="effectiveMode === 'replace' && !isEmpty">
-            <p>
-              Typ <strong>{{ REPLACE_CONFIRM_TEXT }}</strong> om te bevestigen.
-            </p>
+          <nldd-form-field
+            v-if="effectiveMode === 'replace' && !isEmpty"
+            :label="`Typ ${REPLACE_CONFIRM_TEXT} om te bevestigen.`"
+          >
             <nldd-text-field
               id="replace-confirm-input"
-              :accessible-label="`Typ ${REPLACE_CONFIRM_TEXT} om te bevestigen`"
               autocapitalize="characters"
               autocomplete="off"
               :value="replaceConfirm"
               :disabled="pending"
               @input="(e: CustomEvent<{ value: string }>) => replaceConfirm = e.detail?.value ?? (e.target as HTMLInputElement).value"
             />
-          </template>
+          </nldd-form-field>
 
-          <p
+          <nldd-banner
             v-if="error"
-            :class="$style.error"
-            role="alert"
-          >
-            {{ error }}
-          </p>
+            variant="critical"
+            :text="error"
+          />
 
           <nldd-button-group orientation="horizontal">
             <nldd-button
@@ -539,7 +534,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             />
           </nldd-button-group>
         </template>
-      </div>
+      </nldd-container>
     </nldd-activity-indicator>
   </div>
 </template>
@@ -549,15 +544,9 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   position: relative;
 }
 
-.stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
-}
 
 .stepIndicator {
   font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
   margin: 0;
 }
 
@@ -631,17 +620,8 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
 .dropHint {
   font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
 }
 
-.fieldset {
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-4);
-}
 
 .summaryHeading {
   font-weight: var(--primitives-font-weight-body-bold);
@@ -664,17 +644,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   font-weight: var(--primitives-font-weight-body-bold);
 }
 
-.legend {
-  padding: 0 var(--primitives-space-4);
-  font-weight: var(--primitives-font-weight-body-bold);
-}
 
-.radioLabel {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  cursor: pointer;
-}
 
 .diffTable {
   width: 100%;
@@ -698,10 +668,4 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   gap: var(--primitives-space-8);
 }
 
-.error {
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--color-danger-bg);
-  color: var(--semantics-content-critical-color);
-  border-radius: var(--primitives-corner-radius-sm);
-}
 </style>

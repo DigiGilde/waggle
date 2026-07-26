@@ -89,19 +89,20 @@ function handleXClick() {
     accessible-label="Herstelcode opslaan"
     @close="handleClose"
   >
-    <div :class="$style.body">
+    <nldd-container layout="stack" gap="20" :class="$style.body">
       <div :class="$style.header">
         <nldd-title :size="5" :class="$style.title">
           <h2>Hier is je herstelcode</h2>
         </nldd-title>
-        <button
-          type="button"
+        <nldd-icon-button
           :class="$style.closeBtn"
-          aria-label="Sluiten"
+          variant="neutral-transparent"
+          size="sm"
+          icon="dismiss"
+          accessible-label="Sluiten"
+          tooltip-timing="never"
           @click="handleXClick"
-        >
-          <nldd-icon name="dismiss" size="20" aria-hidden="true" />
-        </button>
+        />
       </div>
 
       <p :class="$style.supportingText">
@@ -124,15 +125,12 @@ function handleXClick() {
         </span>
       </div>
 
-      <label :class="$style.checkboxRow">
-        <input
-          type="checkbox"
-          :checked="confirmed"
-          @change="(e: Event) => confirmed = (e.target as HTMLInputElement).checked"
-        />
-        <span>Ik heb de herstelcode opgeslagen</span>
-      </label>
-    </div>
+      <nldd-checkbox-field
+        label="Ik heb de herstelcode opgeslagen"
+        :checked="confirmed"
+        @change="(e: Event) => confirmed = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
+      />
+    </nldd-container>
 
     <textarea
       ref="fallbackCopyRef"
@@ -164,9 +162,6 @@ function handleXClick() {
  * the body wrapper provides vertical rhythm between header / explanation /
  * key-box / copy-row / checkbox so they don't collapse against each other. */
 .body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-20);
   width: 100%;
   text-align: left;
 }
@@ -185,26 +180,12 @@ function handleXClick() {
 }
 
 .closeBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  padding: var(--primitives-space-4);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
-  cursor: pointer;
+  /* .header is a flex row with .title at flex:1; the button must not shrink. */
   flex-shrink: 0;
-}
-.closeBtn:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
 }
 
 .supportingText {
   margin: 0;
-  color: var(--semantics-content-secondary-color);
-  line-height: var(--primitives-line-height-snug);
 }
 
 .keyBox {
@@ -212,9 +193,7 @@ function handleXClick() {
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
   padding: var(--primitives-space-16);
-  font-family: var(--font-mono);
-  font-size: var(--primitives-font-size-80);
-  line-height: var(--primitives-line-height-snug);
+  font: var(--primitives-font-monospace-sm-regular-snug);
   word-break: break-all;
   border-radius: var(--primitives-corner-radius-sm);
   display: block;
@@ -234,24 +213,7 @@ function handleXClick() {
   min-height: 1em;
 }
 
-.checkboxRow {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  color: var(--semantics-content-color);
-  cursor: pointer;
-  padding: var(--primitives-space-8) 0;
-  user-select: none;
-}
 
-.checkboxRow input[type="checkbox"] {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  cursor: pointer;
-  flex-shrink: 0;
-  accent-color: var(--semantics-links-color);
-}
 
 /* Hidden textarea kept inside the modal slot so document.execCommand('copy')
  * can target it while the modal is open in the top-layer (see handleCopy). */

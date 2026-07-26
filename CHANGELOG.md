@@ -11,6 +11,17 @@ gedocumenteerd.
   zelf hebt gegeven; dat was alleen aan de kleur te zien.
 - De kaartdetail-modal markeert het paneel zelf als dialoog in plaats van de
   achtergrondlaag, zodat een schermlezer de juiste grens aanhoudt.
+- Instellingen gebruikt nu overal dezelfde opbouw voor een veld: label, hint
+  en foutmelding komen uit NLDD. Hints worden daardoor ook echt voorgelezen;
+  ze waren eerder alleen zichtbaar.
+- Een mislukte opslag bij Voorkeuren was volledig stil en is nu zichtbaar.
+  Een thema dat niet opgeslagen kon worden draait ook weer terug.
+- De vinkjes in de import-tabel heten nu hetzelfde als hun zichtbare label
+  ("Toepassen: Thema" in plaats van "Toepassen: theme"), zodat je ze met
+  spraakbediening kunt aanwijzen.
+- Bij "Account verwijderen" springt de focus nu echt naar het eerste vinkje;
+  dat was de bedoeling maar gebeurde niet. Het e-mailveld doet geen
+  spellingscontrole meer.
 - Lopende tekst heeft meer ruimte tussen de regels (regelafstand 1.5 in plaats
   van 1.125). De pagina stond op NLDD's preset voor eenregelige invoervelden;
   nu op de preset die NLDD zelf voor lopende tekst gebruikt.
