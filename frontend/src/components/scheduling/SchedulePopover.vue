@@ -76,12 +76,10 @@ const completionHint = computed(() =>
             :checked="abortOnChange"
             @change="(e) => abortOnChange = (e.target as HTMLInputElement).checked"
           />
-          <span>
-            Annuleer als de thread verandert
-            <small :class="$style.optionHint">
-              Afgebroken berichten zie je terug in &lsquo;Wacht op verzending&rsquo;
-            </small>
-          </span>
+          <span>Annuleer als de thread verandert</span>
+          <small :class="$style.optionHint">
+            Afgebroken berichten zie je terug in &lsquo;Wacht op verzending&rsquo;
+          </small>
         </label>
         <label :class="$style.optionLabel">
           <input
@@ -89,10 +87,8 @@ const completionHint = computed(() =>
             :checked="markDoneOnSend"
             @change="(e) => markDoneOnSend = (e.target as HTMLInputElement).checked"
           />
-          <span>
-            {{ completionLabel }}
-            <small :class="$style.optionHint">{{ completionHint }}</small>
-          </span>
+          <span>{{ completionLabel }}</span>
+          <small :class="$style.optionHint">{{ completionHint }}</small>
         </label>
       </div>
     </template>
@@ -107,18 +103,25 @@ const completionHint = computed(() =>
 }
 
 .optionLabel {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--primitives-space-8);
+  /* Grid rather than flex: the checkbox centres against the label row, and the
+     hint sits under the label instead of under the checkbox. This used to be
+     flex-start plus margin-top: 3px on the input - a number tuned to a 14px
+     label, which stopped lining up when the popover moved to 16px. */
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: var(--primitives-space-8);
   cursor: pointer;
   padding: 0;
 }
 
 .optionLabel input {
-  margin-top: 3px;
+  margin: 0;
 }
 
 .optionHint {
+  /* Second row, second column: under the label, not under the checkbox. */
+  grid-column: 2;
   display: block;
   font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
