@@ -81,10 +81,10 @@ const putSettings = usePutSettings();
 /* nldd-card delegates padding/layout to its slot content. Apply a uniform
    padding + flex-stack to whatever each card on this page wraps. */
 .body nldd-card > * {
-  padding: var(--space-6);
+  padding: var(--primitives-space-24);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 .section {

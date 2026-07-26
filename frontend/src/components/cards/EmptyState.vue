@@ -28,7 +28,7 @@ const router = useRouter();
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: var(--space-16) var(--space-4) var(--space-8);
+  padding: var(--primitives-space-64) var(--primitives-space-16) var(--primitives-space-32);
 }
 
 .content {
@@ -36,13 +36,13 @@ const router = useRouter();
   text-align: center;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
   align-items: center;
 }
 
 .title {
   font-size: var(--primitives-font-size-300);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .subtitle {

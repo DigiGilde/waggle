@@ -20,6 +20,11 @@ gedocumenteerd.
   lettertjes van 9 en 10px; een kapotte profielfoto valt vanzelf terug op de
   initialen. Daarmee staat er nergens in de app nog een hardgecodeerde
   lettergrootte.
+- Waggle heeft bijna geen eigen ontwerp-tokens meer: spacing, hoekafronding,
+  letterdiktes, schaduwen, focus-ring en overgangen komen nu uit NLDD in plaats
+  van uit een eigen reeks ernaast. Vetgedrukte tekst wordt daardoor iets minder
+  zwaar (600 in plaats van 700, wat NLDD zelf ook aanhoudt) en sommige hoeken
+  iets ronder.
 - Ook kleine tekst (tijdstempels, tellers, kanaal- en auteursnaam) volgt nu
   NLDD's schaal. Waggle had een eigen reeks lettergroottes die er maar op twee
   van de zeven stappen mee samenviel; die is opgeheven.

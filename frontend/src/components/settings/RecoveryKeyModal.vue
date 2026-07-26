@@ -164,7 +164,7 @@ function handleXClick() {
 .body {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--primitives-space-20);
   width: 100%;
   text-align: left;
 }
@@ -173,13 +173,13 @@ function handleXClick() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
 }
 
 .title {
   margin: 0;
   font-size: var(--primitives-font-size-200);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   line-height: var(--primitives-line-height-tight);
   flex: 1;
@@ -192,8 +192,8 @@ function handleXClick() {
   justify-content: center;
   background: transparent;
   border: 0;
-  padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-4);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
   cursor: pointer;
   flex-shrink: 0;
@@ -213,12 +213,12 @@ function handleXClick() {
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
-  padding: var(--space-4);
+  padding: var(--primitives-space-16);
   font-family: var(--font-mono);
   font-size: var(--primitives-font-size-80);
   line-height: var(--primitives-line-height-snug);
   word-break: break-all;
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   display: block;
   user-select: all;
 }
@@ -226,7 +226,7 @@ function handleXClick() {
 .copyRow {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
   flex-wrap: wrap;
 }
 
@@ -239,10 +239,10 @@ function handleXClick() {
 .checkboxRow {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   color: var(--semantics-content-color);
   cursor: pointer;
-  padding: var(--space-2) 0;
+  padding: var(--primitives-space-8) 0;
   user-select: none;
 }
 

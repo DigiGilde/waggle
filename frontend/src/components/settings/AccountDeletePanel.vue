@@ -193,7 +193,7 @@ watch(showModal, async (open) => {
 .modalBody {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
   width: 100%;
   text-align: left;
 }
@@ -212,17 +212,17 @@ watch(showModal, async (open) => {
   margin: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 .error {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   margin: 0;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 </style>

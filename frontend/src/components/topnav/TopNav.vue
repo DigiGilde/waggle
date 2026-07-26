@@ -146,7 +146,7 @@ onBeforeUnmount(() => {
   align-items: center;
   height: var(--topnav-height);
   box-sizing: border-box;
-  padding: 0 var(--space-6);
+  padding: 0 var(--primitives-space-24);
   background: var(--semantics-surfaces-base-background-color);
   position: sticky;
   top: 0;
@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
   border: 0;
   padding: 4px;
   margin: -4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-color);
   cursor: pointer;
   font-family: inherit;
@@ -188,9 +188,9 @@ onBeforeUnmount(() => {
   height: var(--primitives-space-32);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   font-size: var(--primitives-font-size-200);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   line-height: 1;
   flex-shrink: 0;
 }
@@ -198,14 +198,14 @@ onBeforeUnmount(() => {
 .wordmark {
   /* display-4-sm: wat nldd-top-navigation-bar zelf op desktop aanhoudt. */
   font-size: var(--primitives-font-size-300);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   white-space: nowrap;
   letter-spacing: -0.01em;
 }
 
 .chevron {
   color: var(--semantics-content-secondary-color);
-  transition: transform var(--transition-fast), color var(--transition-fast);
+  transition: transform var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
   margin-left: 2px;
 }
 .chevronOpen {

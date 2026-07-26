@@ -183,9 +183,9 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   display: grid;
   grid-template-columns: minmax(160px, auto) 1fr auto;
   align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  gap: var(--primitives-space-12);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
 }
@@ -201,13 +201,13 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 @media (max-width: 700px) {
   .row {
     grid-template-columns: 1fr;
-    gap: var(--space-2);
+    gap: var(--primitives-space-8);
   }
   .timeCol {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: var(--primitives-space-8);
   }
 }
 
@@ -240,7 +240,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   font: inherit;
   color: inherit;
   cursor: pointer;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 
 .bodyCol:hover {
@@ -255,18 +255,18 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 .context {
   display: inline-flex;
   align-items: baseline;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 
 .channel {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .author::before {
   content: '·';
-  margin-right: var(--space-2);
+  margin-right: var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -298,7 +298,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   font-size: 0.95em;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 0 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 .original :global(pre),
 .original :global(blockquote),
@@ -325,7 +325,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   margin-top: 4px;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .snippet {
@@ -334,10 +334,10 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 }
 
 .snippet strong {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
-  margin-right: var(--space-1);
+  margin-right: var(--primitives-space-4);
 }
 
 .detail {
@@ -346,12 +346,12 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 
 .detailLabel {
   color: var(--semantics-content-critical-color);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .actions {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   align-items: center;
 }
 
@@ -365,14 +365,14 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   padding: 0 8px;
   border: 0;
   background: transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   cursor: pointer;
   color: var(--semantics-content-secondary-color);
   font-family: inherit;
 }
 
 .btnLabel {
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
 }
 
 .btn:hover:not(:disabled) {

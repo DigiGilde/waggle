@@ -73,18 +73,18 @@ onMounted(() => {
 .list {
   list-style: none;
   margin: 0;
-  padding: var(--space-2);
+  padding: var(--primitives-space-8);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 .row {
   display: flex;
   /* flex-start so a long, wrapping name stays left-aligned under the avatar's
    * first line instead of vertically centering the avatar against 2-3 lines. */
   align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
 }
 .name {
   font-size: var(--primitives-font-size-80);

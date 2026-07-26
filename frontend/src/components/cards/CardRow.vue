@@ -515,7 +515,7 @@ const isDimmed = computed(() => {
 .headerRow {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 
@@ -547,7 +547,7 @@ const isDimmed = computed(() => {
   padding: 0;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
   cursor: pointer;
   text-decoration: none;
@@ -572,11 +572,11 @@ const isDimmed = computed(() => {
 .metaRow {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .author {
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
 }
 
 .muted {
@@ -606,7 +606,7 @@ const isDimmed = computed(() => {
    the scale follows the card's own size. */
 .message :global(h1), .message :global(h2), .message :global(h3),
 .message :global(h4), .message :global(h5), .message :global(h6) {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   line-height: var(--primitives-line-height-tight);
   margin: 0.5em 0 0.25em;
 }
@@ -616,21 +616,21 @@ const isDimmed = computed(() => {
 .message :global(h4) { font-size: 1.05em; }
 .message :global(h5) { font-size: 1em; }
 .message :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
-.message :global(strong) { font-weight: var(--font-weight-bold); }
+.message :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
 .message :global(em) { font-style: italic; }
 .message :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 0 3px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 .message :global(pre) {
   font-family: var(--font-mono);
   font-size: 0.85em;
   padding: 4px 6px;
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   overflow-x: auto;
   margin: 4px 0;
 }
@@ -641,12 +641,12 @@ const isDimmed = computed(() => {
 }
 .message :global(ul),
 .message :global(ol) {
-  padding-left: var(--space-5);
+  padding-left: var(--primitives-space-20);
   margin: 0;
 }
 .message :global(blockquote) {
   border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--space-2);
+  padding-left: var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
   margin: 0;
 }
@@ -654,11 +654,11 @@ const isDimmed = computed(() => {
 .warnPill {
   background: var(--color-warning-bg);
   color: var(--color-warning);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
+  border-radius: var(--primitives-corner-radius-xs);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .retryBtn {
@@ -667,8 +667,8 @@ const isDimmed = computed(() => {
   color: var(--color-primary-fg, white);
   border: none;
   padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  font-weight: var(--font-weight-semibold);
+  border-radius: var(--primitives-corner-radius-xs);
+  font-weight: var(--primitives-font-weight-body-bold);
   cursor: pointer;
 }
 .retryBtn:hover:not(:disabled) { filter: brightness(0.92); }
@@ -691,14 +691,14 @@ const isDimmed = computed(() => {
 .rowCrumb {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   min-width: 0;
   font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 
 .rowCrumbItem {
-  font-weight: var(--font-weight-normal);
+  font-weight: var(--primitives-font-weight-body-regular);
   white-space: nowrap;
   /* see .sourceLabel: keep the breadcrumb-link focus ring visible */
   overflow: clip;
@@ -710,7 +710,7 @@ const isDimmed = computed(() => {
 .rowMeta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   min-width: 0;
 }
 
@@ -726,7 +726,7 @@ const isDimmed = computed(() => {
 .rowAuthor {
   font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-color);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -755,7 +755,7 @@ const isDimmed = computed(() => {
   border: 0;
   background: transparent;
   color: var(--semantics-content-secondary-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   cursor: pointer;
   text-decoration: none;
 }
@@ -778,35 +778,35 @@ const isDimmed = computed(() => {
 .rowBodyClamped { overflow: hidden; }
 .rowBodyExpanded { max-height: none; overflow: visible; }
 
-.rowBodyMarkdown :global(p) { margin: 0 0 var(--space-2) 0; }
+.rowBodyMarkdown :global(p) { margin: 0 0 var(--primitives-space-8) 0; }
 .rowBodyMarkdown :global(p:last-child) { margin-bottom: 0; }
-.rowBodyMarkdown :global(strong) { font-weight: var(--font-weight-bold); }
+.rowBodyMarkdown :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
 .rowBodyMarkdown :global(em) { font-style: italic; }
 .rowBodyMarkdown :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 1px 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 .rowBodyMarkdown :global(pre) {
   font-family: var(--font-mono);
   font-size: 0.85em;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   overflow-x: auto;
-  margin: 0 0 var(--space-2) 0;
+  margin: 0 0 var(--primitives-space-8) 0;
 }
 .rowBodyMarkdown :global(a) { color: var(--semantics-links-color); text-decoration: underline; }
 .rowBodyMarkdown :global(ul),
-.rowBodyMarkdown :global(ol) { padding-left: var(--space-5); margin: 0 0 var(--space-2) 0; }
+.rowBodyMarkdown :global(ol) { padding-left: var(--primitives-space-20); margin: 0 0 var(--primitives-space-8) 0; }
 .rowBodyMarkdown :global(li) { margin-bottom: 2px; }
 .rowBodyMarkdown :global(blockquote) {
   border-left: 3px solid var(--semantics-dividers-color);
-  padding-left: var(--space-3);
+  padding-left: var(--primitives-space-12);
   color: var(--semantics-content-secondary-color);
-  margin: 0 0 var(--space-2) 0;
+  margin: 0 0 var(--primitives-space-8) 0;
 }
 .rowBodyMarkdown :global(h1),
 .rowBodyMarkdown :global(h2),
@@ -816,20 +816,20 @@ const isDimmed = computed(() => {
 .rowBodyMarkdown :global(h6) {
   /* Clamped preview: every heading level reads as one emphasised line. */
   font-size: 1em;
-  font-weight: var(--font-weight-semibold);
-  margin: 0 0 var(--space-1) 0;
+  font-weight: var(--primitives-font-weight-body-bold);
+  margin: 0 0 var(--primitives-space-4) 0;
 }
 
 .rowMore {
   align-self: center;
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  padding: var(--space-1) var(--space-4);
-  font-weight: var(--font-weight-medium);
+  padding: var(--primitives-space-4) var(--primitives-space-16);
+  font-weight: var(--primitives-font-weight-body-medium);
   color: var(--semantics-content-color);
   cursor: pointer;
-  border-radius: var(--radius-md);
-  margin-top: var(--space-2);
+  border-radius: var(--primitives-corner-radius-sm);
+  margin-top: var(--primitives-space-8);
 }
 .rowMore:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);

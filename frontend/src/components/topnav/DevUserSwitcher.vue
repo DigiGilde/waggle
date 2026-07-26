@@ -96,24 +96,24 @@ async function onResetOnboarding() {
 <style module>
 .wrap {
   position: absolute;
-  right: var(--space-6);
+  right: var(--primitives-space-24);
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .devSelect {
   width: auto;
   font-family: inherit;
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
   color: var(--color-primary-fg);
   background: var(--semantics-links-color);
   border: 0;
-  border-radius: var(--radius-sm);
-  padding: 4px var(--space-2);
+  border-radius: var(--primitives-corner-radius-xs);
+  padding: 4px var(--primitives-space-8);
   cursor: pointer;
 }
 .devSelect:disabled {
@@ -128,12 +128,12 @@ async function onResetOnboarding() {
 .devButton {
   font-family: inherit;
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
   color: var(--color-primary-fg);
   background: var(--semantics-links-color);
   border: 0;
-  border-radius: var(--radius-sm);
-  padding: 4px var(--space-2);
+  border-radius: var(--primitives-corner-radius-xs);
+  padding: 4px var(--primitives-space-8);
   cursor: pointer;
 }
 .devButton:disabled {

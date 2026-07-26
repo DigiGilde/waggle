@@ -99,21 +99,21 @@ const startDevLogin = async () => {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 12vh var(--space-4) var(--space-4);
+  padding: 12vh var(--primitives-space-16) var(--primitives-space-16);
   background: var(--semantics-surfaces-base-background-color);
 }
 
 .card {
   width: 100%;
   max-width: 440px;
-  padding: var(--space-8);
+  padding: var(--primitives-space-32);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  border-radius: var(--primitives-corner-radius-md);
+  box-shadow: var(--primitives-box-shadows-level-3);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
   text-align: center;
 }
 
@@ -121,7 +121,7 @@ const startDevLogin = async () => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   margin: 0;
   color: var(--semantics-content-color);
 }
@@ -134,20 +134,20 @@ const startDevLogin = async () => {
   height: 36px;
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   font-size: var(--primitives-font-size-200);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .wordmark {
   font-size: var(--primitives-font-size-300);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   letter-spacing: -0.01em;
 }
 
 .subtitle {
   color: var(--semantics-content-color);
-  margin-top: calc(var(--space-2) * -1);
+  margin-top: calc(var(--primitives-space-8) * -1);
   margin-bottom: 0;
 }
 
@@ -158,11 +158,11 @@ const startDevLogin = async () => {
 .error {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
   text-align: left;
 }
 </style>

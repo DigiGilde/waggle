@@ -572,7 +572,7 @@ const errorMessage = computed(() => {
 .root {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 .meta {
@@ -593,8 +593,8 @@ const errorMessage = computed(() => {
 .serverRow {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3) 0;
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-12) 0;
   border-bottom: 1px solid var(--semantics-dividers-color);
 }
 
@@ -603,7 +603,7 @@ const errorMessage = computed(() => {
 }
 
 .serverLabel {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
 }
 
@@ -615,17 +615,17 @@ const errorMessage = computed(() => {
 .warning {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-warning-bg);
   color: var(--color-warning);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
 }
 
 /* Empty alert region drops out of the flex flow so it doesn't add a gap
@@ -635,11 +635,11 @@ const errorMessage = computed(() => {
 .error {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 
 .disconnectDialog {
@@ -649,7 +649,7 @@ const errorMessage = computed(() => {
 .disconnectBody {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
   width: 100%;
   text-align: left;
 }
@@ -657,7 +657,7 @@ const errorMessage = computed(() => {
 .disconnectTitle {
   margin: 0;
   font-size: var(--primitives-font-size-200);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   line-height: var(--primitives-line-height-tight);
 }
@@ -669,22 +669,22 @@ const errorMessage = computed(() => {
 }
 
 .help {
-  margin-top: var(--space-2);
+  margin-top: var(--primitives-space-8);
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  padding: var(--space-3) var(--space-4);
+  border-radius: var(--primitives-corner-radius-sm);
+  padding: var(--primitives-space-12) var(--primitives-space-16);
 }
 
 .helpSummary {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   cursor: pointer;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   user-select: none;
-  padding: var(--space-1) 0;
+  padding: var(--primitives-space-4) 0;
   background: transparent;
   border: 0;
   font-family: inherit;
@@ -700,17 +700,17 @@ const errorMessage = computed(() => {
 }
 
 .helpBody {
-  margin-top: var(--space-3);
+  margin-top: var(--primitives-space-12);
   color: var(--semantics-content-color);
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
 }
 
 .helpRoute {
-  margin: var(--space-2) 0 0 0;
+  margin: var(--primitives-space-8) 0 0 0;
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -718,10 +718,10 @@ const errorMessage = computed(() => {
 
 .helpSteps {
   margin: 0;
-  padding-left: var(--space-5);
+  padding-left: var(--primitives-space-20);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .helpSteps li {

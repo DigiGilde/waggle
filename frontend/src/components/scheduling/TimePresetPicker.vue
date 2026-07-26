@@ -366,13 +366,13 @@ onBeforeUnmount(() => {
   z-index: 1000;
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--primitives-corner-radius-sm);
+  box-shadow: var(--semantics-overlays-box-shadow);
   min-width: 280px;
-  max-width: calc(100vw - var(--space-4) * 2);
+  max-width: calc(100vw - var(--primitives-space-16) * 2);
   display: flex;
   flex-direction: column;
-  padding: var(--space-1);
+  padding: var(--primitives-space-4);
   /* reposition() caps max-height to the available viewport space when the menu
    * would otherwise overflow; scroll the overflow instead of clipping it. */
   overflow-y: auto;
@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
 @media (max-width: 480px) {
   .menu {
     min-width: 0;
-    max-width: calc(100vw - var(--space-3) * 2);
+    max-width: calc(100vw - var(--primitives-space-12) * 2);
   }
 }
 
@@ -390,11 +390,11 @@ onBeforeUnmount(() => {
   background: transparent;
   border: 0;
   text-align: left;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   cursor: pointer;
   color: var(--semantics-content-color);
   font-size: var(--primitives-font-size-90);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 .item:hover:not(:disabled) { background: var(--semantics-buttons-neutral-tinted-background-color); }
 .item:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -402,8 +402,8 @@ onBeforeUnmount(() => {
 .itemDanger {
   color: var(--semantics-content-critical-color);
   border-top: 1px solid var(--semantics-dividers-color);
-  margin-top: var(--space-1);
-  padding-top: var(--space-2);
+  margin-top: var(--primitives-space-4);
+  padding-top: var(--primitives-space-8);
 }
 
 .itemPrimary {
@@ -418,25 +418,25 @@ onBeforeUnmount(() => {
 .custom {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   /* Vertical padding only - horizontal padding is applied per-child so the
      customActions row can align its buttons left-flush with the preset
      .item buttons (Terug should sit at the same left edge as Inplannen,
      not indented by the wrapper). */
-  padding: var(--space-2) 0;
+  padding: var(--primitives-space-8) 0;
   min-width: 260px;
 }
 
 .custom > .farFutureNote {
-  margin-left: var(--space-3);
-  margin-right: var(--space-3);
+  margin-left: var(--primitives-space-12);
+  margin-right: var(--primitives-space-12);
 }
 
 .fields {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: 0 var(--space-3);
+  gap: var(--primitives-space-8);
+  padding: 0 var(--primitives-space-12);
 }
 
 .field {
@@ -444,7 +444,7 @@ onBeforeUnmount(() => {
   /* max-content so a longer label cannot be clipped by the fixed track. */
   grid-template-columns: minmax(60px, max-content) 1fr;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   /* Steer nldd-date-field's text to the popover's 16px tier via NLDD's own
      public token, instead of dropping it to size=sm and losing 12px of
      control height. Scoped here, so other md input fields are untouched. */
@@ -457,7 +457,7 @@ onBeforeUnmount(() => {
 }
 
 .fieldInput {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   /* Same border AND corner radius as nldd-date-field next to it. The radius
      was --radius-md (6px) against the field's 8px, so the two boxes did not
      line up. NLDD has no time-field, so this chrome is copied by hand. */
@@ -484,8 +484,8 @@ onBeforeUnmount(() => {
 .customActions {
   display: flex;
   justify-content: space-between;
-  gap: var(--space-2);
-  margin-top: var(--space-1);
+  gap: var(--primitives-space-8);
+  margin-top: var(--primitives-space-4);
 }
 
 .farFutureNote {
@@ -495,7 +495,7 @@ onBeforeUnmount(() => {
 
 .extra {
   border-top: 1px solid var(--semantics-dividers-color);
-  padding: var(--space-2) var(--space-3);
-  margin-top: var(--space-1);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  margin-top: var(--primitives-space-4);
 }
 </style>

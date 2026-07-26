@@ -138,7 +138,7 @@ onUnmounted(() => {
 .toolbarRow {
   /* Query container for the toolbar's responsive overflow (FormatToolbar). */
   container: composer / inline-size;
-  padding-top: var(--space-1);
+  padding-top: var(--primitives-space-4);
 }
 
 /* Anchor so the emoji picker pops up above the toolbar instead of pushing the
@@ -148,7 +148,7 @@ onUnmounted(() => {
 }
 .emojiAnchor > div {
   position: absolute;
-  bottom: calc(100% + var(--space-1));
+  bottom: calc(100% + var(--primitives-space-4));
   left: 0;
   top: auto;
   z-index: 1;
@@ -157,17 +157,17 @@ onUnmounted(() => {
 .wrapper {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   position: relative;
   min-height: 140px;
   cursor: text;
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   /* Keep the text inset identical to ReplyComposer: space-1 outer here plus
      0.5rem inner on .ProseMirror below = 12px, matching its wrapper + .md-prose. */
-  padding: var(--space-1);
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  padding: var(--primitives-space-4);
+  transition: border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), box-shadow var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
 .wrapper:focus-within {
@@ -191,7 +191,7 @@ onUnmounted(() => {
 
 .wrapper :global(.ProseMirror blockquote) {
   border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--space-2);
+  padding-left: var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
   margin: 0.25rem 0;
 }
@@ -245,13 +245,13 @@ onUnmounted(() => {
 .wrapper :global(ul[data-type="taskList"]) {
   list-style: none;
   padding-left: 0;
-  margin: 0 0 var(--space-2) 0;
+  margin: 0 0 var(--primitives-space-8) 0;
 }
 .wrapper :global(ul[data-type="taskList"] li) {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-1) 0;
+  gap: var(--primitives-space-8);
+  margin: 0 0 var(--primitives-space-4) 0;
 }
 .wrapper :global(ul[data-type="taskList"] li > label) {
   display: inline-flex;
@@ -281,13 +281,13 @@ onUnmounted(() => {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
-  bottom: var(--space-2);
+  bottom: var(--primitives-space-8);
   color: var(--semantics-categories-critical-tinted-content-color);
   background: var(--semantics-categories-critical-tinted-background-color);
   padding: 1px 8px;
-  border-radius: var(--radius-sm);
-  font-weight: var(--font-weight-medium);
-  max-width: calc(100% - var(--space-4) * 2);
+  border-radius: var(--primitives-corner-radius-xs);
+  font-weight: var(--primitives-font-weight-body-medium);
+  max-width: calc(100% - var(--primitives-space-16) * 2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

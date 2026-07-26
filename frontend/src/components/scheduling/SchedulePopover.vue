@@ -103,13 +103,13 @@ const completionHint = computed(() =>
 .options {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .optionLabel {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   cursor: pointer;
   padding: 0;
 }

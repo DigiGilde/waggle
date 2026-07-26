@@ -366,14 +366,14 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4);
+  padding: var(--primitives-space-16);
   z-index: 100;
   backdrop-filter: blur(3px);
 }
 
 @media (max-width: 640px) {
   .overlay {
-    padding: var(--space-1);
+    padding: var(--primitives-space-4);
   }
   /* Higher specificity to override source-order for .modal inside .overlay. */
   .overlay .modal {
@@ -383,11 +383,11 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 
 .modal {
   background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--primitives-corner-radius-md);
+  box-shadow: var(--semantics-overlays-box-shadow);
   max-width: var(--content-max-width);
   width: 100%;
-  max-height: calc(100vh - 2 * var(--space-4));
+  max-height: calc(100vh - 2 * var(--primitives-space-16));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -401,15 +401,15 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
   /* Slim source-context strip - no divider; spacing separates it. */
-  padding: var(--space-3) var(--space-6) 0;
+  padding: var(--primitives-space-12) var(--primitives-space-24) 0;
 }
 
 .headerSource {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -417,11 +417,11 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 @media (max-width: 640px) {
   /* Higher specificity to override source-order for .header/.body inside .modal. */
   .modal .header {
-    padding: var(--space-3) var(--space-2);
+    padding: var(--primitives-space-12) var(--primitives-space-8);
   }
   .modal .body {
-    padding: var(--space-3) var(--space-2);
-    gap: var(--space-3);
+    padding: var(--primitives-space-12) var(--primitives-space-8);
+    gap: var(--primitives-space-12);
   }
   .modal .metaSep { display: none; }
 }
@@ -430,7 +430,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   /* The breadcrumb is "where this came from" - quiet metadata, not a
      heading. Kept as an <h2> for the dialog's accessible name only. */
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-normal);
+  font-weight: var(--primitives-font-weight-body-regular);
   color: var(--semantics-content-secondary-color);
   margin: 0;
   min-width: 0;
@@ -442,10 +442,10 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 .headerActions {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   /* Negate the rightmost iconButton's own padding so its glyph sits at the
      same modal-inset as the breadcrumb's first glyph on the left. */
-  margin-inline-end: calc(-1 * var(--space-1));
+  margin-inline-end: calc(-1 * var(--primitives-space-4));
 }
 
 .iconButton {
@@ -454,8 +454,8 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   justify-content: center;
   background: transparent;
   border: 0;
-  padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-4);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
   cursor: pointer;
   text-decoration: none;
@@ -468,23 +468,23 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 .body {
   /* Small top padding so the author row sits close under the source
      strip - header + author read as one block. */
-  padding: var(--space-2) var(--space-6) var(--space-6);
+  padding: var(--primitives-space-8) var(--primitives-space-24) var(--primitives-space-24);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 /* The reaction bar is a tail on the preceding message, not a standalone
    section. Pull it almost flush to the message body so it reads as part
    of the post, not as its own section. */
 .reactionBarWrap {
-  margin-top: calc(var(--space-1) - var(--space-4));
+  margin-top: calc(var(--primitives-space-4) - var(--primitives-space-16));
 }
 
 .meta {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   align-items: center;
   flex-wrap: wrap;
   font-size: var(--primitives-font-size-80);
@@ -498,11 +498,11 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 .threadToggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   color: var(--semantics-links-color);
   font-family: inherit;
   cursor: pointer;
@@ -526,18 +526,18 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   color: var(--semantics-content-color);
   word-wrap: break-word;
   /* List-card reading column: content width minus card chrome, so the message wraps like the list. */
-  max-width: calc(var(--content-max-width) - 2 * var(--space-10));
+  max-width: calc(var(--content-max-width) - 2 * var(--primitives-space-40));
 }
 
-.message :global(p) { margin-bottom: var(--space-3); }
+.message :global(p) { margin-bottom: var(--primitives-space-12); }
 .message :global(p:last-child) { margin-bottom: 0; }
-.message :global(strong) { font-weight: var(--font-weight-bold); }
+.message :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
 .message :global(em) { font-style: italic; }
 /* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
    body size. */
 .message :global(h1), .message :global(h2), .message :global(h3),
 .message :global(h4), .message :global(h5), .message :global(h6) {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   line-height: 1.25;
   margin: 0.5rem 0 0.25rem;
 }
@@ -552,13 +552,13 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   font-size: 0.9em;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 1px 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 .message :global(pre) {
   font-family: var(--font-mono);
-  padding: var(--space-3);
+  padding: var(--primitives-space-12);
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   overflow-x: auto;
 }
 .message :global(a) {
@@ -567,7 +567,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 .message :global(ul), .message :global(ol) {
   padding-left: 1.5rem;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--primitives-space-12);
 }
 /* Marked emits <p> inside <li> for loose lists; without zero-margin the
    list-item spreads vertically and the bullet sits next to a half-blank line. */
@@ -576,24 +576,24 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 .message :global(li:has(> input[type="checkbox"])) {
   list-style: none;
-  margin-left: calc(-1 * var(--space-4));
+  margin-left: calc(-1 * var(--primitives-space-16));
 }
 .message :global(input[type="checkbox"]) {
-  margin-right: var(--space-1);
+  margin-right: var(--primitives-space-4);
   accent-color: var(--semantics-links-color);
 }
 .message :global(blockquote) {
   border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--space-2);
+  padding-left: var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
-  margin: 0 0 var(--space-3) 0;
+  margin: 0 0 var(--primitives-space-12) 0;
 }
 .message :global(blockquote:last-child) { margin-bottom: 0; }
 
 .attachments {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .thumbButton {
@@ -602,13 +602,13 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   padding: 0;
   cursor: zoom-in;
   display: inline-flex;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 
 .attachmentLink {
   display: block;
   line-height: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   overflow: hidden;
   border: 1px solid var(--semantics-dividers-color);
   background: var(--semantics-buttons-neutral-tinted-background-color);
@@ -630,14 +630,14 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 .notesSection {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
+  gap: var(--primitives-space-8);
+  margin-top: var(--primitives-space-8);
 }
 
 .notesHeader,
 .sectionHeader {
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -647,7 +647,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 .replySection {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  margin-top: var(--space-2);
+  gap: var(--primitives-space-8);
+  margin-top: var(--primitives-space-8);
 }
 </style>

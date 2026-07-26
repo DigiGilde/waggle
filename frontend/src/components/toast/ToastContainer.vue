@@ -25,13 +25,13 @@ const { removeToast } = useToast();
  */
 .container {
   position: fixed;
-  bottom: var(--space-4);
-  right: var(--space-4);
+  bottom: var(--primitives-space-16);
+  right: var(--primitives-space-16);
   z-index: 200;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   pointer-events: none;
-  max-width: calc(100vw - var(--space-4) * 2);
+  max-width: calc(100vw - var(--primitives-space-16) * 2);
 }
 </style>

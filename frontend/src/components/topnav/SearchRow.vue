@@ -72,7 +72,7 @@ function onKeyDown(e: KeyboardEvent) {
   width: 100%;
   max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: var(--space-2) var(--space-6);
+  padding: var(--primitives-space-8) var(--primitives-space-24);
   background: var(--semantics-surfaces-base-background-color);
 }
 
@@ -81,15 +81,15 @@ function onKeyDown(e: KeyboardEvent) {
   display: flex;
   align-items: center;
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
-  transition: border-color var(--transition-fast);
+  transition: border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .field:focus-within { border-color: var(--semantics-links-color); }
 
 .icon {
   position: absolute;
-  left: var(--space-3);
+  left: var(--primitives-space-12);
   top: 50%;
   transform: translateY(-50%);
   color: var(--semantics-content-secondary-color);
@@ -101,7 +101,7 @@ function onKeyDown(e: KeyboardEvent) {
   min-width: 0;
   /* Padding-left clears the search-icon (16px + 2× space-3); padding-right
    * clears the clear-button (14px icon + 2× space-2 padding). */
-  padding: var(--space-2) calc(var(--space-2) * 2 + 14px) var(--space-2) calc(var(--space-3) * 2 + 16px);
+  padding: var(--primitives-space-8) calc(var(--primitives-space-8) * 2 + 14px) var(--primitives-space-8) calc(var(--primitives-space-12) * 2 + 16px);
   border: 0;
   background: transparent;
   color: var(--semantics-content-color);
@@ -112,7 +112,7 @@ function onKeyDown(e: KeyboardEvent) {
 
 .clear {
   position: absolute;
-  right: var(--space-2);
+  right: var(--primitives-space-8);
   top: 50%;
   transform: translateY(-50%);
   display: inline-flex;
@@ -120,8 +120,8 @@ function onKeyDown(e: KeyboardEvent) {
   justify-content: center;
   background: transparent;
   border: 0;
-  padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-4);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
   cursor: pointer;
 }
@@ -135,6 +135,6 @@ function onKeyDown(e: KeyboardEvent) {
 }
 
 @media (max-width: 700px) {
-  .row { padding: var(--space-2) var(--space-3); }
+  .row { padding: var(--primitives-space-8) var(--primitives-space-12); }
 }
 </style>

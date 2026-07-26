@@ -106,19 +106,19 @@ const items = computed(() => data.value?.items ?? []);
 <style module>
 .strip {
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: var(--space-2);
-  margin-bottom: var(--space-3);
+  padding: var(--primitives-space-8);
+  margin-bottom: var(--primitives-space-12);
 }
 
 .heading {
   font-size: var(--primitives-font-size-70);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-secondary-color);
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--primitives-space-4);
 }
 
 .list {
@@ -127,16 +127,16 @@ const items = computed(() => data.value?.items ?? []);
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .row {
   display: grid;
   grid-template-columns: minmax(140px, auto) 1fr auto;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
+  border-radius: var(--primitives-corner-radius-xs);
   background: var(--semantics-surfaces-base-background-color);
 }
 
@@ -173,7 +173,7 @@ const items = computed(() => data.value?.items ?? []);
 
 .actions {
   display: flex;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .btn {
@@ -184,7 +184,7 @@ const items = computed(() => data.value?.items ?? []);
   height: 26px;
   border: 0;
   background: transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   cursor: pointer;
   color: var(--semantics-content-secondary-color);
 }

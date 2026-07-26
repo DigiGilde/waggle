@@ -156,7 +156,7 @@ function handleKeyDown(e: KeyboardEvent): void {
 .section {
   display: flex;
   flex-direction: column;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--primitives-space-12);
 }
 
 /* The toggle is only as wide as its label, so the tour's coach-mark arrow lands on
@@ -165,19 +165,19 @@ function handleKeyDown(e: KeyboardEvent): void {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .toggle {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) 0;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
   color: var(--semantics-content-color);
   text-align: left;
 }
@@ -203,7 +203,7 @@ function handleKeyDown(e: KeyboardEvent): void {
 .count {
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-70);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
   border-radius: var(--radius-full);
   font-variant-numeric: tabular-nums;
@@ -212,10 +212,10 @@ function handleKeyDown(e: KeyboardEvent): void {
 .list {
   list-style: none;
   margin: 0;
-  padding: var(--space-1) 0 0 0;
+  padding: var(--primitives-space-4) 0 0 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 /* No text-selection of cards under an active drag. */
@@ -227,7 +227,7 @@ function handleKeyDown(e: KeyboardEvent): void {
 }
 
 .empty {
-  padding: var(--space-3);
+  padding: var(--primitives-space-12);
   color: var(--semantics-content-secondary-color);
   font-style: italic;
 }
@@ -239,7 +239,7 @@ function handleKeyDown(e: KeyboardEvent): void {
   z-index: 2;
   opacity: 0.9;
   transform: scale(1.02);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--semantics-overlays-box-shadow);
   cursor: grabbing;
 }
 
@@ -247,9 +247,9 @@ function handleKeyDown(e: KeyboardEvent): void {
 .keyGrabbed {
   outline: 2px dashed var(--semantics-links-color);
   outline-offset: 2px;
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   transform: scale(1.01);
-  transition: transform var(--transition-fast);
+  transition: transform var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
 /* Drop position indicator: solid line above or below the target item. */
@@ -272,8 +272,8 @@ function handleKeyDown(e: KeyboardEvent): void {
   transition: opacity 0.1s ease;
 }
 
-/* Center indicator in the 8px gap between items (var(--space-2) = 8px,
+/* Center indicator in the 8px gap between items (var(--primitives-space-8) = 8px,
    half = 4px, minus half line-height 1.5px = -5.5px from item edge). */
-.dropBefore::before { top: calc(var(--space-2) * -0.5 - 1.5px); opacity: 1; }
-.dropAfter::after { bottom: calc(var(--space-2) * -0.5 - 1.5px); opacity: 1; }
+.dropBefore::before { top: calc(var(--primitives-space-8) * -0.5 - 1.5px); opacity: 1; }
+.dropAfter::after { bottom: calc(var(--primitives-space-8) * -0.5 - 1.5px); opacity: 1; }
 </style>

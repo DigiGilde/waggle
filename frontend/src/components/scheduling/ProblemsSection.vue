@@ -84,19 +84,19 @@ function handleRetry(post: ScheduledPost) {
 <style module>
 .section {
   border: 1px solid var(--semantics-content-critical-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: color-mix(in srgb, var(--semantics-content-critical-color) 6%, var(--semantics-surfaces-base-background-color));
-  padding: var(--space-2);
-  margin-bottom: var(--space-3);
+  padding: var(--primitives-space-8);
+  margin-bottom: var(--primitives-space-12);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .header {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .icon {
@@ -105,7 +105,7 @@ function handleRetry(post: ScheduledPost) {
 }
 
 .title {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   flex: 1;
 }
@@ -114,8 +114,8 @@ function handleRetry(post: ScheduledPost) {
   background: transparent;
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
-  padding: var(--space-1) var(--space-2);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
+  border-radius: var(--primitives-corner-radius-xs);
   cursor: pointer;
 }
 
@@ -134,6 +134,6 @@ function handleRetry(post: ScheduledPost) {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 </style>

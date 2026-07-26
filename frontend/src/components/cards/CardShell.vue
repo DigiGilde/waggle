@@ -37,7 +37,7 @@ defineProps<{
 
 .shell:hover {
   /* Lift the card on hover via a slightly stronger shadow. */
-  --components-card-box-shadow: var(--shadow-md);
+  --components-card-box-shadow: var(--primitives-box-shadows-level-3);
 }
 
 .shell:focus-visible {
@@ -48,22 +48,22 @@ defineProps<{
 }
 
 .dragging {
-  --components-card-box-shadow: var(--shadow-lg);
+  --components-card-box-shadow: var(--semantics-overlays-box-shadow);
 }
 
 .body {
   /* Slightly tighter top-padding so the first row's icon-button-centered
      content (breadcrumb + 24px action buttons) reads optically flush with
      the symmetric left/right/bottom inset, instead of sitting ~5px below. */
-  padding: var(--space-4) var(--space-5) var(--space-5);
+  padding: var(--primitives-space-16) var(--primitives-space-20) var(--primitives-space-20);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 @media (max-width: 700px) {
   .body {
-    padding: var(--space-2) var(--space-3) var(--space-3);
+    padding: var(--primitives-space-8) var(--primitives-space-12) var(--primitives-space-12);
   }
 }
 </style>

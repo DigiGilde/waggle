@@ -106,14 +106,14 @@ const clearAction = computed(() =>
 .fullBtn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .fullBtn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
@@ -137,7 +137,7 @@ const clearAction = computed(() =>
   border: 0;
   background: transparent;
   color: var(--semantics-content-secondary-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   cursor: pointer;
 }
 .iconBtn:hover:not(:disabled) {

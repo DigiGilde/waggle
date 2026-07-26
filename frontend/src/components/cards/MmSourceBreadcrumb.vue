@@ -253,17 +253,17 @@ onBeforeUnmount(removeListeners);
   flex-direction: column;
   gap: 2px;
   min-width: 160px;
-  max-width: calc(100vw - var(--space-4) * 2);
-  padding: var(--space-1);
+  max-width: calc(100vw - var(--primitives-space-16) * 2);
+  padding: var(--primitives-space-4);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--primitives-corner-radius-sm);
+  box-shadow: var(--semantics-overlays-box-shadow);
 }
 .levelLink {
   display: block;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-color);
   text-decoration: none;
   font-size: var(--primitives-font-size-80);
@@ -287,7 +287,7 @@ onBeforeUnmount(removeListeners);
     color: var(--semantics-content-secondary-color);
     cursor: pointer;
     padding: 0 2px;
-    border-radius: var(--radius-sm);
+    border-radius: var(--primitives-corner-radius-xs);
   }
   .moreCrumb:hover { color: var(--semantics-links-color); }
   .moreSep { display: inline; }

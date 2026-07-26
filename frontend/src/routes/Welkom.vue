@@ -121,14 +121,14 @@ function onConnected() {
   width: 100%;
   max-width: 820px;
   margin: 0 auto;
-  padding: var(--space-8) var(--space-4);
+  padding: var(--primitives-space-32) var(--primitives-space-16);
 }
 
 .panel {
-  padding: var(--space-6);
+  padding: var(--primitives-space-24);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 .welkomTitle {
@@ -145,13 +145,13 @@ function onConnected() {
 .acceptRow {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
 }
 
 .error {
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 </style>

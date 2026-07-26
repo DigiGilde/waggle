@@ -19,7 +19,7 @@ const emit = defineEmits<{ skip: [] }>();
    where you must still be able to get out. */
 .dock {
   position: fixed;
-  bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+  bottom: calc(var(--primitives-space-24) + env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 200;

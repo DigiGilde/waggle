@@ -110,13 +110,13 @@ onBeforeUnmount(() => {
  * top-layer, positioning); we only lay out + pad the slotted content. */
 .body {
   position: relative;
-  padding: var(--space-4);
-  padding-right: var(--space-5); /* room for the corner close button */
+  padding: var(--primitives-space-16);
+  padding-right: var(--primitives-space-20); /* room for the corner close button */
 }
 
 .head {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--primitives-space-12);
   align-items: flex-start;
 }
 
@@ -138,7 +138,7 @@ onBeforeUnmount(() => {
   padding: 0;
   border: 0;
   background: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
   cursor: pointer;
 }
@@ -148,12 +148,12 @@ onBeforeUnmount(() => {
 }
 .close:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
 }
 
 .name {
   font-size: var(--primitives-font-size-100);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   line-height: 1.25;
   color: var(--semantics-content-color);
   overflow-wrap: anywhere;
@@ -168,7 +168,7 @@ onBeforeUnmount(() => {
 .sub {
   font-size: var(--primitives-font-size-80);
   line-height: 1.3;
-  margin-top: var(--space-1);
+  margin-top: var(--primitives-space-4);
   color: var(--semantics-content-secondary-color);
   overflow-wrap: anywhere;
 }
@@ -177,9 +177,9 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
-  margin-top: var(--space-4);
-  padding-top: var(--space-3);
+  gap: var(--primitives-space-4);
+  margin-top: var(--primitives-space-16);
+  padding-top: var(--primitives-space-12);
   border-top: 1px solid var(--semantics-dividers-color);
   font-size: var(--primitives-font-size-80);
   color: var(--semantics-links-color);

@@ -552,7 +552,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 .stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 .stepIndicator {
@@ -566,16 +566,16 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-5) var(--space-4);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-20) var(--primitives-space-16);
   border: 2px dashed var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   text-align: center;
   cursor: pointer;
   transition:
-    border-color var(--transition-fast),
-    background-color var(--transition-fast);
+    border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default),
+    background-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
 .dropZone:hover {
@@ -584,7 +584,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
 .dropZone:focus-within {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
 }
 
 .dragActive {
@@ -619,7 +619,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 }
 
 .dropFilename {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   word-break: break-all;
 }
 
@@ -635,43 +635,43 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
 .fieldset {
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  padding: var(--space-2) var(--space-3);
+  border-radius: var(--primitives-corner-radius-sm);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .summaryHeading {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   margin: 0;
 }
 
 .summary {
   margin: 0;
-  padding-left: var(--space-5);
+  padding-left: var(--primitives-space-20);
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .successBanner {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-success-bg);
   color: var(--color-success);
-  border-radius: var(--radius-md);
-  font-weight: var(--font-weight-semibold);
+  border-radius: var(--primitives-corner-radius-sm);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .legend {
-  padding: 0 var(--space-1);
-  font-weight: var(--font-weight-semibold);
+  padding: 0 var(--primitives-space-4);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .radioLabel {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   cursor: pointer;
 }
 
@@ -683,24 +683,24 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 .diffTable th,
 .diffTable td {
   text-align: left;
-  padding: var(--space-1) var(--space-2);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
   border-bottom: 1px solid var(--semantics-dividers-color);
 }
 
 .warning {
   background: var(--color-danger-bg);
   border-left: 3px solid var(--semantics-content-critical-color);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .error {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 </style>

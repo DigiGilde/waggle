@@ -53,7 +53,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
 
 <style module>
 .loading {
-  padding: var(--space-8);
+  padding: var(--primitives-space-32);
   color: var(--semantics-content-secondary-color);
   text-align: center;
 }

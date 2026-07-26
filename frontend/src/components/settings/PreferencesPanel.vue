@@ -96,7 +96,7 @@ function saveOpenLinksInDesktopApp(e: Event) {
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-5);
+  gap: var(--primitives-space-20);
 }
 
 @media (max-width: 640px) {

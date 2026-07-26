@@ -211,7 +211,7 @@ function handlePickerSelect(e: { name: string }) {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .badge,
@@ -221,7 +221,7 @@ function handlePickerSelect(e: { name: string }) {
   gap: 3px;
   padding: 3px 6px;
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   background: var(--semantics-surfaces-base-background-color);
   font-size: 0.8rem;
   cursor: pointer;

@@ -478,18 +478,18 @@ onBeforeUnmount(() => {
   width: 1px;
   align-self: stretch;
   min-height: 1.25rem;
-  margin: 0 var(--space-1);
+  margin: 0 var(--primitives-space-4);
   background: var(--semantics-dividers-color);
 }
 
 .heading {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   height: 1.75rem;
-  padding: 0 var(--space-1) 0 var(--space-2);
+  padding: 0 var(--primitives-space-4) 0 var(--primitives-space-8);
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   background: transparent;
   color: var(--semantics-content-color);
   font-size: var(--primitives-font-size-90);
@@ -515,7 +515,7 @@ onBeforeUnmount(() => {
   width: 1.75rem;
   height: 1.75rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   background: transparent;
   color: var(--semantics-content-secondary-color);
   cursor: default;

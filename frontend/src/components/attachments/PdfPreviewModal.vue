@@ -119,7 +119,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4);
+  padding: var(--primitives-space-16);
   z-index: 200;
   animation: fadeIn 0.12s ease-out;
 }
@@ -131,7 +131,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
 .dialog {
   background: var(--semantics-surfaces-base-background-color, white);
   color: var(--semantics-content-color);
-  border-radius: var(--primitives-corner-radius-md, var(--radius-sm));
+  border-radius: var(--primitives-corner-radius-md, var(--primitives-corner-radius-xs));
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
   width: min(1200px, 95vw);
   height: 90vh;
@@ -145,13 +145,13 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   border-bottom: 1px solid var(--semantics-dividers-color);
   flex: 0 0 auto;
 }
 .filename {
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -159,14 +159,14 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
 .actions {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   flex: 0 0 auto;
 }
 
 .iconBtn {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   border: none;
   background: transparent;
   color: var(--semantics-content-secondary-color);
@@ -181,7 +181,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   gap: 6px;
   height: 36px;
   padding: 0 12px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   border: none;
   background: transparent;
   color: var(--semantics-content-secondary-color);

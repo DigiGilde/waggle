@@ -105,7 +105,7 @@ function handleSchedule(args: {
 .chevron {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border: 0;
@@ -116,8 +116,8 @@ function handleSchedule(args: {
    This places the visible "Verzend" right edge at the wrapper right edge,
    mirroring "Bijlage" on the left side of the composer. */
 .primary {
-  padding: var(--space-2) calc(var(--space-3) + 28px) var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--primitives-space-8) calc(var(--primitives-space-12) + 28px) var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 
 /* Chevron is overlaid on the right of primary. Background is transparent
@@ -128,9 +128,9 @@ function handleSchedule(args: {
   top: 0;
   bottom: 0;
   right: 0;
-  padding: 0 var(--space-2);
+  padding: 0 var(--primitives-space-8);
   background: transparent;
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  border-radius: 0 var(--primitives-corner-radius-sm) var(--primitives-corner-radius-sm) 0;
   border-left: 1px solid color-mix(in srgb, var(--color-primary-fg) 20%, transparent);
 }
 

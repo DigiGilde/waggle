@@ -224,17 +224,17 @@ function returnToInbox() {
 .actions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-4);
+  gap: var(--primitives-space-16);
+  padding: var(--primitives-space-16);
   border-top: 1px solid var(--semantics-dividers-color);
   background: var(--semantics-surfaces-tinted-background-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .sectionTitle {
@@ -242,12 +242,12 @@ function returnToInbox() {
   color: var(--semantics-content-secondary-color);
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .btnGroup {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   flex-wrap: wrap;
   align-items: center;
 }
@@ -255,14 +255,14 @@ function returnToInbox() {
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
-  transition: background var(--transition-fast), border-color var(--transition-fast);
+  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .btn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);

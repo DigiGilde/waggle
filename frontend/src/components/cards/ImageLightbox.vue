@@ -191,7 +191,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4);
+  padding: var(--primitives-space-16);
   z-index: 200;
   animation: fadeIn 0.12s ease-out;
 }
@@ -204,7 +204,7 @@ onUnmounted(() => {
 .media {
   max-width: 95vw;
   max-height: 95vh;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
   cursor: default;
   background: black;
@@ -220,17 +220,17 @@ onUnmounted(() => {
 
 .topRight {
   position: absolute;
-  top: var(--space-3);
-  right: var(--space-3);
+  top: var(--primitives-space-12);
+  right: var(--primitives-space-12);
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .close {
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   border: none;
   background: rgba(255, 255, 255, 0.15);
   color: white;
@@ -238,7 +238,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .close:hover {
   background: rgba(255, 255, 255, 0.3);
@@ -252,15 +252,15 @@ onUnmounted(() => {
 .downloadBtn {
   height: 40px;
   padding: 0 16px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   background: rgba(255, 255, 255, 0.15);
   color: white;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: var(--font-weight-semibold);
-  transition: background var(--transition-fast);
+  font-weight: var(--primitives-font-weight-body-bold);
+  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .downloadBtn:hover {
   background: rgba(255, 255, 255, 0.3);
@@ -272,7 +272,7 @@ onUnmounted(() => {
   transform: translateY(-50%);
   width: 48px;
   height: 48px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   border: none;
   background: rgba(255, 255, 255, 0.15);
   color: white;
@@ -280,7 +280,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background var(--transition-fast);
+  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .navBtn:hover {
   background: rgba(255, 255, 255, 0.3);
@@ -289,8 +289,8 @@ onUnmounted(() => {
   outline: 2px solid white;
   outline-offset: 2px;
 }
-.prevBtn { left: var(--space-3); }
-.nextBtn { right: var(--space-3); }
+.prevBtn { left: var(--primitives-space-12); }
+.nextBtn { right: var(--primitives-space-12); }
 
 .counter {
   color: white;

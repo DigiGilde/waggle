@@ -116,19 +116,19 @@ function handleEdit(post: ScheduledPost) {
 .section {
   display: flex;
   flex-direction: column;
-  margin-bottom: var(--space-3);
+  margin-bottom: var(--primitives-space-12);
 }
 
 .toggle {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2) 0;
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) 0;
   background: transparent;
   border: 0;
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
   color: var(--semantics-content-color);
   text-align: left;
   width: 100%;
@@ -160,7 +160,7 @@ function handleEdit(post: ScheduledPost) {
 .count {
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-70);
-  padding: var(--space-1) var(--space-2);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
   border-radius: var(--radius-full);
   font-variant-numeric: tabular-nums;
@@ -169,10 +169,10 @@ function handleEdit(post: ScheduledPost) {
 .list {
   list-style: none;
   margin: 0;
-  padding: var(--space-1) 0 0 0;
+  padding: var(--primitives-space-4) 0 0 0;
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .item {

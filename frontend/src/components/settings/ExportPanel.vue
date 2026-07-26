@@ -131,7 +131,7 @@ function onConfirmModalDownload() {
 .stack {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
 }
 
 .body {
@@ -148,20 +148,20 @@ function onConfirmModalDownload() {
 .checkboxWithHelp {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
 }
 
 .checkboxRow {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   cursor: pointer;
 }
 
 .error {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
 }
 </style>

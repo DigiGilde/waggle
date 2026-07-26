@@ -105,8 +105,8 @@ const statusMessage = computed(() => {
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-8) var(--primitives-space-16);
   text-align: center;
   border-bottom: 1px solid;
 }
@@ -134,7 +134,7 @@ const statusMessage = computed(() => {
   font-size: 0.9em;
   background: rgba(0, 0, 0, 0.05);
   padding: 1px 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 
 .icon {
@@ -149,7 +149,7 @@ const statusMessage = computed(() => {
   color: inherit;
   text-decoration: underline;
   white-space: nowrap;
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
 }
 
 .link:hover {

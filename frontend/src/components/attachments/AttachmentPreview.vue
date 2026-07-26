@@ -281,7 +281,7 @@ function cardActionHint(att: MattermostAttachment): string {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 
 .thumbButton {
@@ -290,7 +290,7 @@ function cardActionHint(att: MattermostAttachment): string {
   padding: 0;
   cursor: zoom-in;
   display: inline-flex;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 
 .moreButton {
@@ -299,13 +299,13 @@ function cardActionHint(att: MattermostAttachment): string {
   cursor: pointer;
   height: 80px;
   min-width: 56px;
-  padding: 0 var(--space-3);
+  padding: 0 var(--primitives-space-12);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-secondary-color);
 }
 .moreButton:hover {
@@ -316,7 +316,7 @@ function cardActionHint(att: MattermostAttachment): string {
   height: 80px;
   max-width: 100%;
   object-fit: cover;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   border: 1px solid var(--semantics-dividers-color);
   background: var(--semantics-buttons-neutral-tinted-background-color);
 }
@@ -329,8 +329,8 @@ function cardActionHint(att: MattermostAttachment): string {
   color: var(--semantics-content-secondary-color);
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 2px 8px;
-  border-radius: var(--radius-sm);
-  font-weight: var(--font-weight-semibold);
+  border-radius: var(--primitives-corner-radius-xs);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .fileCardGrid {
@@ -338,16 +338,16 @@ function cardActionHint(att: MattermostAttachment): string {
   /* Equal-width columns across every row; min() guards against overflow when
      the container is narrower than a single track. */
   grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
 }
 .attachmentRow + .fileCardGrid {
-  margin-top: var(--space-2);
+  margin-top: var(--primitives-space-8);
 }
 
 .fileCard {
   position: relative;
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   background: var(--semantics-buttons-neutral-tinted-background-color);
   overflow: hidden;
 }
@@ -355,10 +355,10 @@ function cardActionHint(att: MattermostAttachment): string {
 .fileCardMain {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--primitives-space-8);
   width: 100%;
   /* room for the corner download button */
-  padding: var(--space-2) 40px var(--space-2) var(--space-2);
+  padding: var(--primitives-space-8) 40px var(--primitives-space-8) var(--primitives-space-8);
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -376,7 +376,7 @@ function cardActionHint(att: MattermostAttachment): string {
   flex: 0 0 auto;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -395,7 +395,7 @@ function cardActionHint(att: MattermostAttachment): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
 }
 .fileSub {
@@ -406,11 +406,11 @@ function cardActionHint(att: MattermostAttachment): string {
 .fileCardDownload {
   position: absolute;
   top: 50%;
-  right: var(--space-2);
+  right: var(--primitives-space-8);
   transform: translateY(-50%);
   width: 30px;
   height: 30px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -428,8 +428,8 @@ function cardActionHint(att: MattermostAttachment): string {
   justify-content: center;
   min-width: 56px;
   flex: 0 0 auto;
-  padding: var(--space-2) var(--space-3);
-  font-weight: var(--font-weight-semibold);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-secondary-color);
 }
 </style>

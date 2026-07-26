@@ -156,8 +156,8 @@ function onKeydown(e: KeyboardEvent): void {
 .bar {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
+  gap: var(--primitives-space-4);
+  padding: var(--primitives-space-4) var(--primitives-space-8);
 }
 
 .input {
@@ -168,7 +168,7 @@ function onKeydown(e: KeyboardEvent): void {
   color: var(--semantics-content-color);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   padding: 0.25rem 0.5rem;
   outline: none;
 }

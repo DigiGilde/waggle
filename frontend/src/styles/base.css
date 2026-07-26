@@ -26,8 +26,8 @@ nldd-icon-button[disabled] {
 
 :focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
-  border-radius: var(--radius-sm);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 
 /* WAI-aria pattern: visible-to-screenreaders, off-screen for sighted users.
@@ -54,12 +54,12 @@ textarea,
 select {
   display: block;
   width: 100%;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--primitives-space-8) var(--primitives-space-12);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
-  transition: border-color var(--transition-fast);
+  transition: border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
 /* Native dropdown-indicator staat in Chrome te dicht tegen de rand. Vervangen
@@ -69,8 +69,8 @@ select {
   -webkit-appearance: none;
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%236b6b70' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right var(--space-3) center;
-  padding-right: calc(var(--space-3) * 2 + 12px);
+  background-position: right var(--primitives-space-12) center;
+  padding-right: calc(var(--primitives-space-12) * 2 + 12px);
 }
 
 input:focus, textarea:focus, select:focus {
@@ -83,7 +83,7 @@ input:focus, textarea:focus, select:focus {
   --semantics-controls-link-cursor: pointer;
 
   /* Logo-blokhoogte + .header verticale padding. Houd in sync met .logo in TopNav.vue. */
-  --topnav-height: calc(var(--primitives-space-32) + 2 * var(--space-3));
+  --topnav-height: calc(var(--primitives-space-32) + 2 * var(--primitives-space-12));
 
   /* Two measures, as NLDD separates them: a shell constraint and a reading
    * measure. --content-max-width caps the app shell (card list, search row,
@@ -169,8 +169,8 @@ body,
 }
 .mm-mention:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
-  border-radius: var(--radius-sm);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 /* @here/@channel/@all: highlighted but not a person - not interactive. */
 .mm-mention.mm-special {

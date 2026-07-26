@@ -109,8 +109,8 @@ const variantIcon = computed<string | null>(() =>
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--primitives-corner-radius-sm);
+  box-shadow: var(--semantics-overlays-box-shadow);
   width: 360px;
   max-width: 100%;
   display: flex;
@@ -134,8 +134,8 @@ const variantIcon = computed<string | null>(() =>
 .body {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-3);
+  gap: var(--primitives-space-8);
+  padding: var(--primitives-space-12);
 }
 
 .icon {
@@ -148,7 +148,7 @@ const variantIcon = computed<string | null>(() =>
   min-width: 0;
   color: var(--semantics-content-color);
   font-size: var(--primitives-font-size-90);
-  font-weight: var(--font-weight-medium);
+  font-weight: var(--primitives-font-weight-body-medium);
   line-height: var(--primitives-line-height-tight);
   word-wrap: break-word;
 }
@@ -156,7 +156,7 @@ const variantIcon = computed<string | null>(() =>
 .actions {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   flex-shrink: 0;
 }
 
@@ -166,8 +166,8 @@ const variantIcon = computed<string | null>(() =>
   justify-content: center;
   background: transparent;
   border: 0;
-  padding: var(--space-1);
-  border-radius: var(--radius-sm);
+  padding: var(--primitives-space-4);
+  border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
   cursor: pointer;
 }
@@ -177,7 +177,7 @@ const variantIcon = computed<string | null>(() =>
 }
 .dismissBtn:focus-visible {
   outline: none;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
 }
 
 /* Countdown bar - shrinks from 100% to 0% over durationMs. The animation is

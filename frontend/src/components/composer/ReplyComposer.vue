@@ -616,17 +616,17 @@ function handleWrapperClick(e: MouseEvent): void {
 .wrapper {
   position: relative;
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   /* Equal inset on all sides (top = left = right); the text inset is finished
      off by .md-prose's own small padding. */
-  padding: var(--space-1);
+  padding: var(--primitives-space-4);
   min-height: 96px;
   cursor: text;
-  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  transition: border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), box-shadow var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
 .wrapper:focus-within {
@@ -642,10 +642,10 @@ function handleWrapperClick(e: MouseEvent): void {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-3);
+  padding: var(--primitives-space-12);
   text-align: center;
   border: 2px dashed var(--semantics-links-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--primitives-corner-radius-sm);
   background: color-mix(
     in srgb,
     var(--semantics-links-color) 8%,
@@ -682,13 +682,13 @@ function handleWrapperClick(e: MouseEvent): void {
 .wrapper :global(ul[data-type="taskList"]) {
   list-style: none;
   padding-left: 0;
-  margin: 0 0 var(--space-2) 0;
+  margin: 0 0 var(--primitives-space-8) 0;
 }
 .wrapper :global(ul[data-type="taskList"] li) {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-1) 0;
+  gap: var(--primitives-space-8);
+  margin: 0 0 var(--primitives-space-4) 0;
 }
 .wrapper :global(ul[data-type="taskList"] li > label) {
   display: inline-flex;
@@ -715,15 +715,15 @@ function handleWrapperClick(e: MouseEvent): void {
 .attachments {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1);
-  padding: 0 var(--space-2);
+  gap: var(--primitives-space-4);
+  padding: 0 var(--primitives-space-8);
 }
 
 .chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
-  padding: 0.125rem var(--space-2);
+  gap: var(--primitives-space-4);
+  padding: 0.125rem var(--primitives-space-8);
   border-radius: 999px;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   font-size: 0.85rem;
@@ -745,11 +745,11 @@ function handleWrapperClick(e: MouseEvent): void {
 .chipError {
   color: var(--semantics-content-critical-color);
   font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .attachmentStatus {
-  padding: 0 var(--space-2);
+  padding: 0 var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
 }
 .attachmentStatus[data-tone='error'] {
@@ -789,7 +789,7 @@ function handleWrapperClick(e: MouseEvent): void {
 
 .error {
   color: var(--semantics-content-critical-color);
-  padding: 0 var(--space-2);
+  padding: 0 var(--primitives-space-8);
 }
 
 .footer {
@@ -798,17 +798,17 @@ function handleWrapperClick(e: MouseEvent): void {
   align-items: center;
   /* Query container for the toolbar's responsive overflow (FormatToolbar). */
   container: composer / inline-size;
-  padding-top: var(--space-1);
+  padding-top: var(--primitives-space-4);
   /* Verzend's right edge sits ~12px from the box (wrapper padding + this), to
      match the visible left inset of the "Paragraaf" label. */
-  padding-right: var(--space-2);
-  gap: var(--space-2);
+  padding-right: var(--primitives-space-8);
+  gap: var(--primitives-space-8);
 }
 
 .footerLeft {
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -821,7 +821,7 @@ function handleWrapperClick(e: MouseEvent): void {
 }
 .emojiAnchor > div {
   position: absolute;
-  bottom: calc(100% + var(--space-1));
+  bottom: calc(100% + var(--primitives-space-4));
   left: 0;
   top: auto;
 }
@@ -837,10 +837,10 @@ function handleWrapperClick(e: MouseEvent): void {
 .newReplyBtn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: var(--primitives-space-4);
   padding: 0.25rem 0.75rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   background: transparent;
   cursor: pointer;
   font-size: 0.9rem;
@@ -859,15 +859,15 @@ function handleWrapperClick(e: MouseEvent): void {
   word-wrap: break-word;
 }
 
-.preview :global(p) { margin: 0 0 var(--space-2) 0; }
+.preview :global(p) { margin: 0 0 var(--primitives-space-8) 0; }
 .preview :global(p:last-child) { margin-bottom: 0; }
-.preview :global(strong) { font-weight: var(--font-weight-bold); }
+.preview :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
 .preview :global(em) { font-style: italic; }
 /* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
    body size. */
 .preview :global(h1), .preview :global(h2), .preview :global(h3),
 .preview :global(h4), .preview :global(h5), .preview :global(h6) {
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   line-height: 1.25;
   margin: 0.5rem 0 0.25rem;
 }
@@ -883,36 +883,36 @@ function handleWrapperClick(e: MouseEvent): void {
   font-size: 0.9em;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 1px 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
 }
 .preview :global(pre) {
   font-family: var(--font-mono);
-  padding: var(--space-2);
+  padding: var(--primitives-space-8);
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--primitives-corner-radius-xs);
   overflow-x: auto;
-  margin: 0 0 var(--space-2) 0;
+  margin: 0 0 var(--primitives-space-8) 0;
 }
 .preview :global(a) {
   color: var(--semantics-links-color);
   text-decoration: underline;
 }
 .preview :global(ul), .preview :global(ol) {
-  margin: 0 0 var(--space-2) 0;
-  padding-left: var(--space-5);
+  margin: 0 0 var(--primitives-space-8) 0;
+  padding-left: var(--primitives-space-20);
 }
 .preview :global(blockquote) {
   border-left: 3px solid var(--semantics-dividers-color);
-  padding-left: var(--space-3);
-  margin: 0 0 var(--space-2) 0;
+  padding-left: var(--primitives-space-12);
+  margin: 0 0 var(--primitives-space-8) 0;
   color: var(--semantics-content-secondary-color);
 }
 .preview :global(li:has(> input[type="checkbox"])) {
   list-style: none;
-  margin-left: calc(-1 * var(--space-4));
+  margin-left: calc(-1 * var(--primitives-space-16));
 }
 .preview :global(input[type="checkbox"]) {
-  margin-right: var(--space-1);
+  margin-right: var(--primitives-space-4);
   accent-color: var(--semantics-links-color);
 }
 </style>

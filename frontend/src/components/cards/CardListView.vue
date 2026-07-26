@@ -288,7 +288,7 @@ function renderCard(sectionCards: Card[]) {
 
 .body {
   flex: 1;
-  padding: var(--space-4) var(--space-6);
+  padding: var(--primitives-space-16) var(--primitives-space-24);
   width: 100%;
   max-width: var(--content-max-width);
   margin: 0 auto;
@@ -297,19 +297,19 @@ function renderCard(sectionCards: Card[]) {
 }
 
 @media (max-width: 700px) {
-  .body { padding: var(--space-3); }
+  .body { padding: var(--primitives-space-12); }
 }
 
 @media (max-width: 480px) {
-  .body { padding: var(--space-2); }
+  .body { padding: var(--primitives-space-8); }
 }
 
 .empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-12);
+  gap: var(--primitives-space-12);
+  padding: var(--primitives-space-48);
   color: var(--semantics-content-secondary-color);
   text-align: center;
 }

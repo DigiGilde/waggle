@@ -46,22 +46,22 @@ const startLogin = () => {
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 12vh var(--space-4) var(--space-4);
+  padding: 12vh var(--primitives-space-16) var(--primitives-space-16);
   background: var(--semantics-surfaces-base-background-color);
 }
 
 .card {
   width: 100%;
   max-width: 440px;
-  padding: var(--space-8);
+  padding: var(--primitives-space-32);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
+  border-radius: var(--primitives-corner-radius-md);
+  box-shadow: var(--primitives-box-shadows-level-3);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-4);
+  gap: var(--primitives-space-16);
   text-align: center;
 }
 
@@ -71,7 +71,7 @@ const startLogin = () => {
 
 .title {
   font-size: var(--primitives-font-size-300);
-  font-weight: var(--font-weight-bold);
+  font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   margin: 0;
 }

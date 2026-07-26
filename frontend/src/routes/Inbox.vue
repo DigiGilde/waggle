@@ -156,7 +156,7 @@ function onStepClose(reason: string) {
 
 <style module>
 .loading {
-  padding: var(--space-8);
+  padding: var(--primitives-space-32);
   color: var(--semantics-content-secondary-color);
   text-align: center;
 }
