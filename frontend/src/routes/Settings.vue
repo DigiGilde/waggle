@@ -5,6 +5,7 @@ import AccountPanel from '../components/settings/AccountPanel.vue';
 import ExportPanel from '../components/settings/ExportPanel.vue';
 import ImportPanel from '../components/settings/ImportPanel.vue';
 import PreferencesPanel from '../components/settings/PreferencesPanel.vue';
+import RetentionPanel from '../components/settings/RetentionPanel.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 
 const settings = useSettings();
@@ -50,6 +51,20 @@ const putSettings = usePutSettings();
         <nldd-spacer size="16" direction="vertical" />
         <nldd-card>
           <ImportPanel mode="settings" />
+        </nldd-card>
+      </nldd-simple-section>
+
+      <nldd-simple-section :class="$style.section" aria-labelledby="sec-retention">
+        <nldd-title slot="header" :size="4">
+          <h2 id="sec-retention">Automatisch opruimen</h2>
+        </nldd-title>
+        <nldd-card>
+          <RetentionPanel
+            v-if="settings.data.value"
+            :value="settings.data.value"
+            :on-change="(patch) => putSettings.mutate(patch)"
+            :pending="putSettings.isPending.value"
+          />
         </nldd-card>
       </nldd-simple-section>
 

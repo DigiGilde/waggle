@@ -50,9 +50,18 @@ async def list_cards(
     ] = None,
     limit: Annotated[int | None, Query(ge=1, le=200)] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
+    has_notes: Annotated[
+        bool | None,
+        Query(
+            description="If true, returns noted cards on any track/completion state; "
+            "stage is ignored."
+        ),
+    ] = None,
 ) -> CardList:
+    """List cards. If `has_notes=true`, `stage` is ignored and every card
+    with a note is returned regardless of track or completion state."""
     items, total, has_more = await card_service.list_cards(
-        session, user.id, stage_filter, limit, offset
+        session, user.id, stage_filter, limit, offset, has_notes=has_notes
     )
     now = datetime.now(UTC)
     return CardList(
@@ -76,6 +85,24 @@ async def list_reading_list(
         total=len(items),
         has_more=False,
     )
+
+
+@router.get("/{card_id}")
+async def read_card(
+    card_id: str,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> CardRead:
+    """Return one card by id.
+
+    The overview pages link to cards the list endpoints may not return: GET
+    /api/cards caps the completed cards it includes, so a noted or long-finished
+    card needs a lookup of its own.
+    """
+    card = await card_service.get_card(session, user.id, card_id)
+    if card is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+    return CardRead.from_card(card)
 
 
 @router.patch("/{card_id}")

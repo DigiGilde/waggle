@@ -157,11 +157,16 @@ export interface AccountsResponse {
   accounts: AccountStatus[];
 }
 
+export type RetentionDays = 30 | 90 | 180 | 365;
+
 export interface Settings {
   sync_interval_seconds: number;
   theme: 'system' | 'light' | 'dark';
   open_links_in_desktop_app: boolean;
   hints_seen: string[];
+  // null means "do not clean up this category", not "unset".
+  retention_finished_posts_days: RetentionDays | null;
+  retention_completed_cards_days: RetentionDays | null;
 }
 
 export interface SyncStatusEntry {
@@ -190,6 +195,10 @@ export interface Draft {
   content: string;
   files: OutgoingFile[];
   updated_at: string;
+}
+
+export interface DraftList {
+  items: Draft[];
 }
 
 export type ScheduledPostState =

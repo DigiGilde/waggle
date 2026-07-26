@@ -8,6 +8,7 @@ import { useSelectedCard } from '../composables/useSelectedCard';
 import { useHint } from '../composables/useHint';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
+import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
 import { inboxCardListConfig } from '../components/cards/cardListConfig';
@@ -128,6 +129,7 @@ function onStepClose(reason: string) {
       @menu-closed="onMenuClosed"
     />
     <SkipTourButton v-if="tourRunning" @skip="endTour(false)" />
+    <RetentionIntroBanner />
     <div v-if="cards.isLoading.value" :class="$style.loading">Items laden...</div>
     <EmptyState v-else-if="!hasCards && !mmConnected" />
     <CardListView

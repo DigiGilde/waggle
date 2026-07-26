@@ -1,5 +1,5 @@
-import { ref, computed } from 'vue';
-import { mount } from '@vue/test-utils';
+import { ref } from 'vue';
+import { flushPromises, mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Welkom from './Welkom.vue';
 
@@ -9,24 +9,8 @@ vi.mock('vue-router', () => ({
   useRouter: () => ({ replace: mockReplace }),
 }));
 
-// Mock api/hooks to control useMe, useAcceptTerms and useAccounts.
 vi.mock('../api/hooks', () => ({
-  useMe: vi.fn(),
   useAcceptTerms: vi.fn(),
-  useAccounts: vi.fn(),
-}));
-
-// Stub AccountPanel so we can trigger its 'connected' event without a
-// full QueryClient/API setup.
-vi.mock('../components/settings/AccountPanel.vue', () => ({
-  default: {
-    name: 'AccountPanel',
-    props: ['provider'],
-    emits: ['connected'],
-    template:
-      '<div data-testid="account-panel-stub" @click="$emit(\'connected\')">'
-      + '<slot name="secondary-action" /></div>',
-  },
 }));
 
 // Stub TopNav - not relevant for these tests.
@@ -35,14 +19,6 @@ vi.mock('../components/topnav/TopNav.vue', () => ({
 }));
 
 import * as hooks from '../api/hooks';
-
-function makeMeData(overrides = {}) {
-  return {
-    authenticated: true,
-    terms_accepted: false,
-    ...overrides,
-  };
-}
 
 function makeAcceptTermsMock(overrides = {}) {
   return {
@@ -53,77 +29,66 @@ function makeAcceptTermsMock(overrides = {}) {
   };
 }
 
+function mountWelkom(acceptMock = makeAcceptTermsMock()) {
+  vi.mocked(hooks.useAcceptTerms).mockReturnValue(
+    acceptMock as unknown as ReturnType<typeof hooks.useAcceptTerms>,
+  );
+  return mount(Welkom);
+}
+
+async function tickCheckbox(wrapper: ReturnType<typeof mount>) {
+  const checkbox = wrapper.find('nldd-checkbox-field');
+  checkbox.element.dispatchEvent(
+    new CustomEvent('change', { detail: { checked: true } }),
+  );
+  await wrapper.vm.$nextTick();
+}
+
 describe('Welkom', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-
-    vi.mocked(hooks.useAccounts).mockReturnValue({
-      data: computed(() => ({ accounts: [] })),
-      isLoading: ref(false),
-    } as ReturnType<typeof hooks.useAccounts>);
   });
 
-  it('shows terms card when terms not yet accepted', () => {
-    vi.mocked(hooks.useMe).mockReturnValue({
-      data: computed(() => makeMeData({ terms_accepted: false })),
-    } as ReturnType<typeof hooks.useMe>);
-
-    vi.mocked(hooks.useAcceptTerms).mockReturnValue(
-      makeAcceptTermsMock() as ReturnType<typeof hooks.useAcceptTerms>,
-    );
-
-    const wrapper = mount(Welkom);
+  it('shows the terms card', () => {
+    const wrapper = mountWelkom();
     expect(wrapper.text()).toContain("risico's");
-    expect(wrapper.find('[data-testid="account-panel-stub"]').exists()).toBe(false);
   });
 
-  it('shows AccountPanel step after terms are accepted', () => {
-    vi.mocked(hooks.useMe).mockReturnValue({
-      data: computed(() => makeMeData({ terms_accepted: true })),
-    } as ReturnType<typeof hooks.useMe>);
+  it('does not accept while the checkbox is unchecked', async () => {
+    const acceptMock = makeAcceptTermsMock();
+    const wrapper = mountWelkom(acceptMock);
 
-    vi.mocked(hooks.useAcceptTerms).mockReturnValue(
-      makeAcceptTermsMock() as ReturnType<typeof hooks.useAcceptTerms>,
-    );
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await flushPromises();
 
-    const wrapper = mount(Welkom);
-    expect(wrapper.find('[data-testid="account-panel-stub"]').exists()).toBe(true);
+    expect(acceptMock.mutateAsync).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it('onConnected calls router.replace("/")', async () => {
-    vi.mocked(hooks.useMe).mockReturnValue({
-      data: computed(() => makeMeData({ terms_accepted: true })),
-    } as ReturnType<typeof hooks.useMe>);
+  it('accepting the terms navigates home', async () => {
+    const acceptMock = makeAcceptTermsMock();
+    const wrapper = mountWelkom(acceptMock);
 
-    vi.mocked(hooks.useAcceptTerms).mockReturnValue(
-      makeAcceptTermsMock() as ReturnType<typeof hooks.useAcceptTerms>,
-    );
+    await tickCheckbox(wrapper);
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await flushPromises();
 
-    const wrapper = mount(Welkom);
-
-    // Trigger 'connected' from the AccountPanel stub (stub emits on click).
-    const stub = wrapper.find('[data-testid="account-panel-stub"]');
-    await stub.trigger('click');
-    await wrapper.vm.$nextTick();
-
+    expect(acceptMock.mutateAsync).toHaveBeenCalledWith({ version: 1 });
     expect(mockReplace).toHaveBeenCalledWith('/');
   });
 
-  it('"Sla over voor nu" button calls router.replace("/")', async () => {
-    vi.mocked(hooks.useMe).mockReturnValue({
-      data: computed(() => makeMeData({ terms_accepted: true })),
-    } as ReturnType<typeof hooks.useMe>);
+  it('stays on the page and shows the error when accepting fails', async () => {
+    const acceptMock = makeAcceptTermsMock({
+      mutateAsync: vi.fn().mockRejectedValue(new Error('boom')),
+      isError: ref(true),
+    });
+    const wrapper = mountWelkom(acceptMock);
 
-    vi.mocked(hooks.useAcceptTerms).mockReturnValue(
-      makeAcceptTermsMock() as ReturnType<typeof hooks.useAcceptTerms>,
-    );
+    await tickCheckbox(wrapper);
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await flushPromises();
 
-    const wrapper = mount(Welkom);
-
-    const skipBtn = wrapper.find('nldd-button[text="Sla over voor nu"]');
-    expect(skipBtn.exists()).toBe(true);
-    await skipBtn.trigger('click');
-
-    expect(mockReplace).toHaveBeenCalledWith('/');
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain('Er is iets misgegaan');
   });
 });

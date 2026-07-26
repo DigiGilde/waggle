@@ -26,9 +26,18 @@ class SettingsRow(Base):
     hints_seen: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list, server_default=text("'[]'")
     )
+    # NULL means: do not clean up this category. New rows opt in at 90 days;
+    # the migration switches existing accounts off so nothing vanishes on deploy.
+    retention_finished_posts_days: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=90, server_default=text("90")
+    )
+    retention_completed_cards_days: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, default=90, server_default=text("90")
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
 
 
 VALID_THEMES = frozenset({"system", "light", "dark"})
+VALID_RETENTION_DAYS = frozenset({30, 90, 180, 365})

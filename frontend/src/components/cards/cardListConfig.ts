@@ -100,6 +100,8 @@ export interface CardRowConfig {
   /** 'anchor-and-button': clicking the card shell opens the card (inbox behavior).
    *  'anchor-only': only anchor/button elements open the card (reading-list). */
   openGuard: 'anchor-only' | 'anchor-and-button';
+  /** Render the card's own note under the body (the Notities overview). */
+  showNotes: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +265,7 @@ export const inboxCardRowConfig: CardRowConfig = {
   quickActions: inboxQuickActions,
   sourceIconSize: 'sm',
   openGuard: 'anchor-and-button',
+  showNotes: false,
 };
 
 export const readingListCardRowConfig: CardRowConfig = {
@@ -277,6 +280,18 @@ export const readingListCardRowConfig: CardRowConfig = {
   quickActions: readingListQuickActions,
   sourceIconSize: 'md',
   openGuard: 'anchor-only',
+  showNotes: false,
+};
+
+// Notities mixes both tracks; the reading-list variant fits both because it
+// does not mark-viewed on open and has no inbox-only pills. Quick actions are
+// dropped: their labels are track-specific and half the page would get the
+// wrong verb.
+export const notesCardRowConfig: CardRowConfig = {
+  ...readingListCardRowConfig,
+  ariaLabel: ({ author, channel }) => `Kaart met notitie van ${author} in ${channel}`,
+  quickActions: [],
+  showNotes: true,
 };
 
 // ---------------------------------------------------------------------------

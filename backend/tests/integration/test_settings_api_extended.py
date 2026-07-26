@@ -20,6 +20,8 @@ async def test_read_settings_returns_settings_read_shape(logged_in_client) -> No
         "theme",
         "open_links_in_desktop_app",
         "hints_seen",
+        "retention_finished_posts_days",
+        "retention_completed_cards_days",
     }
     assert isinstance(body["sync_interval_seconds"], int)
     assert body["theme"] in {"system", "light", "dark"}
@@ -43,6 +45,8 @@ async def test_update_settings_returns_settings_read_shape(logged_in_client) -> 
         "theme",
         "open_links_in_desktop_app",
         "hints_seen",
+        "retention_finished_posts_days",
+        "retention_completed_cards_days",
     }
     assert body["sync_interval_seconds"] == 900
     assert body["theme"] == "light"

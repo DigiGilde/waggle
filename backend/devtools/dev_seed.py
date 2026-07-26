@@ -30,6 +30,7 @@ from waggle.models.outgoing_post import (
     STATE_FAILED,
     STATE_SCHEDULED,
     STATE_SENDING,
+    STATE_SENT,
 )
 from waggle.models.settings import SettingsRow
 
@@ -419,6 +420,28 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         sd["attachments"] = [_attach_cycle[i % len(_attach_cycle)]]
         card.source_data = sd
 
+    # Notes on cards from both tracks, including a completed one per track -
+    # a note exempts a card from the retention sweep no matter its state, and
+    # /notities lists both tracks. Text mirrors what someone actually jots on
+    # a saved message, not a placeholder.
+    _reading_unread = [c for c in cards if c.track == "reading_list" and c.completed_at is None]
+    _reading_read = [c for c in cards if c.track == "reading_list" and c.completed_at is not None]
+    _inbox_open = [c for c in cards if c.track == "inbox" and c.completed_at is None]
+    _inbox_done = [c for c in cards if c.track == "inbox" and c.completed_at is not None]
+    _notes: list[tuple[Card, str]] = [
+        (_reading_unread[20], "Nog navragen bij Sanne of dit al in de sprintplanning staat."),
+        (_reading_unread[30], "Handig voorbeeld voor de volgende onboarding-sessie."),
+        (
+            _reading_read[3],
+            "Antwoord van Amira over de deadline - bewaren voor het jaarverslag.",
+        ),
+        (_inbox_open[9], "Actiepunt: deze week nog oppakken."),
+        (_inbox_open[16], "Navragen bij Tariq of de fix al live staat."),
+        (_inbox_done[2], "Referentie voor de volgende architectuurdiscussie."),
+    ]
+    for card, note in _notes:
+        card.notes = note
+
     # ConnectedAccount must exist before cards so each card can carry its
     # account_id (sync/cleanup/avatar all resolve the server via that FK).
     account = ConnectedAccount(
@@ -513,6 +536,32 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         content="Concept-reactie.",
         scheduled_at=None,
         idempotency_key=None,
+        created_at=now - timedelta(hours=3),
+    )
+    # Second draft, aged noticeably older, so /concept-berichten shows a list.
+    # updated_at is set later by _age_primary_drafts, not here: the server-split
+    # step below issues an UPDATE on some of these rows, and onupdate=utcnow on
+    # that column would otherwise overwrite whatever we set at insert time.
+    op_draft2 = OutgoingPost(
+        user_id=uid,
+        card_id=inbox_cards[7].id,
+        state=STATE_DRAFT,
+        content="Nog even checken of de link naar het document klopt voor ik dit verstuur.",
+        scheduled_at=None,
+        idempotency_key=None,
+        created_at=now - timedelta(days=6),
+    )
+    op_sent = OutgoingPost(
+        user_id=uid,
+        card_id=inbox_cards[8].id,
+        state=STATE_SENT,
+        content="Dank voor de update, ik neem het mee naar het teamoverleg.",
+        scheduled_at=now - timedelta(days=1, hours=2),
+        sent_at=now - timedelta(days=1, hours=2) + timedelta(seconds=5),
+        sent_post_id=_post_id(9999),
+        sending_attempts=1,
+        last_attempt_at=now - timedelta(days=1, hours=2),
+        idempotency_key=f"{ikey_base}-sent1",
     )
 
     for op in [
@@ -523,6 +572,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         op_failed2,
         op_cancelled,
         op_draft,
+        op_draft2,
+        op_sent,
     ]:
         op.account_id = account.id
         session.add(op)
@@ -533,7 +584,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         "reading_list": sum(1 for c in cards if c.track == "reading_list"),
         "inbox": sum(1 for c in cards if c.track == "inbox"),
         "accounts": 1,
-        "outgoing_posts": 7,
+        "outgoing_posts": 9,
     }
 
 
@@ -681,6 +732,34 @@ async def _split_primary_across_two_servers(session: AsyncSession) -> int:
     return len(moved_ids)
 
 
+# Draft content -> intended age. Applied after the server-split step (whose
+# account_id UPDATE would otherwise reset updated_at via onupdate=utcnow).
+_DRAFT_AGES = {
+    "Concept-reactie.": timedelta(minutes=20),
+    "Nog even checken of de link naar het document klopt voor ik dit verstuur.": timedelta(days=4),
+}
+
+
+async def _age_primary_drafts(session: AsyncSession, user_id: str) -> None:
+    now = utcnow()
+    rows = list(
+        (
+            await session.execute(
+                select(OutgoingPost).where(
+                    OutgoingPost.user_id == user_id, OutgoingPost.state == STATE_DRAFT
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for op in rows:
+        age = _DRAFT_AGES.get(op.content)
+        if age is not None:
+            op.updated_at = now - age
+    await session.flush()
+
+
 async def _dev_seed_async() -> None:
     settings = get_settings()
     _assert_safe_target(settings)
@@ -688,6 +767,10 @@ async def _dev_seed_async() -> None:
     async with session_scope() as session:
         counts = await _seed_into(session)
         moved = await _split_primary_across_two_servers(session)
+        primary = (
+            await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+        ).scalar_one()
+        await _age_primary_drafts(session, primary.id)
         for oidc_sub, email, reading, inbox, with_account in _SECONDARY_SEED:
             await _seed_persona(
                 session,

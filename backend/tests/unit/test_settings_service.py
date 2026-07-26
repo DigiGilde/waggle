@@ -1,0 +1,51 @@
+"""Unit tests for settings_service defaults."""
+
+from waggle.services import settings_service
+
+
+async def test_new_settings_row_defaults_to_90_days(session, user_id) -> None:
+    """A fresh row opts in to cleanup; the migration is what turns it off for
+    accounts that already existed."""
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.retention_finished_posts_days == 90
+    assert row.retention_completed_cards_days == 90
+
+
+async def test_update_settings_leaves_retention_untouched_when_not_passed(session, user_id) -> None:
+    """Saving the theme must not silently switch cleanup off."""
+    from waggle.services import settings_service
+
+    await settings_service.update_settings(session, user_id, theme="dark")
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.retention_finished_posts_days == 90
+    assert row.retention_completed_cards_days == 90
+
+
+async def test_update_settings_can_switch_retention_off(session, user_id) -> None:
+    """None is a real value here, distinct from 'not supplied'."""
+    from waggle.services import settings_service
+
+    await settings_service.update_settings(session, user_id, retention_finished_posts_days=None)
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.retention_finished_posts_days is None
+    assert row.retention_completed_cards_days == 90
+
+
+async def test_update_settings_sets_retention_period(session, user_id) -> None:
+    from waggle.services import settings_service
+
+    await settings_service.update_settings(session, user_id, retention_completed_cards_days=180)
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.retention_completed_cards_days == 180
+
+
+async def test_retention_hint_key_is_known(session, user_id) -> None:
+    from waggle.services import settings_service
+
+    row = await settings_service.mark_hint_seen(session, user_id, "hint.retention.v1")
+
+    assert "hint.retention.v1" in row.hints_seen

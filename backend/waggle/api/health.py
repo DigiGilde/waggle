@@ -1,8 +1,9 @@
 """Health endpoint - DB-ping + background-task status (issue #120).
 
 Returns 503 (Service Unavailable) when the DB ping fails or any of the
-background loops (sync, cleanup, scheduled, audit_purge, jti_purge) is in "crashed"
-state. Body always includes diagnostic info regardless of status code.
+background loops (sync, cleanup, scheduled, audit_purge, jti_purge,
+orphan_file_sweep, retention_sweep) is in "crashed" state. Body always includes
+diagnostic info regardless of status code.
 """
 
 from typing import Annotated

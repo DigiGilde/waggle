@@ -204,7 +204,9 @@ async def test_dev_reset_terms_nulls_terms(app_with_session) -> None:
         r = await c.post("/api/auth/dev-reset-terms")
         assert r.status_code == 200
         me = await c.get("/api/auth/me")
-    assert me.json()["terms_accepted"] is False
+    body = me.json()
+    assert body["terms_accepted"] is False
+    assert body["terms_accepted_at"] is None
 
 
 async def test_dev_reset_terms_404_when_disabled(monkeypatch) -> None:

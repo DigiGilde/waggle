@@ -24,10 +24,6 @@ defineProps<{
   provider: 'mattermost';
 }>();
 
-const emit = defineEmits<{
-  connected: [];
-}>();
-
 function formatRelative(iso: string | null): string {
   if (!iso) return 'nooit';
   const then = new Date(iso).getTime();
@@ -180,7 +176,6 @@ function handleSubmit(e: Event) {
     {
       onSuccess: () => {
         closeForm();
-        emit('connected');
       },
     },
   );
@@ -367,7 +362,6 @@ const errorMessage = computed(() => {
         text="Mattermost-server toevoegen"
         @click="openCreateForm"
       />
-      <slot name="secondary-action" />
     </nldd-button-group>
 
     <form
@@ -431,7 +425,6 @@ const errorMessage = computed(() => {
           text="Annuleren"
           @click="closeForm"
         />
-        <slot name="secondary-action" />
       </nldd-button-group>
     </form>
 

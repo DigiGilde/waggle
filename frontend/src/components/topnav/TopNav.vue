@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
-import { TRACK_ICON } from '../../lib/cardIcons';
+import { OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { useSearchOverlay } from '../../stores/searchOverlay';
 import Hint from '../hints/Hint.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
@@ -66,8 +66,20 @@ function onMenuSelect(e: Event) {
     case 'leeslijst':
       router.push('/leeslijst');
       break;
+    case 'concepten':
+      router.push('/concept-berichten');
+      break;
+    case 'uitgaande-post':
+      router.push('/uitgaande-post');
+      break;
+    case 'notities':
+      router.push('/notities');
+      break;
     case 'instellingen':
       router.push('/instellingen');
+      break;
+    case 'voorwaarden':
+      router.push('/voorwaarden');
       break;
     case 'search':
       overlay.open();
@@ -124,6 +136,10 @@ onBeforeUnmount(() => {
       <nldd-menu-item value="inbox" text="Inbox" :icon="TRACK_ICON.inbox" />
       <nldd-menu-item value="leeslijst" text="Leeslijst" :icon="TRACK_ICON.reading_list" />
       <nldd-menu-divider />
+      <nldd-menu-item value="concepten" text="Concepten" :icon="OVERVIEW_ICON.drafts" />
+      <nldd-menu-item value="uitgaande-post" text="Uitgaande post" :icon="OVERVIEW_ICON.outbox" />
+      <nldd-menu-item value="notities" text="Notities" :icon="OVERVIEW_ICON.notes" />
+      <nldd-menu-divider />
       <nldd-menu-item
         v-if="showSearch"
         value="search"
@@ -133,6 +149,7 @@ onBeforeUnmount(() => {
       />
       <nldd-menu-divider v-if="showSearch" />
       <nldd-menu-item value="instellingen" text="Instellingen" icon="gear" />
+      <nldd-menu-item value="voorwaarden" text="Voorwaarden" :icon="OVERVIEW_ICON.terms" />
       <nldd-menu-item value="logout" text="Uitloggen" icon="square-arrow-right-top" />
     </nldd-menu>
     <DevUserSwitcher />

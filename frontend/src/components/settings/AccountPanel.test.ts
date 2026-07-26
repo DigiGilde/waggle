@@ -91,14 +91,10 @@ describe('AccountPanel', () => {
     ).toBe(false);
   });
 
-  it('emits connected when create succeeds', async () => {
-    let savedOnSuccess: (() => void) | undefined;
+  it('submits the entered token via createAccount', async () => {
+    const mutate = vi.fn();
     vi.mocked(hooks.useCreateAccount).mockReturnValue(
-      makeMutationMock({
-        mutate: vi.fn((_args: unknown, options?: { onSuccess?: () => void }) => {
-          savedOnSuccess = options?.onSuccess;
-        }),
-      }) as ReturnType<typeof hooks.useCreateAccount>,
+      makeMutationMock({ mutate }) as ReturnType<typeof hooks.useCreateAccount>,
     );
 
     const wrapper = mount(AccountPanel, { props: { provider: 'mattermost' } });
@@ -112,15 +108,13 @@ describe('AccountPanel', () => {
     const submitBtn = wrapper.find('nldd-button[variant="primary"]');
     await submitBtn.trigger('click');
 
-    expect(savedOnSuccess).toBeDefined();
-    savedOnSuccess!();
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.emitted('connected')).toBeTruthy();
-    expect(wrapper.emitted('connected')!.length).toBe(1);
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ token: 'my-token-abc' }),
+      expect.anything(),
+    );
   });
 
-  it('does not emit connected on error', async () => {
+  it('shows an error message when create fails', async () => {
     vi.mocked(hooks.useCreateAccount).mockReturnValue(
       makeMutationMock({
         isError: ref(true),
@@ -140,7 +134,6 @@ describe('AccountPanel', () => {
     const submitBtn = wrapper.find('nldd-button[variant="primary"]');
     await submitBtn.trigger('click');
 
-    expect(wrapper.emitted('connected')).toBeFalsy();
     // The message is a text attribute on nldd-banner now, not slotted content.
     expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
       .toContain('Token is ongeldig');

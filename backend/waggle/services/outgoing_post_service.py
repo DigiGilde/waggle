@@ -114,6 +114,16 @@ async def get_draft(session: AsyncSession, user_id: str, card_id: str) -> Outgoi
     return (await session.execute(q)).scalar_one_or_none()
 
 
+async def list_drafts(session: AsyncSession, user_id: str) -> list[OutgoingPost]:
+    """Every draft this user owns, newest edit first."""
+    q = (
+        select(OutgoingPost)
+        .where(OutgoingPost.user_id == user_id, OutgoingPost.state == STATE_DRAFT)
+        .order_by(OutgoingPost.updated_at.desc())
+    )
+    return list((await session.execute(q)).scalars().all())
+
+
 async def _card_account_id(session: AsyncSession, user_id: str, card_id: str) -> str | None:
     """The server-instance the card belongs to (so the outbox row sends via it)."""
     return (
@@ -447,8 +457,9 @@ async def list_all_scheduled(
     - 'pending': scheduled + sending
     - 'cancelled': cancelled only
     - 'failed': failed only
-    - 'all' / None: scheduled + sending + cancelled + failed (no sent, no draft)
     - 'sent': sent
+    - 'everything': every non-draft state, sent included
+    - 'all' / None: scheduled + sending + cancelled + failed (no sent, no draft)
     """
     conds = [OutgoingPost.user_id == user_id, OutgoingPost.state != STATE_DRAFT]
     if state_filter == "pending":
@@ -459,6 +470,8 @@ async def list_all_scheduled(
         conds.append(OutgoingPost.state == STATE_FAILED)
     elif state_filter == STATE_SENT:
         conds.append(OutgoingPost.state == STATE_SENT)
+    elif state_filter == "everything":
+        pass  # every non-draft state; the base condition already excludes drafts
     else:
         conds.append(
             OutgoingPost.state.in_({STATE_SCHEDULED, STATE_SENDING, STATE_CANCELLED, STATE_FAILED})

@@ -12,7 +12,7 @@ import { computed } from 'vue';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
 import { scheduleCleanupToast } from '../../lib/cleanupToast';
-import { STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
+import { OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import type { Card } from '../../types/api';
 import BubbleMenuButton from './BubbleMenuButton.vue';
 
@@ -194,7 +194,7 @@ function returnToInbox() {
           :aria-pressed="showNotes"
           @click="onToggleNotes"
         >
-          <nldd-icon name="file-text-pencil" size="16" aria-hidden="true" />
+          <nldd-icon :name="OVERVIEW_ICON.notes" size="16" aria-hidden="true" />
           {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
         </button>
         <button

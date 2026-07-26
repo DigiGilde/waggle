@@ -29,6 +29,7 @@ async def list_cards(
     stage: str | None = None,
     limit: int | None = None,
     offset: int = 0,
+    has_notes: bool | None = None,
 ) -> tuple[list[Card], int, bool]:
     """Return (items, total, has_more).
 
@@ -37,10 +38,32 @@ async def list_cards(
     stage='doe-nu': started_at IS NOT NULL AND completed_at IS NULL.
     stage='backlog': started_at IS NULL AND completed_at IS NULL AND viewed_at IS NOT NULL.
     stage='nieuw': started_at IS NULL AND completed_at IS NULL AND viewed_at IS NULL.
+    has_notes=True: every card (any track, any completion state) with a
+    non-blank note, for the Notities overview. Takes priority over stage.
+    Matches retention_service.purge_completed_cards, which spares noted
+    cards regardless of track.
 
     Waggle is Mattermost-only; legacy GitHub rows are filtered out
     non-destructively (kept in DB, not shown).
     """
+    if has_notes:
+        # SQL != "" is only a cheap pre-filter: a whitespace-only note must
+        # still be excluded, matching what retention_service spares (see
+        # purge_completed_cards). TRIM differs by dialect on newlines, so the
+        # real check stays in Python, on both sides.
+        q = (
+            select(Card)
+            .where(
+                Card.user_id == user_id,
+                Card.source == "mattermost",
+                Card.notes != "",
+            )
+            .order_by(Card.position, Card.id)
+        )
+        rows = list((await session.execute(q)).scalars().all())
+        items = [c for c in rows if (c.notes or "").strip()]
+        return items, len(items), False
+
     if stage == "voltooid":
         effective_limit = limit if limit is not None else 50
         count_q = (

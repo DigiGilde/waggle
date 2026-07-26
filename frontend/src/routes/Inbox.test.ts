@@ -6,6 +6,11 @@ vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: vi.fn(() => ({})),
 }));
 
+vi.mock('vue-router', () => ({
+  useRoute: vi.fn(() => ({ query: {} })),
+  useRouter: vi.fn(() => ({ replace: vi.fn() })),
+}));
+
 vi.mock('../api/hooks', () => ({
   useCards: vi.fn(),
   useReadingList: vi.fn(),
@@ -26,6 +31,10 @@ vi.mock('../composables/useHint', () => ({
 
 vi.mock('../components/cards/EmptyState.vue', () => ({
   default: { name: 'EmptyState', template: '<div />' },
+}));
+
+vi.mock('../components/RetentionIntroBanner.vue', () => ({
+  default: { name: 'RetentionIntroBanner', template: '<div />' },
 }));
 
 vi.mock('../components/topnav/TopNav.vue', () => ({
@@ -97,6 +106,7 @@ describe('Inbox tour state-machine', () => {
     vi.mocked(hooks.useCards).mockReturnValue({
       data: ref({ items: [makeCard()], total: 1, has_more: false }),
       isLoading: ref(false),
+      isSuccess: ref(true),
     } as unknown as ReturnType<typeof hooks.useCards>);
 
     vi.mocked(hooks.useReadingList).mockReturnValue({

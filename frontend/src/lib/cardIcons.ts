@@ -33,4 +33,22 @@ export const ACTION_ICON = {
   complete: 'check-mark',
 } as const;
 
+/** The overview pages (menu items and their routes), plus the per-card
+ *  actions that lead there ("Notitie" on a card = the Notities page). */
+export const OVERVIEW_ICON = {
+  drafts: 'file-text',
+  outbox: 'paper-plane',
+  notes: 'file-text-pencil',
+  terms: 'file-text-badge-check-mark',
+} as const;
+
+/** Sections on the Uitgaande-post overview. 'wacht' matches QueuedSection's
+ *  clock so the same concept looks the same on every page; 'verzonden' is
+ *  history and gets the archive box, like voltooid/gelezen. */
+export const OUTBOX_SECTION_ICON = {
+  mislukt: 'exclamation-triangle',
+  wacht: 'clock-arrow-clockwise',
+  verzonden: 'file-box',
+} as const;
+
 export type Stage = keyof typeof STAGE_ICON;

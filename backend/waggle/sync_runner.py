@@ -26,6 +26,7 @@ _scheduled_loop_task: asyncio.Task | None = None
 _audit_purge_loop_task: asyncio.Task | None = None
 _jti_purge_loop_task: asyncio.Task | None = None
 _orphan_sweep_loop_task: asyncio.Task | None = None
+_retention_sweep_loop_task: asyncio.Task | None = None
 
 # Sliding-window restart policy for _supervised_loop (issue #120).
 SUPERVISOR_MAX_RESTARTS = 3
@@ -111,6 +112,7 @@ def get_task_statuses() -> dict[str, str]:
         "audit_purge": _task_status(_audit_purge_loop_task),
         "jti_purge": _task_status(_jti_purge_loop_task),
         "orphan_file_sweep": _task_status(_orphan_sweep_loop_task),
+        "retention_sweep": _task_status(_retention_sweep_loop_task),
     }
 
 
@@ -329,6 +331,7 @@ async def lifespan(app):
         cleanup_loop,
         jti_purge_loop,
         orphan_file_sweep_loop,
+        retention_sweep_loop,
     )
     from .services.scheduled_runner import scheduled_loop
 
@@ -351,7 +354,8 @@ async def lifespan(app):
         _scheduled_loop_task, \
         _audit_purge_loop_task, \
         _jti_purge_loop_task, \
-        _orphan_sweep_loop_task
+        _orphan_sweep_loop_task, \
+        _retention_sweep_loop_task
     _loop_task = asyncio.create_task(_supervised_loop("sync", _sync_tick_loop))
     _cleanup_loop_task = asyncio.create_task(_supervised_loop("cleanup", cleanup_loop))
     _scheduled_loop_task = asyncio.create_task(_supervised_loop("scheduled", scheduled_loop))
@@ -360,10 +364,14 @@ async def lifespan(app):
     _orphan_sweep_loop_task = asyncio.create_task(
         _supervised_loop("orphan_file_sweep", orphan_file_sweep_loop)
     )
+    _retention_sweep_loop_task = asyncio.create_task(
+        _supervised_loop("retention_sweep", retention_sweep_loop)
+    )
     try:
         yield
     finally:
         for task_ref in (
+            _retention_sweep_loop_task,
             _orphan_sweep_loop_task,
             _jti_purge_loop_task,
             _audit_purge_loop_task,
@@ -381,4 +389,5 @@ async def lifespan(app):
         _audit_purge_loop_task = None
         _jti_purge_loop_task = None
         _orphan_sweep_loop_task = None
+        _retention_sweep_loop_task = None
         log.info("sync_loop_stopped")

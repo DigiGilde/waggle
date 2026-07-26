@@ -287,14 +287,76 @@ images, vóór de push naar de registry.
 Tool-versies zijn gepind met `# renovate:`-markers; Renovate raised
 weekly PRs voor versie-bumps.
 
+## Geparkeerde bijlagen
+
+Bijlagen van concepten, geplande berichten en antwoorden staan tot het moment
+van verzenden op schijf onder `<data_dir>/outgoing-files/`; Waggle uploadt ze
+pas bij het verzenden zelf. De inhoud is at rest versleuteld met Fernet onder
+een eigen HKDF-domein (`waggle-parkedfile-v1`), dus een volume-snapshot of
+backup geeft de inhoud niet prijs. Per gebruiker geldt een plafond
+(`WAGGLE_MAX_PARKED_BYTES_PER_USER`, default 1 GB).
+
+Bron: `backend/waggle/services/outgoing_files.py`.
+
+### Orphan-sweep (7 dagen)
+
+Een bijlage die in de composer wordt losgekoppeld (chip verwijderd, tabblad
+gesloten voordat het concept was opgeslagen) hangt aan geen enkele rij meer.
+Een dagelijkse loop verwijdert zulke losse mappen zodra ze ouder zijn dan 7
+dagen. Alles waar nog een concept, gepland bericht of verzonden bericht naar
+verwijst blijft staan - de verwijzingen worden over alle gebruikers heen
+verzameld.
+
+Bron: `backend/waggle/services/cleanup_runner.py:run_orphan_file_sweep_once`.
+
+## Bewaartermijnen (dataminimalisatie)
+
+Twee kolommen op `settings` bepalen wat er automatisch verdwijnt:
+`retention_finished_posts_days` en `retention_completed_cards_days`. Beide
+staan op 30, 90, 180, 365 of leeg; leeg betekent: die categorie wordt niet
+opgeruimd. De termijn is dus een **gebruikersinstelling**, geen env-var.
+
+- Nieuwe accounts staan standaard op 90 dagen.
+- Accounts van vóór de migratie staan **uit**. Dat is een bewuste keuze: de
+  eerste nachtelijke opruiming zou anders jaren archief hebben gewist voordat
+  iemand de instelling had gezien. Die gebruikers krijgen eenmalig een bericht
+  met het aanbod om alsnog op 90 dagen te zetten.
+
+De dagelijkse `retention_sweep` verwijdert per gebruiker:
+
+- afgehandelde uitgaande berichten (verzonden, geannuleerd, mislukt) inclusief
+  hun bijlagen;
+- voltooide en gelezen kaarten, maar alleen die zonder notitie en zonder nog
+  levend uitgaand bericht (een concept aan die kaart zou anders mee cascaden).
+
+Wat op **geen enkele leeftijd** verdwijnt: concepten, en kaarten met een
+notitie. Dat is onafgemaakt of zelf toegevoegd werk. Een kaart die Mattermost
+nog een unsave schuldig is (`cleanup_status` pending, running of failed) wordt
+evenmin opgeruimd, zodat die verplichting niet stil wegvalt.
+
+De sweep draait ook met `WAGGLE_DRY_RUN=1`: privacy-gedreven verwijdering is
+een verplichting, geen schrijfactie naar Mattermost - dezelfde regel als bij
+`audit_purge`. De loop verschijnt als `retention_sweep` in `/api/health`.
+
+Bron: `backend/waggle/services/retention_service.py` +
+`backend/waggle/services/cleanup_runner.py:run_retention_sweep_once`.
+
 ## Audit-trail
 
 `audit_events` SQL-tabel logt:
 
-- Login / logout
-- Token-encryptie / decryptie (slechts metadata, niet content)
-- Account-deletes
-- Failed auth-pogingen (rate-limit-trigger)
+- Login, logout, account-verwijdering en acceptatie van de voorwaarden
+  (`account_login`, `account_logout`, `account_deleted`, `terms_accepted`)
+- Koppelen en loskoppelen van een Mattermost-token (`mm_token_connected`,
+  `mm_token_removed`) - alleen metadata, nooit het token zelf
+- Export en import van de eigen data (`data_export`, `data_import_replace`,
+  `data_import_merge`)
+- Bijlagen die naar Mattermost vertrekken (`outgoing_attachment_sent`) en
+  uploads die op het quotum stuiten (`outgoing_attachment_quota`)
+- Automatisch opgeruimde rijen (`retention_purged`) - alleen de aantallen per
+  categorie, geen inhoud
+
+Bron: `backend/waggle/models/audit_event.py:VALID_EVENT_TYPES`.
 
 Retentie: 90 dagen (configureerbaar via `WAGGLE_AUDIT_RETENTION_DAYS`).
 Nightly `audit_purge`-background-loop verwijdert oudere rijen.

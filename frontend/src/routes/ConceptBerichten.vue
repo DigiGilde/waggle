@@ -1,0 +1,264 @@
+<script setup lang="ts">
+import { computed, defineAsyncComponent } from 'vue';
+
+import { useAccounts, useCards, useReadingList, useSettings } from '../api/hooks';
+import { useDrafts } from '../api/outgoingPosts';
+import CardShell from '../components/cards/CardShell.vue';
+import MmSourceBreadcrumb from '../components/cards/MmSourceBreadcrumb.vue';
+import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
+import OwnContentBlock from '../components/overzicht/OwnContentBlock.vue';
+import TopNav from '../components/topnav/TopNav.vue';
+import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge';
+import { useSelectedCard } from '../composables/useSelectedCard';
+import { OVERVIEW_ICON } from '../lib/cardIcons';
+import { renderSafeMarkdown } from '../lib/markdown';
+import { mmSchemeFor } from '../lib/mmLinks';
+import { formatRelative } from '../lib/timeFormat';
+import type { Card, Draft, MattermostSourceData } from '../types/api';
+
+// See Inbox.vue: modal is async-loaded so Tiptap/ProseMirror stay out
+// of the eagerly-loaded shared chunk.
+const CardDetailsModal = defineAsyncComponent(
+  () => import('../components/cards/CardDetailsModal.vue'),
+);
+
+const drafts = useDrafts();
+// Card lookup for the reply context (channel breadcrumb, author, original
+// message) - the same shared queries the outbox page uses. A card outside
+// both lists degrades to a context-less row.
+const cards = useCards();
+const readingList = useReadingList();
+const settings = useSettings();
+const accounts = useAccounts();
+
+const cardsById = computed(() => {
+  const m = new Map<string, Card>();
+  for (const c of cards.data.value?.items ?? []) m.set(c.id, c);
+  for (const c of readingList.data.value?.items ?? []) m.set(c.id, c);
+  return m;
+});
+
+const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
+
+interface DraftRow {
+  draft: Draft;
+  sd: MattermostSourceData | null;
+  server: ServerCrumb | null;
+  author: string | null;
+  originalHtml: string | null;
+}
+
+const rows = computed<DraftRow[]>(() =>
+  (drafts.data.value?.items ?? []).map((draft) => {
+    const card = cardsById.value.get(draft.card_id) ?? null;
+    const sd = card?.source === 'mattermost' ? (card.source_data as MattermostSourceData) : null;
+    return {
+      draft,
+      sd,
+      server: card ? serverCrumbFor(accounts.data.value?.accounts ?? [], card) : null,
+      // For DMs the breadcrumb already reads "@username"; an author chip
+      // would repeat it.
+      author:
+        sd && sd.channel_type !== 'D'
+          ? sd.author_display_name || sd.author_username || null
+          : null,
+      // Same bounded render as QueuedRow: the slice keeps DOMPurify's
+      // parse-cost bounded; visual truncation to 2 lines lives in CSS.
+      originalHtml: sd?.message
+        ? renderSafeMarkdown(sd.message.slice(0, 500), undefined, card?.account_id)
+        : null,
+    };
+  }),
+);
+
+const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
+  ...(cards.data.value?.items ?? []),
+  ...(readingList.data.value?.items ?? []),
+]);
+
+function onKey(e: KeyboardEvent, cardId: string): void {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  openCard(cardId);
+}
+</script>
+
+<template>
+  <div class="page-shell">
+    <TopNav :show-search="false" />
+    <OverzichtShell
+      title="Concepten"
+      :loading="drafts.isLoading.value"
+      :empty="rows.length === 0"
+      :empty-icon="OVERVIEW_ICON.drafts"
+      empty-text="Je hebt geen openstaande concepten."
+    >
+      <!-- role="article", not "button": a button role flattens descendants
+           for assistive tech and the Antwoord heading would disappear.
+           Same clickable-article pattern as the Notities rows. -->
+      <CardShell
+        v-for="r in rows"
+        :key="r.draft.card_id"
+        role="article"
+        :aria-label="r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
+        tabindex="0"
+        @click="openCard(r.draft.card_id)"
+        @keydown="onKey($event, r.draft.card_id)"
+      >
+        <div
+          v-if="r.sd"
+          :class="$style.context"
+        >
+          <span :class="$style.crumb">
+            <MmSourceBreadcrumb
+              :sd="r.sd"
+              :scheme="scheme"
+              :server="r.server?.label"
+              :server-url="r.server?.url"
+            />
+          </span>
+          <span
+            v-if="r.author"
+            :class="$style.author"
+          >{{ r.author }}</span>
+        </div>
+        <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
+        <div
+          v-if="r.originalHtml"
+          :class="$style.original"
+          v-html="r.originalHtml"
+        />
+        <OwnContentBlock label="Antwoord">
+          <p
+            v-if="r.draft.content.trim()"
+            :class="$style.content"
+          >
+            {{ r.draft.content }}
+          </p>
+          <p
+            v-else
+            :class="[$style.content, $style.emptyContent]"
+          >
+            Leeg concept
+          </p>
+        </OwnContentBlock>
+        <div :class="$style.meta">
+          <span>Laatst bewerkt {{ formatRelative(r.draft.updated_at) }}</span>
+          <nldd-tag
+            v-if="r.draft.files.length"
+            color="neutral"
+            size="sm"
+            :text="`${r.draft.files.length} bijlage${r.draft.files.length > 1 ? 'n' : ''}`"
+          />
+        </div>
+      </CardShell>
+    </OverzichtShell>
+    <CardDetailsModal
+      v-if="selected"
+      :card="selected"
+      :on-close="closeCard"
+    />
+  </div>
+</template>
+
+<style module>
+.context {
+  display: flex;
+  align-items: baseline;
+  gap: var(--primitives-space-8);
+  min-width: 0;
+  font-size: var(--primitives-font-size-80);
+  color: var(--semantics-content-secondary-color);
+}
+
+.crumb {
+  /* see CardRow .sourceLabel: clip+margin (not hidden) keeps the
+     breadcrumb-link focus ring visible */
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.author {
+  white-space: nowrap;
+}
+
+.author::before {
+  content: '·';
+  margin-right: var(--primitives-space-8);
+  color: var(--semantics-content-secondary-color);
+}
+
+/* Original message the draft replies to: same presentation as QueuedRow on
+   the outbox page - italic, secondary, clamped to 2 lines. */
+.original {
+  line-height: 1.4;
+  color: var(--semantics-content-secondary-color);
+  font-style: italic;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* renderSafeMarkdown wraps text in <p>; flatten margins so the line-clamp
+   clip is consistent. Lists must inline too, or the items stay
+   display:list-item inside the -webkit-box clamp and stack on top of each
+   other. */
+.original :global(p) {
+  margin: 0;
+  display: inline;
+}
+.original :global(p + p)::before {
+  content: ' ';
+}
+.original :global(a) {
+  color: var(--semantics-links-color);
+  text-decoration: underline;
+}
+.original :global(code) {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  padding: 0 4px;
+  border-radius: var(--primitives-corner-radius-xs);
+}
+.original :global(pre),
+.original :global(blockquote),
+.original :global(ul),
+.original :global(ol) {
+  margin: 0;
+  display: inline;
+}
+.original :global(li) {
+  display: inline;
+}
+.original :global(li + li)::before {
+  content: ' · ';
+}
+.original :global(img) {
+  display: none;
+}
+
+.content {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.emptyContent {
+  font-style: italic;
+  color: var(--semantics-content-secondary-color);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--primitives-space-8);
+  font-size: var(--primitives-font-size-80);
+  color: var(--semantics-content-secondary-color);
+}
+</style>

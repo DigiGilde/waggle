@@ -29,9 +29,13 @@ const routes: RouteRecordRaw[] = [
   { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true } },
   { path: '/', name: 'inbox', component: () => import('./routes/Inbox.vue'), meta: { requiresAuth: true } },
   { path: '/leeslijst', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true } },
+  { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true } },
+  { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true } },
+  { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true } },
   // Legacy /bord URLs redirect to focus (route was removed).
   { path: '/bord', redirect: '/' },
   { path: '/instellingen', name: 'settings', component: () => import('./routes/Settings.vue'), meta: { requiresAuth: true } },
+  { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
@@ -48,6 +52,7 @@ const router = createRouter({
 
 // Auth guard: redirect to /inloggen if not authenticated;
 // redirect to /welkom if authenticated but terms not yet accepted.
+// /welkom only exists to accept the terms: once accepted it redirects home.
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth) return true;
   try {
@@ -57,6 +62,7 @@ router.beforeEach(async (to) => {
     );
     if (!me.authenticated) return { name: 'login' };
     if (!me.terms_accepted && to.name !== 'welkom') return { name: 'welkom' };
+    if (me.terms_accepted && to.name === 'welkom') return { name: 'inbox' };
     return true;
   } catch {
     return { name: 'login' };

@@ -235,7 +235,8 @@ async def accept_terms(
     Sets terms_accepted_at and terms_version on the user. Returns the updated
     /me payload so the frontend can immediately show the post-acceptance state.
     """
-    user.terms_accepted_at = datetime.now(UTC)
+    accepted_at = datetime.now(UTC)
+    user.terms_accepted_at = accepted_at
     user.terms_version = body.version
     await audit_service.emit_event(
         session,
@@ -251,6 +252,7 @@ async def accept_terms(
         "user_id": user.id,
         "email": user.email,
         "terms_accepted": True,
+        "terms_accepted_at": accepted_at.isoformat(),
     }
 
 

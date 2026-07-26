@@ -19,6 +19,14 @@ export function formatRelative(iso: string | null | undefined): string {
   return `${months} ${months === 1 ? 'maand' : 'maanden'} geleden`;
 }
 
+/** Absolute Dutch date: "19 juni 2026". Empty string for missing or invalid input. */
+export function formatDateLong(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
 /** Future-tense relative formatter: "nu", "over 5 min", "morgen", "over 3 dagen". */
 export function formatUntil(iso: string | null | undefined): string {
   if (!iso) return '';

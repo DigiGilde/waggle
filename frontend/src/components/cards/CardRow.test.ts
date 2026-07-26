@@ -48,7 +48,7 @@ vi.mock('../../composables/useImageLightbox', () => ({
 
 import * as hooks from '../../api/hooks';
 import CardRow from './CardRow.vue';
-import { inboxCardRowConfig, readingListCardRowConfig } from './cardListConfig';
+import { inboxCardRowConfig, notesCardRowConfig, readingListCardRowConfig } from './cardListConfig';
 
 function makeSourceData(overrides: Partial<MattermostSourceData> = {}): MattermostSourceData {
   return {
@@ -313,5 +313,68 @@ describe('CardRow server badge', () => {
     const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-2');
     const crumb = wrapper.findComponent({ name: 'MmSourceBreadcrumb' });
     expect(crumb.attributes('server')).toBe('Privé');
+  });
+});
+
+describe('CardRow note block (config.showNotes)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  it('renders the note text when config.showNotes is true and the card has a note (Notities overview)', () => {
+    const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
+    const wrapper = mount(CardRow, {
+      props: { card, config: notesCardRowConfig, onOpen: () => {} },
+    });
+    expect(wrapper.text()).toContain('Even nakijken morgen');
+    // The note is a headed block: the "Notitie" heading marks it off from
+    // the message body.
+    expect(wrapper.text()).toContain('Notitie');
+  });
+
+  it('renders no note text when the card has no note, even with config.showNotes true', () => {
+    const card = { ...makeCard(makeSourceData()), notes: '' };
+    const wrapper = mount(CardRow, {
+      props: { card, config: notesCardRowConfig, onOpen: () => {} },
+    });
+    expect(wrapper.text()).not.toContain('Even nakijken morgen');
+  });
+
+  it('does not render the note when config.showNotes is false, even with a note present (reading list)', () => {
+    const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
+    const wrapper = mount(CardRow, {
+      props: { card, config: readingListCardRowConfig, onOpen: () => {} },
+    });
+    expect(wrapper.text()).not.toContain('Even nakijken morgen');
+  });
+
+  it('does not render the note when config.showNotes is false, even with a note present (inbox)', () => {
+    const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
+    const wrapper = mount(CardRow, {
+      props: { card, config: inboxCardRowConfig, onOpen: () => {} },
+    });
+    expect(wrapper.text()).not.toContain('Even nakijken morgen');
   });
 });

@@ -52,5 +52,8 @@ VALID_EVENT_TYPES = frozenset(
         # NOT logged - it is self-service editing, not a trust-boundary crossing.
         "outgoing_attachment_sent",
         "outgoing_attachment_quota",
+        # System-initiated deletion the user did not ask for. Draft-level churn
+        # stays unlogged (self-service), but this one is not the user's action.
+        "retention_purged",
     }
 )

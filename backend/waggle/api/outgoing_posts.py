@@ -19,6 +19,7 @@ from ..models import Card, ConnectedAccount, User
 from ..schemas.outgoing_post import (
     CardlessMessageCreate,
     CardlessScheduledCreate,
+    DraftList,
     DraftRead,
     DraftWrite,
     MessageSentResponse,
@@ -193,6 +194,17 @@ async def delete_draft(
     await _ensure_card(session, user.id, card_id)
     await ops.delete_draft(session, user.id, card_id)
     await session.commit()
+
+
+@router.get("/api/drafts")
+async def list_drafts(
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftList:
+    """Every draft the caller owns. Drafts appear in no other list: both
+    scheduled-post endpoints filter state='draft' out."""
+    rows = await ops.list_drafts(session, user.id)
+    return DraftList(items=[_serialize_draft(op) for op in rows])
 
 
 # ---------- Scheduled posts -------------------------------------------------
@@ -565,7 +577,9 @@ async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | 
 async def list_scheduled_posts(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
-    state: Annotated[str | None, Query(pattern=r"^(pending|cancelled|failed|sent|all)$")] = None,
+    state: Annotated[
+        str | None, Query(pattern=r"^(pending|cancelled|failed|sent|everything|all)$")
+    ] = None,
 ) -> ScheduledPostList:
     rows = await ops.list_all_scheduled(session, user.id, state_filter=state)
     return ScheduledPostList(items=[_serialize_scheduled(r) for r in rows])

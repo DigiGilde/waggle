@@ -398,3 +398,56 @@ async def test_move_out_of_completed_clears_scheduled(session, user_id, logged_i
     assert body["completed_at"] is None
     assert body["cleanup_scheduled_at"] is None
     assert body["cleanup_status"] == "not_applicable"
+
+
+async def test_read_card_returns_the_card(session, user_id, logged_in_client) -> None:
+    card = await _seed_card(session, user_id, source_id="single")
+    r = await logged_in_client.get(f"/api/cards/{card.id}")
+    assert r.status_code == 200
+    assert r.json()["id"] == card.id
+    assert r.json()["source_id"] == "single"
+
+
+async def test_read_card_404_for_unknown_id(logged_in_client) -> None:
+    r = await logged_in_client.get("/api/cards/does-not-exist")
+    assert r.status_code == 404
+
+
+async def test_read_card_404_for_another_users_card(session, user_id, logged_in_client) -> None:
+    """Ownership is a 404, not a 403: the caller learns nothing about the card."""
+    from waggle.models import User
+
+    other = User(oidc_sub="sub-other-read-card", email="other-read@example.com", terms_version=1)
+    session.add(other)
+    await session.flush()
+    card = await _seed_card(session, other.id, source_id="not-mine")
+
+    r = await logged_in_client.get(f"/api/cards/{card.id}")
+    assert r.status_code == 404
+
+
+async def test_read_card_finds_a_completed_card_the_list_omits(
+    session, user_id, logged_in_client
+) -> None:
+    """GET /api/cards returns only the 50 most recent completed cards, while the
+    overview pages link to noted cards of any age."""
+    from datetime import UTC, datetime, timedelta
+
+    base = datetime.now(UTC) - timedelta(days=400)
+    oldest = await _seed_card(
+        session, user_id, source_id="done-oldest", completed_at=base, notes="bewaren"
+    )
+    for i in range(50):
+        await _seed_card(
+            session,
+            user_id,
+            source_id=f"done-{i}",
+            completed_at=base + timedelta(days=i + 1),
+        )
+
+    listed = await logged_in_client.get("/api/cards")
+    assert oldest.id not in {c["id"] for c in listed.json()["items"]}
+
+    r = await logged_in_client.get(f"/api/cards/{oldest.id}")
+    assert r.status_code == 200
+    assert r.json()["id"] == oldest.id

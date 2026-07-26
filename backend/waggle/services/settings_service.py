@@ -6,7 +6,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import SettingsRow
 from ..models.base import utcnow
 
-KNOWN_HINT_KEYS = frozenset({"hint.token.v1", "hint.inbox-tour.v1"})
+RETENTION_HINT_KEY = "hint.retention.v1"
+
+KNOWN_HINT_KEYS = frozenset({"hint.token.v1", "hint.inbox-tour.v1", RETENTION_HINT_KEY})
+
+
+class _Keep:
+    """Sentinel type: the caller did not supply this field.
+
+    Needed because None is a meaningful value for the retention columns
+    ("do not clean up"), so it cannot double as "leave unchanged".
+    """
+
+
+KEEP = _Keep()
 
 
 async def get_settings_row(session: AsyncSession, user_id: str) -> SettingsRow:
@@ -27,6 +40,8 @@ async def update_settings(
     sync_interval_seconds: int | None = None,
     theme: str | None = None,
     open_links_in_desktop_app: bool | None = None,
+    retention_finished_posts_days: int | _Keep | None = KEEP,
+    retention_completed_cards_days: int | _Keep | None = KEEP,
 ) -> SettingsRow:
     row = await get_settings_row(session, user_id)
     if sync_interval_seconds is not None:
@@ -35,6 +50,10 @@ async def update_settings(
         row.theme = theme
     if open_links_in_desktop_app is not None:
         row.open_links_in_desktop_app = open_links_in_desktop_app
+    if not isinstance(retention_finished_posts_days, _Keep):
+        row.retention_finished_posts_days = retention_finished_posts_days
+    if not isinstance(retention_completed_cards_days, _Keep):
+        row.retention_completed_cards_days = retention_completed_cards_days
     row.updated_at = utcnow()
     await session.flush()
     return row

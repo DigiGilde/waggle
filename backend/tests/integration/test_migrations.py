@@ -711,6 +711,91 @@ def test_downgrade_deletes_card_less_rows_but_keeps_card_rows(migration_url):
             await engine.dispose()
 
     asyncio.run(seed())
-    command.downgrade(cfg, "-1")
+    # Explicit target, not "-1": this test is about the card-less revision, and a
+    # relative step means a different revision as soon as one lands on top of it.
+    command.downgrade(cfg, _COMPOSITE_FKS)
     remaining = asyncio.run(surviving_ids())
     assert remaining == {"op-card"}, "downgrade must drop the card-less row, keep the card row"
+
+
+def _settings_table() -> sa.TableClause:
+    return sa.table(
+        "settings",
+        sa.column("user_id", sa.String),
+        sa.column("sync_interval_seconds", sa.Integer),
+        sa.column("theme", sa.String),
+        sa.column("open_links_in_desktop_app", sa.Boolean),
+        sa.column("hints_seen", sa.JSON),
+        sa.column("updated_at", sa.DateTime(timezone=True)),
+    )
+
+
+async def _seed_settings(url: str, user_id: str) -> None:
+    """A user plus the settings row every schema from d9126cb3b4d3 onwards accepts."""
+    users, *_ = _seed_tables()
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    engine = create_async_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(users.insert(), _user_row(user_id, now))
+            await conn.execute(
+                _settings_table().insert(),
+                {
+                    "user_id": user_id,
+                    "sync_interval_seconds": 300,
+                    "theme": "system",
+                    "open_links_in_desktop_app": False,
+                    "hints_seen": [],
+                    "updated_at": now,
+                },
+            )
+    finally:
+        await engine.dispose()
+
+
+async def _retention(url: str, user_id: str) -> tuple[int | None, int | None]:
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+            result = await conn.execute(
+                text(
+                    "SELECT retention_finished_posts_days, retention_completed_cards_days"
+                    " FROM settings WHERE user_id = :uid"
+                ),
+                {"uid": user_id},
+            )
+            return tuple(result.one())
+    finally:
+        await engine.dispose()
+
+
+def test_existing_settings_rows_end_up_with_retention_off(migration_url):
+    """Accounts that predate the retention revision must not start deleting data.
+
+    The columns carry a server default of 90, so the add_column alone would opt every
+    existing account into a 90-day sweep it never asked for: the first nightly run
+    after deploy would delete completed cards going back years. The UPDATE that
+    switches them back off is the whole point of the revision, and coverage says
+    nothing about alembic/versions/.
+    """
+    cfg = _alembic_config()
+    command.upgrade(cfg, _COMPOSITE_FKS)
+
+    asyncio.run(_seed_settings(migration_url, "u-old"))
+
+    command.upgrade(cfg, "head")
+
+    assert asyncio.run(_retention(migration_url, "u-old")) == (
+        None,
+        None,
+    ), "an account that existed before the migration must have cleanup switched off"
+
+
+def test_a_row_created_after_the_migration_defaults_to_90(migration_url):
+    """New accounts do opt in, and they get it from the database, not the ORM."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+
+    asyncio.run(_seed_settings(migration_url, "u-new"))
+
+    assert asyncio.run(_retention(migration_url, "u-new")) == (90, 90)

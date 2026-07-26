@@ -97,7 +97,8 @@ an archive box - one flat map would promise "archive this" on the button.
 Verify a new name against the NLDD icon registry
 (`@nldd/design-system/dist/components/content/icon/icon-registry.js`). The `icon`
 field is typed `string` and `<nldd-icon>` fails silently on an unknown name, so a
-typo compiles and then renders an empty box.
+typo compiles and then renders an empty box. Registry-verified and in use:
+`paper-plane`, `file-text`, `file-text-pencil`, `trash`.
 
 ### Icon sizes are NLDD's pixel scale, not t-shirt sizes
 
@@ -231,7 +232,9 @@ an invalid value renders wrong without a warning. Check `reference.md`, or the
 Prefer a component over hand-written CSS. Things this replaced in Waggle, as a
 sense of what is worth reaching for: `nldd-avatar` for initials discs,
 `nldd-title` for headings, `nldd-tag` for status pills, `nldd-button-group` for
-button rows.
+button rows, `nldd-banner` for banners (its `accent` variant supplies its own
+icon - do not set `icon` on it), and `nldd-list` + `nldd-list-item` for a page
+that lists cards - the built-in empty state beats a hand-rolled `<ul>`.
 
 Two things the skill does not cover, because they are about our code:
 

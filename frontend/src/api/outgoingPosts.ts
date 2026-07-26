@@ -14,6 +14,7 @@ import {
 
 import type {
   Draft,
+  DraftList,
   OutgoingFile,
   ScheduledPost,
   ScheduledPostList,
@@ -22,8 +23,10 @@ import { ApiError, api } from './client';
 
 export const outgoingQk = {
   draft: (cardId: string) => ['outgoing', 'draft', cardId] as const,
+  drafts: ['outgoing', 'drafts'] as const,
   cardScheduled: (cardId: string) => ['outgoing', 'card-scheduled', cardId] as const,
   topLevel: (state: string | undefined) => ['outgoing', 'list', state ?? 'all'] as const,
+  outbox: ['outgoing', 'outbox'] as const,
 };
 
 // ---------- Drafts -------------------------------------------------------
@@ -67,6 +70,14 @@ export function useDeleteDraft() {
     onSuccess: (_d, cardId) => {
       qc.setQueryData(outgoingQk.draft(cardId), null);
     },
+  });
+}
+
+export function useDrafts(): UseQueryReturnType<DraftList, Error> {
+  return useQuery({
+    queryKey: outgoingQk.drafts,
+    queryFn: () => api.get<DraftList>('/api/drafts'),
+    staleTime: 10_000,
   });
 }
 
@@ -162,6 +173,17 @@ export function useScheduledPosts(state?: 'pending' | 'cancelled' | 'failed' | '
       ),
     staleTime: 10_000,
     refetchInterval: 30_000,
+  });
+}
+
+// `state=everything` returns every non-draft state including `sent`,
+// distinct from `state=all` (which excludes `sent`).
+export function useOutbox(): UseQueryReturnType<ScheduledPostList, Error> {
+  return useQuery({
+    queryKey: outgoingQk.outbox,
+    queryFn: () =>
+      api.get<ScheduledPostList>('/api/scheduled-posts?state=everything'),
+    staleTime: 10_000,
   });
 }
 

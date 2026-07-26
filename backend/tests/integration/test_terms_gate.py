@@ -8,6 +8,8 @@ Tests:
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from httpx import ASGITransport, AsyncClient
 
 from waggle.auth import sign_session
@@ -60,10 +62,15 @@ async def test_accept_terms_sets_accepted_at(
     assert body["terms_accepted"] is True
     assert body["user_id"] == oidc_user_no_terms.id
 
-    # Verify DB was updated.
+    # Verify DB was updated and the response echoes its timestamp. Compare
+    # instants, not strings: SQLite returns the stored datetime naive while
+    # the response serialized the tz-aware in-memory value.
     await session.refresh(oidc_user_no_terms)
     assert oidc_user_no_terms.terms_accepted_at is not None
     assert oidc_user_no_terms.terms_version == 1
+    returned = datetime.fromisoformat(body["terms_accepted_at"])
+    stored = oidc_user_no_terms.terms_accepted_at
+    assert returned.replace(tzinfo=UTC) == stored.replace(tzinfo=UTC)
 
 
 async def test_cards_works_after_terms_acceptance(

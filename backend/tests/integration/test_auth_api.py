@@ -18,7 +18,11 @@ async def test_me_without_cookie_returns_401(client) -> None:
 async def test_me_with_synthetic_cookie_returns_ok(logged_in_client) -> None:
     r = await logged_in_client.get("/api/auth/me")
     assert r.status_code == 200
-    assert r.json()["authenticated"] is True
+    body = r.json()
+    assert body["authenticated"] is True
+    # The synthetic dev-user is bootstrapped with accepted terms.
+    assert body["terms_accepted"] is True
+    assert isinstance(body["terms_accepted_at"], str)
 
 
 async def test_me_synthetic_cookie_when_user_row_missing(logged_in_client, session) -> None:
@@ -39,6 +43,8 @@ async def test_me_synthetic_cookie_when_user_row_missing(logged_in_client, sessi
     # `if synth_user is not None`.
     assert "user_id" not in body
     assert "email" not in body
+    assert body["terms_accepted"] is False
+    assert body["terms_accepted_at"] is None
 
 
 async def test_login_returns_501_when_oidc_not_configured(client) -> None:
@@ -155,4 +161,28 @@ async def test_me_with_oidc_cookie_returns_user_payload(
     assert body["user_id"] == oidc_user.id
     assert body["email"] == oidc_user.email
     assert body["terms_accepted"] is True
+    assert body["terms_accepted_at"] == oidc_user.terms_accepted_at.isoformat()
     assert "dry_run" not in body  # default settings.dry_run=False
+
+
+async def test_me_with_oidc_cookie_no_terms_returns_null_timestamp(
+    app_with_session, oidc_user_no_terms, oidc_session_for_user_no_terms
+) -> None:
+    """/me for a user without accepted terms: terms_accepted False, timestamp null."""
+    from httpx import ASGITransport, AsyncClient
+
+    settings = get_settings()
+    cookie = sign_session(
+        settings.secret_key.get_secret_value(),
+        {"user_id": oidc_user_no_terms.id, "oidc_session_id": oidc_session_for_user_no_terms.id},
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app_with_session),
+        base_url="http://testserver",
+        cookies={"waggle_session": cookie},
+    ) as c:
+        r = await c.get("/api/auth/me")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["terms_accepted"] is False
+    assert body["terms_accepted_at"] is None

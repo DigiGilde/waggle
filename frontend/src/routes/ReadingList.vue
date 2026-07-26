@@ -6,6 +6,7 @@ import { useReadingList } from '../api/hooks';
 import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
+import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import { readingListCardListConfig } from '../components/cards/cardListConfig';
 
@@ -36,6 +37,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
 <template>
   <div class="page-shell">
     <TopNav :show-search="true" />
+    <RetentionIntroBanner />
     <div v-if="isLoading" :class="$style.loading">Items laden...</div>
     <CardListView
       v-else

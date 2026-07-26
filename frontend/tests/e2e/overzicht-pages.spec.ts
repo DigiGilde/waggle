@@ -1,0 +1,198 @@
+/**
+ * The three read-only overview pages introduced alongside retention:
+ * /concept-berichten (drafts), /uitgaande-post (scheduled/sent posts) and
+ * /notities (cards with a note). Clicking a row opens the card-details
+ * modal on the page itself; the URL stays on the overview page so closing
+ * the modal drops you back into the list you were working through.
+ *
+ * Seeding: a card cannot be created directly (no POST /api/cards), so each
+ * test imports one via POST /api/me/import - the same endpoint the import
+ * wizard calls, but hit directly since the wizard UI itself is already
+ * covered by outgoing-posts-in-export.spec.ts and
+ * schedule-expired-after-import.spec.ts. Drafts, scheduled posts and notes
+ * are then seeded on that card through their own REST endpoints.
+ */
+import type { APIRequestContext } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+
+import { findCardIdBySourceId, login } from './fixtures/login';
+
+async function importCard(
+  request: APIRequestContext,
+  sourceId: string,
+  message: string,
+): Promise<string> {
+  const pastDate = new Date(Date.now() - 60_000).toISOString();
+  const bundle = {
+    format_version: 1,
+    exported_at: new Date().toISOString(),
+    encrypted: false,
+    data: {
+      cards: [
+        {
+          id: 'e2e-card-' + sourceId,
+          source: 'mattermost',
+          source_id: sourceId,
+          track: 'inbox',
+          started_at: pastDate,
+          completed_at: null,
+          position: 100,
+          bubble_up_at: null,
+          viewed_at: null,
+          source_data: {
+            post_id: 'e2e-post-' + sourceId,
+            channel_id: 'ch1',
+            channel_name: 'town-square',
+            team_name: 'team1',
+            permalink: 'https://example.com/team1/pl/post1',
+            author_id: 'u1',
+            author_username: 'testuser',
+            author_display_name: 'Test User',
+            message,
+            posted_at: pastDate,
+            thread_root_id: null,
+          },
+          notes: '',
+          created_at: pastDate,
+          updated_at: pastDate,
+        },
+      ],
+      settings: {
+        sync_interval_seconds: 300,
+        theme: 'system',
+        open_links_in_desktop_app: false,
+      },
+      outgoing_posts: [],
+    },
+  };
+
+  const resp = await request.post('/api/me/import', { data: { mode: 'merge', bundle } });
+  if (!resp.ok()) {
+    throw new Error(`import failed: ${resp.status()} ${await resp.text()}`);
+  }
+  return findCardIdBySourceId(request, sourceId);
+}
+
+// Timestamp entropy on top of process.pid: two tests in this file each import
+// their own card, and both run in the same node process, so pid alone is not
+// enough to keep their source_ids apart.
+const runId = `${process.pid}-${Date.now()}`;
+
+test.describe("Overzichtspagina's", () => {
+  test('een concept verschijnt op /concept-berichten en opent de bijbehorende kaart', async ({
+    page,
+  }) => {
+    await login(page);
+
+    const cardMessage = `origineel bericht voor de conceptentest ${runId}`;
+    const cardId = await importCard(page.context().request, `e2e-overzicht-concept-${runId}`, cardMessage);
+
+    const draftContent = `nog niet af ${runId}`;
+    const draftResp = await page.context().request.put(`/api/cards/${cardId}/draft`, {
+      data: { content: draftContent, file_refs: [] },
+    });
+    expect(draftResp.ok()).toBe(true);
+
+    await page.goto('/concept-berichten');
+    await expect(page.getByRole('heading', { name: 'Concepten' })).toBeVisible();
+
+    const row = page.getByText(draftContent);
+    await expect(row).toBeVisible();
+
+    // The row shows what the draft replies to: the channel breadcrumb plus
+    // the original message.
+    await expect(page.getByText('#town-square').first()).toBeVisible();
+    await expect(page.getByText(cardMessage)).toBeVisible();
+    // The draft itself sits under a real "Antwoord" heading, not an inline label.
+    await expect(page.getByRole('heading', { name: 'Antwoord' }).first()).toBeVisible();
+
+    await row.click();
+
+    // The modal opens on the page itself; the URL must not jump to the inbox.
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(/\/concept-berichten$/);
+    // The message appears twice (a collapsed-thread summary button plus the
+    // full body); .first() is enough to prove the right card opened.
+    await expect(dialog.getByText(cardMessage).first()).toBeVisible();
+
+    // Closing the modal returns you to the list you were working through.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/concept-berichten$/);
+    await expect(row).toBeVisible();
+  });
+
+  test('/uitgaande-post en /notities laden, tonen geseede items en openen de kaart', async ({
+    page,
+  }) => {
+    await login(page);
+
+    const cardMessage = `origineel bericht voor de uitgaande-post/notities-test ${runId}`;
+    const cardId = await importCard(
+      page.context().request,
+      `e2e-overzicht-outbox-notes-${runId}`,
+      cardMessage,
+    );
+
+    const scheduledContent = `geplande post ${runId}`;
+    const scheduledResp = await page.context().request.post(`/api/cards/${cardId}/scheduled-posts`, {
+      data: {
+        content: scheduledContent,
+        scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        abort_on_thread_change: false,
+        mark_card_done_on_send: false,
+        file_refs: [],
+        sequence: 0,
+      },
+    });
+    expect(scheduledResp.ok()).toBe(true);
+
+    await page.goto('/uitgaande-post');
+    await expect(page.getByRole('heading', { name: 'Uitgaande post' })).toBeVisible();
+    // The page groups posts into sections; the pending post sits under the
+    // open-by-default "Wacht op verzending" header.
+    await expect(page.getByRole('button', { name: /Wacht op verzending/ })).toBeVisible();
+    // Proves the outbox query actually returned the seeded row, not just an
+    // empty list under a static heading.
+    await expect(page.getByText(scheduledContent)).toBeVisible();
+    // The reply sits under a real "Antwoord" heading, like the other overviews.
+    await expect(page.getByRole('heading', { name: 'Antwoord' }).first()).toBeVisible();
+
+    // The whole row body is clickable; the reply text sits inside it.
+    await page.getByText(scheduledContent).click();
+    // The modal opens on the page itself; the URL must not jump to the inbox.
+    const outboxDialog = page.getByRole('dialog');
+    await expect(outboxDialog).toBeVisible();
+    await expect(page).toHaveURL(/\/uitgaande-post$/);
+    await expect(outboxDialog.getByText(cardMessage).first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(outboxDialog).toBeHidden();
+    await expect(page).toHaveURL(/\/uitgaande-post$/);
+
+    const noteContent = `notitie bij deze kaart ${runId}`;
+    const noteResp = await page.context().request.put(`/api/cards/${cardId}/notes`, {
+      data: { notes: noteContent },
+    });
+    expect(noteResp.ok()).toBe(true);
+
+    await page.goto('/notities');
+    await expect(page.getByRole('heading', { name: 'Notities' })).toBeVisible();
+    const noteRow = page.getByText(noteContent);
+    await expect(noteRow).toBeVisible();
+    // The note renders as a headed block under a divider, without an icon.
+    await expect(page.getByRole('heading', { name: 'Notitie' }).first()).toBeVisible();
+
+    await noteRow.click();
+    // The modal opens on the page itself; the URL must not jump to the inbox.
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(page).toHaveURL(/\/notities$/);
+    await expect(dialog.getByText(cardMessage).first()).toBeVisible();
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/notities$/);
+    await expect(noteRow).toBeVisible();
+  });
+});

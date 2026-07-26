@@ -35,6 +35,8 @@ export interface MeResponse {
   user_id?: string;
   email?: string;
   terms_accepted?: boolean;
+  /** ISO timestamp of terms acceptance; null for accounts that predate it. */
+  terms_accepted_at?: string | null;
 }
 
 export function useMe(): UseQueryReturnType<MeResponse, Error> {
@@ -197,6 +199,14 @@ export function usePatchCard() {
       qc.invalidateQueries({ queryKey: qk.cards });
       qc.invalidateQueries({ queryKey: qk.readingList });
     },
+  });
+}
+
+export function useNotedCards(): UseQueryReturnType<CardList, Error> {
+  return useQuery({
+    queryKey: [...qk.cards, 'noted'],
+    queryFn: () => api.get<CardList>('/api/cards?has_notes=true'),
+    staleTime: 10_000,
   });
 }
 

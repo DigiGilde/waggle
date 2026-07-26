@@ -5,7 +5,9 @@ import { ref } from 'vue';
 import type { AccountStatus } from '../types/api';
 
 const accountsRef = ref<{ accounts: AccountStatus[] } | undefined>(undefined);
-const meRef = ref<{ authenticated: boolean; dry_run?: boolean } | undefined>(undefined);
+const meRef = ref<
+  { authenticated: boolean; dry_run?: boolean; terms_accepted?: boolean } | undefined
+>(undefined);
 const routePath = ref<string>('/');
 
 vi.mock('../api/hooks', () => ({
@@ -99,6 +101,27 @@ describe('MmStatusBanner', () => {
   it('hides on /inloggen route', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
     routePath.value = '/inloggen';
+    const wrapper = mount(MmStatusBanner);
+    expect(wrapper.find('[role="status"]').exists()).toBe(false);
+  });
+
+  it('points a user without any connected server to Instellingen', () => {
+    // The state a brand-new user lands in right after accepting the terms:
+    // authenticated, terms accepted, zero connected Mattermost servers.
+    meRef.value = { authenticated: true, terms_accepted: true };
+    accountsRef.value = { accounts: [] };
+    routePath.value = '/';
+    const wrapper = mount(MmStatusBanner);
+    const banner = wrapper.find('[role="status"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.text()).toMatch(/geen Mattermost-account/i);
+    expect(banner.find('a').attributes('href')).toBe('/instellingen');
+  });
+
+  it('hides the no-server banner while terms are not yet accepted', () => {
+    meRef.value = { authenticated: true, terms_accepted: false };
+    accountsRef.value = { accounts: [] };
+    routePath.value = '/';
     const wrapper = mount(MmStatusBanner);
     expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });

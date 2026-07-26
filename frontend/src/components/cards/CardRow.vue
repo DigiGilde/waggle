@@ -18,6 +18,7 @@ import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import BubbleMenuButton from './BubbleMenuButton.vue';
 import CardShell from './CardShell.vue';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
+import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 import { initials } from './cardViewUtils';
@@ -496,6 +497,10 @@ const isDimmed = computed(() => {
       </button>
     </template>
 
+    <OwnContentBlock v-if="config.showNotes && card.notes" label="Notitie">
+      <p :class="$style.noteText">{{ card.notes }}</p>
+    </OwnContentBlock>
+
     <MentionProfilePopover
       v-if="mentionPopover"
       :user="mentionPopover.user"
@@ -743,6 +748,13 @@ const isDimmed = computed(() => {
 .rowMore:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-links-color);
+}
+
+/* ---- Note block (Notities overview) ---- */
+
+.noteText {
+  margin: 0;
+  white-space: pre-wrap;
 }
 
 @media (max-width: 700px) {

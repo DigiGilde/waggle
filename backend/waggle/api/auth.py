@@ -480,9 +480,11 @@ async def me(
         synth_user = (
             await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
         ).scalar_one_or_none()
+        accepted_at = synth_user.terms_accepted_at if synth_user is not None else None
         result: dict = {
             "authenticated": True,
-            "terms_accepted": synth_user is not None and synth_user.terms_accepted_at is not None,
+            "terms_accepted": accepted_at is not None,
+            "terms_accepted_at": accepted_at.isoformat() if accepted_at is not None else None,
         }
         if synth_user is not None:
             result["user_id"] = synth_user.id
@@ -519,6 +521,9 @@ async def me(
         "user_id": user.id,
         "email": user.email,
         "terms_accepted": user.terms_accepted_at is not None,
+        "terms_accepted_at": (
+            user.terms_accepted_at.isoformat() if user.terms_accepted_at is not None else None
+        ),
     }
     if settings.dry_run:
         result["dry_run"] = True

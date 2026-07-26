@@ -47,6 +47,10 @@ class DraftWrite(BaseModel):
     file_refs: list[str] | None = Field(default=None, max_length=5)
 
 
+class DraftList(BaseModel):
+    items: list[DraftRead]
+
+
 class ScheduledPostRead(BaseModel):
     id: str
     card_id: str | None

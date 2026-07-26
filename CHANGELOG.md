@@ -5,6 +5,28 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Voorwaarden en welkomstpagina
+
+- De voorwaardenpagina toont nu op welke datum je de voorwaarden bij je eerste
+  aanmelding hebt geaccepteerd.
+- De welkomstpagina stopt na het accepteren van de voorwaarden: de stap
+  "Mattermost koppelen" is vervallen, koppelen doe je in Instellingen. Zonder
+  gekoppelde server wijst een banner op de startpagina je daarheen.
+
+### Overzichtspagina's
+
+- Een concept toont nu waar het een antwoord op is: het kanaal-kruimelpad en
+  het oorspronkelijke bericht staan boven de concepttekst.
+- Uitgaande post is ingedeeld in inklapbare secties (Mislukt, Wacht op
+  verzending, Verzonden) in plaats van een platte lijst; de status-tag per
+  regel is vervallen, alleen een afgebroken bericht houdt er een.
+- Op de Notities-pagina staat de notitie nu als eigen blok met kop "Notitie"
+  en een scheidingslijn onder het bericht, zodat hij niet meer wegvalt.
+- Concept, geplande post en notitie krijgen op alle drie de overzichten
+  dezelfde opmaak: scheidingslijn, echte kop ("Antwoord" / "Notitie", zonder
+  icoontje) en de eigen tekst in een eigen vlak. Ook in "Wacht op verzending"
+  en "Verzendproblemen" op Inbox en Leeslijst.
+
 ### Toegankelijkheid
 
 - Een reactie op een bericht vertelt nu ook aan een schermlezer of jij hem
@@ -84,6 +106,22 @@ gedocumenteerd.
 - Mislukt een upload, dan zie je meteen waarom (met een schermlezer-melding, niet
   enkel kleur), en inplannen wacht tot je bijlagen klaar zijn met uploaden.
 
+### Automatisch opruimen
+
+- Afgehandelde berichten en voltooide of gelezen kaarten kunnen nu vanzelf worden
+  opgeruimd: standaard na 90 dagen, in te stellen op uit, 30, 90, 180 of 365 dagen.
+- Concepten en kaarten met een notitie blijven altijd staan, wat je ook instelt.
+- Bestaande accounts staan uit; een eenmalig bericht biedt aan het op 90 dagen te
+  zetten.
+- Nieuwe pagina's Concepten, Uitgaande post en Notities, bereikbaar via het menu.
+  Kaarten en geplande berichten zien er daar hetzelfde uit als elders in de app.
+
+### Voorwaarden teruglezen
+
+- De voorwaarden die je bij je eerste aanmelding accepteerde (inclusief de
+  passage over automatisch opruimen) kun je nu altijd teruglezen via het nieuwe
+  menu-item Voorwaarden.
+
 ### Onder de motorkap
 
 - De twee lege toestanden (Focus zonder koppeling, lege leeslijst) en het
@@ -98,6 +136,10 @@ gedocumenteerd.
 - Iconen volgen NLDD's eigen pixelschaal (16-96) in plaats van een eigen
   `xs`/`sm`-schaal die NLDD niet kent. De kleinste iconen worden daardoor 16px
   (waren 12-14px).
+- Nieuwe dagelijkse `retention_sweep`-loop past de bewaartermijnen per gebruiker toe
+  en legt alleen aantallen per categorie vast in het audit-log (`retention_purged`).
+- Bijlagen van geannuleerde en mislukte berichten bleven onbeperkt op het volume
+  staan; met een bewaartermijn aan verdwijnen ze mee met het bericht.
 - Geparkeerde bijlagen worden nu versleuteld op schijf (eigen sleutel-domein),
   zodat een volume-snapshot of backup de inhoud niet prijsgeeft.
 - Renovate bumpt npm- en Python-dependencies nu ook binnen een bestaande range

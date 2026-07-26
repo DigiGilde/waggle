@@ -1,16 +1,18 @@
-"""Tick-loop that fires the MM unsave once the undo window expires.
+"""Background maintenance loops, started from the lifespan in sync_runner:
+cleanup_loop (fires the MM unsave once a card's undo window expires; the only
+one that stands down in dry-run), audit_purge_loop, orphan_file_sweep_loop,
+jti_purge_loop and retention_sweep_loop.
 
-Race-guard against cancel: we flip cleanup_status to 'running' inside the
-transaction that selects the due card. Any /cancel-cleanup call arriving after
-that flush sees 'running' and returns 410 Gone, so cancellation cannot race a
-mid-flight MM API call.
+Cancel race-guard: cleanup_status flips to 'running' inside the transaction that
+selects the due card, so a /cancel-cleanup arriving after that flush sees
+'running' and returns 410 Gone rather than racing a mid-flight MM API call.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
 import structlog
@@ -21,10 +23,16 @@ from ..config import get_settings
 from ..db import session_scope
 from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
-from ..models import Card, ConnectedAccount, OutgoingPost
+from ..models import Card, ConnectedAccount, OutgoingPost, SettingsRow
 from ..models.base import utcnow
 from ..security import mm_api_base_url, validate_base_url_safe
-from . import account_service, outgoing_files
+from . import (
+    account_service,
+    audit_service,
+    outgoing_files,
+    outgoing_post_service,
+    retention_service,
+)
 from .audit_service import purge_old_audit_events
 from .oidc_jti_service import purge_old_logout_jtis
 from .sync_service import _sanitize_error
@@ -42,6 +50,15 @@ AUDIT_PURGE_INTERVAL_SECONDS = 86400
 # Orphan-attachment sweep: a parked ref not on any row after 7 days is abandoned.
 ORPHAN_FILE_MAX_AGE_SECONDS = 7 * 86400
 ORPHAN_SWEEP_INTERVAL_SECONDS = 86400
+
+# Retention sweep: per-user age-based deletion of finished posts and completed
+# cards. Daily is plenty for a window measured in months.
+RETENTION_SWEEP_INTERVAL_SECONDS = 86400
+
+# Rows one tick removes per user per category. The card purge feeds its batch
+# into an IN (...), and bind parameters are capped at 32766 on SQLite and 65535
+# on Postgres - so the first sweep of a long-lived account has to be split.
+RETENTION_BATCH_SIZE = 2000
 
 
 async def _process_due_cards() -> None:
@@ -358,18 +375,107 @@ async def run_jti_purge_once() -> int:
     return deleted
 
 
+# ---------------------------------------------------------------------------
+# Retention sweep
+# ---------------------------------------------------------------------------
+
+
+async def _purge_one_user(
+    user_id: str, posts_days: int | None, cards_days: int | None, stamp: datetime
+) -> dict[str, int]:
+    """Apply one user's retention settings and release the freed bytes."""
+    removed = {"finished_posts": 0, "completed_cards": 0}
+    refs: set[str] = set()
+    async with session_scope() as s:
+        if posts_days is not None:
+            n, r = await retention_service.purge_finished_posts(
+                s, user_id, posts_days, stamp, RETENTION_BATCH_SIZE
+            )
+            removed["finished_posts"] = n
+            refs |= r
+        if cards_days is not None:
+            n, r = await retention_service.purge_completed_cards(
+                s, user_id, cards_days, stamp, RETENTION_BATCH_SIZE
+            )
+            removed["completed_cards"] = n
+            refs |= r
+        if removed["finished_posts"] or removed["completed_cards"]:
+            await audit_service.emit_event(s, "retention_purged", dict(removed), user_id=user_id)
+    # Only once the row delete has committed, and through _delete_orphan_refs
+    # rather than delete_ref: a live draft can still hold the same ref.
+    if refs:
+        async with session_scope() as s:
+            await outgoing_post_service._delete_orphan_refs(s, refs, user_id)
+    return removed
+
+
+async def run_retention_sweep_once(now: datetime | None = None) -> dict[str, int]:
+    """Apply each user's retention settings once. Returns per-category counts.
+
+    Runs even in dry-run: this is privacy-driven deletion, not a Mattermost
+    write. Same rule as audit_purge_loop.
+
+    Settings rows are read as they are - never through get_settings_row(),
+    which would create one for every user that has none.
+    """
+    stamp = now if now is not None else utcnow()
+    totals = {"finished_posts": 0, "completed_cards": 0}
+
+    async with session_scope() as s:
+        rows = list((await s.execute(select(SettingsRow))).scalars().all())
+        plans = [
+            (r.user_id, r.retention_finished_posts_days, r.retention_completed_cards_days)
+            for r in rows
+        ]
+
+    for user_id, posts_days, cards_days in plans:
+        if posts_days is None and cards_days is None:
+            continue
+        try:
+            removed = await _purge_one_user(user_id, posts_days, cards_days, stamp)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            # Per-user isolation: one broken account must not park the
+            # retention obligation for everyone else until the next tick.
+            log.exception("retention_sweep_user_failed", user_id=user_id, error=str(e))
+            continue
+        totals["finished_posts"] += removed["finished_posts"]
+        totals["completed_cards"] += removed["completed_cards"]
+
+    return totals
+
+
+async def retention_sweep_loop() -> None:
+    """Daily loop that applies the per-user retention settings."""
+    log.info("retention_sweep_loop_started", interval=RETENTION_SWEEP_INTERVAL_SECONDS)
+    while True:
+        try:
+            totals = await run_retention_sweep_once()
+            log.info("retention_swept", **totals)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("retention_sweep_loop_error", error=str(e))
+        await asyncio.sleep(RETENTION_SWEEP_INTERVAL_SECONDS)
+
+
 __all__ = [
     "AUDIT_PURGE_INTERVAL_SECONDS",
     "CLEANUP_TICK_SECONDS",
     "JTI_PURGE_INTERVAL_SECONDS",
     "ORPHAN_FILE_MAX_AGE_SECONDS",
     "ORPHAN_SWEEP_INTERVAL_SECONDS",
+    "RETENTION_BATCH_SIZE",
+    "RETENTION_SWEEP_INTERVAL_SECONDS",
     "audit_purge_loop",
     "cleanup_loop",
     "jti_purge_loop",
     "orphan_file_sweep_loop",
+    "retention_sweep_loop",
     "run_audit_purge_once",
     "run_jti_purge_once",
     "run_one_tick",
     "run_orphan_file_sweep_once",
+    "run_retention_sweep_once",
 ]

@@ -161,8 +161,9 @@ Env-vars (ZAD injecteert de gemarkeerde automatisch via service-binding):
 | `WAGGLE_ALLOWED_ORIGINS` | `${PUBLIC_HOST}` | Ons |
 | `WAGGLE_ENVIRONMENT` | `production` | Containerfile-default |
 | `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR van ZAD-ingress-controller-pods | **Ons - vragen aan ZAD-team** |
-| `WAGGLE_DRY_RUN` | `0` voor productie (niet de Containerfile-default `1`) | Ons |
+| `WAGGLE_DRY_RUN` | `0` voor productie (niet de Containerfile-default `1`). Let op: de bewaartermijn-sweep draait bewust ook met `1`, dus ook een dry-run-omgeving ruimt oude berichten en kaarten op | Ons |
 | `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Plafond op geparkeerde bijlagen per gebruiker; default 1 GB | Ons (alleen zetten als je wilt afwijken) |
+| `WAGGLE_AUDIT_RETENTION_DAYS` | Bewaartermijn van `audit_events` in dagen; default 90. De nachtelijke `audit_purge`-loop verwijdert oudere rijen | Ons (alleen zetten als je wilt afwijken) |
 | `WAGGLE_DATA_DIR` | Map voor runtime-data (geparkeerde bijlagen; ook de SQLite-db als die gebruikt wordt). Default `./data` -> `/app/data` onder `WORKDIR`. Zet gelijk aan het mountpad van het volume | Ons (alleen zetten bij een ander mountpad dan `/app/data`) |
 
 ## Persistent volume voor runtime-data
@@ -202,12 +203,21 @@ draagt uitsluitend die bijlagen.
   eigen HKDF-domein `waggle-parkedfile-v1`), dus een volume-snapshot of backup geeft de
   inhoud niet prijs. Versleutel het volume zelf als defense-in-depth. Bijlagen kunnen
   persoonsgegevens (mogelijk bijzondere categorieën) bevatten: leg deze verwerking en de
-  bewaartermijn vast in het verwerkingsregister/de DPIA. Bewaartermijn: een bijlage die
-  aan een concept of gepland bericht hangt blijft staan tot het bericht verzonden (of
-  verwijderd) is - ook als het maanden vooruit is ingepland; de opruimloop raakt 'm niet.
-  De 7-daagse opruiming geldt alléén voor *losgekoppelde* bijlagen (chip verwijderd,
-  tabblad gesloten) die geen enkel bericht meer refereert. Concept-bijlagen kennen nog
-  geen maximale leeftijd - zie issue #146.
+  bewaartermijn vast in het verwerkingsregister/de DPIA.
+- **Bewaartermijn**: de gebruiker kiest zelf per categorie of en wanneer Waggle opruimt:
+  niet opruimen, of na 30, 90, 180 of 365 dagen. Nieuwe accounts staan standaard op 90
+  dagen; accounts van vóór deze wijziging staan uit tot de gebruiker het aanzet (anders
+  had de eerste nachtelijke opruiming jaren archief gewist voor iemand de instelling had
+  gezien). De dagelijkse `retention_sweep` verwijdert dan afgehandelde uitgaande berichten
+  (verzonden, geannuleerd, mislukt) inclusief hun bijlagen, plus voltooide en gelezen
+  kaarten zonder notitie. Concepten en kaarten met een notitie blijven altijd staan,
+  ongeacht hun leeftijd; concepten zijn voor de gebruiker terug te vinden via "Concepten"
+  in het menu. **Let op**: elke gebruiker kan het opruimen ook helemaal uitzetten, dus
+  opslagbeperking is geen systeemgarantie - reken bij de sizing op accounts die niets
+  opruimen. De 7-daagse opruiming geldt onveranderd alléén voor *losgekoppelde* bijlagen
+  (chip verwijderd, tabblad gesloten) die geen enkel bericht meer refereert; een bijlage
+  aan een concept of gepland bericht blijft staan tot het bericht verzonden of verwijderd
+  is, ook als het maanden vooruit is ingepland.
 
 Stond deze eis eerder alleen in een comment in `containers/backend/Containerfile`. Dat
 was te dun voor iets waar bijlagen van afhangen: een comment is geen configuratie.

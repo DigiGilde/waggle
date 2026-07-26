@@ -1,5 +1,6 @@
 <!--
-  Single waiting-post row used by QueuedSection and ProblemsSection.
+  Single waiting-post row used by QueuedSection, ProblemsSection and the
+  /uitgaande-post overview.
 
   Body shows context for the thread the post replies to (channel, author,
   original-message snippet) so the user can identify what they're queued to
@@ -10,6 +11,8 @@
                   (only on pending state)
     - Send now:   bypass the scheduled time and trigger the runner
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
+    - Retry:      load content back into the composer (only on failed/
+                  cancelled state - a sent post has nothing to retry)
 
   v-html note: originalHtml is produced by renderSafeMarkdown() which runs
   DOMPurify sanitization. Safe to bind with v-html.
@@ -18,14 +21,29 @@
 import { computed } from 'vue';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
-import type { Card, MattermostSourceData, ScheduledPost } from '../../types/api';
+import type { Card, MattermostSourceData, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
+import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
 
 export interface QueuedRowProps {
   post: ScheduledPost;
   /** Card the post replies to. Null when not (or no longer) found. */
   card: Card | null;
+  /** Show a state tag. Off in the sectioned views, where the section heading
+   *  already carries the state; on for the mixed-state outbox page. */
+  stateTag?: boolean;
 }
+
+const STATE_LABEL: Record<
+  ScheduledPostState,
+  { text: string; color: 'neutral' | 'success' | 'warning' | 'critical' }
+> = {
+  scheduled: { text: 'Ingepland', color: 'neutral' },
+  sending: { text: 'Wordt verzonden', color: 'neutral' },
+  sent: { text: 'Verzonden', color: 'success' },
+  cancelled: { text: 'Afgebroken', color: 'warning' },
+  failed: { text: 'Mislukt', color: 'critical' },
+};
 
 const props = defineProps<QueuedRowProps>();
 
@@ -38,6 +56,9 @@ const emit = defineEmits<{
 
 const isPending = computed(() => props.post.state === 'scheduled');
 const isSending = computed(() => props.post.state === 'sending');
+// "Opnieuw" reloads the content into the composer for a fresh schedule.
+// Only makes sense for a post that never reached Mattermost.
+const canRetry = computed(() => props.post.state === 'failed' || props.post.state === 'cancelled');
 const snippet = computed(() =>
   props.post.content.slice(0, 120) + (props.post.content.length > 120 ? '…' : ''),
 );
@@ -67,6 +88,12 @@ const originalHtml = computed(() =>
     : null,
 );
 
+// A card outside the loaded lists degrades to a context-less row; the open
+// button then needs a text label instead of the context it normally shows.
+const hasContext = computed(() =>
+  !!(channelLabel.value || author.value || originalHtml.value || mmData.value?.attachments?.length),
+);
+
 /**
  * Channel label matching CardView and the modal title:
  *   - 'D' (direct):    "@author_username"
@@ -94,37 +121,52 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 <template>
   <div :class="$style.row" :data-state="post.state">
     <div :class="$style.timeCol">
+      <nldd-tag
+        v-if="stateTag"
+        :class="$style.stateTag"
+        :color="STATE_LABEL[post.state].color"
+        size="sm"
+        :text="STATE_LABEL[post.state].text"
+      />
       <template v-if="post.scheduled_at">
         <span :class="$style.absolute">{{ formatScheduleLabel(post.scheduled_at) }}</span>
         <span v-if="isPending" :class="$style.relative">{{ formatTimeUntil(post.scheduled_at) }}</span>
       </template>
     </div>
-    <button
-      type="button"
-      :class="$style.bodyCol"
-      :title="'Open kaart'"
-      @click="emit('openCard')"
-    >
-      <span v-if="channelLabel || author" :class="$style.context">
-        <span v-if="channelLabel" :class="$style.channel">{{ channelLabel }}</span>
-        <span v-if="author" :class="$style.author">{{ author }}</span>
-      </span>
-      <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
-      <div
-        v-if="originalHtml"
-        :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
-        v-html="originalHtml"
-      />
-      <AttachmentPreview
-        :attachments="mmData?.attachments"
-        :account-id="card?.account_id"
-        :class="$style.attachments"
-      />
-      <span :class="$style.snippet">
-        <strong>Antwoord:</strong>
-        <template v-if="snippet"> {{ snippet }}</template>
-        <em v-else>(leeg bericht)</em>
-      </span>
+    <!-- The wrapper's click handler keeps the whole body mouse-clickable;
+         keyboard and AT users get the real button, whose click bubbles up.
+         The reply lives outside the button on purpose: a button flattens
+         descendants for assistive tech and the Antwoord heading would
+         disappear. -->
+    <div :class="$style.bodyCol" @click="emit('openCard')">
+      <button
+        type="button"
+        :class="$style.openBtn"
+        title="Open kaart"
+      >
+        <span v-if="channelLabel || author" :class="$style.context">
+          <span v-if="channelLabel" :class="$style.channel">{{ channelLabel }}</span>
+          <span v-if="author" :class="$style.author">{{ author }}</span>
+        </span>
+        <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
+        <div
+          v-if="originalHtml"
+          :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
+          v-html="originalHtml"
+        />
+        <AttachmentPreview
+          :attachments="mmData?.attachments"
+          :account-id="card?.account_id"
+          :class="$style.attachments"
+        />
+        <span v-if="!hasContext" :class="$style.openFallback">Open kaart</span>
+      </button>
+      <OwnContentBlock label="Antwoord">
+        <p :class="$style.replyText">
+          <template v-if="snippet">{{ snippet }}</template>
+          <em v-else :class="$style.replyEmpty">(leeg bericht)</em>
+        </p>
+      </OwnContentBlock>
       <span v-if="post.cancellation_detail" :class="$style.detail">
         <strong :class="$style.detailLabel">Probleem:</strong>
         {{ post.cancellation_detail }}
@@ -135,7 +177,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
       >
         <strong :class="$style.detailLabel">Fout:</strong> {{ post.last_error }}
       </span>
-    </button>
+    </div>
     <div :class="$style.actions">
       <span v-if="isSending" :class="$style.muted">Wordt nu verzonden...</span>
       <template v-if="isPending">
@@ -165,7 +207,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
         </button>
       </template>
       <button
-        v-if="!isPending && !isSending"
+        v-if="canRetry"
         type="button"
         :class="$style.btn"
         title="Opnieuw proberen (laad de tekst terug in de composer om opnieuw in te plannen)"
@@ -217,6 +259,10 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   gap: 2px;
 }
 
+.stateTag {
+  align-self: flex-start;
+}
+
 .absolute {
   font-size: var(--primitives-font-size-90);
   color: var(--semantics-content-color);
@@ -228,6 +274,13 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 }
 
 .bodyCol {
+  display: flex;
+  flex-direction: column;
+  gap: var(--primitives-space-8);
+  cursor: pointer;
+}
+
+.openBtn {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -243,13 +296,18 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   border-radius: var(--primitives-corner-radius-xs);
 }
 
-.bodyCol:hover {
+.openBtn:hover {
   color: var(--semantics-links-color);
 }
 
-.bodyCol:focus-visible {
+.openBtn:focus-visible {
   outline: 2px solid var(--semantics-links-color);
   outline-offset: 2px;
+}
+
+.openFallback {
+  color: var(--semantics-content-secondary-color);
+  font-size: var(--primitives-font-size-80);
 }
 
 .context {
@@ -293,16 +351,12 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   gap: var(--primitives-space-4);
 }
 
-.snippet {
-  color: var(--semantics-content-color);
-  line-height: 1.4;
+.replyText {
+  margin: 0;
 }
 
-.snippet strong {
-  font-weight: var(--primitives-font-weight-body-bold);
+.replyEmpty {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-  margin-right: var(--primitives-space-4);
 }
 
 .detail {
