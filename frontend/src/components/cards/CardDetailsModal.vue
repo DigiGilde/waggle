@@ -115,12 +115,6 @@ const toggleLabel = computed(() => {
   return 'Toon thread in context';
 });
 
-// Avatar fallback: set to true when the <img> fails to load. We use reactive
-// state (instead of DOM-mutation in an `@error` handler) because strict CSP
-// blocks inline-style writes, and a class-rule's display: inline-flex would
-// override the HTML5 `hidden` attribute anyway.
-const authorAvatarError = ref(false);
-
 // Fetch thread eagerly so saved-post reactions are visible without opening the thread-view.
 const { data: threadData } = useThread(props.card.id, !demo.value);
 const savedPostReactions = computed(
@@ -199,17 +193,15 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
       <div :class="$style.body">
         <!-- Mattermost message details -->
         <div :class="$style.meta">
-          <img
-            v-if="sd.author_id && card.account_id && !authorAvatarError"
-            :class="$style.metaAvatarImg"
-            :src="`/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}&account_id=${card.account_id}`"
-            alt=""
-            loading="lazy"
-            @error="authorAvatarError = true"
+          <nldd-avatar
+            size="24"
+            :src="sd.author_id && card.account_id
+              ? `/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
+              : undefined"
+            :name="sd.author_display_name || sd.author_username"
+            :initials="initials(sd.author_display_name || sd.author_username)"
+            decorative
           />
-          <span v-else :class="$style.metaAvatar" aria-hidden="true">
-            {{ initials(sd.author_display_name || sd.author_username) }}
-          </span>
           <strong>{{ sd.author_display_name || sd.author_username }}</strong>
           <span :class="$style.metaSep" aria-hidden="true">·</span>
           <span :class="$style.muted">{{ formattedDate }}</span>
@@ -496,27 +488,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   align-items: center;
   flex-wrap: wrap;
   font-size: var(--primitives-font-size-80);
-}
-
-.metaAvatar,
-.metaAvatarImg {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.metaAvatar {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
-  font-size: 10px;
-  font-weight: var(--font-weight-bold);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.metaAvatarImg {
-  object-fit: cover;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
 }
 
 .metaSep {

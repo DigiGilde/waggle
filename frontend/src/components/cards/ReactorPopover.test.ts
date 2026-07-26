@@ -46,16 +46,23 @@ describe('ReactorPopover', () => {
     expect(rows[1]).toContain('Sam Jansen');
   });
 
+  // The image -> initials -> icon chain lives in nldd-avatar now. What stays
+  // ours is which props we hand it. These read attributes, which works because
+  // nldd-avatar is a bare HTMLElement stub here; in a browser Vue writes them
+  // as properties (see CLAUDE.md).
+
   it('builds the message-style avatar URL for a reactor with id + account', () => {
     mountPop([mk({ user_id: 'u-sam', display_name: 'Sam', avatar_version: 7 })], 'acc-9');
-    const img = document.querySelector('[role="tooltip"] img');
-    expect(img?.getAttribute('src')).toBe('/api/mm/avatar/u-sam?v=7&account_id=acc-9');
+    const avatar = document.querySelector('[role="tooltip"] nldd-avatar');
+    expect(avatar?.getAttribute('src')).toBe('/api/mm/avatar/u-sam?v=7&account_id=acc-9');
   });
 
-  it('shows initials (no img) when the reactor has no user_id', () => {
+  it('omits src when the reactor has no user_id', () => {
     mountPop([mk({ user_id: '', mine: true })]);
-    expect(document.querySelector('[role="tooltip"] img')).toBeNull();
-    expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('JI');
+    const avatar = document.querySelector('[role="tooltip"] nldd-avatar');
+    expect(avatar?.getAttribute('src')).toBeNull();
+    // The initials used to render as light-DOM text; they are a prop now.
+    expect(avatar?.getAttribute('initials')).toBe('JI');
   });
 
   it('emits enter/leave for the hover bridge', () => {

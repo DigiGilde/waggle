@@ -7,7 +7,7 @@
   over the list, and close on the popover's native dismiss (Escape / outside).
 -->
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
 import type { Reactor } from '../../types/api';
 import { reactorLabel, sortReactorsMineFirst } from '../../lib/reactors';
@@ -28,7 +28,6 @@ interface NlddPopoverEl extends HTMLElement {
 }
 
 const popoverRef = ref<NlddPopoverEl | null>(null);
-const avatarErrors = reactive(new Set<string>());
 const ordered = computed(() => sortReactorsMineFirst(props.reactors));
 
 onMounted(() => {
@@ -53,16 +52,15 @@ onMounted(() => {
   >
     <ul :class="$style.list">
       <li v-for="r in ordered" :key="r.user_id || 'self'" :class="$style.row">
-        <img
-          v-if="r.user_id && accountId && !avatarErrors.has(r.user_id)"
-          :class="$style.avatar"
-          :src="`/api/mm/avatar/${r.user_id}?v=${r.avatar_version ?? ''}&account_id=${accountId}`"
-          alt=""
-          @error="avatarErrors.add(r.user_id)"
+        <nldd-avatar
+          size="24"
+          :src="r.user_id && accountId
+            ? `/api/mm/avatar/${r.user_id}?v=${r.avatar_version ?? ''}&account_id=${accountId}`
+            : undefined"
+          :name="reactorLabel(r)"
+          :initials="initials(reactorLabel(r))"
+          decorative
         />
-        <span v-else :class="$style.avatarFallback" aria-hidden="true">
-          {{ initials(reactorLabel(r)) }}
-        </span>
         <span :class="$style.name">{{ reactorLabel(r) }}</span>
       </li>
     </ul>
@@ -87,25 +85,6 @@ onMounted(() => {
   align-items: flex-start;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
-}
-.avatar,
-.avatarFallback {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-.avatar {
-  object-fit: cover;
-}
-.avatarFallback {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-  font-weight: var(--font-weight-semibold);
 }
 .name {
   font-size: var(--primitives-font-size-80);

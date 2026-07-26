@@ -25,7 +25,6 @@ interface NlddPopoverEl extends HTMLElement {
 }
 
 const popoverRef = ref<NlddPopoverEl | null>(null);
-const avatarError = ref(false);
 
 function onClose() {
   emit('close');
@@ -75,16 +74,15 @@ onBeforeUnmount(() => {
       </button>
 
       <div :class="$style.head">
-        <img
-          v-if="user.userId && accountId && !avatarError"
-          :class="$style.avatar"
-          :src="`/api/mm/avatar/${user.userId}?v=${user.avatarVersion || ''}&account_id=${accountId}`"
-          alt=""
-          @error="avatarError = true"
+        <nldd-avatar
+          size="44"
+          :src="user.userId && accountId
+            ? `/api/mm/avatar/${user.userId}?v=${user.avatarVersion || ''}&account_id=${accountId}`
+            : undefined"
+          :name="user.displayName || user.username"
+          :initials="initials(user.displayName || user.username)"
+          decorative
         />
-        <span v-else :class="$style.avatar" aria-hidden="true">
-          {{ initials(user.displayName || user.username) }}
-        </span>
 
         <div :class="$style.idCol">
           <strong :class="$style.name">{{ user.displayName }}</strong>
@@ -120,22 +118,6 @@ onBeforeUnmount(() => {
   display: flex;
   gap: var(--space-3);
   align-items: flex-start;
-}
-
-.avatar {
-  width: 44px;
-  height: 44px;
-  margin-top: 2px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  object-fit: cover;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-  font-weight: var(--font-weight-semibold);
 }
 
 .idCol {

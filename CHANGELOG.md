@@ -16,9 +16,10 @@ gedocumenteerd.
   dat NLDD zelf voor dat soort oppervlakken gebruikt.
 - Het datumveld in de plan- en snooze-popover is weer 44px hoog (was 32px) en
   even groot als het tijdveld ernaast.
-- De initialen-cirkel bij een auteur gebruikt nu `nldd-avatar` in plaats van
-  eigen CSS met een 9px-lettertje; een kapotte profielfoto valt vanzelf terug
-  op de initialen.
+- Alle initialen-cirkels gebruiken nu `nldd-avatar` in plaats van eigen CSS met
+  lettertjes van 9 en 10px; een kapotte profielfoto valt vanzelf terug op de
+  initialen. Daarmee staat er nergens in de app nog een hardgecodeerde
+  lettergrootte.
 - Ook kleine tekst (tijdstempels, tellers, kanaal- en auteursnaam) volgt nu
   NLDD's schaal. Waggle had een eigen reeks lettergroottes die er maar op twee
   van de zeven stappen mee samenviel; die is opgeheven.

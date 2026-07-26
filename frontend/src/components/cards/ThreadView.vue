@@ -3,7 +3,7 @@
   Auto-scrolls to the saved message on first load.
 -->
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref, watch } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 
 import { useThread } from '../../api/hooks';
 import { useImageLightbox } from '../../composables/useImageLightbox';
@@ -69,10 +69,6 @@ function handleRetry(): void {
 // <img> @error fires, we add the author_id and the v-if flips to the
 // initials-fallback. Strict CSP forbids DOM-mutation via `img.style.display`,
 // hence the reactive approach.
-const avatarErrors = reactive(new Set<string>());
-function markAvatarError(authorId: string): void {
-  avatarErrors.add(authorId);
-}
 
 function initials(name: string): string {
   return name
@@ -123,17 +119,15 @@ function formatPosted(postedAt: string): string {
           >
             <div :class="$style.avatarCol">
               <!-- Avatar with fallback - falls back to initials on load error -->
-              <img
-                v-if="msg.author_id && accountId && !avatarErrors.has(msg.author_id)"
-                :class="$style.avatarImg"
-                :src="`/api/mm/avatar/${msg.author_id}?v=${msg.author_avatar_version ?? ''}&account_id=${accountId}`"
-                alt=""
-                loading="lazy"
-                @error="markAvatarError(msg.author_id)"
+              <nldd-avatar
+                size="32"
+                :src="msg.author_id && accountId
+                  ? `/api/mm/avatar/${msg.author_id}?v=${msg.author_avatar_version ?? ''}&account_id=${accountId}`
+                  : undefined"
+                :name="msg.author_display_name || msg.author_username || 'onbekend'"
+                :initials="initials(msg.author_display_name || msg.author_username || 'onbekend')"
+                decorative
               />
-              <span v-else :class="$style.avatarFallback" aria-hidden="true">
-                {{ initials(msg.author_display_name || msg.author_username || 'onbekend') }}
-              </span>
             </div>
 
             <div :class="$style.meta">
@@ -283,27 +277,6 @@ function formatPosted(postedAt: string): string {
 
 .avatarCol {
   grid-row: span 2;
-}
-
-.avatarImg {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  object-fit: cover;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-
-.avatarFallback {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--primitives-font-size-70);
-  font-weight: var(--font-weight-semibold);
 }
 
 .meta {

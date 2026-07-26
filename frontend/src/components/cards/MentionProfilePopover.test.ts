@@ -40,16 +40,22 @@ afterEach(() => {
 });
 
 describe('MentionProfilePopover', () => {
+  // The image -> initials -> icon chain lives in nldd-avatar now. What stays
+  // ours is which props we hand it. These read attributes, which works because
+  // nldd-avatar is a bare HTMLElement stub here; in a browser Vue writes them
+  // as properties (see CLAUDE.md).
+
   it('builds the avatar URL with the account_id query param', () => {
     mountPop(mk({ userId: 'u-rb', avatarVersion: 3 }), 'acc-1');
-    const img = document.querySelector('[role="dialog"] img');
-    expect(img?.getAttribute('src')).toBe('/api/mm/avatar/u-rb?v=3&account_id=acc-1');
+    const avatar = document.querySelector('[role="dialog"] nldd-avatar');
+    expect(avatar?.getAttribute('src')).toBe('/api/mm/avatar/u-rb?v=3&account_id=acc-1');
   });
 
-  it('falls back to initials when no account is available', () => {
+  it('omits src and keeps the initials when no account is available', () => {
     mountPop(mk(), null);
-    expect(document.querySelector('[role="dialog"] img')).toBeNull();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('RB');
+    const avatar = document.querySelector('[role="dialog"] nldd-avatar');
+    expect(avatar?.getAttribute('src')).toBeNull();
+    expect(avatar?.getAttribute('initials')).toBe('RB');
   });
 
   it('close button emits close', () => {
