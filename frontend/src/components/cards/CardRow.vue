@@ -521,7 +521,7 @@ const isDimmed = computed(() => {
 
 .sourceLabel {
   flex: 1;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
   /* clip+margin (not hidden) so the breadcrumb link focus ring isn't cut. */
   overflow: clip;
@@ -581,18 +581,18 @@ const isDimmed = computed(() => {
 
 .muted {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
 }
 
 .separator {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   user-select: none;
 }
 
 .message {
   color: var(--semantics-content-color);
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
   word-wrap: break-word;
   overflow-wrap: anywhere;
 }
@@ -605,7 +605,7 @@ const isDimmed = computed(() => {
 .message :global(h1), .message :global(h2), .message :global(h3),
 .message :global(h4), .message :global(h5), .message :global(h6) {
   font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
+  line-height: var(--primitives-line-height-tight);
   margin: 0.5em 0 0.25em;
 }
 .message :global(h1) { font-size: 1.5em; }
@@ -673,7 +673,7 @@ const isDimmed = computed(() => {
 .retryBtn:disabled { opacity: 0.6; cursor: not-allowed; }
 
 .autoDoneNote {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   font-style: italic;
 }
@@ -691,7 +691,7 @@ const isDimmed = computed(() => {
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -718,11 +718,11 @@ const isDimmed = computed(() => {
 
 .rowSep {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 
 .rowAuthor {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-color);
   font-weight: var(--font-weight-medium);
   white-space: nowrap;
@@ -731,7 +731,7 @@ const isDimmed = computed(() => {
 }
 
 .rowDate {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   white-space: nowrap;
   flex-shrink: 0;
@@ -765,7 +765,7 @@ const isDimmed = computed(() => {
 
 .rowBody {
   position: relative;
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
   color: var(--semantics-content-color);
   word-wrap: break-word;
   overflow-wrap: anywhere;

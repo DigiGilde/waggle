@@ -437,7 +437,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 .title {
   /* The breadcrumb is "where this came from" - quiet metadata, not a
      heading. Kept as an <h2> for the dialog's accessible name only. */
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-normal);
   color: var(--semantics-content-secondary-color);
   margin: 0;
@@ -495,7 +495,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   gap: var(--space-2);
   align-items: center;
   flex-wrap: wrap;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 
 .metaAvatar,
@@ -545,11 +545,11 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 
 .muted {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 
 .message {
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
   color: var(--semantics-content-color);
   word-wrap: break-word;
   /* List-card reading column: content width minus card chrome, so the message wraps like the list. */
@@ -663,7 +663,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 
 .notesHeader,
 .sectionHeader {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-color);
   text-transform: uppercase;

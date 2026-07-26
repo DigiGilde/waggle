@@ -107,7 +107,7 @@ async function onResetOnboarding() {
 .devSelect {
   width: auto;
   font-family: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-medium);
   color: var(--color-primary-fg);
   background: var(--semantics-links-color);
@@ -127,7 +127,7 @@ async function onResetOnboarding() {
 
 .devButton {
   font-family: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-medium);
   color: var(--color-primary-fg);
   background: var(--semantics-links-color);

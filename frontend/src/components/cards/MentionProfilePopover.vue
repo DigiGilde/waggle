@@ -134,7 +134,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -170,21 +170,21 @@ onBeforeUnmount(() => {
 }
 
 .name {
-  font-size: var(--text-lg);
+  font-size: var(--primitives-font-size-100);
   font-weight: var(--font-weight-semibold);
   line-height: 1.25;
   color: var(--semantics-content-color);
   overflow-wrap: anywhere;
 }
 .title {
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   line-height: 1.3;
   margin-top: 2px;
   color: var(--semantics-content-color);
   overflow-wrap: anywhere;
 }
 .sub {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   line-height: 1.3;
   margin-top: var(--space-1);
   color: var(--semantics-content-secondary-color);
@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
   margin-top: var(--space-4);
   padding-top: var(--space-3);
   border-top: 1px solid var(--semantics-dividers-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-links-color);
   text-decoration: none;
 }

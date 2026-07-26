@@ -744,7 +744,7 @@ function handleWrapperClick(e: MouseEvent): void {
 /* Non-color cue for the error state (WCAG 1.4.1): a text label, not only the tint. */
 .chipError {
   color: var(--semantics-content-critical-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-bold);
 }
 
@@ -854,7 +854,7 @@ function handleWrapperClick(e: MouseEvent): void {
 
 .preview {
   padding: 0.5rem 0.75rem;
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
   color: var(--semantics-content-color);
   word-wrap: break-word;
 }

@@ -218,12 +218,12 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 }
 
 .absolute {
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   color: var(--semantics-content-color);
 }
 
 .relative {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -256,7 +256,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   display: inline-flex;
   align-items: baseline;
   gap: var(--space-2);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -336,7 +336,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 .snippet strong {
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   margin-right: var(--space-1);
 }
 
@@ -390,7 +390,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 }
 
 .muted {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   font-style: italic;
 }

@@ -140,7 +140,7 @@ function onConfirmModalDownload() {
 }
 
 .help {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
   margin: 0;
 }

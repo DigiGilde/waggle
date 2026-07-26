@@ -107,6 +107,6 @@ function saveOpenLinksInDesktopApp(e: Event) {
 
 .status {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 </style>

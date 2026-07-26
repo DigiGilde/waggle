@@ -104,11 +104,11 @@ onMounted(() => {
   align-items: center;
   justify-content: center;
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   font-weight: var(--font-weight-semibold);
 }
 .name {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   /* Match the avatar height so the first line's text centers against the
    * avatar (row uses flex-start); wrapped lines flow below, left-aligned. */
   line-height: 24px;

@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
 }
 
 .farFutureNote {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
 }
 

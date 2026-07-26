@@ -294,7 +294,7 @@ onUnmounted(() => {
 
 .counter {
   color: white;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   background: rgba(0, 0, 0, 0.45);
   padding: 6px 12px;
   border-radius: 999px;

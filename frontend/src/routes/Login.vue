@@ -135,12 +135,12 @@ const startDevLogin = async () => {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--radius-md);
-  font-size: var(--text-xl);
+  font-size: var(--primitives-font-size-200);
   font-weight: var(--font-weight-bold);
 }
 
 .wordmark {
-  font-size: var(--text-2xl);
+  font-size: var(--primitives-font-size-300);
   font-weight: var(--font-weight-bold);
   letter-spacing: -0.01em;
 }

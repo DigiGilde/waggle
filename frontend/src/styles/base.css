@@ -111,8 +111,9 @@ nldd-menu:popover-open {
  * we kunnen draaien onder CSP `style-src 'self'` zonder 'unsafe-inline'.
  *
  * Voor visually-hidden gebruik de bestaande `.visually-hidden` (zie boven).
- * `.icon-12` is voor non-NLDD-elementen: NLDD's eigen icoonschaal begint
- * bewust op 16px, dus 12px kan niet via `nldd-icon size=` (zie #83). */
+ * `.icon-12` is voor non-NLDD-elementen: NLDD's eigen icoonschaal is
+ * spacer-uitgelijnd en begint bewust op 16px, dus 12px kan niet via
+ * `nldd-icon size=`. */
 
 .font-mono {
   font-family: ui-monospace, monospace;

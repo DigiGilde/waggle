@@ -304,7 +304,7 @@ function cardActionHint(att: MattermostAttachment): string {
   align-items: center;
   justify-content: center;
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-secondary-color);
 }
@@ -325,7 +325,7 @@ function cardActionHint(att: MattermostAttachment): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 2px 8px;
@@ -399,7 +399,7 @@ function cardActionHint(att: MattermostAttachment): string {
   color: var(--semantics-content-color);
 }
 .fileSub {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 

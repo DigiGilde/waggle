@@ -120,7 +120,7 @@ const completionHint = computed(() =>
 
 .optionHint {
   display: block;
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   margin-top: 2px;
 }

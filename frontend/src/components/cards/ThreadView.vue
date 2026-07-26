@@ -302,7 +302,7 @@ function formatPosted(postedAt: string): string {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -311,7 +311,7 @@ function formatPosted(postedAt: string): string {
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 
 .author {
@@ -321,7 +321,7 @@ function formatPosted(postedAt: string): string {
 
 .time {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
 }
 
 .badge {
@@ -329,7 +329,7 @@ function formatPosted(postedAt: string): string {
   align-items: center;
   padding: 1px 6px;
   border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-secondary-color);
 }
@@ -340,7 +340,7 @@ function formatPosted(postedAt: string): string {
 }
 
 .body {
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
   color: var(--semantics-content-color);
   word-wrap: break-word;
 }
@@ -438,7 +438,7 @@ function formatPosted(postedAt: string): string {
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-color);
   text-decoration: none;
 }
@@ -452,7 +452,7 @@ function formatPosted(postedAt: string): string {
   gap: var(--space-2);
   padding: var(--space-3);
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 
 .errorBox {

@@ -116,7 +116,7 @@ const variantIcon = computed<string | null>(() =>
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
 }
 
 /* Variant accent colors: 4px stripe on the left + matching inline-icon
@@ -147,9 +147,9 @@ const variantIcon = computed<string | null>(() =>
   flex: 1;
   min-width: 0;
   color: var(--semantics-content-color);
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   font-weight: var(--font-weight-medium);
-  line-height: var(--line-height-tight);
+  line-height: var(--primitives-line-height-tight);
   word-wrap: break-word;
 }
 

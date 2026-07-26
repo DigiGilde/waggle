@@ -24,7 +24,7 @@ defineProps<SavedIndicatorProps>();
   left: 50%;
   bottom: var(--space-2);
   transform: translateX(-50%);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-categories-critical-tinted-content-color);
   background: var(--semantics-categories-critical-tinted-background-color);
   padding: 1px 8px;

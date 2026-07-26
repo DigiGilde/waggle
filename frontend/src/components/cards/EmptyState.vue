@@ -41,13 +41,13 @@ const router = useRouter();
 }
 
 .title {
-  font-size: var(--text-2xl);
+  font-size: var(--primitives-font-size-300);
   font-weight: var(--font-weight-bold);
 }
 
 .subtitle {
   color: var(--semantics-content-color);
-  font-size: var(--text-base);
-  line-height: var(--line-height-normal);
+  font-size: var(--primitives-font-size-90);
+  line-height: var(--primitives-line-height-snug);
 }
 </style>

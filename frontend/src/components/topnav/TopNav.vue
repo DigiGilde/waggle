@@ -185,14 +185,14 @@ onBeforeUnmount(() => {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--radius-md);
-  font-size: var(--text-lg);
+  font-size: var(--primitives-font-size-100);
   font-weight: var(--font-weight-bold);
   line-height: 1;
   flex-shrink: 0;
 }
 
 .wordmark {
-  font-size: var(--text-xl);
+  font-size: var(--primitives-font-size-200);
   font-weight: var(--font-weight-bold);
   white-space: nowrap;
   letter-spacing: -0.01em;

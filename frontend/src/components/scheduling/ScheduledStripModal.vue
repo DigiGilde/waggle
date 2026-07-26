@@ -113,7 +113,7 @@ const items = computed(() => data.value?.items ?? []);
 }
 
 .heading {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   font-weight: var(--font-weight-semibold);
@@ -152,12 +152,12 @@ const items = computed(() => data.value?.items ?? []);
 }
 
 .absolute {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-color);
 }
 
 .relative {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -204,7 +204,7 @@ const items = computed(() => data.value?.items ?? []);
 }
 
 .muted {
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   font-style: italic;
 }

@@ -492,7 +492,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--semantics-content-color);
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   /* No pointer: matches NLDD's button convention (icon-buttons don't use one). */
   cursor: default;
   white-space: nowrap;

@@ -266,7 +266,7 @@ onBeforeUnmount(removeListeners);
   border-radius: var(--radius-sm);
   color: var(--semantics-content-color);
   text-decoration: none;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   white-space: nowrap;
 }
 .levelLink:hover {

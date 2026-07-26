@@ -556,7 +556,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 }
 
 .stepIndicator {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
   margin: 0;
 }
@@ -629,7 +629,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 }
 
 .dropHint {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
 }
 
@@ -643,7 +643,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 }
 
 .summaryHeading {
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   font-weight: var(--font-weight-semibold);
   margin: 0;
 }

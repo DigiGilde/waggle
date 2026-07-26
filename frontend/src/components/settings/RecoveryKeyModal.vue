@@ -178,10 +178,10 @@ function handleXClick() {
 
 .title {
   margin: 0;
-  font-size: var(--text-xl);
+  font-size: var(--primitives-font-size-200);
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-color);
-  line-height: var(--line-height-tight);
+  line-height: var(--primitives-line-height-tight);
   flex: 1;
   min-width: 0;
 }
@@ -206,7 +206,7 @@ function handleXClick() {
 .supportingText {
   margin: 0;
   color: var(--semantics-content-secondary-color);
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
 }
 
 .keyBox {
@@ -215,8 +215,8 @@ function handleXClick() {
   color: var(--semantics-content-color);
   padding: var(--space-4);
   font-family: var(--font-mono);
-  font-size: var(--text-sm);
-  line-height: var(--line-height-normal);
+  font-size: var(--primitives-font-size-80);
+  line-height: var(--primitives-line-height-snug);
   word-break: break-all;
   border-radius: var(--radius-md);
   display: block;
@@ -231,7 +231,7 @@ function handleXClick() {
 }
 
 .copiedStatus {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
   min-height: 1em;
 }

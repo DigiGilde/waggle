@@ -159,7 +159,7 @@ function handleEdit(post: ScheduledPost) {
 
 .count {
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-xs);
+  font-size: var(--primitives-font-size-70);
   padding: var(--space-1) var(--space-2);
   background: var(--semantics-surfaces-base-background-color);
   border-radius: var(--radius-full);

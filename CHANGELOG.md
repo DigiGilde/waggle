@@ -19,6 +19,9 @@ gedocumenteerd.
 - De initialen-cirkel bij een auteur gebruikt nu `nldd-avatar` in plaats van
   eigen CSS met een 9px-lettertje; een kapotte profielfoto valt vanzelf terug
   op de initialen.
+- Ook kleine tekst (tijdstempels, tellers, kanaal- en auteursnaam) volgt nu
+  NLDD's schaal. Waggle had een eigen reeks lettergroottes die er maar op twee
+  van de zeven stappen mee samenviel; die is opgeheven.
 - De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
   dat in een web-component zit (zoals het Mattermost-token-veld); losse-letter-
   sneltoetsen respecteren nu ook de shadow-DOM (WCAG 2.1.4).

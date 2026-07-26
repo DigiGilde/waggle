@@ -577,7 +577,7 @@ const errorMessage = computed(() => {
 
 .meta {
   color: var(--semantics-content-color);
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   margin: 0;
 }
 
@@ -656,16 +656,16 @@ const errorMessage = computed(() => {
 
 .disconnectTitle {
   margin: 0;
-  font-size: var(--text-xl);
+  font-size: var(--primitives-font-size-200);
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-color);
-  line-height: var(--line-height-tight);
+  line-height: var(--primitives-line-height-tight);
 }
 
 .disconnectText {
   margin: 0;
   color: var(--semantics-content-color);
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
 }
 
 .help {
@@ -709,7 +709,7 @@ const errorMessage = computed(() => {
 
 .helpRoute {
   margin: var(--space-2) 0 0 0;
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-80);
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-color);
   text-transform: uppercase;
@@ -725,7 +725,7 @@ const errorMessage = computed(() => {
 }
 
 .helpSteps li {
-  line-height: var(--line-height-normal);
+  line-height: var(--primitives-line-height-snug);
 }
 
 .helpNote {

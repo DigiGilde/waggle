@@ -29,25 +29,16 @@
    * Token miste; vandaar verdwenen focus-rings overal (WCAG 2.4.7). */
   --color-focus: light-dark(oklch(55% 0.18 250), oklch(75% 0.18 250));
 
-  /* Typografie. */
+  /* Typografie. Lettergroottes en regelafstanden komen uit NLDD
+   * (--primitives-font-size-*, --primitives-line-height-*); Waggle heeft geen
+   * eigen typeschaal meer. */
   --font-sans: var(--primitives-font-family-body, 'RijksSans', ui-sans-serif, system-ui, sans-serif);
   --font-mono: var(--primitives-font-family-mono, 'JetBrains Mono', ui-monospace, monospace);
-
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-base: 1rem;
-  --text-lg: 1.125rem;
-  --text-xl: 1.25rem;
-  --text-2xl: 1.5rem;
-  --text-3xl: 1.875rem;
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
-
-  --line-height-tight: 1.25;
-  --line-height-normal: 1.5;
 
   /* Spacing (4px-grid). */
   --space-1: 0.25rem;
