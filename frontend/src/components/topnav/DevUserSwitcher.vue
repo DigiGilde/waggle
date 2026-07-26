@@ -110,7 +110,7 @@ async function onResetOnboarding() {
   font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-medium);
   color: var(--color-primary-fg);
-  background: var(--semantics-links-color);
+  background-color: var(--semantics-links-color);
   border: 0;
   border-radius: var(--primitives-corner-radius-xs);
   padding: 4px var(--primitives-space-8);
@@ -130,7 +130,7 @@ async function onResetOnboarding() {
   font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-medium);
   color: var(--color-primary-fg);
-  background: var(--semantics-links-color);
+  background-color: var(--semantics-links-color);
   border: 0;
   border-radius: var(--primitives-corner-radius-xs);
   padding: 4px var(--primitives-space-8);

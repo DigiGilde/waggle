@@ -85,8 +85,12 @@ async function handleAccept() {
 }
 
 .welkomTitle {
+  /* nldd-title resets slotted children with `text-align: start !important`, so
+     text-align never reaches the h1. Shrink the host to its content and centre
+     that instead. The parent is a plain block, so align-self would do nothing. */
   display: block;
-  text-align: center;
+  width: fit-content;
+  margin-inline: auto;
 }
 
 .acceptRow {

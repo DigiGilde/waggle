@@ -439,11 +439,16 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-regular);
   color: var(--semantics-content-secondary-color);
-  margin: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* overflow: hidden clips at the padding box, and a crumb's focus ring sits 2px
+     outside its line box - so without room the first and last crumbs lose an
+     edge. Pad on every side and pull the box back by the same amount, which
+     leaves the text exactly where it was. */
+  padding: var(--primitives-space-4);
+  margin: calc(var(--primitives-space-4) * -1);
 }
 
 .headerActions {

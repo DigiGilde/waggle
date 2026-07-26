@@ -18,6 +18,7 @@ const router = useRouter();
     >
       <nldd-button
         slot="actions"
+        :class="$style.action"
         variant="primary"
         text="Naar instellingen"
         @click="router.push('/instellingen')"
@@ -33,7 +34,17 @@ const router = useRouter();
   padding: var(--primitives-space-64) var(--primitives-space-16) var(--primitives-space-32);
 }
 
+.action {
+  /* nldd-inline-dialog wraps its actions slot in a vertical nldd-button-group,
+   * where a block-level button fills the width. The group exposes no attribute
+   * for a content-sized button, so size the host itself. */
+  width: fit-content;
+  align-self: center;
+}
+
 .dialog {
-  max-width: 480px;
+  /* nldd-inline-dialog already caps its body at var(--primitives-area-480);
+   * widen that instead of adding a second, narrower limit on top of it. */
+  --primitives-area-480: var(--primitives-area-640);
 }
 </style>

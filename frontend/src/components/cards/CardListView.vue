@@ -307,6 +307,11 @@ function renderCard(sectionCards: Card[]) {
 
 .empty {
   padding: var(--primitives-space-48);
+  /* nldd-inline-dialog caps its body at var(--primitives-area-480) with no
+   * public token to steer it. At 480px a 69-character line breaks into 52 + 17,
+   * which reads as a stub. Widening the primitive locally is the only lever the
+   * component exposes. */
+  --primitives-area-480: var(--primitives-area-640);
   /* nldd-inline-dialog sets flex-grow: 1 on its host and centres its content in
    * whatever height it gets. In a page-tall flex column that parks the message
    * halfway down the screen, so hold it to its content height. */

@@ -41,7 +41,11 @@ defineProps<{
 }
 
 .shell:focus-visible {
+  /* The ring is drawn through the card's own shadow token below. Clear BOTH
+     halves of the global :focus-visible rule - leaving its box-shadow paints an
+     opaque band of page background over the neighbouring card's drop shadow. */
   outline: none;
+  box-shadow: none;
   --components-card-box-shadow:
     0 0 0 2px var(--semantics-links-color),
     var(--primitives-box-shadows-level-2);

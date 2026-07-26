@@ -131,6 +131,9 @@
 .wg-prose-inline :is(p, pre, blockquote, ul, ol, li, h1, h2, h3, h4, h5, h6) {
   display: inline;
   margin: 0;
+  /* Lists keep the 24px indent from .wg-prose otherwise, which reads as a blank
+     gap mid-sentence once the markers are gone. */
+  padding-left: 0;
   font-size: inherit;
   font-weight: inherit;
 }
