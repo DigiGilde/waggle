@@ -7,6 +7,10 @@ gedocumenteerd.
 
 ### Toegankelijkheid
 
+- Een reactie op een bericht vertelt nu ook aan een schermlezer of jij hem
+  zelf hebt gegeven; dat was alleen aan de kleur te zien.
+- De kaartdetail-modal markeert het paneel zelf als dialoog in plaats van de
+  achtergrondlaag, zodat een schermlezer de juiste grens aanhoudt.
 - Lopende tekst heeft meer ruimte tussen de regels (regelafstand 1.5 in plaats
   van 1.125). De pagina stond op NLDD's preset voor eenregelige invoervelden;
   nu op de preset die NLDD zelf voor lopende tekst gebruikt.

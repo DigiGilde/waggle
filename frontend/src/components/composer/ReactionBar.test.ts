@@ -63,6 +63,27 @@ describe('ReactionBar', () => {
     expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
   });
 
+  it('exposes whether the reaction is mine as aria-pressed', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({ emoji: 'thumbsup', count: 3, mine: true }),
+    });
+    const wrapper = mountBar({
+      cardId: 'c-1',
+      postId: 'p-1',
+      reactions: [
+        { emoji: 'thumbsup', count: 2, mine: false },
+        { emoji: 'tada', count: 1, mine: true },
+      ],
+    });
+    expect(wrapper.find('[aria-label="thumbsup 2"]').attributes('aria-pressed')).toBe('false');
+    expect(wrapper.find('[aria-label="tada 1"]').attributes('aria-pressed')).toBe('true');
+
+    await wrapper.find('[aria-label="thumbsup 2"]').trigger('click');
+    expect(wrapper.find('[aria-label="thumbsup 3"]').attributes('aria-pressed')).toBe('true');
+  });
+
   it('click on non-mine badge increments count optimistically', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,

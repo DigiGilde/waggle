@@ -3,7 +3,10 @@
   thread toggle, attachment viewer, notes editor and card actions.
 
   A11y:
-  - role="dialog" + aria-modal="true" + aria-labelledby="modal-title"
+  - role="dialog" + aria-modal="true" + aria-labelledby="modal-title" on the
+    panel, not on the backdrop: aria-modal marks the dialog's own boundary, and
+    the backdrop covers the viewport
+
   - Focus trap via useFocusTrap (Tab/Shift+Tab stays inside modal)
   - Escape key closes the modal
   - Click on backdrop closes the modal
@@ -147,11 +150,14 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 
 <template>
   <!-- Backdrop - click closes modal -->
-  <div :class="$style.overlay" @click="onClose" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div :class="$style.overlay" @click="onClose">
     <!-- Modal panel - stop click propagation so backdrop click doesn't close when clicking inside -->
     <div
       ref="modalRef"
       :class="$style.modal"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
       tabindex="-1"
       @click.stop
     >

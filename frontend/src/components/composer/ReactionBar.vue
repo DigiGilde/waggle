@@ -161,6 +161,7 @@ function handlePickerSelect(e: { name: string }) {
       :data-mine="r.mine || undefined"
       :disabled="disabled"
       :aria-label="`${r.emoji} ${r.count}`"
+      :aria-pressed="Boolean(r.mine)"
       :aria-describedby="activeEmoji === r.emoji && popoverVisible ? popoverId : undefined"
       @click="handleToggle(r.emoji)"
       @mouseenter="openFor(r, $event)"
