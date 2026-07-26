@@ -9,7 +9,8 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   font-family: var(--font-sans);
-  font-size: var(--text-sm);
+  /* Compact controloppervlak: NLDD sm-tier (16px). */
+  font-size: var(--primitives-font-size-90);
   min-width: 16rem;
   max-width: 22rem;
   overflow: hidden;
@@ -104,7 +105,7 @@
 }
 
 .error {
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   cursor: pointer;
   text-decoration: underline;
 }

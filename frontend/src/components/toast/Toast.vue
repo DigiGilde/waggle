@@ -122,12 +122,12 @@ const variantIcon = computed<string | null>(() =>
 /* Variant accent colors: 4px stripe on the left + matching inline-icon
  * color so the visual signal carries across both edges of the toast. */
 .variant-success { border-left: 4px solid var(--color-success); }
-.variant-error   { border-left: 4px solid var(--semantics-content-error-color); }
+.variant-error   { border-left: 4px solid var(--semantics-content-critical-color); }
 .variant-warning { border-left: 4px solid var(--color-warning); }
 .variant-info    { border-left: 4px solid var(--semantics-links-color); }
 
 .variant-success .icon { color: var(--color-success); }
-.variant-error   .icon { color: var(--semantics-content-error-color); }
+.variant-error   .icon { color: var(--semantics-content-critical-color); }
 .variant-warning .icon { color: var(--color-warning); }
 .variant-info    .icon { color: var(--semantics-links-color); }
 

@@ -230,7 +230,6 @@ function handleKeyDown(e: KeyboardEvent): void {
   padding: var(--space-3);
   color: var(--semantics-content-secondary-color);
   font-style: italic;
-  font-size: var(--text-sm);
 }
 
 /* In-flow transform-lift only: a position:fixed/Teleport overlay made

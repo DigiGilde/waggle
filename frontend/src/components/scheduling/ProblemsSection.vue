@@ -83,9 +83,9 @@ function handleRetry(post: ScheduledPost) {
 
 <style module>
 .section {
-  border: 1px solid var(--semantics-content-error-color);
+  border: 1px solid var(--semantics-content-critical-color);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--semantics-content-error-color) 6%, var(--semantics-surfaces-base-background-color));
+  background: color-mix(in srgb, var(--semantics-content-critical-color) 6%, var(--semantics-surfaces-base-background-color));
   padding: var(--space-2);
   margin-bottom: var(--space-3);
   display: flex;
@@ -100,12 +100,11 @@ function handleRetry(post: ScheduledPost) {
 }
 
 .icon {
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   flex-shrink: 0;
 }
 
 .title {
-  font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
   color: var(--semantics-content-color);
   flex: 1;
@@ -115,7 +114,6 @@ function handleRetry(post: ScheduledPost) {
   background: transparent;
   border: 1px solid var(--semantics-dividers-color);
   color: var(--semantics-content-color);
-  font-size: var(--text-xs);
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   cursor: pointer;

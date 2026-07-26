@@ -340,7 +340,6 @@ function formatPosted(postedAt: string): string {
 }
 
 .body {
-  font-size: var(--text-base);
   line-height: var(--line-height-normal);
   color: var(--semantics-content-color);
   word-wrap: break-word;
@@ -358,12 +357,12 @@ function formatPosted(postedAt: string): string {
   line-height: 1.25;
   margin: 0.5rem 0 0.25rem;
 }
-.body :global(h1) { font-size: 1.5rem; }
-.body :global(h2) { font-size: 1.3rem; }
-.body :global(h3) { font-size: 1.15rem; }
-.body :global(h4) { font-size: 1.05rem; }
-.body :global(h5) { font-size: 1rem; }
-.body :global(h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
+.body :global(h1) { font-size: 1.5em; }
+.body :global(h2) { font-size: 1.3em; }
+.body :global(h3) { font-size: 1.15em; }
+.body :global(h4) { font-size: 1.05em; }
+.body :global(h5) { font-size: 1em; }
+.body :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
 .body :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;
@@ -472,7 +471,6 @@ function formatPosted(postedAt: string): string {
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
   cursor: pointer;
   color: var(--semantics-content-color);
 }

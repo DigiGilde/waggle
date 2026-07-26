@@ -182,7 +182,6 @@ watch(showModal, async (open) => {
 
 <style module>
 .body {
-  font-size: var(--text-base);
   color: var(--semantics-content-color);
   margin: 0;
 }
@@ -223,8 +222,7 @@ watch(showModal, async (open) => {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   background: var(--color-danger-bg);
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   border-radius: var(--radius-md);
-  font-size: var(--text-sm);
 }
 </style>

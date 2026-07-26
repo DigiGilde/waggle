@@ -206,7 +206,6 @@ function handleXClick() {
 .supportingText {
   margin: 0;
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
   line-height: var(--line-height-normal);
 }
 
@@ -241,7 +240,6 @@ function handleXClick() {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  font-size: var(--text-sm);
   color: var(--semantics-content-color);
   cursor: pointer;
   padding: var(--space-2) 0;

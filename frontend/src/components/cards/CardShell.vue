@@ -32,7 +32,6 @@ defineProps<{
 
   display: block;
   cursor: pointer;
-  font-size: var(--text-sm);
   border-radius: var(--components-card-corner-radius);
 }
 

@@ -1,7 +1,9 @@
 body {
-  /* NLDD body-MD preset: 18px/1.125 RijksSans. Valt terug op eigen
+  /* NLDD body-MD, snug: 18px/1.5 RijksSans - dezelfde preset die NLDD zelf op
+   * nldd-rich-text zet. De -flat variant (1.125) is NLDD's preset voor
+   * eenregelige invoervelden, niet voor lopende tekst. Valt terug op eigen
    * fontvariabelen als NLDD niet beschikbaar is. */
-  font: var(--primitives-font-body-md-regular-flat);
+  font: var(--primitives-font-body-md-regular-snug);
   font-family: var(--font-sans);
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
@@ -57,7 +59,6 @@ select {
   border-radius: var(--radius-md);
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
-  font-size: var(--text-sm);
   transition: border-color var(--transition-fast);
 }
 
@@ -110,9 +111,8 @@ nldd-menu:popover-open {
  * we kunnen draaien onder CSP `style-src 'self'` zonder 'unsafe-inline'.
  *
  * Voor visually-hidden gebruik de bestaande `.visually-hidden` (zie boven).
- * `.icon-12` zou ook via `nldd-icon size="xs"` kunnen - bewaar als utility
- * voor non-NLDD-elementen totdat NLDD een algemenere `icon-size` utility
- * heeft (zie #83). */
+ * `.icon-12` is voor non-NLDD-elementen: NLDD's eigen icoonschaal begint
+ * bewust op 16px, dus 12px kan niet via `nldd-icon size=` (zie #83). */
 
 .font-mono {
   font-family: ui-monospace, monospace;

@@ -533,7 +533,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
   color: var(--semantics-links-color);
-  font-size: var(--text-sm);
   font-family: inherit;
   cursor: pointer;
   align-self: flex-start;
@@ -550,7 +549,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 
 .message {
-  font-size: var(--text-base);
   line-height: var(--line-height-normal);
   color: var(--semantics-content-color);
   word-wrap: break-word;
@@ -570,12 +568,12 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   line-height: 1.25;
   margin: 0.5rem 0 0.25rem;
 }
-.message :global(h1) { font-size: 1.5rem; }
-.message :global(h2) { font-size: 1.3rem; }
-.message :global(h3) { font-size: 1.15rem; }
-.message :global(h4) { font-size: 1.05rem; }
-.message :global(h5) { font-size: 1rem; }
-.message :global(h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
+.message :global(h1) { font-size: 1.5em; }
+.message :global(h2) { font-size: 1.3em; }
+.message :global(h3) { font-size: 1.15em; }
+.message :global(h4) { font-size: 1.05em; }
+.message :global(h5) { font-size: 1em; }
+.message :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
 .message :global(code) {
   font-family: var(--font-mono);
   font-size: 0.9em;

@@ -109,7 +109,6 @@ function handleSchedule(args: {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border: 0;
-  font-size: var(--text-sm);
   cursor: pointer;
 }
 

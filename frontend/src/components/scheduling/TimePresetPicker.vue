@@ -318,12 +318,13 @@ onBeforeUnmount(() => {
           </div>
           <div :class="$style.field">
             <label :id="dateLabelId" :class="$style.fieldLabel">Datum</label>
-            <!-- size=sm is NLDD's smallest (16px); its input font is fixed by
-                 `size`, not overridable via host CSS or a ::part, so it sits a
-                 touch above the 14px time input. -->
+            <!-- size=md for the 44px control height (sm is 32px, below the
+                 target-size guidance). Its font comes from
+                 --semantics-input-fields-md-text-font, which .field overrides
+                 to keep the whole popover on NLDD's 16px tier. -->
             <nldd-date-field
               accessible-label="Datum"
-              size="sm"
+              size="md"
               width="full"
               :value="customDate"
               :min="minDateString"
@@ -392,14 +393,14 @@ onBeforeUnmount(() => {
   padding: var(--space-2) var(--space-3);
   cursor: pointer;
   color: var(--semantics-content-color);
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-90);
   border-radius: var(--radius-sm);
 }
 .item:hover:not(:disabled) { background: var(--semantics-buttons-neutral-tinted-background-color); }
 .item:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .itemDanger {
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   border-top: 1px solid var(--semantics-dividers-color);
   margin-top: var(--space-1);
   padding-top: var(--space-2);
@@ -440,27 +441,34 @@ onBeforeUnmount(() => {
 
 .field {
   display: grid;
-  grid-template-columns: 60px 1fr;
+  /* max-content so a longer label cannot be clipped by the fixed track. */
+  grid-template-columns: minmax(60px, max-content) 1fr;
   align-items: center;
   gap: var(--space-2);
+  /* Steer nldd-date-field's text to the popover's 16px tier via NLDD's own
+     public token, instead of dropping it to size=sm and losing 12px of
+     control height. Scoped here, so other md input fields are untouched. */
+  --semantics-input-fields-md-text-font: var(--primitives-font-body-sm-regular-flat);
 }
 
 .fieldLabel {
-  font-size: var(--text-sm);
+  font-size: var(--primitives-font-size-90);
   color: var(--semantics-content-color);
 }
 
 .fieldInput {
   padding: var(--space-2) var(--space-3);
-  /* Same input-border token as nldd-date-field, so the time input next to it
-     does not read as a lighter (or the date field as a heavier/focused) box. */
+  /* Same border AND corner radius as nldd-date-field next to it. The radius
+     was --radius-md (6px) against the field's 8px, so the two boxes did not
+     line up. NLDD has no time-field, so this chrome is copied by hand. */
   border: var(--semantics-input-fields-border);
-  border-radius: var(--radius-md);
+  border-radius: var(--semantics-controls-md-corner-radius);
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
-  /* Match nldd-date-field, which is pinned at 16px (its size=sm floor). */
-  font-size: var(--text-base);
+  /* Match nldd-date-field next to it: same 16px tier, same 44px control box. */
+  font-size: var(--primitives-font-size-90);
   font-family: var(--font-sans);
+  min-height: var(--semantics-controls-md-min-size);
   width: 100%;
   box-sizing: border-box;
 }

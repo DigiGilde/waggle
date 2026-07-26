@@ -106,7 +106,6 @@ function onKeyDown(e: KeyboardEvent) {
   background: transparent;
   color: var(--semantics-content-color);
   font: inherit;
-  font-size: var(--text-sm);
   outline: none;
 }
 .input::-webkit-search-cancel-button { display: none; }

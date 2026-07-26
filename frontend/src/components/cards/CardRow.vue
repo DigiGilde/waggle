@@ -621,7 +621,6 @@ const isDimmed = computed(() => {
 
 .message {
   color: var(--semantics-content-color);
-  font-size: var(--text-base);
   line-height: var(--line-height-normal);
   word-wrap: break-word;
   overflow-wrap: anywhere;
@@ -629,6 +628,21 @@ const isDimmed = computed(() => {
 
 .message :global(p) { margin: 0; }
 .message :global(p + p) { margin-top: 4px; }
+/* Without these a `# Kop` in a Mattermost message falls back to the UA
+   default (h1 = 2em), which makes it the loudest text on the card. `em` so
+   the scale follows the card's own size. */
+.message :global(h1), .message :global(h2), .message :global(h3),
+.message :global(h4), .message :global(h5), .message :global(h6) {
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-tight);
+  margin: 0.5em 0 0.25em;
+}
+.message :global(h1) { font-size: 1.5em; }
+.message :global(h2) { font-size: 1.3em; }
+.message :global(h3) { font-size: 1.15em; }
+.message :global(h4) { font-size: 1.05em; }
+.message :global(h5) { font-size: 1em; }
+.message :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
 .message :global(strong) { font-weight: var(--font-weight-bold); }
 .message :global(em) { font-style: italic; }
 .message :global(code) {
@@ -665,7 +679,6 @@ const isDimmed = computed(() => {
 }
 
 .warnPill {
-  font-size: var(--text-xs);
   background: var(--color-warning-bg);
   color: var(--color-warning);
   padding: var(--space-1) var(--space-2);
@@ -682,7 +695,6 @@ const isDimmed = computed(() => {
   border: none;
   padding: 2px 8px;
   border-radius: var(--radius-sm);
-  font-size: 10px;
   font-weight: var(--font-weight-semibold);
   cursor: pointer;
 }
@@ -782,7 +794,6 @@ const isDimmed = computed(() => {
 
 .rowBody {
   position: relative;
-  font-size: var(--text-base);
   line-height: var(--line-height-normal);
   color: var(--semantics-content-color);
   word-wrap: break-word;
@@ -825,8 +836,11 @@ const isDimmed = computed(() => {
 .rowBodyMarkdown :global(h1),
 .rowBodyMarkdown :global(h2),
 .rowBodyMarkdown :global(h3),
-.rowBodyMarkdown :global(h4) {
-  font-size: var(--text-base);
+.rowBodyMarkdown :global(h4),
+.rowBodyMarkdown :global(h5),
+.rowBodyMarkdown :global(h6) {
+  /* Clamped preview: every heading level reads as one emphasised line. */
+  font-size: 1em;
   font-weight: var(--font-weight-semibold);
   margin: 0 0 var(--space-1) 0;
 }
@@ -836,7 +850,6 @@ const isDimmed = computed(() => {
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
   padding: var(--space-1) var(--space-4);
-  font-size: var(--text-sm);
   font-weight: var(--font-weight-medium);
   color: var(--semantics-content-color);
   cursor: pointer;

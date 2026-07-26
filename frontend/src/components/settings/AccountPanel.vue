@@ -638,9 +638,8 @@ const errorMessage = computed(() => {
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   background: var(--color-danger-bg);
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   border-radius: var(--radius-md);
-  font-size: var(--text-sm);
 }
 
 .disconnectDialog {
@@ -675,7 +674,6 @@ const errorMessage = computed(() => {
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
-  font-size: var(--text-sm);
 }
 
 .helpSummary {
@@ -733,12 +731,10 @@ const errorMessage = computed(() => {
 .helpNote {
   margin: 0;
   color: var(--semantics-content-secondary-color);
-  font-size: var(--text-sm);
 }
 
 .helpLink {
   margin: 0;
-  font-size: var(--text-sm);
 }
 
 .helpLink a {

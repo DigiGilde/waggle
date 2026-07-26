@@ -652,7 +652,6 @@ function handleWrapperClick(e: MouseEvent): void {
     var(--semantics-surfaces-base-background-color)
   );
   color: var(--semantics-content-color);
-  font-size: var(--text-sm);
   pointer-events: none;
 }
 
@@ -739,23 +738,22 @@ function handleWrapperClick(e: MouseEvent): void {
 }
 
 .chip[data-status='error'] {
-  background: color-mix(in oklab, var(--semantics-content-error-color) 15%, var(--semantics-buttons-neutral-tinted-background-color));
+  background: color-mix(in oklab, var(--semantics-content-critical-color) 15%, var(--semantics-buttons-neutral-tinted-background-color));
 }
 
 /* Non-color cue for the error state (WCAG 1.4.1): a text label, not only the tint. */
 .chipError {
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   font-size: var(--text-sm);
   font-weight: var(--font-weight-bold);
 }
 
 .attachmentStatus {
   padding: 0 var(--space-2);
-  font-size: var(--text-sm);
   color: var(--semantics-content-secondary-color);
 }
 .attachmentStatus[data-tone='error'] {
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
 }
 
 .spinner {
@@ -786,13 +784,11 @@ function handleWrapperClick(e: MouseEvent): void {
 }
 
 .retryBtn {
-  font-size: 0.75rem;
   text-decoration: underline;
 }
 
 .error {
-  color: var(--semantics-content-error-color);
-  font-size: 0.85rem;
+  color: var(--semantics-content-critical-color);
   padding: 0 var(--space-2);
 }
 
@@ -858,7 +854,6 @@ function handleWrapperClick(e: MouseEvent): void {
 
 .preview {
   padding: 0.5rem 0.75rem;
-  font-size: var(--text-base);
   line-height: var(--line-height-normal);
   color: var(--semantics-content-color);
   word-wrap: break-word;
@@ -876,12 +871,12 @@ function handleWrapperClick(e: MouseEvent): void {
   line-height: 1.25;
   margin: 0.5rem 0 0.25rem;
 }
-.preview :global(h1) { font-size: 1.5rem; }
-.preview :global(h2) { font-size: 1.3rem; }
-.preview :global(h3) { font-size: 1.15rem; }
-.preview :global(h4) { font-size: 1.05rem; }
-.preview :global(h5) { font-size: 1rem; }
-.preview :global(h6) { font-size: 1rem; color: var(--semantics-content-secondary-color); }
+.preview :global(h1) { font-size: 1.5em; }
+.preview :global(h2) { font-size: 1.3em; }
+.preview :global(h3) { font-size: 1.15em; }
+.preview :global(h4) { font-size: 1.05em; }
+.preview :global(h5) { font-size: 1em; }
+.preview :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
 .preview :global(s) { text-decoration: line-through; }
 .preview :global(code) {
   font-family: var(--font-mono);

@@ -562,13 +562,9 @@ onBeforeUnmount(() => {
   .dBlock { display: block; }
 }
 
-/* Menu items render at NLDD body-md (18px). The menu relocates out of the
-   toolbar (popover escaping the modal clip), so target it with a global class.
-   Custom properties cross the shadow boundary; remapping the body-md token plus
-   an explicit host font-size brings the lists to the composer's own text size. */
-:global(.composer-fmt-menu),
-:global(.composer-fmt-menu nldd-menu-item) {
-  --primitives-font-body-md-regular-tight: 400 var(--text-base) / 1.4 var(--font-sans);
-  font-size: var(--text-base);
-}
+/* Menu items keep NLDD's own body-md. This used to remap
+   --primitives-font-body-md-regular-tight to pull the list down to the
+   composer's 16px; the composer is on the 18px base now, so the remap would
+   only reintroduce a mismatch - and redefining an NLDD primitive is exactly
+   what the design system asks you not to do. */
 </style>

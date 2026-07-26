@@ -7,6 +7,13 @@ gedocumenteerd.
 
 ### Toegankelijkheid
 
+- Lopende tekst heeft meer ruimte tussen de regels (regelafstand 1.5 in plaats
+  van 1.125). De pagina stond op NLDD's preset voor eenregelige invoervelden;
+  nu op de preset die NLDD zelf voor lopende tekst gebruikt.
+- Tekst is groter en gelijkmatiger. Berichten, uitlegteksten, formulierlabels
+  en knoppen stonden verspreid op 10 tot 16px terwijl de pagina op 18px staat;
+  ze volgen nu de basis. Compacte menu's houden bewust 16px aan, het formaat
+  dat NLDD zelf voor dat soort oppervlakken gebruikt.
 - De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
   dat in een web-component zit (zoals het Mattermost-token-veld); losse-letter-
   sneltoetsen respecteren nu ook de shadow-DOM (WCAG 2.1.4).
@@ -27,6 +34,10 @@ gedocumenteerd.
 
 ### Opgelost
 
+- Foutmeldingen zijn weer rood. Ze verwezen naar een kleur-token dat niet
+  bestaat, waardoor 19 meldingen (banners, toasts, formulierfouten, mislukte
+  bijlagen) in gewone tekstkleur stonden en de rode banner-achtergrond helemaal
+  wegviel.
 - De voorbeeldtekst van een wachtend/mislukt bericht (bij "Verzendproblemen" en
   "Wacht op verzending") liep over zichzelf heen als het oorspronkelijke bericht
   een opsomming bevatte; de lijst wordt nu op een leesbare regel samengevat.

@@ -160,7 +160,7 @@ const startDevLogin = async () => {
   align-items: center;
   gap: var(--space-2);
   background: var(--color-danger-bg);
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   text-align: left;

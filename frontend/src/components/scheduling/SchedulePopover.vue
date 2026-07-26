@@ -110,7 +110,6 @@ const completionHint = computed(() =>
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
-  font-size: var(--text-sm);
   cursor: pointer;
   padding: 0;
 }

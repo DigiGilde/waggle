@@ -129,7 +129,6 @@ onUnmounted(() => {
   min-height: 2.5rem;
   padding: 0.5rem 0.5rem;
   font-family: inherit;
-  font-size: var(--text-base);
   line-height: 1.45;
   color: var(--semantics-content-color);
   caret-color: var(--semantics-content-color);

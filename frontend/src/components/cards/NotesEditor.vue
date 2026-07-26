@@ -179,7 +179,6 @@ onUnmounted(() => {
   min-height: 120px;
   outline: none;
   font-family: inherit;
-  font-size: var(--text-base);
   line-height: 1.45;
   color: var(--semantics-content-color);
   /* Match MarkdownEditor's .md-prose inner padding. */
@@ -283,7 +282,6 @@ onUnmounted(() => {
   left: 50%;
   transform: translateX(-50%);
   bottom: var(--space-2);
-  font-size: var(--text-xs);
   color: var(--semantics-categories-critical-tinted-content-color);
   background: var(--semantics-categories-critical-tinted-background-color);
   padding: 1px 8px;

@@ -162,13 +162,11 @@ const items = computed(() => data.value?.items ?? []);
 }
 
 .snippet {
-  font-size: var(--text-sm);
   color: var(--semantics-content-color);
 }
 
 .detail {
   display: block;
-  font-size: var(--text-xs);
   color: var(--semantics-content-secondary-color);
   margin-top: 2px;
 }
@@ -202,7 +200,7 @@ const items = computed(() => data.value?.items ?? []);
 }
 
 .btnDanger:hover:not(:disabled) {
-  color: var(--semantics-content-error-color);
+  color: var(--semantics-content-critical-color);
 }
 
 .muted {

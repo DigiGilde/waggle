@@ -10,7 +10,9 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
-  font-size: 14px;
+  /* Compacte controloppervlakken volgen NLDD's sm-tier (16px), niet de
+   * 18px-basis van lopende tekst. */
+  font: var(--primitives-font-body-sm-regular-flat);
 }
 
 .searchRow {
@@ -22,14 +24,15 @@
 .searchInput {
   display: block;
   width: 100%;
-  height: 32px;
+  /* NLDD's md-controlhoogte (44px): 32px knipte de 16px-tekst af en was
+   * bovendien een te klein toetsdoel. */
+  height: var(--semantics-controls-md-min-size);
   padding: 0 var(--space-2);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
-  font-size: 13px;
-  font-family: inherit;
+  font: inherit;
   box-sizing: border-box;
 }
 .searchInput:focus {

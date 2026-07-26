@@ -164,7 +164,7 @@ function onKeydown(e: KeyboardEvent): void {
   flex: 1;
   min-width: 0;
   font-family: inherit;
-  font-size: var(--text-base);
+  font-size: var(--primitives-font-size-90);
   color: var(--semantics-content-color);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
