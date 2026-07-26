@@ -583,7 +583,8 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 }
 
 .dropZone:focus-within {
-  outline: none;
+  outline: var(--semantics-focus-ring-outline);
+  outline-offset: var(--semantics-focus-ring-outline-offset);
   box-shadow: var(--semantics-focus-ring-box-shadow);
 }
 
