@@ -162,7 +162,7 @@ function handleEdit(post: ScheduledPost) {
   font-size: var(--primitives-font-size-70);
   padding: var(--primitives-space-4) var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--radius-full);
+  border-radius: var(--primitives-corner-radius-full);
   font-variant-numeric: tabular-nums;
 }
 
