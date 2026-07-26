@@ -71,6 +71,9 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De opmaak van Mattermost-berichten staat nu op één plek. Zes componenten
+  hadden er elk een eigen kopie van, die onderling uit elkaar waren gelopen:
+  koppen ontbraken op de inbox-kaart, en de spatiëring verschilde per scherm.
 - Ongeldige waarden op een NLDD-component (variant, kleur, formaat, icoonnaam)
   falen nu bij het typechecken in plaats van stil verkeerd te renderen; NLDD's
   gegenereerde template-types vervangen onze eigen losse declaraties.

@@ -424,7 +424,7 @@ function handleWrapperClick(e: MouseEvent): void {
     data-state="sent"
   >
     <div
-      :class="$style.preview"
+      :class="[$style.preview, 'wg-prose']"
       data-testid="reply-preview"
       v-html="renderSafeMarkdown(lastSent.message)"
     />
@@ -859,58 +859,8 @@ function handleWrapperClick(e: MouseEvent): void {
   word-wrap: break-word;
 }
 
-.preview :global(p) { margin: 0 0 var(--primitives-space-8) 0; }
-.preview :global(p:last-child) { margin-bottom: 0; }
-.preview :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
-.preview :global(em) { font-style: italic; }
 /* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
    body size. */
-.preview :global(h1), .preview :global(h2), .preview :global(h3),
-.preview :global(h4), .preview :global(h5), .preview :global(h6) {
-  font-weight: var(--primitives-font-weight-body-bold);
-  line-height: 1.25;
-  margin: 0.5rem 0 0.25rem;
-}
-.preview :global(h1) { font-size: 1.5em; }
-.preview :global(h2) { font-size: 1.3em; }
-.preview :global(h3) { font-size: 1.15em; }
-.preview :global(h4) { font-size: 1.05em; }
-.preview :global(h5) { font-size: 1em; }
-.preview :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
-.preview :global(s) { text-decoration: line-through; }
-.preview :global(code) {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 1px 4px;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.preview :global(pre) {
-  font-family: var(--font-mono);
-  padding: var(--primitives-space-8);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  overflow-x: auto;
-  margin: 0 0 var(--primitives-space-8) 0;
-}
-.preview :global(a) {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
-}
-.preview :global(ul), .preview :global(ol) {
-  margin: 0 0 var(--primitives-space-8) 0;
-  padding-left: var(--primitives-space-20);
-}
-.preview :global(blockquote) {
-  border-left: 3px solid var(--semantics-dividers-color);
-  padding-left: var(--primitives-space-12);
-  margin: 0 0 var(--primitives-space-8) 0;
-  color: var(--semantics-content-secondary-color);
-}
-.preview :global(li:has(> input[type="checkbox"])) {
-  list-style: none;
-  margin-left: calc(-1 * var(--primitives-space-16));
-}
 .preview :global(input[type="checkbox"]) {
   margin-right: var(--primitives-space-4);
   accent-color: var(--semantics-links-color);

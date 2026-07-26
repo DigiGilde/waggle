@@ -447,7 +447,9 @@ const errorMessage = computed(() => {
       @close="closeDisconnectDialog"
     >
       <div :class="$style.disconnectBody">
-        <h2 :class="$style.disconnectTitle">Mattermost-koppeling verwijderen?</h2>
+        <nldd-title :size="5">
+          <h2>Mattermost-koppeling verwijderen?</h2>
+        </nldd-title>
         <p :class="$style.disconnectText">
           Je verbreekt de koppeling met
           <strong>{{ disconnectTarget?.label }}</strong>. De opgeslagen
@@ -652,14 +654,6 @@ const errorMessage = computed(() => {
   gap: var(--primitives-space-12);
   width: 100%;
   text-align: left;
-}
-
-.disconnectTitle {
-  margin: 0;
-  font-size: var(--primitives-font-size-200);
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-color);
-  line-height: var(--primitives-line-height-tight);
 }
 
 .disconnectText {

@@ -91,7 +91,9 @@ function handleXClick() {
   >
     <div :class="$style.body">
       <div :class="$style.header">
-        <h2 :class="$style.title">Hier is je herstelcode</h2>
+        <nldd-title :size="5" :class="$style.title">
+          <h2>Hier is je herstelcode</h2>
+        </nldd-title>
         <button
           type="button"
           :class="$style.closeBtn"
@@ -177,11 +179,7 @@ function handleXClick() {
 }
 
 .title {
-  margin: 0;
-  font-size: var(--primitives-font-size-200);
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-color);
-  line-height: var(--primitives-line-height-tight);
+  /* Alleen layout: de typografie komt van nldd-title. */
   flex: 1;
   min-width: 0;
 }

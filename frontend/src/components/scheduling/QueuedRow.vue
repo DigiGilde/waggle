@@ -112,7 +112,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
       <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
       <div
         v-if="originalHtml"
-        :class="$style.original"
+        :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
         v-html="originalHtml"
       />
       <AttachmentPreview
@@ -282,44 +282,9 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
 
 /* The HTML we get out of renderSafeMarkdown wraps text in <p>; flatten
    margins so the line-clamp clip is consistent and the chip fits the row. */
-.original :global(p) {
-  margin: 0;
-  display: inline;
-}
-.original :global(p + p)::before {
-  content: ' ';
-}
-.original :global(a) {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
-}
-.original :global(code) {
-  font-family: var(--font-mono);
-  font-size: 0.95em;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 0 4px;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.original :global(pre),
-.original :global(blockquote),
-.original :global(ul),
-.original :global(ol) {
-  margin: 0;
-  display: inline;
-}
 /* List items must inline too, or they stay display:list-item inside the
    -webkit-box clamp and stack on top of each other. A separator keeps them
    readable once flattened onto one line. */
-.original :global(li) {
-  display: inline;
-}
-.original :global(li + li)::before {
-  content: ' · ';
-}
-.original :global(img) {
-  display: none; /* preview is bedoeld als inline-tekst, geen grote inline-image */
-}
-
 /* Spacing-only wrapper; visual styling lives in AttachmentPreview. */
 .attachments {
   margin-top: 4px;

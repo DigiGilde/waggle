@@ -140,7 +140,7 @@ function formatPosted(postedAt: string): string {
 
             <div>
               <div
-                :class="$style.body"
+                :class="[$style.body, 'wg-prose']"
                 v-html="renderSafeMarkdown(msg.message, mentions, accountId)"
               />
               <!-- Attachments -->
@@ -320,62 +320,12 @@ function formatPosted(postedAt: string): string {
   word-wrap: break-word;
 }
 
-.body :global(p) { margin: 0 0 var(--primitives-space-8) 0; }
-.body :global(p:last-child) { margin-bottom: 0; }
-.body :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
-.body :global(em) { font-style: italic; }
 /* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
    body size. */
-.body :global(h1), .body :global(h2), .body :global(h3),
-.body :global(h4), .body :global(h5), .body :global(h6) {
-  font-weight: var(--primitives-font-weight-body-bold);
-  line-height: 1.25;
-  margin: 0.5rem 0 0.25rem;
-}
-.body :global(h1) { font-size: 1.5em; }
-.body :global(h2) { font-size: 1.3em; }
-.body :global(h3) { font-size: 1.15em; }
-.body :global(h4) { font-size: 1.05em; }
-.body :global(h5) { font-size: 1em; }
-.body :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
-.body :global(code) {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 1px 4px;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.body :global(pre) {
-  font-family: var(--font-mono);
-  padding: var(--primitives-space-8);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  overflow-x: auto;
-}
-.body :global(a) {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
-}
-.body :global(ul), .body :global(ol) {
-  padding-left: var(--primitives-space-20);
-  margin: 0 0 var(--primitives-space-8) 0;
-}
-.body :global(li:has(> input[type="checkbox"])) {
-  list-style: none;
-  margin-left: calc(-1 * var(--primitives-space-16));
-}
 .body :global(input[type="checkbox"]) {
   margin-right: var(--primitives-space-4);
   accent-color: var(--semantics-links-color);
 }
-.body :global(blockquote) {
-  border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--primitives-space-8);
-  color: var(--semantics-content-secondary-color);
-  margin: 0 0 var(--primitives-space-8) 0;
-}
-.body :global(blockquote:last-child) { margin-bottom: 0; }
-
 .attachments {
   display: flex;
   flex-wrap: wrap;

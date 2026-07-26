@@ -240,7 +240,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
         <template v-else>
           <div
             :ref="bindMentions"
-            :class="$style.message"
+            :class="[$style.message, 'wg-prose']"
             v-html="renderSafeMarkdown(sd.message, mentions, props.card.account_id)"
           />
 
@@ -520,6 +520,8 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 
 .message {
+  /* Ruimer ritme dan de kaartrijen: dit is de leesweergave. */
+  --wg-prose-gap: var(--primitives-space-12);
   /* Reading measure: prose stops at NLDD's 720px even when the card is wider. */
   max-width: var(--reading-measure);
   line-height: var(--primitives-line-height-snug);
@@ -529,67 +531,14 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   max-width: calc(var(--content-max-width) - 2 * var(--primitives-space-40));
 }
 
-.message :global(p) { margin-bottom: var(--primitives-space-12); }
-.message :global(p:last-child) { margin-bottom: 0; }
-.message :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
-.message :global(em) { font-style: italic; }
 /* Calm heading scale (matches the composer editor): H1 modest, H5/H6 not below
    body size. */
-.message :global(h1), .message :global(h2), .message :global(h3),
-.message :global(h4), .message :global(h5), .message :global(h6) {
-  font-weight: var(--primitives-font-weight-body-bold);
-  line-height: 1.25;
-  margin: 0.5rem 0 0.25rem;
-}
-.message :global(h1) { font-size: 1.5em; }
-.message :global(h2) { font-size: 1.3em; }
-.message :global(h3) { font-size: 1.15em; }
-.message :global(h4) { font-size: 1.05em; }
-.message :global(h5) { font-size: 1em; }
-.message :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
-.message :global(code) {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 1px 4px;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.message :global(pre) {
-  font-family: var(--font-mono);
-  padding: var(--primitives-space-12);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--primitives-corner-radius-sm);
-  overflow-x: auto;
-}
-.message :global(a) {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
-}
-.message :global(ul), .message :global(ol) {
-  padding-left: 1.5rem;
-  margin-bottom: var(--primitives-space-12);
-}
 /* Marked emits <p> inside <li> for loose lists; without zero-margin the
    list-item spreads vertically and the bullet sits next to a half-blank line. */
-.message :global(li > p) {
-  margin: 0;
-}
-.message :global(li:has(> input[type="checkbox"])) {
-  list-style: none;
-  margin-left: calc(-1 * var(--primitives-space-16));
-}
 .message :global(input[type="checkbox"]) {
   margin-right: var(--primitives-space-4);
   accent-color: var(--semantics-links-color);
 }
-.message :global(blockquote) {
-  border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--primitives-space-8);
-  color: var(--semantics-content-secondary-color);
-  margin: 0 0 var(--primitives-space-12) 0;
-}
-.message :global(blockquote:last-child) { margin-bottom: 0; }
-
 .attachments {
   display: flex;
   flex-direction: column;

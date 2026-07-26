@@ -10,6 +10,8 @@ import '@nldd/design-system/styles';
 import './styles/reset.css';
 import './styles/tokens.css';
 import './styles/base.css';
+// Shared styling for rendered Mattermost markdown (v-html output, so global).
+import './styles/prose.css';
 // ProseMirror defaults - extracted at build time from @tiptap/core by
 // tiptapProseMirrorCssPlugin in vite.config.ts. We disable Tiptap's runtime
 // style-injection (injectCSS: false) to keep CSP strict.

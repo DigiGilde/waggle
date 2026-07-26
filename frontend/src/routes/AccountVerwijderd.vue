@@ -26,7 +26,9 @@ const startLogin = () => {
   <div :class="[$style.container, 'full-vh']">
     <div :class="$style.card">
       <nldd-icon name="check-mark-circle" size="48" :class="$style.checkmark" aria-hidden="true" />
-      <h1 :class="$style.title">Account verwijderd</h1>
+      <nldd-title :size="4">
+        <h1>Account verwijderd</h1>
+      </nldd-title>
       <p :class="$style.body">
         Je werkruimte en alle gekoppelde data zijn definitief verwijderd. Bedankt voor het
         gebruik van Waggle.
@@ -67,13 +69,6 @@ const startLogin = () => {
 
 .checkmark {
   color: var(--semantics-content-success-color, var(--semantics-content-color));
-}
-
-.title {
-  font-size: var(--primitives-font-size-300);
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-color);
-  margin: 0;
 }
 
 .body {

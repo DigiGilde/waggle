@@ -1,0 +1,145 @@
+/* Rendered Mattermost markdown.
+ *
+ * Every surface that puts renderSafeMarkdown() output in the DOM shares this
+ * stylesheet. It used to be copied per component - six copies, which had
+ * already drifted apart on spacing, and which missed fixes that landed in
+ * NLDD's own rich-text.css.
+ *
+ * Why not nldd-rich-text: its heading scale is the display scale (h1 renders
+ * at 36-52px depending on container width). A `#` in a chat message is not a
+ * page title, so these headings use a message scale in `em` instead. See
+ * MinBZK/storybook#158.
+ *
+ * Global rather than a CSS module: the markup comes from v-html, so a scoped
+ * module class never reaches it.
+ *
+ * Rhythm is one knob. Set --wg-prose-gap on the surface to loosen it; the
+ * card-detail modal does.
+ */
+
+.wg-prose {
+  --wg-prose-gap: var(--primitives-space-8);
+}
+
+.wg-prose p,
+.wg-prose ul,
+.wg-prose ol,
+.wg-prose blockquote {
+  margin: 0 0 var(--wg-prose-gap);
+}
+
+.wg-prose > :last-child {
+  margin-bottom: 0;
+}
+
+.wg-prose strong {
+  font-weight: var(--primitives-font-weight-body-bold);
+}
+
+.wg-prose em {
+  font-style: italic;
+}
+
+.wg-prose s,
+.wg-prose del {
+  text-decoration: line-through;
+}
+
+/* Message scale, in em so it follows the surface it sits on. Without these a
+   `# Kop` falls through to the UA default of 2em. */
+.wg-prose :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: var(--primitives-font-weight-body-bold);
+  line-height: var(--primitives-line-height-tight);
+  margin: 0.5em 0 0.25em;
+}
+.wg-prose h1 { font-size: 1.5em; }
+.wg-prose h2 { font-size: 1.3em; }
+.wg-prose h3 { font-size: 1.15em; }
+.wg-prose h4 { font-size: 1.05em; }
+.wg-prose h5 { font-size: 1em; }
+.wg-prose h6 {
+  font-size: 1em;
+  color: var(--semantics-content-secondary-color);
+}
+
+/* 0.85em is NLDD's own value for inline code: a monospace face reads larger
+   than the prose around it at the same nominal size. */
+.wg-prose code {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  padding: 1px 4px;
+  border-radius: var(--primitives-corner-radius-xs);
+}
+
+.wg-prose pre {
+  font-family: var(--font-mono);
+  padding: var(--wg-prose-gap);
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  border-radius: var(--primitives-corner-radius-sm);
+  overflow-x: auto;
+}
+
+/* Inside a block the chrome belongs to the <pre>, not to each line. */
+.wg-prose pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+.wg-prose a {
+  color: var(--semantics-links-color);
+  text-decoration: underline;
+}
+
+.wg-prose ul,
+.wg-prose ol {
+  padding-left: var(--primitives-space-24);
+}
+
+.wg-prose li > p {
+  margin: 0;
+}
+
+.wg-prose input[type="checkbox"] {
+  margin-right: var(--primitives-space-4);
+  accent-color: var(--semantics-links-color);
+}
+
+.wg-prose blockquote {
+  border-left: 2px solid var(--semantics-dividers-color);
+  padding-left: var(--primitives-space-8);
+  color: var(--semantics-content-secondary-color);
+}
+
+.wg-prose img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Clamped previews (a card row, a queued row) show a couple of lines of the
+   message, so every level reads as one emphasised line instead of a heading. */
+.wg-prose-clamped :is(h1, h2, h3, h4, h5, h6) {
+  font-size: 1em;
+  font-weight: var(--primitives-font-weight-body-bold);
+  margin: 0 0 var(--primitives-space-4);
+}
+
+/* A one-line summary of a message (the queued/failed row). Everything collapses
+   to inline so a two-line clamp shows content rather than block structure;
+   separators stand in for the block boundaries that disappear. */
+.wg-prose-inline :is(p, pre, blockquote, ul, ol, li, h1, h2, h3, h4, h5, h6) {
+  display: inline;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.wg-prose-inline p + p::before,
+.wg-prose-inline li + li::before {
+  content: ' · ';
+}
+.wg-prose-inline :is(pre, blockquote) {
+  padding: 0;
+  background: none;
+  border-left: 0;
+}

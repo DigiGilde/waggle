@@ -353,7 +353,7 @@ const isDimmed = computed(() => {
 
       <div
         :ref="bindMentions"
-        :class="$style.message"
+        :class="[$style.message, 'wg-prose']"
         v-html="renderSafeMarkdown(sd.message ?? '', mentions, props.card.account_id)"
         @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
       />
@@ -481,7 +481,7 @@ const isDimmed = computed(() => {
 
       <div
         :ref="setBodyEl"
-        :class="[$style.rowBody, $style.rowBodyMarkdown, expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
+        :class="[$style.rowBody, $style.rowBodyMarkdown, 'wg-prose', 'wg-prose-clamped', expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
         v-html="renderSafeMarkdown(meta.sd.message ?? '', mentions, props.card.account_id)"
       />
 
@@ -599,58 +599,9 @@ const isDimmed = computed(() => {
   overflow-wrap: anywhere;
 }
 
-.message :global(p) { margin: 0; }
-.message :global(p + p) { margin-top: 4px; }
 /* Without these a `# Kop` in a Mattermost message falls back to the UA
    default (h1 = 2em), which makes it the loudest text on the card. `em` so
    the scale follows the card's own size. */
-.message :global(h1), .message :global(h2), .message :global(h3),
-.message :global(h4), .message :global(h5), .message :global(h6) {
-  font-weight: var(--primitives-font-weight-body-bold);
-  line-height: var(--primitives-line-height-tight);
-  margin: 0.5em 0 0.25em;
-}
-.message :global(h1) { font-size: 1.5em; }
-.message :global(h2) { font-size: 1.3em; }
-.message :global(h3) { font-size: 1.15em; }
-.message :global(h4) { font-size: 1.05em; }
-.message :global(h5) { font-size: 1em; }
-.message :global(h6) { font-size: 1em; color: var(--semantics-content-secondary-color); }
-.message :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
-.message :global(em) { font-style: italic; }
-.message :global(code) {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 0 3px;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.message :global(pre) {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  padding: 4px 6px;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  overflow-x: auto;
-  margin: 4px 0;
-}
-.message :global(a) {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
-  word-break: break-all;
-}
-.message :global(ul),
-.message :global(ol) {
-  padding-left: var(--primitives-space-20);
-  margin: 0;
-}
-.message :global(blockquote) {
-  border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--primitives-space-8);
-  color: var(--semantics-content-secondary-color);
-  margin: 0;
-}
-
 .warnPill {
   background: var(--color-warning-bg);
   color: var(--color-warning);
@@ -777,48 +728,6 @@ const isDimmed = computed(() => {
 
 .rowBodyClamped { overflow: hidden; }
 .rowBodyExpanded { max-height: none; overflow: visible; }
-
-.rowBodyMarkdown :global(p) { margin: 0 0 var(--primitives-space-8) 0; }
-.rowBodyMarkdown :global(p:last-child) { margin-bottom: 0; }
-.rowBodyMarkdown :global(strong) { font-weight: var(--primitives-font-weight-body-bold); }
-.rowBodyMarkdown :global(em) { font-style: italic; }
-.rowBodyMarkdown :global(code) {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 1px 4px;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.rowBodyMarkdown :global(pre) {
-  font-family: var(--font-mono);
-  font-size: 0.85em;
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  overflow-x: auto;
-  margin: 0 0 var(--primitives-space-8) 0;
-}
-.rowBodyMarkdown :global(a) { color: var(--semantics-links-color); text-decoration: underline; }
-.rowBodyMarkdown :global(ul),
-.rowBodyMarkdown :global(ol) { padding-left: var(--primitives-space-20); margin: 0 0 var(--primitives-space-8) 0; }
-.rowBodyMarkdown :global(li) { margin-bottom: 2px; }
-.rowBodyMarkdown :global(blockquote) {
-  border-left: 3px solid var(--semantics-dividers-color);
-  padding-left: var(--primitives-space-12);
-  color: var(--semantics-content-secondary-color);
-  margin: 0 0 var(--primitives-space-8) 0;
-}
-.rowBodyMarkdown :global(h1),
-.rowBodyMarkdown :global(h2),
-.rowBodyMarkdown :global(h3),
-.rowBodyMarkdown :global(h4),
-.rowBodyMarkdown :global(h5),
-.rowBodyMarkdown :global(h6) {
-  /* Clamped preview: every heading level reads as one emphasised line. */
-  font-size: 1em;
-  font-weight: var(--primitives-font-weight-body-bold);
-  margin: 0 0 var(--primitives-space-4) 0;
-}
 
 .rowMore {
   align-self: center;

@@ -10,7 +10,9 @@ const router = useRouter();
 <template>
   <div :class="$style.container">
     <div :class="$style.content">
-      <h2 :class="$style.title">Welkom bij Waggle</h2>
+      <nldd-title :size="4">
+        <h2>Welkom bij Waggle</h2>
+      </nldd-title>
       <p :class="$style.subtitle">
         Koppel Mattermost om je bewaarde berichten hier te verzamelen en verwerken.
       </p>
@@ -38,11 +40,6 @@ const router = useRouter();
   flex-direction: column;
   gap: var(--primitives-space-16);
   align-items: center;
-}
-
-.title {
-  font-size: var(--primitives-font-size-300);
-  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 .subtitle {
