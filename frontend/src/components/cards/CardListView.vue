@@ -268,13 +268,14 @@ function renderCard(sectionCards: Card[]) {
       </template>
 
       <!-- Inline empty state when all card sections are empty (reading-list only) -->
-      <div
+      <nldd-inline-dialog
         v-if="config.emptyState && isCompletelyEmpty"
         :class="$style.empty"
-      >
-        <nldd-icon :name="config.emptyState.icon" size="32" />
-        <p>{{ config.emptyState.text }}</p>
-      </div>
+        icon-color="secondary"
+        :icon="config.emptyState.icon"
+        :text="config.emptyState.text"
+        :supporting-text="config.emptyState.supportingText"
+      />
     </div>
   </div>
 </template>
@@ -305,12 +306,6 @@ function renderCard(sectionCards: Card[]) {
 }
 
 .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--primitives-space-12);
   padding: var(--primitives-space-48);
-  color: var(--semantics-content-secondary-color);
-  text-align: center;
 }
 </style>

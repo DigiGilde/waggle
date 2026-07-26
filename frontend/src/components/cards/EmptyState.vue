@@ -9,40 +9,31 @@ const router = useRouter();
 
 <template>
   <div :class="$style.container">
-    <div :class="$style.content">
-      <nldd-title :size="4">
-        <h2>Welkom bij Waggle</h2>
-      </nldd-title>
-      <p :class="$style.subtitle">
-        Koppel Mattermost om je bewaarde berichten hier te verzamelen en verwerken.
-      </p>
+    <nldd-inline-dialog
+      :class="$style.dialog"
+      size="lg"
+      :heading-level="2"
+      text="Welkom bij Waggle"
+      supporting-text="Koppel Mattermost om je bewaarde berichten hier te verzamelen en verwerken."
+    >
       <nldd-button
+        slot="actions"
         variant="primary"
         text="Naar instellingen"
         @click="router.push('/instellingen')"
       />
-    </div>
+    </nldd-inline-dialog>
   </div>
 </template>
 
 <style module>
 .container {
   display: flex;
-  align-items: flex-start;
   justify-content: center;
   padding: var(--primitives-space-64) var(--primitives-space-16) var(--primitives-space-32);
 }
 
-.content {
+.dialog {
   max-width: 480px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
-  align-items: center;
-}
-
-.subtitle {
-  color: var(--semantics-content-color);
 }
 </style>

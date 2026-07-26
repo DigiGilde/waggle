@@ -136,7 +136,7 @@ export interface CardListViewConfig {
   buildSections: (filtered: Card[], nowMs: number) => Record<string, Card[]>;
   scheduledScope: 'all' | 'own-cards';
   searchExpand: boolean;
-  emptyState?: { icon: string; text: string };
+  emptyState?: { icon: string; text: string; supportingText: string };
   rowConfig: CardRowConfig;
   searchPlaceholder: string;
   searchLabel: string;
@@ -414,7 +414,8 @@ export const readingListCardListConfig: CardListViewConfig = {
   searchExpand: false,
   emptyState: {
     icon: TRACK_ICON.reading_list,
-    text: 'Nog niks in je leeslijst. Gebruik de Leeslijst-knop op een kaart om \'m hierheen te verplaatsen.',
+    text: 'Nog niks in je leeslijst',
+    supportingText: 'Gebruik de Leeslijst-knop op een kaart om \'m hierheen te verplaatsen.',
   },
   rowConfig: readingListCardRowConfig,
   searchPlaceholder: 'Zoek in je leeslijst...',

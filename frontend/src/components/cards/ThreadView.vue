@@ -135,7 +135,7 @@ function formatPosted(postedAt: string): string {
                 {{ msg.author_display_name || msg.author_username || 'onbekend' }}
               </span>
               <span :class="$style.time">{{ formatPosted(msg.posted_at) }}</span>
-              <span v-if="msg.is_saved" :class="[$style.badge, $style.badgeSaved]">bewaard</span>
+              <nldd-tag v-if="msg.is_saved" color="accent" size="sm" text="bewaard" />
             </div>
 
             <div>
@@ -295,21 +295,6 @@ function formatPosted(postedAt: string): string {
 .time {
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-70);
-}
-
-.badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: var(--primitives-corner-radius-xs);
-  font-size: var(--primitives-font-size-70);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-secondary-color);
-}
-
-.badgeSaved {
-  background: var(--semantics-links-color);
-  color: var(--semantics-surfaces-base-background-color);
 }
 
 .body {

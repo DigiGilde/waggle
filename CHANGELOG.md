@@ -86,6 +86,9 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De twee lege toestanden (Focus zonder koppeling, lege leeslijst) en het
+  "bewaard"-label in een thread komen nu uit NLDD in plaats van uit eigen CSS.
+  De leeslijst-melding is gesplitst in een korte kop met uitleg eronder.
 - De opmaak van Mattermost-berichten staat nu op één plek. Zes componenten
   hadden er elk een eigen kopie van, die onderling uit elkaar waren gelopen:
   koppen ontbraken op de inbox-kaart, en de spatiëring verschilde per scherm.
