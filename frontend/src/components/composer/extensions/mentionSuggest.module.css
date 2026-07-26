@@ -9,7 +9,7 @@
   border-radius: var(--primitives-corner-radius-sm);
   box-shadow: var(--semantics-overlays-box-shadow);
   font-family: var(--font-sans);
-  /* Compact controloppervlak: NLDD sm-tier (16px). */
+  /* Compact control surface: NLDD sm tier (16px). */
   font-size: var(--primitives-font-size-90);
   min-width: 16rem;
   max-width: 22rem;

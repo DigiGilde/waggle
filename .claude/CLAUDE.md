@@ -53,6 +53,13 @@ then put both values in `.env`.
 
 ## Code patterns
 
+### Working with NLDD
+
+Invoke the `nldd` skill before building UI. It carries the component reference,
+the changelog and the design guidelines, all generated from the design system
+itself. What follows here is only what the skill cannot know: Waggle's own
+conventions, and the traps we hit in this codebase.
+
 ### Collapsible headers / sections
 
 Consistent across the app: use `<nldd-icon name="chevron-right-small">`
@@ -65,7 +72,8 @@ text. Examples:
 Do **not** use native `<details>`/`<summary>` or custom triangles (`>`/`v`):
 - `<button>` + `:aria-expanded` + state toggle
 - `<nldd-icon name="chevron-right-small" size="16">` closed,
-  `<nldd-icon name="chevron-down-small" size="16">` open
+  `<nldd-icon name="chevron-down-small" size="16">` open. The `size` is not
+  decoration: leave it off and the caret fills the button (see "Icon sizes")
 - The caret typically gets `color: var(--semantics-content-secondary-color)`
 
 ### Emoji vs icons
@@ -95,8 +103,16 @@ typo compiles and then renders an empty box.
 
 `<nldd-icon>` has a real `size` prop since 0.8.70, and it takes **pixel strings**:
 `16 | 20 | 24 | 28 | 32 | 40 | 44 | 48 | 56 | 64 | 80 | 96`. There is deliberately
-nothing below 16 - the scale is spacer-aligned. Omitting `size` keeps the default
-"fill the parent", which is right inside a button or a fixed-size box.
+nothing below 16 - the scale is spacer-aligned.
+
+**An icon next to text always needs an explicit `size`.** Without one it falls
+back to `width: 100%` of its parent: measured on the section-header chevron, a
+sizeless icon renders **300x300** in a 114px button. The default suits an icon
+that owns a sized box of its own, not one sitting in a flex row beside a label.
+
+Pick the step below the surrounding text, not the one above: `size="16"` next to
+18px content, because the scale has no 18 and an icon reads best around cap
+height rather than line height.
 
 `size="sm"` and friends are **not** valid. They used to work only because
 `base.css` carried a `nldd-icon[size="sm"] { width: 14px }` shim; that shim is
@@ -141,17 +157,57 @@ does not say (a why, a gotcha, a non-obvious constraint). No multi-line
 rationale blocks, no comment restating the line below it. Unsure whether a
 comment is needed? Leave it out.
 
-### Font size: default base, not sm
+### Typography: Waggle has no type scale of its own
 
-**Body text does not get `font-size: var(--text-sm)`.** Ergonomics and
-readability: the default is base. Only go smaller for explicit meta
-information, help text or sub-labels (e.g. timestamps, "field optional" hints,
-small status indicators in a card corner). Disclaimer paragraphs, running
-explanatory text, form labels and buttons stay base. In doubt: let the
-stylesheet do the default (no `font-size` rule).
+**Decided 2026-07-25 (#181). Sizes and line-heights come from NLDD.** The
+`--text-*` and `--line-height-*` tokens are gone. Do not reintroduce a Waggle
+scale, in tokens or as literals - a second scale drifts from the first, and this
+one did: it agreed with NLDD's on two of its seven steps and diverged above 18px.
 
-`--text-sm` is deliberately 14px; use it sparingly. For most content:
-readability > compactness.
+Three tiers, each one a choice NLDD already makes:
+
+| Tier | How you write it | Renders | NLDD does this itself in |
+|---|---|---|---|
+| **Content** | *no `font-size` rule* | 18px / 1.5 | `nldd-rich-text` |
+| **Compact control surfaces** | `font: var(--primitives-font-body-sm-regular-flat)` | 16px / 1.125 | `input-fields-sm`, `size="sm"` |
+| **Meta** | `var(--primitives-font-size-80)` | 14.2px | `figcaption` |
+| **Meta, second step** | `var(--primitives-font-size-70)` | 12.6px | `body-xxs` |
+
+**Content is the default and needs no rule.** Message bodies, disclaimer
+paragraphs, running explanatory text, form labels and buttons all inherit. The
+correct code is the absence of code.
+
+**Compact control surfaces are the exception, not a general "UI is smaller"
+rule.** It means a floating panel that is not part of the page flow: the plan
+and snooze popover, the emoji picker, the @-mention autocomplete, the link bar.
+A settings panel is not one of these; nor is a card. If you are reaching for
+16px on something that sits in the page, you want content.
+
+**Meta is for text that labels other text**: timestamps, counts, channel and
+author names, file sub-labels. Not for anything the user reads as a sentence.
+
+Headings still use raw size primitives in a few places; `nldd-title` is the
+intended home for them.
+
+#### Two rules that look deletable and are not
+
+`base.css` sets the document font:
+
+```css
+body { font: var(--primitives-font-body-md-regular-snug); }
+```
+
+This is the only thing putting the app on RijksSans at 18px. NLDD ships no
+document typography at all - its `reset.css` and `global.css` set no font, and
+`nldd-app-view` (which we do not use) has zero font declarations. Delete this
+line and every "no font-size rule" element falls back to the UA default.
+Note the preset is `-snug` (1.5), not `-flat` (1.125): flat is NLDD's
+single-line input-field preset, and it was on the whole document until #181.
+
+Inline code is `font-size: 0.85em`, which is NLDD's own value
+(`rich-text.css:424`). Monospace faces carry a larger x-height and a wider
+advance at the same nominal size, so at 1em they read as bigger than the prose
+around them. `em`, not px, so it tracks whatever it sits in.
 
 ### Keyboard navigation
 
@@ -165,51 +221,28 @@ for cards that open a modal).
 
 ### NLDD components (preferred over custom CSS)
 
-- **`<nldd-title size="N">`** for headings. `size="4"` for section titles,
-  `size="5"` for panel titles (lower number = bigger font). Put an `<h2>`/`<h3>`
-  in the default slot for the accessibility level; use `slot="subtitle"` for
-  metadata and `slot="actions"` for buttons or tags on the right.
-- **`<nldd-card>`** for visually delimited blocks. It has NO internal padding
-  ("delegated to children"); put padding on a wrapper div inside the card.
-  Default `--components-card-corner-radius` = 0; override locally via
-  `--components-card-corner-radius: var(--primitives-corner-radius-md)`.
-- **`<nldd-button-group orientation="horizontal">`** for button rows. Replaces
-  your own `.actions` div with flex+gap; handles natural width and wrapping.
-- **`<nldd-button>` renders its text via the `text` attribute, not slot
-  content**. `<nldd-button>Foo</nldd-button>` renders an empty button. Use
-  `<nldd-button text="Foo" />` or `:text="..."` for reactive content (e.g.
-  loading states: `:text="pending ? 'Bezig...' : 'Versturen'"`).
-- **NLDD's content color is `oklch(0.348 0.02 257.4)`, NOT pure black**.
-  Variable: `var(--semantics-content-color)`. A browser-default `<p>` falls back
-  to `rgb(0,0,0)` if you have no color rule - darker than every NLDD component,
-  and visibly out of tune (headings, checkbox labels and form labels all use the
-  NLDD color). When overriding NLDD-conforming text, always set `color:
-  var(--semantics-content-color)` explicitly rather than omitting the rule. For
-  metadata/help text: `--semantics-content-secondary-color` (lighter).
-- **`<nldd-button variant="...">` accepts only these values**:
-  `primary | secondary | destructive | accent-filled |
-  accent-transparent | neutral-tinted | neutral-base | neutral-transparent |
-  critical-tinted | critical-transparent | inherit-filled | inherit-tinted`.
-  (`accent-outlined` was removed in NLDD 0.8.43; `critical-transparent` was
-  added then; `neutral-base` (low emphasis) arrived in 0.8.57 and
-  `inherit-filled`/`inherit-tinted` (colors derived from currentColor, for
-  buttons on colored surfaces) in 0.8.58.)
-  For a red danger button: `variant="destructive"` (solid) or
-  `variant="critical-tinted"` (soft). **`variant="critical"` does NOT exist on
-  `<nldd-button>`** (on `<nldd-tag>` the color attribute has been called `color`
-  since 0.8.43, see below) - and NLDD fails silently: no warning, no visual
-  fallback, the button renders as flat black text with no background. In doubt,
-  check the `dist/components/actions/button/button.d.ts` JSDoc in
-  `node_modules`.
-- **`<nldd-tag color="success|critical|warning|neutral">`** for status pills,
-  not your own span+CSS. The attribute has been called `color` since NLDD 0.8.43
-  (was `variant`); 19 government colors are also available for categorical data
-  (e.g. `color="mintgroen"`, `color="paars"`).
-- **`<nldd-spacer size="N">`** for explicit spacing; sizes 2-96.
-- **the `supporting-label` attribute on `<nldd-form-field>`** for help text
-  under a label - not a separate `<p>` below it.
-- **slot syntax**: `<h2 slot="header">` on children of NLDD components is valid
-  HTML5 (Lit web components). Vue's `vue/no-deprecated-slot-attribute` is
+**Look the API up, do not memorise it here.** The `nldd` skill ships
+`reference.md` with every element's attributes, slots and events, generated from
+the components themselves. A copy in this file goes stale silently: NLDD renamed
+`nldd-tag`'s `variant` to `color` and removed a button variant within 0.8.x, and
+an invalid value renders wrong without a warning. Check `reference.md`, or the
+`.d.ts` in `node_modules/@nldd/design-system/dist/components/`.
+
+Prefer a component over hand-written CSS. Things this replaced in Waggle, as a
+sense of what is worth reaching for: `nldd-avatar` for initials discs,
+`nldd-title` for headings, `nldd-tag` for status pills, `nldd-button-group` for
+button rows.
+
+Two things the skill does not cover, because they are about our code:
+
+- **NLDD's content colour is not pure black.** It is
+  `var(--semantics-content-color)`, `oklch(0.348 0.02 257.4)`. A `<p>` with no
+  colour rule falls back to `rgb(0,0,0)`, which is darker than every NLDD
+  component beside it and visibly out of tune. Set the token explicitly when you
+  override NLDD-conforming text; use `--semantics-content-secondary-color` for
+  metadata.
+- **`<h2 slot="header">` on a child of an NLDD component is valid** - they are
+  Lit web components, not Vue ones. Vue's `vue/no-deprecated-slot-attribute` is
   disabled for `nldd-*` parents in `eslint.config.js`.
 
 Layout helpers in custom CSS where NLDD has no primitive:

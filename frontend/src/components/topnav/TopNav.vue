@@ -180,10 +180,10 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* NLDD's eigen merkbalk zet het beeldmerk op 40-48px en het woordmerk op
-     18-22,78px, oplopend met de breakpoint. Ons beeldmerk is een compact
-     vierkant en geen Rijkslogo-lint, dus we volgen de verhouding en niet de
-     absolute maat: 32px blok bij het lg-woordmerk. */
+  /* NLDD's own brand bar puts the mark at 40-48px and the wordmark at
+     18-22.78px, rising with the breakpoint. Ours is a compact square rather
+     than the Rijkslogo ribbon, so this follows the ratio and not the absolute
+     size: a 32px block against the lg wordmark. */
   width: var(--primitives-space-32);
   height: var(--primitives-space-32);
   background: var(--semantics-links-color);
@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
 }
 
 .wordmark {
-  /* display-4-sm: wat nldd-top-navigation-bar zelf op desktop aanhoudt. */
+  /* display-4-sm: what nldd-top-navigation-bar itself uses on desktop. */
   font-size: var(--primitives-font-size-300);
   font-weight: var(--primitives-font-weight-body-bold);
   white-space: nowrap;

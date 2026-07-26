@@ -15,8 +15,8 @@
 
   --color-success: light-dark(oklch(45% 0.13 145), oklch(75% 0.15 145));
   --color-success-bg: light-dark(oklch(95% 0.04 145), oklch(30% 0.08 145));
-  /* Warning-fg op 45% lightness in light-mode haalt 4.5:1 contrast op de
-   * tinted bg (WCAG 1.4.3); 55% (vorige waarde) zat rond 3.4:1. */
+  /* Warning-fg at 45% lightness in light mode clears 4.5:1 against the tinted
+   * bg (WCAG 1.4.3); 55% sat around 3.4:1. */
   --color-warning: light-dark(oklch(45% 0.15 65), oklch(80% 0.15 65));
   --color-warning-bg: light-dark(oklch(96% 0.05 65), oklch(32% 0.09 65));
   --color-danger-bg: light-dark(oklch(96% 0.04 25), oklch(32% 0.09 25));
@@ -24,34 +24,32 @@
 
   --color-source-mattermost: oklch(45% 0.12 230);
 
-  /* Focus-ring color voor :focus-visible. Gebruikt op buttons, kaarten,
-   * search-veld en sortable-secties via `outline: 2px solid var(--color-focus)`.
-   * Token miste; vandaar verdwenen focus-rings overal (WCAG 2.4.7). */
+  /* Focus-ring color for :focus-visible, used on buttons, cards, the search
+   * field and sortable sections via `outline: 2px solid var(--color-focus)`. */
   --color-focus: light-dark(oklch(55% 0.18 250), oklch(75% 0.18 250));
 
-  /* Typografie. Lettergroottes en regelafstanden komen uit NLDD
-   * (--primitives-font-size-*, --primitives-line-height-*); Waggle heeft geen
-   * eigen typeschaal meer.
+  /* Typography. Sizes and line-heights come from NLDD
+   * (--primitives-font-size-*, --primitives-line-height-*); Waggle has no type
+   * scale of its own.
    *
-   * RijksSans gebruiken we NIET. Volgens NOTICES.md van het design system is
-   * dat font "uitsluitend bestemd voor gebruik in publicaties van de
-   * Rijksoverheid" of voor werk in opdracht daarvan; ander gebruik vraagt
-   * schriftelijke toestemming van de Rijksvoorlichtingsdienst. Waggle valt
-   * daarbuiten.
+   * We do NOT use RijksSans. Per NOTICES.md in the design system the font is
+   * "uitsluitend bestemd voor gebruik in publicaties van de Rijksoverheid" or
+   * for work commissioned by it; anything else needs written permission from
+   * the Rijksvoorlichtingsdienst. Waggle is outside that.
    *
-   * NLDD levert daar zelf de route voor: van elk familie-token bestaat een
-   * -fallback-variant. We wijzen de wortel van de keten daarheen, zodat -body
-   * en -display meegaan en ook de nldd-* componenten volgen. Zo houden we
-   * NLDD's keuze in plaats van er een eigen stack naast te zetten.
+   * NLDD provides the route itself: every family token has a -fallback
+   * variant. Point the root of the chain at it, so -body and -display follow
+   * and the nldd-* components come along. That keeps NLDD's choice instead of
+   * putting a stack of our own beside it.
    *
-   * JetBrains Mono is vrij gelicentieerd (SIL OFL) en blijft. */
+   * JetBrains Mono is SIL OFL and stays. */
   --primitives-font-family-sans-serif: var(--primitives-font-family-sans-serif-fallback);
   --primitives-font-family-serif: var(--primitives-font-family-serif-fallback);
 
   --font-sans: var(--primitives-font-family-body);
   --font-mono: var(--primitives-font-family-monospace);
 
-  /* Default: systeem-voorkeur. Theme-store kan forceren via data-theme. */
+  /* Default: system preference. The theme store can force it via data-theme. */
   color-scheme: light dark;
 }
 

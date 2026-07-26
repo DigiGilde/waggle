@@ -1,8 +1,8 @@
 body {
-  /* NLDD body-MD, snug: 18px/1.5 RijksSans - dezelfde preset die NLDD zelf op
-   * nldd-rich-text zet. De -flat variant (1.125) is NLDD's preset voor
-   * eenregelige invoervelden, niet voor lopende tekst. Valt terug op eigen
-   * fontvariabelen als NLDD niet beschikbaar is. */
+  /* NLDD body-MD, snug: 18px/1.5 - the preset NLDD itself puts on
+   * nldd-rich-text. The -flat variant (1.125) is its preset for single-line
+   * input fields, not for running text. Falls back to our own font variables
+   * if NLDD is unavailable. */
   font: var(--primitives-font-body-md-regular-snug);
   font-family: var(--font-sans);
   background: var(--semantics-surfaces-base-background-color);
@@ -45,8 +45,8 @@ nldd-icon-button[disabled] {
   border: 0;
 }
 
-/* Native input-styling geldt nog steeds voor gewone <input>-tags binnen
- * componenten die geen NLDD-wrapper hebben (bv. native <input> in nldd-dropdown). */
+/* Native input styling still applies to plain <input> tags inside components
+ * without an NLDD wrapper (e.g. the native <input> in nldd-dropdown). */
 input[type="password"],
 input[type="text"],
 input[type="number"],
@@ -62,8 +62,8 @@ select {
   transition: border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
-/* Native dropdown-indicator staat in Chrome te dicht tegen de rand. Vervangen
- * door een custom SVG-chevron met ademende padding-right. */
+/* Chrome puts the native dropdown indicator too close to the edge; replaced by
+ * a custom SVG chevron with room in padding-right. */
 select {
   appearance: none;
   -webkit-appearance: none;
@@ -82,14 +82,14 @@ input:focus, textarea:focus, select:focus {
 :root {
   --semantics-controls-link-cursor: pointer;
 
-  /* Logo-blokhoogte + .header verticale padding. Houd in sync met .logo in TopNav.vue. */
+  /* Logo block height + .header vertical padding. Keep in sync with .logo in TopNav.vue. */
   --topnav-height: calc(var(--primitives-space-32) + 2 * var(--primitives-space-12));
 
   /* Two measures, as NLDD separates them: a shell constraint and a reading
    * measure. --content-max-width caps the app shell (card list, search row,
-   * modal) - NLDD's own is 1280px (--semantics-page-sections-body-max-width);
-   * ours is narrower because an inbox is not a dashboard.
-   * --reading-measure caps rendered prose inside it, at NLDD's own value. */
+   * modal); NLDD's own is 1280px (--semantics-page-sections-body-max-width),
+   * ours is narrower because an inbox is not a dashboard. --reading-measure
+   * caps rendered prose inside it, at NLDD's own value. */
   --content-max-width: 58rem;
   --reading-measure: var(--primitives-area-720);
 }
@@ -113,12 +113,12 @@ nldd-menu:popover-open {
   to { opacity: 1; }
 }
 
-/* Utility classes - gebruik deze i.p.v. inline style="..." attribuut, zodat
- * we kunnen draaien onder CSP `style-src 'self'` zonder 'unsafe-inline'.
+/* Utility classes - use these instead of an inline style="..." attribute, so we
+ * can run under CSP `style-src 'self'` without 'unsafe-inline'.
  *
- * Voor visually-hidden gebruik de bestaande `.visually-hidden` (zie boven).
- * `.icon-12` is voor non-NLDD-elementen: NLDD's eigen icoonschaal is
- * spacer-uitgelijnd en begint bewust op 16px, dus 12px kan niet via
+ * For visually-hidden use the existing `.visually-hidden` above.
+ * `.icon-12` is for non-NLDD elements: NLDD's own icon scale is
+ * spacer-aligned and deliberately starts at 16px, so 12px cannot go through
  * `nldd-icon size=`. */
 
 .font-mono {

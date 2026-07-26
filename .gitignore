@@ -1,5 +1,10 @@
 .superpowers/
 
+# Ontwerpdocumenten en gerenderde artefacten: blijven op schijf, gaan niet mee
+# de repo in.
+docs/superpowers/specs/
+artifacts/
+
 # Python
 __pycache__/
 *.py[cod]

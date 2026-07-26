@@ -179,7 +179,7 @@ function handleXClick() {
 }
 
 .title {
-  /* Alleen layout: de typografie komt van nldd-title. */
+  /* Layout only: the typography comes from nldd-title. */
   flex: 1;
   min-width: 0;
 }
