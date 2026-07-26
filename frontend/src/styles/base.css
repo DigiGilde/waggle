@@ -82,8 +82,8 @@ input:focus, textarea:focus, select:focus {
 :root {
   --semantics-controls-link-cursor: pointer;
 
-  /* 28px = TopNav logo height; --space-3 = .header vertical padding. Keep in sync. */
-  --topnav-height: calc(28px + 2 * var(--space-3));
+  /* Logo-blokhoogte + .header verticale padding. Houd in sync met .logo in TopNav.vue. */
+  --topnav-height: calc(var(--primitives-space-32) + 2 * var(--space-3));
 
   /* Two measures, as NLDD separates them: a shell constraint and a reading
    * measure. --content-max-width caps the app shell (card list, search row,

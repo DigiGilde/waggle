@@ -63,42 +63,64 @@ function tiptapProseMirrorCssPlugin(): Plugin {
   };
 }
 
+/**
+ * Font handling for the NLDD stylesheet, applied to the emitted bundle.
+ *
+ * CSS @import resolution runs before user transform hooks reach NLDD's
+ * settings.css, so both jobs below mutate the generated output rather than the
+ * source.
+ *
+ * 1. Drop RijksSans entirely. Per NOTICES.md in the design system, the font is
+ *    "uitsluitend bestemd voor gebruik in publicaties van de Rijksoverheid" or
+ *    for work commissioned by it; anything else needs written permission from
+ *    the Rijksvoorlichtingsdienst. Waggle is outside that. Removing the
+ *    @font-face rules stops the browser requesting it, and dropping the assets
+ *    stops us redistributing the files in the container image. tokens.css
+ *    separately points --primitives-font-family-body at system-ui.
+ * 2. JetBrains Mono is SIL OFL and stays; its font-display goes from NLDD's
+ *    swap to optional so a slow font never reflows the page.
+ */
 function fontTuningPlugin(): Plugin {
+  const RIJKS_ASSET = /RijksSans[\w-]*\.(woff2?|ttf|otf)$/i;
+  // Matches an @font-face block whose family is RijksSans, minified or not.
+  const RIJKS_FACE = /@font-face\s*\{[^}]*?RijksSans[^}]*?\}/gi;
+
   return {
     name: 'waggle-font-tuning',
     enforce: 'post',
     generateBundle(_options, bundle) {
-      // Rewrite font-display: swap (NLDD's default) to optional in the final
-      // CSS assets. CSS @import resolution runs before user transform hooks
-      // reach NLDD's settings.css, so we mutate the emitted bundle instead.
-      for (const chunk of Object.values(bundle)) {
-        if (chunk.type === 'asset' && chunk.fileName.endsWith('.css')) {
-          const src = typeof chunk.source === 'string' ? chunk.source : chunk.source.toString();
-          if (src.includes('font-display:swap') || src.includes('font-display: swap')) {
-            chunk.source = src.replace(/font-display:\s*swap/g, 'font-display:optional');
-          }
+      let removedFaces = 0;
+      let removedAssets = 0;
+
+      for (const [fileName, chunk] of Object.entries(bundle)) {
+        if (chunk.type !== 'asset') continue;
+
+        if (RIJKS_ASSET.test(fileName)) {
+          delete bundle[fileName];
+          removedAssets += 1;
+          continue;
         }
+
+        if (!fileName.endsWith('.css')) continue;
+        const src = typeof chunk.source === 'string' ? chunk.source : chunk.source.toString();
+        const stripped = src.replace(RIJKS_FACE, () => {
+          removedFaces += 1;
+          return '';
+        });
+        chunk.source = stripped.replace(/font-display:\s*swap/g, 'font-display:optional');
       }
-    },
-    transformIndexHtml: {
-      order: 'post',
-      handler(html, ctx) {
-        // Inject `<link rel=preload>` for every RijksSansVF-Regular asset so the
-        // browser fetches the font in parallel with the CSS-stylesheet, instead
-        // of waiting for CSS to parse the @font-face URL.
-        const bundle = ctx.bundle;
-        if (!bundle) return html;
-        const links: string[] = [];
-        for (const chunk of Object.values(bundle)) {
-          if (chunk.type === 'asset' && /RijksSansVF-Regular[-.][\w]+\.ttf$/.test(chunk.fileName)) {
-            links.push(
-              `<link rel="preload" href="/${chunk.fileName}" as="font" type="font/ttf" crossorigin>`,
-            );
-          }
-        }
-        if (!links.length) return html;
-        return html.replace('</head>', `    ${links.join('\n    ')}\n  </head>`);
-      },
+
+      // Fail loudly rather than shipping the font because a rename broke a
+      // regex. NLDD ships two RijksSans faces (regular + italic).
+      if (removedFaces === 0) {
+        this.warn(
+          'fontTuningPlugin: no RijksSans @font-face found. Either the design system stopped ' +
+            'shipping it, or the rule shape changed - check dist CSS before releasing.',
+        );
+      }
+      if (removedAssets > 0 && removedFaces === 0) {
+        this.error('fontTuningPlugin: dropped RijksSans assets but left @font-face rules pointing at them.');
+      }
     },
   };
 }

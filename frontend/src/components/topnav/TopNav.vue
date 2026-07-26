@@ -180,19 +180,24 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  /* NLDD's eigen merkbalk zet het beeldmerk op 40-48px en het woordmerk op
+     18-22,78px, oplopend met de breakpoint. Ons beeldmerk is een compact
+     vierkant en geen Rijkslogo-lint, dus we volgen de verhouding en niet de
+     absolute maat: 32px blok bij het lg-woordmerk. */
+  width: var(--primitives-space-32);
+  height: var(--primitives-space-32);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--radius-md);
-  font-size: var(--primitives-font-size-100);
+  font-size: var(--primitives-font-size-200);
   font-weight: var(--font-weight-bold);
   line-height: 1;
   flex-shrink: 0;
 }
 
 .wordmark {
-  font-size: var(--primitives-font-size-200);
+  /* display-4-sm: wat nldd-top-navigation-bar zelf op desktop aanhoudt. */
+  font-size: var(--primitives-font-size-300);
   font-weight: var(--font-weight-bold);
   white-space: nowrap;
   letter-spacing: -0.01em;

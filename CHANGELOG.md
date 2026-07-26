@@ -43,6 +43,11 @@ gedocumenteerd.
 
 ### Opgelost
 
+- Waggle gebruikt RijksSans niet meer. Dat font is volgens de voorwaarden van de
+  Rijksoverheid voorbehouden aan publicaties van de Rijksoverheid en aan werk in
+  haar opdracht; Waggle valt daarbuiten. De app gebruikt nu het systeemlettertype
+  en levert de fontbestanden ook niet meer mee. JetBrains Mono (vrij
+  gelicentieerd) blijft voor code.
 - Foutmeldingen zijn weer rood. Ze verwezen naar een kleur-token dat niet
   bestaat, waardoor 19 meldingen (banners, toasts, formulierfouten, mislukte
   bijlagen) in gewone tekstkleur stonden en de rode banner-achtergrond helemaal

@@ -31,9 +31,25 @@
 
   /* Typografie. Lettergroottes en regelafstanden komen uit NLDD
    * (--primitives-font-size-*, --primitives-line-height-*); Waggle heeft geen
-   * eigen typeschaal meer. */
-  --font-sans: var(--primitives-font-family-body, 'RijksSans', ui-sans-serif, system-ui, sans-serif);
-  --font-mono: var(--primitives-font-family-mono, 'JetBrains Mono', ui-monospace, monospace);
+   * eigen typeschaal meer.
+   *
+   * RijksSans gebruiken we NIET. Volgens NOTICES.md van het design system is
+   * dat font "uitsluitend bestemd voor gebruik in publicaties van de
+   * Rijksoverheid" of voor werk in opdracht daarvan; ander gebruik vraagt
+   * schriftelijke toestemming van de Rijksvoorlichtingsdienst. Waggle valt
+   * daarbuiten.
+   *
+   * NLDD levert daar zelf de route voor: van elk familie-token bestaat een
+   * -fallback-variant. We wijzen de wortel van de keten daarheen, zodat -body
+   * en -display meegaan en ook de nldd-* componenten volgen. Zo houden we
+   * NLDD's keuze in plaats van er een eigen stack naast te zetten.
+   *
+   * JetBrains Mono is vrij gelicentieerd (SIL OFL) en blijft. */
+  --primitives-font-family-sans-serif: var(--primitives-font-family-sans-serif-fallback);
+  --primitives-font-family-serif: var(--primitives-font-family-serif-fallback);
+
+  --font-sans: var(--primitives-font-family-body);
+  --font-mono: var(--primitives-font-family-monospace);
 
   --font-weight-normal: 400;
   --font-weight-medium: 500;
