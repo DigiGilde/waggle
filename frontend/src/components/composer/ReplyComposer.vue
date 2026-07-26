@@ -662,12 +662,14 @@ function handleWrapperClick(e: MouseEvent): void {
 
 .wrapper :global(.ProseMirror) {
   outline: none;
+  box-shadow: none;
   min-height: 3rem;
 }
 
 .wrapper :global(.ProseMirror):focus,
 .wrapper :global(.ProseMirror):focus-visible {
   outline: none;
+  box-shadow: none;
   box-shadow: none;
 }
 

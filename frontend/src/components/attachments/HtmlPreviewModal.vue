@@ -148,7 +148,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   flex-direction: column;
   overflow: hidden;
 }
-.dialog:focus-visible { outline: none; }
+.dialog:focus-visible { outline: none; box-shadow: none; }
 
 .header {
   display: flex;

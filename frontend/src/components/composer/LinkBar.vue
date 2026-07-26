@@ -171,6 +171,7 @@ function onKeydown(e: KeyboardEvent): void {
   border-radius: var(--primitives-corner-radius-xs);
   padding: 0.25rem 0.5rem;
   outline: none;
+  box-shadow: none;
 }
 
 .input:focus-visible {

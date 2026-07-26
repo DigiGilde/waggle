@@ -178,6 +178,7 @@ onUnmounted(() => {
 .wrapper :global(.ProseMirror) {
   min-height: 120px;
   outline: none;
+  box-shadow: none;
   font-family: inherit;
   line-height: 1.45;
   color: var(--semantics-content-color);
@@ -231,6 +232,7 @@ onUnmounted(() => {
 .wrapper :global(.ProseMirror):focus,
 .wrapper :global(.ProseMirror):focus-visible {
   outline: none;
+  box-shadow: none;
   box-shadow: none;
 }
 

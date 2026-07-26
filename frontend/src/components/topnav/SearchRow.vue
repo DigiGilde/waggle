@@ -85,7 +85,14 @@ function onKeyDown(e: KeyboardEvent) {
   background: var(--semantics-surfaces-base-background-color);
   transition: border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
-.field:focus-within { border-color: var(--semantics-links-color); }
+.field:focus-within {
+  border-color: var(--semantics-links-color);
+  /* The ring goes on the wrapper: that is what reads as "the search box", and
+   * the inner input deliberately draws no focus of its own. */
+  outline: var(--semantics-focus-ring-outline);
+  outline-offset: var(--semantics-focus-ring-outline-offset);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
+}
 
 .icon {
   position: absolute;
@@ -106,7 +113,10 @@ function onKeyDown(e: KeyboardEvent) {
   background: transparent;
   color: var(--semantics-content-color);
   font: inherit;
+  /* Focus shows on .field. Clear both halves of the global :focus-visible rule -
+   * dropping only the outline leaves its box-shadow as a halo with no ring. */
   outline: none;
+  box-shadow: none;
 }
 .input::-webkit-search-cancel-button { display: none; }
 

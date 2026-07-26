@@ -401,6 +401,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 
 .modal:focus {
   outline: none;
+  box-shadow: none;
 }
 
 .header {

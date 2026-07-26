@@ -307,5 +307,9 @@ function renderCard(sectionCards: Card[]) {
 
 .empty {
   padding: var(--primitives-space-48);
+  /* nldd-inline-dialog sets flex-grow: 1 on its host and centres its content in
+   * whatever height it gets. In a page-tall flex column that parks the message
+   * halfway down the screen, so hold it to its content height. */
+  flex-grow: 0;
 }
 </style>

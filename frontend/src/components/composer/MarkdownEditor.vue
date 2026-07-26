@@ -133,6 +133,7 @@ onUnmounted(() => {
   color: var(--semantics-content-color);
   caret-color: var(--semantics-content-color);
   outline: none;
+  box-shadow: none;
 }
 
 :global(.md-prose p) {
