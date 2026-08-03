@@ -171,6 +171,8 @@ gedocumenteerd.
 - CI-toolchain bijgewerkt: uv 0.12.1, trivy 0.73.0, node 24.19.0-alpine en een
   nieuw nginx-basisimage; de fail-closed sha256-pins voor uv en trivy zijn
   tegen de upstream-checksums gecontroleerd.
+- NLDD-design-system naar 0.8.77: kaarten hebben nu een rand in plaats van een
+  schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
 
 ## [v2026.7.24]
 

@@ -79,12 +79,4 @@ function enable() {
 @media (max-width: 480px) {
   .wrap { padding-inline: var(--primitives-space-8); }
 }
-
-/* reset.css's `* { padding: 0 }` also matches the nldd-banner host, and
-   document-scope declarations beat the shadow :host padding rule regardless
-   of specificity. Redeclare the padding with the same published tokens the
-   component uses internally. */
-.wrap nldd-banner {
-  padding: var(--components-banner-padding);
-}
 </style>

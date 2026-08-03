@@ -37,14 +37,16 @@
    * for work commissioned by it; anything else needs written permission from
    * the Rijksvoorlichtingsdienst. Waggle is outside that.
    *
-   * NLDD provides the route itself: every family token has a -fallback
-   * variant. Point the root of the chain at it, so -body and -display follow
-   * and the nldd-* components come along. That keeps NLDD's choice instead of
-   * putting a stack of our own beside it.
+   * Override the root of the family chain, so -body and -display follow and
+   * the nldd-* components come along. NLDD's own stack is
+   * `RijksSans, system-ui, sans-serif`; dropping RijksSans here keeps dev and
+   * production on the same font. fontTuningPlugin in vite.config.ts strips the
+   * @font-face rules and the woff2 assets at build time, but that is a
+   * generateBundle hook and never runs under `vite dev` - so this line is what
+   * covers dev, and the plugin is the second layer against redistribution.
    *
    * JetBrains Mono is SIL OFL and stays. */
-  --primitives-font-family-sans-serif: var(--primitives-font-family-sans-serif-fallback);
-  --primitives-font-family-serif: var(--primitives-font-family-serif-fallback);
+  --primitives-font-family-sans-serif: system-ui, sans-serif;
 
   --font-sans: var(--primitives-font-family-body);
   --font-mono: var(--primitives-font-family-monospace);
