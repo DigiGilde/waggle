@@ -58,6 +58,26 @@ describe('delayedDiscard', () => {
     expect(isDraftDiscarding('card:c1')).toBe(false);
   });
 
+  it('takes its toast with it when cancelled, rather than leaving a dead undo button', () => {
+    const fire = vi.fn().mockResolvedValue(undefined);
+    scheduleDelayedDiscard({ key: 'card:c1', fire });
+    expect(undoToastFor('card:c1')).toBeDefined();
+
+    cancelDelayedDiscard('card:c1');
+
+    // Otherwise it keeps claiming "Concept weggegooid" while the user types on,
+    // with an Ongedaan maken button that no longer does anything.
+    expect(undoToastFor('card:c1')).toBeUndefined();
+  });
+
+  it('does not stack two toasts under one id when the same concept is discarded twice', () => {
+    const fire = vi.fn().mockResolvedValue(undefined);
+    scheduleDelayedDiscard({ key: 'card:c1', fire });
+    scheduleDelayedDiscard({ key: 'card:c1', fire });
+
+    expect(useToastList().value.filter((t) => t.id === 'discard-card:c1')).toHaveLength(1);
+  });
+
   it('cancelDelayedDiscard stops a pending delete', () => {
     const fire = vi.fn().mockResolvedValue(undefined);
     scheduleDelayedDiscard({ key: 'nm:d1', fire });

@@ -215,10 +215,13 @@ function discardRow(r: DraftRow): void {
             :text="`${r.draft.files.length} bijlage${r.draft.files.length > 1 ? 'n' : ''}`"
           />
           <span :class="$style.metaSpacer" />
+          <!-- The whole row opens the concept on click AND on Enter, so both
+               have to stop here: Enter would otherwise discard and open at once. -->
           <DiscardButton
             :label="`Concept weggooien: ${r.isNewMessage ? r.targetLabel : 'antwoord'}`"
             @discard="discardRow(r)"
             @click.stop
+            @keydown.stop
           />
         </div>
       </CardShell>

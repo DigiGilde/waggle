@@ -375,6 +375,28 @@ describe('ReplyComposer', () => {
     expect(editor.value).toBe('toch niet');
   });
 
+  it('keeps the discard button out of reach while a send is in flight', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-discard-sending' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'gaat weg');
+    expect(findDiscardButton(wrapper).attributes('disabled')).toBeUndefined();
+
+    // Hang the reply so the composer stays in 'sending' instead of flipping to
+    // the sent view, which is what happens during the real 10s undo window.
+    replyMutateAsync.mockImplementationOnce(() => new Promise(() => {}));
+    const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+    await sendBtn?.trigger('click');
+    await flushPromises();
+
+    // handleDiscard guards on this too, but an enabled control that does nothing
+    // is the failure mode the disabled state exists to prevent.
+    expect(findDiscardButton(wrapper).attributes('disabled')).toBeDefined();
+  });
+
   it('undo restores the text and the parked attachments', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {

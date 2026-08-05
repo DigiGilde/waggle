@@ -550,10 +550,13 @@ describe('ComposeOverlay', () => {
     expect(delayedDiscards).toEqual([]);
     expect(wrapper.emitted('close')).toBeTruthy();
 
-    resolveCreate({ id: 'nmd-9', files: [], content: 'weg ermee' });
+    // App.vue answers `close` by unsetting `open`, which bumps the composer's
+    // session. Without mirroring that here the test would pass on a code path
+    // the browser can never reach.
+    await wrapper.setProps({ open: false });
     await flushPromises();
-    // The poll runs every 300ms.
-    await new Promise((r) => setTimeout(r, 400));
+
+    resolveCreate({ id: 'nmd-9', files: [], content: 'weg ermee' });
     await flushPromises();
 
     expect(delayedDiscards.map((d) => d.key)).toEqual(['nm:nmd-9']);

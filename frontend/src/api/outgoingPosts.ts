@@ -76,7 +76,9 @@ export function useDeleteDraft() {
     mutationFn: (cardId: string) => api.delete<void>(`/api/cards/${cardId}/draft`),
     onSuccess: (_d, cardId) => {
       qc.setQueryData(outgoingQk.draft(cardId), null);
-      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+      // Returned, so mutateAsync resolves only once the list has caught up: the
+      // discard drops its row-hiding marker the moment the mutation settles.
+      return qc.invalidateQueries({ queryKey: outgoingQk.drafts });
     },
   });
 }
@@ -339,7 +341,8 @@ export function useDeleteNewMessageDraft() {
   return useMutation({
     mutationFn: (id: string) => api.delete<void>(`/api/new-message-draft/${id}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+      // Returned: see useDeleteDraft.
+      return qc.invalidateQueries({ queryKey: outgoingQk.drafts });
     },
   });
 }

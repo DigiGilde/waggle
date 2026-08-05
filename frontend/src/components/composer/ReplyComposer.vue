@@ -16,8 +16,9 @@ import {
   scheduleDelayedDiscard,
 } from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
-import { attemptKeyFor, clearAttemptKey } from '../../lib/pendingDrafts';
+import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pendingDrafts';
 import { renderSafeMarkdown } from '../../lib/markdown';
+import { toastBus } from '../toast';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useReplyDraft } from '../../composables/useReplyDraft';
@@ -96,6 +97,10 @@ async function fetchMentionCandidates(query: string): Promise<MentionCandidate[]
   });
   return res.users;
 }
+// Declared before draftSync: its seed watcher is immediate, so the callbacks
+// below can run during setup.
+const discardKey = discardKeyFor({ id: props.cardId, card_id: props.cardId });
+
 // Mirror typed text to server draft endpoint (500ms debounce). On mount it
 // also loads any existing server-side draft into the editor when local is
 // empty - covers the cross-device "type at home, finish at work" flow.
@@ -103,11 +108,18 @@ const draftSync = useServerDraftSync(
   props.cardId,
   draft.text,
   (loaded) => {
+    // Reopening the card inside the discard-undo window would otherwise seed the
+    // concept that is on its way out, and the timer would then delete it (plus
+    // its attachments) from under the user.
+    if (isDraftDiscarding(discardKey)) return;
     draft.setText(loaded);
     if (loaded.trim()) state.value = 'typing';
   },
   doneRefs,
-  seedDone,
+  (loadedFiles) => {
+    if (isDraftDiscarding(discardKey)) return;
+    seedDone(loadedFiles);
+  },
 );
 
 const isSending = computed(() => state.value === 'sending');
@@ -125,13 +137,19 @@ const canSend = computed(
 const attemptId = `card:${props.cardId}`;
 watch(doneRefs, () => clearAttemptKey(attemptId));
 
-const discardKey = discardKeyFor({ id: props.cardId, card_id: props.cardId });
 const canDiscard = computed(() => !!draft.text.value.trim() || files.value.length > 0);
 
+// Putting content back into the draft during the undo window is an implicit
+// undo: the row still exists, and letting the timer fire would delete what was
+// just written. A watcher rather than a call in handleTextChange, because the
+// draft is also written by attachments, by the queued-post edit flow and by the
+// cross-device seed - each of which would otherwise lose its content silently.
+// Content-only, so the discard's own clear() does not cancel itself.
+watch([() => draft.text.value, doneRefs], ([text, refs]) => {
+  if (text.trim() || refs.length > 0) cancelDelayedDiscard(discardKey);
+});
+
 function handleTextChange(next: string): void {
-  // Typing again is an implicit undo: the row still exists, and letting the
-  // timer fire would delete the text the user just wrote.
-  cancelDelayedDiscard(discardKey);
   clearAttemptKey(attemptId);
   draft.setText(next);
   if (state.value !== 'sent') {
@@ -252,16 +270,25 @@ function handleDiscard(): void {
   clear();
   state.value = 'idle';
   errorMsg.value = null;
+  function restore(): void {
+    draft.setText(snapshotText);
+    if (snapshotFiles.length > 0) seedDone(snapshotFiles);
+    state.value = snapshotText.trim() || snapshotFiles.length > 0 ? 'typing' : 'idle';
+  }
   scheduleDelayedDiscard({
     key: discardKey,
     fire: () => deleteDraft.mutateAsync(props.cardId),
-    onUndo: () => {
-      draft.setText(snapshotText);
-      if (snapshotFiles.length > 0) seedDone(snapshotFiles);
-      state.value = snapshotText.trim() || snapshotFiles.length > 0 ? 'typing' : 'idle';
-    },
+    onUndo: restore,
     onError: () => {
-      errorMsg.value = 'Weggooien mislukt. Het concept staat nog onder Concepten.';
+      // The DELETE lands 10s after the click, by which time this composer is
+      // often unmounted (card modal closed), so the message goes on the toast
+      // bus rather than into a local ref nothing renders any more.
+      restore();
+      toastBus.add({
+        message: 'Weggooien mislukt. Je concept staat er nog.',
+        variant: 'error',
+        durationMs: 8000,
+      });
     },
   });
 }
@@ -455,7 +482,7 @@ function handleWrapperClick(e: MouseEvent): void {
       <template #actions>
         <SavedIndicator :error="draftSync.error.value" />
         <DiscardButton
-          :disabled="!canDiscard"
+          :disabled="!canDiscard || isSending || createScheduled.isPending.value"
           @discard="handleDiscard"
         />
         <Hint

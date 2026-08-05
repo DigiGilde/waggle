@@ -240,10 +240,9 @@ interface AttemptCtx {
 // or dropped when the message was already delivered).
 let adoptCreate: { gen: number; ctx: AttemptCtx; attempt: string } | null = null;
 
-// Set when the concept is thrown away while its autosave-create is still in
-// flight. The discard bumps `session`, so the create's own adoption guard no
-// longer matches; this one pins the session the discard left behind instead.
-let discardOnCreate: { gen: number } | null = null;
+// Resolves with the id of the concept the in-flight autosave-create produces,
+// or null when it fails. Only a discard uses it.
+let createPromise: Promise<string | null> | null = null;
 
 // Session-guarded: a failure resolving after close/switch must not surface in
 // (or clear the error of) the concept that is open by then.
@@ -259,13 +258,23 @@ function noteSaveResult(gen: number, err?: unknown): void {
 function createDraftRow(): void {
   creating = true;
   const createdIn = session;
+  // Handed to a discard that lands while this create is still in flight: it is
+  // the only way to learn the id afterwards, since close() bumps `session` and
+  // every adoption below is guarded on the session that started the create.
+  let settleCreate: (id: string | null) => void = () => {};
+  createPromise = new Promise<string | null>((resolve) => {
+    settleCreate = resolve;
+  });
   createDraft.mutate(draftSnapshot(), {
     onSettled: () => {
       creating = false;
+      settleCreate(null);
+      createPromise = null;
     },
     onError: (err) => noteSaveResult(createdIn, err),
     onSuccess: (data) => {
       noteSaveResult(createdIn);
+      settleCreate(data.id);
       const a = adoptCreate;
       if (a && a.gen === createdIn) {
         adoptCreate = null;
@@ -278,12 +287,6 @@ function createDraftRow(): void {
         a.ctx.draftId = data.id;
         if (a.ctx.state === 'pending') lockPendingDraft(data.id);
         if (session === createdIn && currentDraftId.value === null) currentDraftId.value = data.id;
-        return;
-      }
-      const d = discardOnCreate;
-      if (d && d.gen === session && currentDraftId.value === null) {
-        discardOnCreate = null;
-        currentDraftId.value = data.id;
         return;
       }
       // Adopt the id only within the session that started the create; an
@@ -355,9 +358,7 @@ const sendDisabledReason = computed(() => {
   return '';
 });
 
-// keepDraftId leaves currentDraftId alone so a create still in flight can hand
-// its id back after the reset (see handleDiscard).
-function resetLocal(keepDraftId = false) {
+function resetLocal() {
   // Stop autosave FIRST: flip the guard and drop any pending debounce before we
   // blank the fields, or the watcher would persist an empty draft ~500ms later.
   session += 1;
@@ -369,7 +370,7 @@ function resetLocal(keepDraftId = false) {
   }
   content.value = '';
   target.value = null;
-  if (!keepDraftId) currentDraftId.value = null;
+  currentDraftId.value = null;
   clear();
   errorMsg.value = null;
   saveError.value = null;
@@ -397,38 +398,28 @@ function discardById(id: string): void {
 function handleDiscard(): void {
   if (sendMessage.isPending.value || createScheduled.isPending.value) return;
   const id = currentDraftId.value;
+  const inFlight = createPromise;
+  resetLocal();
+  close();
   if (id !== null) {
-    resetLocal();
-    close();
     discardById(id);
     return;
   }
-  if (!creating) {
-    // Nothing was ever persisted: closing and resetting is the whole job.
-    resetLocal();
-    close();
-    return;
-  }
-  // The autosave-create is in flight; its onSuccess adopts the id into
-  // currentDraftId, so poll for it (bounded) and then discard.
-  resetLocal(true);
-  discardOnCreate = { gen: session };
-  const gen = session;
-  let attempts = 0;
-  const waitForId = () => {
-    // A newer session owns currentDraftId by now; that concept is not ours.
-    if (gen !== session) return;
-    attempts += 1;
-    const created = currentDraftId.value;
-    if (created !== null) {
-      currentDraftId.value = null;
-      discardById(created);
+  // Nothing persisted and nothing on its way: closing and resetting is the job.
+  if (!inFlight) return;
+  // The autosave-create is still running. Wait for its id rather than guessing:
+  // close() has bumped `session`, so no adoption path can hand it to us.
+  void inFlight.then((createdId) => {
+    if (createdId) {
+      discardById(createdId);
       return;
     }
-    if (attempts < 10) setTimeout(waitForId, 300);
-  };
-  close();
-  setTimeout(waitForId, 300);
+    toastBus.add({
+      message: 'Weggooien mislukt. Kijk onder Concepten of het bericht er nog staat.',
+      variant: 'error',
+      durationMs: 8000,
+    });
+  });
 }
 
 function onFileInput(e: Event) {

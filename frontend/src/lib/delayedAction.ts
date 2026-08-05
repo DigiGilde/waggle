@@ -66,6 +66,9 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     window.clearTimeout(entry.timeoutId);
     pending.delete(key);
     detachBeforeUnloadIfIdle();
+    // The toast outlives its own timer otherwise, still claiming the action
+    // happened and offering an undo button that would now do nothing.
+    toastBus.remove(`${toastIdPrefix}-${key}`);
     return true;
   }
 

@@ -102,6 +102,17 @@ describe('ConceptBerichten discard', () => {
     expect(composer.draftId.value).toBe(null);
   });
 
+  it('pressing Enter on the discard button does not also open the row', async () => {
+    const wrapper = mount(ConceptBerichten);
+    const buttons = wrapper.findAll('nldd-icon-button');
+
+    // The row listens for Enter as well as click, so a keyboard user would
+    // otherwise discard the concept and open it in the same keystroke.
+    await buttons[0].trigger('keydown', { key: 'Enter' });
+
+    expect(openCard).not.toHaveBeenCalled();
+  });
+
   it('a card-bound row deletes via the card endpoint', async () => {
     const wrapper = mount(ConceptBerichten);
     const buttons = wrapper.findAll('nldd-icon-button');
