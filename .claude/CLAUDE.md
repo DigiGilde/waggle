@@ -8,8 +8,8 @@ again.
 Frontend = Vue 3.5 (Composition API + `<script setup>`) + Vite + TypeScript +
 TanStack Vue Query + the NLDD design system (Lit web components).
 Backend = Python 3.13 + FastAPI + SQLAlchemy-async + Alembic.
-SQLite is the dev default; Postgres is the production target (ZAD) and runs
-via `compose.dev.yaml` for local production-parity testing.
+Postgres is the only supported database, in dev and in production; it runs
+via `compose.dev.yaml` for local development and testing.
 
 ## Language conventions
 
@@ -39,7 +39,7 @@ cd frontend && npm install && npm run dev   # :5173
 # Preview (production-like, bundled on :8090)
 just preview
 
-# Tests
+# Tests need Postgres running first: podman compose -f compose.dev.yaml up -d postgres
 just test                                   # backend + frontend build
 cd backend && uv run pytest -x -q           # backend only, stop at first failure
 # (just test-backend uses -n auto for parallel runs)
@@ -352,7 +352,7 @@ frontend/src/
 Python 3.13 + FastAPI + SQLAlchemy-async + Alembic. Schema via Alembic revisions
 in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 `upgrade head` in the FastAPI lifespan and bootstraps the synthetic dev user when
-`WAGGLE_DEV_SYNTHETIC_AUTH=1`. Works on both SQLite and Postgres.
+`WAGGLE_DEV_SYNTHETIC_AUTH=1`.
 
 - `waggle/api/` — FastAPI routers
 - `waggle/integrations/mattermost.py` — MM client
@@ -526,17 +526,10 @@ Adding a new column or table:
 4. Commit both the model change and the revision
 5. On the next app start, `_ensure_schema()` applies `upgrade head` automatically
 
-DB-portable conventions (Waggle must run on SQLite *and* Postgres):
+DB conventions:
 - `DateTime(timezone=True)` for all datetimes
-- `JSON` for JSON columns (no Postgres `JSONB` in models)
-- Partial indexes: provide both `sqlite_where=` and `postgresql_where=`
-  (see `models/outgoing_post.py`)
-- No `PRAGMA`, no SQLite-only `INSERT OR IGNORE`, no `RETURNING` tricks that
-  differ per dialect
-- CI runs both backends in parallel: `backend-test` (SQLite, in-memory, parallel
-  with `-n auto`) and `backend-test-postgres` (Postgres 16, sequential)
 
-Running a Postgres test locally:
+Running the tests locally:
 ```bash
 podman compose -f compose.dev.yaml up -d postgres
 WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle \
@@ -555,12 +548,16 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 - `cd frontend && npm run typecheck && npm run build` (`npm run typecheck` is
   `vue-tsc`; plain `npx tsc --noEmit` skips `.vue` templates and passes anything)
-- `cd backend && uv run pytest -x -q`
+- `cd backend && uv run pytest -x -q` - needs Postgres running
+  (`podman compose -f compose.dev.yaml up -d postgres`); there is no fallback
+  database
 - `just test` does both via the Justfile
 - `just coverage` for backend (term/html/xml) + frontend
   (text/html/lcov/json-summary). Reports in `backend/htmlcov/` and
   `frontend/coverage/`.
-- CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every push/PR
+- CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every push/PR, one
+  `backend-test` job on Postgres with `-n auto` (1667 tests, ~90s serial /
+  ~14s parallel)
 
 ## Gotchas (session learnings)
 

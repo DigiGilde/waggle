@@ -26,7 +26,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 
+from tests.conftest import test_schema_name as schema_name
 from waggle.crypto import encrypt_token
 from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
@@ -43,8 +45,10 @@ async def shared_session():
 
     from waggle.db import get_engine
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     factory = get_session_factory()
@@ -52,7 +56,7 @@ async def shared_session():
         yield s
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
 
@@ -599,8 +603,10 @@ async def test_audit_purge_loop_runs_once_and_cancels(
     from waggle.db import get_engine
     from waggle.models import Base
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     purge_calls = {"n": 0}
@@ -627,6 +633,8 @@ async def test_audit_purge_loop_runs_once_and_cancels(
         await task
     assert purge_calls["n"] >= 2
 
+    async with engine.begin() as conn:
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
     get_settings.cache_clear()
@@ -685,8 +693,10 @@ async def test_run_audit_purge_once_returns_deleted_count(
     get_settings.cache_clear()
     reset_engine_for_tests()
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     # Seed one stale event.
@@ -703,6 +713,8 @@ async def test_run_audit_purge_once_returns_deleted_count(
     deleted = await cleanup_runner.run_audit_purge_once()
     assert deleted == 1
 
+    async with engine.begin() as conn:
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
     get_settings.cache_clear()
@@ -733,8 +745,10 @@ async def test_orphan_file_sweep_reaps_only_old_unreferenced_refs(
     get_settings.cache_clear()
     reset_engine_for_tests()
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     factory = get_session_factory()
@@ -790,6 +804,9 @@ async def test_orphan_file_sweep_reaps_only_old_unreferenced_refs(
     with pytest.raises(outgoing_files.FileNotFoundLocalError):
         outgoing_files.stat_ref(old_orphan.ref, "sweep-sub-user")
 
+    async with engine.begin() as conn:
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+    await engine.dispose()
     reset_engine_for_tests()
 
 
@@ -806,8 +823,10 @@ async def test_orphan_file_sweep_removes_an_ownerless_dir(monkeypatch, tmp_path)
     monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
     get_settings.cache_clear()
     reset_engine_for_tests()
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     from pathlib import Path
@@ -826,6 +845,9 @@ async def test_orphan_file_sweep_removes_an_ownerless_dir(monkeypatch, tmp_path)
 
     assert removed == 1
     assert not ref_dir.is_dir()
+    async with engine.begin() as conn:
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+    await engine.dispose()
     reset_engine_for_tests()
 
 

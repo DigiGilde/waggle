@@ -13,7 +13,7 @@ Covers:
   exited via CancelledError on the second iteration.
 - trigger_provider_sync: success + exception swallowed.
 - _ensure_user_id_columns / _migrate_settings_singleton: exercise the legacy
-  table migrations on a hand-rolled SQLite DB.
+  table migrations on a hand-rolled schema.
 - lifespan: starts and stops cleanly; runs the full schema bootstrap on
   a fresh DB.
 """
@@ -435,7 +435,7 @@ async def test_trigger_account_sync_swallows_exceptions(session, user_id, monkey
 async def _patched_lifespan_context(monkeypatch):
     """Common setup for lifespan tests: bypass the Alembic-backed _ensure_schema
     + _cleanup_interrupted_logs so we can drive the loop-handle bookkeeping
-    against the conftest in-memory SQLite without needing a real migration run.
+    against the conftest schema without needing a real migration run.
     """
     started = {"sync": 0, "cleanup": 0, "scheduled": 0}
     forever = asyncio.Event()

@@ -83,11 +83,10 @@ async def purge_completed_cards(
         ~has_live_post,
     )
     candidates = list((await session.execute(q)).scalars().all())
-    # Trimming in Python rather than SQL: TRIM semantics differ between
-    # SQLite and Postgres and this set is already small. The batch is capped
-    # after that filter, not in SQL: a noted card is never deletable, so a
-    # SQL LIMIT could hand back the same spared rows on every sweep and stall
-    # the purge behind them.
+    # Trimming in Python rather than SQL: this set is already small. The batch
+    # is capped after that filter, not in SQL: a noted card is never deletable,
+    # so a SQL LIMIT could hand back the same spared rows on every sweep and
+    # stall the purge behind them.
     rows = [c for c in candidates if not (c.notes or "").strip()][:limit]
     if not rows:
         return 0, set()

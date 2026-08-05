@@ -46,7 +46,7 @@ def test_stage_future_bubble_up_returns_bubble_up() -> None:
 
 
 def test_stage_future_bubble_up_with_naive_datetime_returns_bubble_up() -> None:
-    """SQLite drops tzinfo; the property must re-attach UTC before comparing."""
+    """A naive value must still compare: the property re-attaches UTC first."""
     future_naive = (datetime.now(UTC) + timedelta(hours=2)).replace(tzinfo=None)
     card = _make_card(track="inbox", bubble_up_at=future_naive)
     assert card.stage == "bubble-up"

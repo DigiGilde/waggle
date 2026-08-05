@@ -54,8 +54,8 @@ class OutgoingPost(Base):
     __table_args__ = (
         # Idempotency: dedupe POSTs with the same (user_id, idempotency_key). Keyed on
         # user_id, not card_id, so a new message (card_id IS NULL) still dedupes:
-        # NULLs compare distinct in SQLite and Postgres, so a card_id-based key would
-        # silently let a double-submit through.
+        # NULLs compare distinct, so a card_id-based key would silently let a
+        # double-submit through.
         UniqueConstraint("user_id", "idempotency_key", name="ux_outgoing_idempotency"),
         # Only a row about to send (scheduled/sending) must have a target and a
         # route. A draft may have neither (compose-first flow), and a terminal row
@@ -76,8 +76,8 @@ class OutgoingPost(Base):
         # token sends it. The tick-loop runs outside the request path and has no
         # require_user guard rail; these constraints are the isolation. They also
         # subsume the single-column FKs on the columns themselves, which stay:
-        # dropping the unnamed card_id one is extra SQLite batch-migration surface
-        # for no behavioural gain (see revision d9126cb3b4d3).
+        # dropping the unnamed card_id one is an extra migration for no
+        # behavioural gain (see revision d9126cb3b4d3).
         # NULL columns skip the check (MATCH SIMPLE), so a row without an account -
         # or, from the new message on, without a card - does not violate these.
         ForeignKeyConstraint(
@@ -167,13 +167,11 @@ class OutgoingPost(Base):
     )
 
 
-# Partial unique index: at most one draft per card. Both SQLite and Postgres
-# support WHERE-clauses on indices but expose them via dialect-specific kwargs.
+# Partial unique index: at most one draft per card.
 Index(
     "ux_outgoing_one_draft_per_card",
     OutgoingPost.card_id,
     unique=True,
-    sqlite_where=OutgoingPost.state == STATE_DRAFT,
     postgresql_where=OutgoingPost.state == STATE_DRAFT,
 )
 

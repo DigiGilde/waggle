@@ -58,70 +58,9 @@ jobs:
         run: uvx pre-commit run --all-files --show-diff-on-failure
 
   backend-test:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Cache uv packages
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: ~/.cache/uv
-          key: uv-${{ runner.os }}-${{ hashFiles('backend/uv.lock') }}
-          restore-keys: uv-${{ runner.os }}-
-
-      - name: Install uv (pinned binary, sha256-verified)
-        run: |
-          set -euo pipefail
-          tmp="$(mktemp -d)"
-          f="uv-x86_64-unknown-linux-gnu.tar.gz"
-          curl -sSL -o "$tmp/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
-          echo "${UV_SHA256}  $tmp/$f" | sha256sum -c -
-          tar xzf "$tmp/$f" -C "$tmp"
-          mkdir -p "$HOME/.local/bin"
-          install -m755 "$tmp/uv-x86_64-unknown-linux-gnu/uv" "$tmp/uv-x86_64-unknown-linux-gnu/uvx" "$HOME/.local/bin/"
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-          rm -rf "$tmp"
-
-      - name: Sync deps
-        run: uv sync
-
-      - name: ty (type-check production code)
-        run: uv run ty check
-
-      - name: Pytest (SQLite, in-memory, parallel) with 100% coverage gate
-        # fail_under=100 lives in pyproject.toml [tool.coverage.report].
-        # Coverage drops below 100% -> the job fails.
-        # -v prints test names + outcomes so a CI failure shows the offending
-        # test in the log even when the runner UI doesn't expose stderr.
-        run: |
-          uv run pytest -n auto -v --tb=short \
-            --cov=waggle --cov-report=term --cov-report=xml \
-            --junitxml=junit.xml
-
-      - name: Upload coverage XML
-        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
-        if: always()
-        with:
-          name: backend-coverage
-          path: backend/coverage.xml
-          if-no-files-found: warn
-
-      - name: Upload junit XML (failure diagnostics)
-        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
-        if: always()
-        with:
-          name: backend-junit
-          path: backend/junit.xml
-          if-no-files-found: warn
-
-  backend-test-postgres:
-    # Same suite as backend-test but with a real Postgres backend, to catch
-    # SQLite-only behaviour (datetime tz coercion, JSON column quirks, partial
-    # indexes etc). Runs sequentially because tests share a single DB and
-    # create/drop the schema in setup/teardown.
+    # Runs the full backend suite against Postgres, the only supported
+    # database. Each xdist worker owns its own schema (tests/conftest.py),
+    # so the run is parallel even though there is a single Postgres instance.
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -155,8 +94,8 @@ jobs:
           done
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE USER waggle WITH PASSWORD 'waggle' SUPERUSER;\""
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE DATABASE waggle OWNER waggle;\""
-          # Own database for the Alembic run: the migration test creates the schema
-          # itself and must not race the suite's create_all/drop_all.
+          # Connection target for the Alembic run: the migration tests only issue
+          # CREATE DATABASE over it, one throwaway database per test.
           su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE DATABASE waggle_migrations OWNER waggle;\""
 
       - name: Cache uv packages
@@ -182,19 +121,44 @@ jobs:
       - name: Sync deps
         run: uv sync
 
-      - name: Pytest (Postgres, sequential)
+      - name: ty (type-check production code)
+        run: uv run ty check
+
+      - name: Pytest (Postgres, parallel) with 100% coverage gate
+        # fail_under=100 lives in pyproject.toml [tool.coverage.report].
+        # Each xdist worker owns a test_gwN schema (tests/conftest.py), so
+        # parallel runs do not see each other's tables.
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
-        run: uv run pytest
+        run: |
+          uv run pytest -n auto -v --tb=short \
+            --cov=waggle --cov-report=term --cov-report=xml \
+            --junitxml=junit.xml
 
       - name: Alembic migrations against Postgres
-        # test_migrations.py defaults to a throwaway SQLite file. Point it at a real
-        # Postgres so the batch-mode difference is exercised: SQLite rebuilds the
-        # table, Postgres emits ALTER TABLE. A revision can pass on one and fail on
-        # the other, and this migration runs at application startup.
+        # The migration tests create a database per test on the server this URL
+        # points at. Their own database keeps that out of the suite database, which
+        # the previous step is still using.
         env:
+          WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
           WAGGLE_TEST_MIGRATION_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle_migrations
         run: uv run pytest tests/integration/test_migrations.py -v
+
+      - name: Upload coverage XML
+        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
+        if: always()
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: warn
+
+      - name: Upload junit XML (failure diagnostics)
+        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
+        if: always()
+        with:
+          name: backend-junit
+          path: backend/junit.xml
+          if-no-files-found: warn
 
   frontend-test:
     runs-on: ubuntu-latest
@@ -239,6 +203,32 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Install postgresql server natively on the runner. We tried both
+      # services: (health-check times out - Forgejo runner's network bridging
+      # for service containers does not seem to wire up reliably) and
+      # `docker run` (cannot reach docker socket from the job). Native install
+      # works on the ubuntu-latest runner image and avoids the docker layer.
+      #
+      # Random high port because the runner shares network=host with concurrent
+      # jobs, and 5432 is already used by a sibling postgres container on the
+      # host machine.
+      - name: Install + start Postgres on random port
+        run: |
+          PG_PORT=$((15500 + RANDOM % 500))
+          echo "PG_PORT=$PG_PORT" >> $GITHUB_ENV
+          apt-get update -qq
+          apt-get install -y -qq postgresql
+          PG_VERSION=$(ls /etc/postgresql)
+          sed -i "s/^port = .*/port = $PG_PORT/" /etc/postgresql/$PG_VERSION/main/postgresql.conf
+          pg_ctlcluster $PG_VERSION main restart
+          for _ in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p "$PG_PORT" >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          su -s /bin/bash postgres -c "psql -p $PG_PORT -c \"CREATE USER waggle WITH PASSWORD 'waggle' SUPERUSER;\""
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
@@ -291,6 +281,11 @@ jobs:
         # uses network=host with capacity=2) don't collide on the default
         # 18190 - that produced "address already in use" failures whenever
         # two PRs were CI'd in parallel.
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ env.PG_PORT }}
+          PGUSER: waggle
+          PGPASSWORD: waggle
         run: WAGGLE_E2E_PORT=$((18000 + RANDOM % 1000)) npx playwright test
 
   release-scripts:

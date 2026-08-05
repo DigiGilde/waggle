@@ -31,7 +31,6 @@ async def test_audit_event_persists_to_db(session) -> None:
     await session.refresh(event)
     assert event.id is not None
     assert event.occurred_at is not None
-    # SQLite strips tzinfo on read-back; we just verify the value was set.
     assert isinstance(event.occurred_at, datetime)
 
 

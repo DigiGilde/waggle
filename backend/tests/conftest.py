@@ -1,4 +1,4 @@
-"""Pytest fixtures: test settings + async in-memory SQLite engine."""
+"""Pytest fixtures: test settings + async Postgres engine, one schema per worker."""
 
 import asyncio
 import base64
@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 # Settings env must be set before importing our modules (BaseSettings reads on init).
 os.environ.setdefault("WAGGLE_ENVIRONMENT", "test")
@@ -17,7 +17,19 @@ os.environ.setdefault(
     "WAGGLE_SECRET_KEY",
     base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("="),
 )
-os.environ.setdefault("WAGGLE_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+# Tests run on Postgres only. A schema per xdist worker keeps parallel runs
+# isolated and puts the request-path engine on a non-public search_path, like
+# ZAD does in production. The Alembic path is not covered by that: env.py
+# builds its own engine from the ini section and ignores DATABASE_SCHEMA.
+_DEFAULT_TEST_DSN = "postgresql+asyncpg://waggle:waggle@localhost:5432/waggle"
+os.environ.setdefault("WAGGLE_DATABASE_URL", _DEFAULT_TEST_DSN)
+
+
+def test_schema_name() -> str:
+    return f"test_{os.environ.get('PYTEST_XDIST_WORKER', 'gw0')}"
+
+
+os.environ["DATABASE_SCHEMA"] = test_schema_name()
 # Pin allowed-origins so the integration TestClient's "Origin: localhost:5173"
 # header is accepted regardless of whatever .env the developer's checkout
 # carries. Without this, anyone with a non-default WAGGLE_ALLOWED_ORIGINS in
@@ -38,16 +50,19 @@ def event_loop():
 @pytest_asyncio.fixture
 async def session() -> AsyncIterator:
     from waggle.config import get_settings
-    from waggle.db import get_session_factory, reset_engine_for_tests
+    from waggle.db import get_engine, get_session_factory, reset_engine_for_tests
     from waggle.models import Base
 
     get_settings.cache_clear()
     reset_engine_for_tests()
 
-    from waggle.db import get_engine
-
+    schema = test_schema_name()
     engine = get_engine()
+
+    # search_path may point at a schema that does not exist yet; Postgres
+    # tolerates that, so the CREATE SCHEMA can run over the same connection.
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     factory = get_session_factory()
@@ -55,7 +70,7 @@ async def session() -> AsyncIterator:
         yield s
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
 
@@ -93,11 +108,9 @@ def secret_key_bytes() -> bytes:
 
 
 # ---------------------------------------------------------------------------
-# Dialect-portable FK toggle for tests that need to detach a row across an
-# enforced foreign-key boundary (e.g. delete the User row but keep its
-# OidcSession around to drive a deps.py:113 "user not found" code path).
-# SQLite uses PRAGMA, Postgres uses session_replication_role; both require
-# the test user to be a SUPERUSER on Postgres - the CI job grants that.
+# Detach a row across an enforced foreign-key boundary (e.g. delete the User
+# row but keep its OidcSession around to drive a deps.py:113 "user not found"
+# code path). Requires the test role to be SUPERUSER; the CI job grants that.
 # ---------------------------------------------------------------------------
 
 
@@ -109,22 +122,15 @@ async def fk_checks_disabled(session):
         async with fk_checks_disabled(session):
             await session.execute(text("DELETE FROM users WHERE id = :uid"), ...)
             await session.commit()
-    """
-    from sqlalchemy import text
 
-    bind = session.get_bind()
-    dialect = bind.dialect.name
-    if dialect == "sqlite":
-        await session.execute(text("PRAGMA foreign_keys=OFF"))
-        try:
-            yield
-        finally:
-            await session.execute(text("PRAGMA foreign_keys=ON"))
-    elif dialect == "postgresql":
-        await session.execute(text("SET session_replication_role = 'replica'"))
-        try:
-            yield
-        finally:
-            await session.execute(text("SET session_replication_role = 'origin'"))
-    else:  # pragma: no cover - we only run on sqlite + postgres in CI
-        raise RuntimeError(f"fk_checks_disabled: unsupported dialect {dialect!r}")
+    SET is session-scoped, not transaction-scoped: the restoring SET runs in a
+    fresh implicit transaction, so a rollback would hand a connection with FK
+    triggers still off back to the pool. Contained today only because the
+    session fixture disposes the engine per test - a TRUNCATE-based fixture
+    that reuses connections would lose that containment.
+    """
+    await session.execute(text("SET session_replication_role = 'replica'"))
+    try:
+        yield
+    finally:
+        await session.execute(text("SET session_replication_role = 'origin'"))

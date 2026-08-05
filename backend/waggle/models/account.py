@@ -27,8 +27,8 @@ class ConnectedAccount(Base):
     )
     provider: Mapped[str] = mapped_column(String(16), nullable=False)
     # Server-instance URL. Promoted out of `meta` so it can carry the
-    # uniqueness constraint (one account per provider+server) portably —
-    # a JSON-expression unique index is not portable across SQLite/Postgres.
+    # uniqueness constraint (one account per provider+server) as a plain
+    # column index instead of a JSON-expression index.
     base_url: Mapped[str] = mapped_column(String(512), nullable=False)
     token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     meta: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

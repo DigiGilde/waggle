@@ -3,7 +3,7 @@
 Cover: validation, draft CRUD, scheduled CRUD, idempotency dedupe + race,
 file-ref reconciliation, wipe_done, helpers.
 
-Tests run against the in-memory async SQLite engine via the `session` fixture.
+Tests run against Postgres via the `session` fixture.
 On-disk files are fully mocked - we don't touch real outgoing_files paths.
 """
 
@@ -102,8 +102,7 @@ def test_ensure_utc_attaches_tz() -> None:
 
 
 def test_ensure_utc_converts_non_utc_offset() -> None:
-    """An aware +02:00 value must be converted, not stored as wall-clock: the
-    SQLite DATETIME bind drops tzinfo without converting."""
+    """An aware +02:00 value must be converted to UTC, not stored as wall-clock."""
     plus_two = datetime(2026, 8, 1, 14, 0, 0, tzinfo=timezone(timedelta(hours=2)))
     out = ops._ensure_utc(plus_two)
     assert out.tzinfo is UTC
@@ -253,7 +252,7 @@ async def test_scheduled_at_with_non_utc_offset_round_trips_as_utc(
 ) -> None:
     """Regression: an aware +02:00 scheduled_at must round-trip through the DB
     as the intended UTC instant on both create and reschedule. Unconverted, the
-    SQLite DATETIME bind stores the wall-clock and the row fires hours off."""
+    row fires hours off."""
     _stub_stat_ref(monkeypatch, {})
     card = await _make_card(session, user_id)
     plus_two = timezone(timedelta(hours=2))
@@ -277,7 +276,7 @@ async def test_scheduled_at_with_non_utc_offset_round_trips_as_utc(
     def _stored() -> datetime:
         row_at = row.scheduled_at
         assert row_at is not None
-        # SQLite reads back naive; the runner's convention is naive == UTC.
+        # The runner's convention is naive == UTC.
         return row_at if row_at.tzinfo is not None else row_at.replace(tzinfo=UTC)
 
     session.expire_all()
@@ -472,7 +471,7 @@ async def test_create_scheduled_integrity_error_with_key_re_fetches(
         competitor_id = competitor.id
 
     # The dedupe lookup in our `session` will find the competitor (since
-    # both share the in-memory SQLite db), so create_scheduled returns it
+    # both share the same database), so create_scheduled returns it
     # via the dedupe path - which still exercises the same return-existing
     # branch we want.
     op = await ops.create_scheduled(

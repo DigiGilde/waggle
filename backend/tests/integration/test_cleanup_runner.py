@@ -7,7 +7,9 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest_asyncio
+from sqlalchemy import text
 
+from tests.conftest import test_schema_name as schema_name
 from waggle.crypto import encrypt_token
 from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
@@ -18,7 +20,7 @@ from waggle.services import cleanup_runner
 @pytest_asyncio.fixture
 async def shared_session():
     """Override session that uses a real engine so cleanup_runner's own
-    session_scope() opens against the same in-memory DB the test sees.
+    session_scope() opens against the same DB the test sees.
 
     cleanup_runner intentionally creates its own sessions (one per phase),
     so we cannot just use the per-test `session` fixture - it would not
@@ -33,8 +35,10 @@ async def shared_session():
 
     from waggle.db import get_engine
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     factory = get_session_factory()
@@ -42,7 +46,7 @@ async def shared_session():
         yield s
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
 
@@ -185,7 +189,7 @@ async def test_tick_skips_cards_scheduled_in_the_future(
 
 
 def _to_aware(dt: datetime) -> datetime:
-    """SQLite drops timezone on read - re-attach UTC for comparisons."""
+    """Re-attach UTC so a naive value still compares."""
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 

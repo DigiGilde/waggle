@@ -85,6 +85,18 @@ async def test_patch_card_bubble_up_set_and_clear(session, user_id, logged_in_cl
     assert body["is_bubbled"] is False
 
 
+async def test_patch_card_bubble_up_with_naive_datetime(session, user_id, logged_in_client) -> None:
+    """Naive bubble_up_at (no offset) from API input is normalized to UTC."""
+    card = await _seed_card(session, user_id)
+    naive_bubble = "2030-01-01T10:00:00"
+    r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"bubble_up_at": naive_bubble})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["bubble_up_at"] is not None
+    assert body["bubble_up_at"].endswith("Z"), "bubble_up_at must be serialized with Z suffix"
+    assert body["is_bubbled"] is True
+
+
 async def test_reading_list_is_bubbled_derived_from_server_now(
     session, user_id, logged_in_client
 ) -> None:

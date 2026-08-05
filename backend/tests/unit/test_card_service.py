@@ -705,7 +705,7 @@ async def test_cancel_cleanup_reading_list_unread_reverts(
 async def test_cancel_cleanup_handles_naive_scheduled_at(
     session: AsyncSession, user_id: str
 ) -> None:
-    """SQLite drops tzinfo on read; comparison must still succeed."""
+    """A naive input value must still compare without raising."""
     naive_scheduled = (datetime.now(UTC) + timedelta(seconds=10)).replace(tzinfo=None)
     snap = {"track": "inbox", "started_at": None}
     card = await _add_card(

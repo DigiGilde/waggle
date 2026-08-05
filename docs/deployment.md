@@ -164,7 +164,23 @@ Env-vars (ZAD injecteert de gemarkeerde automatisch via service-binding):
 | `WAGGLE_DRY_RUN` | `0` voor productie (niet de Containerfile-default `1`). Let op: de bewaartermijn-sweep draait bewust ook met `1`, dus ook een dry-run-omgeving ruimt oude berichten en kaarten op | Ons |
 | `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Plafond op geparkeerde bijlagen per gebruiker; default 1 GB | Ons (alleen zetten als je wilt afwijken) |
 | `WAGGLE_AUDIT_RETENTION_DAYS` | Bewaartermijn van `audit_events` in dagen; default 90. De nachtelijke `audit_purge`-loop verwijdert oudere rijen | Ons (alleen zetten als je wilt afwijken) |
-| `WAGGLE_DATA_DIR` | Map voor runtime-data (geparkeerde bijlagen; ook de SQLite-db als die gebruikt wordt). Default `./data` -> `/app/data` onder `WORKDIR`. Zet gelijk aan het mountpad van het volume | Ons (alleen zetten bij een ander mountpad dan `/app/data`) |
+| `WAGGLE_DATA_DIR` | Map voor runtime-data (geparkeerde bijlagen). Default `./data` -> `/app/data` onder `WORKDIR`. Zet gelijk aan het mountpad van het volume | Ons (alleen zetten bij een ander mountpad dan `/app/data`) |
+
+### Postgres-versie
+
+**Productie draait Postgres 17.** ZAD zet Postgres neer met CloudNativePG; de
+basis-`Cluster` staat op `ghcr.io/cloudnative-pg/postgresql:17` en de
+productie-overlay `odcn` patcht storage, PDB en resources, maar niet de image.
+Bron: `RijksICTGilde/RIG-Cluster`, bestand
+`infrastructure/bootstrap/infrastructure/postgresql/database/base/cluster.yaml`.
+
+`compose.dev.yaml` pint dezelfde major, zodat lokaal testen van migraties
+representatief is. Wijkt ZAD ooit af, dan is dat de plek om mee te bewegen.
+
+Het is een gedeelde instance: Keycloak, Forgejo, OPI en alle project- en
+PR-databases staan erop, met 2Gi geheugen en 2 CPU. Een migratie die een tabel
+herschrijft, houdt de lock op onze eigen tabellen en raakt andere tenants niet,
+maar CPU en I/O zijn wel gedeeld - plan een zware migratie buiten piekmomenten.
 
 ## Persistent volume voor runtime-data
 

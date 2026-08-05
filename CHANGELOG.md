@@ -189,6 +189,10 @@ gedocumenteerd.
 - Hoeken zijn overal gelijk: kaarten, vensters, menu's en zwevende panelen zijn
   even rond, knoppen en velden houden hun eigen maat. Sommige menu's en
   popovers waren nog vierkant.
+- Waggle draait nu alleen nog op Postgres; de SQLite-optie is vervallen. Dit
+  maakt tijdzone-bewuste datums, JSONB en database-validatie mogelijk. Een
+  andere database-URL dan `postgresql+asyncpg://` wordt bij het starten
+  geweigerd, en een URL uit `backend/.env` werkt weer.
 
 ## [v2026.7.24]
 

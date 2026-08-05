@@ -38,7 +38,6 @@ class CardRead(BaseModel):
 
     @classmethod
     def from_card(cls, card: Card, now: datetime | None = None) -> "CardRead":
-        # SQLite drops tzinfo on read; reattach UTC before comparing.
         ref_now = now if now is not None else datetime.now(UTC)
         bubble_at = card.bubble_up_at
         if bubble_at is not None and bubble_at.tzinfo is None:

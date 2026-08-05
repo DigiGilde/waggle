@@ -8,10 +8,8 @@ from waggle.config import Settings
 def test_settings_loads_from_env() -> None:
     s = Settings()
     assert s.environment == "test"
-    # Whatever WAGGLE_DATABASE_URL points at must look like a real URL with a
-    # driver. Don't pin to sqlite here — CI runs the same suite against
-    # Postgres to catch portability bugs.
-    assert "://" in s.database_url
+    # Postgres is the only supported database, so the driver is pinned.
+    assert s.database_url.startswith("postgresql+asyncpg://")
     assert s.secret_key.get_secret_value()
 
 
@@ -66,24 +64,6 @@ def _clear_zad_pg_env() -> dict[str, str]:
 def _restore_env(saved: dict[str, str]) -> None:
     for key, value in saved.items():
         os.environ[key] = value
-
-
-def test_database_url_defaults_to_sqlite_under_data_dir() -> None:
-    """Without WAGGLE_DATABASE_URL or the ZAD binding, the SQLite file follows data_dir."""
-    saved_url = os.environ.pop("WAGGLE_DATABASE_URL", None)
-    saved_pg = _clear_zad_pg_env()
-    saved_data_dir = os.environ.pop("WAGGLE_DATA_DIR", None)
-    os.environ["WAGGLE_DATA_DIR"] = "/data"
-    try:
-        s = Settings()
-        assert s.database_url == "sqlite+aiosqlite:////data/waggle.db"
-    finally:
-        os.environ.pop("WAGGLE_DATA_DIR", None)
-        if saved_data_dir is not None:
-            os.environ["WAGGLE_DATA_DIR"] = saved_data_dir
-        _restore_env(saved_pg)
-        if saved_url is not None:
-            os.environ["WAGGLE_DATABASE_URL"] = saved_url
 
 
 def test_database_url_built_from_zad_service_binding() -> None:

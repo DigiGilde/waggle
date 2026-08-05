@@ -26,7 +26,7 @@ def _settings(
     *,
     environment: str = "development",
     flag: bool = True,
-    db_url: str = "sqlite+aiosqlite:///:memory:",
+    db_url: str = "postgresql+asyncpg://waggle:waggle@localhost:5432/waggle",
 ) -> _FakeSettings:
     return _FakeSettings(environment=environment, dev_synthetic_auth=flag, database_url=db_url)
 
@@ -53,8 +53,9 @@ def test_guard_refuses_when_neither_dev_nor_flag():
         _assert_safe_target(_settings(environment="test", flag=False))
 
 
-def test_guard_allows_local_sqlite():
-    _assert_safe_target(_settings(db_url="sqlite+aiosqlite:///:memory:"))
+def test_guard_refuses_sqlite():
+    with pytest.raises(typer.Exit):
+        _assert_safe_target(_settings(db_url="sqlite+aiosqlite:///:memory:"))
 
 
 def test_guard_allows_localhost_postgres():
@@ -195,7 +196,7 @@ def test_dev_seed_main_entrypoint(monkeypatch):
 
 def test_guard_refuses_production_db_url_via_env(monkeypatch):
     """_assert_safe_target refuses a URL containing 'production' in the db path."""
-    s = _settings(db_url="sqlite+aiosqlite:///data/production.db")
+    s = _settings(db_url="postgresql+asyncpg://waggle:waggle@localhost:5432/production-db")
     with pytest.raises(typer.Exit):
         _assert_safe_target(s)
 

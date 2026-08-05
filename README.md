@@ -21,7 +21,7 @@ Persoonlijk command-centrum voor bewaarde Mattermost-berichten.
 >   of "pas-toe-of-leg-uit"-standaarden van Forum Standaardisatie.
 > - **Beheer**: geen formeel beheer, geen SLA, geen supportkanaal, geen
 >   garantie op continuïteit. Kan zonder aankondiging stoppen of breken.
-> - **Architectuur**: single-user, SQLite, lokale deploy. Geen schaalbaarheid,
+> - **Architectuur**: single-user, lokale deploy. Geen schaalbaarheid,
 >   geen hoogbeschikbaarheid, geen audit-logging, geen rolgebaseerde toegang.
 >
 > Gebruik uitsluitend op eigen risico en voor verkennende doeleinden.
@@ -46,7 +46,7 @@ Persoonlijk command-centrum voor bewaarde Mattermost-berichten.
 
 ## Architectuur
 
-- **Backend**: Python 3.13 + FastAPI + SQLAlchemy async + Postgres (prod) / SQLite (dev default).
+- **Backend**: Python 3.13 + FastAPI + SQLAlchemy async + Postgres (dev en prod).
   Tokens versleuteld at rest met Fernet (HKDF-domain-separated key).
   Auth via signed session-cookie. Rate-limit + Origin-check als CSRF-bescherming.
 - **Frontend**: Vue 3.5 (Composition API + `<script setup>`) + Vite + TypeScript +
@@ -56,6 +56,10 @@ Persoonlijk command-centrum voor bewaarde Mattermost-berichten.
   `asyncio.Lock`. Default interval 5 min (instelbaar 1-60 min).
 
 ## Dev-quickstart
+
+Vereist: Postgres draait (zie "Lokale dev-stack" hieronder) en
+`WAGGLE_DATABASE_URL` staat in `.env` - de backend heeft geen fallback-database
+en start niet zonder.
 
 ```bash
 # Backend
@@ -89,9 +93,9 @@ just urls
 
 - **Keycloak** (port 8082) - OIDC-provider met het `waggle-dev`-realm
   pre-geladen. Vervangt het externe ZAD-Keycloak voor offline-werken.
-- **Postgres 17** (port 5432) - dezelfde engine die op ZAD draait.
-  De default voor lokale tests blijft SQLite; gebruik Postgres als je
-  productie-paritair wilt testen of `WAGGLE_DATABASE_URL` instelt.
+- **Postgres 17** (port 5432) - dezelfde engine die op ZAD draait. Vereist:
+  de backend heeft geen fallback-database en start niet zonder
+  `WAGGLE_DATABASE_URL`.
 
 We werken met **podman compose** (zelfde compose-spec als docker, geen
 daemon-vereiste). `docker compose` werkt overigens ook.
@@ -100,8 +104,8 @@ daemon-vereiste). `docker compose` werkt overigens ook.
 # Start de hele stack (Keycloak + Postgres)
 podman compose -f compose.dev.yaml up -d
 
-# Of alleen Keycloak (Postgres niet nodig als je SQLite blijft gebruiken)
-podman compose -f compose.dev.yaml up -d keycloak
+# Of alleen Postgres (nodig om de backend te starten of tests te draaien)
+podman compose -f compose.dev.yaml up -d postgres
 
 # Default bindt Keycloak aan localhost:8082, Postgres aan localhost:5432.
 # Andere host of poort? Zet KC_HOSTNAME, KC_PORT of PG_PORT als shell-env.

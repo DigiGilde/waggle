@@ -36,7 +36,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 
+from tests.conftest import test_schema_name as schema_name
 from waggle.crypto import encrypt_token
 from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
@@ -66,8 +68,10 @@ async def shared_session(tmp_path, monkeypatch):
 
     from waggle.db import get_engine
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     factory = get_session_factory()
@@ -75,7 +79,7 @@ async def shared_session(tmp_path, monkeypatch):
         yield s
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
 
@@ -1188,7 +1192,7 @@ async def test_mark_card_done_reading_list_already_completed(shared_session, use
     await scheduled_runner._mark_card_done_after_send(card.id)
 
     await shared_session.refresh(card)
-    # Idempotent: completed_at unchanged (modulo SQLite tzinfo drop).
+    # Idempotent: completed_at unchanged.
     assert _to_aware(card.completed_at) == _to_aware(already)
 
 

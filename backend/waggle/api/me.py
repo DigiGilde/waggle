@@ -206,8 +206,6 @@ async def import_data(
     # handler runs, so this is the case under FastAPI). The savepoint releases
     # into the outer transaction; that outer transaction needs an explicit
     # commit, otherwise FastAPI's session.close() rolls everything back.
-    # Visible on Postgres; SQLite's savepoint behaviour with StaticPool happens
-    # to persist the write anyway, which is why this slipped through.
     if not dry_run:
         await session.commit()
     return result.model_dump()

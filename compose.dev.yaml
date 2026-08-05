@@ -20,8 +20,8 @@
 #
 # Backend points at Postgres via:
 #   WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle
-# SQLite remains the default when WAGGLE_DATABASE_URL is unset, so quick
-# experiments without compose still work.
+# This is required: there is no fallback database. The test suite uses the
+# same DSN and gives each xdist worker its own test_gwN schema.
 #
 # Admin console: http://${KC_HOSTNAME:-localhost}:${KC_PORT:-8082}/admin/master/console/
 # Realm discovery: http://${KC_HOSTNAME:-localhost}:${KC_PORT:-8082}/realms/waggle-dev/.well-known/openid-configuration

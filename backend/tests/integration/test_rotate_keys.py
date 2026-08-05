@@ -54,7 +54,7 @@ async def test_rotate_keys_re_encrypts_all_tokens(session):
     await session.commit()
 
     # Call the async helper directly - both test and helper share the same
-    # singleton session factory (in-memory SQLite, StaticPool).
+    # singleton session factory.
     await _rotate_keys_async(old_key, new_key)
 
     # Verify: rows are now decryptable with the new key only.

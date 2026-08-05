@@ -7,7 +7,7 @@ describe('formatDateLong', () => {
     expect(formatDateLong('2026-06-19T14:23:11+00:00')).toBe('19 juni 2026');
   });
 
-  it('accepts a naive timestamp (SQLite stores no offset)', () => {
+  it('accepts a naive timestamp (no offset)', () => {
     expect(formatDateLong('2026-06-19T14:23:11.123456')).toBe('19 juni 2026');
   });
 

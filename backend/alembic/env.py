@@ -20,8 +20,8 @@ from waggle.models import Base  # registers all models on Base.metadata
 config = context.config
 
 # Override the URL from alembic.ini with whatever waggle is configured for.
-# This is what makes `alembic upgrade head` work transparently against
-# SQLite (default) or Postgres (compose / ZAD) without editing alembic.ini.
+# This is what makes `alembic upgrade head` work against the configured
+# database (compose / ZAD) without editing alembic.ini.
 config.set_main_option("sqlalchemy.url", get_settings().database_url)
 
 # fileConfig is for the standalone `alembic` CLI only. When the app runs
@@ -42,7 +42,6 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=url.startswith("sqlite"),
     )
 
     with context.begin_transaction():
@@ -50,13 +49,9 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    # Batch-mode is required on SQLite for ALTER TABLE on existing columns.
-    # On Postgres it's a no-op.
-    is_sqlite = connection.dialect.name == "sqlite"
     context.configure(
         connection=connection,
         target_metadata=target_metadata,
-        render_as_batch=is_sqlite,
     )
 
     with context.begin_transaction():

@@ -90,7 +90,9 @@ _scheduled_lock = asyncio.Lock()
 
 
 def _ensure_aware(dt: datetime | None) -> datetime | None:
-    """SQLite drops tzinfo on read; treat naive datetimes as UTC."""
+    """A naive datetime can reach here from a request body or an imported bundle
+    (`UtcDatetime` only affects serialization, so Pydantic accepts naive input);
+    treat it as UTC."""
     if dt is None:
         return None
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)

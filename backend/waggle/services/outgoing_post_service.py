@@ -625,8 +625,10 @@ async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: st
 
 
 def _ensure_utc(dt: datetime) -> datetime:
-    # Convert (not just tag) aware values: SQLite's DATETIME bind drops tzinfo
-    # without converting, so a non-UTC offset would be stored as wall-clock time.
+    # Convert (not just tag) aware values, since a non-UTC offset must not be
+    # treated as wall-clock UTC. A naive value is ours already in UTC: `UtcDatetime`
+    # only affects serialization, so Pydantic accepts a naive datetime on request
+    # bodies (and imported bundles) without complaint.
     return dt.astimezone(UTC) if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 

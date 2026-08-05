@@ -56,8 +56,8 @@ ORPHAN_SWEEP_INTERVAL_SECONDS = 86400
 RETENTION_SWEEP_INTERVAL_SECONDS = 86400
 
 # Rows one tick removes per user per category. The card purge feeds its batch
-# into an IN (...), and bind parameters are capped at 32766 on SQLite and 65535
-# on Postgres - so the first sweep of a long-lived account has to be split.
+# into an IN (...), and Postgres caps bind parameters at 65535 - so the first
+# sweep of a long-lived account has to be split.
 RETENTION_BATCH_SIZE = 2000
 
 

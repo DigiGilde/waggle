@@ -2,7 +2,6 @@
 
 Integration-fixture-dependent tests live in tests/integration/test_final_coverage.py.
 Targets the unit-level residual gaps:
-- waggle/db.py:54 + branch 43->46 - non-sqlite URL + factory-still-none guard
 - waggle/integrations/oidc.py:147, 174, 258-259 - lock-second-check + iat-future skip
 - waggle/main.py:115->140 - WAGGLE_STATIC_DIR set but path missing
 - waggle/services/import_service.py:50->46 - format_version error with non-int input
@@ -16,39 +15,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from waggle.config import get_settings
-
-# ---------------------------------------------------------------------------
-# db.py:54 + branch 43->46 - non-sqlite URL + factory-still-none guard
-# ---------------------------------------------------------------------------
-
-
-def test_db_engine_for_non_sqlite_url_skips_pragma_listener(monkeypatch) -> None:
-    """A non-sqlite URL takes the pool_pre_ping branch and skips event.listen."""
-    from waggle import db
-
-    db.reset_engine_for_tests()
-    # Patch get_settings to return a fake settings with a non-sqlite-prefixed URL.
-    fake = MagicMock()
-    fake.database_url = "postgresql+asyncpg://user:pass@db.invalid:5432/x"
-
-    listened: list = []
-
-    def fake_listen(*args, **kwargs):
-        listened.append((args, kwargs))
-
-    with (
-        patch.object(db, "get_settings", return_value=fake),
-        patch.object(db.event, "listen", side_effect=fake_listen),
-        patch.object(db, "create_async_engine", return_value=MagicMock(name="engine")),
-    ):
-        engine = db.get_engine()
-        assert engine is not None
-    # Listener should NOT be wired when URL is not sqlite.
-    assert listened == []
-    # Second call returns the memoized engine (skips the init block).
-    with patch.object(db, "create_async_engine", side_effect=AssertionError("must not re-create")):
-        assert db.get_engine() is engine
-    db.reset_engine_for_tests()
 
 
 def test_db_get_session_factory_raises_when_engine_init_fails(monkeypatch) -> None:

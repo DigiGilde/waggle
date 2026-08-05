@@ -48,7 +48,7 @@ WORKDIR /app
 # Copy venv + app from build-stage.
 COPY --from=build --chown=waggle:waggle /app /app
 
-# Runtime data directory for SQLite and outgoing-files. Created here (as root)
+# Runtime data directory for outgoing-files. Created here (as root)
 # then chowned so the non-root waggle user can write to it at runtime.
 # ZAD mounts an external volume at /app/data; this ensures the directory
 # exists for local smoke-tests that do not use a volume.

@@ -24,8 +24,9 @@ from authlib.jose import jwt as authlib_jwt
 from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives.asymmetric import rsa
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from tests.conftest import test_schema_name as schema_name
 from waggle.config import get_settings
 from waggle.crypto import encrypt_oidc_token
 from waggle.models import OidcSession, User
@@ -689,8 +690,10 @@ async def test_jti_purge_loop_runs_and_cancels(monkeypatch, tmp_path) -> None:
     get_settings.cache_clear()
     reset_engine_for_tests()
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     purge_calls = {"n": 0}
@@ -714,6 +717,8 @@ async def test_jti_purge_loop_runs_and_cancels(monkeypatch, tmp_path) -> None:
         await task
     assert purge_calls["n"] >= 2
 
+    async with engine.begin() as conn:
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
     get_settings.cache_clear()

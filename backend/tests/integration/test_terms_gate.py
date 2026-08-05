@@ -63,8 +63,8 @@ async def test_accept_terms_sets_accepted_at(
     assert body["user_id"] == oidc_user_no_terms.id
 
     # Verify DB was updated and the response echoes its timestamp. Compare
-    # instants, not strings: SQLite returns the stored datetime naive while
-    # the response serialized the tz-aware in-memory value.
+    # instants, not strings: the response serialized the in-memory value, which
+    # need not match the stored one character for character.
     await session.refresh(oidc_user_no_terms)
     assert oidc_user_no_terms.terms_accepted_at is not None
     assert oidc_user_no_terms.terms_version == 1

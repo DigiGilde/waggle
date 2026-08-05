@@ -12,8 +12,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, text
 
+from tests.conftest import test_schema_name as schema_name
 from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.models import AuditEvent, Base, Card, OutgoingPost, SettingsRow, User
 from waggle.models.outgoing_post import STATE_SENT
@@ -31,8 +32,10 @@ async def shared_session():
 
     from waggle.db import get_engine
 
+    schema = schema_name()
     engine = get_engine()
     async with engine.begin() as conn:
+        await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         await conn.run_sync(Base.metadata.create_all)
 
     factory = get_session_factory()
@@ -40,7 +43,7 @@ async def shared_session():
         yield s
 
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
 
@@ -351,8 +354,8 @@ async def test_sweep_spares_a_ref_a_live_draft_still_holds(
 async def test_a_second_sweep_picks_up_the_remainder(shared_session, monkeypatch) -> None:
     """One tick removes at most RETENTION_BATCH_SIZE rows per user per category.
 
-    The card purge feeds the batch into an IN (...), and SQLite caps bind
-    parameters at 32766 - so the batch is bounded and the rest waits a tick.
+    The card purge feeds the batch into an IN (...), and a statement can only carry
+    so many bind parameters - so the batch is bounded and the rest waits a tick.
     """
     monkeypatch.setattr(cleanup_runner, "RETENTION_BATCH_SIZE", 1)
     user_id = await _make_user(shared_session, "ret-batch")

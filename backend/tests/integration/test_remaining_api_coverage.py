@@ -5,7 +5,7 @@ generic exception, delete unknown provider), api/mm_thread (defensive type
 guards, error paths), api/mm_avatar (token-invalid, 404, non-image content,
 file proxy with custom filename + non-inline mime), api/reactions (dry-run
 503, post-not-in-thread 403, MM token invalid path), api/me leftover branch,
-api/auth final line, main.py SPA fallback, db.py engine non-sqlite branch.
+api/auth final line, main.py SPA fallback, db.py engine memoization.
 """
 
 from __future__ import annotations
@@ -1163,7 +1163,7 @@ async def test_me_with_synthetic_cookie_includes_dry_run_flag_when_set(
 
 
 # ---------------------------------------------------------------------------
-# db.py: non-sqlite engine path + reset
+# db.py: engine bootstrap + reset
 # ---------------------------------------------------------------------------
 
 
@@ -1174,23 +1174,6 @@ def test_db_get_session_factory_initializes_when_none(monkeypatch) -> None:
     db.reset_engine_for_tests()
     factory = db.get_session_factory()
     assert factory is not None
-
-
-def test_db_engine_uses_pool_pre_ping_for_non_memory_url(tmp_path, monkeypatch) -> None:
-    """Non-memory DB URLs go down the pool_pre_ping branch."""
-    from waggle import db
-
-    db.reset_engine_for_tests()
-    monkeypatch.setenv("WAGGLE_DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path / 't.db'}")
-    get_settings.cache_clear()
-    try:
-        engine = db.get_engine()
-        assert engine is not None
-        # No pool argument -> default pool means we hit the else-branch.
-    finally:
-        db.reset_engine_for_tests()
-        monkeypatch.setenv("WAGGLE_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
-        get_settings.cache_clear()
 
 
 # ---------------------------------------------------------------------------

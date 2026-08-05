@@ -1,8 +1,9 @@
 """Shared Pydantic types for API schemas.
 
-UtcDatetime: enforces UTC 'Z' suffix on serialization. SQLite does not store
-timezone info, so outgoing datetimes may have tzinfo=None — we treat these as
-UTC (convention: all timestamps in the DB are UTC).
+UtcDatetime: enforces UTC 'Z' suffix on serialization. Input validation accepts
+naive datetimes (treating them as UTC by convention), and a PlainSerializer
+normalizes for output. A naive value can survive in memory when expire_on_commit
+is false, so the serializer guards against it.
 """
 
 from datetime import UTC, datetime

@@ -26,10 +26,9 @@ class User(Base):
 
     # Relationships - cascade="all, delete" + passive_deletes=True lets the
     # database CASCADE handle the actual row deletion (one DELETE per child
-    # table). Both SQLite (PRAGMA foreign_keys=ON in db.py) and Postgres
-    # honour the FK ON DELETE CASCADE we declared on the child tables, so
-    # this is portable. audit_events is intentionally excluded - those rows
-    # use ON DELETE SET NULL so a system-wide audit trail survives a user's
+    # table), honouring the FK ON DELETE CASCADE declared on the child
+    # tables. audit_events is intentionally excluded - those rows use
+    # ON DELETE SET NULL so a system-wide audit trail survives a user's
     # deletion.
     cards = relationship("Card", cascade="all, delete", passive_deletes=True, lazy="raise")
     connected_accounts = relationship(

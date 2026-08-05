@@ -59,13 +59,10 @@ def _assert_safe_target(settings: Any) -> None:
     if "production" in db_url:
         typer.echo(
             "dev-seed refused: 'production' found in database URL."
-            " Allowed: sqlite+aiosqlite: or postgresql+asyncpg:// on localhost.",
+            " Allowed: postgresql+asyncpg:// on localhost.",
             err=True,
         )
         raise typer.Exit(code=1)
-
-    if db_url.startswith("sqlite+aiosqlite:"):
-        return
 
     if db_url.startswith("postgresql+asyncpg://"):
         parsed = urlsplit(db_url)
@@ -81,7 +78,7 @@ def _assert_safe_target(settings: Any) -> None:
 
     typer.echo(
         f"dev-seed refused: unrecognised database URL scheme in '{db_url}'."
-        " Allowed: sqlite+aiosqlite: or postgresql+asyncpg:// pointing at localhost.",
+        " Allowed: postgresql+asyncpg:// pointing at localhost.",
         err=True,
     )
     raise typer.Exit(code=1)

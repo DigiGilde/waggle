@@ -16,8 +16,10 @@ CLEANUP_UNDO_WINDOW_SECONDS = 10
 
 
 def _ensure_aware(dt: datetime | None) -> datetime | None:
-    """SQLite drops tzinfo on read despite DateTime(timezone=True). Re-attach
-    UTC when comparing to utcnow() to avoid 'naive vs aware' TypeError."""
+    """A naive datetime can reach here from a request body or an imported bundle -
+    `UtcDatetime` only affects serialization, so Pydantic accepts naive input, and
+    `expire_on_commit=False` lets it flow through without a DB round trip. Re-attach
+    UTC before comparing to utcnow() to avoid a 'naive vs aware' TypeError."""
     if dt is None:
         return None
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)

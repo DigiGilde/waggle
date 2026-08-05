@@ -3,7 +3,6 @@
 Reads env vars; missing required secrets raise on import (fail-fast).
 """
 
-import os
 from functools import lru_cache
 from typing import Literal
 from urllib.parse import quote_plus
@@ -35,13 +34,11 @@ class Settings(BaseSettings):
     #      (DATABASE_SERVER_HOST/PORT/USER, DATABASE_PASSWORD, DATABASE_DB,
     #      DATABASE_SCHEMA) - the validator assembles them into a
     #      `postgresql+asyncpg://` DSN.
-    #   3. otherwise a SQLite file under data_dir (kept in one place so the DB
-    #      and the parked attachments always share the same volume).
+    # Neither available is a startup error: there is no fallback database.
     database_url: str = ""
     # Discrete Postgres connection-parts injected by ZAD's service-binding
     # (no WAGGLE_ prefix). Used by _resolve_database_url to build a DSN when
-    # WAGGLE_DATABASE_URL is not set. Empty defaults keep dev (SQLite) and
-    # tests working unchanged. See docs/deployment.md.
+    # WAGGLE_DATABASE_URL is not set. See docs/deployment.md.
     database_server_host: str = Field(
         default="", validation_alias=AliasChoices("DATABASE_SERVER_HOST")
     )
@@ -62,10 +59,9 @@ class Settings(BaseSettings):
     # this dict to asyncpg via
     # `create_async_engine(connect_args={"server_settings": ...})`.
     database_server_settings: dict[str, str] = Field(default_factory=dict)
-    # Root directory for runtime artifacts: the SQLite db (derived into
-    # database_url) and outgoing-files for drafts / scheduled posts. Point this
-    # at the mounted volume (e.g. WAGGLE_DATA_DIR=/data) to persist both. Tests
-    # may point it at a tmp dir.
+    # Root directory for runtime artifacts: outgoing-files for drafts / scheduled
+    # posts. Point this at the mounted volume (e.g. WAGGLE_DATA_DIR=/data) to
+    # persist them. Tests may point it at a tmp dir.
     data_dir: str = "./data"
     # Per-user cap on parked (unsent) bytes; users share one volume, so the
     # disk-full guard alone would let one account starve the rest.
@@ -163,16 +159,27 @@ class Settings(BaseSettings):
         """Assemble a Postgres DSN from discrete ZAD service-binding vars
         when no explicit WAGGLE_DATABASE_URL is set, and forward
         DATABASE_SCHEMA as asyncpg server_settings.search_path."""
-        if "WAGGLE_DATABASE_URL" not in os.environ:
-            if self.database_server_host:
-                password = quote_plus(self.database_password.get_secret_value())
-                self.database_url = (
-                    f"postgresql+asyncpg://{self.database_server_user}:{password}"
-                    f"@{self.database_server_host}:{self.database_server_port}"
-                    f"/{self.database_db}"
+        # Gate on the resolved field, not on os.environ: pydantic-settings loads
+        # .env into the field only, so an env-file URL never reaches os.environ.
+        if not self.database_url:
+            if not self.database_server_host:
+                raise ValueError(
+                    "No database configured: set WAGGLE_DATABASE_URL, or supply the "
+                    "DATABASE_SERVER_* service-binding vars."
                 )
-            else:
-                self.database_url = f"sqlite+aiosqlite:///{self.data_dir}/waggle.db"
+            password = quote_plus(self.database_password.get_secret_value())
+            self.database_url = (
+                f"postgresql+asyncpg://{self.database_server_user}:{password}"
+                f"@{self.database_server_host}:{self.database_server_port}"
+                f"/{self.database_db}"
+            )
+        # Another database would boot with foreign keys unenforced, which silently
+        # disables the composite FKs that keep the tick-loop inside one tenant.
+        if not self.database_url.startswith("postgresql+asyncpg://"):
+            raise ValueError(
+                "Waggle only supports Postgres: WAGGLE_DATABASE_URL must start with "
+                "postgresql+asyncpg://"
+            )
         if self.database_schema:
             self.database_server_settings = {"search_path": self.database_schema}
         return self

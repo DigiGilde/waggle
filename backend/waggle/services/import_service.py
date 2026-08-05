@@ -220,8 +220,9 @@ async def compute_diff(
         added_scheduled = len(bundle_scheduled) - skipped_scheduled
 
     # Calculate how many scheduled posts would be expired at import time.
-    # Bundle datetimes may be parsed as naive when round-tripped through SQLite/JSON
-    # so coerce to UTC-aware before comparing with `now`.
+    # Bundle datetimes may be parsed as naive (JSON has no timezone-aware type and
+    # `UtcDatetime` accepts naive input), so coerce to UTC-aware before comparing
+    # with `now`.
     def _aware(dt: datetime) -> datetime:
         return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
@@ -433,7 +434,7 @@ async def _insert_new_cards(
 
 def _norm_dt(dt: datetime | None) -> str | None:
     """Canonical UTC-ISO form so a DB-read value and a JSON-parsed value compare
-    equal in the dedup key (SQLite may return scheduled_at tz-naive)."""
+    equal in the dedup key (a JSON-parsed scheduled_at can be tz-naive)."""
     if dt is None:
         return None
     if dt.tzinfo is None:
