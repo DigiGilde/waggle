@@ -14,6 +14,9 @@ export interface DelayedActionArgs {
   fire: () => Promise<unknown>;
   onCancel: () => void;
   onError: (err: unknown) => void;
+  /** Run the timer without announcing it. For an action the user did not ask
+   * for by name, where a toast would interrupt what they are actually doing. */
+  silent?: boolean;
 }
 
 export interface DelayedRunnerOptions {
@@ -72,7 +75,7 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     return true;
   }
 
-  function schedule({ key, message, fire, onCancel, onError }: DelayedActionArgs): void {
+  function schedule({ key, message, fire, onCancel, onError, silent }: DelayedActionArgs): void {
     // If the same key is already pending (rare; a surface rapid-firing), cancel
     // the previous one to avoid running it twice.
     cancel(key);
@@ -86,6 +89,7 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     pending.set(key, { timeoutId });
     ensureBeforeUnload();
 
+    if (silent) return;
     toastBus.add({
       id: `${toastIdPrefix}-${key}`,
       message,

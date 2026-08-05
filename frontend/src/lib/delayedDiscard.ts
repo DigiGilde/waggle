@@ -27,12 +27,23 @@ export interface DelayedDiscardArgs {
   fire: () => Promise<unknown>;
   onUndo?: () => void;
   onError?: (err: unknown) => void;
+  /** No toast. For the reply composer, where emptying the editor cleans up the
+   * concept: the user is mid-edit and did not ask for a message. Writing
+   * content back cancels the timer, which is the undo. */
+  silent?: boolean;
 }
 
-export function scheduleDelayedDiscard({ key, fire, onUndo, onError }: DelayedDiscardArgs): void {
+export function scheduleDelayedDiscard({
+  key,
+  fire,
+  onUndo,
+  onError,
+  silent,
+}: DelayedDiscardArgs): void {
   markDraftDiscarding(key);
   runner.schedule({
     key,
+    silent,
     message: 'Concept weggegooid',
     fire: async () => {
       try {

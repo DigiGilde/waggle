@@ -10,7 +10,11 @@ import { useCreateReply } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
 import type { MentionCandidate, MentionCandidatesResponse } from '../../types/api';
-import { cancelDelayedDiscard, discardKeyFor } from '../../lib/delayedDiscard';
+import {
+  cancelDelayedDiscard,
+  discardKeyFor,
+  scheduleDelayedDiscard,
+} from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
 import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pendingDrafts';
 import { renderSafeMarkdown } from '../../lib/markdown';
@@ -131,14 +135,35 @@ const canSend = computed(
 const attemptId = `card:${props.cardId}`;
 watch(doneRefs, () => clearAttemptKey(attemptId));
 
-// This composer has no discard button of its own, but a concept thrown away
-// from the Concepten list can still be open here, or be opened here, inside its
-// undo window. Writing content into it then counts as taking the discard back:
-// letting the timer fire would delete what was just written and reap its files.
-// A watcher rather than a call in handleTextChange, because the draft is also
-// written by attachments and by the queued-post edit flow.
+// Set by the send and schedule paths, which delete the row themselves. Without
+// it their draft.clear() would read as "the user emptied this" below.
+let draftConsumed = false;
+
+// This composer has no discard button; emptying it is the discard. Both
+// directions run through one watcher, because the draft is written by typing,
+// by attachments and by the queued-post edit flow alike:
+//
+// - content -> the concept lives. This also takes back a discard started from
+//   the Concepten list, which would otherwise delete what was just written.
+// - empty -> clean the concept up after the same 10s window, silently: the user
+//   is mid-edit and did not ask for a message. Typing again is the undo.
 watch([() => draft.text.value, doneRefs], ([text, refs]) => {
-  if (text.trim() || refs.length > 0) cancelDelayedDiscard(discardKey);
+  if (text.trim() || refs.length > 0) {
+    draftConsumed = false;
+    cancelDelayedDiscard(discardKey);
+    return;
+  }
+  if (draftConsumed) return;
+  // Nothing was ever stored for this card, so there is nothing to clean up.
+  if (!draftSync.savedAt.value) return;
+  // Stop the debounced PUT before it writes an empty body onto the row we are
+  // about to delete.
+  draftSync.markConsumed();
+  scheduleDelayedDiscard({
+    key: discardKey,
+    silent: true,
+    fire: () => deleteDraft.mutateAsync(props.cardId),
+  });
 });
 
 function handleTextChange(next: string): void {
@@ -180,6 +205,7 @@ function handleSend(): void {
       state.value = 'sent';
       // The reply consumed the draft; stop the draft sync before clearing so the
       // debounced PUT cannot resurrect the row we are about to delete.
+      draftConsumed = true;
       draftSync.markConsumed();
       draft.clear();
       deleteDraft.mutate(props.cardId);
@@ -233,6 +259,7 @@ function handleSchedule(args: {
         clearAttemptKey(attemptId);
         // Stop the draft sync before clearing so the debounced PUT cannot
         // resurrect the row we are about to delete.
+        draftConsumed = true;
         draftSync.markConsumed();
         draft.setText('');
         clear();

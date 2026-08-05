@@ -17,6 +17,9 @@ gedocumenteerd.
 - Een concept kun je nu weggooien: op de Concepten-pagina en in het
   nieuw-bericht-venster. Weggooien is tien seconden ongedaan te maken, daarna
   verdwijnt het concept met zijn bijlagen.
+- Maak je een antwoord in een thread helemaal leeg, dan ruimt Waggle het concept
+  op. Ook daar duurt het tien seconden: typ je binnen die tijd verder, dan blijft
+  je concept gewoon staan.
 
 ### Voorwaarden en welkom
 

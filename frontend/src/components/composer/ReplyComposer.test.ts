@@ -118,7 +118,7 @@ import {
   scheduleDelayedDiscard,
   _resetDelayedDiscardForTests,
 } from '../../lib/delayedDiscard';
-import { _resetToastsForTests } from '../../components/toast/useToast';
+import { _resetToastsForTests, useToastList } from '../../components/toast/useToast';
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -133,7 +133,13 @@ describe('ReplyComposer', () => {
     window.localStorage.clear();
     vi.stubGlobal('fetch', vi.fn());
     deleteDraftMutate.mockClear();
-    saveDraftMutate.mockClear();
+    // Report success, so useServerDraftSync sets savedAt - the signal that a row
+    // exists server-side, which the empty-cleanup keys on.
+    saveDraftMutate.mockReset().mockImplementation((_args, opts) => {
+      (opts as { onSuccess?: (d: { updated_at: string }) => void })?.onSuccess?.({
+        updated_at: '2026-08-05T12:00:00Z',
+      });
+    });
     replyMutateAsync.mockReset().mockResolvedValue({ post_id: 'p-x', created_at: 1 });
     deleteDraftMutateAsync.mockReset().mockResolvedValue(undefined);
     _resetPendingDraftsForTests();
@@ -375,6 +381,70 @@ describe('ReplyComposer', () => {
     expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
     const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
     expect(editor.value).toBe('toch niet');
+  });
+
+  it('emptying the reply cleans the concept up after the window, without a toast', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-empty' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'toch maar niet');
+    // Real debounce, so the draft is actually saved and savedAt is set.
+    await new Promise((r) => setTimeout(r, 700));
+    await flushPromises();
+
+    vi.useFakeTimers();
+    await typeIntoEditor(wrapper, '');
+
+    // Silent: the user is mid-edit and did not ask for a message.
+    expect(useToastList().value).toEqual([]);
+    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
+    expect(deleteDraftMutateAsync).toHaveBeenCalledWith('c-empty');
+  });
+
+  it('typing again inside that window keeps the concept', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-empty-undo' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'even wissen om te herformuleren');
+    await new Promise((r) => setTimeout(r, 700));
+    await flushPromises();
+
+    vi.useFakeTimers();
+    await typeIntoEditor(wrapper, '');
+    await typeIntoEditor(wrapper, 'zo dus');
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS * 2);
+
+    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('does not schedule a cleanup for the row a send already deleted', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-empty-after-send' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'gaat weg');
+    await new Promise((r) => setTimeout(r, 700));
+    await flushPromises();
+
+    vi.useFakeTimers();
+    const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+    await sendBtn?.trigger('click');
+    await flushPromises();
+
+    // The send clears the editor and deletes the row itself; the empty editor
+    // must not read as "the user emptied this" and queue a second delete.
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
+    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
   });
 
   it('does not seed a concept that is inside its discard-undo window', async () => {
