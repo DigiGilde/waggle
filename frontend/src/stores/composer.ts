@@ -3,7 +3,7 @@
 // the single app-global composer.
 import { readonly, ref } from 'vue';
 
-import { isDraftPending } from '../lib/pendingDrafts';
+import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 
 const isOpen = ref(false);
 // The new-message concept the overlay should edit. null = start a fresh message.
@@ -15,8 +15,9 @@ export function useComposer() {
     draftId: readonly(draftId),
     // Pass a concept id to reopen that draft; omit it for a fresh, blank message.
     open(id?: string) {
-      // A concept locked by an in-progress send is not editable until it settles.
-      if (id && isDraftPending(id)) return;
+      // A concept locked by an in-progress send is not editable until it
+      // settles, and one on its way out must not be reopened either.
+      if (id && (isDraftPending(id) || isDraftDiscarding(`nm:${id}`))) return;
       draftId.value = id ?? null;
       isOpen.value = true;
     },

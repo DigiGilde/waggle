@@ -14,6 +14,7 @@ import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
 import { fetchChannelMentionCandidates } from '../../api/mmCompose';
 import {
+  outgoingQk,
   useCreateNewMessageDraft,
   useCreateNewMessageScheduled,
   useDeleteNewMessageDraft,
@@ -24,6 +25,7 @@ import {
 import type { PutNewMessageDraftArgs } from '../../api/outgoingPosts';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
+import { discardKeyFor, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
 import { scheduleDelayedSend } from '../../lib/delayedSend';
 import {
   adoptAttemptKey,
@@ -36,6 +38,7 @@ import {
 import { useComposer } from '../../stores/composer';
 import type { MentionCandidate, NewMessageDraft, Target } from '../../types/api';
 import { toastBus } from '../toast';
+import DiscardButton from './DiscardButton.vue';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
@@ -237,6 +240,11 @@ interface AttemptCtx {
 // or dropped when the message was already delivered).
 let adoptCreate: { gen: number; ctx: AttemptCtx; attempt: string } | null = null;
 
+// Set when the concept is thrown away while its autosave-create is still in
+// flight. The discard bumps `session`, so the create's own adoption guard no
+// longer matches; this one pins the session the discard left behind instead.
+let discardOnCreate: { gen: number } | null = null;
+
 // Session-guarded: a failure resolving after close/switch must not surface in
 // (or clear the error of) the concept that is open by then.
 function noteSaveResult(gen: number, err?: unknown): void {
@@ -270,6 +278,12 @@ function createDraftRow(): void {
         a.ctx.draftId = data.id;
         if (a.ctx.state === 'pending') lockPendingDraft(data.id);
         if (session === createdIn && currentDraftId.value === null) currentDraftId.value = data.id;
+        return;
+      }
+      const d = discardOnCreate;
+      if (d && d.gen === session && currentDraftId.value === null) {
+        discardOnCreate = null;
+        currentDraftId.value = data.id;
         return;
       }
       // Adopt the id only within the session that started the create; an
@@ -341,7 +355,9 @@ const sendDisabledReason = computed(() => {
   return '';
 });
 
-function resetLocal() {
+// keepDraftId leaves currentDraftId alone so a create still in flight can hand
+// its id back after the reset (see handleDiscard).
+function resetLocal(keepDraftId = false) {
   // Stop autosave FIRST: flip the guard and drop any pending debounce before we
   // blank the fields, or the watcher would persist an empty draft ~500ms later.
   session += 1;
@@ -353,7 +369,7 @@ function resetLocal() {
   }
   content.value = '';
   target.value = null;
-  currentDraftId.value = null;
+  if (!keepDraftId) currentDraftId.value = null;
   clear();
   errorMsg.value = null;
   saveError.value = null;
@@ -361,6 +377,58 @@ function resetLocal() {
 
 function close() {
   emit('close');
+}
+
+function discardById(id: string): void {
+  scheduleDelayedDiscard({
+    key: discardKeyFor({ id, card_id: null }),
+    fire: () => deleteDraft.mutateAsync(id),
+    onError: () => {
+      toastBus.add({
+        message: 'Weggooien mislukt. Het concept staat nog onder Concepten.',
+        variant: 'error',
+        durationMs: 8000,
+      });
+    },
+  });
+  void qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+}
+
+function handleDiscard(): void {
+  if (sendMessage.isPending.value || createScheduled.isPending.value) return;
+  const id = currentDraftId.value;
+  if (id !== null) {
+    resetLocal();
+    close();
+    discardById(id);
+    return;
+  }
+  if (!creating) {
+    // Nothing was ever persisted: closing and resetting is the whole job.
+    resetLocal();
+    close();
+    return;
+  }
+  // The autosave-create is in flight; its onSuccess adopts the id into
+  // currentDraftId, so poll for it (bounded) and then discard.
+  resetLocal(true);
+  discardOnCreate = { gen: session };
+  const gen = session;
+  let attempts = 0;
+  const waitForId = () => {
+    // A newer session owns currentDraftId by now; that concept is not ours.
+    if (gen !== session) return;
+    attempts += 1;
+    const created = currentDraftId.value;
+    if (created !== null) {
+      currentDraftId.value = null;
+      discardById(created);
+      return;
+    }
+    if (attempts < 10) setTimeout(waitForId, 300);
+  };
+  close();
+  setTimeout(waitForId, 300);
 }
 
 function onFileInput(e: Event) {
@@ -599,6 +667,11 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
               </p>
             </template>
             <template #actions>
+              <DiscardButton
+                labelled
+                :disabled="sendMessage.isPending.value || createScheduled.isPending.value"
+                @discard="handleDiscard"
+              />
               <SendButton
                 :on-send="handleSend"
                 :on-schedule="handleSchedule"

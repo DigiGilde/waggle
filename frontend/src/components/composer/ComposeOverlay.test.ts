@@ -26,6 +26,30 @@ async function fireLast(): Promise<void> {
   await send.fire().catch(send.onError);
 }
 
+// Same treatment for the discard window: the DELETE only leaves once fire() runs.
+interface CapturedDiscard {
+  key: string;
+  fire: () => Promise<unknown>;
+  onUndo?: () => void;
+  onError?: (err: unknown) => void;
+}
+let delayedDiscards: CapturedDiscard[] = [];
+vi.mock('../../lib/delayedDiscard', () => ({
+  scheduleDelayedDiscard: (args: CapturedDiscard) => {
+    delayedDiscards.push(args);
+  },
+  cancelDelayedDiscard: () => false,
+  discardKeyFor: (d: { id: string; card_id: string | null }) =>
+    d.card_id ? `card:${d.card_id}` : `nm:${d.id}`,
+  DISCARD_UNDO_WINDOW_MS: 10_000,
+}));
+
+async function fireLastDiscard(): Promise<void> {
+  const discard = delayedDiscards.at(-1);
+  if (!discard) throw new Error('no delayed discard scheduled');
+  await discard.fire().catch(discard.onError);
+}
+
 vi.mock('../toast', () => ({
   toastBus: { add: vi.fn() },
 }));
@@ -141,6 +165,7 @@ function draftCreates(): Record<string, unknown>[] {
 
 beforeEach(() => {
   delayedSends = [];
+  delayedDiscards = [];
   _resetPendingDraftsForTests();
   // Reset the module-level composer store (draftId lingers across tests).
   composerStore.open();
@@ -470,6 +495,91 @@ describe('ComposeOverlay', () => {
     await new Promise((r) => setTimeout(r, 700));
     await flushPromises();
     expect(wrapper.text()).not.toContain('Opslaan mislukt');
+  });
+
+  it('weggooien closes the overlay and deletes the concept once the undo window passes', async () => {
+    const wrapper = mountOverlay();
+    await composeMessage(wrapper);
+
+    // The only nldd-button in the modal is the discard one (the toolbar uses
+    // icon-buttons and SendButton is stubbed).
+    expect(wrapper.get('nldd-button').attributes('text')).toBe('Weggooien');
+    await wrapper.get('nldd-button').trigger('click');
+    await flushPromises();
+
+    // Click time: the row is only hidden, the DELETE still waits out the window.
+    expect(delayedDiscards.map((d) => d.key)).toEqual(['nm:nmd-1']);
+    expect(draftDeletes()).toEqual([]);
+    expect(wrapper.emitted('close')).toBeTruthy();
+
+    await fireLastDiscard();
+    await flushPromises();
+    expect(draftDeletes()).toContain('/api/new-message-draft/nmd-1');
+  });
+
+  it('weggooien on a composer that never persisted anything only closes it', async () => {
+    const wrapper = mountOverlay();
+    await flushPromises();
+
+    await wrapper.get('nldd-button').trigger('click');
+    // Past the autosave debounce: nothing may be created and then deleted either.
+    await new Promise((r) => setTimeout(r, 700));
+    await flushPromises();
+
+    expect(delayedDiscards).toEqual([]);
+    expect(draftDeletes()).toEqual([]);
+    expect(draftCreates()).toEqual([]);
+    expect(wrapper.emitted('close')).toBeTruthy();
+  });
+
+  it('weggooien while the autosave-create is in flight discards the row it creates', async () => {
+    let resolveCreate!: (v: unknown) => void;
+    (api.post as Mock).mockImplementation((url: string) => {
+      if (url === '/api/new-message-draft') {
+        return new Promise((r) => {
+          resolveCreate = r;
+        });
+      }
+      return Promise.resolve({ post_id: 'p1', channel_id: 'c-26chars' });
+    });
+    const wrapper = mountOverlay();
+    await composeMessage(wrapper, 'weg ermee');
+
+    await wrapper.get('nldd-button').trigger('click');
+    await flushPromises();
+    expect(delayedDiscards).toEqual([]);
+    expect(wrapper.emitted('close')).toBeTruthy();
+
+    resolveCreate({ id: 'nmd-9', files: [], content: 'weg ermee' });
+    await flushPromises();
+    // The poll runs every 300ms.
+    await new Promise((r) => setTimeout(r, 400));
+    await flushPromises();
+
+    expect(delayedDiscards.map((d) => d.key)).toEqual(['nm:nmd-9']);
+    await fireLastDiscard();
+    await flushPromises();
+    expect(draftDeletes()).toContain('/api/new-message-draft/nmd-9');
+  });
+
+  it('disables weggooien while a send is in flight', async () => {
+    (api.post as Mock).mockImplementation((url: string, body: Record<string, unknown> = {}) => {
+      if (url === '/api/new-message-draft') return Promise.resolve({ id: 'nmd-1', files: [], ...body });
+      if (url === '/api/messages') return new Promise(() => {});
+      return Promise.resolve({ post_id: 'p1', channel_id: 'c-26chars' });
+    });
+    const wrapper = mountOverlay();
+    await composeMessage(wrapper);
+
+    await wrapper.get('[data-testid="send"]').trigger('click');
+    // The POST hangs, so the send stays pending: no throwing away mid-flight.
+    void fireLast();
+    await flushPromises();
+
+    expect(wrapper.get('nldd-button').attributes('disabled')).toBeDefined();
+    await wrapper.get('nldd-button').trigger('click');
+    await flushPromises();
+    expect(delayedDiscards).toEqual([]);
   });
 
   it('autosaves the first draft even when no draft exists yet', async () => {
