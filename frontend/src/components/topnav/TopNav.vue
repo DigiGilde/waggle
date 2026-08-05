@@ -195,10 +195,6 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   padding: 0 var(--primitives-space-24);
   background: var(--semantics-surfaces-base-background-color);
-  position: sticky;
-  top: 0;
-  /* Above dragged cards (z-index 2), below modal overlay (z-index 100). */
-  z-index: 10;
 }
 
 .trigger {

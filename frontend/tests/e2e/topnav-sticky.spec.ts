@@ -6,7 +6,8 @@ import { login } from './fixtures/login';
  *
  * Strategy: shrink the viewport height so even minimal content pushes the
  * page past one screen. Scroll to bottom, assert the nav header is still
- * pinned at top:0 of the viewport (position:sticky in document flow).
+ * pinned at top:0 of the viewport. The sticky layer is the skip-link wrapper
+ * PageShell puts around TopNav; a sticky child would be clamped by it.
  *
  * The MmStatusBanner (rendered before RouterView in App.vue) is deliberately
  * NOT sticky - we verify it has position !== "sticky" via computed style.
@@ -27,8 +28,8 @@ test.describe('TopNav sticky', () => {
 
     const { top, position } = await header.evaluate((el) => {
       const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return { top: rect.top, position: style.position };
+      const layer = el.closest('nldd-skip-link') ?? el;
+      return { top: rect.top, position: getComputedStyle(layer).position };
     });
 
     expect(position).toBe('sticky');
@@ -47,8 +48,8 @@ test.describe('TopNav sticky', () => {
 
     const { top, position } = await header.evaluate((el) => {
       const rect = el.getBoundingClientRect();
-      const style = getComputedStyle(el);
-      return { top: rect.top, position: style.position };
+      const layer = el.closest('nldd-skip-link') ?? el;
+      return { top: rect.top, position: getComputedStyle(layer).position };
     });
 
     expect(position).toBe('sticky');
