@@ -24,7 +24,7 @@ const startLogin = () => {
 
 <template>
   <div :class="[$style.container, 'full-vh']">
-    <div :class="$style.card">
+    <main :class="$style.card">
       <nldd-icon name="check-mark-circle" size="48" :class="$style.checkmark" aria-hidden="true" />
       <nldd-title :size="4">
         <h1>Account verwijderd</h1>
@@ -39,7 +39,7 @@ const startLogin = () => {
         text="Inloggen met een ander account"
         @click="startLogin"
       />
-    </div>
+    </main>
   </div>
 </template>
 

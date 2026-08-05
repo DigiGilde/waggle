@@ -50,7 +50,7 @@ const startDevLogin = async () => {
 
 <template>
   <div :class="[$style.container, 'full-vh']">
-    <div :class="$style.card">
+    <main :class="$style.card">
       <h1 :class="$style.title" aria-label="Waggle">
         <span :class="$style.logo" aria-hidden="true">W</span>
         <span :class="$style.wordmark" aria-hidden="true">aggle</span>
@@ -90,7 +90,7 @@ const startDevLogin = async () => {
           </div>
         </div>
       </template>
-    </div>
+    </main>
   </div>
 </template>
 
