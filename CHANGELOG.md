@@ -173,6 +173,8 @@ gedocumenteerd.
   schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
 - Een verdwenen ontwerp-token of een meegeleverd RijksSans-font laat de tests en
   de build nu falen, in plaats van stil de opmaak te slopen.
+- Drie ongebruikte toegankelijkheidspakketten verwijderd; dat scheelt 134
+  pakketten en vier van de zes high-severity meldingen in `npm audit`.
 
 ## [v2026.7.24]
 
