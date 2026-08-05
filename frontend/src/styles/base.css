@@ -110,12 +110,6 @@ input:focus, textarea:focus, select:focus {
   --reading-measure: var(--primitives-area-720);
 }
 
-nldd-menu {
-  /* Match the corner radius of our nldd-buttons so the menu visually
-   * belongs to the same family. */
-  --semantics-overlays-corner-radius: var(--semantics-controls-md-corner-radius);
-}
-
 /* nldd-menu opens via the Popover API; Floating-UI computes its final
  * position after the toggle event fires. With keyboard activation
  * (Enter on the trigger) there's a one-frame flash at (0,0) before the

@@ -116,7 +116,6 @@ watch(showModal, async (open) => {
     <nldd-modal-dialog
       v-if="showModal"
       ref="dialogRef"
-      :class="$style.dialog"
       accessible-label="Account verwijderen bevestigen"
       @close="closeModal"
     >
@@ -191,10 +190,6 @@ watch(showModal, async (open) => {
 <style module>
 .body {
   margin: 0;
-}
-
-.dialog {
-  --semantics-overlays-corner-radius: var(--primitives-corner-radius-md);
 }
 
 .modalBody {

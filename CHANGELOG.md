@@ -178,6 +178,9 @@ gedocumenteerd.
 - De laadindicator bij het uploaden van een bijlage is dezelfde als elders in de
   app, en het aantal naast een sectiekop komt uit één bron in plaats van uit
   drie kopieën.
+- Hoeken zijn overal gelijk: kaarten, vensters, menu's en zwevende panelen zijn
+  even rond, knoppen en velden houden hun eigen maat. Sommige menu's en
+  popovers waren nog vierkant.
 
 ## [v2026.7.24]
 

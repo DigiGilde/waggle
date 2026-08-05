@@ -47,6 +47,12 @@
   --font-sans: var(--primitives-font-family-body);
   --font-mono: var(--primitives-font-family-monospace);
 
+  /* NLDD puts overlays on 0px. Waggle's floating layer reads as a surface, so
+   * it follows the surface radius instead. One override here reaches every
+   * overlay type, including the nldd-menu pair that nldd-date-picker renders
+   * inside its own shadow root - a document-level selector cannot. */
+  --semantics-overlays-corner-radius: var(--semantics-surfaces-corner-radius);
+
   /* Default: system preference. The theme store can force it via data-theme. */
   color-scheme: light dark;
 }

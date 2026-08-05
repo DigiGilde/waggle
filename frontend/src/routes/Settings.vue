@@ -90,8 +90,6 @@ const putSettings = usePutSettings();
   display: flex;
   flex-direction: column;
 
-  /* nldd-card defaults to corner-radius-none. Round all cards on this page. */
-  --components-card-corner-radius: var(--primitives-corner-radius-md);
 }
 
 /* nldd-card delegates padding/layout to its slot content. Apply a uniform

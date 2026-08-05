@@ -386,7 +386,7 @@ watch(accountRef, () => {
   list-style: none;
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
+  border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
 }
 

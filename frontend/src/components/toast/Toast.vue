@@ -109,7 +109,7 @@ const variantIcon = computed<string | null>(() =>
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
+  border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
   width: 360px;
   max-width: 100%;
