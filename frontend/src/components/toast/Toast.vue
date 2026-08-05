@@ -111,8 +111,11 @@ const variantIcon = computed<string | null>(() =>
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-sm);
   box-shadow: var(--semantics-overlays-box-shadow);
-  width: 360px;
-  max-width: 100%;
+  /* Not a fixed width: the action row is flex-shrink:0, so at exactly 360px a
+   * message needing 158px in the 155px left over wrapped to two lines. Grow
+   * instead, with 360px as the floor so a stack of toasts stays aligned. */
+  min-width: 360px;
+  max-width: min(100%, 30rem);
   display: flex;
   flex-direction: column;
   overflow: hidden;
