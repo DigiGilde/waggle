@@ -83,6 +83,7 @@ vi.mock('../../api/hooks', () => ({
 }));
 
 const deleteDraftMutate = vi.fn();
+const deleteDraftMutateAsync = vi.fn();
 const saveDraftMutate = vi.fn();
 // Per-test upload behaviour: default resolves; the error test overrides it.
 let uploadImpl: (f: File) => Promise<unknown> = async () => ({
@@ -95,7 +96,7 @@ let uploadImpl: (f: File) => Promise<unknown> = async () => ({
 vi.mock('../../api/outgoingPosts', () => ({
   useCreateScheduled: () => ({ mutate: vi.fn(), isPending: { value: false } }),
   useCancelScheduled: () => ({ mutate: vi.fn() }),
-  useDeleteDraft: () => ({ mutate: deleteDraftMutate }),
+  useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: deleteDraftMutateAsync }),
   useDraft: () => ({
     isLoading: { value: false },
     data: { value: null },
@@ -108,6 +109,11 @@ vi.mock('../../api/outgoingPosts', () => ({
 }));
 
 import { _resetPendingDraftsForTests } from '../../lib/pendingDrafts';
+import {
+  DISCARD_UNDO_WINDOW_MS,
+  _resetDelayedDiscardForTests,
+} from '../../lib/delayedDiscard';
+import { _resetToastsForTests, useToastList } from '../../components/toast/useToast';
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -124,12 +130,18 @@ describe('ReplyComposer', () => {
     deleteDraftMutate.mockClear();
     saveDraftMutate.mockClear();
     replyMutateAsync.mockReset().mockResolvedValue({ post_id: 'p-x', created_at: 1 });
+    deleteDraftMutateAsync.mockReset().mockResolvedValue(undefined);
     _resetPendingDraftsForTests();
+    _resetDelayedDiscardForTests();
+    _resetToastsForTests();
     uploadImpl = async () => ({ ref: 'r-1', name: 'a', size: 1, mime: 'text/plain' });
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
+    _resetDelayedDiscardForTests();
+    _resetToastsForTests();
   });
 
   it('wires the mention-suggest extension into MarkdownEditor', () => {
@@ -320,5 +332,96 @@ describe('ReplyComposer', () => {
     const key3 = replyMutateAsync.mock.calls[2][0].idempotencyKey;
     expect(key3).toEqual(expect.any(String));
     expect(key3).not.toBe(key1);
+  });
+
+  function findDiscardButton(wrapper: ReturnType<typeof mount>) {
+    return wrapper.find('nldd-icon-button[icon="trash"]');
+  }
+
+  it('weggooien clears the editor and deletes the draft only after the undo window', async () => {
+    vi.useFakeTimers();
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-discard' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'weg hiermee');
+    await findDiscardButton(wrapper).trigger('click');
+
+    const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
+    expect(editor.value).toBe('');
+    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
+    expect(deleteDraftMutateAsync).toHaveBeenCalledWith('c-discard');
+  });
+
+  it('typing during the undo window takes the discard back', async () => {
+    vi.useFakeTimers();
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-discard-typing' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'weg hiermee');
+    await findDiscardButton(wrapper).trigger('click');
+    await typeIntoEditor(wrapper, 'toch niet');
+
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS * 2);
+    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+    const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
+    expect(editor.value).toBe('toch niet');
+  });
+
+  it('undo restores the text and the parked attachments', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-discard-undo' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'met bijlage');
+    await wrapper.find('[data-state]').trigger('drop', {
+      dataTransfer: { files: [new File(['x'], 'nota.pdf', { type: 'application/pdf' })] },
+    });
+    await flushPromises();
+    expect(wrapper.text()).toContain('nota.pdf');
+
+    await findDiscardButton(wrapper).trigger('click');
+    expect(wrapper.text()).not.toContain('nota.pdf');
+
+    const toast = useToastList().value.find((t) => t.id === 'discard-card:c-discard-undo');
+    expect(toast?.actionLabel).toBe('Ongedaan maken');
+    toast?.onAction?.();
+    await flushPromises();
+
+    const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
+    expect(editor.value).toBe('met bijlage');
+    expect(wrapper.text()).toContain('nota.pdf');
+    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+  });
+
+  it('weggooien cannot be undone by the debounced draft sync', async () => {
+    // Regression guard for the send path's twin: clearing the editor re-arms
+    // useServerDraftSync's 500ms debounce, which would PUT an empty draft and
+    // resurrect the very row the delayed DELETE is about to remove.
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-discard-resurrect' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'weg hiermee');
+    await findDiscardButton(wrapper).trigger('click');
+
+    // Real debounce: give a leftover timer ample time to (wrongly) fire.
+    await new Promise((r) => setTimeout(r, 700));
+    await flushPromises();
+    const savesForCard = saveDraftMutate.mock.calls.filter(
+      (c) => (c[0] as { cardId: string }).cardId === 'c-discard-resurrect',
+    );
+    expect(savesForCard).toEqual([]);
   });
 });

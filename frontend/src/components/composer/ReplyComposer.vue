@@ -10,6 +10,11 @@ import { useCreateReply } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
 import type { MentionCandidate, MentionCandidatesResponse } from '../../types/api';
+import {
+  cancelDelayedDiscard,
+  discardKeyFor,
+  scheduleDelayedDiscard,
+} from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
 import { attemptKeyFor, clearAttemptKey } from '../../lib/pendingDrafts';
 import { renderSafeMarkdown } from '../../lib/markdown';
@@ -18,6 +23,7 @@ import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useReplyDraft } from '../../composables/useReplyDraft';
 import { useServerDraftSync } from '../../composables/useServerDraftSync';
 import type { ScheduledPost } from '../../types/api';
+import DiscardButton from './DiscardButton.vue';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
@@ -119,7 +125,13 @@ const canSend = computed(
 const attemptId = `card:${props.cardId}`;
 watch(doneRefs, () => clearAttemptKey(attemptId));
 
+const discardKey = discardKeyFor({ id: props.cardId, card_id: props.cardId });
+const canDiscard = computed(() => !!draft.text.value.trim() || files.value.length > 0);
+
 function handleTextChange(next: string): void {
+  // Typing again is an implicit undo: the row still exists, and letting the
+  // timer fire would delete the text the user just wrote.
+  cancelDelayedDiscard(discardKey);
   clearAttemptKey(attemptId);
   draft.setText(next);
   if (state.value !== 'sent') {
@@ -223,6 +235,35 @@ function handleSchedule(args: {
       },
     },
   );
+}
+
+function handleDiscard(): void {
+  if (isSending.value || createScheduled.isPending.value) return;
+  // Snapshot before clearing: undo has to put back text AND the parked
+  // attachments, or the next PUT detaches (and reaps) their files.
+  const snapshotText = draft.text.value;
+  const snapshotFiles = files.value
+    .filter((f) => f.status === 'done' && !!f.ref)
+    .map((f) => ({ ref: f.ref as string, name: f.name, mime: f.mime, size: f.size }));
+  // Stop the draft sync before clearing, so the debounced PUT cannot write an
+  // empty body onto the row we are about to delete.
+  draftSync.markConsumed();
+  draft.clear();
+  clear();
+  state.value = 'idle';
+  errorMsg.value = null;
+  scheduleDelayedDiscard({
+    key: discardKey,
+    fire: () => deleteDraft.mutateAsync(props.cardId),
+    onUndo: () => {
+      draft.setText(snapshotText);
+      if (snapshotFiles.length > 0) seedDone(snapshotFiles);
+      state.value = snapshotText.trim() || snapshotFiles.length > 0 ? 'typing' : 'idle';
+    },
+    onError: () => {
+      errorMsg.value = 'Weggooien mislukt. Het concept staat nog onder Concepten.';
+    },
+  });
 }
 
 /**
@@ -413,6 +454,10 @@ function handleWrapperClick(e: MouseEvent): void {
       </template>
       <template #actions>
         <SavedIndicator :error="draftSync.error.value" />
+        <DiscardButton
+          :disabled="!canDiscard"
+          @discard="handleDiscard"
+        />
         <Hint
           :active="!!hintActive"
           :text="hintText ?? ''"
