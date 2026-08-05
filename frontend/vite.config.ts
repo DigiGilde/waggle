@@ -91,6 +91,7 @@ function fontTuningPlugin(): Plugin {
     generateBundle(_options, bundle) {
       let removedFaces = 0;
       let removedAssets = 0;
+      const leakedFaces: string[] = [];
 
       for (const [fileName, chunk] of Object.entries(bundle)) {
         if (chunk.type !== 'asset') continue;
@@ -107,11 +108,21 @@ function fontTuningPlugin(): Plugin {
           removedFaces += 1;
           return '';
         });
+        // Check the stripped output, not the counter: a reshaped @font-face
+        // leaves the rule in place while removedFaces stays 0.
+        if (/@font-face\s*\{[^}]*?RijksSans/i.test(stripped)) leakedFaces.push(fileName);
         chunk.source = stripped.replace(/font-display:\s*swap/g, 'font-display:optional');
       }
 
-      // Fail loudly rather than shipping the font because a rename broke a
-      // regex. NLDD ships two RijksSans faces (regular + italic).
+      if (leakedFaces.length > 0) {
+        this.error(
+          `fontTuningPlugin: a RijksSans @font-face survived the strip in [${leakedFaces.join(', ')}]. ` +
+            'The licence does not allow redistributing it.',
+        );
+      }
+
+      // Not fatal: upstream may legitimately stop bundling the font. Worth
+      // knowing, because the strip above then no longer protects anything.
       if (removedFaces === 0) {
         this.warn(
           'fontTuningPlugin: no RijksSans @font-face found. Either the design system stopped ' +

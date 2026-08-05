@@ -173,6 +173,8 @@ gedocumenteerd.
   tegen de upstream-checksums gecontroleerd.
 - NLDD-design-system naar 0.8.77: kaarten hebben nu een rand in plaats van een
   schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
+- Een verdwenen ontwerp-token of een meegeleverd RijksSans-font laat de tests en
+  de build nu falen, in plaats van stil de opmaak te slopen.
 
 ## [v2026.7.24]
 

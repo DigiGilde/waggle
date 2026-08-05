@@ -198,10 +198,13 @@ intended home for them.
 body { font: var(--primitives-font-body-md-regular-snug); }
 ```
 
-This is the only thing putting the app on RijksSans at 18px. NLDD ships no
-document typography at all - its `reset.css` and `global.css` set no font, and
-`nldd-app-view` (which we do not use) has zero font declarations. Delete this
-line and every "no font-size rule" element falls back to the UA default.
+This is the only thing putting the app on 18px. Since 0.8.75 NLDD *does* ship
+document typography, in `document-reset.css` - but it is scoped to
+`html:has(nldd-app-view) body`, and Waggle does not use that shell. So the rule
+never matches here and `base.css` is still carrying it alone. Delete this line
+and every "no font-size rule" element falls back to the UA default (measured on
+the built bundle: Times at 16px, line-height normal).
+
 Note the preset is `-snug` (1.5), not `-flat` (1.125): flat is NLDD's
 single-line input-field preset, and it was on the whole document until #181.
 
@@ -209,6 +212,35 @@ Inline code is `font-size: 0.85em`, which is NLDD's own value
 (`rich-text.css:424`). Monospace faces carry a larger x-height and a wider
 advance at the same nominal size, so at 1em they read as bigger than the prose
 around them. `em`, not px, so it tracks whatever it sits in.
+
+#### The font-family override is a licence control, not a style choice
+
+`tokens.css` sets the root of the family chain by hand:
+
+```css
+--primitives-font-family-sans-serif: system-ui, sans-serif;
+```
+
+NLDD's own value is `RijksSans, system-ui, sans-serif`. Waggle may not use
+RijksSans (NOTICES.md in the design system restricts it to Rijksoverheid
+publications and work commissioned by it). Two independent layers keep it out,
+and both are needed:
+
+- **This token override** covers `vite dev`, where the build plugin does not run.
+- **`fontTuningPlugin`** (`vite.config.ts`) strips the `@font-face` rules and
+  deletes the woff2 assets from the bundle, which is what stops us
+  *redistributing* the files in the container image. It runs in `generateBundle`,
+  a build-only hook, and errors if a RijksSans face survives the strip.
+
+Do not "simplify" this by deleting the override: the stack then starts with
+RijksSans again and dev renders in it. Do not switch to
+`@nldd/design-system/styles/system-font` either - that entry point is
+`global.css` minus `rijksoverheid-fonts.css`, and that file carries the
+**JetBrains Mono** faces too, which Waggle deliberately keeps.
+
+Until 0.8.74 this was written as `var(--primitives-font-family-sans-serif-fallback)`.
+0.8.75 removed every `-fallback` token, which silently collapsed the whole chain
+(see the NLDD-bump note below).
 
 ### Keyboard navigation
 
@@ -244,10 +276,10 @@ Two things the skill does not cover, because they are about our code:
   `body` and every element inherits. Measured on a `<p>` whose only rule is
   `margin: 0` - it resolves to the token, not to `rgb(0,0,0)`.
 
-  NLDD does **not** supply this. Its `reset.css` and `global.css` contain zero
-  colour declarations, exactly as they ship no document font, so the `color` line
-  on `body` is load-bearing for the same reason the `font` line is (see
-  "Two rules that look deletable and are not").
+  NLDD does supply this, in the same `html:has(nldd-app-view) body` rule that
+  carries the document font - and that rule does not match Waggle. So the `color`
+  line on `body` is load-bearing for exactly the same reason the `font` line is
+  (see "Two rules that look deletable and are not").
 
   Reach for `--semantics-content-secondary-color` only for text that labels other
   text: timestamps, counts, channel and author names, file sub-labels. Not for a
@@ -521,6 +553,22 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every push/PR
 
 ## Gotchas (session learnings)
+
+- **NLDD retires tokens inside 0.8.x patch releases, and a dead `var()` is
+  silent.** A `var()` pointing at a custom property nobody defines is invalid at
+  computed-value time: the whole declaration is dropped, no warning anywhere.
+  0.8.75 removed all four `--primitives-font-family-*-fallback` tokens and put
+  the app on Times at 16px app-wide; typecheck, eslint, vitest, the build and
+  the Playwright e2e suite all stayed green. `--shadow-md` and `--color-focus`
+  went the same way earlier. `src/styles/nlddTokens.test.ts` now fails on a
+  `var()` that has neither a definition nor a fallback - run it before believing
+  an NLDD bump is clean, and never conclude a bump is safe from CI alone.
+- **A design-system bump needs eyes, not only gates.** Names surviving does not
+  mean values did. 0.8.71 flipped `--components-card-box-shadow` from level-1 to
+  `none` and `--components-card-corner-radius` from 0px to 10px; 0.8.75 moved the
+  banner frame off `:host` into a shadow wrapper, which broke a compensating rule
+  in `RetentionIntroBanner`. None of that is detectable by a name check. Build it,
+  serve it, and look at Focus, Instellingen in its error state, and an open menu.
 
 - **CSS modules spec order**: an `@media` rule *before* a generic `.foo` rule in
   the same stylesheet loses on source order at equal specificity. Fix: higher
