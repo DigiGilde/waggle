@@ -2,18 +2,21 @@
 import { computed, defineAsyncComponent } from 'vue';
 
 import { useAccounts, useCards, useReadingList, useSettings } from '../api/hooks';
-import { useDrafts } from '../api/outgoingPosts';
+import { useDeleteDraft, useDeleteNewMessageDraft, useDrafts } from '../api/outgoingPosts';
 import CardShell from '../components/cards/CardShell.vue';
 import MmSourceBreadcrumb from '../components/cards/MmSourceBreadcrumb.vue';
+import DiscardButton from '../components/composer/DiscardButton.vue';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import OwnContentBlock from '../components/overzicht/OwnContentBlock.vue';
+import { toastBus } from '../components/toast';
 import TopNav from '../components/topnav/TopNav.vue';
 import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
+import { discardKeyFor, scheduleDelayedDiscard } from '../lib/delayedDiscard';
 import { renderSafeMarkdown } from '../lib/markdown';
 import { mmSchemeFor } from '../lib/mmLinks';
-import { isDraftPending } from '../lib/pendingDrafts';
+import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
 import { useComposer } from '../stores/composer';
 import type { Card, Draft, MattermostSourceData } from '../types/api';
@@ -33,6 +36,8 @@ const readingList = useReadingList();
 const settings = useSettings();
 const accounts = useAccounts();
 const composer = useComposer();
+const deleteCardDraft = useDeleteDraft();
+const deleteNewMessageDraft = useDeleteNewMessageDraft();
 
 const cardsById = computed(() => {
   const m = new Map<string, Card>();
@@ -69,7 +74,8 @@ const rows = computed<DraftRow[]>(() =>
   (drafts.data.value?.items ?? [])
     // A concept locked by an in-progress send is being delivered; hide it until
     // the send settles (success removes it, undo or failure brings it back).
-    .filter((draft) => !isDraftPending(draft.id))
+    // One inside its discard-undo window disappears the same way.
+    .filter((draft) => !isDraftPending(draft.id) && !isDraftDiscarding(discardKeyFor(draft)))
     .map((draft) => {
     const isNewMessage = draft.card_id === null;
     const card = draft.card_id ? cardsById.value.get(draft.card_id) ?? null : null;
@@ -112,6 +118,25 @@ function onKey(e: KeyboardEvent, r: DraftRow): void {
   if (e.key !== 'Enter') return;
   e.preventDefault();
   openRow(r);
+}
+
+function discardRow(r: DraftRow): void {
+  // A concept open in the composer would be rebuilt by autosave; close it first.
+  if (r.isNewMessage && composer.draftId.value === r.draft.id) composer.close();
+  scheduleDelayedDiscard({
+    key: discardKeyFor(r.draft),
+    fire: () =>
+      r.draft.card_id
+        ? deleteCardDraft.mutateAsync(r.draft.card_id)
+        : deleteNewMessageDraft.mutateAsync(r.draft.id),
+    onError: () => {
+      toastBus.add({
+        message: 'Weggooien mislukt. Probeer het opnieuw.',
+        variant: 'error',
+        durationMs: 8000,
+      });
+    },
+  });
 }
 </script>
 
@@ -188,6 +213,12 @@ function onKey(e: KeyboardEvent, r: DraftRow): void {
             color="neutral"
             size="sm"
             :text="`${r.draft.files.length} bijlage${r.draft.files.length > 1 ? 'n' : ''}`"
+          />
+          <span :class="$style.metaSpacer" />
+          <DiscardButton
+            :label="`Concept weggooien: ${r.isNewMessage ? r.targetLabel : 'antwoord'}`"
+            @discard="discardRow(r)"
+            @click.stop
           />
         </div>
       </CardShell>
@@ -299,5 +330,9 @@ function onKey(e: KeyboardEvent, r: DraftRow): void {
   gap: var(--primitives-space-8);
   font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-secondary-color);
+}
+
+.metaSpacer {
+  flex: 1;
 }
 </style>
