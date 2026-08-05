@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent } from 'vue';
 import { useCards, useReadingList } from '../api/hooks';
 import { useCancelScheduled, useOutbox, useSaveDraft, useSendNow } from '../api/outgoingPosts';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
+import PageShell from '../components/PageShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import { useRestoreConcept } from '../composables/useRestoreConcept';
@@ -151,8 +152,10 @@ function handleEdit(post: ScheduledPost): void {
 </script>
 
 <template>
-  <div class="page-shell">
-    <TopNav :show-search="false" />
+  <PageShell>
+    <template #nav>
+      <TopNav :show-search="false" />
+    </template>
     <OverzichtShell
       title="Uitgaande post"
       :loading="outbox.isLoading.value"
@@ -228,7 +231,7 @@ function handleEdit(post: ScheduledPost): void {
       :card="selected"
       :on-close="closeCard"
     />
-  </div>
+  </PageShell>
 </template>
 
 <style module>

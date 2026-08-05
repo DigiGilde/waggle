@@ -26,7 +26,14 @@ async function handleAccept() {
 
 <template>
   <nldd-page :class="[$style.page, 'full-vh']">
-    <TopNav slot="header" :show-search="false" />
+    <!-- nldd-page supplies the <main> itself. The skip-link focuses its
+         nextElementSibling, which is this page's default-slot content. -->
+    <nldd-skip-link
+      slot="header"
+      text="Direct naar de inhoud"
+    >
+      <TopNav :show-search="false" />
+    </nldd-skip-link>
     <div :class="$style.body">
       <nldd-title :size="3" :class="$style.welkomTitle">
         <h1>Welkom bij Waggle</h1>

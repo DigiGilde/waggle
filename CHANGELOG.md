@@ -33,6 +33,11 @@ gedocumenteerd.
 
 ### Toegankelijkheid
 
+- Elke pagina begint nu met een "Direct naar de inhoud"-link die zichtbaar
+  wordt zodra je hem met Tab bereikt. Wie met het toetsenbord of een
+  schermlezer werkt hoefde het menu anders op elke pagina opnieuw door.
+- De inhoud van een pagina staat nu in een `<main>`, zodat een schermlezer er
+  rechtstreeks naartoe kan springen.
 - Een reactie op een bericht vertelt nu ook aan een schermlezer of jij hem
   zelf hebt gegeven; dat was alleen aan de kleur te zien.
 - De kaartdetail-modal markeert het paneel zelf als dialoog in plaats van de

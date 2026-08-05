@@ -5,6 +5,7 @@ import { useNotedCards } from '../api/hooks';
 import CardRow from '../components/cards/CardRow.vue';
 import { notesCardRowConfig } from '../components/cards/cardListConfig';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
+import PageShell from '../components/PageShell.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
@@ -23,8 +24,10 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
 </script>
 
 <template>
-  <div class="page-shell">
-    <TopNav :show-search="false" />
+  <PageShell>
+    <template #nav>
+      <TopNav :show-search="false" />
+    </template>
     <OverzichtShell
       title="Notities"
       :loading="cards.isLoading.value"
@@ -48,5 +51,5 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
       :card="selected"
       :on-close="closeCard"
     />
-  </div>
+  </PageShell>
 </template>

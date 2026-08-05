@@ -4,6 +4,7 @@ import AccountDeletePanel from '../components/settings/AccountDeletePanel.vue';
 import AccountPanel from '../components/settings/AccountPanel.vue';
 import ExportPanel from '../components/settings/ExportPanel.vue';
 import ImportPanel from '../components/settings/ImportPanel.vue';
+import PageShell from '../components/PageShell.vue';
 import PreferencesPanel from '../components/settings/PreferencesPanel.vue';
 import RetentionPanel from '../components/settings/RetentionPanel.vue';
 import TopNav from '../components/topnav/TopNav.vue';
@@ -13,8 +14,10 @@ const putSettings = usePutSettings();
 </script>
 
 <template>
-  <div class="page-shell">
-    <TopNav :show-search="false" />
+  <PageShell>
+    <template #nav>
+      <TopNav :show-search="false" />
+    </template>
 
     <div :class="$style.body">
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-prefs">
@@ -77,7 +80,7 @@ const putSettings = usePutSettings();
         </nldd-card>
       </nldd-simple-section>
     </div>
-  </div>
+  </PageShell>
 </template>
 
 <style module>
