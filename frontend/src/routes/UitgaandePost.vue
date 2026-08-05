@@ -4,6 +4,7 @@ import { computed, defineAsyncComponent } from 'vue';
 import { useCards, useReadingList } from '../api/hooks';
 import { useCancelScheduled, useOutbox, useSaveDraft, useSendNow } from '../api/outgoingPosts';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
+import PageShell from '../components/PageShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import { useRestoreConcept } from '../composables/useRestoreConcept';
@@ -151,8 +152,10 @@ function handleEdit(post: ScheduledPost): void {
 </script>
 
 <template>
-  <div class="page-shell">
-    <TopNav :show-search="false" />
+  <PageShell>
+    <template #nav>
+      <TopNav :show-search="false" />
+    </template>
     <OverzichtShell
       title="Uitgaande post"
       :loading="outbox.isLoading.value"
@@ -196,7 +199,7 @@ function handleEdit(post: ScheduledPost): void {
             aria-hidden="true"
           />
           <span :class="$style.label">{{ s.label }}</span>
-          <span :class="$style.count">{{ s.posts.length }}</span>
+          <span class="section-count">{{ s.posts.length }}</span>
         </button>
         <ul
           v-if="sectionState.open[s.collapseKey]"
@@ -228,7 +231,7 @@ function handleEdit(post: ScheduledPost): void {
       :card="selected"
       :on-close="closeCard"
     />
-  </div>
+  </PageShell>
 </template>
 
 <style module>
@@ -270,15 +273,6 @@ function handleEdit(post: ScheduledPost): void {
 .label {
   flex: 1;
   min-width: 0;
-}
-
-.count {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-full);
-  font-variant-numeric: tabular-nums;
 }
 
 .list {

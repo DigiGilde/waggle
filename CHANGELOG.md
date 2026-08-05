@@ -39,6 +39,8 @@ gedocumenteerd.
 
 ### Toegankelijkheid
 
+- Nieuwe link "Direct naar de inhoud" bovenaan elke pagina: druk op Tab en je
+  slaat het menu over. Ook een schermlezer springt nu direct naar de inhoud.
 - Een reactie op een bericht vertelt nu ook aan een schermlezer of jij hem
   zelf hebt gegeven; dat was alleen aan de kleur te zien.
 - De kaartdetail-modal markeert het paneel zelf als dialoog in plaats van de
@@ -179,6 +181,14 @@ gedocumenteerd.
   schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
 - Een verdwenen ontwerp-token of een meegeleverd RijksSans-font laat de tests en
   de build nu falen, in plaats van stil de opmaak te slopen.
+- Drie ongebruikte toegankelijkheidspakketten verwijderd; dat scheelt 134
+  pakketten en vier van de zes high-severity meldingen in `npm audit`.
+- De laadindicator bij het uploaden van een bijlage is dezelfde als elders in de
+  app, en het aantal naast een sectiekop komt uit één bron in plaats van uit
+  drie kopieën.
+- Hoeken zijn overal gelijk: kaarten, vensters, menu's en zwevende panelen zijn
+  even rond, knoppen en velden houden hun eigen maat. Sommige menu's en
+  popovers waren nog vierkant.
 
 ## [v2026.7.24]
 

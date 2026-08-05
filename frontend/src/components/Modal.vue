@@ -120,7 +120,7 @@ onUnmounted(() => document.removeEventListener('keydown', onEsc));
 
 .modal {
   background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-md);
+  border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
   max-width: var(--modal-max-width, var(--content-max-width));
   width: 100%;

@@ -8,6 +8,7 @@ import MmSourceBreadcrumb from '../components/cards/MmSourceBreadcrumb.vue';
 import DiscardButton from '../components/composer/DiscardButton.vue';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import OwnContentBlock from '../components/overzicht/OwnContentBlock.vue';
+import PageShell from '../components/PageShell.vue';
 import { toastBus } from '../components/toast';
 import TopNav from '../components/topnav/TopNav.vue';
 import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge';
@@ -141,8 +142,10 @@ function discardRow(r: DraftRow): void {
 </script>
 
 <template>
-  <div class="page-shell">
-    <TopNav :show-search="false" />
+  <PageShell>
+    <template #nav>
+      <TopNav :show-search="false" />
+    </template>
     <OverzichtShell
       title="Concepten"
       :loading="drafts.isLoading.value"
@@ -231,7 +234,7 @@ function discardRow(r: DraftRow): void {
       :card="selected"
       :on-close="closeCard"
     />
-  </div>
+  </PageShell>
 </template>
 
 <style module>

@@ -50,12 +50,9 @@ withDefaults(
       <p>{{ emptyText }}</p>
     </div>
 
-    <div
-      v-else
-      :class="$style.rows"
-    >
+    <nldd-container v-else layout="stack" gap="8">
       <slot />
-    </div>
+    </nldd-container>
   </div>
 </template>
 
@@ -90,9 +87,4 @@ withDefaults(
   margin: 0;
 }
 
-.rows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-}
 </style>

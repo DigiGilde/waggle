@@ -7,7 +7,7 @@
   flex-direction: column;
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
+  border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
   overflow: hidden;
   /* Compact control surfaces follow NLDD's sm tier (16px), not the 18px base

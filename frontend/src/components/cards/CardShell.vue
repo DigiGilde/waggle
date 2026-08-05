@@ -23,27 +23,23 @@ defineProps<{
  * states + focus-target). Padding lives on the slotted .body wrapper so it
  * sits INSIDE the inner card, not between host and inner. */
 .shell {
-  /* NLDD's default --components-card-box-shadow is a subtle level-2 drop-
-   * shadow that lets cards "float" against the background. We keep that
-   * default for visual rest; only override corner-radius (NLDD default is
-   * none). The single shadow source comes from NLDD's inner .card via the
-   * token, so no card-in-card rim. */
-  --components-card-corner-radius: var(--primitives-corner-radius-md);
-
+  /* Radius, background and border come from NLDD's --components-card-* defaults;
+     the single visual source is the inner .card, so there is no card-in-card rim.
+     At rest NLDD draws no shadow (the default went to none in 0.8.71) - the card
+     is carried by its border. */
   display: block;
   cursor: pointer;
   border-radius: var(--components-card-corner-radius);
 }
 
 .shell:hover {
-  /* Lift the card on hover via a slightly stronger shadow. */
   --components-card-box-shadow: var(--primitives-box-shadows-level-3);
 }
 
 .shell:focus-visible {
   /* The ring is drawn through the card's own shadow token below. Clear BOTH
-     halves of the global :focus-visible rule - leaving its box-shadow paints an
-     opaque band of page background over the neighbouring card's drop shadow. */
+     halves of the global :focus-visible rule, or its outline and halo draw a
+     second ring around this one. */
   outline: none;
   box-shadow: none;
   --components-card-box-shadow:

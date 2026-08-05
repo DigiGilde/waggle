@@ -117,7 +117,7 @@ function handleKeyDown(e: KeyboardEvent): void {
           <span :class="$style.label">{{ label }}</span>
         </button>
       </Hint>
-      <span :class="$style.count">{{ count }}</span>
+      <span class="section-count">{{ count }}</span>
     </div>
     <ul
       v-if="open"
@@ -193,15 +193,6 @@ function handleKeyDown(e: KeyboardEvent): void {
 
 .label {
   min-width: 0;
-}
-
-.count {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-full);
-  font-variant-numeric: tabular-nums;
 }
 
 .list {

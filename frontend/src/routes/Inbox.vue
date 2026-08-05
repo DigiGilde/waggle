@@ -8,6 +8,7 @@ import { useSelectedCard } from '../composables/useSelectedCard';
 import { useHint } from '../composables/useHint';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
+import PageShell from '../components/PageShell.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
@@ -121,13 +122,15 @@ function onStepClose(reason: string) {
 </script>
 
 <template>
-  <div class="page-shell">
-    <TopNav
-      :show-search="!cards.isLoading.value && hasCards"
-      :hint-active="menuHintActive"
-      @hint-close="onMenuHintClose"
-      @menu-closed="onMenuClosed"
-    />
+  <PageShell>
+    <template #nav>
+      <TopNav
+        :show-search="!cards.isLoading.value && hasCards"
+        :hint-active="menuHintActive"
+        @hint-close="onMenuHintClose"
+        @menu-closed="onMenuClosed"
+      />
+    </template>
     <SkipTourButton v-if="tourRunning" @skip="endTour(false)" />
     <RetentionIntroBanner />
     <div v-if="cards.isLoading.value" :class="$style.loading">Items laden...</div>
@@ -153,7 +156,7 @@ function onStepClose(reason: string) {
       @close="closeCard"
       @tour-close="onStepClose"
     />
-  </div>
+  </PageShell>
 </template>
 
 <style module>

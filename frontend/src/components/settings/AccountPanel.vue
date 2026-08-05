@@ -430,7 +430,6 @@ const errorMessage = computed(() => {
 
     <nldd-modal-dialog
       ref="disconnectDialogRef"
-      :class="$style.disconnectDialog"
       accessible-label="Mattermost-koppeling verwijderen?"
       @close="closeDisconnectDialog"
     >
@@ -625,10 +624,6 @@ const errorMessage = computed(() => {
 /* Empty alert region drops out of the flex flow so it doesn't add a gap
  * above the buttons when there is no error to show. */
 
-
-.disconnectDialog {
-  --semantics-overlays-corner-radius: var(--primitives-corner-radius-md);
-}
 
 .disconnectBody {
   width: 100%;

@@ -108,7 +108,7 @@ const variantIcon = computed<string | null>(() =>
   background: var(--semantics-surfaces-base-background-color);
   color: var(--semantics-content-color);
   border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
+  border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
   /* Not a fixed width: the action row is flex-shrink:0, so at exactly 360px a
    * message needing 158px in the 155px left over wrapped to two lines. Grow
