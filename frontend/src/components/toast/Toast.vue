@@ -87,14 +87,13 @@ const variantIcon = computed<string | null>(() =>
           :text="toast.actionLabel"
           @click="handleAction"
         />
-        <button
-          type="button"
-          :class="$style.dismissBtn"
-          aria-label="Sluit melding"
+        <nldd-icon-button
+          variant="neutral-transparent"
+          size="sm"
+          icon="dismiss"
+          text="Sluit melding"
           @click="handleDismiss"
-        >
-          <nldd-icon name="dismiss" size="16" aria-hidden="true" />
-        </button>
+        />
       </div>
     </div>
     <div v-if="toast.durationMs && toast.durationMs > 0" :class="$style.countdown" aria-hidden="true">
@@ -161,26 +160,6 @@ const variantIcon = computed<string | null>(() =>
   align-items: center;
   gap: var(--primitives-space-4);
   flex-shrink: 0;
-}
-
-.dismissBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  padding: var(--primitives-space-4);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
-}
-.dismissBtn:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-.dismissBtn:focus-visible {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-  box-shadow: var(--semantics-focus-ring-box-shadow);
 }
 
 /* Countdown bar - shrinks from 100% to 0% over durationMs. The animation is

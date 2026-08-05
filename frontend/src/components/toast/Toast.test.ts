@@ -19,7 +19,8 @@ describe('Toast', () => {
       },
     });
     expect(wrapper.text()).toContain('Voltooid');
-    const dismissBtn = wrapper.find('button[aria-label="Sluit melding"]');
+    // NLDD's icon-button turns `text` into the aria-label and the tooltip.
+    const dismissBtn = wrapper.find('nldd-icon-button[text="Sluit melding"]');
     expect(dismissBtn.exists()).toBe(true);
   });
 
@@ -30,10 +31,10 @@ describe('Toast', () => {
         onDismiss: vi.fn(),
       },
     });
-    // Only the dismiss-icon should be present, no variant-icon.
-    const icons = wrapper.findAll('nldd-icon');
-    expect(icons).toHaveLength(1);
-    expect(icons[0].attributes('name')).toBe('dismiss');
+    // The dismiss button carries its own icon internally, so a bare nldd-icon
+    // in the toast means a variant-icon and there should be none.
+    expect(wrapper.findAll('nldd-icon')).toHaveLength(0);
+    expect(wrapper.find('nldd-icon-button[text="Sluit melding"]').exists()).toBe(true);
   });
 
   it('renders variant icon for success', () => {
@@ -99,7 +100,7 @@ describe('Toast', () => {
         onDismiss,
       },
     });
-    await wrapper.find('button[aria-label="Sluit melding"]').trigger('click');
+    await wrapper.find('nldd-icon-button[text="Sluit melding"]').trigger('click');
     expect(onDismiss).toHaveBeenCalledWith('a');
   });
 
