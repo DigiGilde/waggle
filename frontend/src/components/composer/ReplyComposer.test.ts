@@ -85,6 +85,9 @@ vi.mock('../../api/hooks', () => ({
 const deleteDraftMutate = vi.fn();
 const deleteDraftMutateAsync = vi.fn();
 const saveDraftMutate = vi.fn();
+// What GET /api/cards/:id/draft hands back on mount. Null for every test but
+// the seed guard.
+let seededServerDraft: { content: string; files: unknown[]; updated_at: string } | null = null;
 // Per-test upload behaviour: default resolves; the error test overrides it.
 let uploadImpl: (f: File) => Promise<unknown> = async () => ({
   ref: 'r-1',
@@ -99,7 +102,7 @@ vi.mock('../../api/outgoingPosts', () => ({
   useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: deleteDraftMutateAsync }),
   useDraft: () => ({
     isLoading: { value: false },
-    data: { value: null },
+    data: { value: seededServerDraft },
   }),
   useSaveDraft: () => ({
     mutate: saveDraftMutate,
@@ -111,9 +114,11 @@ vi.mock('../../api/outgoingPosts', () => ({
 import { _resetPendingDraftsForTests } from '../../lib/pendingDrafts';
 import {
   DISCARD_UNDO_WINDOW_MS,
+  discardKeyFor,
+  scheduleDelayedDiscard,
   _resetDelayedDiscardForTests,
 } from '../../lib/delayedDiscard';
-import { _resetToastsForTests, useToastList } from '../../components/toast/useToast';
+import { _resetToastsForTests } from '../../components/toast/useToast';
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -134,6 +139,7 @@ describe('ReplyComposer', () => {
     _resetPendingDraftsForTests();
     _resetDelayedDiscardForTests();
     _resetToastsForTests();
+    seededServerDraft = null;
     uploadImpl = async () => ({ ref: 'r-1', name: 'a', size: 1, mime: 'text/plain' });
   });
 
@@ -334,30 +340,22 @@ describe('ReplyComposer', () => {
     expect(key3).not.toBe(key1);
   });
 
-  function findDiscardButton(wrapper: ReturnType<typeof mount>) {
-    return wrapper.find('nldd-icon-button[icon="trash"]');
-  }
-
-  it('weggooien clears the editor and deletes the draft only after the undo window', async () => {
-    vi.useFakeTimers();
+  // This composer has no discard button (that lives on the Concepten page), but
+  // a concept discarded there can be open here, or be opened here, inside its
+  // undo window. These two guard that overlap.
+  it('carries no discard button of its own', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-discard' },
+      props: { cardId: 'c-no-discard' },
       global: { plugins },
     });
 
-    await typeIntoEditor(wrapper, 'weg hiermee');
-    await findDiscardButton(wrapper).trigger('click');
+    await typeIntoEditor(wrapper, 'iets');
 
-    const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
-    expect(editor.value).toBe('');
-    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
-    expect(deleteDraftMutateAsync).toHaveBeenCalledWith('c-discard');
+    expect(wrapper.find('nldd-icon-button[icon="trash"]').exists()).toBe(false);
   });
 
-  it('typing during the undo window takes the discard back', async () => {
+  it('writing content takes back a discard started from the Concepten list', async () => {
     vi.useFakeTimers();
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
@@ -365,85 +363,37 @@ describe('ReplyComposer', () => {
       global: { plugins },
     });
 
-    await typeIntoEditor(wrapper, 'weg hiermee');
-    await findDiscardButton(wrapper).trigger('click');
+    scheduleDelayedDiscard({
+      key: discardKeyFor({ id: 'd-1', card_id: 'c-discard-typing' }),
+      fire: () => deleteDraftMutateAsync('c-discard-typing'),
+    });
     await typeIntoEditor(wrapper, 'toch niet');
 
     await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS * 2);
+
+    // Without the cancel the timer would delete the row the text just went into.
     expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
     const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
     expect(editor.value).toBe('toch niet');
   });
 
-  it('keeps the discard button out of reach while a send is in flight', async () => {
+  it('does not seed a concept that is inside its discard-undo window', async () => {
+    seededServerDraft = { content: 'op weg naar buiten', files: [], updated_at: '2026-08-05T10:00:00Z' };
+    scheduleDelayedDiscard({
+      key: discardKeyFor({ id: 'd-2', card_id: 'c-discard-seed' }),
+      fire: () => deleteDraftMutateAsync('c-discard-seed'),
+    });
+
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-discard-sending' },
+      props: { cardId: 'c-discard-seed' },
       global: { plugins },
     });
-
-    await typeIntoEditor(wrapper, 'gaat weg');
-    expect(findDiscardButton(wrapper).attributes('disabled')).toBeUndefined();
-
-    // Hang the reply so the composer stays in 'sending' instead of flipping to
-    // the sent view, which is what happens during the real 10s undo window.
-    replyMutateAsync.mockImplementationOnce(() => new Promise(() => {}));
-    const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
-    await sendBtn?.trigger('click');
     await flushPromises();
 
-    // handleDiscard guards on this too, but an enabled control that does nothing
-    // is the failure mode the disabled state exists to prevent.
-    expect(findDiscardButton(wrapper).attributes('disabled')).toBeDefined();
-  });
-
-  it('undo restores the text and the parked attachments', async () => {
-    const { plugins } = createWrapper();
-    const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-discard-undo' },
-      global: { plugins },
-    });
-
-    await typeIntoEditor(wrapper, 'met bijlage');
-    await wrapper.find('[data-state]').trigger('drop', {
-      dataTransfer: { files: [new File(['x'], 'nota.pdf', { type: 'application/pdf' })] },
-    });
-    await flushPromises();
-    expect(wrapper.text()).toContain('nota.pdf');
-
-    await findDiscardButton(wrapper).trigger('click');
-    expect(wrapper.text()).not.toContain('nota.pdf');
-
-    const toast = useToastList().value.find((t) => t.id === 'discard-card:c-discard-undo');
-    expect(toast?.actionLabel).toBe('Ongedaan maken');
-    toast?.onAction?.();
-    await flushPromises();
-
+    // Reopening the card would otherwise show the concept the timer is about to
+    // delete, and take its attachments down with it.
     const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
-    expect(editor.value).toBe('met bijlage');
-    expect(wrapper.text()).toContain('nota.pdf');
-    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
-  });
-
-  it('weggooien cannot be undone by the debounced draft sync', async () => {
-    // Regression guard for the send path's twin: clearing the editor re-arms
-    // useServerDraftSync's 500ms debounce, which would PUT an empty draft and
-    // resurrect the very row the delayed DELETE is about to remove.
-    const { plugins } = createWrapper();
-    const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-discard-resurrect' },
-      global: { plugins },
-    });
-
-    await typeIntoEditor(wrapper, 'weg hiermee');
-    await findDiscardButton(wrapper).trigger('click');
-
-    // Real debounce: give a leftover timer ample time to (wrongly) fire.
-    await new Promise((r) => setTimeout(r, 700));
-    await flushPromises();
-    const savesForCard = saveDraftMutate.mock.calls.filter(
-      (c) => (c[0] as { cardId: string }).cardId === 'c-discard-resurrect',
-    );
-    expect(savesForCard).toEqual([]);
+    expect(editor.value).toBe('');
   });
 });

@@ -10,21 +10,15 @@ import { useCreateReply } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
 import type { MentionCandidate, MentionCandidatesResponse } from '../../types/api';
-import {
-  cancelDelayedDiscard,
-  discardKeyFor,
-  scheduleDelayedDiscard,
-} from '../../lib/delayedDiscard';
+import { cancelDelayedDiscard, discardKeyFor } from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
 import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pendingDrafts';
 import { renderSafeMarkdown } from '../../lib/markdown';
-import { toastBus } from '../toast';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useReplyDraft } from '../../composables/useReplyDraft';
 import { useServerDraftSync } from '../../composables/useServerDraftSync';
 import type { ScheduledPost } from '../../types/api';
-import DiscardButton from './DiscardButton.vue';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
@@ -137,14 +131,12 @@ const canSend = computed(
 const attemptId = `card:${props.cardId}`;
 watch(doneRefs, () => clearAttemptKey(attemptId));
 
-const canDiscard = computed(() => !!draft.text.value.trim() || files.value.length > 0);
-
-// Putting content back into the draft during the undo window is an implicit
-// undo: the row still exists, and letting the timer fire would delete what was
-// just written. A watcher rather than a call in handleTextChange, because the
-// draft is also written by attachments, by the queued-post edit flow and by the
-// cross-device seed - each of which would otherwise lose its content silently.
-// Content-only, so the discard's own clear() does not cancel itself.
+// This composer has no discard button of its own, but a concept thrown away
+// from the Concepten list can still be open here, or be opened here, inside its
+// undo window. Writing content into it then counts as taking the discard back:
+// letting the timer fire would delete what was just written and reap its files.
+// A watcher rather than a call in handleTextChange, because the draft is also
+// written by attachments and by the queued-post edit flow.
 watch([() => draft.text.value, doneRefs], ([text, refs]) => {
   if (text.trim() || refs.length > 0) cancelDelayedDiscard(discardKey);
 });
@@ -253,44 +245,6 @@ function handleSchedule(args: {
       },
     },
   );
-}
-
-function handleDiscard(): void {
-  if (isSending.value || createScheduled.isPending.value) return;
-  // Snapshot before clearing: undo has to put back text AND the parked
-  // attachments, or the next PUT detaches (and reaps) their files.
-  const snapshotText = draft.text.value;
-  const snapshotFiles = files.value
-    .filter((f) => f.status === 'done' && !!f.ref)
-    .map((f) => ({ ref: f.ref as string, name: f.name, mime: f.mime, size: f.size }));
-  // Stop the draft sync before clearing, so the debounced PUT cannot write an
-  // empty body onto the row we are about to delete.
-  draftSync.markConsumed();
-  draft.clear();
-  clear();
-  state.value = 'idle';
-  errorMsg.value = null;
-  function restore(): void {
-    draft.setText(snapshotText);
-    if (snapshotFiles.length > 0) seedDone(snapshotFiles);
-    state.value = snapshotText.trim() || snapshotFiles.length > 0 ? 'typing' : 'idle';
-  }
-  scheduleDelayedDiscard({
-    key: discardKey,
-    fire: () => deleteDraft.mutateAsync(props.cardId),
-    onUndo: restore,
-    onError: () => {
-      // The DELETE lands 10s after the click, by which time this composer is
-      // often unmounted (card modal closed), so the message goes on the toast
-      // bus rather than into a local ref nothing renders any more.
-      restore();
-      toastBus.add({
-        message: 'Weggooien mislukt. Je concept staat er nog.',
-        variant: 'error',
-        durationMs: 8000,
-      });
-    },
-  });
 }
 
 /**
@@ -481,10 +435,6 @@ function handleWrapperClick(e: MouseEvent): void {
       </template>
       <template #actions>
         <SavedIndicator :error="draftSync.error.value" />
-        <DiscardButton
-          :disabled="!canDiscard || isSending || createScheduled.isPending.value"
-          @discard="handleDiscard"
-        />
         <Hint
           :active="!!hintActive"
           :text="hintText ?? ''"
