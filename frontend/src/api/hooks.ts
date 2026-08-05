@@ -451,6 +451,8 @@ export interface CreateReplyInput {
   message: string;
   /** Local parked-file refs; the backend uploads them to MM at send-time. */
   fileRefs: string[];
+  /** Stable per-logical-reply key so a retry after a lost response dedupes. */
+  idempotencyKey?: string;
 }
 
 export interface CreateReplyResponse {
@@ -466,7 +468,11 @@ export function useCreateReply() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
-        body: JSON.stringify({ message: input.message, file_refs: input.fileRefs }),
+        body: JSON.stringify({
+          message: input.message,
+          file_refs: input.fileRefs,
+          idempotency_key: input.idempotencyKey,
+        }),
       });
       if (!r.ok) {
         const body = await r.json().catch(() => ({}));

@@ -52,10 +52,10 @@ vi.mock('./MarkdownEditor.vue', () => ({
   }),
 }));
 
-// Mock ScheduledStripModal - not relevant for these tests
-vi.mock('../scheduling/ScheduledStripModal.vue', () => ({
+// Mock ScheduledStrip - not relevant for these tests
+vi.mock('../scheduling/ScheduledStrip.vue', () => ({
   default: defineComponent({
-    name: 'ScheduledStripModal',
+    name: 'ScheduledStrip',
     props: ['cardId'],
     setup() {
       return () => null;
@@ -75,13 +75,15 @@ vi.mock('./SavedIndicator.vue', () => ({
 }));
 
 // Mock API hooks to avoid real network calls
+const replyMutateAsync = vi.fn();
 vi.mock('../../api/hooks', () => ({
   useCreateReply: () => ({
-    mutateAsync: vi.fn().mockResolvedValue({ post_id: 'p-x', created_at: 1 }),
+    mutateAsync: replyMutateAsync,
   }),
 }));
 
 const deleteDraftMutate = vi.fn();
+const saveDraftMutate = vi.fn();
 // Per-test upload behaviour: default resolves; the error test overrides it.
 let uploadImpl: (f: File) => Promise<unknown> = async () => ({
   ref: 'r-1',
@@ -91,7 +93,7 @@ let uploadImpl: (f: File) => Promise<unknown> = async () => ({
 });
 
 vi.mock('../../api/outgoingPosts', () => ({
-  useCreateScheduled: () => ({ mutate: vi.fn() }),
+  useCreateScheduled: () => ({ mutate: vi.fn(), isPending: { value: false } }),
   useCancelScheduled: () => ({ mutate: vi.fn() }),
   useDeleteDraft: () => ({ mutate: deleteDraftMutate }),
   useDraft: () => ({
@@ -99,11 +101,13 @@ vi.mock('../../api/outgoingPosts', () => ({
     data: { value: null },
   }),
   useSaveDraft: () => ({
-    mutate: vi.fn(),
+    mutate: saveDraftMutate,
     isPending: { value: false },
   }),
   uploadOutgoingFile: (f: File) => uploadImpl(f),
 }));
+
+import { _resetPendingDraftsForTests } from '../../lib/pendingDrafts';
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -118,6 +122,9 @@ describe('ReplyComposer', () => {
     window.localStorage.clear();
     vi.stubGlobal('fetch', vi.fn());
     deleteDraftMutate.mockClear();
+    saveDraftMutate.mockClear();
+    replyMutateAsync.mockReset().mockResolvedValue({ post_id: 'p-x', created_at: 1 });
+    _resetPendingDraftsForTests();
     uploadImpl = async () => ({ ref: 'r-1', name: 'a', size: 1, mime: 'text/plain' });
   });
 
@@ -252,5 +259,66 @@ describe('ReplyComposer', () => {
     // After reset, editor is empty so Send button is disabled again
     const sendBtnAfter = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
     expect(sendBtnAfter?.attributes('disabled')).toBeDefined();
+  });
+
+  it('send cannot resurrect the deleted server draft via the debounced sync', async () => {
+    // Regression: draft.clear() used to re-arm useServerDraftSync's 500ms debounce,
+    // which PUT an empty draft AFTER the DELETE - re-creating the row server-side.
+    // Own cardId: composers from earlier tests stay mounted and their (harmless)
+    // debounce timers for c-1 fire during the wait below.
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-resurrect' },
+      global: { plugins },
+    });
+
+    // Type and send immediately, inside the debounce window: the pending save is
+    // consumed by the send, not flushed after the delete.
+    await typeIntoEditor(wrapper, 'hallo');
+    const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+    await sendBtn?.trigger('click');
+    await flushPromises();
+    expect(deleteDraftMutate).toHaveBeenCalledWith('c-resurrect');
+
+    // Real debounce: give a leftover timer ample time to (wrongly) fire.
+    await new Promise((r) => setTimeout(r, 700));
+    await flushPromises();
+    const savesForCard = saveDraftMutate.mock.calls.filter(
+      (c) => (c[0] as { cardId: string }).cardId === 'c-resurrect',
+    );
+    expect(savesForCard).toEqual([]);
+  });
+
+  it('sends a stable idempotency key: reused on retry, rotated after an edit', async () => {
+    replyMutateAsync
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValue({ post_id: 'p-x', created_at: 1 });
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+
+    await typeIntoEditor(wrapper, 'hallo');
+    const clickSend = async () => {
+      const btn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+      await btn?.trigger('click');
+      await flushPromises();
+    };
+
+    await clickSend(); // fails
+    await clickSend(); // retry of the same content: same key
+    const key1 = replyMutateAsync.mock.calls[0][0].idempotencyKey;
+    const key2 = replyMutateAsync.mock.calls[1][0].idempotencyKey;
+    expect(key1).toEqual(expect.any(String));
+    expect(key2).toBe(key1);
+
+    // An edit makes it a new logical message: the key rotates.
+    await typeIntoEditor(wrapper, 'hallo aangepast');
+    await clickSend(); // succeeds
+    const key3 = replyMutateAsync.mock.calls[2][0].idempotencyKey;
+    expect(key3).toEqual(expect.any(String));
+    expect(key3).not.toBe(key1);
   });
 });

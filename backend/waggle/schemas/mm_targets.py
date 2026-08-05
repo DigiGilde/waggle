@@ -1,4 +1,4 @@
-"""Schemas for the card-less composer's target/people lookups.
+"""Schemas for the new-message composer's target/people lookups.
 
 `Target` is a whitelist: only these fields ever leave the backend, never a raw
 Mattermost object. There is deliberately NO avatar_url - the frontend builds

@@ -1,4 +1,4 @@
-"""Integration tests for the card-less composer lookups
+"""Integration tests for the new-message composer lookups
 (GET /api/mm/targets, GET /api/mm/people): auth/account resolution, query
 validation, team_ids parsing, response shape and upstream-error mapping.
 

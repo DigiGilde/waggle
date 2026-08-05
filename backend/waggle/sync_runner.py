@@ -256,28 +256,6 @@ def _alembic_config():
     return cfg
 
 
-async def _is_pre_alembic_phase1_db() -> bool:
-    """Return True if waggle tables exist but alembic_version doesn't.
-
-    Catches DBs created via the old create_all + ALTER-TABLE flow (Phase 1-4)
-    before Alembic was introduced in Phase 5. Stamping is safe because the
-    initial revision was generated from the Phase 1+ schema.
-    """
-    from sqlalchemy import inspect
-
-    from .db import get_engine
-
-    engine = get_engine()
-    async with engine.connect() as conn:
-
-        def _check(sync_conn):
-            inspector = inspect(sync_conn)
-            tables = set(inspector.get_table_names())
-            return "users" in tables and "alembic_version" not in tables
-
-        return await conn.run_sync(_check)
-
-
 async def _run_migrations() -> None:
     """Apply outstanding Alembic migrations.
 
@@ -287,12 +265,8 @@ async def _run_migrations() -> None:
     """
     from alembic import command
 
-    pre_alembic = await _is_pre_alembic_phase1_db()
     cfg = _alembic_config()
-    if pre_alembic:
-        await asyncio.to_thread(command.stamp, cfg, "head")
-    else:
-        await asyncio.to_thread(command.upgrade, cfg, "head")
+    await asyncio.to_thread(command.upgrade, cfg, "head")
 
 
 async def _ensure_schema() -> None:

@@ -53,14 +53,14 @@ class OutgoingPost(Base):
     __tablename__ = "outgoing_posts"
     __table_args__ = (
         # Idempotency: dedupe POSTs with the same (user_id, idempotency_key). Keyed on
-        # user_id, not card_id, so a card-less message (card_id IS NULL) still dedupes:
+        # user_id, not card_id, so a new message (card_id IS NULL) still dedupes:
         # NULLs compare distinct in SQLite and Postgres, so a card_id-based key would
         # silently let a double-submit through.
         UniqueConstraint("user_id", "idempotency_key", name="ux_outgoing_idempotency"),
         # Only a row about to send (scheduled/sending) must have a target and a
         # route. A draft may have neither (compose-first flow), and a terminal row
         # (sent/cancelled/failed) never sends again - notably the import path inserts
-        # an unroutable card-less row straight as `failed` (no account_id) so it shows
+        # an unroutable new-message row straight as `failed` (no account_id) so it shows
         # in Verzendproblemen; the spec's draft-only wording would make that row
         # violate the check. Schema-level validation (400) is the first line; this is
         # the net beneath it. Alembic autogenerate does not see CHECK constraints, so
@@ -79,7 +79,7 @@ class OutgoingPost(Base):
         # dropping the unnamed card_id one is extra SQLite batch-migration surface
         # for no behavioural gain (see revision d9126cb3b4d3).
         # NULL columns skip the check (MATCH SIMPLE), so a row without an account -
-        # or, from the card-less message on, without a card - does not violate these.
+        # or, from the new message on, without a card - does not violate these.
         ForeignKeyConstraint(
             ["card_id", "user_id"],
             ["cards.id", "cards.user_id"],
@@ -96,7 +96,7 @@ class OutgoingPost(Base):
         Index("ix_outgoing_due", "state", "scheduled_at", "sequence"),
         # Per-card pending lookup.
         Index("ix_outgoing_card_state", "card_id", "state"),
-        # Per-user pending lookup (card-less rows have no card_id to scope on).
+        # Per-user pending lookup (new-message rows have no card_id to scope on).
         Index("ix_outgoing_user_state", "user_id", "state"),
     )
 
@@ -104,8 +104,8 @@ class OutgoingPost(Base):
     user_id: Mapped[str] = mapped_column(
         String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    # NULL for a card-less message (composed in the new-message composer). A row
-    # with a card takes the card's channel; a card-less row carries its own below.
+    # NULL for a new message (composed in the new-message composer). A row
+    # with a card takes the card's channel; a new-message row carries its own below.
     card_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("cards.id", ondelete="CASCADE"),
@@ -119,7 +119,7 @@ class OutgoingPost(Base):
         nullable=True,
         index=True,
     )
-    # Target of a card-less row. channel_id is the route once resolved; a sendable
+    # Target of a new-message row. channel_id is the route once resolved; a sendable
     # row always has one. The denormalised names let the queue draw a row without a
     # Mattermost call. They are Mattermost-supplied plain text: interpolate with
     # {{ }} only, never through renderSafeMarkdown or into an attribute/href.
@@ -177,12 +177,6 @@ Index(
     postgresql_where=OutgoingPost.state == STATE_DRAFT,
 )
 
-# At most one card-less (new-message) draft per user - the singleton the
-# /api/new-message-draft endpoint rounds-trips.
-Index(
-    "ux_outgoing_one_new_message_draft",
-    OutgoingPost.user_id,
-    unique=True,
-    sqlite_where=(OutgoingPost.state == STATE_DRAFT) & OutgoingPost.card_id.is_(None),
-    postgresql_where=(OutgoingPost.state == STATE_DRAFT) & OutgoingPost.card_id.is_(None),
-)
+# There is deliberately no one-draft-per-user unique index on new-message
+# drafts: a user can keep several unfinished messages open at once, each
+# reopened by its own id.

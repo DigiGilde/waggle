@@ -66,8 +66,17 @@ function saveOpenLinksInDesktopApp(e: Event) {
           :key="`sync-${value.sync_interval_seconds}`"
           @change="saveInterval"
         >
-          <select :value="String(value.sync_interval_seconds)" aria-label="Sync-interval">
-            <option v-for="o in INTERVAL_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+          <select
+            :value="String(value.sync_interval_seconds)"
+            aria-label="Sync-interval"
+          >
+            <option
+              v-for="o in INTERVAL_OPTIONS"
+              :key="o.value"
+              :value="o.value"
+            >
+              {{ o.label }}
+            </option>
           </select>
         </nldd-dropdown>
       </nldd-form-field>
@@ -77,10 +86,19 @@ function saveOpenLinksInDesktopApp(e: Event) {
           :key="`theme-${value.theme}`"
           @change="saveTheme"
         >
-          <select :value="value.theme" aria-label="Thema">
-            <option value="system">Systeem</option>
-            <option value="light">Licht</option>
-            <option value="dark">Donker</option>
+          <select
+            :value="value.theme"
+            aria-label="Thema"
+          >
+            <option value="system">
+              Systeem
+            </option>
+            <option value="light">
+              Licht
+            </option>
+            <option value="dark">
+              Donker
+            </option>
           </select>
         </nldd-dropdown>
       </nldd-form-field>
@@ -92,13 +110,24 @@ function saveOpenLinksInDesktopApp(e: Event) {
         name="open-links-in-desktop-app"
         @change="saveOpenLinksInDesktopApp"
       >
-        <nldd-radio-button-field value="browser" label="Browser" :checked="!value.open_links_in_desktop_app" />
-        <nldd-radio-button-field value="app" label="Desktop-app" :checked="value.open_links_in_desktop_app" />
+        <nldd-radio-button-field
+          value="browser"
+          label="Browser"
+          :checked="!value.open_links_in_desktop_app"
+        />
+        <nldd-radio-button-field
+          value="app"
+          label="Desktop-app"
+          :checked="value.open_links_in_desktop_app"
+        />
       </nldd-radio-button-group>
       <nldd-form-field-help-text>Bij "desktop-app" openen team-, kanaal- en bericht-links direct in de Mattermost-app. Dit vereist een geinstalleerde desktop-app. Zonder app kunnen links niet worden geopend.</nldd-form-field-help-text>
     </nldd-form-field>
 
-    <div role="status" :class="$style.status">
+    <div
+      role="status"
+      :class="$style.status"
+    >
       <span v-if="pending">Opslaan...</span>
     </div>
     <nldd-banner

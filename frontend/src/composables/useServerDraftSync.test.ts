@@ -133,4 +133,35 @@ describe('useServerDraftSync', () => {
     expect(mutate).toHaveBeenCalledTimes(1);
     expect(mutate.mock.calls[0][0]).toMatchObject({ content: 'edited' });
   });
+
+  it('markConsumed drops the pending save so a clear after send cannot resurrect the draft', async () => {
+    stubDraftQuery(makeDraft({ content: 'hi' }));
+    const mutate = vi.fn();
+    stubSaveMut(mutate);
+
+    const text = ref('');
+    let sync!: ReturnType<typeof useServerDraftSync>;
+    const Comp = defineComponent({
+      setup() {
+        sync = useServerDraftSync('c-1', text, (c) => {
+          text.value = c;
+        });
+        return () => null;
+      },
+    });
+    const wrapper = mount(Comp);
+    await flushPromises();
+
+    text.value = 'hi there';
+    await flushPromises(); // debounced save armed, not yet fired
+    sync.markConsumed(); // the send consumed and deleted the server draft
+    text.value = ''; // draft.clear()
+    await flushPromises();
+    vi.advanceTimersByTime(600);
+    expect(mutate).not.toHaveBeenCalled();
+
+    // The unmount flush must not resurrect it either.
+    wrapper.unmount();
+    expect(mutate).not.toHaveBeenCalled();
+  });
 });

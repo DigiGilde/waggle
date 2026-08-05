@@ -4,7 +4,9 @@ import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
 import { OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
+import { useComposer } from '../../stores/composer';
 import { useSearchOverlay } from '../../stores/searchOverlay';
+import { useShortcutHelp } from '../../stores/shortcutHelp';
 import Hint from '../hints/Hint.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 
@@ -25,6 +27,8 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const overlay = useSearchOverlay();
+const composer = useComposer();
+const shortcutHelp = useShortcutHelp();
 const logout = useLogout();
 
 const triggerRef = ref<HTMLButtonElement | null>(null);
@@ -60,6 +64,9 @@ function onMenuSelect(e: Event) {
   const value = target.getAttribute('value');
   if (!value) return;
   switch (value) {
+    case 'compose':
+      composer.open();
+      break;
     case 'inbox':
       router.push('/');
       break;
@@ -77,6 +84,9 @@ function onMenuSelect(e: Event) {
       break;
     case 'instellingen':
       router.push('/instellingen');
+      break;
+    case 'sneltoetsen':
+      shortcutHelp.open();
       break;
     case 'voorwaarden':
       router.push('/voorwaarden');
@@ -117,8 +127,14 @@ onBeforeUnmount(() => {
         aria-label="Waggle-menu"
         @click="toggle"
       >
-        <span :class="$style.logo" aria-hidden="true">W</span>
-        <span :class="$style.wordmark" aria-hidden="true">aggle</span>
+        <span
+          :class="$style.logo"
+          aria-hidden="true"
+        >W</span>
+        <span
+          :class="$style.wordmark"
+          aria-hidden="true"
+        >aggle</span>
         <nldd-icon
           name="chevron-down"
           :class="[$style.chevron, open ? $style.chevronOpen : '']"
@@ -133,8 +149,22 @@ onBeforeUnmount(() => {
       width="220px"
       @select="onMenuSelect"
     >
-      <nldd-menu-item value="inbox" text="Inbox" :icon="TRACK_ICON.inbox" />
-      <nldd-menu-item value="leeslijst" text="Leeslijst" :icon="TRACK_ICON.reading_list" />
+      <nldd-menu-item
+        value="compose"
+        text="Nieuw bericht"
+        icon="file-text-pencil"
+      />
+      <nldd-menu-divider />
+      <nldd-menu-item
+        value="inbox"
+        text="Inbox"
+        :icon="TRACK_ICON.inbox"
+      />
+      <nldd-menu-item
+        value="leeslijst"
+        text="Leeslijst"
+        :icon="TRACK_ICON.reading_list"
+      />
       <nldd-menu-divider />
       <nldd-menu-item value="concepten" text="Concepten" :icon="OVERVIEW_ICON.drafts" />
       <nldd-menu-item value="uitgaande-post" text="Uitgaande post" :icon="OVERVIEW_ICON.outbox" />
@@ -145,10 +175,10 @@ onBeforeUnmount(() => {
         value="search"
         text="Zoeken"
         icon="magnifier"
-        shortcut="/"
       />
       <nldd-menu-divider v-if="showSearch" />
       <nldd-menu-item value="instellingen" text="Instellingen" icon="gear" />
+      <nldd-menu-item value="sneltoetsen" text="Sneltoetsen" icon="question-mark-circle" />
       <nldd-menu-item value="voorwaarden" text="Voorwaarden" :icon="OVERVIEW_ICON.terms" />
       <nldd-menu-item value="logout" text="Uitloggen" icon="square-arrow-right-top" />
     </nldd-menu>
@@ -182,15 +212,10 @@ onBeforeUnmount(() => {
   margin: -4px;
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-color);
-  cursor: pointer;
   font-family: inherit;
 }
 .trigger:hover .chevron {
   color: var(--semantics-content-color);
-}
-.trigger:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 .logo {

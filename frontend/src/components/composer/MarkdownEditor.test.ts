@@ -65,4 +65,36 @@ describe('MarkdownEditor - onUpdate after edit', () => {
     expect(emissions.length).toBeGreaterThan(initialCount);
     expect(emissions[emissions.length - 1]).toContain('gewijzigd');
   });
+
+  it('names the editable as a multiline textbox when an aria-label is set', async () => {
+    const wrapper = mount(MarkdownEditor, {
+      props: {
+        value: '',
+        ariaLabel: 'Bericht',
+        onChange: () => {},
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const editable = wrapper.get('.md-prose');
+    expect(editable.attributes('aria-label')).toBe('Bericht');
+    expect(editable.attributes('role')).toBe('textbox');
+    expect(editable.attributes('aria-multiline')).toBe('true');
+  });
+
+  it('does not mark a read-only render as a textbox', async () => {
+    const wrapper = mount(MarkdownEditor, {
+      props: {
+        value: 'gelezen',
+        ariaLabel: 'Bericht',
+        readOnly: true,
+        onChange: () => {},
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const editable = wrapper.get('.md-prose');
+    expect(editable.attributes('aria-label')).toBe('Bericht');
+    expect(editable.attributes('role')).toBeUndefined();
+  });
 });

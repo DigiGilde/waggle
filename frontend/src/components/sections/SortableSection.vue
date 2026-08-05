@@ -186,11 +186,6 @@ function handleKeyDown(e: KeyboardEvent): void {
   background: var(--semantics-surfaces-base-background-color);
 }
 
-.toggle:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
 .caret {
   color: var(--semantics-content-secondary-color);
   flex-shrink: 0;

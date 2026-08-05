@@ -73,14 +73,16 @@ describe('AttachmentPreview - image rendering', () => {
 
   it('+N chip-click opens lightbox at first hidden image (index = MAX-1)', async () => {
     const onOpenImages = vi.fn();
-    const attachments = makeImages(12);
+    // Three past the cap: MAX-1 thumbnails render, the last slot is a "+N" chip
+    // covering the (total - (MAX-1)) = 4 hidden images.
+    const attachments = makeImages(MAX_VISIBLE_ATTACHMENTS + 3);
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages },
     });
     const buttons = wrapper.findAll('button');
     expect(buttons.length).toBe(MAX_VISIBLE_ATTACHMENTS);
     const moreBtn = buttons[buttons.length - 1];
-    expect(moreBtn.text()).toContain('+5');
+    expect(moreBtn.text()).toContain('+4');
     await moreBtn.trigger('click');
     expect(onOpenImages).toHaveBeenCalledTimes(1);
     expect(onOpenImages.mock.calls[0][1]).toBe(MAX_VISIBLE_ATTACHMENTS - 1);

@@ -151,6 +151,16 @@ Use an **ASCII hyphen `-`** in all generated text (UI strings, PR descriptions,
 code comments, commit messages, issue bodies), never an em dash `—` or en dash
 `–`. This applies to Dutch UI text and English code comments alike.
 
+### Labels and headers: normal case, no uppercase
+
+UI labels and section headers use normal (sentence/title) case, never
+`text-transform: uppercase`. This covers form-field labels (e.g. the compose
+fields Server/Aan/Bericht) and section headers (e.g. "Antwoord in thread",
+"Notities"). It keeps the app uniform - section headers used to be uppercase
+while form fields were normal, which read as inconsistent. The only intentional
+uppercase is avatar initials (two letters in a circle): that is data, not a
+label.
+
 ### Code comments: short, English, only when needed
 
 Comments in English, short, and only where they add something the code itself

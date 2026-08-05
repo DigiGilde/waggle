@@ -124,10 +124,10 @@ async def test_own_card_and_own_account_is_accepted(session, user_id):
     assert op.id is not None
 
 
-# --- The card-less invariant (ck_outgoing_sendable_has_route) --------------
+# --- The new-message invariant (ck_outgoing_sendable_has_route) --------------
 
 
-async def test_scheduled_card_less_row_without_a_route_is_rejected(session, user_id):
+async def test_scheduled_new_message_row_without_a_route_is_rejected(session, user_id):
     """A scheduled row with no card and no (channel + account) violates the check."""
     session.add(
         OutgoingPost(
@@ -145,7 +145,7 @@ async def test_scheduled_card_less_row_without_a_route_is_rejected(session, user
     await session.rollback()
 
 
-async def test_scheduled_card_less_row_with_channel_and_account_is_accepted(session, user_id):
+async def test_scheduled_new_message_row_with_channel_and_account_is_accepted(session, user_id):
     account = await _account(session, user_id, "https://mine.example.com")
     op = OutgoingPost(
         user_id=user_id,
@@ -162,7 +162,7 @@ async def test_scheduled_card_less_row_with_channel_and_account_is_accepted(sess
     assert op.id is not None
 
 
-async def test_card_less_draft_needs_no_route(session, user_id):
+async def test_new_message_draft_needs_no_route(session, user_id):
     """A draft is exempt: compose-first means the target is chosen later."""
     op = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="wip")
     session.add(op)
@@ -170,7 +170,7 @@ async def test_card_less_draft_needs_no_route(session, user_id):
     assert op.id is not None
 
 
-async def test_failed_card_less_row_needs_no_route(session, user_id):
+async def test_failed_new_message_row_needs_no_route(session, user_id):
     """A terminal row is exempt - this is the unroutable import-as-failed path."""
     op = OutgoingPost(
         user_id=user_id,
@@ -238,18 +238,22 @@ async def test_same_idempotency_key_across_users_is_allowed(session, user_id):
     await session.flush()  # no IntegrityError - the key is scoped to the user
 
 
-# --- One card-less draft per user (ux_outgoing_one_new_message_draft) ------
+# --- Multiple new-message drafts per user are allowed ------------------------
+# (ux_outgoing_one_new_message_draft was dropped: id-based drafts, not a singleton)
 
 
-async def test_two_card_less_drafts_for_one_user_are_rejected(session, user_id):
-    for _ in range(2):
-        session.add(OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content=""))
-    with pytest.raises(IntegrityError):
-        await session.flush()
-    await session.rollback()
+async def test_two_new_message_drafts_for_one_user_coexist(session, user_id):
+    op1 = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="a")
+    op2 = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="b")
+    session.add(op1)
+    session.add(op2)
+    await session.flush()  # no IntegrityError - the singleton unique index was dropped
+    assert op1.id is not None
+    assert op2.id is not None
+    assert op1.id != op2.id
 
 
-async def test_a_card_draft_and_a_card_less_draft_coexist(session, user_id):
+async def test_a_card_draft_and_a_new_message_draft_coexist(session, user_id):
     account = await _account(session, user_id, "https://mine.example.com")
     card = await _card(session, user_id, account.id, "post-mine")
     session.add(OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_DRAFT, content="a"))

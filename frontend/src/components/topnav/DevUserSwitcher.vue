@@ -120,10 +120,6 @@ async function onResetOnboarding() {
   opacity: 0.6;
   cursor: progress;
 }
-.devSelect:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-}
 
 .devButton {
   font-family: inherit;
@@ -134,14 +130,9 @@ async function onResetOnboarding() {
   border: 0;
   border-radius: var(--primitives-corner-radius-xs);
   padding: 4px var(--primitives-space-8);
-  cursor: pointer;
 }
 .devButton:disabled {
   opacity: 0.6;
   cursor: progress;
-}
-.devButton:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 </style>

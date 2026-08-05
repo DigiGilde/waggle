@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from datetime import UTC, datetime, timedelta
 
+import httpx
+import pytest
 import pytest_asyncio
 
 from waggle.crypto import encrypt_token
@@ -269,7 +271,10 @@ async def test_recover_interrupted_sends_marks_them_failed(shared_session, user_
 async def test_mark_card_done_on_send_marks_reading_list_as_read(
     shared_session, user_id, monkeypatch
 ) -> None:
-    """Reading-list cards: same flag sets completed_at (no cleanup flow)."""
+    """Reading-list cards: same flag sets completed_at and queues the MM unsave,
+    mirroring the manual 'Markeer als gelezen' action."""
+    import json
+
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
     card.track = "reading_list"
@@ -293,7 +298,10 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
     assert op.state == STATE_SENT
     assert card.track == "reading_list"
     assert card.completed_at is not None
-    assert card.cleanup_status == "not_applicable"  # no cleanup flow for reading-list
+    assert card.cleanup_status == "pending"
+    assert card.cleanup_scheduled_at is not None
+    snap = json.loads(card.cleanup_undo_state)
+    assert snap["was_reading_list_unread"] is True
 
 
 async def test_future_row_is_not_picked_up(shared_session, user_id, monkeypatch) -> None:
@@ -403,6 +411,83 @@ async def test_transient_5xx_with_status_retries(shared_session, user_id, monkey
     await shared_session.refresh(op)
     assert op.state == STATE_SCHEDULED
     assert op.sending_attempts == 1
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        httpx.ReadTimeout("read timed out"),
+        httpx.RemoteProtocolError("connection reset"),
+    ],
+)
+async def test_ambiguous_transport_error_fails_without_retry(
+    shared_session, user_id, monkeypatch, error
+) -> None:
+    """A timeout/reset after the request was sent leaves delivery uncertain: a
+    backoff retry would land outside MM's ~30s pending_post_id dedupe window and
+    could double-post, so the row fails with a Dutch delivery-uncertain reason
+    instead of rescheduling."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    _install_create_post_stub(monkeypatch, error=error)
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_FAILED
+    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert op.cancellation_detail == scheduled_runner._DELIVERY_UNCERTAIN_DETAIL
+    assert op.last_error is not None
+    assert op.sending_attempts == 0  # no retry consumed; the row is terminal
+
+
+async def test_connect_error_still_retries(shared_session, user_id, monkeypatch) -> None:
+    """A connect-phase failure never reached MM, so the plain backoff retry
+    stays safe and the row goes back to scheduled."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    _install_create_post_stub(monkeypatch, error=httpx.ConnectError("connection refused"))
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_SCHEDULED
+    assert op.sending_attempts == 1
+
+
+async def test_claim_skips_row_cancelled_after_select(shared_session, user_id, monkeypatch) -> None:
+    """A cancel that commits between the runner's SELECT and its claim UPDATE
+    wins: the conditional UPDATE matches 0 rows, the row stays cancelled and
+    nothing is sent."""
+    from waggle.db import session_scope
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    real_try_claim = scheduled_runner._try_claim
+
+    async def cancel_then_claim(s, op_id):
+        # Simulate the user cancel committing in its own transaction mid-claim.
+        async with session_scope() as s2:
+            row = await s2.get(OutgoingPost, op_id)
+            row.state = STATE_CANCELLED
+        return await real_try_claim(s, op_id)
+
+    monkeypatch.setattr(scheduled_runner, "_try_claim", cancel_then_claim)
+
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, seen=seen)
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == STATE_CANCELLED  # not overwritten back to sending
+    assert "pending_post_id" not in seen  # create_post never called
 
 
 async def test_runner_passes_op_id_as_pending_post_id(shared_session, user_id, monkeypatch) -> None:

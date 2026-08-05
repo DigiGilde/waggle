@@ -105,7 +105,7 @@ const startDevLogin = async () => {
 
 .card {
   width: 100%;
-  max-width: 440px;
+  max-width: 480px;
   padding: var(--primitives-space-32);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);

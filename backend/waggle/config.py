@@ -143,6 +143,14 @@ class Settings(BaseSettings):
     # the strict guard. create_app() hard-vetoes this in production.
     dev_allow_insecure_base_url: bool = False
 
+    # Preview-only: serve a fake in-memory Mattermost (DevMockMattermostClient)
+    # instead of talking to a real server, so the composer works locally without
+    # one. Gated in deps.get_mm_client_for_card and scheduled_runner. Kept apart
+    # from dev_synthetic_auth on purpose: that flag is forced on across the whole
+    # test suite, so binding the mock to it would shadow the real client in every
+    # test that resolves an MM client.
+    dev_mm_mock: bool = False
+
     @model_validator(mode="after")
     def _derive_oidc_issuer(self) -> "Settings":
         """Build oidc_issuer from ZAD env vars when not set directly."""
@@ -185,6 +193,15 @@ def get_settings() -> Settings:
     # (model_validate's signature accepts a dict, not the synthesised __init__
     # that pydantic generates from the model's required fields).
     return Settings.model_validate({})
+
+
+# Mattermost's hard per-post file limit: the server rejects a post whose
+# serialized FileIds exceed PostFileidsMaxRunes=300 (server/public/model/post.go),
+# which is exactly 10 26-char ids. A module constant, NOT a Settings field: it is
+# a protocol limit, not a deployment knob - raising it via env would only make the
+# app accept files Mattermost then refuses at send time. The frontend mirrors it
+# in components/attachments/attachmentLimits.ts (MAX_ATTACHMENTS); keep in sync.
+MAX_FILE_REFS = 10
 
 
 # Synthetic dev-user identifiers used while the app still runs the legacy

@@ -24,10 +24,6 @@
 
   --color-source-mattermost: oklch(45% 0.12 230);
 
-  /* Focus-ring color for :focus-visible, used on buttons, cards, the search
-   * field and sortable sections via `outline: 2px solid var(--color-focus)`. */
-  --color-focus: light-dark(oklch(55% 0.18 250), oklch(75% 0.18 250));
-
   /* Typography. Sizes and line-heights come from NLDD
    * (--primitives-font-size-*, --primitives-line-height-*); Waggle has no type
    * scale of its own.

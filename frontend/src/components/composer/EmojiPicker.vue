@@ -100,24 +100,28 @@ function onDocClick(e: MouseEvent) {
 }
 
 function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') emit('close');
+  if (e.key === 'Escape') {
+    // Element-scoped + stopPropagation so Escape closes only the picker, not an
+    // enclosing modal that also listens for Escape (mirrors LinkBar).
+    e.preventDefault();
+    e.stopPropagation();
+    emit('close');
+  }
 }
 
 onMounted(() => {
   document.addEventListener('mousedown', onDocClick);
-  document.addEventListener('keydown', onKey);
   // Auto-focus the search input
   searchInputRef.value?.focus();
 });
 
 onUnmounted(() => {
   document.removeEventListener('mousedown', onDocClick);
-  document.removeEventListener('keydown', onKey);
 });
 </script>
 
 <template>
-  <div ref="wrapperRef" :class="styles.wrapper" role="dialog" aria-label="Emoji kiezen">
+  <div ref="wrapperRef" :class="styles.wrapper" role="dialog" aria-label="Emoji kiezen" @keydown="onKey">
     <div :class="styles.searchRow">
       <input
         ref="searchInputRef"

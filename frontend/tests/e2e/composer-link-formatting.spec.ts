@@ -115,9 +115,16 @@ test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work',
     await dialog.locator('[data-testid="fmt-heading"]').click();
     await page.getByText('Kop 2', { exact: true }).click();
     await expect(replyEditor.locator('h2')).toHaveText('Een kop');
-    // Clear it again so the line below starts fresh.
+    // Clear it again so the line below starts fresh. Clicking "Kop 2" in the
+    // dropdown moved focus out of the editor, so re-focus it before select-all,
+    // or Ctrl+A + Backspace act on nothing and the heading text leaks into the
+    // next line ("## Een ko[Klik hier]..."). Then wait for the editor to be
+    // empty before typing the link.
+    await replyEditor.click();
     await page.keyboard.press('ControlOrMeta+KeyA');
     await page.keyboard.press('Backspace');
+    await expect(replyEditor.locator('h2')).toHaveCount(0);
+    await expect(replyEditor).toHaveText('');
 
     // (Link-bar scheme-normalisation google.com->https and email->mailto, plus
     // word-at-cursor wrapping, are covered by LinkBar.test.ts /

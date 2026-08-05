@@ -45,7 +45,9 @@ CSRF_EXEMPT_PATHS = {"/api/auth/backchannel-logout"}
 
 CSP = (
     "default-src 'self'; "
-    "img-src 'self' data:; "
+    # blob: lets the composer show a URL.createObjectURL thumbnail of a just-picked
+    # image before it is uploaded; the page can only display blobs it made itself.
+    "img-src 'self' data: blob:; "
     "style-src 'self' 'unsafe-inline'; "
     "script-src 'self'; "
     "frame-ancestors 'none'; "

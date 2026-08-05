@@ -5,13 +5,19 @@
   CardShell).
 -->
 <script setup lang="ts">
-defineProps<{
-  title: string;
-  loading: boolean;
-  empty: boolean;
-  emptyIcon: string;
-  emptyText: string;
-}>();
+withDefaults(
+  defineProps<{
+    title: string;
+    loading: boolean;
+    /** A failed query must not render as the reassuring empty state ("je hebt
+     *  niets openstaan"): show an explicit error instead. */
+    error?: boolean;
+    empty: boolean;
+    emptyIcon: string;
+    emptyText: string;
+  }>(),
+  { error: false },
+);
 </script>
 
 <template>
@@ -26,6 +32,12 @@ defineProps<{
     >
       Bezig met laden...
     </p>
+
+    <nldd-banner
+      v-else-if="error"
+      variant="critical"
+      text="Laden is niet gelukt. Controleer je verbinding en probeer het opnieuw."
+    />
 
     <div
       v-else-if="empty"

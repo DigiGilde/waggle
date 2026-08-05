@@ -191,10 +191,17 @@ export interface OutgoingFile {
 }
 
 export interface Draft {
-  card_id: string;
+  id: string;
+  // null for the new-message draft; set for a reply draft on a card.
+  card_id: string | null;
   content: string;
   files: OutgoingFile[];
   updated_at: string;
+  // Target of a new-message draft (all null for a reply draft).
+  channel_type?: string | null;
+  channel_display_name?: string | null;
+  team_display_name?: string | null;
+  dm_display_name?: string | null;
 }
 
 export interface DraftList {
@@ -217,7 +224,14 @@ export type CancellationReason =
 
 export interface ScheduledPost {
   id: string;
-  card_id: string;
+  // null for a new-message row (a new message composed outside a saved card).
+  card_id: string | null;
+  account_id: string | null;
+  // Denormalised target, present on new-message rows (and mirrored on card rows).
+  channel_id: string | null;
+  channel_type: string | null;
+  channel_display_name: string | null;
+  team_display_name: string | null;
   state: ScheduledPostState;
   content: string;
   scheduled_at: string | null;
@@ -237,4 +251,50 @@ export interface ScheduledPost {
 
 export interface ScheduledPostList {
   items: ScheduledPost[];
+}
+
+// ---------- New-message composer (new message) ----------
+
+// 'channel' = O/P, 'conversation' = existing D/G, 'person' = start a new DM.
+export type TargetKind = 'channel' | 'conversation' | 'person';
+
+// Whitelist mirror of the backend Target: plain-text names only, no avatar URL
+// (the frontend builds /api/mm/avatar/{mm_user_id}?v={avatar_version} itself).
+export interface Target {
+  kind: TargetKind;
+  display_name: string;
+  channel_id: string | null;
+  channel_type: string | null;
+  team_id: string | null;
+  team_display_name: string | null;
+  mm_user_id: string | null;
+  username: string | null;
+  avatar_version: number;
+  last_viewed_at: number;
+  last_post_at: number;
+}
+
+export interface TargetList {
+  items: Target[];
+}
+
+// The one new-message draft (singleton per user). Target is EITHER a channel
+// (channel_id + names), OR a person (dm_user_id + dm_display_name), OR neither.
+export interface NewMessageDraft {
+  id: string;
+  content: string;
+  files: OutgoingFile[];
+  account_id: string | null;
+  channel_id: string | null;
+  channel_type: string | null;
+  channel_display_name: string | null;
+  team_display_name: string | null;
+  dm_user_id: string | null;
+  dm_display_name: string | null;
+  updated_at: string;
+}
+
+export interface MessageSentResponse {
+  post_id: string;
+  channel_id: string;
 }

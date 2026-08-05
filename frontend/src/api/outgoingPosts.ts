@@ -5,6 +5,8 @@
  * upload immediately to the server (returning a `ref`) so they survive page
  * reloads even before the draft / scheduled-post is finalized.
  */
+import { computed, type Ref } from 'vue';
+
 import {
   useMutation,
   useQuery,
@@ -15,6 +17,8 @@ import {
 import type {
   Draft,
   DraftList,
+  MessageSentResponse,
+  NewMessageDraft,
   OutgoingFile,
   ScheduledPost,
   ScheduledPostList,
@@ -26,6 +30,7 @@ export const outgoingQk = {
   drafts: ['outgoing', 'drafts'] as const,
   cardScheduled: (cardId: string) => ['outgoing', 'card-scheduled', cardId] as const,
   topLevel: (state: string | undefined) => ['outgoing', 'list', state ?? 'all'] as const,
+  newMessageDraft: ['outgoing', 'new-message-draft'] as const,
   outbox: ['outgoing', 'outbox'] as const,
 };
 
@@ -57,8 +62,10 @@ export function useSaveDraft() {
         content,
         file_refs: fileRefs,
       }),
-    onSuccess: (data) => {
-      qc.setQueryData(outgoingQk.draft(data.card_id), data);
+    onSuccess: (data, { cardId }) => {
+      qc.setQueryData(outgoingQk.draft(cardId), data);
+      // Card drafts also show on the Concepten page.
+      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
     },
   });
 }
@@ -69,6 +76,7 @@ export function useDeleteDraft() {
     mutationFn: (cardId: string) => api.delete<void>(`/api/cards/${cardId}/draft`),
     onSuccess: (_d, cardId) => {
       qc.setQueryData(outgoingQk.draft(cardId), null);
+      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
     },
   });
 }
@@ -157,9 +165,10 @@ export function useCreateScheduled() {
         sequence,
         idempotency_key: idempotencyKey,
       }),
-    onSuccess: (data) => {
-      qc.invalidateQueries({ queryKey: outgoingQk.cardScheduled(data.card_id) });
-      qc.invalidateQueries({ queryKey: ['outgoing', 'list'] });
+    onSuccess: () => {
+      // Whole prefix (like cancel/patch/sendNow/wipe): the new row must also
+      // reach the outbox page and the per-card list, not just ['outgoing','list'].
+      qc.invalidateQueries({ queryKey: ['outgoing'] });
     },
   });
 }
@@ -255,6 +264,140 @@ export function useWipeDone() {
   return useMutation({
     mutationFn: () => api.post<{ deleted: number }>('/api/scheduled-posts/wipe-done'),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['outgoing'] });
+    },
+  });
+}
+
+// ---------- New-message composer (new message) -----------------------------
+
+export function useNewMessageDraftById(
+  id: Ref<string | null>,
+): UseQueryReturnType<NewMessageDraft, Error> {
+  return useQuery({
+    queryKey: computed(() => [...outgoingQk.newMessageDraft, id.value] as const),
+    queryFn: () => api.get<NewMessageDraft>(`/api/new-message-draft/${id.value}`),
+    enabled: computed(() => !!id.value),
+    staleTime: 5_000,
+  });
+}
+
+export interface PutNewMessageDraftArgs {
+  content: string;
+  // null leaves attachments untouched, [] clears them (PATCH-under-PUT).
+  fileRefs: string[] | null;
+  accountId?: string | null;
+  channelId?: string | null;
+  channelType?: string | null;
+  channelDisplayName?: string | null;
+  teamDisplayName?: string | null;
+  dmUserId?: string | null;
+  dmDisplayName?: string | null;
+}
+
+function newMessageDraftBody(a: PutNewMessageDraftArgs) {
+  return {
+    content: a.content,
+    file_refs: a.fileRefs,
+    account_id: a.accountId,
+    channel_id: a.channelId,
+    channel_type: a.channelType,
+    channel_display_name: a.channelDisplayName,
+    team_display_name: a.teamDisplayName,
+    dm_user_id: a.dmUserId,
+    dm_display_name: a.dmDisplayName,
+  };
+}
+
+export function useCreateNewMessageDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: PutNewMessageDraftArgs) =>
+      api.post<NewMessageDraft>('/api/new-message-draft', newMessageDraftBody(a)),
+    onSuccess: (data) => {
+      qc.setQueryData([...outgoingQk.newMessageDraft, data.id], data);
+      // The new-message concept also shows on the Concepten (drafts) list.
+      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+    },
+  });
+}
+
+export function useUpdateNewMessageDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...a }: PutNewMessageDraftArgs & { id: string }) =>
+      api.put<NewMessageDraft>(`/api/new-message-draft/${id}`, newMessageDraftBody(a)),
+    onSuccess: (data) => {
+      qc.setQueryData([...outgoingQk.newMessageDraft, data.id], data);
+      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+    },
+  });
+}
+
+export function useDeleteNewMessageDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/api/new-message-draft/${id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+    },
+  });
+}
+
+export interface SendMessageArgs {
+  accountId: string;
+  content: string;
+  channelId?: string | null;
+  dmUserId?: string | null;
+  fileRefs: string[];
+  // Client-generated id forwarded to Mattermost so a timeout-retry dedupes
+  // instead of double-posting.
+  pendingPostId?: string;
+}
+
+export function useSendMessage() {
+  return useMutation({
+    mutationFn: (a: SendMessageArgs) =>
+      api.post<MessageSentResponse>('/api/messages', {
+        account_id: a.accountId,
+        content: a.content,
+        channel_id: a.channelId,
+        dm_user_id: a.dmUserId,
+        file_refs: a.fileRefs,
+        pending_post_id: a.pendingPostId,
+      }),
+  });
+}
+
+export interface CreateNewMessageScheduledArgs {
+  accountId: string;
+  content: string;
+  scheduledAt: string; // ISO-8601
+  channelId?: string | null;
+  dmUserId?: string | null;
+  fileRefs: string[];
+  sequence?: number;
+  idempotencyKey?: string;
+}
+
+export function useCreateNewMessageScheduled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: CreateNewMessageScheduledArgs) =>
+      api.post<ScheduledPost>('/api/scheduled-posts', {
+        account_id: a.accountId,
+        content: a.content,
+        scheduled_at: a.scheduledAt,
+        channel_id: a.channelId,
+        dm_user_id: a.dmUserId,
+        file_refs: a.fileRefs,
+        sequence: a.sequence ?? 0,
+        idempotency_key: a.idempotencyKey,
+      }),
+    onSuccess: () => {
+      // Whole prefix (like cancel/patch/sendNow/wipe), so the new row also
+      // reaches the outbox page. The source draft is NOT consumed here: the
+      // composer deletes it by id once the schedule succeeds.
       qc.invalidateQueries({ queryKey: ['outgoing'] });
     },
   });

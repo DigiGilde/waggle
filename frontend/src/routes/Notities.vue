@@ -28,6 +28,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
     <OverzichtShell
       title="Notities"
       :loading="cards.isLoading.value"
+      :error="cards.isError.value"
       :empty="items.length === 0"
       :empty-icon="OVERVIEW_ICON.notes"
       empty-text="Je hebt nog bij geen enkele kaart een notitie gezet."

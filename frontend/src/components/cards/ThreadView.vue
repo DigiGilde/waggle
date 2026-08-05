@@ -381,7 +381,6 @@ function formatPosted(postedAt: string): string {
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
   color: var(--semantics-content-color);
 }
 .retryBtn:hover {

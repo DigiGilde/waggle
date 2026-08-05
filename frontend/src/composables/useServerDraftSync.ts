@@ -21,6 +21,10 @@ export interface UseServerDraftSyncReturn {
   savedAt: Ref<string | null>;
   isPending: Ref<boolean>;
   error: Ref<string | null>;
+  /** The draft was consumed (sent/scheduled and deleted server-side): drop any
+   * pending save and re-baseline on empty, so the clear() that follows cannot
+   * resurrect an empty draft row. */
+  markConsumed: () => void;
 }
 
 export function useServerDraftSync(
@@ -101,6 +105,16 @@ export function useServerDraftSync(
     { immediate: true },
   );
 
+  function markConsumed(): void {
+    if (debounceRef !== null) {
+      window.clearTimeout(debounceRef);
+      debounceRef = null;
+    }
+    pending = null;
+    lastSaved = '';
+    lastSavedRefs = '';
+  }
+
   // Debounced save on every text OR attachment change (after initial load).
   watch([text, fileRefs], scheduleSave);
 
@@ -118,5 +132,6 @@ export function useServerDraftSync(
     savedAt,
     isPending: saveMut.isPending,
     error,
+    markConsumed,
   };
 }

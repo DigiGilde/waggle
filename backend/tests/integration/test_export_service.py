@@ -214,6 +214,48 @@ async def test_build_bundle_includes_sent_failed_cancelled_posts(session, user_i
     assert exported_states == {"sent", "failed", "cancelled"}
 
 
+async def test_build_bundle_includes_dm_and_targetless_new_message_drafts(session, user_id) -> None:
+    """A DM-targeted draft (no channel yet) and a target-less draft export with
+    their target fields intact."""
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=None,
+            state="draft",
+            content="dm-concept",
+            dm_user_id="dmuseraaaaaaaaaaaaaaaaaaaa",
+            dm_display_name="Noor",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=None,
+            state="draft",
+            content="nog-geen-doel",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    bundle = await build_export_bundle(session, user_id)
+    by_content = {r.content: r for r in bundle.data.outgoing_posts}
+    assert set(by_content) == {"dm-concept", "nog-geen-doel"}
+    dm = by_content["dm-concept"]
+    assert dm.channel_id is None
+    assert dm.dm_user_id == "dmuseraaaaaaaaaaaaaaaaaaaa"
+    assert dm.dm_display_name == "Noor"
+    targetless = by_content["nog-geen-doel"]
+    assert targetless.channel_id is None
+    assert targetless.dm_user_id is None
+    assert targetless.dm_display_name is None
+
+
 async def test_build_bundle_excludes_runtime_fields_from_outgoing_posts(session, user_id) -> None:
     """Excluded fields (files, idempotency_key, etc.) must not appear in the record."""
     session.add(SettingsRow(user_id=user_id))

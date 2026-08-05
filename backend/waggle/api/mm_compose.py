@@ -1,4 +1,4 @@
-"""Card-less composer lookups: the channel/conversation targets and people
+"""New-message composer lookups: the channel/conversation targets and people
 search that back the new-message TargetPicker. Account-scoped (multi-server),
 never card-scoped. Only the `Target` whitelist leaves the backend.
 """

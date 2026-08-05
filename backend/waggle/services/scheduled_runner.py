@@ -15,8 +15,9 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import httpx
 import structlog
-from sqlalchemy import and_, select
+from sqlalchemy import and_, select, update
 
 from .. import crypto
 from ..config import get_settings
@@ -59,6 +60,24 @@ _TRANSIENT_EXHAUSTED_DETAIL = (
     "Mattermost was tijdelijk niet bereikbaar; na meerdere pogingen niet verzonden."
 )
 
+# Transport failures where the request may have reached MM but the response was
+# lost (timeout or reset after send). A backoff retry lands outside MM's ~30s
+# pending_post_id dedupe window and could double-post, so these settle as failed
+# - same reasoning as recover_interrupted_sends. Connect-phase failures
+# (ConnectError/ConnectTimeout) never reached MM and stay on the retry path.
+_AMBIGUOUS_TRANSPORT_ERRORS = (
+    httpx.ReadTimeout,
+    httpx.WriteTimeout,
+    httpx.ReadError,
+    httpx.WriteError,
+    httpx.RemoteProtocolError,
+)
+
+_DELIVERY_UNCERTAIN_DETAIL = (
+    "Verbinding verbroken tijdens verzenden; het is onzeker of het bericht is "
+    "afgeleverd. Controleer het kanaal voordat je opnieuw verstuurt."
+)
+
 # Per-card serialization gap to avoid hammering MM.
 PER_CARD_SEND_GAP_SECONDS = 1.0
 
@@ -83,13 +102,17 @@ def _ensure_aware(dt: datetime | None) -> datetime | None:
 async def _claim_due_rows() -> list[str]:
     """Find rows past scheduled_at, flip them to state='sending', commit.
 
+    The flip is a conditional UPDATE per row (WHERE state='scheduled'): a cancel
+    or edit that committed after the SELECT wins, and a second process sharing
+    the DB cannot claim the same row twice.
+
     After commit, /api/scheduled-posts/{id} DELETE returns 410 because the
     cancel service refuses to act on state='sending'.
     """
     async with session_scope() as s:
         now = utcnow()
         q = (
-            select(OutgoingPost)
+            select(OutgoingPost.id)
             .where(
                 and_(
                     OutgoingPost.state == STATE_SCHEDULED,
@@ -99,15 +122,24 @@ async def _claim_due_rows() -> list[str]:
             )
             .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
         )
-        due = list((await s.execute(q)).scalars().all())
-        if not due:
-            return []
-        ids = [op.id for op in due]
-        for op in due:
-            op.state = STATE_SENDING
-            op.updated_at = utcnow()
+        due_ids = list((await s.execute(q)).scalars().all())
+        claimed: list[str] = []
+        for op_id in due_ids:
+            if await _try_claim(s, op_id):
+                claimed.append(op_id)
         # session_scope commits on context exit.
-    return ids
+    return claimed
+
+
+async def _try_claim(s, op_id: str) -> bool:
+    """Conditional claim: only a still-scheduled row flips to 'sending'."""
+    res = await s.execute(
+        update(OutgoingPost)
+        .where(OutgoingPost.id == op_id, OutgoingPost.state == STATE_SCHEDULED)
+        .values(state=STATE_SENDING, updated_at=utcnow())
+        .execution_options(synchronize_session=False)
+    )
+    return res.rowcount == 1
 
 
 # ---------- Phase 2: per-row send -------------------------------------------
@@ -154,7 +186,7 @@ async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient 
     """Return a MattermostClient for the row's own account, or None if unavailable.
 
     Identity comes from the row, never from the card. The card is not what we are
-    sending, and a card-less message will not have one at all. The composite FK on
+    sending, and a new message will not have one at all. The composite FK on
     (account_id, user_id) is what makes this safe: the account is provably the row
     owner's, so the token that sends a row can never be someone else's.
     """
@@ -179,6 +211,10 @@ async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient 
 
     if account is None or account.status != "ok":
         return None
+    if get_settings().dev_mm_mock:
+        from ..integrations.mattermost_dev import DevMockMattermostClient
+
+        return DevMockMattermostClient()
     base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not base_url:
         return None
@@ -205,7 +241,7 @@ async def _group_rows_by_target(
     *owner*; that it is also one *account* rests on account_id being copied off the card
     at creation and never changed afterwards - an invariant nothing enforces. Keying on
     it means the grouping cannot go wrong even if that ever stops holding, and it is
-    what the card-less message will need anyway.
+    what the new message will need anyway.
     """
     out: dict[tuple[str, str | None, str | None, str | None], list[str]] = {}
     async with session_scope() as s:
@@ -213,8 +249,8 @@ async def _group_rows_by_target(
             op = await s.get(OutgoingPost, op_id)
             if op is None:
                 continue
-            # user_id and channel_id join the key so a card-less row groups by its own
-            # channel (not by the NULL card_id, which would lump every card-less row of
+            # user_id and channel_id join the key so a new-message row groups by its own
+            # channel (not by the NULL card_id, which would lump every new-message row of
             # one account together) and so one user's expired token cannot fail another
             # user's rows - two users can share a channel_id (a mutual DM).
             out.setdefault((op.user_id, op.card_id, op.account_id, op.channel_id), []).append(op_id)
@@ -240,7 +276,7 @@ async def _mark_all_failed(ids: list[str], reason: str, detail: str) -> None:
 async def _process_one(client: MattermostClient, card_id: str | None, op_id: str) -> None:
     """Run abort-check, file uploads, post-create for a single claimed row.
 
-    A card-less row (card_id is None) takes its channel from the row itself and has
+    A new-message row (card_id is None) takes its channel from the row itself and has
     no thread to reply into, so the root-resolution step is skipped.
     """
     # Re-load fresh so we see the latest attempts/error counters.
@@ -262,7 +298,7 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
             channel_id = (card.source_data or {}).get("channel_id")
         else:
             channel_id = op.channel_id
-        # A card-less sendable row always has a channel (the invariant), so in
+        # A new-message sendable row always has a channel (the invariant), so in
         # practice this only fires for a card whose source_data lost its channel-id.
         if not channel_id:
             await _settle_failed(op_id, "kaart mist kanaal-id", REASON_MM_FAILURE)
@@ -302,7 +338,7 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
         return
     await _persist_files_memo(op_id, files)
 
-    # Resolve thread root and create the post. A card-less message is not a reply,
+    # Resolve thread root and create the post. A new message is not a reply,
     # so it has no thread root.
     root_id: str | None = None
     if card_id is not None:
@@ -331,6 +367,15 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
     except MattermostError as exc:
         # Permanent statuses fail without retry; transient ones back off.
         await _settle_mm_error(op_id, exc)
+        return
+    except _AMBIGUOUS_TRANSPORT_ERRORS as exc:
+        # The post may exist server-side; refuse the auto-retry.
+        await _settle_failed(
+            op_id,
+            _DELIVERY_UNCERTAIN_DETAIL,
+            REASON_MM_FAILURE,
+            last_error=_sanitize_error(exc),
+        )
         return
     except Exception as exc:  # noqa: BLE001 - one bad op must not stop the tick
         await _settle_retry(op_id, _sanitize_error(exc))
@@ -390,9 +435,9 @@ async def _settle_sent(
                 {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
                 user_id=user_id,
             )
-        # A card-less send has no peers on a card. Skipping this also avoids the query
+        # A new-message send has no peers on a card. Skipping this also avoids the query
         # degrading to an unscoped card_id IS NULL match that would touch other users'
-        # card-less rows.
+        # new-message rows.
         if card_id is not None:
             await _patch_peer_baselines_after_send(
                 s,
@@ -465,12 +510,10 @@ async def _patch_peer_baselines_after_send(
 async def _mark_card_done_after_send(card_id: str) -> None:
     """Mark a card as 'completed' after a successful send.
 
-    Branches on card.track:
-      - reading_list -> set completed_at=now() (matches the user's manual
-        'Markeer als gelezen' action; reading-list cards have no cleanup
-        flow).
-      - inbox        -> set completed_at=now() + cleanup_status='pending' with a
-        10s undo window, mirroring the manual Voltooi button.
+    Branches on card.track; both mirror the manual action ('Markeer als
+    gelezen' resp. Voltooi) and queue the MM unsave with cleanup_status=
+    'pending' and a 10s undo window, so the source-side flag is cleared the
+    same way a manual completion clears it.
 
     Idempotent: cards that are already in their target state are left alone.
     """
@@ -484,8 +527,16 @@ async def _mark_card_done_after_send(card_id: str) -> None:
         if card.track == "reading_list":
             if card.completed_at is not None:
                 return
+            pre_snap = {
+                "track": "reading_list",
+                "started_at": None,
+                "was_reading_list_unread": True,
+            }
+            card.cleanup_undo_state = _json.dumps(pre_snap)
             card.completed_at = utcnow()
             card.viewed_at = utcnow()
+            card.cleanup_status = "pending"
+            card.cleanup_scheduled_at = utcnow() + _td(seconds=10)
             card.updated_at = utcnow()
             return
         if card.completed_at is not None:

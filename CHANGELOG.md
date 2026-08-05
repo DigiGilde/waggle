@@ -5,27 +5,31 @@ gedocumenteerd.
 
 ## [Unreleased]
 
-### Voorwaarden en welkomstpagina
+### Nieuw bericht opstellen
 
-- De voorwaardenpagina toont nu op welke datum je de voorwaarden bij je eerste
-  aanmelding hebt geaccepteerd.
-- De welkomstpagina stopt na het accepteren van de voorwaarden: de stap
-  "Mattermost koppelen" is vervallen, koppelen doe je in Instellingen. Zonder
-  gekoppelde server wijst een banner op de startpagina je daarheen.
+- Je kunt nu nieuwe berichten opstellen en laten afleveren in een kanaal of als
+  direct bericht bij een persoon: kies een doel, schrijf je bericht met opmaak,
+  @-mentions en bijlagen, en verstuur het direct of plan het in. Openen via
+  "Nieuw bericht" in het menu of met de sneltoets `c`.
+- Een bericht dat je nog niet verstuurt bewaar je als concept. Je kunt aan
+  meerdere concepten tegelijk werken; ze staan onder Concepten, waar je ze weer
+  opent. Ook een mislukt gepland bericht pak je daar op om het opnieuw te plannen.
+
+### Voorwaarden en welkom
+
+- Je ziet nu op de voorwaardenpagina wanneer je de voorwaarden accepteerde, en
+  kunt ze altijd teruglezen via het menu-item Voorwaarden.
+- De welkomstpagina stopt na het accepteren van de voorwaarden; Mattermost
+  koppelen doe je in Instellingen (een banner wijst je daarheen als er nog geen
+  server gekoppeld is).
 
 ### Overzichtspagina's
 
-- Een concept toont nu waar het een antwoord op is: het kanaal-kruimelpad en
-  het oorspronkelijke bericht staan boven de concepttekst.
-- Uitgaande post is ingedeeld in inklapbare secties (Mislukt, Wacht op
-  verzending, Verzonden) in plaats van een platte lijst; de status-tag per
-  regel is vervallen, alleen een afgebroken bericht houdt er een.
-- Op de Notities-pagina staat de notitie nu als eigen blok met kop "Notitie"
-  en een scheidingslijn onder het bericht, zodat hij niet meer wegvalt.
-- Concept, geplande post en notitie krijgen op alle drie de overzichten
-  dezelfde opmaak: scheidingslijn, echte kop ("Antwoord" / "Notitie", zonder
-  icoontje) en de eigen tekst in een eigen vlak. Ook in "Wacht op verzending"
-  en "Verzendproblemen" op Inbox en Leeslijst.
+- Nieuwe pagina's Concepten, Uitgaande post en Notities (via het menu)
+  verzamelen je concepten, geplande en verzonden berichten, en notities op één
+  plek.
+- Uitgaande post staat in inklapbare secties (Mislukt, Wacht op verzending,
+  Verzonden); een concept laat zien op welk bericht het een antwoord is.
 
 ### Toegankelijkheid
 
@@ -94,36 +98,30 @@ gedocumenteerd.
   bestaat, waardoor 19 meldingen (banners, toasts, formulierfouten, mislukte
   bijlagen) in gewone tekstkleur stonden en de rode banner-achtergrond helemaal
   wegviel.
-- De voorbeeldtekst van een wachtend/mislukt bericht (bij "Verzendproblemen" en
-  "Wacht op verzending") liep over zichzelf heen als het oorspronkelijke bericht
-  een opsomming bevatte; de lijst wordt nu op een leesbare regel samengevat.
+- De muiscursor volgt nu de NLDD-conventie: knoppen tonen de standaardpijl; het
+  handje is voor links en klikbare kaarten/rijen. Voorheen was dit door elkaar
+  (de ene knop toonde wel een handje, de andere niet).
 
 ### Bijlagen bij concepten en geplande berichten
 
-- Je kunt nu ook een bijlage meesturen met een concept en een gepland bericht;
-  voorheen kon dat alleen bij een direct antwoord. Een bijlage overleeft nu ook
-  een herlaad of het heropenen van de kaart.
-- Mislukt een upload, dan zie je meteen waarom (met een schermlezer-melding, niet
-  enkel kleur), en inplannen wacht tot je bijlagen klaar zijn met uploaden.
+- Je kunt nu ook een bijlage meesturen met een concept of gepland bericht;
+  voorheen kon dat alleen bij een direct antwoord. Een bijlage overleeft een
+  herlaad, en inplannen wacht tot je uploads klaar zijn.
 
 ### Automatisch opruimen
 
-- Afgehandelde berichten en voltooide of gelezen kaarten kunnen nu vanzelf worden
-  opgeruimd: standaard na 90 dagen, in te stellen op uit, 30, 90, 180 of 365 dagen.
-- Concepten en kaarten met een notitie blijven altijd staan, wat je ook instelt.
+- Afgehandelde berichten en voltooide of gelezen kaarten worden nu desgewenst
+  vanzelf opgeruimd (standaard na 90 dagen; instelbaar op uit, 30, 90, 180 of
+  365). Concepten en kaarten met een notitie blijven altijd staan.
 - Bestaande accounts staan uit; een eenmalig bericht biedt aan het op 90 dagen te
   zetten.
-- Nieuwe pagina's Concepten, Uitgaande post en Notities, bereikbaar via het menu.
-  Kaarten en geplande berichten zien er daar hetzelfde uit als elders in de app.
-
-### Voorwaarden teruglezen
-
-- De voorwaarden die je bij je eerste aanmelding accepteerde (inclusief de
-  passage over automatisch opruimen) kun je nu altijd teruglezen via het nieuwe
-  menu-item Voorwaarden.
 
 ### Onder de motorkap
 
+- Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
+  `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
+  zitten op één plek in plaats van in vier eigen kopieën. De omkaderde-veld-stijl
+  van de composers staat in één gedeelde `Field`/`.field-box`.
 - De twee lege toestanden (Focus zonder koppeling, lege leeslijst) en het
   "bewaard"-label in een thread komen nu uit NLDD in plaats van uit eigen CSS.
   De leeslijst-melding is gesplitst in een korte kop met uitleg eronder.
@@ -296,8 +294,8 @@ gedocumenteerd.
 ### Onder de motorkap
 
 - De backend voor het opstellen en plannen van een nieuw bericht (aan een kanaal
-  of persoon, los van een kaart) staat er: datamodel, server-side doelvalidatie,
-  een bewaard concept, en direct verzenden of inplannen. De composer volgt later.
+  of persoon) staat er: datamodel, server-side doelvalidatie, een bewaard
+  concept, en direct verzenden of inplannen. De composer volgt later.
 - Rate-limits gelden nu per gebruiker in plaats van per IP (IP als fallback),
   zodat een gebruiker achter een gedeeld IP niet de limiet van iedereen vult.
 - Een bericht dat Mattermost definitief weigert (geen toegang, kanaal weg, te

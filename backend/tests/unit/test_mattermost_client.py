@@ -163,14 +163,14 @@ async def test_create_post_with_root_and_files():
 
 
 @pytest.mark.asyncio
-async def test_create_post_rejects_more_than_5_file_ids():
+async def test_create_post_rejects_more_than_10_file_ids():
     transport = httpx.MockTransport(lambda r: httpx.Response(500))
     client = MattermostClient("https://mm.example.org", "tok", transport=transport)
-    with pytest.raises(ValueError, match="max 5"):
+    with pytest.raises(ValueError, match="max 10"):
         await client.create_post(
             channel_id="c",
             message="x",
-            file_ids=["a", "b", "c", "d", "e", "f"],
+            file_ids=["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"],
         )
 
 

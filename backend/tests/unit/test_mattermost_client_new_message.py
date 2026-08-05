@@ -1,4 +1,4 @@
-"""Tests for the card-less composer additions to MattermostClient:
+"""Tests for the new-message composer additions to MattermostClient:
 list_my_teams / list_my_channels / list_my_channel_members / search_people /
 is_team_member / create_direct_channel, plus MattermostError.status_code.
 """

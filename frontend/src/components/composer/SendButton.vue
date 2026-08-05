@@ -28,6 +28,8 @@ export interface SendButtonProps {
   isSending?: boolean;
   /** Forwarded to SchedulePopover - 'gelezen' for reading-list cards. */
   cardCompletionStyle?: 'voltooid' | 'gelezen';
+  /** New-message composer: hide the card-only options in the schedule popover. */
+  newMessage?: boolean;
 }
 
 const props = defineProps<SendButtonProps>();
@@ -88,6 +90,7 @@ function handleSchedule(args: {
       v-if="showMenu"
       anchor="below-right"
       :card-completion-style="cardCompletionStyle"
+      :new-message="newMessage"
       :trigger-ref="chevronRef"
       @schedule="handleSchedule"
       @close="showMenu = false"
@@ -109,7 +112,6 @@ function handleSchedule(args: {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border: 0;
-  cursor: pointer;
 }
 
 /* Primary takes the full pill width; chevron is overlaid on the right.

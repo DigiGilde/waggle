@@ -2,10 +2,8 @@
   Strip rendered above the composer in CardView modal. Shows scheduled +
   cancelled + failed posts for THIS card, with inline actions per row.
 
-  Hidden when no scheduled posts exist (no visual noise).
-
-  Note: despite the name, this is not a dialog/modal itself - it is a strip
-  rendered inside the CardView modal. No focus-trap needed here.
+  Hidden when no scheduled posts exist (no visual noise). Not a dialog itself -
+  it renders inline inside the CardView modal, so no focus-trap here.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -17,11 +15,11 @@ import {
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { ScheduledPost } from '../../types/api';
 
-export interface ScheduledStripModalProps {
+export interface ScheduledStripProps {
   cardId: string;
 }
 
-const props = defineProps<ScheduledStripModalProps>();
+const props = defineProps<ScheduledStripProps>();
 
 const emit = defineEmits<{
   /** Called when the user clicks the pencil on a row. The parent typically
@@ -114,8 +112,6 @@ const items = computed(() => data.value?.items ?? []);
 
 .heading {
   font-size: var(--primitives-font-size-70);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-secondary-color);
   margin-bottom: var(--primitives-space-4);
@@ -185,7 +181,6 @@ const items = computed(() => data.value?.items ?? []);
   border: 0;
   background: transparent;
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
   color: var(--semantics-content-secondary-color);
 }
 

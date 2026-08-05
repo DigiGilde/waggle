@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..config import MAX_FILE_REFS  # the per-post file cap; single source in config.py
 from ._types import UtcDatetime
 
 OutgoingState = Literal["draft", "scheduled", "sending", "sent", "cancelled", "failed"]
@@ -32,10 +33,19 @@ class OutgoingFileUpload(BaseModel):
 
 
 class DraftRead(BaseModel):
-    card_id: str
+    # The outgoing-post id, used to reopen a specific new-message concept.
+    id: str
+    # None for a new-message draft; set for a reply draft on a card.
+    card_id: str | None
     content: str
     files: list[OutgoingFileRef]
     updated_at: UtcDatetime
+    # Where a new-message draft is headed, so the overview can show it;
+    # all None for a card-attached reply draft.
+    channel_type: str | None = None
+    channel_display_name: str | None = None
+    team_display_name: str | None = None
+    dm_display_name: str | None = None
 
 
 class DraftWrite(BaseModel):
@@ -44,7 +54,7 @@ class DraftWrite(BaseModel):
     # as "clear them": upsert_draft deletes omitted refs from disk, so a keystroke-save
     # that forgot the list would wipe a bijlage the user is still writing with. Sending
     # [] to clear is explicit and deliberate.
-    file_refs: list[str] | None = Field(default=None, max_length=5)
+    file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
 
 
 class DraftList(BaseModel):
@@ -54,6 +64,7 @@ class DraftList(BaseModel):
 class ScheduledPostRead(BaseModel):
     id: str
     card_id: str | None
+    account_id: str | None = None
     channel_id: str | None = None
     channel_type: str | None = None
     channel_display_name: str | None = None
@@ -80,7 +91,7 @@ class ScheduledPostCreate(BaseModel):
     scheduled_at: UtcDatetime
     abort_on_thread_change: bool = False
     mark_card_done_on_send: bool = False
-    file_refs: list[str] = Field(default_factory=list, max_length=5)
+    file_refs: list[str] = Field(default_factory=list, max_length=MAX_FILE_REFS)
     sequence: int = Field(default=0, ge=0)
     idempotency_key: str | None = Field(default=None, max_length=64)
 
@@ -89,7 +100,7 @@ class ScheduledPostPatch(BaseModel):
     content: str | None = Field(default=None, max_length=200_000)
     scheduled_at: UtcDatetime | None = None
     sequence: int | None = Field(default=None, ge=0)
-    file_refs: list[str] | None = Field(default=None, max_length=5)
+    file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
     abort_on_thread_change: bool | None = None
 
 
@@ -101,14 +112,15 @@ class WipeDoneResponse(BaseModel):
     deleted: int
 
 
-# ---------- Card-less (new-message composer) --------------------------------
+# ---------- New-message composer --------------------------------
 
 
 class NewMessageDraftRead(BaseModel):
-    """The one card-less draft (singleton per user). Target is EITHER a channel
+    """One new-message draft (a user may have several). Target is EITHER a channel
     (channel_id + denormalised names), OR a person (dm_user_id + dm_display_name),
     OR neither (compose-first). account_id is the chosen server, if any."""
 
+    id: str
     content: str
     files: list[OutgoingFileRef]
     account_id: str | None
@@ -122,7 +134,7 @@ class NewMessageDraftRead(BaseModel):
 
 
 class NewMessageDraftWrite(BaseModel):
-    """Upsert the card-less draft. No target validation here - a draft may point
+    """Upsert the new-message draft. No target validation here - a draft may point
     at a person before a DM channel exists; validation happens at submit. `extra`
     is forbidden so a stray card-only flag is a loud 422, not a silent drop."""
 
@@ -131,7 +143,7 @@ class NewMessageDraftWrite(BaseModel):
     content: str = Field(default="", max_length=200_000)
     # PATCH-under-PUT: None leaves attachments untouched, [] clears them (see
     # DraftWrite). Omitting is the safety net, not the way to say "keep".
-    file_refs: list[str] | None = Field(default=None, max_length=5)
+    file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
     account_id: str | None = Field(default=None, max_length=36)
     channel_id: str | None = Field(default=None, max_length=64)
     channel_type: str | None = Field(default=None, max_length=2)
@@ -141,8 +153,8 @@ class NewMessageDraftWrite(BaseModel):
     dm_display_name: str | None = Field(default=None, max_length=255)
 
 
-class CardlessScheduledCreate(BaseModel):
-    """Create a card-less scheduled post. Exactly one of channel_id | dm_user_id
+class NewMessageScheduledCreate(BaseModel):
+    """Create a new-message scheduled post. Exactly one of channel_id | dm_user_id
     must be set (validated in the endpoint for a clean 400). Card-only flags
     (abort_on_thread_change / mark_card_done_on_send) are rejected via extra."""
 
@@ -153,13 +165,13 @@ class CardlessScheduledCreate(BaseModel):
     scheduled_at: UtcDatetime
     channel_id: str | None = Field(default=None, max_length=64)
     dm_user_id: str | None = Field(default=None, max_length=64)
-    file_refs: list[str] = Field(default_factory=list, max_length=5)
+    file_refs: list[str] = Field(default_factory=list, max_length=MAX_FILE_REFS)
     sequence: int = Field(default=0, ge=0)
     idempotency_key: str | None = Field(default=None, max_length=64)
 
 
-class CardlessMessageCreate(BaseModel):
-    """Send a card-less message immediately (no server row). Exactly one of
+class NewMessageCreate(BaseModel):
+    """Send a new message immediately (no server row). Exactly one of
     channel_id | dm_user_id. There is no server row to dedupe against, so retry
     safety rides on `pending_post_id`: a client-generated id forwarded to
     Mattermost, which dedupes a repeat create (so a timeout-retry does not
@@ -171,7 +183,7 @@ class CardlessMessageCreate(BaseModel):
     content: str = Field(default="", max_length=200_000)
     channel_id: str | None = Field(default=None, max_length=64)
     dm_user_id: str | None = Field(default=None, max_length=64)
-    file_refs: list[str] = Field(default_factory=list, max_length=5)
+    file_refs: list[str] = Field(default_factory=list, max_length=MAX_FILE_REFS)
     pending_post_id: str | None = Field(default=None, max_length=64)
 
 

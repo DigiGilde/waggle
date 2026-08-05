@@ -9,7 +9,7 @@ On-disk files are fully mocked - we don't touch real outgoing_files paths.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
 import pytest
@@ -99,6 +99,15 @@ def test_ensure_utc_attaches_tz() -> None:
 
     aware = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
     assert ops._ensure_utc(aware) is aware
+
+
+def test_ensure_utc_converts_non_utc_offset() -> None:
+    """An aware +02:00 value must be converted, not stored as wall-clock: the
+    SQLite DATETIME bind drops tzinfo without converting."""
+    plus_two = datetime(2026, 8, 1, 14, 0, 0, tzinfo=timezone(timedelta(hours=2)))
+    out = ops._ensure_utc(plus_two)
+    assert out.tzinfo is UTC
+    assert out == datetime(2026, 8, 1, 12, 0, 0, tzinfo=UTC)
 
 
 # --- Draft upsert / get / delete --------------------------------------------
@@ -236,6 +245,62 @@ async def test_create_scheduled_happy_path(session, user_id, monkeypatch) -> Non
     assert op.content == "hello"
     assert op.scheduled_at is not None
     assert op.scheduled_at.tzinfo is not None
+
+
+@pytest.mark.asyncio
+async def test_scheduled_at_with_non_utc_offset_round_trips_as_utc(
+    session, user_id, monkeypatch
+) -> None:
+    """Regression: an aware +02:00 scheduled_at must round-trip through the DB
+    as the intended UTC instant on both create and reschedule. Unconverted, the
+    SQLite DATETIME bind stores the wall-clock and the row fires hours off."""
+    _stub_stat_ref(monkeypatch, {})
+    card = await _make_card(session, user_id)
+    plus_two = timezone(timedelta(hours=2))
+    target_utc = (datetime.now(UTC) + timedelta(hours=3)).replace(microsecond=0)
+
+    op = await ops.create_scheduled(
+        session,
+        user_id,
+        card.id,
+        content="tz",
+        scheduled_at=target_utc.astimezone(plus_two),
+        abort_on_thread_change=False,
+        mark_card_done_on_send=False,
+        file_refs=[],
+        sequence=0,
+        idempotency_key=None,
+        thread_baseline=None,
+    )
+    op_id = op.id
+
+    def _stored() -> datetime:
+        row_at = row.scheduled_at
+        assert row_at is not None
+        # SQLite reads back naive; the runner's convention is naive == UTC.
+        return row_at if row_at.tzinfo is not None else row_at.replace(tzinfo=UTC)
+
+    session.expire_all()
+    row = await ops.get_scheduled(session, user_id, op_id)
+    assert row is not None
+    assert _stored() == target_utc
+
+    # Same boundary on reschedule.
+    new_target_utc = target_utc + timedelta(hours=1)
+    await ops.patch_scheduled(
+        session,
+        user_id,
+        op_id,
+        content=None,
+        scheduled_at=new_target_utc.astimezone(plus_two),
+        sequence=None,
+        file_refs=None,
+        abort_on_thread_change=None,
+    )
+    session.expire_all()
+    row = await ops.get_scheduled(session, user_id, op_id)
+    assert row is not None
+    assert _stored() == new_target_utc
 
 
 @pytest.mark.asyncio

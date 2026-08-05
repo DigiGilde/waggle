@@ -112,7 +112,6 @@ const clearAction = computed(() =>
   color: var(--semantics-content-color);
   padding: var(--primitives-space-8) var(--primitives-space-12);
   border-radius: var(--primitives-corner-radius-sm);
-  cursor: pointer;
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .fullBtn:hover:not(:disabled) {
@@ -138,7 +137,6 @@ const clearAction = computed(() =>
   background: transparent;
   color: var(--semantics-content-secondary-color);
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
 }
 .iconBtn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);

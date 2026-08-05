@@ -1,4 +1,4 @@
-"""Target & people lookups for the card-less composer.
+"""Target & people lookups for the new-message composer.
 
 Composes the MattermostClient primitives into the lean `Target` whitelist the
 frontend picker consumes, orders channels by recency, and caches the target list
@@ -198,7 +198,7 @@ class TargetValidationError(Exception):
 
 @dataclass(frozen=True)
 class ResolvedTarget:
-    """What a sendable card-less row stores, after validation. For a DM the
+    """What a sendable new-message row stores, after validation. For a DM the
     channel_id has already been created (create_direct_channel), so the row
     always satisfies ck_outgoing_sendable_has_route on insert."""
 

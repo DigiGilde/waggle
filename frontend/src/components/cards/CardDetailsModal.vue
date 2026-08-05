@@ -3,24 +3,19 @@
   thread toggle, attachment viewer, notes editor and card actions.
 
   A11y:
-  - role="dialog" + aria-modal="true" + aria-labelledby="modal-title" on the
-    panel, not on the backdrop: aria-modal marks the dialog's own boundary, and
-    the backdrop covers the viewport
-
+  - role="dialog" + aria-modal="true" + aria-labelledby="modal-title"
   - Focus trap via useFocusTrap (Tab/Shift+Tab stays inside modal)
   - Escape key closes the modal
   - Click on backdrop closes the modal
 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import { useSettings, useThread, useUpdateNotes } from '../../api/hooks';
 import { useAccountBadge } from '../../composables/useAccountBadge';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
-import { useFocusTrap } from '../../composables/useFocusTrap';
-import { useScrollLock } from '../../composables/useScrollLock';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
@@ -28,6 +23,7 @@ import type { Card, MattermostSourceData } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
+import Modal from '../Modal.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import NotesEditor from './NotesEditor.vue';
 import ReactionBar from '../composer/ReactionBar.vue';
@@ -52,20 +48,8 @@ const emit = defineEmits<{ tourClose: [reason: string] }>();
 const demo = computed(() => isOnboardingCard(props.card));
 const demoThread = computed(() => (demo.value ? buildOnboardingThread(new Date()) : undefined));
 
-const modalRef = ref<HTMLElement | null>(null);
-
-// Focus trap: traps Tab/Shift+Tab inside modal, restores focus on close.
-useFocusTrap(modalRef);
-
-// Body-scroll-lock: the page behind the modal stays put while it's open.
-useScrollLock();
-
-// Escape key closes the modal.
-function onEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape') props.onClose();
-}
-onMounted(() => document.addEventListener('keydown', onEsc));
-onUnmounted(() => document.removeEventListener('keydown', onEsc));
+// The shared Modal (Modal.vue) owns the overlay, focus trap, scroll-lock,
+// Escape and backdrop-click; its `close` event is wired to onClose.
 
 // --- Mattermost source data ---
 const sd = computed(() => props.card.source_data as MattermostSourceData);
@@ -149,315 +133,251 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 </script>
 
 <template>
-  <!-- Backdrop - click closes modal -->
-  <div :class="$style.overlay" @click="onClose">
-    <!-- Modal panel - stop click propagation so backdrop click doesn't close when clicking inside -->
-    <div
-      ref="modalRef"
-      :class="$style.modal"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="modal-title"
-      tabindex="-1"
-      @click.stop
-    >
-      <header :class="$style.header">
-        <div :class="$style.headerSource">
-          <h2 id="modal-title" :class="$style.title">
-            <MmSourceBreadcrumb
-              :sd="sd"
-              :scheme="scheme"
-              :server="serverBadge?.label"
-              :server-url="serverBadge?.url"
-            />
-          </h2>
-        </div>
-        <div :class="$style.headerActions">
-          <a
-            v-if="sourceLink"
-            :class="$style.iconButton"
-            :href="sourceLink.href"
-            :target="sourceLink.newTab ? '_blank' : undefined"
-            :rel="sourceLink.newTab ? 'noopener noreferrer' : undefined"
-            :title="sourceLink.label"
-            :aria-label="sourceLink.label"
-          >
-            <nldd-icon name="square-arrow-right-top" size="16" aria-hidden="true" />
-          </a>
-          <button
-            type="button"
-            :class="$style.iconButton"
-            title="Sluiten"
-            aria-label="Sluiten"
-            @click="onClose"
-          >
-            <nldd-icon name="dismiss" size="16" aria-hidden="true" />
-          </button>
-        </div>
-      </header>
-
-      <div :class="$style.body">
-        <!-- Mattermost message details -->
-        <div :class="$style.meta">
-          <nldd-avatar
-            size="24"
-            :src="sd.author_id && card.account_id
-              ? `/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
-              : undefined"
-            :name="sd.author_display_name || sd.author_username"
-            :initials="initials(sd.author_display_name || sd.author_username)"
-            decorative
-          />
-          <strong>{{ sd.author_display_name || sd.author_username }}</strong>
-          <span :class="$style.metaSep" aria-hidden="true">·</span>
-          <span :class="$style.muted">{{ formattedDate }}</span>
-        </div>
-
-        <Hint
-          :active="tourStep === 5"
-          text="De hele thread"
-          supporting-text="Zat er een gesprek achter dit bericht? Vouw het hier uit."
-          placement="auto"
-          @close="emit('tourClose', $event)"
-        >
-          <button
-            v-if="threadAvailable"
-            type="button"
-            :class="$style.threadToggle"
-            @click="threadOpen = !threadOpen"
-            :aria-expanded="threadOpen"
-          >
-            <nldd-icon name="message-rectangle-text" size="16" /> {{ toggleLabel }}
-          </button>
-        </Hint>
-
-        <!-- Thread view when expanded -->
-        <ThreadView
-          v-if="threadOpen"
-          :messages="demoThread"
-          :card-id="card.id"
-          :account-id="card.account_id"
-          :channel-id="sd.channel_id"
-          :permalink="sd.permalink"
+  <Modal
+    size="lg"
+    labelledby="modal-title"
+    :class="$style.cardModal"
+    :style="{ '--modal-body-padding': '0' }"
+    @close="onClose"
+  >
+    <template #header>
+      <h2
+        id="modal-title"
+        :class="$style.title"
+      >
+        <MmSourceBreadcrumb
+          :sd="sd"
           :scheme="scheme"
+          :server="serverBadge?.label"
+          :server-url="serverBadge?.url"
         />
-
-        <!-- Message + attachments when not showing thread -->
-        <template v-else>
-          <div
-            :ref="bindMentions"
-            :class="[$style.message, 'wg-prose']"
-            v-html="renderSafeMarkdown(sd.message, mentions, props.card.account_id)"
-          />
-
-          <!-- Image attachments -->
-          <div v-if="imageAttachments.length > 0" :class="$style.attachments">
-            <button
-              v-for="att in imageAttachments"
-              :key="att.id"
-              type="button"
-              :class="[$style.thumbButton, $style.attachmentLink]"
-              :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
-              :title="att.name || 'bijlage vergroten'"
-              @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`, att.name || 'bijlage')"
-            >
-              <img
-                :src="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
-                :alt="att.name || 'bijlage'"
-                :class="$style.attachmentImage"
-                loading="lazy"
-              />
-            </button>
-          </div>
-
-          <!-- Non-image file attachments: cards with in-page video/html preview -->
-          <AttachmentPreview
-            v-if="fileAttachments.length > 0"
-            :attachments="fileAttachments"
-            :account-id="card.account_id"
-            :class="$style.attachments"
-          />
-
-          <div :class="$style.reactionBarWrap">
-            <ReactionBar
-              :card-id="card.id"
-              :post-id="card.source_id"
-              :reactions="savedPostReactions"
-              :account-id="card.account_id"
-              :current-user="currentMmUser"
-            />
-          </div>
-        </template>
-
-        <!-- Lightbox -->
-        <ImageLightbox
-          v-if="lightboxOpen && currentImage"
-          :src="currentImage.src"
-          :alt="currentImage.alt"
-          :on-close="closeLightbox"
+      </h2>
+      <a
+        v-if="sourceLink"
+        :class="$style.iconButton"
+        :href="sourceLink.href"
+        :target="sourceLink.newTab ? '_blank' : undefined"
+        :rel="sourceLink.newTab ? 'noopener noreferrer' : undefined"
+        :title="sourceLink.label"
+        :aria-label="sourceLink.label"
+      >
+        <nldd-icon
+          name="square-arrow-right-top"
+          size="16"
+          aria-hidden="true"
         />
+      </a>
+    </template>
 
-        <!-- Reply composer (Mattermost cards only) -->
-        <section
-          v-if="card.source === 'mattermost'"
-          :class="$style.replySection"
+    <div :class="$style.body">
+      <!-- Mattermost message details -->
+      <div :class="$style.meta">
+        <nldd-avatar
+          size="24"
+          :src="sd.author_id && card.account_id
+            ? `/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
+            : undefined"
+          :name="sd.author_display_name || sd.author_username"
+          :initials="initials(sd.author_display_name || sd.author_username)"
+          decorative
+        />
+        <strong>{{ sd.author_display_name || sd.author_username }}</strong>
+        <span
+          :class="$style.metaSep"
+          aria-hidden="true"
+        >·</span>
+        <span :class="$style.muted">{{ formattedDate }}</span>
+      </div>
+
+      <Hint
+        :active="tourStep === 5"
+        text="De hele thread"
+        supporting-text="Zat er een gesprek achter dit bericht? Vouw het hier uit."
+        placement="auto"
+        @close="emit('tourClose', $event)"
+      >
+        <button
+          v-if="threadAvailable"
+          type="button"
+          :class="$style.threadToggle"
+          :aria-expanded="threadOpen"
+          @click="threadOpen = !threadOpen"
         >
-          <h3 :class="$style.sectionHeader">Antwoord in thread</h3>
-          <Hint
-            :active="tourStep === 6"
-            text="Antwoorden"
-            :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht.\nOpmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
-            placement="auto"
-            @close="emit('tourClose', $event)"
+          <nldd-icon
+            name="message-rectangle-text"
+            size="16"
+          /> {{ toggleLabel }}
+        </button>
+      </Hint>
+
+      <!-- Thread view when expanded -->
+      <ThreadView
+        v-if="threadOpen"
+        :messages="demoThread"
+        :card-id="card.id"
+        :account-id="card.account_id"
+        :channel-id="sd.channel_id"
+        :permalink="sd.permalink"
+        :scheme="scheme"
+      />
+
+      <!-- Message + attachments when not showing thread -->
+      <template v-else>
+        <div
+          :ref="bindMentions"
+          :class="[$style.message, 'wg-prose']"
+          v-html="renderSafeMarkdown(sd.message, mentions, props.card.account_id)"
+        />
+
+        <!-- Image attachments -->
+        <div
+          v-if="imageAttachments.length > 0"
+          :class="$style.attachments"
+        >
+          <button
+            v-for="att in imageAttachments"
+            :key="att.id"
+            type="button"
+            :class="[$style.thumbButton, $style.attachmentLink]"
+            :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
+            :title="att.name || 'bijlage vergroten'"
+            @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`, att.name || 'bijlage')"
           >
-            <ReplyComposer
-              :card-id="card.id"
-              :card-track="card.track"
-              :account-id="card.account_id"
-              :disabled="demo"
-              :hint-active="tourStep === 8"
-              hint-text="Nu of later versturen"
-              :hint-supporting-text="`Verzend stuurt je antwoord meteen.\nVia het pijltje plan je het in voor later.`"
-              @hint-close="emit('tourClose', $event)"
-            />
-          </Hint>
-        </section>
+            <img
+              :src="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
+              :alt="att.name || 'bijlage'"
+              :class="$style.attachmentImage"
+              loading="lazy"
+            >
+          </button>
+        </div>
 
-        <!-- Notes (toggleable) -->
-        <section v-if="showNotes" :class="$style.notesSection">
-          <h3 :class="$style.notesHeader">Mijn notities</h3>
-          <NotesEditor
-            :value="card.notes ?? ''"
-            :on-save="saveNotes"
-            :error="updateNotes.error.value ? (updateNotes.error.value as Error).message : null"
+        <!-- Non-image file attachments: cards with in-page video/html preview -->
+        <AttachmentPreview
+          v-if="fileAttachments.length > 0"
+          :attachments="fileAttachments"
+          :account-id="card.account_id"
+          :class="$style.attachments"
+        />
+
+        <div :class="$style.reactionBarWrap">
+          <ReactionBar
+            :card-id="card.id"
+            :post-id="card.source_id"
+            :reactions="savedPostReactions"
+            :account-id="card.account_id"
+            :current-user="currentMmUser"
           />
-        </section>
+        </div>
+      </template>
 
-        <!-- inert sits inside the Hint: it applies to the flat tree, so wrapping the
-             Hint would make its own callout unclickable too. -->
+      <!-- Lightbox -->
+      <ImageLightbox
+        v-if="lightboxOpen && currentImage"
+        :src="currentImage.src"
+        :alt="currentImage.alt"
+        :on-close="closeLightbox"
+      />
+
+      <!-- Reply composer (Mattermost cards only) -->
+      <section
+        v-if="card.source === 'mattermost'"
+        :class="$style.replySection"
+      >
+        <h3 :class="$style.sectionHeader">
+          Antwoord in thread
+        </h3>
         <Hint
-          :active="tourStep === 7"
-          text="Status en acties"
-          :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien).\nEn je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
+          :active="tourStep === 6"
+          text="Antwoorden"
+          :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht.\nOpmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
           placement="auto"
           @close="emit('tourClose', $event)"
         >
-          <div :inert="demo">
-            <CardActions
-              :card="card"
-              :show-notes="showNotes"
-              :on-toggle-notes="toggleNotes"
-              :on-completed="onClose"
-            />
-          </div>
+          <ReplyComposer
+            :card-id="card.id"
+            :card-track="card.track"
+            :account-id="card.account_id"
+            :disabled="demo"
+            :hint-active="tourStep === 8"
+            hint-text="Nu of later versturen"
+            :hint-supporting-text="`Verzend stuurt je antwoord meteen.\nVia het pijltje plan je het in voor later.`"
+            @hint-close="emit('tourClose', $event)"
+          />
         </Hint>
-      </div>
-    </div>
+      </section>
 
-    <MentionProfilePopover
-      v-if="mentionPopover"
-      :user="mentionPopover.user"
-      :account-id="card.account_id"
-      :anchor="mentionPopover.anchor"
-      @close="closeMentionPopover"
-    />
-  </div>
+      <!-- Notes (toggleable) -->
+      <section
+        v-if="showNotes"
+        :class="$style.notesSection"
+      >
+        <h3 :class="$style.notesHeader">
+          Mijn notities
+        </h3>
+        <NotesEditor
+          :value="card.notes ?? ''"
+          :on-save="saveNotes"
+          :error="updateNotes.error.value ? (updateNotes.error.value as Error).message : null"
+        />
+      </section>
+
+      <!-- inert sits inside the Hint: it applies to the flat tree, so wrapping the
+             Hint would make its own callout unclickable too. -->
+      <Hint
+        :active="tourStep === 7"
+        text="Status en acties"
+        :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien).\nEn je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
+        placement="auto"
+        @close="emit('tourClose', $event)"
+      >
+        <div :inert="demo">
+          <CardActions
+            :card="card"
+            :show-notes="showNotes"
+            :on-toggle-notes="toggleNotes"
+            :on-completed="onClose"
+          />
+        </div>
+      </Hint>
+    </div>
+  </Modal>
+
+  <MentionProfilePopover
+    v-if="mentionPopover"
+    :user="mentionPopover.user"
+    :account-id="card.account_id"
+    :anchor="mentionPopover.anchor"
+    @close="closeMentionPopover"
+  />
 </template>
 
 <style module>
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--primitives-space-16);
-  z-index: 100;
-  backdrop-filter: blur(3px);
+/* Align the shared Modal's header inset with this modal's wider reading body
+   (24px desktop / 8px mobile) so the breadcrumb strip lines up with the message
+   column at both breakpoints. Applied to the Modal root, inherited by .header. */
+.cardModal {
+  --modal-header-inset: var(--primitives-space-24);
 }
-
 @media (max-width: 640px) {
-  .overlay {
-    padding: var(--primitives-space-4);
+  .cardModal {
+    --modal-header-inset: var(--primitives-space-8);
   }
-  /* Higher specificity to override source-order for .modal inside .overlay. */
-  .overlay .modal {
-    max-height: 96vh;
-  }
-}
-
-.modal {
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-md);
-  box-shadow: var(--semantics-overlays-box-shadow);
-  max-width: var(--content-max-width);
-  width: 100%;
-  max-height: calc(100vh - 2 * var(--primitives-space-16));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.modal:focus {
-  outline: none;
-  box-shadow: none;
-}
-
-.header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--primitives-space-12);
-  /* Slim source-context strip - no divider; spacing separates it. */
-  padding: var(--primitives-space-12) var(--primitives-space-24) 0;
-}
-
-.headerSource {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-@media (max-width: 640px) {
-  /* Higher specificity to override source-order for .header/.body inside .modal. */
-  .modal .header {
-    padding: var(--primitives-space-12) var(--primitives-space-8);
-  }
-  .modal .body {
-    padding: var(--primitives-space-12) var(--primitives-space-8);
-    gap: var(--primitives-space-12);
-  }
-  .modal .metaSep { display: none; }
 }
 
 .title {
-  /* The breadcrumb is "where this came from" - quiet metadata, not a
-     heading. Kept as an <h2> for the dialog's accessible name only. */
+  /* The breadcrumb is "where this came from" - quiet metadata, not a heading.
+     Kept as an <h2> for the dialog's accessible name only. It grows inside the
+     shared Modal header so the source-link sits on the right. */
+  flex: 1;
   font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-regular);
   color: var(--semantics-content-secondary-color);
+  margin: 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  /* overflow: hidden clips at the padding box, and a crumb's focus ring sits 2px
-     outside its line box - so without room the first and last crumbs lose an
-     edge. Pad on every side and pull the box back by the same amount, which
-     leaves the text exactly where it was. */
-  padding: var(--primitives-space-4);
-  margin: calc(var(--primitives-space-4) * -1);
-}
-
-.headerActions {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  /* Negate the rightmost iconButton's own padding so its glyph sits at the
-     same modal-inset as the breadcrumb's first glyph on the left. */
-  margin-inline-end: calc(-1 * var(--primitives-space-4));
 }
 
 .iconButton {
@@ -469,7 +389,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   padding: var(--primitives-space-4);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
-  cursor: pointer;
   text-decoration: none;
 }
 .iconButton:hover {
@@ -478,13 +397,23 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 
 .body {
-  /* Small top padding so the author row sits close under the source
-     strip - header + author read as one block. */
+  /* Reading column: the shared Modal's body padding is zeroed
+     (--modal-body-padding: 0), so we pad here to keep the 24px side inset. Small
+     top padding so the author row sits close under the source strip. */
   padding: var(--primitives-space-8) var(--primitives-space-24) var(--primitives-space-24);
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-16);
+}
+
+@media (max-width: 640px) {
+  .body {
+    padding: var(--primitives-space-12) var(--primitives-space-8);
+    gap: var(--primitives-space-12);
+  }
+  .metaSep {
+    display: none;
+  }
 }
 
 /* The reaction bar is a tail on the preceding message, not a standalone
@@ -600,8 +529,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   margin: 0;
 }
 

@@ -17,14 +17,14 @@ from ..integrations import MattermostClient, MattermostError, MattermostTokenInv
 from ..mm_errors import permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
 from ..schemas.outgoing_post import (
-    CardlessMessageCreate,
-    CardlessScheduledCreate,
     DraftList,
     DraftRead,
     DraftWrite,
     MessageSentResponse,
+    NewMessageCreate,
     NewMessageDraftRead,
     NewMessageDraftWrite,
+    NewMessageScheduledCreate,
     OutgoingFileUpload,
     ScheduledPostCreate,
     ScheduledPostList,
@@ -99,10 +99,15 @@ async def _max_file_bytes_for(session: AsyncSession, user_id: str) -> int:
 
 def _serialize_draft(op) -> DraftRead:
     return DraftRead(
+        id=op.id,
         card_id=op.card_id,
         content=op.content,
         files=ops.to_files_schema(op),
         updated_at=op.updated_at,
+        channel_type=op.channel_type,
+        channel_display_name=op.channel_display_name,
+        team_display_name=op.team_display_name,
+        dm_display_name=op.dm_display_name,
     )
 
 
@@ -110,6 +115,7 @@ def _serialize_scheduled(op) -> ScheduledPostRead:
     return ScheduledPostRead(
         id=op.id,
         card_id=op.card_id,
+        account_id=op.account_id,
         channel_id=op.channel_id,
         channel_type=op.channel_type,
         channel_display_name=op.channel_display_name,
@@ -267,11 +273,12 @@ async def create_scheduled_post(
     return _serialize_scheduled(op)
 
 
-# ---------- Card-less composer (new-message) --------------------------------
+# ---------- New-message composer (new-message) --------------------------------
 
 
 def _serialize_new_message_draft(op) -> NewMessageDraftRead:
     return NewMessageDraftRead(
+        id=op.id,
         content=op.content,
         files=ops.to_files_schema(op),
         account_id=op.account_id,
@@ -300,7 +307,7 @@ def _non_empty(content: str, file_refs: list[str]) -> None:
 async def _verify_account_owned(
     session: AsyncSession, user_id: str, account_id: str | None
 ) -> None:
-    """A card-less draft may carry an account_id (chosen server). It is a route
+    """A new-message draft may carry an account_id (chosen server). It is a route
     reference (FK), so validate ownership here even though the target-in-channel
     validation only runs at submit."""
     if account_id is None:
@@ -353,19 +360,22 @@ async def _resolve_target_or_http(
         raise _http_from_mm_error(exc) from exc
 
 
-@router.get("/api/new-message-draft")
+@router.get("/api/new-message-draft/{draft_id}")
 async def get_new_message_draft(
+    draft_id: str,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
-) -> NewMessageDraftRead | None:
-    """The user's one card-less draft, or null if none exists."""
-    op = await ops.get_new_message_draft(session, user.id)
-    return _serialize_new_message_draft(op) if op is not None else None
+) -> NewMessageDraftRead:
+    """A specific new-message draft. 404 if it no longer exists (deleted or sent)."""
+    op = await ops.get_new_message_draft_by_id(session, user.id, draft_id)
+    if op is None:
+        raise HTTPException(status_code=404, detail="concept niet gevonden")
+    return _serialize_new_message_draft(op)
 
 
-@router.put("/api/new-message-draft")
+@router.post("/api/new-message-draft", status_code=201)
 @limiter.limit("60/minute")
-async def put_new_message_draft(
+async def create_new_message_draft(
     request: Request,
     body: NewMessageDraftWrite,
     user: Annotated[User, Depends(require_user)],
@@ -373,7 +383,7 @@ async def put_new_message_draft(
 ) -> NewMessageDraftRead:
     await _verify_account_owned(session, user.id, body.account_id)
     try:
-        op = await ops.upsert_new_message_draft(
+        op = await ops.create_new_message_draft(
             session,
             user.id,
             content=body.content,
@@ -392,22 +402,56 @@ async def put_new_message_draft(
     return _serialize_new_message_draft(op)
 
 
-@router.delete("/api/new-message-draft", status_code=204)
+@router.put("/api/new-message-draft/{draft_id}")
+@limiter.limit("60/minute")
+async def update_new_message_draft(
+    request: Request,
+    draft_id: str,
+    body: NewMessageDraftWrite,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> NewMessageDraftRead:
+    await _verify_account_owned(session, user.id, body.account_id)
+    try:
+        op = await ops.update_new_message_draft(
+            session,
+            user.id,
+            draft_id,
+            content=body.content,
+            file_refs=body.file_refs,
+            account_id=body.account_id,
+            channel_id=body.channel_id,
+            channel_type=body.channel_type,
+            channel_display_name=body.channel_display_name,
+            team_display_name=body.team_display_name,
+            dm_user_id=body.dm_user_id,
+            dm_display_name=body.dm_display_name,
+        )
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+    if op is None:
+        raise HTTPException(status_code=404, detail="concept niet gevonden")
+    await session.commit()
+    return _serialize_new_message_draft(op)
+
+
+@router.delete("/api/new-message-draft/{draft_id}", status_code=204)
 async def delete_new_message_draft(
+    draft_id: str,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
-    await ops.delete_new_message_draft(session, user.id)
+    await ops.delete_new_message_draft_by_id(session, user.id, draft_id)
     await session.commit()
 
 
 async def _validate_and_resolve(
-    body: CardlessScheduledCreate | CardlessMessageCreate,
+    body: NewMessageScheduledCreate | NewMessageCreate,
     user: User,
     session: AsyncSession,
     settings: Settings,
 ) -> tuple[MattermostClient, mm_targets_service.ResolvedTarget]:
-    """Shared preamble for both card-less send endpoints: exactly-one-of target,
+    """Shared preamble for both new-message send endpoints: exactly-one-of target,
     non-empty content-or-files, resolve the account's owner-checked MM client, and
     validate/resolve the target (a channel must be yours; a DM person is resolved
     to a real channel_id). Kept in one place so the validation never drifts between
@@ -432,16 +476,16 @@ async def _validate_and_resolve(
 
 @router.post("/api/scheduled-posts", status_code=201)
 @limiter.limit("30/hour")
-async def create_scheduled_post_cardless(
+async def create_new_message_scheduled_post(
     request: Request,
-    body: CardlessScheduledCreate,
+    body: NewMessageScheduledCreate,
     user: Annotated[User, Depends(require_terms_accepted)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ScheduledPostRead:
     _client, target = await _validate_and_resolve(body, user, session, settings)
     try:
-        op = await ops.create_scheduled_cardless(
+        op = await ops.create_scheduled_new_message(
             session,
             user.id,
             account_id=target.account_id,
@@ -459,8 +503,7 @@ async def create_scheduled_post_cardless(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ops.FileRefMissingError as exc:
         raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
-    # The new-message draft is consumed by the schedule; drop it in the same txn.
-    await ops.delete_new_message_draft(session, user.id)
+    # The composer deletes the source draft (by id) once the schedule succeeds.
     await session.commit()
     return _serialize_scheduled(op)
 
@@ -469,7 +512,7 @@ async def create_scheduled_post_cardless(
 @limiter.limit("30/minute")
 async def create_message(
     request: Request,
-    body: CardlessMessageCreate,
+    body: NewMessageCreate,
     user: Annotated[User, Depends(require_terms_accepted)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],

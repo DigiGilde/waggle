@@ -133,15 +133,10 @@ function onKeyDown(e: KeyboardEvent) {
   padding: var(--primitives-space-4);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
-  cursor: pointer;
 }
 .clear:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-color);
-}
-.clear:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 @media (max-width: 700px) {

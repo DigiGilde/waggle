@@ -6,6 +6,7 @@ import { useCancelScheduled, useOutbox, useSaveDraft, useSendNow } from '../api/
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
 import TopNav from '../components/topnav/TopNav.vue';
+import { useRestoreConcept } from '../composables/useRestoreConcept';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OUTBOX_SECTION_ICON, OVERVIEW_ICON } from '../lib/cardIcons';
 import { useSectionCollapseState } from '../stores/sectionCollapseState';
@@ -26,6 +27,9 @@ const readingList = useReadingList();
 const cancel = useCancelScheduled();
 const sendNow = useSendNow();
 const saveDraft = useSaveDraft();
+// New-message rows have no card to retry through; "Zet terug naar concept"
+// recreates a new-message concept from the row instead.
+const { restore, restoreState } = useRestoreConcept();
 
 const cardsById = computed(() => {
   const m = new Map<string, Card>();
@@ -117,10 +121,15 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
  * lets useServerDraftSync pick the draft up in the composer.
  */
 function handleEdit(post: ScheduledPost): void {
+  const cardId = post.card_id;
+  // A new-message new message has no card to load the draft onto; it is not
+  // editable from the overview (only cancel / send-now apply). QueuedRow hides
+  // the edit button for these rows.
+  if (cardId === null) return;
   const openWithDraft = () => {
     saveDraft.mutate(
-      { cardId: post.card_id, content: post.content, fileRefs: post.files.map((f) => f.ref) },
-      { onSuccess: () => openCard(post.card_id) },
+      { cardId, content: post.content, fileRefs: post.files.map((f) => f.ref) },
+      { onSuccess: () => openCard(cardId) },
     );
   };
   if (post.state !== 'scheduled') {
@@ -147,6 +156,7 @@ function handleEdit(post: ScheduledPost): void {
     <OverzichtShell
       title="Uitgaande post"
       :loading="outbox.isLoading.value"
+      :error="outbox.isError.value"
       :empty="empty"
       :empty-icon="OVERVIEW_ICON.outbox"
       empty-text="Er staat niets in je uitgaande post."
@@ -200,12 +210,14 @@ function handleEdit(post: ScheduledPost): void {
           >
             <QueuedRow
               :post="post"
-              :card="cardsById.get(post.card_id) ?? null"
+              :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
               :state-tag="post.state === 'cancelled'"
+              :restore-state="restoreState(post.id)"
               @cancel="cancel.mutate(post.id)"
               @send-now="sendNow.mutate(post.id)"
               @edit="handleEdit(post)"
-              @open-card="openCard(post.card_id)"
+              @open-card="post.card_id && openCard(post.card_id)"
+              @restore="restore(post)"
             />
           </li>
         </ul>
@@ -244,11 +256,6 @@ function handleEdit(post: ScheduledPost): void {
 
 .toggle:hover {
   background: var(--semantics-surfaces-base-background-color);
-}
-
-.toggle:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 .caret {

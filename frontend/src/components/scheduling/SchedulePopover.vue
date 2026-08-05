@@ -22,11 +22,15 @@ export interface SchedulePopoverProps {
   cardCompletionStyle?: 'voltooid' | 'gelezen';
   /** Trigger element to exclude from outside-click detection. */
   triggerRef?: HTMLElement | null;
+  /** New-message composer: there is no thread and no card, so hide the two
+   * card-only options and offer only time selection. */
+  newMessage?: boolean;
 }
 
 const props = withDefaults(defineProps<SchedulePopoverProps>(), {
   anchor: 'below-right',
   cardCompletionStyle: 'voltooid',
+  newMessage: false,
 });
 
 const emit = defineEmits<{
@@ -68,7 +72,10 @@ const completionHint = computed(() =>
     @select="handleSelect"
     @close="emit('close')"
   >
-    <template #extra>
+    <template
+      v-if="!newMessage"
+      #extra
+    >
       <div :class="$style.options">
         <label :class="$style.optionLabel">
           <input

@@ -237,7 +237,6 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .close:hover {
@@ -279,7 +278,6 @@ onUnmounted(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .navBtn:hover {

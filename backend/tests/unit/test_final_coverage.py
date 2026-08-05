@@ -45,6 +45,9 @@ def test_db_engine_for_non_sqlite_url_skips_pragma_listener(monkeypatch) -> None
         assert engine is not None
     # Listener should NOT be wired when URL is not sqlite.
     assert listened == []
+    # Second call returns the memoized engine (skips the init block).
+    with patch.object(db, "create_async_engine", side_effect=AssertionError("must not re-create")):
+        assert db.get_engine() is engine
     db.reset_engine_for_tests()
 
 
@@ -245,6 +248,24 @@ def test_create_app_vetoes_insecure_base_url_in_production(monkeypatch) -> None:
     monkeypatch.setenv("WAGGLE_ENVIRONMENT", "test")
     monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
     monkeypatch.delenv("WAGGLE_DEV_ALLOW_INSECURE_BASE_URL", raising=False)
+    get_settings.cache_clear()
+
+
+def test_create_app_vetoes_mm_mock_in_production(monkeypatch) -> None:
+    """create_app() fail-fasts when WAGGLE_DEV_MM_MOCK=1 in production - every
+    send would report success without ever reaching Mattermost."""
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "production")
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
+    monkeypatch.setenv("WAGGLE_DEV_MM_MOCK", "1")
+    get_settings.cache_clear()
+    from waggle.main import create_app
+
+    with pytest.raises(RuntimeError, match="silently mocked"):
+        create_app(enable_lifespan=False)
+
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", "test")
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
+    monkeypatch.delenv("WAGGLE_DEV_MM_MOCK", raising=False)
     get_settings.cache_clear()
 
 

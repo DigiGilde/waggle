@@ -70,6 +70,15 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             "WAGGLE_ENVIRONMENT=production (SSRF guard bypass)."
         )
 
+    # Same fail-fast posture for the MM mock: a dev/preview fake that must never
+    # stand in for real Mattermost traffic on a production deployment.
+    if settings.environment == "production" and settings.dev_mm_mock:
+        raise RuntimeError(
+            "WAGGLE_DEV_MM_MOCK must not be enabled when "
+            "WAGGLE_ENVIRONMENT=production (all Mattermost traffic would be "
+            "silently mocked)."
+        )
+
     # In production the redirect_uri and post-logout URLs must be absolute and
     # trusted. Without an explicit public_host, get_public_host() falls back to
     # the request Host header (client-controlled). Fail-fast when OIDC is

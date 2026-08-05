@@ -554,18 +554,12 @@ const isDimmed = computed(() => {
   border: 0;
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
-  cursor: pointer;
   text-decoration: none;
 }
 
 .cardAction:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-color);
-}
-
-.cardAction:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 1px;
 }
 
 .cardAction:disabled {
@@ -625,7 +619,6 @@ const isDimmed = computed(() => {
   padding: 2px 8px;
   border-radius: var(--primitives-corner-radius-xs);
   font-weight: var(--primitives-font-weight-body-bold);
-  cursor: pointer;
 }
 .retryBtn:hover:not(:disabled) { filter: brightness(0.92); }
 .retryBtn:disabled { opacity: 0.6; cursor: not-allowed; }
@@ -712,7 +705,6 @@ const isDimmed = computed(() => {
   background: transparent;
   color: var(--semantics-content-secondary-color);
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
   text-decoration: none;
 }
 .rowAction:hover:not(:disabled) {
@@ -735,13 +727,14 @@ const isDimmed = computed(() => {
 .rowBodyExpanded { max-height: none; overflow: visible; }
 
 .rowMore {
+  /* Disclosure toggle (Toon meer/minder), like the other collapse toggles. */
+  cursor: pointer;
   align-self: center;
   background: var(--semantics-surfaces-tinted-background-color);
   border: 1px solid var(--semantics-dividers-color);
   padding: var(--primitives-space-4) var(--primitives-space-16);
   font-weight: var(--primitives-font-weight-body-medium);
   color: var(--semantics-content-color);
-  cursor: pointer;
   border-radius: var(--primitives-corner-radius-sm);
   margin-top: var(--primitives-space-8);
 }

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings, get_settings
+from ..config import MAX_FILE_REFS, Settings, get_settings
 from ..integrations.mattermost import (
     MattermostClient,
     MattermostTokenInvalidError,
@@ -33,7 +33,12 @@ class ReplyRequest(BaseModel):
     message: str
     # Local parked-file refs, not MM file_ids. One currency for both send modes: the
     # runner and this route upload refs to MM at send-time (see outgoing_post_service).
-    file_refs: list[str] = Field(default_factory=list, max_length=5)
+    file_refs: list[str] = Field(default_factory=list, max_length=MAX_FILE_REFS)
+    # Client-generated, stable across retries of one send; forwarded to MM as
+    # pending_post_id so a retry after a lost response does not double-post.
+    idempotency_key: str | None = Field(
+        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
 
 
 class ReplyResponse(BaseModel):
@@ -274,6 +279,7 @@ async def create_reply(
             message=payload.message,
             root_id=root_id,
             file_ids=file_ids,
+            pending_post_id=payload.idempotency_key,
         )
     except MattermostTokenInvalidError as exc:
         raise HTTPException(status_code=401, detail="Mattermost token invalid") from exc

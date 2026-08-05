@@ -204,7 +204,7 @@ async def test_build_mm_client_uses_the_rows_account_not_the_cards(
 
     A card carries the account it was synced from; a row carries the account it
     must be sent through. Those are the same today, but the runner must not depend
-    on that - the card is not what we are sending, and from the card-less message
+    on that - the card is not what we are sending, and from the new message
     on there may not be one.
     """
     card_account = await _seed_account(
@@ -300,6 +300,30 @@ async def test_build_mm_client_returns_none_when_account_status_not_ok(
     secret = os.environ["WAGGLE_SECRET_KEY"]
     client = await scheduled_runner._build_mm_client_for_row(op.id, secret)
     assert client is None
+
+
+async def test_build_mm_client_returns_dev_mock_when_flag_on(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """With dev_mm_mock on, a runner row resolves to the in-memory mock so
+    scheduled sends work in the preview without a real Mattermost."""
+    from waggle.config import get_settings
+    from waggle.integrations.mattermost_dev import DevMockMattermostClient
+    from waggle.services import scheduled_runner as sr
+
+    mock_settings = get_settings().model_copy(update={"dev_mm_mock": True})
+    monkeypatch.setattr(sr, "get_settings", lambda: mock_settings)
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    client = await sr._build_mm_client_for_row(op.id, secret)
+    assert isinstance(client, DevMockMattermostClient)
 
 
 # ---------- _group_rows_by_target ------------------------------------------
@@ -1542,10 +1566,10 @@ async def test_process_one_skips_when_card_deleted_but_row_survives(
     assert op.state == STATE_SENDING  # untouched
 
 
-async def test_card_less_row_is_sent_using_its_own_channel(
+async def test_new_message_row_is_sent_using_its_own_channel(
     shared_session, user_id, monkeypatch
 ) -> None:
-    """A card-less scheduled row sends via its own channel_id, with no thread root
+    """A new-message scheduled row sends via its own channel_id, with no thread root
     and no card-peer baseline patch."""
     account = await _seed_account(shared_session, user_id)
     op = OutgoingPost(
@@ -1588,4 +1612,4 @@ async def test_card_less_row_is_sent_using_its_own_channel(
     await shared_session.refresh(op)
     assert op.state == STATE_SENT
     assert captured["channel_id"] == "c" * 26  # from the row, not a card
-    assert captured["root_id"] is None  # card-less: not a reply, no thread root
+    assert captured["root_id"] is None  # new-message: not a reply, no thread root

@@ -77,6 +77,43 @@ async def test_list_drafts_is_scoped_to_the_caller(logged_in_client, session, us
 
 
 @pytest.mark.asyncio
+async def test_list_drafts_includes_new_message_new_message_draft(
+    logged_in_client, session, user_id
+) -> None:
+    """A new-message draft (card_id NULL) must serialize, not 500.
+
+    Regression: DraftRead.card_id used to be a required non-null str, so an
+    existing new-message draft made GET /api/drafts raise and blanked the whole
+    Concepten page (card-attached drafts included).
+    """
+    card = await _seed_card(session, user_id, source_id="p-mixed")
+    await _seed_op(session, user_id, card, state=STATE_DRAFT, content="antwoord-concept")
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=None,
+            state=STATE_DRAFT,
+            content="nieuw-bericht-concept",
+            channel_id="c" * 26,
+            channel_type="O",
+            channel_display_name="off-topic",
+            team_display_name="Team X",
+        )
+    )
+    await session.commit()
+
+    r = await logged_in_client.get("/api/drafts")
+
+    assert r.status_code == 200, r.text
+    by_content = {d["content"]: d for d in r.json()["items"]}
+    assert set(by_content) == {"antwoord-concept", "nieuw-bericht-concept"}
+    new_message = by_content["nieuw-bericht-concept"]
+    assert new_message["card_id"] is None
+    assert new_message["channel_display_name"] == "off-topic"
+    assert new_message["team_display_name"] == "Team X"
+
+
+@pytest.mark.asyncio
 async def test_state_everything_includes_sent(logged_in_client, session, user_id) -> None:
     card = await _seed_card(session, user_id, source_id="p-outbox")
     await _seed_op(session, user_id, card, state=STATE_SENT, content="verzonden")

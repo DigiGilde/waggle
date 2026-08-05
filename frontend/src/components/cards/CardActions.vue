@@ -240,8 +240,6 @@ function returnToInbox() {
 .sectionTitle {
   font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
   font-weight: var(--primitives-font-weight-body-bold);
 }
 
@@ -261,7 +259,6 @@ function returnToInbox() {
   color: var(--semantics-content-color);
   padding: var(--primitives-space-8) var(--primitives-space-12);
   border-radius: var(--primitives-corner-radius-sm);
-  cursor: pointer;
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 .btn:hover:not(:disabled) {

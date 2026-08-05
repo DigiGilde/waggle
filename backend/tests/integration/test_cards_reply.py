@@ -223,12 +223,72 @@ async def test_reply_uses_cached_thread_root_id(
 
 
 @pytest.mark.asyncio
-async def test_reply_rejects_more_than_5_refs(logged_in_client: AsyncClient, session, user_id):
+async def test_reply_forwards_idempotency_key_as_pending_post_id(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    """The key goes to MM as pending_post_id, so a user retry after a lost
+    response dedupes server-side instead of double-posting."""
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    create_fake = _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "hoi", "file_refs": [], "idempotency_key": "reply-1234-abcd"},
+    )
+    assert r.status_code == 201, r.text
+    assert create_fake.await_args.kwargs["pending_post_id"] == "reply-1234-abcd"
+
+
+@pytest.mark.asyncio
+async def test_reply_without_idempotency_key_sends_none(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    """The field is optional: absent key = no pending_post_id (current behavior)."""
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    create_fake = _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "hoi", "file_refs": []},
+    )
+    assert r.status_code == 201, r.text
+    assert create_fake.await_args.kwargs["pending_post_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_reply_rejects_malformed_idempotency_key(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    _create_post_stub(monkeypatch)
+
+    for bad in ["kort", "spaties niet ok", "x" * 65]:
+        r = await logged_in_client.post(
+            f"/api/cards/{card.id}/reply",
+            json={"message": "x", "file_refs": [], "idempotency_key": bad},
+        )
+        assert r.status_code == 422, bad
+
+
+@pytest.mark.asyncio
+async def test_reply_rejects_more_than_10_refs(logged_in_client: AsyncClient, session, user_id):
     account = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, account)
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_refs": ["a", "b", "c", "d", "e", "f"]},
+        json={"message": "x", "file_refs": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"]},
     )
     assert r.status_code == 422  # Pydantic max_length on file_refs
 

@@ -52,6 +52,9 @@ test.describe('Security tests', () => {
     const headers = r.headers();
     expect(headers['x-frame-options']?.toLowerCase()).toBe('deny');
     expect(headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    // blob: must be allowed so the composer can show a createObjectURL thumbnail.
+    expect(headers['content-security-policy']).toContain('img-src');
+    expect(headers['content-security-policy']).toContain('blob:');
     expect(headers['x-content-type-options']?.toLowerCase()).toBe('nosniff');
   });
 });

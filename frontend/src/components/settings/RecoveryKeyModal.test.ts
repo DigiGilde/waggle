@@ -100,7 +100,7 @@ describe('RecoveryKeyModal', () => {
     expect(onConfirmDownload).not.toHaveBeenCalled();
   });
 
-  it('close event on nldd-modal-dialog triggers onCancel', async () => {
+  it('closing the modal (backdrop click) triggers onCancel', async () => {
     const onCancel = vi.fn();
     const wrapper = mount(RecoveryKeyModal, {
       props: {
@@ -108,10 +108,12 @@ describe('RecoveryKeyModal', () => {
         onConfirmDownload: vi.fn(),
         onCancel,
       },
+      attachTo: document.body,
     });
-    // Simulate NLDD's 'close' event (fired after Escape or backdrop click).
-    const dialog = wrapper.find('nldd-modal-dialog');
-    await dialog.trigger('close');
+    // The shared Modal emits `close` on a backdrop click; RecoveryKeyModal wires
+    // that to onCancel. role="dialog" is on the panel, so click the backdrop.
+    await wrapper.get('[data-testid="modal-backdrop"]').trigger('click');
     expect(onCancel).toHaveBeenCalledOnce();
+    wrapper.unmount();
   });
 });

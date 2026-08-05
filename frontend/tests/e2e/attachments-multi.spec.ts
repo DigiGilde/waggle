@@ -108,10 +108,12 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
     encrypted: false,
     data: {
       cards: [
+        // Counts scale with the cap so the overflow cards always overflow by a
+        // fixed amount: MAX+3 images hides 4 (a "+4" chip), MAX+2 pdfs hides 3.
         makeCard({ id: 'c4',     attachments: makeImageAttachments(4,  'c4'),     message: '4 images' }),
-        makeCard({ id: 'c12',    attachments: makeImageAttachments(12, 'c12'),    message: '12 images' }),
+        makeCard({ id: 'c12',    attachments: makeImageAttachments(MAX_VISIBLE_ATTACHMENTS + 3, 'c12'), message: 'images past the cap' }),
         makeCard({ id: 'p6',     attachments: makePdfAttachments(6,   'p6'),     message: '6 pdfs' }),
-        makeCard({ id: 'p9',     attachments: makePdfAttachments(9,   'p9'),     message: '9 pdfs' }),
+        makeCard({ id: 'p9',     attachments: makePdfAttachments(MAX_VISIBLE_ATTACHMENTS + 2, 'p9'), message: 'pdfs past the cap' }),
         makeCard({ id: 'narrow', attachments: makeImageAttachments(8,  'narrow'), message: 'narrow' }),
         makeCard({ id: 'media',  attachments: MEDIA_ATTACHMENTS,                  message: 'video + html' }),
       ],
@@ -228,11 +230,11 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await expect(card.getByText(/^\+\d+$/)).toHaveCount(0);
   });
 
-  test('12 images: 7 thumbs + +5-chip', async ({ page }) => {
+  test('images past the cap: (MAX-1) thumbs + a +4 chip', async ({ page }) => {
     const card = page.locator(`nldd-card[data-card-id="${dbId('c12')}"]`);
     await expect(card).toBeVisible();
     await expect(card.locator('img[src*="/api/mm/file/"]')).toHaveCount(MAX_VISIBLE_ATTACHMENTS - 1);
-    await expect(card.getByRole('button', { name: /verborgen afbeeldingen/i })).toContainText('+5');
+    await expect(card.getByRole('button', { name: /verborgen afbeeldingen/i })).toContainText('+4');
   });
 
   test('6 PDFs: alle file-chips zichtbaar, geen +N', async ({ page }) => {
@@ -242,11 +244,11 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await expect(card.getByText(/^\+\d+$/)).toHaveCount(0);
   });
 
-  test('9 PDFs: 7 chips + +2', async ({ page }) => {
+  test('pdfs past the cap: (MAX-1) chips + a +3 chip', async ({ page }) => {
     const card = page.locator(`nldd-card[data-card-id="${dbId('p9')}"]`);
     await expect(card).toBeVisible();
     await expect(card.locator('a[href*="/api/mm/file/"]')).toHaveCount(MAX_VISIBLE_ATTACHMENTS - 1);
-    await expect(card.getByText('+2', { exact: true })).toBeVisible();
+    await expect(card.getByText('+3', { exact: true })).toBeVisible();
   });
 
   test('video-kaart: klik opent een in-page <video>-speler', async ({ page }) => {

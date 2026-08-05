@@ -1,5 +1,5 @@
-"""Integration tests for the card-less write endpoints:
-GET/PUT/DELETE /api/new-message-draft, POST /api/scheduled-posts (card-less),
+"""Integration tests for the new-message write endpoints:
+GET/PUT/DELETE /api/new-message-draft, POST /api/scheduled-posts (new-message),
 POST /api/messages. Target validation/DM resolution is unit-tested in
 test_mm_targets_service.py and patched here so these stay about endpoint wiring.
 """
@@ -50,15 +50,11 @@ def _resolved(account_id: str, channel_id: str = "c-26chars", ctype: str = "O") 
 # --- new-message-draft CRUD -------------------------------------------------
 
 
-async def test_new_message_draft_get_null_put_roundtrip_delete(
-    logged_in_client, session, user_id
-) -> None:
+async def test_new_message_draft_crud_roundtrip_by_id(logged_in_client, session, user_id) -> None:
     acct = await _seed_account(session, user_id)
-    # No draft yet.
-    assert (await logged_in_client.get("/api/new-message-draft")).json() is None
 
-    # PUT creates + round-trips content, account_id and a channel target.
-    r = await logged_in_client.put(
+    # POST creates + round-trips content, account_id and a channel target.
+    r = await logged_in_client.post(
         "/api/new-message-draft",
         json={
             "content": "concept",
@@ -69,49 +65,79 @@ async def test_new_message_draft_get_null_put_roundtrip_delete(
             "team_display_name": "Dev",
         },
     )
-    assert r.status_code == 200
+    assert r.status_code == 201
     body = r.json()
+    draft_id = body["id"]
     assert (body["content"], body["account_id"], body["channel_id"]) == ("concept", acct, "c1")
 
-    got = (await logged_in_client.get("/api/new-message-draft")).json()
-    assert got["channel_display_name"] == "Town Square"
+    # GET /{id} round-trips the stored target.
+    got = await logged_in_client.get(f"/api/new-message-draft/{draft_id}")
+    assert got.status_code == 200
+    assert got.json()["channel_display_name"] == "Town Square"
 
-    # DELETE removes it.
-    assert (await logged_in_client.delete("/api/new-message-draft")).status_code == 204
-    assert (await logged_in_client.get("/api/new-message-draft")).json() is None
+    # PUT /{id} updates the content.
+    upd = await logged_in_client.put(
+        f"/api/new-message-draft/{draft_id}",
+        json={"content": "bijgewerkt", "account_id": acct},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["content"] == "bijgewerkt"
+
+    # DELETE /{id} removes it; a follow-up GET is a 404.
+    assert (await logged_in_client.delete(f"/api/new-message-draft/{draft_id}")).status_code == 204
+    assert (await logged_in_client.get(f"/api/new-message-draft/{draft_id}")).status_code == 404
+
+    # PUT against an unknown id is a 404.
+    unknown = await logged_in_client.put(
+        "/api/new-message-draft/does-not-exist", json={"content": "x"}
+    )
+    assert unknown.status_code == 404
 
 
-async def test_new_message_draft_put_unknown_account_400(logged_in_client) -> None:
-    r = await logged_in_client.put(
+async def test_new_message_draft_post_unknown_account_400(logged_in_client) -> None:
+    r = await logged_in_client.post(
         "/api/new-message-draft", json={"content": "x", "account_id": "nope"}
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "onbekend account"
 
 
-async def test_new_message_draft_put_missing_file_ref_400(logged_in_client) -> None:
-    r = await logged_in_client.put(
+async def test_new_message_draft_post_missing_file_ref_400(logged_in_client) -> None:
+    r = await logged_in_client.post(
         "/api/new-message-draft", json={"content": "x", "file_refs": ["does-not-exist"]}
     )
     assert r.status_code == 400
 
 
-async def test_new_message_draft_put_rejects_card_flags_422(logged_in_client) -> None:
+async def test_new_message_draft_put_missing_file_ref_400(logged_in_client) -> None:
+    created = await logged_in_client.post("/api/new-message-draft", json={"content": "x"})
+    draft_id = created.json()["id"]
     r = await logged_in_client.put(
+        f"/api/new-message-draft/{draft_id}",
+        json={"content": "x", "file_refs": ["does-not-exist"]},
+    )
+    assert r.status_code == 400
+
+
+async def test_new_message_draft_post_rejects_card_flags_422(logged_in_client) -> None:
+    r = await logged_in_client.post(
         "/api/new-message-draft", json={"content": "x", "mark_card_done_on_send": True}
     )
     assert r.status_code == 422
 
 
-# --- POST /api/scheduled-posts (card-less) ----------------------------------
+# --- POST /api/scheduled-posts (new-message) ----------------------------------
 
 
-async def test_cardless_scheduled_creates_and_clears_draft(
+async def test_new_message_scheduled_creates_and_keeps_draft(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)
-    # Seed a draft that the schedule should consume.
-    await logged_in_client.put("/api/new-message-draft", json={"content": "d", "account_id": acct})
+    # Seed a draft; scheduling no longer consumes it (the composer deletes it by id).
+    created = await logged_in_client.post(
+        "/api/new-message-draft", json={"content": "d", "account_id": acct}
+    )
+    draft_id = created.json()["id"]
 
     async def fake_resolve(client, uid, account_id, *, channel_id, dm_user_id, dry_run=False):
         return _resolved(account_id)
@@ -129,11 +155,13 @@ async def test_cardless_scheduled_creates_and_clears_draft(
     assert r.status_code == 201
     body = r.json()
     assert (body["card_id"], body["channel_id"], body["state"]) == (None, "c-26chars", "scheduled")
-    # The new-message draft was consumed.
-    assert (await logged_in_client.get("/api/new-message-draft")).json() is None
+    # account_id is serialized so "Zet terug naar concept" can restore the server choice.
+    assert body["account_id"] == acct
+    # The new-message draft is left in place; the schedule endpoint no longer deletes it.
+    assert (await logged_in_client.get(f"/api/new-message-draft/{draft_id}")).status_code == 200
 
 
-async def test_cardless_scheduled_exactly_one_target(logged_in_client, session, user_id) -> None:
+async def test_new_message_scheduled_exactly_one_target(logged_in_client, session, user_id) -> None:
     acct = await _seed_account(session, user_id)
     base = {"account_id": acct, "content": "x", "scheduled_at": _future_iso()}
     both = await logged_in_client.post(
@@ -144,7 +172,7 @@ async def test_cardless_scheduled_exactly_one_target(logged_in_client, session, 
     assert neither.status_code == 400
 
 
-async def test_cardless_scheduled_empty_content_no_files_400(
+async def test_new_message_scheduled_empty_content_no_files_400(
     logged_in_client, session, user_id
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -160,7 +188,7 @@ async def test_cardless_scheduled_empty_content_no_files_400(
     assert r.status_code == 400
 
 
-async def test_cardless_scheduled_unknown_account_404(logged_in_client) -> None:
+async def test_new_message_scheduled_unknown_account_404(logged_in_client) -> None:
     r = await logged_in_client.post(
         "/api/scheduled-posts",
         json={
@@ -173,7 +201,7 @@ async def test_cardless_scheduled_unknown_account_404(logged_in_client) -> None:
     assert r.status_code == 404
 
 
-async def test_cardless_scheduled_target_validation_400(
+async def test_new_message_scheduled_target_validation_400(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -195,7 +223,7 @@ async def test_cardless_scheduled_target_validation_400(
     assert "kanalen" in r.json()["detail"]
 
 
-async def test_cardless_scheduled_rejects_card_flags_422(
+async def test_new_message_scheduled_rejects_card_flags_422(
     logged_in_client, session, user_id
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -212,7 +240,7 @@ async def test_cardless_scheduled_rejects_card_flags_422(
     assert r.status_code == 422
 
 
-async def test_cardless_scheduled_dedupes_on_idempotency_key(
+async def test_new_message_scheduled_dedupes_on_idempotency_key(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -327,7 +355,7 @@ async def _patch_resolve(monkeypatch, acct: str, channel_id: str = "c-26chars") 
     monkeypatch.setattr(mm_targets_service, "resolve_target", fake_resolve)
 
 
-async def test_cardless_scheduled_resolve_token_invalid_401(
+async def test_new_message_scheduled_resolve_token_invalid_401(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -348,7 +376,7 @@ async def test_cardless_scheduled_resolve_token_invalid_401(
     assert r.status_code == 401
 
 
-async def test_cardless_scheduled_resolve_upstream_502(
+async def test_new_message_scheduled_resolve_upstream_502(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -369,7 +397,7 @@ async def test_cardless_scheduled_resolve_upstream_502(
     assert r.status_code == 502
 
 
-async def test_cardless_scheduled_at_in_past_400(
+async def test_new_message_scheduled_at_in_past_400(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)
@@ -382,7 +410,7 @@ async def test_cardless_scheduled_at_in_past_400(
     assert r.status_code == 400
 
 
-async def test_cardless_scheduled_missing_file_ref_400(
+async def test_new_message_scheduled_missing_file_ref_400(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     acct = await _seed_account(session, user_id)

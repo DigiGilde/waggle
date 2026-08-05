@@ -339,11 +339,9 @@ async def test_merge_inserts_outgoing_posts_for_imported_cards(session, user_id)
     assert result.drafts.skipped_existing == 0
 
 
-async def test_merge_skips_outgoing_post_if_card_idempotency_pair_in_db(session, user_id) -> None:
-    """Re-importing the same bundle must not duplicate posts.
-
-    Dedup key: (card_id, idempotency_key).
-    """
+async def test_merge_keeps_existing_card_draft_over_bundle_draft(session, user_id) -> None:
+    """A card holds at most one draft (ux_outgoing_one_draft_per_card); the
+    existing draft wins, like merge keeps existing card data."""
     session.add(SettingsRow(user_id=user_id))
     now = datetime.now(UTC)
     # Pre-insert a card and a post.
@@ -371,7 +369,7 @@ async def test_merge_skips_outgoing_post_if_card_idempotency_pair_in_db(session,
     session.add(existing_post)
     await session.commit()
 
-    # Bundle contains the same post id.
+    # Bundle carries a draft for the same card with different content.
     card = _card_dict(id="card-1", source_id="post-1")
     post = _post_dict(id="op-existing", card_id="card-1", state="draft", content="duplicate")
     body = json.dumps(
@@ -389,6 +387,165 @@ async def test_merge_skips_outgoing_post_if_card_idempotency_pair_in_db(session,
     assert posts[0].content == "original"
     assert result.drafts.skipped_existing == 1
     assert result.drafts.added == 0
+
+
+async def test_merge_reimport_does_not_duplicate_pending_scheduled_post(session, user_id) -> None:
+    """The double-fire scenario: a UI-scheduled post carries a non-null
+    idempotency_key while an imported record lands with None, so dedup must
+    key on content, not on the idempotency key. A merge re-import of a backup
+    taken while the post was pending must not insert a second scheduled row."""
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    future = now + timedelta(days=1)
+    session.add(
+        Card(
+            id="card-1",
+            user_id=user_id,
+            source="mattermost",
+            source_id="post-1",
+            track="inbox",
+            position=100,
+            source_data={},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    session.add(
+        OutgoingPost(
+            id="op-live",
+            card_id="card-1",
+            user_id=user_id,
+            state="scheduled",
+            content="tot morgen 09:00",
+            scheduled_at=future,
+            idempotency_key="ui-generated-uuid",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(
+        id="op-live",
+        card_id="card-1",
+        state="scheduled",
+        content="tot morgen 09:00",
+        scheduled_at=future.isoformat(),
+    )
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert len(posts) == 1
+    assert posts[0].idempotency_key == "ui-generated-uuid"  # the live row, untouched
+    assert result.scheduled.added == 0
+    assert result.scheduled.skipped_existing == 1
+
+
+async def test_merge_imports_scheduled_post_even_when_card_has_a_draft(session, user_id) -> None:
+    """A half-typed draft on the card must not shadow the bundle's scheduled
+    post for that same card."""
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    future = now + timedelta(days=1)
+    session.add(
+        Card(
+            id="card-1",
+            user_id=user_id,
+            source="mattermost",
+            source_id="post-1",
+            track="inbox",
+            position=100,
+            source_data={},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    session.add(
+        OutgoingPost(
+            id="op-draft",
+            card_id="card-1",
+            user_id=user_id,
+            state="draft",
+            content="half-typed",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    card = _card_dict(id="card-1", source_id="post-1")
+    post = _post_dict(
+        id="op-sched",
+        card_id="card-1",
+        state="scheduled",
+        content="geplande boodschap",
+        scheduled_at=future.isoformat(),
+    )
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(cards=[card], outgoing_posts=[post]).model_dump_json()),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    by_state = {p.state: p for p in posts}
+    assert set(by_state) == {"draft", "scheduled"}
+    assert by_state["draft"].content == "half-typed"
+    assert by_state["scheduled"].content == "geplande boodschap"
+    assert result.scheduled.added == 1
+    assert result.scheduled.skipped_existing == 0
+
+
+async def test_card_with_draft_and_scheduled_posts_imports_both_idempotently(
+    session, user_id
+) -> None:
+    """One card, a draft plus a scheduled post: both import; re-import adds nothing."""
+    session.add(SettingsRow(user_id=user_id))
+    future = datetime.now(UTC) + timedelta(days=1)
+
+    card = _card_dict(id="card-1", source_id="post-1")
+    draft = _post_dict(id="op-d", card_id="card-1", state="draft", content="concept")
+    sched = _post_dict(
+        id="op-s",
+        card_id="card-1",
+        state="scheduled",
+        content="gepland",
+        scheduled_at=future.isoformat(),
+    )
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(
+                _bundle(cards=[card], outgoing_posts=[draft, sched]).model_dump_json()
+            ),
+        }
+    ).encode()
+    await session.commit()
+
+    first = await perform_import(session, body, user_id=user_id, dry_run=False)
+    assert first.drafts.added == 1
+    assert first.scheduled.added == 1
+
+    second = await perform_import(session, body, user_id=user_id, dry_run=False)
+    assert second.drafts.added == 0
+    assert second.drafts.skipped_existing == 1
+    assert second.scheduled.added == 0
+    assert second.scheduled.skipped_existing == 1
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert {p.state for p in posts} == {"draft", "scheduled"}
+    assert len(posts) == 2
 
 
 async def test_merge_skips_outgoing_post_when_card_not_imported(session, user_id) -> None:
@@ -629,8 +786,8 @@ async def test_re_importing_same_bundle_is_idempotent_for_one_user(session, user
 
     assert first.cards.added == 1
     assert first.drafts.added == 1
-    # Second call: card source_id already exists; outgoing-post (card, idempotency_key=None)
-    # already exists; both are skipped.
+    # Second call: card source_id already exists; outgoing-post matches the
+    # (card_id, scheduled_at, content) key of the first import; both are skipped.
     assert second.cards.added == 0
     assert second.cards.skipped_existing == 1
     assert second.drafts.added == 0

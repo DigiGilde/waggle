@@ -56,13 +56,13 @@
   font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
   font-weight: var(--primitives-font-weight-body-bold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   padding: var(--primitives-space-4) 2px;
   margin-top: var(--primitives-space-4);
 }
 
 .emojiBtn {
+  /* An option in the picker's role="listbox", like the autocomplete rows. */
+  cursor: pointer;
   width: 32px;
   height: 32px;
   display: inline-flex;
@@ -72,7 +72,6 @@
   background: none;
   border: none;
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
   line-height: 1;
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
   flex-shrink: 0;

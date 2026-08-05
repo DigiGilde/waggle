@@ -14,6 +14,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useCancelScheduled, useSendNow, useSaveDraft } from '../../api/outgoingPosts';
+import { OUTBOX_SECTION_ICON } from '../../lib/cardIcons';
 import { useSectionCollapseState } from '../../stores/sectionCollapseState';
 import type { Card, ScheduledPost } from '../../types/api';
 import QueuedRow from './QueuedRow.vue';
@@ -54,11 +55,15 @@ const sectionBodyId = 'section-body-wacht-op-verzending';
  * for the (already in-flight) send to finish.
  */
 function handleEdit(post: ScheduledPost) {
+  // New-message rows don't render an edit affordance (QueuedRow hides it); guard
+  // defensively so a stray event can never pass a null cardId downstream.
+  if (post.card_id === null) return;
+  const cardId = post.card_id;
   cancel.mutate(post.id, {
     onSuccess: () => {
       saveDraft.mutate(
-        { cardId: post.card_id, content: post.content, fileRefs: post.files.map((f) => f.ref) },
-        { onSuccess: () => emit('openCard', post.card_id) },
+        { cardId, content: post.content, fileRefs: post.files.map((f) => f.ref) },
+        { onSuccess: () => emit('openCard', cardId) },
       );
     },
     onError: (err) => {
@@ -89,7 +94,7 @@ function handleEdit(post: ScheduledPost) {
     >
       <nldd-icon v-if="isOpen" name="chevron-down-small" :class="$style.caret" size="16" aria-hidden="true" />
       <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="16" aria-hidden="true" />
-      <nldd-icon name="clock-arrow-clockwise" size="16" :class="$style.sectionIcon" aria-hidden="true" />
+      <nldd-icon :name="OUTBOX_SECTION_ICON.wacht" size="16" :class="$style.sectionIcon" aria-hidden="true" />
       <span :class="$style.label">Wacht op verzending</span>
       <span :class="$style.count">{{ posts.length }}</span>
     </button>
@@ -98,14 +103,18 @@ function handleEdit(post: ScheduledPost) {
       :id="sectionBodyId"
       :class="$style.list"
     >
-      <li v-for="post in posts" :key="post.id" :class="$style.item">
+      <li
+        v-for="post in posts"
+        :key="post.id"
+        :class="$style.item"
+      >
         <QueuedRow
           :post="post"
-          :card="cardsById.get(post.card_id) ?? null"
+          :card="cardsById.get(post.card_id ?? '') ?? null"
           @cancel="cancel.mutate(post.id)"
           @send-now="sendNow.mutate(post.id)"
           @edit="handleEdit(post)"
-          @open-card="emit('openCard', post.card_id)"
+          @open-card="post.card_id && emit('openCard', post.card_id)"
         />
       </li>
     </ul>
@@ -136,11 +145,6 @@ function handleEdit(post: ScheduledPost) {
 
 .toggle:hover {
   background: var(--semantics-surfaces-base-background-color);
-}
-
-.toggle:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
 }
 
 .caret {

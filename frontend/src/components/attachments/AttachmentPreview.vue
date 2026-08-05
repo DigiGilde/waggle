@@ -296,7 +296,6 @@ function cardActionHint(att: MattermostAttachment): string {
 .moreButton {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   border: 0;
-  cursor: pointer;
   height: 80px;
   min-width: 56px;
   padding: 0 var(--primitives-space-12);

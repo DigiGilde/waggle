@@ -30,9 +30,8 @@ export interface MarkdownEditorProps {
    * dialect, matches markdown-it's `breaks` option). Default true. */
   breaks?: boolean;
   /**
-   * Interactive checkbox task-lists (`- [ ]` / `- [x]`). Default true. Set to
-   * `false` for MM-bound composers -- MM does not support interactive task
-   * items in posts.
+   * Interactive checkbox task-lists (`- [ ]` / `- [x]`). Default true.
+   * Mattermost renders task-list markdown too, so it round-trips.
    */
   tasks?: boolean;
   /** Optional extra Tiptap extensions, nodes or marks (e.g. mention autocomplete). */
@@ -43,6 +42,10 @@ export interface MarkdownEditorProps {
    * touching the DOM directly.
    */
   onReady?: (editor: Editor) => void;
+  /** Accessible name for the contenteditable (WCAG 4.1.2). Merged into the
+   * ProseMirror node's attributes, since attribute fall-through would land on
+   * the wrapper, not the editable element. */
+  ariaLabel?: string;
 }
 
 const props = withDefaults(defineProps<MarkdownEditorProps>(), {
@@ -68,7 +71,15 @@ const editor = useEditor({
   editable: !props.readOnly,
   autofocus: props.autofocus ?? false,
   editorProps: {
-    attributes: { class: 'md-prose' },
+    attributes: {
+      class: 'md-prose',
+      ...(props.ariaLabel ? { 'aria-label': props.ariaLabel } : {}),
+      // A bare contenteditable does not reliably carry an accessible name; the
+      // explicit textbox role + aria-multiline give the aria-label something to
+      // attach to (WCAG 4.1.2). Only when editable - a read-only render is not a
+      // textbox.
+      ...(props.ariaLabel && !props.readOnly ? { role: 'textbox', 'aria-multiline': 'true' } : {}),
+    },
     handleKeyDown: props.onKeyDown
       ? (_view, event) => {
           props.onKeyDown!(event);
@@ -115,7 +126,10 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <EditorContent :editor="editor" :class="$style.editor" />
+  <EditorContent
+    :editor="editor"
+    :class="$style.editor"
+  />
 </template>
 
 <style module>

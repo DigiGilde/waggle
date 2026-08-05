@@ -179,12 +179,15 @@ async def delete_draft(session: AsyncSession, user_id: str, card_id: str) -> boo
     return True
 
 
-# ---------- Card-less (new-message) draft: the per-user singleton -----------
+# ---------- New-message draft: the per-user singleton -----------
 
 
-async def get_new_message_draft(session: AsyncSession, user_id: str) -> OutgoingPost | None:
-    """The user's one card-less draft (card_id IS NULL, state='draft')."""
+async def get_new_message_draft_by_id(
+    session: AsyncSession, user_id: str, draft_id: str
+) -> OutgoingPost | None:
+    """A specific new-message draft owned by the user (card_id IS NULL, state='draft')."""
     q = select(OutgoingPost).where(
+        OutgoingPost.id == draft_id,
         OutgoingPost.user_id == user_id,
         OutgoingPost.card_id.is_(None),
         OutgoingPost.state == STATE_DRAFT,
@@ -214,7 +217,7 @@ def _apply_new_message_draft(
     op.dm_display_name = dm_display_name
 
 
-async def upsert_new_message_draft(
+async def create_new_message_draft(
     session: AsyncSession,
     user_id: str,
     *,
@@ -228,35 +231,8 @@ async def upsert_new_message_draft(
     dm_user_id: str | None,
     dm_display_name: str | None,
 ) -> OutgoingPost:
-    """Upsert the singleton card-less draft. No target validation here - a draft
-    may name a person before a DM channel exists; validation is at submit-time.
-
-    `file_refs is None` leaves attachments untouched (see upsert_draft).
-    """
-
-    async def _write(op: OutgoingPost) -> None:
-        _apply_new_message_draft(
-            op,
-            content=content,
-            account_id=account_id,
-            channel_id=channel_id,
-            channel_type=channel_type,
-            channel_display_name=channel_display_name,
-            team_display_name=team_display_name,
-            dm_user_id=dm_user_id,
-            dm_display_name=dm_display_name,
-        )
-        op.updated_at = utcnow()
-        if file_refs is not None:
-            await _replace_files(session, op, file_refs, user_id)
-        else:
-            await session.flush()
-
-    existing = await get_new_message_draft(session, user_id)
-    if existing is not None:
-        await _write(existing)
-        return existing
-
+    """Create a new new-message draft. No target validation here - a draft may name a
+    person before a DM channel exists; validation is at submit-time."""
     op = OutgoingPost(
         user_id=user_id,
         card_id=None,
@@ -272,27 +248,57 @@ async def upsert_new_message_draft(
         files=_file_entries_from_refs(file_refs, user_id) if file_refs else [],
     )
     session.add(op)
-    try:
-        await session.flush()
-    except IntegrityError:
-        # Race on the ux_outgoing_one_new_message_draft partial-unique index: a
-        # concurrent autosave beat us. Re-fetch the winner and apply this write
-        # onto it (last write wins), rather than surfacing a 500.
-        await session.rollback()
-        winner = await get_new_message_draft(session, user_id)
-        if winner is not None:
-            await _write(winner)
-            return winner
-        raise
+    await session.flush()
     return op
 
 
-async def delete_new_message_draft(session: AsyncSession, user_id: str) -> bool:
-    existing = await get_new_message_draft(session, user_id)
-    if existing is None:
+async def update_new_message_draft(
+    session: AsyncSession,
+    user_id: str,
+    draft_id: str,
+    *,
+    content: str,
+    file_refs: list[str] | None,
+    account_id: str | None = None,
+    channel_id: str | None,
+    channel_type: str | None,
+    channel_display_name: str | None,
+    team_display_name: str | None,
+    dm_user_id: str | None,
+    dm_display_name: str | None,
+) -> OutgoingPost | None:
+    """Update a specific new-message draft. Returns None if it no longer exists
+    (deleted or already sent). `file_refs is None` leaves attachments untouched."""
+    op = await get_new_message_draft_by_id(session, user_id, draft_id)
+    if op is None:
+        return None
+    _apply_new_message_draft(
+        op,
+        content=content,
+        account_id=account_id,
+        channel_id=channel_id,
+        channel_type=channel_type,
+        channel_display_name=channel_display_name,
+        team_display_name=team_display_name,
+        dm_user_id=dm_user_id,
+        dm_display_name=dm_display_name,
+    )
+    op.updated_at = utcnow()
+    if file_refs is not None:
+        await _replace_files(session, op, file_refs, user_id)
+    else:
+        await session.flush()
+    return op
+
+
+async def delete_new_message_draft_by_id(
+    session: AsyncSession, user_id: str, draft_id: str
+) -> bool:
+    op = await get_new_message_draft_by_id(session, user_id, draft_id)
+    if op is None:
         return False
-    refs = {f["ref"] for f in (existing.files or [])}
-    await session.delete(existing)
+    refs = {f["ref"] for f in (op.files or [])}
+    await session.delete(op)
     await session.flush()
     await _delete_orphan_refs(session, refs, user_id)
     return True
@@ -360,7 +366,7 @@ async def create_scheduled(
 async def _find_by_idempotency(
     session: AsyncSession, user_id: str, idempotency_key: str
 ) -> OutgoingPost | None:
-    """Look up a row by (user_id, idempotency_key) - the card-less dedupe key.
+    """Look up a row by (user_id, idempotency_key) - the new-message dedupe key.
 
     Deliberately NOT scoped by card_id: the DB UNIQUE is (user_id, idempotency_key)
     regardless of card, so a card-scoped re-fetch could miss the row that the
@@ -376,7 +382,7 @@ async def _find_by_idempotency(
     ).scalar_one_or_none()
 
 
-async def create_scheduled_cardless(
+async def create_scheduled_new_message(
     session: AsyncSession,
     user_id: str,
     *,
@@ -391,7 +397,7 @@ async def create_scheduled_cardless(
     sequence: int,
     idempotency_key: str | None,
 ) -> OutgoingPost:
-    """Create a card-less scheduled post. The caller (endpoint) has already
+    """Create a new-message scheduled post. The caller (endpoint) has already
     validated the target and resolved a DM person to a real channel_id, so the
     row satisfies ck_outgoing_sendable_has_route on insert. Idempotency dedupe is
     on (user_id, idempotency_key), before the scheduled_at check so a boundary retry
@@ -619,7 +625,9 @@ async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: st
 
 
 def _ensure_utc(dt: datetime) -> datetime:
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+    # Convert (not just tag) aware values: SQLite's DATETIME bind drops tzinfo
+    # without converting, so a non-UTC offset would be stored as wall-clock time.
+    return dt.astimezone(UTC) if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 # ---------- Upload-at-send-time (shared by the runner and the reply route) ---

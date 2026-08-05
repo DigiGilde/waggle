@@ -13,7 +13,9 @@ import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 import { renderSafeMarkdown } from '../lib/markdown';
 import { mmSchemeFor } from '../lib/mmLinks';
+import { isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
+import { useComposer } from '../stores/composer';
 import type { Card, Draft, MattermostSourceData } from '../types/api';
 
 // See Inbox.vue: modal is async-loaded so Tiptap/ProseMirror stay out
@@ -30,6 +32,7 @@ const cards = useCards();
 const readingList = useReadingList();
 const settings = useSettings();
 const accounts = useAccounts();
+const composer = useComposer();
 
 const cardsById = computed(() => {
   const m = new Map<string, Card>();
@@ -42,18 +45,40 @@ const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_des
 
 interface DraftRow {
   draft: Draft;
+  key: string;
+  isNewMessage: boolean;
+  targetLabel: string;
   sd: MattermostSourceData | null;
   server: ServerCrumb | null;
   author: string | null;
   originalHtml: string | null;
 }
 
+// Where a new-message draft is headed, for the row's context line.
+function targetLabelFor(d: Draft): string {
+  if (d.channel_display_name) {
+    return d.team_display_name
+      ? `Naar ${d.channel_display_name} in ${d.team_display_name}`
+      : `Naar ${d.channel_display_name}`;
+  }
+  if (d.dm_display_name) return `Naar ${d.dm_display_name}`;
+  return 'Nog geen ontvanger gekozen';
+}
+
 const rows = computed<DraftRow[]>(() =>
-  (drafts.data.value?.items ?? []).map((draft) => {
-    const card = cardsById.value.get(draft.card_id) ?? null;
+  (drafts.data.value?.items ?? [])
+    // A concept locked by an in-progress send is being delivered; hide it until
+    // the send settles (success removes it, undo or failure brings it back).
+    .filter((draft) => !isDraftPending(draft.id))
+    .map((draft) => {
+    const isNewMessage = draft.card_id === null;
+    const card = draft.card_id ? cardsById.value.get(draft.card_id) ?? null : null;
     const sd = card?.source === 'mattermost' ? (card.source_data as MattermostSourceData) : null;
     return {
       draft,
+      key: draft.id,
+      isNewMessage,
+      targetLabel: isNewMessage ? targetLabelFor(draft) : '',
       sd,
       server: card ? serverCrumbFor(accounts.data.value?.accounts ?? [], card) : null,
       // For DMs the breadcrumb already reads "@username"; an author chip
@@ -76,10 +101,17 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
   ...(readingList.data.value?.items ?? []),
 ]);
 
-function onKey(e: KeyboardEvent, cardId: string): void {
+// A reply draft opens its card; the new-message draft re-opens the
+// composer, which re-seeds itself from the server draft.
+function openRow(r: DraftRow): void {
+  if (r.isNewMessage) composer.open(r.draft.id);
+  else if (r.draft.card_id) openCard(r.draft.card_id);
+}
+
+function onKey(e: KeyboardEvent, r: DraftRow): void {
   if (e.key !== 'Enter') return;
   e.preventDefault();
-  openCard(cardId);
+  openRow(r);
 }
 </script>
 
@@ -89,6 +121,7 @@ function onKey(e: KeyboardEvent, cardId: string): void {
     <OverzichtShell
       title="Concepten"
       :loading="drafts.isLoading.value"
+      :error="drafts.isError.value"
       :empty="rows.length === 0"
       :empty-icon="OVERVIEW_ICON.drafts"
       empty-text="Je hebt geen openstaande concepten."
@@ -98,15 +131,21 @@ function onKey(e: KeyboardEvent, cardId: string): void {
            Same clickable-article pattern as the Notities rows. -->
       <CardShell
         v-for="r in rows"
-        :key="r.draft.card_id"
+        :key="r.key"
         role="article"
-        :aria-label="r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
+        :aria-label="r.isNewMessage ? 'Concept: nieuw bericht' : r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
         tabindex="0"
-        @click="openCard(r.draft.card_id)"
-        @keydown="onKey($event, r.draft.card_id)"
+        @click="openRow(r)"
+        @keydown="onKey($event, r)"
       >
         <div
-          v-if="r.sd"
+          v-if="r.isNewMessage"
+          :class="$style.context"
+        >
+          <span :class="$style.crumb">{{ r.targetLabel }}</span>
+        </div>
+        <div
+          v-else-if="r.sd"
           :class="$style.context"
         >
           <span :class="$style.crumb">
@@ -128,7 +167,7 @@ function onKey(e: KeyboardEvent, cardId: string): void {
           :class="$style.original"
           v-html="r.originalHtml"
         />
-        <OwnContentBlock label="Antwoord">
+        <OwnContentBlock :label="r.isNewMessage ? 'Bericht' : 'Antwoord'">
           <p
             v-if="r.draft.content.trim()"
             :class="$style.content"

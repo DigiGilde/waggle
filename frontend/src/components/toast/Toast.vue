@@ -169,7 +169,6 @@ const variantIcon = computed<string | null>(() =>
   padding: var(--primitives-space-4);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
-  cursor: pointer;
 }
 .dismissBtn:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);

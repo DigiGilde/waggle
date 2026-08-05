@@ -13,6 +13,10 @@
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
     - Retry:      load content back into the composer (only on failed/
                   cancelled state - a sent post has nothing to retry)
+    - Restore:    new-message rows have no card to carry a retry draft; a
+                  failed/cancelled new-message row instead offers "Zet terug
+                  naar concept" (emit restore), which recreates a
+                  new-message concept from the row
 
   v-html note: originalHtml is produced by renderSafeMarkdown() which runs
   DOMPurify sanitization. Safe to bind with v-html.
@@ -32,6 +36,10 @@ export interface QueuedRowProps {
   /** Show a state tag. Off in the sectioned views, where the section heading
    *  already carries the state; on for the mixed-state outbox page. */
   stateTag?: boolean;
+  /** Progress of the new-message "Zet terug naar concept" action, owned by the
+   *  consumer. 'restored' swaps the button for a passive confirmation so a
+   *  second click cannot create a duplicate concept. */
+  restoreState?: 'idle' | 'pending' | 'restored';
 }
 
 const STATE_LABEL: Record<
@@ -52,6 +60,7 @@ const emit = defineEmits<{
   sendNow: [];
   edit: [];
   openCard: [];
+  restore: [];
 }>();
 
 const isPending = computed(() => props.post.state === 'scheduled');
@@ -62,6 +71,19 @@ const canRetry = computed(() => props.post.state === 'failed' || props.post.stat
 const snippet = computed(() =>
   props.post.content.slice(0, 120) + (props.post.content.length > 120 ? '…' : ''),
 );
+
+// A new-message row is a new message composed outside any saved card: no thread to
+// open, so it shows its stored target instead of card context.
+const isNewMessage = computed(() => props.post.card_id === null);
+
+const targetLabel = computed(() => {
+  const p = props.post;
+  const name = p.channel_display_name?.trim() || '';
+  if (p.channel_type === 'D') return name || 'Direct bericht';
+  if (p.channel_type === 'G') return name || 'Groepsgesprek';
+  const label = name ? `# ${name}` : 'Kanaal';
+  return p.team_display_name ? `${label} · ${p.team_display_name}` : label;
+});
 
 // Context for the original MM thread this reply targets.
 const mmData = computed<MattermostSourceData | null>(() =>
@@ -138,8 +160,19 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
          The reply lives outside the button on purpose: a button flattens
          descendants for assistive tech and the Antwoord heading would
          disappear. -->
-    <div :class="$style.bodyCol" @click="emit('openCard')">
+    <div
+      :class="[$style.bodyCol, { [$style.clickable]: !isNewMessage }]"
+      @click="!isNewMessage && emit('openCard')"
+    >
+      <!-- New-message new message: no card to open, just its stored target. -->
+      <span
+        v-if="isNewMessage"
+        :class="$style.context"
+      >
+        <span :class="$style.channel">{{ targetLabel }}</span>
+      </span>
       <button
+        v-else
         type="button"
         :class="$style.openBtn"
         title="Open kaart"
@@ -161,7 +194,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
         />
         <span v-if="!hasContext" :class="$style.openFallback">Open kaart</span>
       </button>
-      <OwnContentBlock label="Antwoord">
+      <OwnContentBlock :label="isNewMessage ? 'Bericht' : 'Antwoord'">
         <p :class="$style.replyText">
           <template v-if="snippet">{{ snippet }}</template>
           <em v-else :class="$style.replyEmpty">(leeg bericht)</em>
@@ -182,32 +215,36 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
       <span v-if="isSending" :class="$style.muted">Wordt nu verzonden...</span>
       <template v-if="isPending">
         <button
+          v-if="!isNewMessage"
           type="button"
           :class="$style.btn"
+          aria-label="Bewerken"
           title="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
           @click="emit('edit')"
         >
-          <nldd-icon name="pencil" size="16" />
+          <nldd-icon name="pencil" size="16" aria-hidden="true" />
         </button>
         <button
           type="button"
           :class="$style.btn"
+          aria-label="Verzend nu"
           title="Verzend nu"
           @click="emit('sendNow')"
         >
-          <nldd-icon name="clock-arrow-counter-clockwise" size="16" />
+          <nldd-icon name="clock-arrow-counter-clockwise" size="16" aria-hidden="true" />
         </button>
         <button
           type="button"
           :class="[$style.btn, $style.btnDanger]"
+          aria-label="Annuleren"
           title="Annuleren"
           @click="emit('cancel')"
         >
-          <nldd-icon name="trash" size="16" />
+          <nldd-icon name="trash" size="16" aria-hidden="true" />
         </button>
       </template>
       <button
-        v-if="canRetry"
+        v-if="canRetry && !isNewMessage"
         type="button"
         :class="$style.btn"
         title="Opnieuw proberen (laad de tekst terug in de composer om opnieuw in te plannen)"
@@ -215,6 +252,21 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
       >
         <nldd-icon name="arrow-2-counter-clockwise" size="16" />
         <span :class="$style.btnLabel">Opnieuw</span>
+      </button>
+      <span
+        v-if="canRetry && isNewMessage && restoreState === 'restored'"
+        :class="$style.muted"
+      >Als concept teruggezet</span>
+      <button
+        v-else-if="canRetry && isNewMessage"
+        type="button"
+        :class="$style.btn"
+        :disabled="restoreState === 'pending'"
+        title="Zet terug naar concept (het bericht verschijnt weer onder Concepten)"
+        @click="emit('restore')"
+      >
+        <nldd-icon name="arrow-2-counter-clockwise" size="16" />
+        <span :class="$style.btnLabel">Zet terug naar concept</span>
       </button>
     </div>
   </div>
@@ -232,9 +284,12 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   border: 1px solid var(--semantics-dividers-color);
 }
 
+/* A tinted surface (not whole-row opacity) marks a dead row: fading the row
+   dropped the "Probleem:"/"Fout:" text below the WCAG-AA 4.5:1 contrast
+   minimum, on exactly the rows where the failure reason must be readable. */
 .row[data-state="cancelled"],
 .row[data-state="failed"] {
-  opacity: 0.6;
+  background: var(--semantics-surfaces-tinted-background-color);
 }
 
 /* Narrow screens: the fixed 3-column grid squeezes the body and pushes the
@@ -277,6 +332,10 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-8);
+}
+
+/* Only card rows open a modal; a new-message row is not clickable. */
+.clickable {
   cursor: pointer;
 }
 
@@ -385,7 +444,6 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   border: 0;
   background: transparent;
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
   color: var(--semantics-content-secondary-color);
   font-family: inherit;
 }

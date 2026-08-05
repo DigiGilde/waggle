@@ -140,7 +140,6 @@ onBeforeUnmount(() => {
   background: none;
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
-  cursor: pointer;
 }
 .close:hover {
   color: var(--semantics-content-color);

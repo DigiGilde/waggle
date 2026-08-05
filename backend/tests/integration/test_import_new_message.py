@@ -1,6 +1,6 @@
-"""Card-less rows through the export/import path.
+"""New-message rows through the export/import path.
 
-A card-less outgoing post (a "new message") has no parent card to take a route
+A new-message outgoing post (a "new message") has no parent card to take a route
 from. Import resolves the route from the user's single connected Mattermost
 account; with zero or several it lands the row straight in Verzendproblemen.
 """
@@ -49,7 +49,7 @@ def _bundle(outgoing_posts: list[dict]) -> PlainBundle:
     )
 
 
-def _cardless_post(**overrides) -> dict:
+def _new_message_post(**overrides) -> dict:
     now = datetime.now(UTC)
     base = {
         "id": "op-1",
@@ -100,7 +100,7 @@ async def test_single_account_routes_and_schedules(session, user_id) -> None:
     await session.commit()
 
     await perform_import(
-        session, _body(_bundle([_cardless_post()])), user_id=user_id, dry_run=False
+        session, _body(_bundle([_new_message_post()])), user_id=user_id, dry_run=False
     )
 
     rows = await _outgoing(session, user_id)
@@ -119,7 +119,7 @@ async def test_no_account_lands_scheduled_row_as_failed(session, user_id) -> Non
     await session.commit()  # zero connected accounts
 
     await perform_import(
-        session, _body(_bundle([_cardless_post()])), user_id=user_id, dry_run=False
+        session, _body(_bundle([_new_message_post()])), user_id=user_id, dry_run=False
     )
 
     rows = await _outgoing(session, user_id)
@@ -136,7 +136,7 @@ async def test_multiple_accounts_land_scheduled_row_as_failed(session, user_id) 
     await session.commit()
 
     await perform_import(
-        session, _body(_bundle([_cardless_post()])), user_id=user_id, dry_run=False
+        session, _body(_bundle([_new_message_post()])), user_id=user_id, dry_run=False
     )
 
     rows = await _outgoing(session, user_id)
@@ -145,22 +145,23 @@ async def test_multiple_accounts_land_scheduled_row_as_failed(session, user_id) 
     assert rows[0].account_id is None
 
 
-async def test_record_without_a_channel_is_skipped(session, user_id) -> None:
+async def test_non_draft_record_without_a_channel_is_skipped(session, user_id) -> None:
+    """Only a draft may lack a channel; an unroutable scheduled record is dropped."""
     session.add(SettingsRow(user_id=user_id))
     await session.commit()
 
-    bundle = _bundle([_cardless_post(state="draft", channel_id=None, scheduled_at=None)])
+    bundle = _bundle([_new_message_post(channel_id=None)])
     await perform_import(session, _body(bundle), user_id=user_id, dry_run=False)
 
     assert await _outgoing(session, user_id) == []
 
 
-async def test_merge_dedupes_card_less_on_channel_time_content(session, user_id) -> None:
+async def test_merge_dedupes_new_message_on_channel_time_content(session, user_id) -> None:
     session.add(SettingsRow(user_id=user_id))
     await _add_account(session, user_id, "https://mm.example")
     await session.commit()
 
-    body = _body(_bundle([_cardless_post()]))
+    body = _body(_bundle([_new_message_post()]))
     await perform_import(session, body, user_id=user_id, dry_run=False)
     # Importing the same bundle again must not add a second copy.
     result = await perform_import(session, body, user_id=user_id, dry_run=False)
@@ -172,7 +173,7 @@ async def test_merge_dedupes_card_less_on_channel_time_content(session, user_id)
     assert result.scheduled.skipped_existing == 1
 
 
-async def test_export_includes_card_less_channel_fields(session, user_id) -> None:
+async def test_export_includes_new_message_channel_fields(session, user_id) -> None:
     session.add(SettingsRow(user_id=user_id))
     acc = await _add_account(session, user_id, "https://mm.example")
     session.add(
@@ -201,25 +202,65 @@ async def test_export_includes_card_less_channel_fields(session, user_id) -> Non
     assert rec.team_display_name == "Team A"
 
 
-async def test_two_card_less_drafts_in_one_bundle_keep_only_one(session, user_id) -> None:
-    """The per-user singleton index would otherwise raise and abort the whole import."""
+async def test_multiple_new_message_drafts_roundtrip(session, user_id) -> None:
+    """Every new-message draft survives export + import: channel-targeted,
+    DM-targeted (no channel yet), and target-less alike."""
     session.add(SettingsRow(user_id=user_id))
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=None,
+            state="draft",
+            content="kanaal-concept",
+            channel_id=_CHAN,
+            channel_type="O",
+            channel_display_name="ontwikkeling",
+            team_display_name="Team A",
+        )
+    )
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=None,
+            state="draft",
+            content="dm-concept",
+            dm_user_id="dmuseraaaaaaaaaaaaaaaaaaaa",
+            dm_display_name="Noor",
+        )
+    )
+    session.add(OutgoingPost(user_id=user_id, card_id=None, state="draft", content="nog-geen-doel"))
     await session.commit()
 
-    bundle = _bundle(
-        [
-            _cardless_post(id="d1", state="draft", scheduled_at=None, content="eerste"),
-            _cardless_post(id="d2", state="draft", scheduled_at=None, content="tweede"),
-        ]
+    bundle = await build_export_bundle(session, user_id)
+    assert len(bundle.data.outgoing_posts) == 3
+
+    result = await perform_import(
+        session, _body(bundle, mode="replace"), user_id=user_id, dry_run=False
     )
-    await perform_import(session, _body(bundle), user_id=user_id, dry_run=False)
 
     rows = await _outgoing(session, user_id)
-    assert len(rows) == 1
-    assert rows[0].state == "draft"
+    assert result.drafts.added == 3
+    by_content = {r.content: r for r in rows}
+    assert set(by_content) == {"kanaal-concept", "dm-concept", "nog-geen-doel"}
+    assert by_content["kanaal-concept"].channel_id == _CHAN
+    dm = by_content["dm-concept"]
+    assert dm.channel_id is None
+    assert dm.dm_user_id == "dmuseraaaaaaaaaaaaaaaaaaaa"
+    assert dm.dm_display_name == "Noor"
+    targetless = by_content["nog-geen-doel"]
+    assert targetless.channel_id is None
+    assert targetless.dm_user_id is None
+
+    # Merge re-import of the same bundle stays idempotent.
+    again = await perform_import(session, _body(bundle), user_id=user_id, dry_run=False)
+    assert again.drafts.added == 0
+    assert again.drafts.skipped_existing == 3
+    assert len(await _outgoing(session, user_id)) == 3
 
 
-async def test_card_less_draft_skipped_when_user_already_has_one(session, user_id) -> None:
+async def test_new_message_draft_added_alongside_existing_one(session, user_id) -> None:
+    """Multi-draft composer: an imported new-message draft lands next to an
+    existing one instead of being skipped."""
     session.add(SettingsRow(user_id=user_id))
     session.add(
         OutgoingPost(
@@ -228,31 +269,58 @@ async def test_card_less_draft_skipped_when_user_already_has_one(session, user_i
     )
     await session.commit()
 
-    bundle = _bundle([_cardless_post(state="draft", scheduled_at=None, content="nieuw")])
+    bundle = _bundle([_new_message_post(state="draft", scheduled_at=None, content="nieuw")])
     await perform_import(session, _body(bundle), user_id=user_id, dry_run=False)
 
     rows = await _outgoing(session, user_id)
+    assert {r.content for r in rows} == {"bestaand", "nieuw"}
+
+
+async def test_merge_dedupes_new_message_draft_on_target_and_content(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    session.add(
+        OutgoingPost(
+            user_id=user_id, card_id=None, state="draft", content="zelfde", channel_id=_CHAN
+        )
+    )
+    await session.commit()
+
+    bundle = _bundle([_new_message_post(state="draft", scheduled_at=None, content="zelfde")])
+    result = await perform_import(session, _body(bundle), user_id=user_id, dry_run=False)
+
+    rows = await _outgoing(session, user_id)
     assert len(rows) == 1
-    assert rows[0].content == "bestaand"  # the incoming draft was skipped, not added
+    assert result.drafts.added == 0
+    assert result.drafts.skipped_existing == 1
 
 
-async def test_replace_mode_does_not_count_a_targetless_record(session, user_id) -> None:
-    """A card-less record with no channel is dropped by _insert, so the replace-mode
-    'added' preview must not count it either."""
+async def test_replace_mode_counts_a_targetless_draft_but_not_an_unroutable_record(
+    session, user_id
+) -> None:
+    """A target-less draft is imported (and counted); a new-message scheduled record
+    without a channel is dropped by _insert, so the preview must not count it."""
     session.add(SettingsRow(user_id=user_id))
     await session.commit()
 
-    bundle = _bundle([_cardless_post(state="draft", channel_id=None, scheduled_at=None)])
+    bundle = _bundle(
+        [
+            _new_message_post(id="d1", state="draft", channel_id=None, scheduled_at=None),
+            _new_message_post(id="s1", channel_id=None),
+        ]
+    )
     result = await perform_import(
         session, _body(bundle, mode="replace"), user_id=user_id, dry_run=False
     )
 
-    assert await _outgoing(session, user_id) == []
-    assert result.drafts.added == 0
+    rows = await _outgoing(session, user_id)
+    assert len(rows) == 1
+    assert rows[0].state == "draft"
+    assert result.drafts.added == 1
+    assert result.scheduled.added == 0
 
 
 def test_over_length_channel_type_is_rejected_by_the_schema() -> None:
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        OutgoingPostRecord.model_validate(_cardless_post(channel_type="XYZ"))  # String(2)
+        OutgoingPostRecord.model_validate(_new_message_post(channel_type="XYZ"))  # String(2)

@@ -246,7 +246,7 @@ async def test_perform_import_with_no_outer_transaction(session, user_id) -> Non
 
 
 async def test_run_migrations_upgrade_path(monkeypatch) -> None:
-    """Hit the upgrade branch (line 166) when the DB already has alembic_version."""
+    """_run_migrations always upgrades to head."""
     from waggle import sync_runner
 
     upgrade_calls: list = []
@@ -254,17 +254,9 @@ async def test_run_migrations_upgrade_path(monkeypatch) -> None:
     def fake_upgrade(cfg, rev):
         upgrade_calls.append((cfg, rev))
 
-    def fake_stamp(cfg, rev):  # pragma: no cover - not expected here
-        raise AssertionError("stamp should not be called when DB already has alembic_version")
-
-    async def fake_pre_check():
-        return False  # not pre-Alembic -> use upgrade
-
     from alembic import command
 
     monkeypatch.setattr(command, "upgrade", fake_upgrade)
-    monkeypatch.setattr(command, "stamp", fake_stamp)
-    monkeypatch.setattr(sync_runner, "_is_pre_alembic_phase1_db", fake_pre_check)
 
     await sync_runner._run_migrations()
     assert len(upgrade_calls) == 1

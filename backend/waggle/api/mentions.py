@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
-from ..integrations.mattermost import MattermostTokenInvalidError
+from ..integrations.mattermost import MattermostClient, MattermostTokenInvalidError
 from ..models import Card, User
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
@@ -78,29 +78,13 @@ async def _require_mm_card_channel(
     return card, channel_id
 
 
-@router.get(
-    "/cards/{card_id}/mention-candidates",
-    response_model=MentionCandidatesResponse,
-)
-@limiter.limit("60/minute")
-async def mention_candidates(
-    request: Request,
-    card_id: str,
-    session: Annotated[AsyncSession, Depends(db_session)],
-    user: Annotated[User, Depends(require_user)],
-    settings: Annotated[Settings, Depends(settings_dep)],
-    q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
+async def _mention_candidates(
+    client: MattermostClient, channel_id: str, q: str
 ) -> MentionCandidatesResponse:
-    if not _QUERY_PATTERN.match(q):
-        raise HTTPException(status_code=400, detail="invalid query")
-
-    card, channel_id = await _require_mm_card_channel(session, card_id, user)
-    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
-
+    """Channel-scoped @-mention candidates: bare `@` (empty query) -> channel
+    members (recent-mention prefill), a query -> channel-member autocomplete.
+    Channel visibility is enforced by MM against the caller's own token."""
     q = q.strip()
-    # Bare `@` (empty query) -> channel members, so the composer can prefill
-    # recently-mentioned colleagues scoped to this card's channel. Still
-    # channel-private: members of the saved card's own channel only.
     try:
         if not q:
             candidates = await client.list_channel_members(channel_id, limit=_MEMBER_LIMIT)
@@ -123,6 +107,47 @@ async def mention_candidates(
             for c in candidates
         ]
     )
+
+
+@router.get(
+    "/cards/{card_id}/mention-candidates",
+    response_model=MentionCandidatesResponse,
+)
+@limiter.limit("60/minute")
+async def mention_candidates(
+    request: Request,
+    card_id: str,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
+) -> MentionCandidatesResponse:
+    """Mention autocomplete scoped to a saved card's channel."""
+    if not _QUERY_PATTERN.match(q):
+        raise HTTPException(status_code=400, detail="invalid query")
+    card, channel_id = await _require_mm_card_channel(session, card_id, user)
+    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
+    return await _mention_candidates(client, channel_id, q)
+
+
+@router.get("/mention-candidates", response_model=MentionCandidatesResponse)
+@limiter.limit("60/minute")
+async def channel_mention_candidates(
+    request: Request,
+    account_id: Annotated[str, Query(max_length=36)],
+    channel_id: Annotated[str, Query(max_length=64)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
+) -> MentionCandidatesResponse:
+    """Mention autocomplete for the new-message composer, scoped to the chosen
+    target channel. No saved card to scope on: the caller's own token resolves
+    the members, so MM enforces channel visibility."""
+    if not _QUERY_PATTERN.match(q):
+        raise HTTPException(status_code=400, detail="invalid query")
+    client = await get_mm_client_for_card(session, settings, user.id, account_id)
+    return await _mention_candidates(client, channel_id, q)
 
 
 @router.get(

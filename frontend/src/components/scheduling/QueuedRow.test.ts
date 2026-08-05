@@ -8,6 +8,11 @@ function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
   return {
     id: 'post-1',
     card_id: 'card-1',
+    account_id: 'acc-1',
+    channel_id: null,
+    channel_type: null,
+    channel_display_name: null,
+    team_display_name: null,
     state: 'scheduled',
     content: 'Hallo daar',
     scheduled_at: '2026-05-01T09:00:00.000Z',
@@ -76,5 +81,114 @@ describe('QueuedRow retry button (Opnieuw)', () => {
       props: { post: makePost({ state: 'failed' }), card: null },
     });
     expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(true);
+  });
+});
+
+/** A new-message new message: no card, the target lives denormalised on the row. */
+function makeNewMessagePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
+  return makePost({
+    card_id: null,
+    channel_id: 'ch-1',
+    channel_type: 'O',
+    channel_display_name: 'Town Square',
+    team_display_name: 'Dev',
+    ...overrides,
+  });
+}
+
+const RESTORE_SEL = 'button[title^="Zet terug naar concept"]';
+
+describe('QueuedRow new-message rows', () => {
+  it('shows the stored target instead of card context and has no card to open', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost(), card: null },
+    });
+    expect(wrapper.text()).toContain('# Town Square · Dev');
+    expect(wrapper.find('button[title="Open kaart"]').exists()).toBe(false);
+  });
+
+  it('labels a DM target with the stored display name', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makeNewMessagePost({
+          channel_type: 'D',
+          channel_display_name: 'Noor',
+          team_display_name: null,
+        }),
+        card: null,
+      },
+    });
+    expect(wrapper.text()).toContain('Noor');
+  });
+
+  it('pending: hides edit (no card to carry a draft) but keeps send-now and cancel', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost(), card: null },
+    });
+    expect(wrapper.find('button[title^="Bewerken"]').exists()).toBe(false);
+    expect(wrapper.find('button[title="Verzend nu"]').exists()).toBe(true);
+    expect(wrapper.find('button[title="Annuleren"]').exists()).toBe(true);
+  });
+
+  it('icon-only pending buttons carry an accessible name (aria-label, not title-only)', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: null },
+    });
+    expect(wrapper.find('button[aria-label="Bewerken"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="Verzend nu"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="Annuleren"]').exists()).toBe(true);
+  });
+
+  it('failed: offers "Zet terug naar concept" instead of the card retry', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost({ state: 'failed' }), card: null },
+    });
+    expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(false);
+    expect(wrapper.find(RESTORE_SEL).exists()).toBe(true);
+  });
+
+  it('cancelled: also offers the restore action', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost({ state: 'cancelled' }), card: null },
+    });
+    expect(wrapper.find(RESTORE_SEL).exists()).toBe(true);
+  });
+
+  it('sent: offers no restore action', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost({ state: 'sent' }), card: null },
+    });
+    expect(wrapper.find(RESTORE_SEL).exists()).toBe(false);
+  });
+
+  it('clicking the restore button emits restore', async () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost({ state: 'failed' }), card: null },
+    });
+    await wrapper.get(RESTORE_SEL).trigger('click');
+    expect(wrapper.emitted('restore')).toHaveLength(1);
+  });
+
+  it('disables the restore button while the restore is pending', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost({ state: 'failed' }), card: null, restoreState: 'pending' },
+    });
+    expect(wrapper.get(RESTORE_SEL).attributes('disabled')).toBeDefined();
+  });
+
+  it('swaps the button for a confirmation once restored, so a second click cannot duplicate', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makeNewMessagePost({ state: 'failed' }), card: null, restoreState: 'restored' },
+    });
+    expect(wrapper.find(RESTORE_SEL).exists()).toBe(false);
+    expect(wrapper.text()).toContain('Als concept teruggezet');
+  });
+
+  it('a failed CARD row keeps the card retry and never shows the restore action', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ state: 'failed' }), card: null },
+    });
+    expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(true);
+    expect(wrapper.find(RESTORE_SEL).exists()).toBe(false);
   });
 });

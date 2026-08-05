@@ -59,8 +59,8 @@ class OutgoingPostRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: str
-    # None for a card-less message. Without the channel_* fields below, an imported
-    # card-less row would violate the outgoing_posts CheckConstraint. The lengths
+    # None for a new message. Without the channel_* fields below, an imported
+    # new-message row would violate the outgoing_posts CheckConstraint. The lengths
     # mirror the columns so an over-length value fails validation with a clean 400
     # instead of a Postgres DataError 500 (and SQLite, which does not enforce
     # VARCHAR length, rejects it identically).
@@ -69,6 +69,12 @@ class OutgoingPostRecord(BaseModel):
     channel_type: str | None = Field(default=None, max_length=2)
     channel_display_name: str | None = Field(default=None, max_length=255)
     team_display_name: str | None = Field(default=None, max_length=255)
+    # A new-message draft may target a person before a DM channel exists (dm_* is
+    # only ever set on drafts), or have no target at all (compose-first flow).
+    # Optional with None defaults, so format_version stays 1: older bundles
+    # parse fine and older importers ignore the extra fields.
+    dm_user_id: str | None = Field(default=None, max_length=64)
+    dm_display_name: str | None = Field(default=None, max_length=255)
     state: Literal["draft", "scheduled", "sent", "cancelled", "failed"]  # "sending" is excluded
     content: str = ""
     scheduled_at: datetime | None = None

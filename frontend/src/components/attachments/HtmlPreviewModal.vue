@@ -182,7 +182,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
 }
 .barBtn {
   display: inline-flex;
@@ -194,7 +193,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
   border: none;
   background: transparent;
   color: var(--semantics-content-secondary-color);
-  cursor: pointer;
   font: inherit;
   text-decoration: none;
 }

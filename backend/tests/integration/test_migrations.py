@@ -548,7 +548,7 @@ def test_the_backfill_repairs_rows_the_new_constraints_would_reject(migration_ur
 
 
 def _cl_outgoing() -> sa.TableClause:
-    """outgoing_posts with the card-less target columns (the seed def omits them)."""
+    """outgoing_posts with the new-message target columns (the seed def omits them)."""
     return sa.table(
         "outgoing_posts",
         sa.column("id", sa.String),
@@ -568,10 +568,10 @@ def _cl_outgoing() -> sa.TableClause:
     )
 
 
-def _cl_row(post_id, *, card_id, account_id, channel_id, state, now):
+def _cl_row(post_id, *, card_id, account_id, channel_id, state, now, user_id="u-a"):
     return {
         "id": post_id,
-        "user_id": "u-a",
+        "user_id": user_id,
         "card_id": card_id,
         "account_id": account_id,
         "channel_id": channel_id,
@@ -587,7 +587,7 @@ def _cl_row(post_id, *, card_id, account_id, channel_id, state, now):
     }
 
 
-def test_migrated_check_rejects_a_card_less_scheduled_row_without_a_route(migration_url):
+def test_migrated_check_rejects_a_new_message_scheduled_row_without_a_route(migration_url):
     """The ck_outgoing_sendable_has_route invariant works on the MIGRATED schema:
     a scheduled row with no card and no channel+account is refused; one with a
     channel+account is accepted."""
@@ -654,11 +654,11 @@ def test_migrated_check_rejects_a_card_less_scheduled_row_without_a_route(migrat
         return rejected, accepted
 
     rejected, accepted = asyncio.run(exercise())
-    assert rejected, "a routeless scheduled card-less row must violate the migrated CHECK"
-    assert accepted, "a card-less row with a channel and account must be insertable"
+    assert rejected, "a routeless scheduled new-message row must violate the migrated CHECK"
+    assert accepted, "a new-message row with a channel and account must be insertable"
 
 
-def test_downgrade_deletes_card_less_rows_but_keeps_card_rows(migration_url):
+def test_downgrade_deletes_new_message_rows_but_keeps_card_rows(migration_url):
     """The lossy downgrade drops exactly the card_id IS NULL rows the old schema
     cannot hold, and leaves card-bearing rows intact."""
     cfg = _alembic_config()
@@ -690,7 +690,7 @@ def test_downgrade_deletes_card_less_rows_but_keeps_card_rows(migration_url):
                 await conn.execute(
                     op.insert(),
                     _cl_row(
-                        "op-cardless",
+                        "op-new-message",
                         card_id=None,
                         account_id="acc-a",
                         channel_id="chan-x",
@@ -711,11 +711,11 @@ def test_downgrade_deletes_card_less_rows_but_keeps_card_rows(migration_url):
             await engine.dispose()
 
     asyncio.run(seed())
-    # Explicit target, not "-1": this test is about the card-less revision, and a
+    # Explicit target, not "-1": this test is about the new-message revision, and a
     # relative step means a different revision as soon as one lands on top of it.
     command.downgrade(cfg, _COMPOSITE_FKS)
     remaining = asyncio.run(surviving_ids())
-    assert remaining == {"op-card"}, "downgrade must drop the card-less row, keep the card row"
+    assert remaining == {"op-card"}, "downgrade must drop the new-message row, keep the card row"
 
 
 def _settings_table() -> sa.TableClause:

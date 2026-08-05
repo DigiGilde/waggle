@@ -11,6 +11,7 @@
 <script setup lang="ts">
 
 import { useCancelScheduled, useSaveDraft, useSendNow, useWipeDone } from '../../api/outgoingPosts';
+import { useRestoreConcept } from '../../composables/useRestoreConcept';
 import type { ScheduledPost } from '../../types/api';
 import type { Card } from '../../types/api';
 import QueuedRow from './QueuedRow.vue';
@@ -31,6 +32,9 @@ const cancel = useCancelScheduled();
 const sendNow = useSendNow();
 const wipe = useWipeDone();
 const saveDraft = useSaveDraft();
+// New-message rows have no card to retry through; "Zet terug naar concept"
+// recreates a new-message concept from the row instead.
+const { restore, restoreState } = useRestoreConcept();
 
 /**
  * Retry-flow voor failed/cancelled posts: zet de tekst als draft op de
@@ -40,9 +44,13 @@ const saveDraft = useSaveDraft();
  * 'm later op.
  */
 function handleRetry(post: ScheduledPost) {
+  // New-message rows don't render a retry affordance (QueuedRow hides it); guard
+  // defensively so a stray event can never pass a null cardId downstream.
+  if (post.card_id === null) return;
+  const cardId = post.card_id;
   saveDraft.mutate(
-    { cardId: post.card_id, content: post.content, fileRefs: post.files.map((f) => f.ref) },
-    { onSuccess: () => emit('openCard', post.card_id) },
+    { cardId, content: post.content, fileRefs: post.files.map((f) => f.ref) },
+    { onSuccess: () => emit('openCard', cardId) },
   );
 }
 </script>
@@ -67,14 +75,19 @@ function handleRetry(post: ScheduledPost) {
       </button>
     </header>
     <ul :class="$style.list">
-      <li v-for="p in posts" :key="p.id">
+      <li
+        v-for="p in posts"
+        :key="p.id"
+      >
         <QueuedRow
           :post="p"
-          :card="cardsById.get(p.card_id) ?? null"
+          :card="cardsById.get(p.card_id ?? '') ?? null"
+          :restore-state="restoreState(p.id)"
           @cancel="cancel.mutate(p.id)"
           @send-now="sendNow.mutate(p.id)"
           @edit="handleRetry(p)"
-          @open-card="emit('openCard', p.card_id)"
+          @open-card="p.card_id && emit('openCard', p.card_id)"
+          @restore="restore(p)"
         />
       </li>
     </ul>
@@ -116,7 +129,6 @@ function handleRetry(post: ScheduledPost) {
   color: var(--semantics-content-color);
   padding: var(--primitives-space-4) var(--primitives-space-8);
   border-radius: var(--primitives-corner-radius-xs);
-  cursor: pointer;
 }
 
 .wipeBtn:hover:not(:disabled) {

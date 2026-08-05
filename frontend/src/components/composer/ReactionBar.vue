@@ -225,7 +225,6 @@ function handlePickerSelect(e: { name: string }) {
   border-radius: var(--primitives-corner-radius-xs);
   background: var(--semantics-surfaces-base-background-color);
   font-size: 0.8rem;
-  cursor: pointer;
   color: var(--semantics-content-color);
 }
 

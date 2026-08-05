@@ -72,16 +72,15 @@ router.beforeEach(async (to) => {
 // Initialize theme (reads localStorage / system preference, applies dataset.theme)
 useTheme();
 
-// Cursor pointer fix: NLDD's button.styles.js only sets cursor on `a.button`,
-// not on regular `<button>` elements (which inherit UA-default 'default').
-// nldd-menu-item shadow-DOM uses `.menu__item` (also a button) without
-// cursor rule. Adopt a stylesheet into every nldd-* shadow-root that
-// forces pointer/not-allowed for both classes.
-// Constructable-stylesheet pattern - cheap, no MutationObserver-per-element.
+// Menu rows keep a pointer cursor. NLDD's nldd-menu-item shadow DOM styles the
+// row as `.menu__item` (a button) with no cursor rule, so it falls back to the
+// UA default; a clickable menu row should read as clickable. Buttons and
+// icon-buttons are deliberately left at NLDD's default cursor - the pointer is
+// for links and clickable rows, per NLDD's own convention.
+// Adopt a stylesheet into every nldd-* shadow-root - cheap, no observer-per-element.
 const nlddCursorSheet = new CSSStyleSheet();
 nlddCursorSheet.replaceSync(`
-  .button, .menu__item { cursor: pointer; }
-  :host([disabled]) .button,
+  .menu__item { cursor: pointer; }
   :host([disabled]) .menu__item { cursor: not-allowed; }
 `);
 const nlddElementObserver = new MutationObserver((mutations) => {

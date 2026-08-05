@@ -1,7 +1,7 @@
 """add retention settings
 
 Revision ID: 30a858a07271
-Revises: d9126cb3b4d3
+Revises: fe3ff50e3e67
 Create Date: 2026-07-25 16:09:11.206995
 
 """

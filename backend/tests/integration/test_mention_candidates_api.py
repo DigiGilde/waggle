@@ -304,3 +304,115 @@ async def test_mention_candidates_requires_auth(client: AsyncClient, session, us
     card = await _seed_card(session, user_id)
     r = await client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
     assert r.status_code == 401
+
+
+# --- channel-scoped mention-candidates (new-message composer) ---------------
+
+
+@pytest.mark.asyncio
+async def test_channel_mention_candidates_happy_path(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
+        AsyncMock(
+            return_value=[
+                MMUserAutocomplete(
+                    id="u-1", username="alice", display_name="Alice A", last_picture_update=0
+                ),
+            ]
+        ),
+        raising=True,
+    )
+    r = await logged_in_client.get(
+        "/api/mm/mention-candidates",
+        params={"account_id": acct.id, "channel_id": "chan-9", "q": "al"},
+    )
+    assert r.status_code == 200
+    assert [u["username"] for u in r.json()["users"]] == ["alice"]
+
+
+@pytest.mark.asyncio
+async def test_channel_mention_candidates_bare_at_lists_members(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.list_channel_members",
+        AsyncMock(
+            return_value=[
+                MMUserAutocomplete(
+                    id="u-2", username="bob", display_name="Bob B", last_picture_update=0
+                ),
+            ]
+        ),
+        raising=True,
+    )
+    r = await logged_in_client.get(
+        "/api/mm/mention-candidates",
+        params={"account_id": acct.id, "channel_id": "chan-9"},
+    )
+    assert r.status_code == 200
+    assert [u["username"] for u in r.json()["users"]] == ["bob"]
+
+
+@pytest.mark.asyncio
+async def test_channel_mention_candidates_rejects_invalid_query(
+    logged_in_client: AsyncClient, session, user_id
+):
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(
+        "/api/mm/mention-candidates",
+        params={"account_id": acct.id, "channel_id": "chan-9", "q": "bad!query"},
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_channel_mention_candidates_other_users_account_returns_404(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    """account_id comes straight from the query string, so the user_id filter in
+    get_mm_client_for_card is the only tenant guard. Pin it: another user's
+    account must 404 without ever touching Mattermost."""
+    other_user = User(
+        oidc_sub="other-user-sub-380",
+        email="other380@example.com",
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    session.add(other_user)
+    await session.flush()
+    other_acct = await _seed_mm_account(session, other_user.id)
+
+    members = AsyncMock(return_value=[])
+    autocomplete = AsyncMock(return_value=[])
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.list_channel_members",
+        members,
+        raising=True,
+    )
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.autocomplete_users",
+        autocomplete,
+        raising=True,
+    )
+
+    r = await logged_in_client.get(
+        "/api/mm/mention-candidates",
+        params={"account_id": other_acct.id, "channel_id": "chan-9", "q": "al"},
+    )
+    assert r.status_code == 404
+    members.assert_not_called()
+    autocomplete.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_channel_mention_candidates_requires_auth(client: AsyncClient, session, user_id):
+    acct = await _seed_mm_account(session, user_id)
+    r = await client.get(
+        "/api/mm/mention-candidates",
+        params={"account_id": acct.id, "channel_id": "chan-9", "q": "a"},
+    )
+    assert r.status_code == 401

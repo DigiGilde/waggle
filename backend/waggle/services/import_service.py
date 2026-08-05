@@ -146,10 +146,11 @@ async def compute_diff(
         )
 
         # All bundle posts added in replace mode (no dedup check needed), except a
-        # card-less record with no channel, which _insert drops as targetless - keep
-        # the "added" count in step with what actually lands.
+        # new-message non-draft record with no channel, which _insert drops as
+        # unroutable - keep the "added" count in step with what actually lands.
+        # A new-message draft may lack a channel (DM target or no target yet).
         def _targetless(p) -> bool:
-            return p.card_id is None and p.channel_id is None
+            return p.card_id is None and p.channel_id is None and p.state != STATE_DRAFT
 
         bundle_drafts = [
             p for p in bundle.data.outgoing_posts if p.state == "draft" and not _targetless(p)
@@ -179,40 +180,37 @@ async def compute_diff(
         added_cards = len(bundle.data.cards) - skipped_cards
         replaced = None
 
-        # For merge: dedup outgoing-posts on (card_id, idempotency_key) - the
-        # table's actual UNIQUE constraint - to match what _insert_outgoing_posts does.
-        # Only cards that map to an existing db-card can produce post-conflicts; posts
-        # attaching to newly-inserted cards have no existing rows to collide with.
+        # For merge: dedup outgoing-posts on content-shaped keys, mirroring
+        # _insert_outgoing_posts. Only cards that map to an existing db-card can
+        # produce post-conflicts; posts attaching to newly-inserted cards have no
+        # existing rows to collide with.
         bundle_to_existing_db_id = {
             c.id: existing_source_to_id[c.source_id]
             for c in bundle.data.cards
             if c.source_id in existing_source_to_id
         }
 
-        existing_pairs_rows = (
-            await session.execute(
-                select(OutgoingPost.card_id, OutgoingPost.idempotency_key).where(
-                    OutgoingPost.user_id == user_id,
-                )
-            )
-        ).all()
-        existing_pairs = {(card_id, key) for card_id, key in existing_pairs_rows}
-        existing_cardless = await _existing_cardless_keys(session, user_id)
+        existing_card_keys = await _existing_card_keys(session, user_id)
+        existing_new_message = await _existing_new_message_keys(session, user_id)
+        cards_with_draft = await _cards_with_draft(session, user_id)
 
         def _post_will_skip(p) -> bool:
             if p.card_id is None:
-                # A card-less record with no channel has no target: _insert drops it,
-                # so it must not count as "added" here either (spec: keep the preview
-                # count and the insert in step). Otherwise dedup on the card-less key.
-                if p.channel_id is None:
+                # A new-message non-draft record with no channel is unroutable:
+                # _insert drops it, so it must not count as "added" here either
+                # (spec: keep the preview count and the insert in step). A draft
+                # may lack a channel. Otherwise dedup on the new-message key.
+                if p.channel_id is None and p.state != STATE_DRAFT:
                     return True
-                return _cardless_key(p) in existing_cardless
+                return _new_message_key(p) in existing_new_message
             if p.card_id not in bundle_to_existing_db_id:
                 return False  # post attaches to a fresh card; no conflict possible
             db_card_id = bundle_to_existing_db_id[p.card_id]
-            # idempotency_key is excluded from OutgoingPostRecord; imported posts
-            # always land with idempotency_key=None, so check for that pair.
-            return (db_card_id, None) in existing_pairs
+            # One draft per card (ux_outgoing_one_draft_per_card): the existing
+            # draft wins, like merge keeps existing card data.
+            if p.state == STATE_DRAFT and db_card_id in cards_with_draft:
+                return True
+            return (db_card_id, _norm_dt(p.scheduled_at), p.content) in existing_card_keys
 
         bundle_drafts = [p for p in bundle.data.outgoing_posts if p.state == "draft"]
         bundle_scheduled = [p for p in bundle.data.outgoing_posts if p.state == "scheduled"]
@@ -443,15 +441,20 @@ def _norm_dt(dt: datetime | None) -> str | None:
     return dt.astimezone(UTC).isoformat()
 
 
-def _cardless_key(record) -> tuple[str | None, str | None, str]:
-    """Merge-dedup key for a card-less row: it has no card_id or idempotency_key."""
-    return (record.channel_id, _norm_dt(record.scheduled_at), record.content)
+def _new_message_key(record) -> tuple[str | None, str | None, str | None, str]:
+    """Merge-dedup key for a new-message row: target identity + schedule + content."""
+    return (
+        record.channel_id,
+        record.dm_user_id,
+        _norm_dt(record.scheduled_at),
+        record.content,
+    )
 
 
 async def _single_mm_account_id(session: AsyncSession, user_id: str) -> str | None:
     """The user's one connected Mattermost account, or None if zero or several.
 
-    Mirrors _insert_new_cards' rule: a card-less row has no parent card to take a
+    Mirrors _insert_new_cards' rule: a new-message row has no parent card to take a
     route from, so with exactly one server we route through it and otherwise cannot
     disambiguate.
     """
@@ -470,36 +473,57 @@ async def _single_mm_account_id(session: AsyncSession, user_id: str) -> str | No
     return ids[0] if len(ids) == 1 else None
 
 
-async def _user_has_cardless_draft(session: AsyncSession, user_id: str) -> bool:
-    """Whether the user already holds their one card-less draft (the singleton index)."""
-    row = (
-        await session.execute(
-            select(OutgoingPost.id)
-            .where(
-                OutgoingPost.user_id == user_id,
-                OutgoingPost.card_id.is_(None),
-                OutgoingPost.state == STATE_DRAFT,
-            )
-            .limit(1)
-        )
-    ).first()
-    return row is not None
-
-
-async def _existing_cardless_keys(
+async def _existing_new_message_keys(
     session: AsyncSession, user_id: str
-) -> set[tuple[str | None, str | None, str]]:
-    """(channel_id, scheduled_at, content) of the user's existing card-less rows."""
+) -> set[tuple[str | None, str | None, str | None, str]]:
+    """(channel_id, dm_user_id, scheduled_at, content) of the user's new-message rows."""
     rows = (
         await session.execute(
-            select(OutgoingPost.channel_id, OutgoingPost.scheduled_at, OutgoingPost.content).where(
-                OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_(None)
-            )
+            select(
+                OutgoingPost.channel_id,
+                OutgoingPost.dm_user_id,
+                OutgoingPost.scheduled_at,
+                OutgoingPost.content,
+            ).where(OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_(None))
         )
     ).all()
     return {
-        (channel_id, _norm_dt(scheduled_at), content) for channel_id, scheduled_at, content in rows
+        (channel_id, dm_user_id, _norm_dt(scheduled_at), content)
+        for channel_id, dm_user_id, scheduled_at, content in rows
     }
+
+
+async def _existing_card_keys(
+    session: AsyncSession, user_id: str
+) -> set[tuple[str, str | None, str]]:
+    """(card_id, scheduled_at, content) of the user's existing card-bound rows.
+
+    Content-shaped on purpose: live rows carry a UI-generated idempotency_key
+    while imported rows land with None, so an idempotency-based key would never
+    match and a re-imported pending scheduled post would fire twice.
+    """
+    rows = (
+        await session.execute(
+            select(OutgoingPost.card_id, OutgoingPost.scheduled_at, OutgoingPost.content).where(
+                OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_not(None)
+            )
+        )
+    ).all()
+    return {(card_id, _norm_dt(scheduled_at), content) for card_id, scheduled_at, content in rows}
+
+
+async def _cards_with_draft(session: AsyncSession, user_id: str) -> set[str]:
+    """card_ids that already hold their one draft (ux_outgoing_one_draft_per_card)."""
+    rows = (
+        await session.execute(
+            select(OutgoingPost.card_id).where(
+                OutgoingPost.user_id == user_id,
+                OutgoingPost.card_id.is_not(None),
+                OutgoingPost.state == STATE_DRAFT,
+            )
+        )
+    ).all()
+    return {row[0] for row in rows}
 
 
 async def _insert_outgoing_posts(
@@ -519,8 +543,9 @@ async def _insert_outgoing_posts(
     foreign-key failures.
 
     Outgoing posts also get a fresh UUID on every insert. Merge-mode
-    dedup is on (card_id, idempotency_key), which is the table's UNIQUE
-    constraint anyway.
+    dedup is on content-shaped keys: imported rows always land with
+    idempotency_key=None while live rows carry a UI-generated key, so the
+    idempotency key cannot identify a re-imported row.
     """
     if not bundle.data.outgoing_posts:
         return
@@ -532,32 +557,23 @@ async def _insert_outgoing_posts(
         )
     ).all()
     card_account: dict[str, str | None] = {r[0]: r[1] for r in rows}
-    # Card-less rows route through the user's single connected MM account; with
+    # New-message rows route through the user's single connected MM account; with
     # zero or several there is no unambiguous route (see _single_mm_account_id).
     default_account_id = await _single_mm_account_id(session, user_id)
 
     if mode == "merge":
-        # Dedup keys for a second import. Card rows key on (card_id, idempotency_key)
-        # - the table's old UNIQUE, and imports land with idempotency_key=None.
-        # Card-less rows have neither, so they key on (channel_id, scheduled_at,
-        # content), the same key _post_will_skip uses for the preview count.
-        existing_pairs_rows = (
-            await session.execute(
-                select(OutgoingPost.card_id, OutgoingPost.idempotency_key).where(
-                    OutgoingPost.user_id == user_id,
-                )
-            )
-        ).all()
-        existing_pairs = {(card_id, key) for card_id, key in existing_pairs_rows}
-        existing_cardless = await _existing_cardless_keys(session, user_id)
+        # Dedup keys for a second import, same keys _post_will_skip uses for the
+        # preview count. Card rows key on (card_id, scheduled_at, content),
+        # new-message rows on (channel_id, dm_user_id, scheduled_at, content).
+        existing_card_keys = await _existing_card_keys(session, user_id)
+        existing_new_message = await _existing_new_message_keys(session, user_id)
+        # One draft per card (ux_outgoing_one_draft_per_card): a second insert
+        # would raise an IntegrityError that aborts the whole import.
+        cards_with_draft = await _cards_with_draft(session, user_id)
     else:
-        existing_pairs = set()
-        existing_cardless = set()
-
-    # At most one card-less draft per user (ux_outgoing_one_new_message_draft). A
-    # bundle carrying two, or a second one on top of an existing draft, would raise
-    # an IntegrityError that aborts the whole import; skip the surplus instead.
-    cardless_draft_taken = await _user_has_cardless_draft(session, user_id)
+        existing_card_keys = set()
+        existing_new_message = set()
+        cards_with_draft = set()
 
     for record in bundle.data.outgoing_posts:
         if record.card_id is not None:
@@ -565,8 +581,16 @@ async def _insert_outgoing_posts(
             if record.card_id not in card_id_map:
                 continue
             new_card_id = card_id_map[record.card_id]
-            if mode == "merge" and (new_card_id, None) in existing_pairs:
+            if (
+                mode == "merge"
+                and (new_card_id, _norm_dt(record.scheduled_at), record.content)
+                in existing_card_keys
+            ):
                 continue
+            if record.state == STATE_DRAFT:
+                if new_card_id in cards_with_draft:
+                    continue
+                cards_with_draft.add(new_card_id)
             session.add(
                 OutgoingPost(
                     id=new_uuid(),
@@ -586,15 +610,12 @@ async def _insert_outgoing_posts(
             )
             continue
 
-        # Card-less row. A record with neither a card nor a channel has no target.
-        if record.channel_id is None:
+        # New-message row. Only a draft may lack a channel (a DM target with no
+        # channel yet, or no target at all); any other state is unroutable.
+        if record.channel_id is None and record.state != STATE_DRAFT:
             continue
-        if mode == "merge" and _cardless_key(record) in existing_cardless:
+        if mode == "merge" and _new_message_key(record) in existing_new_message:
             continue
-        if record.state == STATE_DRAFT:
-            if cardless_draft_taken:
-                continue
-            cardless_draft_taken = True
         state = record.state
         reason: str | None = None
         detail: str | None = None
@@ -615,6 +636,8 @@ async def _insert_outgoing_posts(
                 channel_type=record.channel_type,
                 channel_display_name=record.channel_display_name,
                 team_display_name=record.team_display_name,
+                dm_user_id=record.dm_user_id,
+                dm_display_name=record.dm_display_name,
                 state=state,
                 content=record.content,
                 scheduled_at=record.scheduled_at,

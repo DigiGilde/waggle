@@ -191,7 +191,7 @@ draagt uitsluitend die bijlagen.
   ownership. De app schrijft pas bij de eerste bijlage-upload (niet bij het opstarten),
   dus een gezonde pod is geen bewijs dat het volume schrijfbaar is; test met een upload of
   een one-shot job-pod (zie "Sleutelrotatie" voor het job-pod-mechanisme).
-- **Grootte**: reken met 5 bijlagen per bericht x de bestandslimiet van je
+- **Grootte**: reken met 10 bijlagen per bericht x de bestandslimiet van je
   Mattermost-server (standaard 100 MB) x het aantal openstaande concepten en geplande
   berichten per gebruiker. `WAGGLE_MAX_PARKED_BYTES_PER_USER` (default 1 GB) begrenst
   dat per gebruiker; het volume moet dus ruwweg `1 GB x aantal gebruikers` aankunnen,

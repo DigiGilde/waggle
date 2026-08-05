@@ -18,6 +18,8 @@ from typing import Any, cast
 
 import httpx
 
+from ..config import MAX_FILE_REFS
+
 
 class MattermostError(Exception):
     """A non-401 Mattermost failure. `status_code` carries the upstream HTTP
@@ -583,8 +585,8 @@ class MattermostClient:
         create with the same pending_post_id (short server-side cache) and returns
         the existing post, so a retry after a lost response does not double-post.
         """
-        if file_ids and len(file_ids) > 5:
-            raise ValueError(f"max 5 file_ids per post, got {len(file_ids)}")
+        if file_ids and len(file_ids) > MAX_FILE_REFS:
+            raise ValueError(f"max {MAX_FILE_REFS} file_ids per post, got {len(file_ids)}")
         body: dict[str, Any] = {"channel_id": channel_id, "message": message}
         if root_id:
             body["root_id"] = root_id
@@ -633,7 +635,7 @@ class MattermostClient:
                 # Do not embed r.text — see upload_file for rationale.
                 raise MattermostError(f"remove_reaction failed: HTTP {r.status_code}")
 
-    # ---- Card-less composer: target & people lookups, DM resolution ----------
+    # ---- New-message composer: target & people lookups, DM resolution ----------
 
     async def list_my_teams(self, ttl: float = 300.0) -> list[MMTeam]:
         """Teams the current user belongs to (GET /users/me/teams)."""
@@ -757,7 +759,7 @@ class MattermostClient:
     async def create_direct_channel(self, my_user_id: str, other_user_id: str) -> MMChannel:
         """Get-or-create the DM channel between two users (POST /channels/direct,
         idempotent - returns the existing DM if present). The body is a JSON
-        array [me, other], not an object. Called at submit-time so a card-less
+        array [me, other], not an object. Called at submit-time so a new-message
         DM row carries a real channel_id before it leaves draft."""
         async with self._client() as client:
             r = await client.post("/channels/direct", json=[my_user_id, other_user_id])

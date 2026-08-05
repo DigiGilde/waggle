@@ -286,6 +286,33 @@ async def test_get_mm_client_returns_client_on_happy_path(session) -> None:
     assert client.base_url == "https://chat.example.com/api/v4"
 
 
+async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
+    """With dev_mm_mock on, a valid account resolves to the in-memory mock
+    instead of a real client - the preview path, off by default and in tests."""
+    from waggle.crypto import encrypt_token
+    from waggle.integrations.mattermost_dev import DevMockMattermostClient
+
+    user = User(oidc_sub="kc-mm-mock", email="m5@example.com")
+    session.add(user)
+    await session.flush()
+
+    s = get_settings().model_copy(update={"dev_mm_mock": True})
+    secret = s.secret_key.get_secret_value()
+    acct = ConnectedAccount(
+        user_id=user.id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
+        token_encrypted=encrypt_token("plaintext-mm-token", secret),
+        meta={},
+        status="ok",
+    )
+    session.add(acct)
+    await session.flush()
+
+    client = await get_mm_client_for_card(session, s, user.id, acct.id)
+    assert isinstance(client, DevMockMattermostClient)
+
+
 async def test_build_mm_client_500_when_base_url_unsafe_ssrf(session) -> None:
     """A base_url that fails SSRF validation -> 500 without leaking the URL.
 

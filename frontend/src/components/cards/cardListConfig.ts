@@ -39,7 +39,8 @@ export function partitionScheduled(
   const pending: ScheduledPost[] = [];
   const problems: ScheduledPost[] = [];
   for (const p of items) {
-    if (scope === 'own-cards' && !cardsById.has(p.card_id)) continue;
+    // New-message rows have no card, so they never belong to the 'own-cards' scope.
+    if (scope === 'own-cards' && (p.card_id === null || !cardsById.has(p.card_id))) continue;
     if (p.state === 'scheduled' || p.state === 'sending') {
       pending.push(p);
     } else if (p.state === 'failed') {
