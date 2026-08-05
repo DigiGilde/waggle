@@ -165,6 +165,12 @@ gedocumenteerd.
   in-process migratie sloopte de redactie-handler en dempte de
   uvicorn-loggers op elke boot (`fileConfig` draait nu alleen nog voor de
   losse Alembic-CLI).
+- Dependencies bijgewerkt: fastapi 0.141.1, uvicorn 0.52.1, alembic 1.19.0,
+  tiptap 3.29.2, dompurify 3.4.13, vite 8.2.0, typescript-eslint 8.66 en
+  cryptography 50.0.0 (security-advisory).
+- CI-toolchain bijgewerkt: uv 0.12.1, trivy 0.73.0, node 24.19.0-alpine en een
+  nieuw nginx-basisimage; de fail-closed sha256-pins voor uv en trivy zijn
+  tegen de upstream-checksums gecontroleerd.
 
 ## [v2026.7.24]
 
