@@ -96,7 +96,7 @@ function handleEdit(post: ScheduledPost) {
       <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="16" aria-hidden="true" />
       <nldd-icon :name="OUTBOX_SECTION_ICON.wacht" size="16" :class="$style.sectionIcon" aria-hidden="true" />
       <span :class="$style.label">Wacht op verzending</span>
-      <span :class="$style.count">{{ posts.length }}</span>
+      <span class="section-count">{{ posts.length }}</span>
     </button>
     <ul
       v-if="isOpen"
@@ -159,15 +159,6 @@ function handleEdit(post: ScheduledPost) {
 .label {
   flex: 1;
   min-width: 0;
-}
-
-.count {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--primitives-corner-radius-full);
-  font-variant-numeric: tabular-nums;
 }
 
 .list {

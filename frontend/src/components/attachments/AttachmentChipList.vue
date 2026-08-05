@@ -36,9 +36,9 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
         aria-hidden="true"
       />
       {{ f.name }}
-      <span
+      <nldd-activity-indicator
         v-if="f.status === 'uploading'"
-        :class="$style.spinner"
+        size="16"
         aria-hidden="true"
       />
       <!-- Non-color cue for the error state (WCAG 1.4.1): a text label, not only the tint. -->
@@ -103,19 +103,6 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
   color: var(--semantics-content-critical-color);
   font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-bold);
-}
-
-.spinner {
-  width: 0.75rem;
-  height: 0.75rem;
-  border: 2px solid var(--semantics-dividers-color);
-  border-top-color: var(--semantics-links-color);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
 }
 
 .retryBtn,

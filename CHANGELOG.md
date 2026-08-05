@@ -175,6 +175,9 @@ gedocumenteerd.
   de build nu falen, in plaats van stil de opmaak te slopen.
 - Drie ongebruikte toegankelijkheidspakketten verwijderd; dat scheelt 134
   pakketten en vier van de zes high-severity meldingen in `npm audit`.
+- De laadindicator bij het uploaden van een bijlage is dezelfde als elders in de
+  app, en het aantal naast een sectiekop komt uit één bron in plaats van uit
+  drie kopieën.
 
 ## [v2026.7.24]
 
