@@ -14,6 +14,9 @@ gedocumenteerd.
 - Een bericht dat je nog niet verstuurt bewaar je als concept. Je kunt aan
   meerdere concepten tegelijk werken; ze staan onder Concepten, waar je ze weer
   opent. Ook een mislukt gepland bericht pak je daar op om het opnieuw te plannen.
+- Een concept kun je nu weggooien: in het nieuw-bericht-venster, in de
+  antwoordbalk en op de Concepten-pagina. Weggooien is tien seconden ongedaan te
+  maken, daarna verdwijnt het concept met zijn bijlagen.
 
 ### Voorwaarden en welkom
 
