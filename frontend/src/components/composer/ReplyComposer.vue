@@ -559,8 +559,7 @@ function handleWrapperClick(e: MouseEvent): void {
 
 .preview {
   padding: 0.5rem 0.75rem;
-  font-size: var(--primitives-font-size-90);
-  line-height: var(--line-height-normal);
+  font: var(--primitives-font-body-md-regular-snug);
   color: var(--semantics-content-color);
   word-wrap: break-word;
 }
