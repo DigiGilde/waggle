@@ -12,6 +12,9 @@
 import { reactive } from 'vue';
 
 const locked = reactive(new Set<string>());
+// Concepts inside their discard-undo window. Keyed by discardKeyFor(), not by
+// draft id: the reply bar knows its card, the list knows the row.
+const discarding = reactive(new Set<string>());
 const attempts = new Map<string, string>();
 
 export function lockPendingDraft(id: string): void {
@@ -25,6 +28,19 @@ export function unlockPendingDraft(id: string): void {
 /** Reactive when read inside a computed/render (backed by a reactive Set). */
 export function isDraftPending(id: string): boolean {
   return locked.has(id);
+}
+
+export function markDraftDiscarding(key: string): void {
+  discarding.add(key);
+}
+
+export function unmarkDraftDiscarding(key: string): void {
+  discarding.delete(key);
+}
+
+/** Reactive when read inside a computed/render (backed by a reactive Set). */
+export function isDraftDiscarding(key: string): boolean {
+  return discarding.has(key);
 }
 
 // crypto.randomUUID needs a secure context (https or localhost); fall back to a
@@ -56,5 +72,6 @@ export function clearAttemptKey(id: string): void {
 
 export function _resetPendingDraftsForTests(): void {
   locked.clear();
+  discarding.clear();
   attempts.clear();
 }

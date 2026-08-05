@@ -1,0 +1,100 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  DISCARD_UNDO_WINDOW_MS,
+  cancelDelayedDiscard,
+  discardKeyFor,
+  scheduleDelayedDiscard,
+  _resetDelayedDiscardForTests,
+} from './delayedDiscard';
+import { scheduleDelayedSend, _resetDelayedSendForTests } from './delayedSend';
+import { isDraftDiscarding, _resetPendingDraftsForTests } from './pendingDrafts';
+import { toastBus, useToastList } from '../components/toast';
+
+function undoToastFor(key: string): (() => void) | undefined {
+  return useToastList().value.find((t) => t.id === `discard-${key}`)?.onAction;
+}
+
+describe('delayedDiscard', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    _resetDelayedDiscardForTests();
+    _resetPendingDraftsForTests();
+    toastBus.clear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keys card drafts by card and new-message drafts by draft id', () => {
+    expect(discardKeyFor({ id: 'd1', card_id: 'c1' })).toBe('card:c1');
+    expect(discardKeyFor({ id: 'd1', card_id: null })).toBe('nm:d1');
+  });
+
+  it('fires the delete only after the window, and marks the draft meanwhile', async () => {
+    const fire = vi.fn().mockResolvedValue(undefined);
+    scheduleDelayedDiscard({ key: 'card:c1', fire });
+
+    expect(isDraftDiscarding('card:c1')).toBe(true);
+    expect(fire).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
+
+    expect(fire).toHaveBeenCalledTimes(1);
+    expect(isDraftDiscarding('card:c1')).toBe(false);
+  });
+
+  it('undo from the toast cancels the delete and unmarks the draft', () => {
+    const fire = vi.fn().mockResolvedValue(undefined);
+    const onUndo = vi.fn();
+    scheduleDelayedDiscard({ key: 'card:c1', fire, onUndo });
+
+    undoToastFor('card:c1')?.();
+    vi.advanceTimersByTime(DISCARD_UNDO_WINDOW_MS * 2);
+
+    expect(fire).not.toHaveBeenCalled();
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(isDraftDiscarding('card:c1')).toBe(false);
+  });
+
+  it('cancelDelayedDiscard stops a pending delete', () => {
+    const fire = vi.fn().mockResolvedValue(undefined);
+    scheduleDelayedDiscard({ key: 'nm:d1', fire });
+
+    expect(cancelDelayedDiscard('nm:d1')).toBe(true);
+    vi.advanceTimersByTime(DISCARD_UNDO_WINDOW_MS * 2);
+
+    expect(fire).not.toHaveBeenCalled();
+    expect(isDraftDiscarding('nm:d1')).toBe(false);
+    // Nothing pending any more, so a second cancel is a no-op.
+    expect(cancelDelayedDiscard('nm:d1')).toBe(false);
+  });
+
+  it('brings the row back when the delete itself fails', async () => {
+    const fire = vi.fn().mockRejectedValue(new Error('offline'));
+    const onError = vi.fn();
+    scheduleDelayedDiscard({ key: 'card:c1', fire, onError });
+
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
+
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(isDraftDiscarding('card:c1')).toBe(false);
+  });
+
+  it('does not warn on tab close - a lost discard leaves the concept alone', () => {
+    const add = vi.spyOn(window, 'addEventListener');
+    const fire = vi.fn().mockResolvedValue(undefined);
+
+    scheduleDelayedDiscard({ key: 'card:c1', fire });
+    expect(add).not.toHaveBeenCalledWith('beforeunload', expect.anything());
+
+    // Prove the assertion above can fail: the send runner, which does guard
+    // unload, registers the very handler we just showed is absent.
+    scheduleDelayedSend({ key: 'c1', message: 'x', fire, onCancel: vi.fn(), onError: vi.fn() });
+    expect(add).toHaveBeenCalledWith('beforeunload', expect.anything());
+
+    _resetDelayedSendForTests();
+    add.mockRestore();
+  });
+});
