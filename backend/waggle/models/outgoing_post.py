@@ -12,7 +12,6 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -21,9 +20,11 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import AccountFk, Base, UserFk, UuidPk, utcnow
@@ -128,7 +129,7 @@ class OutgoingPost(Base):
     dm_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     dm_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     state: Mapped[str] = mapped_column(String(16), nullable=False, default=STATE_DRAFT)
-    content: Mapped[str] = mapped_column(String, nullable=False, default="")
+    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     # NULL for drafts; required when state >= scheduled.
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Tie-break for multiple posts with identical scheduled_at on the same card.
@@ -140,11 +141,11 @@ class OutgoingPost(Base):
     # Snapshot taken at scheduling time; compared to live thread on tick when
     # abort_on_thread_change is true. Shape: {root_post_id, root_update_at_ms,
     # reply_ids: [...], reply_update_at_ms: [...]}.
-    thread_baseline: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    thread_baseline: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     # List of {ref, name, mime, size, mm_file_id?}. Files live on local disk
     # under WAGGLE_DATA_DIR/outgoing-files/{outgoing_id}/{filename}; mm_file_id
     # is set after upload-on-send.
-    files: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
     sent_post_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # When true, the runner transitions the card to its 'completed' state
     # after a successful send: setting completed_at plus the standard

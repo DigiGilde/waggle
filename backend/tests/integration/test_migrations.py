@@ -35,6 +35,7 @@ from waggle.models import Base
 # The revision under test, and the one it upgrades from.
 _BEFORE = "c1f0a7d92b41"
 _COMPOSITE_FKS = "d9126cb3b4d3"
+_BEFORE_UUID = "30a858a07271"
 
 
 def _with_database(url: str, name: str) -> str:
@@ -844,10 +845,15 @@ def test_identifier_columns_are_native_uuid(migration_url):
 def test_the_downgrade_puts_the_identifier_columns_back_to_varchar(migration_url):
     """The cast is reversible: uuid renders as its canonical 36-character text,
     at least for the values Waggle wrote (::uuid also accepts braced, uppercase
-    and dash-less input, which the round trip normalises)."""
+    and dash-less input, which the round trip normalises).
+
+    Explicit target, not "-1": this test is about the native-uuid revision,
+    and a relative step means a different revision as soon as one lands on
+    top of it (see cfd9907438fe).
+    """
     cfg = _alembic_config()
     command.upgrade(cfg, "head")
-    command.downgrade(cfg, "-1")
+    command.downgrade(cfg, _BEFORE_UUID)
 
     types = asyncio.run(_column_types(migration_url))
     wrong = {k: types.get(k) for k in _UUID_COLUMNS if types.get(k) != ("character varying", 36)}
@@ -877,3 +883,38 @@ def test_migrations_run_inside_the_configured_schema(migration_url):
 
     schema = asyncio.run(_table_schema())
     assert schema != "public", "migrations landed in public, not the configured schema"
+
+
+def test_json_columns_are_jsonb(migration_url):
+    """json reparses the document on every read and cannot be indexed. Nothing
+    here needs byte-preserving storage; everything reads it as data."""
+    expected = {
+        ("outgoing_posts", "thread_baseline"),
+        ("outgoing_posts", "files"),
+        ("cards", "source_data"),
+        ("audit_events", "detail_json"),
+        ("connected_accounts", "meta"),
+        ("settings", "hints_seen"),
+    }
+
+    async def _check() -> dict[tuple[str, str], str]:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                rows = (
+                    await conn.execute(
+                        text(
+                            "SELECT table_name, column_name, data_type "
+                            "FROM information_schema.columns "
+                            "WHERE table_schema = current_schema()"
+                        )
+                    )
+                ).all()
+        finally:
+            await engine.dispose()
+        return {(t, c): d for t, c, d in rows}
+
+    command.upgrade(_alembic_config(), "head")
+    types = asyncio.run(_check())
+    wrong = {k: types.get(k) for k in expected if types.get(k) != "jsonb"}
+    assert not wrong, f"still not jsonb: {wrong}"
