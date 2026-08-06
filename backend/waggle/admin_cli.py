@@ -5,29 +5,23 @@ Usage:
     waggle rotate-keys --from <old-key> --to <new-key>
 """
 
+import argparse
 import asyncio
 import base64
 import secrets
+from collections.abc import Sequence
 
-import typer
 from sqlalchemy import select
 
-app = typer.Typer(help="Waggle admin utilities.")
 
-
-@app.command("generate-secrets")
 def generate_secrets() -> None:
     """Generate a new WAGGLE_SECRET_KEY (32 bytes, base64-url)."""
     raw = secrets.token_bytes(32)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
-    typer.echo(f"WAGGLE_SECRET_KEY={key}")
+    print(f"WAGGLE_SECRET_KEY={key}")
 
 
-@app.command("rotate-keys")
-def rotate_keys(
-    from_key: str = typer.Option(..., "--from", help="Current WAGGLE_SECRET_KEY value"),
-    to_key: str = typer.Option(..., "--to", help="New WAGGLE_SECRET_KEY value"),
-) -> None:
+def rotate_keys(from_key: str, to_key: str) -> None:
     """Re-encrypt all account + oidc-session tokens from --from to --to.
 
     Idempotent: rows already decryptable with --to are skipped.
@@ -65,7 +59,7 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
             try:
                 plain = decrypt_token(acc.token_encrypted, from_key)
             except Exception as e:  # noqa: BLE001 - undecryptable row: warn and skip, never crash
-                typer.echo(f"WARNING: account {acc.id} cannot decrypt with --from: {e}")
+                print(f"WARNING: account {acc.id} cannot decrypt with --from: {e}")
                 continue
             acc.token_encrypted = encrypt_token(plain, to_key)
             re_account += 1
@@ -90,18 +84,56 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
                 try:
                     plain = decrypt_oidc_token(ciphertext, from_key)
                 except Exception as e:  # noqa: BLE001 - undecryptable field: warn and skip, never crash
-                    typer.echo(f"WARNING: session {s.id} field {field} undecryptable: {e}")
+                    print(f"WARNING: session {s.id} field {field} undecryptable: {e}")
                     continue
                 setattr(s, field, encrypt_oidc_token(plain, to_key))
                 re_oidc += 1
 
         await session.commit()
 
-    typer.echo(
+    print(
         f"Re-encrypted: {re_account} account-tokens, {re_oidc} oidc-tokens."
         f" Skipped (already migrated): {skipped}."
     )
 
 
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="waggle", description="Waggle admin utilities.")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser(
+        "generate-secrets",
+        help="Generate a new WAGGLE_SECRET_KEY (32 bytes, base64-url).",
+    )
+
+    rotate = sub.add_parser(
+        "rotate-keys",
+        help="Re-encrypt all account + oidc-session tokens from --from to --to.",
+        description=rotate_keys.__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    # `from` is a keyword, so the flag cannot supply its own dest.
+    rotate.add_argument(
+        "--from",
+        dest="from_key",
+        metavar="KEY",
+        required=True,
+        help="Current WAGGLE_SECRET_KEY value",
+    )
+    rotate.add_argument(
+        "--to", dest="to_key", metavar="KEY", required=True, help="New WAGGLE_SECRET_KEY value"
+    )
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
+    if args.command == "generate-secrets":
+        generate_secrets()
+    else:
+        rotate_keys(args.from_key, args.to_key)
+
+
 if __name__ == "__main__":
-    app()
+    main()

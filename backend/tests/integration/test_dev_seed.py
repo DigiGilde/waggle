@@ -1,7 +1,6 @@
 """Tests for devtools.dev_seed: guards, happy-path, idempotency, isolation."""
 
 import pytest
-import typer
 
 from devtools.dev_seed import _assert_safe_target, _seed_into
 from waggle.config import DEV_SYNTHETIC_OIDC_SUB
@@ -32,29 +31,29 @@ def _settings(
 
 
 def test_guard_refuses_production_env():
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(_settings(environment="production"))
 
 
 def test_guard_refuses_production_in_db_url():
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(
             _settings(db_url="postgresql+asyncpg://user:pw@localhost/production-waggle")
         )
 
 
 def test_guard_refuses_remote_postgres_host():
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(_settings(db_url="postgresql+asyncpg://user:pw@db.example.com/waggle"))
 
 
 def test_guard_refuses_when_neither_dev_nor_flag():
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(_settings(environment="test", flag=False))
 
 
 def test_guard_refuses_sqlite():
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(_settings(db_url="sqlite+aiosqlite:///:memory:"))
 
 
@@ -71,7 +70,7 @@ def test_guard_allows_127_0_0_1_postgres():
 
 
 def test_guard_refuses_unknown_scheme():
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(_settings(db_url="mysql+aiomysql://localhost/waggle"))
 
 
@@ -197,12 +196,12 @@ def test_dev_seed_main_entrypoint(monkeypatch):
 def test_guard_refuses_production_db_url_via_env(monkeypatch):
     """_assert_safe_target refuses a URL containing 'production' in the db path."""
     s = _settings(db_url="postgresql+asyncpg://waggle:waggle@localhost:5432/production-db")
-    with pytest.raises(typer.Exit):
+    with pytest.raises(SystemExit):
         _assert_safe_target(s)
 
 
-async def test_dev_seed_async_happy_path(monkeypatch, session):
-    """_dev_seed_async calls _assert_safe_target + _seed_into + typer.echo.
+async def test_dev_seed_async_happy_path(monkeypatch, session, capsys):
+    """_dev_seed_async calls _assert_safe_target + _seed_into + print.
 
     Patches session_scope in the dev_seed module to inject the test session
     so no second event loop is opened (asyncio.run would conflict).
@@ -219,16 +218,13 @@ async def test_dev_seed_async_happy_path(monkeypatch, session):
     monkeypatch.setattr(ds_module, "_assert_safe_target", lambda s: None)
     monkeypatch.setattr(ds_module, "session_scope", _fake_scope)
 
-    output: list[str] = []
-    monkeypatch.setattr("typer.echo", lambda msg, **kw: output.append(str(msg)))
-
     await ds_module._dev_seed_async()
-    assert any("Dev seed complete" in line for line in output)
+    assert "Dev seed complete" in capsys.readouterr().out
 
 
 def test_main_exits_cleanly_on_guard_refusal(monkeypatch):
     """`python -m devtools.dev_seed` against a refused target must exit cleanly
-    (SystemExit, code preserved) - not surface the guard's typer.Exit as an
+    (SystemExit, code preserved) - not surface the guard's refusal as an
     unhandled traceback."""
     import devtools.dev_seed as ds_module
 

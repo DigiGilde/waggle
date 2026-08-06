@@ -1153,14 +1153,13 @@ async def test_me_with_synthetic_cookie_includes_dry_run_flag_when_set(
 
 
 # ---------------------------------------------------------------------------
-# admin_cli line 24 (the `if __name__ == "__main__":` block)
+# admin_cli: the `if __name__ == "__main__":` block
 # ---------------------------------------------------------------------------
 
 
-# Note: the `if __name__ == "__main__":` block in admin_cli.py is marked
-# pragma: no cover - it cannot be exercised from tests without spawning a
-# subprocess that calls typer's sys.exit, and the call site itself is just
-# the conventional script-entry idiom.
+# Note: the `if __name__ == "__main__":` block in admin_cli.py is excluded from
+# coverage - it cannot be exercised from tests without spawning a subprocess,
+# and the call site itself is just the conventional script-entry idiom.
 
 
 # ---------------------------------------------------------------------------

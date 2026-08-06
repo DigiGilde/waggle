@@ -9,12 +9,12 @@ Refuses to run outside dev environments or against non-local databases.
 from __future__ import annotations
 
 import os
+import sys
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
-import typer
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -41,47 +41,47 @@ def _assert_safe_target(settings: Any) -> None:
     db_url: str = settings.database_url
 
     if env == "production":
-        typer.echo(
+        print(
             "dev-seed refused: environment=production. Only development or test with"
             " WAGGLE_DEV_SYNTHETIC_AUTH=1 allowed.",
-            err=True,
+            file=sys.stderr,
         )
-        raise typer.Exit(code=1)
+        raise SystemExit(1)
 
     if not (env == "development" or flag is True):
-        typer.echo(
+        print(
             "dev-seed refused: environment must be 'development' or"
             " WAGGLE_DEV_SYNTHETIC_AUTH=1 must be set.",
-            err=True,
+            file=sys.stderr,
         )
-        raise typer.Exit(code=1)
+        raise SystemExit(1)
 
     if "production" in db_url:
-        typer.echo(
+        print(
             "dev-seed refused: 'production' found in database URL."
             " Allowed: postgresql+asyncpg:// on localhost.",
-            err=True,
+            file=sys.stderr,
         )
-        raise typer.Exit(code=1)
+        raise SystemExit(1)
 
     if db_url.startswith("postgresql+asyncpg://"):
         parsed = urlsplit(db_url)
         host = parsed.hostname or ""
         if host not in {"localhost", "127.0.0.1", "::1"}:
-            typer.echo(
+            print(
                 f"dev-seed refused: postgres host '{host}' is not local."
                 " Allowed hosts: localhost, 127.0.0.1, ::1.",
-                err=True,
+                file=sys.stderr,
             )
-            raise typer.Exit(code=1)
+            raise SystemExit(1)
         return
 
-    typer.echo(
+    print(
         f"dev-seed refused: unrecognised database URL scheme in '{db_url}'."
         " Allowed: postgresql+asyncpg:// pointing at localhost.",
-        err=True,
+        file=sys.stderr,
     )
-    raise typer.Exit(code=1)
+    raise SystemExit(1)
 
 
 def _post_id(n: int) -> str:
@@ -778,7 +778,7 @@ async def _dev_seed_async() -> None:
                 with_account=with_account,
             )
 
-    typer.echo(
+    print(
         f"Dev seed complete: reading_list={counts['reading_list']},"
         f" inbox={counts['inbox']},"
         f" accounts={counts['accounts'] + 1} (Sam has 2 servers;"
@@ -790,14 +790,7 @@ async def _dev_seed_async() -> None:
 def _main() -> None:
     import asyncio
 
-    try:
-        asyncio.run(_dev_seed_async())
-    except typer.Exit as exc:
-        # Run via `python -m` (not Typer's command runner), so a refused
-        # target's typer.Exit would otherwise surface as an unhandled
-        # traceback. Translate it to a clean SystemExit (code preserved) so
-        # the safety-refusal path prints only its message.
-        raise SystemExit(exc.exit_code) from None
+    asyncio.run(_dev_seed_async())
 
 
 if __name__ == "__main__":

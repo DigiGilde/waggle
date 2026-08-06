@@ -4,8 +4,8 @@ and post-rotation decryptability with the new key only.
 
 The async helper `_rotate_keys_async` is called directly (bypassing
 `asyncio.run`) because pytest-asyncio already manages the event loop.
-The typer CLI wrapper is smoke-tested separately via a thread so that
-`asyncio.run()` inside it doesn't conflict with the test loop.
+The CLI wrapper is smoke-tested separately with `_rotate_keys_async` stubbed,
+so that `asyncio.run()` inside it doesn't conflict with the test loop.
 """
 
 import base64
@@ -90,28 +90,32 @@ async def test_rotate_keys_idempotent(session):
     await _rotate_keys_async(old_key, new_key)  # second run must not crash
 
 
-def test_rotate_keys_cli_typer_smoke():
-    """Smoke test: typer CLI shows --help without crashing.
+def test_rotate_keys_cli_help_smoke(capsys):
+    """Smoke test: the CLI shows --help without crashing. argparse exits 0 on
+    --help, via SystemExit."""
+    import pytest
 
-    typer emits ANSI color escape sequences when the terminal is detected as
-    interactive; CliRunner inherits that detection in some environments
-    (e.g. the Forgejo runner). Strip the escapes before asserting on the
-    plain text so the test is environment-independent.
-    """
-    import re
+    from waggle.admin_cli import main as cli_main
 
-    from typer.testing import CliRunner
+    with pytest.raises(SystemExit) as exc:
+        cli_main(["rotate-keys", "--help"])
+    assert exc.value.code == 0
 
-    from waggle.admin_cli import app as cli_app
+    out = capsys.readouterr().out
+    assert "--from" in out
+    assert "--to" in out
 
-    runner = CliRunner()
-    result = runner.invoke(cli_app, ["rotate-keys", "--help"])
-    assert result.exit_code == 0
 
-    ansi_escape = re.compile(r"\x1b\[[0-9;]*m")
-    plain = ansi_escape.sub("", result.output)
-    assert "--from" in plain
-    assert "--to" in plain
+def test_rotate_keys_cli_requires_both_keys(capsys):
+    """Omitting --to is a usage error (exit 2), not a run with a missing key."""
+    import pytest
+
+    from waggle.admin_cli import main as cli_main
+
+    with pytest.raises(SystemExit) as exc:
+        cli_main(["rotate-keys", "--from", "OLD"])
+    assert exc.value.code == 2
+    assert "--to" in capsys.readouterr().err
 
 
 async def test_rotate_keys_warns_on_undecryptable_account(session, capsys):
@@ -233,13 +237,11 @@ async def test_rotate_keys_idempotent_on_oidc_session(session):
 
 
 def test_rotate_keys_cli_runs_asyncio_entrypoint(monkeypatch):
-    """`rotate_keys` typer command wraps `_rotate_keys_async` in
-    `asyncio.run()`. Covers the synchronous entrypoint line that the direct
-    async tests skip. Stub the inner coroutine so we don't hit the DB twice."""
-    from typer.testing import CliRunner
-
+    """`rotate_keys` wraps `_rotate_keys_async` in `asyncio.run()`. Covers the
+    synchronous entrypoint line that the direct async tests skip. Stub the
+    inner coroutine so we don't hit the DB twice."""
     from waggle import admin_cli
-    from waggle.admin_cli import app as cli_app
+    from waggle.admin_cli import main as cli_main
 
     called: dict = {}
 
@@ -249,7 +251,5 @@ def test_rotate_keys_cli_runs_asyncio_entrypoint(monkeypatch):
 
     monkeypatch.setattr(admin_cli, "_rotate_keys_async", stub)
 
-    runner = CliRunner()
-    result = runner.invoke(cli_app, ["rotate-keys", "--from", "OLD", "--to", "NEW"])
-    assert result.exit_code == 0, result.output
+    cli_main(["rotate-keys", "--from", "OLD", "--to", "NEW"])
     assert called == {"from": "OLD", "to": "NEW"}

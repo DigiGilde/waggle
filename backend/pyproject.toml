@@ -22,7 +22,6 @@ dependencies = [
     "itsdangerous>=2.2.0",
     "slowapi>=0.1.10",
     "structlog>=26.1.0",
-    "typer>=0.27.1",
     "python-multipart>=0.0.32",
     "authlib>=1.7.2",
     "cachetools>=7.1.7,<7.2",
@@ -42,7 +41,7 @@ dev = [
 ]
 
 [project.scripts]
-waggle = "waggle.admin_cli:app"
+waggle = "waggle.admin_cli:main"
 
 [build-system]
 requires = ["hatchling", "hatch-vcs"]
@@ -122,6 +121,10 @@ ignore = [
 # PT011: pytest.raises(X) without `match=`; tests have explicit assertions on
 #   raised state. This rule is test-only - keep it scoped to the tests dir.
 "tests/**/*.py" = ["S101", "S105", "S106", "C408", "SIM105", "PT011"]
+# T201: stdout is the interface of a console script, not a debug leftover.
+# The rule targets request-path code, which neither of these is.
+"waggle/admin_cli.py" = ["T201"]
+"devtools/dev_seed.py" = ["T201"]
 
 [tool.ty.src]
 # ty checks production code only. Tests are linted by ruff but skipped here

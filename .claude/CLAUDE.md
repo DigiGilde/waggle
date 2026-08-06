@@ -48,8 +48,7 @@ cd backend && uv run pytest -x -q           # backend only, stop at first failur
 just lint                                   # ruff check + format check + eslint
 ```
 
-First time: `uv run waggle generate-secrets` + `uv run waggle set-password`,
-then put both values in `.env`.
+First time: `uv run waggle generate-secrets`, then put the value in `.env`.
 
 ## Code patterns
 

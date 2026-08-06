@@ -18,9 +18,8 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from typer.testing import CliRunner
 
-from waggle.admin_cli import app as admin_app
+from waggle.admin_cli import main as admin_main
 from waggle.config import Settings
 from waggle.models import User
 from waggle.models.base import utcnow
@@ -33,13 +32,12 @@ from waggle.services import account_service, crypto_bundle, settings_service
 # ---------------------------------------------------------------------------
 
 
-def test_generate_secrets_emits_waggle_secret_key_line() -> None:
+def test_generate_secrets_emits_waggle_secret_key_line(capsys) -> None:
     """generate-secrets sub-command emits WAGGLE_SECRET_KEY=<base64url>."""
-    runner = CliRunner()
-    result = runner.invoke(admin_app, ["generate-secrets"])
-    assert result.exit_code == 0
-    assert result.stdout.startswith("WAGGLE_SECRET_KEY=")
-    body = result.stdout.strip().split("=", 1)[1]
+    admin_main(["generate-secrets"])
+    out = capsys.readouterr().out
+    assert out.startswith("WAGGLE_SECRET_KEY=")
+    body = out.strip().split("=", 1)[1]
     assert len(body) >= 32
     assert "+" not in body
     assert "/" not in body
