@@ -39,6 +39,15 @@ body {
     box-shadow var(--primitives-transition-duration-fast);
 }
 
+/* The composer footer: the toolbar row at the bottom of a field box. One rule
+   for all three composers, or they drift - notes carried only the top padding
+   and its toolbar sat on the border. */
+.composer-footer {
+  /* Query container for the toolbar's responsive overflow (FormatToolbar). */
+  container: composer / inline-size;
+  padding: var(--primitives-space-4) var(--primitives-space-8) var(--primitives-space-8) 0;
+}
+
 .field-box:focus-within {
   border-color: var(--semantics-links-color);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantics-links-color) 20%, transparent);

@@ -4,9 +4,8 @@
   via the default slot; a click on the box padding focuses the control, so the
   whole box behaves like one input.
 
-  Metrics are custom-property driven so each field keeps its own size:
-    --field-padding    (default --primitives-space-8)
-    --field-min-height (default auto)
+  One padding, not a knob: every composer box in the app is 4px, so a per-field
+  override only ever produced drift.
 -->
 <script setup lang="ts">
 defineProps<{ label?: string }>();
@@ -51,7 +50,6 @@ function focusControl(e: MouseEvent) {
 }
 
 .box {
-  padding: var(--field-padding, var(--primitives-space-8));
-  min-height: var(--field-min-height, auto);
+  padding: var(--primitives-space-4);
 }
 </style>

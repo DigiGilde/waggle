@@ -227,6 +227,9 @@ gedocumenteerd.
   maakt tijdzone-bewuste datums, JSONB en database-validatie mogelijk. Een
   andere database-URL dan `postgresql+asyncpg://` wordt bij het starten
   geweigerd, en een URL uit `backend/.env` werkt weer.
+- De drie composers (antwoord, nieuw bericht, notities) zien er nu hetzelfde uit:
+  gelijke marge rond het invoerveld, en alle knoppen in de werkbalk even hoog.
+  De verzendknop was als enige groter dan de rest.
 
 ## [v2026.7.24]
 

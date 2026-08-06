@@ -113,7 +113,7 @@ defineExpose({ focus });
 
     <slot name="between" />
 
-    <div :class="$style.footer">
+    <div :class="[$style.footer, 'composer-footer']">
       <div :class="$style.footerLeft">
         <FormatToolbar
           :editor="editor"
@@ -200,14 +200,11 @@ defineExpose({ focus });
   top: auto;
 }
 
+/* Metrics come from the shared `.composer-footer`; this adds only the layout. */
 .footer {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  /* Query container for the toolbar's responsive overflow (FormatToolbar). */
-  container: composer / inline-size;
-  padding-top: var(--primitives-space-4);
-  padding-right: var(--primitives-space-8);
   gap: var(--primitives-space-8);
 }
 

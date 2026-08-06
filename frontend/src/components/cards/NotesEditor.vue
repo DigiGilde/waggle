@@ -116,7 +116,7 @@ onUnmounted(() => {
         @close="emojiPickerOpen = false"
       />
     </div>
-    <div :class="$style.toolbarRow">
+    <div class="composer-footer">
       <FormatToolbar
         :editor="editor ?? null"
         :show-insert="true"
@@ -135,11 +135,7 @@ onUnmounted(() => {
 </template>
 
 <style module>
-.toolbarRow {
-  /* Query container for the toolbar's responsive overflow (FormatToolbar). */
-  container: composer / inline-size;
-  padding-top: var(--primitives-space-4);
-}
+
 
 /* Anchor so the emoji picker pops up above the toolbar instead of pushing the
    layout (mirrors ReplyComposer). The picker root is the direct child div. */

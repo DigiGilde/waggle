@@ -118,7 +118,12 @@ function handleSchedule(args: {
    This places the visible "Verzend" right edge at the wrapper right edge,
    mirroring "Bijlage" on the left side of the composer. */
 .primary {
-  padding: var(--primitives-space-8) calc(var(--primitives-space-12) + 28px) var(--primitives-space-8) var(--primitives-space-12);
+  /* One row height for the whole footer: 32px is NLDD's sm, which every other
+     control here already uses. Without the font the button inherits 18px/27px
+     from the body and renders 43px, which is not on NLDD's scale at all. */
+  min-height: 32px;
+  padding: 0 calc(var(--primitives-space-12) + 28px) 0 var(--primitives-space-12);
+  font: var(--primitives-font-body-sm-regular-flat);
   border-radius: var(--primitives-corner-radius-sm);
 }
 
