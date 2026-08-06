@@ -158,13 +158,15 @@ geldige JSON bevat. Tel die rijen vooraf:
 SELECT count(*) AS bad
 FROM cards
 WHERE cleanup_undo_state IS NOT NULL
-  AND NOT pg_input_is_valid(cleanup_undo_state, 'jsonb');
+  AND NOT pg_input_is_valid(cleanup_undo_state::text, 'jsonb');
 ```
 
 `pg_input_is_valid` (Postgres 16 en later) beantwoordt precies de vraag die de
 cast straks stelt - anders dan een regex op het eerste teken, die `{oops` zou
 doorlaten. Geverifieerd op de draaiende database: `{"track":"inbox"}` en
-`[1,2]` zijn geldig, `not json` en `{oops` niet.
+`[1,2]` zijn geldig, `not json` en `{oops` niet. De `::text`-cast is er zodat
+deze query blijft werken nadat de migratie al gedraaid heeft: `cleanup_undo_state`
+is dan al `jsonb`, en zonder cast bestaat de functie-aanroep dan niet meer.
 
 Is de telling niet nul, bekijk dan de rij. Is de inhoud echt geen JSON, zet
 hem dan op `NULL` - de kolom bevat alleen een momentopname voor het
