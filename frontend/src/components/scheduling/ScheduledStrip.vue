@@ -70,30 +70,28 @@ const items = computed(() => data.value?.items ?? []);
         <div :class="$style.actions">
           <span v-if="p.state === 'sending'" :class="$style.muted">Wordt nu verzonden...</span>
           <template v-if="p.state === 'scheduled'">
-            <button
-              type="button"
-              :class="$style.btn"
-              title="Bewerken (annuleert de planning en laadt de tekst terug in de composer)"
+            <nldd-icon-button
+              size="sm"
+              variant="neutral-transparent"
+              icon="pencil"
+              accessible-label="Bewerken (annuleert de planning en laadt de tekst terug in de composer)"
               @click="emit('edit', p)"
-            >
-              <nldd-icon name="pencil" size="16" />
-            </button>
-            <button
-              type="button"
-              :class="$style.btn"
-              title="Verzend nu"
+            />
+            <nldd-icon-button
+              size="sm"
+              variant="neutral-transparent"
+              icon="media-forward-end"
+              accessible-label="Verzend nu"
               @click="sendNow.mutate(p.id)"
-            >
-              <nldd-icon name="clock-arrow-counter-clockwise" size="16" />
-            </button>
-            <button
-              type="button"
-              :class="[$style.btn, $style.btnDanger]"
-              title="Annuleren"
+            />
+            <nldd-icon-button
+              :class="$style.danger"
+              size="sm"
+              variant="neutral-transparent"
+              icon="trash"
+              accessible-label="Annuleren"
               @click="cancel.mutate(p.id)"
-            >
-              <nldd-icon name="trash" size="16" />
-            </button>
+            />
           </template>
         </div>
       </li>
@@ -172,30 +170,16 @@ const items = computed(() => data.value?.items ?? []);
   gap: var(--primitives-space-4);
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: 0;
-  background: transparent;
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
+/* :host is inline-block, so it builds a line box around the 32px control and the
+   button renders 1px taller than it is. Same reason as in CardRow. */
+.actions > nldd-icon-button {
+  display: flex;
 }
 
-.btn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.btnDanger:hover:not(:disabled) {
-  color: var(--semantics-content-critical-color);
+/* A document rule cannot reach the shadow root, so the red-on-hover comes from
+   the component's own token. Resting stays neutral, as it is today. */
+.danger:hover {
+  --semantics-buttons-neutral-transparent-is-hovered-content-color: var(--semantics-content-critical-color);
 }
 
 .muted {

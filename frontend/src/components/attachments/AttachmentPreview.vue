@@ -17,6 +17,16 @@ import { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
 
 export type AttachmentKind = 'image' | 'video' | 'html' | 'pdf' | 'other';
 
+/** Icon per attachment kind. `image` is unreachable in practice - images go to
+ *  the thumbnail row, never to the file-card grid - but the map stays total. */
+export const ATTACHMENT_ICON: Record<AttachmentKind, string> = {
+  image: 'photo',
+  video: 'play',
+  html: 'code',
+  pdf: 'file-text',
+  other: 'file',
+};
+
 export function attachmentKind(att: MattermostAttachment): AttachmentKind {
   const mime = (att.mime_type || '').toLowerCase();
   if (att.kind === 'image' || mime.startsWith('image/')) return 'image';
@@ -81,13 +91,6 @@ function openAtIndex(index: number, e: MouseEvent) {
   props.onOpenImages?.(allImagesAsLightbox.value, index);
 }
 
-const ICONS: Record<AttachmentKind, string> = {
-  image: 'file-text',
-  video: 'media',
-  html: 'code',
-  pdf: 'file-text',
-  other: 'file',
-};
 const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
   video: 'Video',
   html: 'HTML',
@@ -215,7 +218,7 @@ function cardActionHint(att: MattermostAttachment): string {
         >
           <span :class="[$style.fileIcon, $style[`kind_${attachmentKind(att)}`]]">
             <nldd-icon
-              :name="ICONS[attachmentKind(att)]"
+              :name="ATTACHMENT_ICON[attachmentKind(att)]"
               size="16"
               aria-hidden="true"
             />

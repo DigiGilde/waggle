@@ -214,34 +214,29 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
     <div :class="$style.actions">
       <span v-if="isSending" :class="$style.muted">Wordt nu verzonden...</span>
       <template v-if="isPending">
-        <button
+        <nldd-icon-button
           v-if="!isNewMessage"
-          type="button"
-          :class="$style.btn"
-          aria-label="Bewerken"
-          title="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
+          size="sm"
+          variant="neutral-transparent"
+          icon="pencil"
+          accessible-label="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
           @click="emit('edit')"
-        >
-          <nldd-icon name="pencil" size="16" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          :class="$style.btn"
-          aria-label="Verzend nu"
-          title="Verzend nu"
+        />
+        <nldd-icon-button
+          size="sm"
+          variant="neutral-transparent"
+          icon="media-forward-end"
+          accessible-label="Verzend nu"
           @click="emit('sendNow')"
-        >
-          <nldd-icon name="clock-arrow-counter-clockwise" size="16" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          :class="[$style.btn, $style.btnDanger]"
-          aria-label="Annuleren"
-          title="Annuleren"
+        />
+        <nldd-icon-button
+          :class="$style.danger"
+          size="sm"
+          variant="neutral-transparent"
+          icon="trash"
+          accessible-label="Annuleren"
           @click="emit('cancel')"
-        >
-          <nldd-icon name="trash" size="16" aria-hidden="true" />
-        </button>
+        />
       </template>
       <button
         v-if="canRetry && !isNewMessage"
@@ -250,7 +245,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
         title="Opnieuw proberen (laad de tekst terug in de composer om opnieuw in te plannen)"
         @click="emit('edit')"
       >
-        <nldd-icon name="arrow-2-counter-clockwise" size="16" />
+        <nldd-icon name="arrow-clockwise" size="16" />
         <span :class="$style.btnLabel">Opnieuw</span>
       </button>
       <span
@@ -265,7 +260,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
         title="Zet terug naar concept (het bericht verschijnt weer onder Concepten)"
         @click="emit('restore')"
       >
-        <nldd-icon name="arrow-2-counter-clockwise" size="16" />
+        <nldd-icon name="arrow-clockwise" size="16" />
         <span :class="$style.btnLabel">Zet terug naar concept</span>
       </button>
     </div>
@@ -433,6 +428,12 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   align-items: center;
 }
 
+/* :host is inline-block, so it builds a line box around the 32px control and the
+   button renders 1px taller than it is. Same reason as in CardRow. */
+.actions > nldd-icon-button {
+  display: flex;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -462,8 +463,11 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   cursor: not-allowed;
 }
 
-.btnDanger:hover:not(:disabled) {
-  color: var(--semantics-content-critical-color);
+/* A document rule cannot reach the shadow root, so the red-on-hover comes from
+   the component's own token instead. Resting stays neutral: critical-transparent
+   would paint the trash red at rest, which it never was. */
+.danger:hover {
+  --semantics-buttons-neutral-transparent-is-hovered-content-color: var(--semantics-content-critical-color);
 }
 
 .muted {

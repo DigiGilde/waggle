@@ -1,0 +1,95 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import { ATTACHMENT_ICON } from '../components/attachments/AttachmentPreview.vue';
+
+import { ACTION_ICON, OUTBOX_SECTION_ICON, OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from './cardIcons';
+
+/**
+ * `<nldd-icon>` resolves a name through the registry or the alias table and
+ * renders nothing when it hits neither: no warning, no throw, an empty box.
+ * The `icon` field is typed `string`, so typecheck cannot see it either, and
+ * NLDD retires and renames icons inside 0.8.x patch releases - `media` was a
+ * valid name until the media-transport set gained its `media-` prefix.
+ *
+ * Same reasoning as nlddTokens.test.ts, for the other silent failure mode.
+ */
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SRC = resolve(HERE, '..');
+const ICON_DIR = resolve(
+  HERE,
+  '../../node_modules/@nldd/design-system/dist/components/content/icon',
+);
+
+function knownNames(): Set<string> {
+  const registry = readFileSync(join(ICON_DIR, 'icon-registry.js'), 'utf8');
+  const aliases = readFileSync(join(ICON_DIR, 'icon-aliases.js'), 'utf8');
+  return new Set([
+    ...[...registry.matchAll(/\['([a-z0-9-]+)',\s*"<svg/g)].map((m) => m[1]),
+    ...[...aliases.matchAll(/'([a-z0-9-]+)':\s*'[a-z0-9-]+'/g)].map((m) => m[1]),
+  ]);
+}
+
+function vueFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) out.push(...vueFiles(full));
+    else if (full.endsWith('.vue')) out.push(full);
+  }
+  return out;
+}
+
+/** Literal icon names in templates: `name` on an nldd-icon (the tag may span
+ *  lines, and attributes never contain `>`), and any `icon="…"` attribute.
+ *  Bound values (`:name`, `:icon`) are covered by the icon maps above. */
+function literalNamesInTemplates(): { name: string; where: string }[] {
+  const found: { name: string; where: string }[] = [];
+  for (const file of vueFiles(SRC)) {
+    const src = readFileSync(file, 'utf8');
+    const where = file.slice(SRC.length + 1);
+    for (const tag of src.matchAll(/<nldd-icon\b[^>]*>/g)) {
+      const name = tag[0].match(/\sname="([^"]+)"/)?.[1];
+      if (name) found.push({ name, where });
+    }
+    // The lookbehind drops `:icon` / `:empty-icon` bindings; their values are
+    // expressions, and the maps they read from are asserted above.
+    for (const attr of src.matchAll(/(?<=\s)[a-z-]*icon="([^"]+)"/g)) {
+      found.push({ name: attr[1], where });
+    }
+  }
+  return found;
+}
+
+describe('icon names resolve in the NLDD registry', () => {
+  const known = knownNames();
+
+  it('reads a registry and alias table that look sane', () => {
+    // Guards the regexes above: a parse that silently yields nothing would
+    // make every assertion below vacuous.
+    expect(known.size).toBeGreaterThan(300);
+    expect(known.has('play')).toBe(true);
+    expect(known.has('media')).toBe(false);
+  });
+
+  it.each([
+    ['STAGE_ICON', STAGE_ICON],
+    ['TRACK_ICON', TRACK_ICON],
+    ['ACTION_ICON', ACTION_ICON],
+    ['OVERVIEW_ICON', OVERVIEW_ICON],
+    ['OUTBOX_SECTION_ICON', OUTBOX_SECTION_ICON],
+    ['ATTACHMENT_ICON', ATTACHMENT_ICON],
+  ])('%s maps every concept to a real icon', (label, map) => {
+    const dead = Object.entries(map).filter(([, name]) => !known.has(name));
+    expect(dead, `${label} has names NLDD does not know`).toEqual([]);
+  });
+
+  it('every literal icon name in a template is a real icon', () => {
+    const dead = literalNamesInTemplates().filter(({ name }) => !known.has(name));
+    expect(dead).toEqual([]);
+  });
+});

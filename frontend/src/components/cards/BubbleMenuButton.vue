@@ -135,12 +135,14 @@ const clearAction = computed(() =>
   height: 24px;
   border: 0;
   background: transparent;
-  color: var(--semantics-content-secondary-color);
-  border-radius: var(--primitives-corner-radius-xs);
+  /* Same tokens nldd-icon-button variant="neutral-transparent" uses, so this
+     hand-rolled sibling keeps matching the swapped buttons beside it. */
+  color: var(--semantics-buttons-neutral-transparent-content-color);
+  border-radius: var(--semantics-controls-xs-corner-radius);
 }
 .iconBtn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
+  color: var(--semantics-buttons-neutral-transparent-is-hovered-content-color);
 }
 .iconBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 

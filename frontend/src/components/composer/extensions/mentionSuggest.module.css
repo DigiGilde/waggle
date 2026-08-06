@@ -119,26 +119,9 @@
   list-style: none;
 }
 
+/* Only placement: nldd-activity-indicator draws itself and handles
+   prefers-reduced-motion. */
 .spinner {
-  display: inline-block;
-  width: 0.85rem;
-  height: 0.85rem;
   margin-right: var(--primitives-space-8);
-  border: 2px solid var(--semantics-dividers-color);
-  border-top-color: var(--semantics-links-color);
-  border-radius: 50%;
-  animation: mention-spin 0.8s linear infinite;
   vertical-align: -0.1rem;
-}
-
-@keyframes mention-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
 }

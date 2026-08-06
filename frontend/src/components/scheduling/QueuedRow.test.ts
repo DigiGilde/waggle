@@ -32,6 +32,13 @@ function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
   };
 }
 
+// The three icon-only actions are nldd-icon-buttons: they carry their name on
+// accessible-label, and a `button[aria-label=...]` selector would match nothing
+// and quietly assert nothing.
+function iconBtn(label: string): string {
+  return `nldd-icon-button[accessible-label^="${label}"]`;
+}
+
 describe('QueuedRow state tag (stateTag prop)', () => {
   it('shows a state tag with the state label when stateTag is true', () => {
     const wrapper = mount(QueuedRow, {
@@ -125,18 +132,18 @@ describe('QueuedRow new-message rows', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost(), card: null },
     });
-    expect(wrapper.find('button[title^="Bewerken"]').exists()).toBe(false);
-    expect(wrapper.find('button[title="Verzend nu"]').exists()).toBe(true);
-    expect(wrapper.find('button[title="Annuleren"]').exists()).toBe(true);
+    expect(wrapper.find(iconBtn('Bewerken')).exists()).toBe(false);
+    expect(wrapper.find(iconBtn('Verzend nu')).exists()).toBe(true);
+    expect(wrapper.find(iconBtn('Annuleren')).exists()).toBe(true);
   });
 
-  it('icon-only pending buttons carry an accessible name (aria-label, not title-only)', () => {
+  it('icon-only pending buttons carry an accessible name', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost(), card: null },
     });
-    expect(wrapper.find('button[aria-label="Bewerken"]').exists()).toBe(true);
-    expect(wrapper.find('button[aria-label="Verzend nu"]').exists()).toBe(true);
-    expect(wrapper.find('button[aria-label="Annuleren"]').exists()).toBe(true);
+    expect(wrapper.find(iconBtn('Bewerken')).exists()).toBe(true);
+    expect(wrapper.find(iconBtn('Verzend nu')).exists()).toBe(true);
+    expect(wrapper.find(iconBtn('Annuleren')).exists()).toBe(true);
   });
 
   it('failed: offers "Zet terug naar concept" instead of the card retry', () => {

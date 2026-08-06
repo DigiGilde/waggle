@@ -11,7 +11,11 @@
 export const STAGE_ICON = {
   'doe-nu': 'flag',
   nieuw: 'sparkles',
-  backlog: 'inbox',
+  // Not 'inbox' (TRACK_ICON.inbox owns it, and both sit in one card menu) and
+  // not 'rectangle-stack', which at 16px is the same lidded box as file-box two
+  // rows below. The composer's task-list button shares this glyph, but the two
+  // never appear together.
+  backlog: 'check-list',
   'bubble-up': 'timer',
   voltooid: 'file-box',
   ongelezen: 'book',

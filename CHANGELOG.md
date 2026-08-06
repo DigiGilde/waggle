@@ -150,6 +150,15 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De knopjes op kaarten, in het kaartdetail en op de rijen van uitgaande post
+  zijn nu NLDD-knoppen in plaats van zelfgebouwde. Ze zijn overal even groot,
+  reageren hetzelfde op de muis en zijn met Tab allemaal bereikbaar.
+- Een paar iconen dragen nu het begrip dat ze bedoelen: een video-bijlage toonde
+  een leeg vakje en krijgt een afspeel-driehoek, "Verzend nu" een pijl naar het
+  eind in plaats van een terugdraaiende klok, en Backlog een eigen icoon zodat
+  het niet meer hetzelfde oogt als Inbox.
+- Een nieuwe test slaat alarm zodra een icoonnaam niet meer bestaat. Zo'n naam
+  faalde tot nu toe geruisloos: het icoon verdween, zonder melding waar dan ook.
 - De zwevende panelen (plannen, bron-pad, "Aan") krijgen hun kader zoals NLDD's
   eigen menu's dat doen: alleen schaduw en hoekstraal, geen extra haarlijn.
   Daardoor zien ze er niet langer anders uit dan de menu's ernaast.

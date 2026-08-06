@@ -90,8 +90,9 @@ function createDropdown(initial: DropdownState, accountId: string | null): Dropd
     li.className = cls;
     li.setAttribute('role', 'presentation');
     if (spinner) {
-      const sp = document.createElement('span');
+      const sp = document.createElement('nldd-activity-indicator');
       sp.className = dropdownStyles.spinner;
+      sp.setAttribute('size', '16');
       sp.setAttribute('aria-hidden', 'true');
       li.appendChild(sp);
     }

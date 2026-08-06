@@ -305,34 +305,28 @@ const isDimmed = computed(() => {
         >
         <div :class="$style.cardActions" :inert="isDemo">
           <template v-for="action in config.quickActions" :key="action.key">
-            <button
+            <nldd-icon-button
               v-if="action.show(buildCtx())"
-              type="button"
-              :class="$style.cardAction"
+              size="xs"
+              variant="neutral-transparent"
+              :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
+              :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
               :disabled="action.disabled(buildCtx())"
-              :title="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
-              :aria-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
               @click.stop="action.run(buildCtx())"
-            >
-              <nldd-icon
-                :name="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
-                size="16"
-              />
-            </button>
+            />
           </template>
           <BubbleMenuButton :card="card" variant="icon" />
-          <a
+          <nldd-icon-button
             v-if="meta.href"
+            size="xs"
+            variant="neutral-transparent"
+            icon="square-arrow-right-top"
+            accessible-label="Open in Mattermost"
             :href="meta.href"
             :target="scheme === 'https' ? '_blank' : undefined"
             :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
-            :class="$style.cardAction"
-            aria-label="Open in Mattermost"
-            title="Open in Mattermost"
             @click.stop
-          >
-            <nldd-icon name="square-arrow-right-top" size="16" />
-          </a>
+          />
         </div>
         </Hint>
       </header>
@@ -426,34 +420,28 @@ const isDimmed = computed(() => {
         >
         <div :class="$style.rowActions">
           <template v-for="action in config.quickActions" :key="action.key">
-            <button
+            <nldd-icon-button
               v-if="action.show(buildCtx())"
-              type="button"
-              :class="$style.rowAction"
+              size="xs"
+              variant="neutral-transparent"
+              :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
+              :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
               :disabled="action.disabled(buildCtx())"
-              :title="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
-              :aria-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
               @click.stop="action.run(buildCtx())"
-            >
-              <nldd-icon
-                :name="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
-                size="16"
-              />
-            </button>
+            />
           </template>
           <BubbleMenuButton :card="card" variant="icon" />
-          <a
+          <nldd-icon-button
             v-if="meta.href"
+            size="xs"
+            variant="neutral-transparent"
+            icon="square-arrow-right-top"
+            accessible-label="Open in Mattermost"
             :href="meta.href"
             :target="scheme === 'https' ? '_blank' : undefined"
             :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
-            :class="$style.rowAction"
-            title="Open in Mattermost"
-            aria-label="Open in Mattermost"
             @click.stop
-          >
-            <nldd-icon name="square-arrow-right-top" size="16" />
-          </a>
+          />
         </div>
         </Hint>
       </div>
@@ -544,29 +532,31 @@ const isDimmed = computed(() => {
   flex-shrink: 0;
 }
 
-.cardAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
-  text-decoration: none;
-}
-
-.cardAction:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
-.cardAction:disabled {
-  opacity: 0.5;
+/* The quick actions are not part of the card's click target, so the card's
+   pointer stops at the group. The token covers the href variant, whose shadow
+   <a> declares its own cursor from it. */
+.cardActions,
+.rowActions {
   cursor: default;
+  --semantics-controls-link-cursor: default;
 }
+
+/* neutral-transparent hard-codes a transparent hover background, so the plate is
+   painted on the host instead. display:flex first: the host is inline-block, so
+   it builds a 27px line box around a 24px control and the plate would overhang. */
+.cardActions > nldd-icon-button,
+.rowActions > nldd-icon-button {
+  display: flex;
+}
+
+.cardActions > nldd-icon-button:hover,
+.rowActions > nldd-icon-button:hover {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  border-radius: var(--semantics-controls-xs-corner-radius);
+}
+
+
+
 
 
 .metaRow {
@@ -699,23 +689,6 @@ const isDimmed = computed(() => {
   flex-shrink: 0;
 }
 
-.rowAction {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  background: transparent;
-  color: var(--semantics-content-secondary-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  text-decoration: none;
-}
-.rowAction:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-.rowAction:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .rowBody {
   /* Reading measure: prose stops at NLDD's 720px even when the card is wider. */

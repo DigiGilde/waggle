@@ -152,21 +152,14 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
           :server-url="serverBadge?.url"
         />
       </h2>
-      <a
+      <nldd-icon-button
         v-if="sourceLink"
-        :class="$style.iconButton"
+        variant="neutral-transparent"
+        icon="square-arrow-right-top"
+        :accessible-label="sourceLink.label"
         :href="sourceLink.href"
         :target="sourceLink.newTab ? '_blank' : undefined"
-        :rel="sourceLink.newTab ? 'noopener noreferrer' : undefined"
-        :title="sourceLink.label"
-        :aria-label="sourceLink.label"
-      >
-        <nldd-icon
-          name="square-arrow-right-top"
-          size="16"
-          aria-hidden="true"
-        />
-      </a>
+      />
     </template>
 
     <div :class="$style.body">
@@ -378,22 +371,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.iconButton {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: transparent;
-  border: 0;
-  padding: var(--primitives-space-4);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
-  text-decoration: none;
-}
-.iconButton:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
 }
 
 .body {
