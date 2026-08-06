@@ -48,7 +48,6 @@ import SendButton from './SendButton.vue';
 import TargetPicker from './TargetPicker.vue';
 import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
-import Field from '../Field.vue';
 import Modal from '../Modal.vue';
 
 const props = defineProps<{ open: boolean }>();
@@ -623,7 +622,8 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
           :class="$style.metaField"
         />
 
-        <Field label="Bericht">
+        <div :class="$style.messageField">
+          <span :class="$style.fieldLabel">Bericht</span>
           <MessageEditor
             :value="content"
             :tasks="true"
@@ -675,7 +675,7 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
               />
             </template>
           </MessageEditor>
-        </Field>
+        </div>
         <SavedIndicator :error="saveError" />
       </template>
     </div>
@@ -693,6 +693,17 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
 /* Server + "Aan" hold short values (a server / channel name), so cap them
    instead of stretching across the wide modal; the message field stays full
    width. align-items:stretch keeps them left-aligned at this width. */
+.messageField {
+  display: flex;
+  flex-direction: column;
+  gap: var(--primitives-space-4);
+}
+
+.fieldLabel {
+  color: var(--semantics-content-color);
+  font-weight: var(--primitives-font-weight-body-medium);
+}
+
 .metaField {
   max-width: 32rem;
 }

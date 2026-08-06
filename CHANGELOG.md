@@ -230,6 +230,9 @@ gedocumenteerd.
 - De drie composers (antwoord, nieuw bericht, notities) zien er nu hetzelfde uit:
   gelijke marge rond het invoerveld, en alle knoppen in de werkbalk even hoog.
   De verzendknop was als enige groter dan de rest.
+- De composer tekent zijn eigen kader. Antwoord, nieuw bericht en notities
+  declareerden dat alle drie zelf, wat de enige reden was dat ze uit elkaar
+  konden lopen.
 
 ## [v2026.7.24]
 

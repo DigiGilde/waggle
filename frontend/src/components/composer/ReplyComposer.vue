@@ -363,16 +363,6 @@ function onPaste(e: ClipboardEvent): void {
 // Drag-and-drop via the shared composable (one implementation for both
 // composers). Destructured so `isDraggingFile` unwraps in the template.
 const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToCap);
-
-function handleWrapperClick(e: MouseEvent): void {
-  // Leave clicks on buttons, the link-bar field, or the toolbar alone -- they
-  // manage their own focus and must not be hijacked back into the editor.
-  if ((e.target as HTMLElement).closest('button, input, [role="toolbar"]')) return;
-  // Focus the contenteditable so a click somewhere in the composer padding
-  // also puts the cursor in the editor (like in notes).
-  const pm = (e.currentTarget as HTMLElement).querySelector<HTMLElement>('[contenteditable="true"]');
-  if (pm && document.activeElement !== pm) pm.focus();
-}
 </script>
 
 <template>
@@ -413,17 +403,11 @@ function handleWrapperClick(e: MouseEvent): void {
   <!-- Composer view -->
   <div
     v-else
-    :class="[$style.wrapper, 'field-box']"
+    :class="$style.wrapper"
     :data-state="state"
     v-on="dropzoneEvents"
-    @click="handleWrapperClick"
     @paste="onPaste"
   >
-    <AttachmentDropOverlay v-if="isDraggingFile" />
-    <ScheduledStrip
-      :card-id="cardId"
-      @edit="handleEdit"
-    />
     <MessageEditor
       ref="editorRef"
       :value="draft.text.value"
@@ -436,6 +420,14 @@ function handleWrapperClick(e: MouseEvent): void {
       @submit="handleSend"
       @attach="handleFilePick"
     >
+      <template #above>
+        <AttachmentDropOverlay v-if="isDraggingFile" />
+        <ScheduledStrip
+          :card-id="cardId"
+          @edit="handleEdit"
+        />
+      </template>
+
       <template #between>
         <AttachmentChipList
           :files="files"
@@ -499,17 +491,12 @@ function handleWrapperClick(e: MouseEvent): void {
 </template>
 
 <style module>
+/* Behaviour only: the drop target and the paste/state hooks. The frame is
+   MessageEditor's, so it cannot drift from the other composers. */
 .wrapper {
-  /* Border, radius, background and the focus-within glow come from the shared
-     `.field-box` (styles/base.css); this keeps only the layout + drop-target. */
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--primitives-space-4);
-  /* Equal inset on all sides (top = left = right); the text inset is finished
-     off by .md-prose's own small padding. */
-  padding: var(--primitives-space-4);
-  min-height: 96px;
 }
 
 .wrapper[data-state='sending'] :global(.ProseMirror) {

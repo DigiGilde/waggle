@@ -82,11 +82,23 @@ function onKeyDown(e: KeyboardEvent): void {
 function focus(): void {
   editor.value?.chain().focus().run();
 }
+
+// The whole box behaves like one input: a click on its padding lands in the
+// editor. Clicks on a real control inside it are left alone.
+function handleBoxClick(e: MouseEvent): void {
+  const t = e.target as HTMLElement | null;
+  if (!t || t.closest('button, a, input, textarea, [contenteditable], nldd-button, nldd-icon-button')) return;
+  focus();
+}
 defineExpose({ focus });
 </script>
 
 <template>
-  <div :class="$style.editor">
+  <div
+    :class="[$style.editor, 'field-box']"
+    @click="handleBoxClick"
+  >
+    <slot name="above" />
     <MarkdownEditor
       :value="value"
       :on-change="(md: string) => emit('change', md)"
@@ -129,10 +141,14 @@ defineExpose({ focus });
 </template>
 
 <style module>
+/* The composer owns its own frame: border, radius and focus glow come from the
+   shared `.field-box`, the padding from here. Consumers used to declare this
+   themselves, which is how the three composers drifted apart. */
 .editor {
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-4);
+  padding: var(--primitives-space-4);
 }
 
 .editor :global(.ProseMirror) {
