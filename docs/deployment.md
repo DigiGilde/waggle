@@ -68,8 +68,11 @@ is gekoppeld aan precies die commit/tag. Deployen gebeurt **alleen** in
 Migraties draaien bij het opstarten van de backend, dus tijdens een rolling
 update commit de nieuwe pod zijn `upgrade head` terwijl de oude nog verkeer
 afhandelt. Voor een additieve migratie is dat prima. Verandert een migratie een
-**bestaand kolomtype**, dan niet: het oude image leest de database dan door zijn
-eigen, inmiddels onjuiste aannames heen.
+**bestaand kolomtype**, dan is het de vraag: het oude image leest de database
+dan door zijn eigen, inmiddels onjuiste aannames heen. Of dat misgaat hangt van
+het type af - de jsonb-sectie hieronder is een geval waarin acht van de negen
+kolommen wél veilig zijn. Ga er dus niet vanuit dat elk typewijziging-verhaal
+hetzelfde loopt; zoek per migratie uit welke casts Postgres zelf toepast.
 
 De uuid-migratie is daar het voorbeeld van. Zodra de kolommen `uuid` zijn, leest
 het vorige image ze als `uuid`-objecten in `str`-velden: `GET /api/cards` geeft
@@ -139,10 +142,12 @@ nieuwe image start.**
 onderscheid tussen `json` en `jsonb`: beide komen als platte tekst binnen (het
 `jsonb`-versiebyte haalt de driver er al af), en SQLAlchemy doet er hetzelfde
 `json.loads`/`json.dumps` overheen ongeacht welk van de twee de kolom is.
-Schrijven werkt ook: SQLAlchemy's `JSON`-type zet geen bind-cast in de SQL, en
-zelfs mét cast staat `json` naar `jsonb` als *assignment cast* in `pg_cast`, dus
-Postgres past hem vanzelf toe. `text` versus onbegrensde `varchar` is helemaal
-hetzelfde type op de schijf.
+Schrijven werkt ook, maar niet omdat er geen cast in de SQL staat: SQLAlchemy's
+`JSON`-type zet er wel degelijk één (`$n::JSON`). Het werkt omdat `json` naar
+`jsonb` als *assignment cast* in `pg_cast` staat, dus Postgres past hem vanzelf
+toe. Om dezelfde reden werkt `varchar` tegen een `text`-kolom: dat is zelfs een
+*implicit* cast. Dat de twee op de schijf hetzelfde zijn helpt hier niet - het
+gaat om wat `pg_cast` toestaat.
 
 **Niet rolling-safe: `cards.cleanup_undo_state`.** Die ging van `varchar` naar
 `jsonb`, en dat is een ander verhaal dan de zes hierboven. Het oude model
@@ -163,13 +168,17 @@ backend/waggle/models`) tegen een database op deze branch:
   in. Tijdens een rolling window betekent dat: elke sync-tick die een nieuw
   Mattermost-bericht opslaat faalt, voor elke gebruiker.
 - **UPDATE van de kolom faalt** met dezelfde fout.
-- **Lezen faalt stil**: de driver geeft nu een `dict`, de oude
-  `json.loads(...)` daarop gooit een `TypeError`, en de oude code slikt die in
-  en gaat verder met een lege momentopname. Ongedaan maken herstelt dan niets.
+- **Lezen faalt stil, en herstelt verkeerd**: de driver geeft nu een `dict`, de
+  oude `json.loads(...)` daarop gooit een `TypeError`, en de oude code slikt die
+  in en gaat verder met een lege momentopname. Ongedaan maken doet dan niet
+  niets - het schrijft de defaults: de kaart gaat naar de inbox en verliest
+  `started_at` en `completed_at`. Een gelezen leeslijst-kaart komt zo in de
+  inbox terug.
 
 **Tweede, losstaande reden.** `ALTER TABLE cards ALTER COLUMN ... TYPE jsonb`
 neemt een `ACCESS EXCLUSIVE`-lock en herschrijft de tabel, en niets zet een
-`lock_timeout` (`waggle/sync_runner.py:273`). Bij een rolling update sluit de
+`lock_timeout` (de `command.upgrade` in `waggle/sync_runner.py`, `_run_migrations`).
+Bij een rolling update sluit de
 migratie aan in de rij achter de openstaande transacties van de oude pod, en
 blokkeert intussen *alle* toegang tot `cards`. Ook zonder de cast-fout hierboven
 zou een rolling update dus geen goed idee zijn.
@@ -246,11 +255,6 @@ andere zes moet de inhoud gerepareerd worden.
 **Gevolg na de migratie:** deze kolommen kunnen een `\u0000` daarna ook niet
 meer *opslaan*. Een Mattermost-bericht met een NUL erin verandert een
 kaart-sync die eerst gewoon slaagde in een blijvende schrijffout.
-
-Is de telling niet nul, bekijk dan de rij. Is de inhoud echt geen JSON, zet
-hem dan op `NULL` - de kolom bevat alleen een momentopname voor het
-tien-seconden-ongedaan-maken-venster, dus het verlies van die ene rij is
-onschadelijk.
 
 #### Een oudere export terugzetten: tijdstippen hebben een `Z` nodig
 

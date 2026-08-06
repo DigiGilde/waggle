@@ -12,8 +12,12 @@ gedocumenteerd.
   ze naast elkaar draaien, krijgt elke gebruiker foutmeldingen van de oude
   versie.
 - **Terugdraaien kan niet meer zodra de migratie is uitgevoerd.**
-- Draai de controlequery uit `docs/deployment.md` vooraf. Vindt die iets, ruim
-  dat op vóór de deploy - de migratie stopt er anders op.
+- Draai de twee controlequery's uit `docs/deployment.md` vooraf (identifiers en
+  JSON-kolommen). Vindt een van beide iets, ruim dat op vóór de deploy - de
+  migratie stopt er anders op.
+- **Een Mattermost-bericht met een NUL-teken erin blokkeert voortaan de sync van
+  die kaart.** `jsonb` kan zo'n teken niet opslaan waar de oude `json`-kolom dat
+  wel deed.
 - **Een export uit een oudere versie kan geweigerd worden bij het
   terugzetten.** Een bundel die op een SQLite-installatie is gemaakt bevat
   tijdstippen zonder tijdzone; de import weigert die nu met
