@@ -1,9 +1,8 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 
 import { MAX_VISIBLE_ATTACHMENTS } from '../../src/components/attachments/attachmentLimits';
 import { login } from './fixtures/login';
 
-const BASE_URL = `http://127.0.0.1:${process.env.WAGGLE_E2E_PORT ?? '18190'}`;
 
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
@@ -81,7 +80,7 @@ function dbId(bundleId: string): string {
 }
 
 async function seedAllCards(request: import('@playwright/test').APIRequestContext): Promise<void> {
-  const loginResp = await request.post(`${BASE_URL}/api/auth/login`, {
+  const loginResp = await request.post(`/api/auth/login`, {
     headers: { 'Content-Type': 'application/json' },
   });
   if (!loginResp.ok()) {
@@ -113,7 +112,7 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
     },
   };
 
-  const importResp = await request.post(`${BASE_URL}/api/me/import`, {
+  const importResp = await request.post(`/api/me/import`, {
     data: { mode: 'merge', bundle, apply_settings: [] },
     headers: {
       'Content-Type': 'application/json',
@@ -124,7 +123,7 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
     throw new Error(`Import failed: ${importResp.status()} ${await importResp.text()}`);
   }
 
-  const listResp = await request.get(`${BASE_URL}/api/cards?limit=200`, {
+  const listResp = await request.get(`/api/cards?limit=200`, {
     headers: { Cookie: sessionCookie },
   });
   if (!listResp.ok()) {
@@ -143,12 +142,12 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
 
 // Wipes seeded cards so this spec doesn't pollute the shared test DB.
 async function wipeAllCards(request: import('@playwright/test').APIRequestContext): Promise<void> {
-  const loginResp = await request.post(`${BASE_URL}/api/auth/login`, {
+  const loginResp = await request.post(`/api/auth/login`, {
     headers: { 'Content-Type': 'application/json' },
   });
   if (!loginResp.ok()) return;
   const sessionCookie = (loginResp.headers()['set-cookie'] ?? '').split(';')[0];
-  await request.post(`${BASE_URL}/api/me/import`, {
+  await request.post(`/api/me/import`, {
     data: {
       mode: 'replace',
       bundle: {

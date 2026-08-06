@@ -7,7 +7,7 @@
  * a resolved one becomes a clickable name that opens a profile card, an
  * unknown user stays literal, and @here is recognizable but non-interactive.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';

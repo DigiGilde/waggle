@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 
 /**
  * The document font comes from one `body` rule in base.css, fed by a chain of

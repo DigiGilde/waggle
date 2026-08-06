@@ -2,7 +2,7 @@
 // thread scrolls as one, nothing pinned, replies reachable. The e2e env has
 // no Mattermost account, so /api/mm/thread is stubbed (same approach as
 // mention-autocomplete.spec.ts).
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
 test('long root message keeps the thread scrollable and readable', async ({ page }) => {

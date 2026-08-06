@@ -167,6 +167,13 @@ gedocumenteerd.
 - Een nieuwe test slaat alarm zodra een NLDD-component zijn padding weer op de
   buitenkant zet. Onze CSS-reset zou die dan stilzwijgend weghalen, en dat is
   aan niets te zien.
+- CI is sneller: de e2e-job bouwde de frontend twee keer (de eerste build werd
+  weggegooid) en typecheckte opnieuw wat de frontend-job al deed. De
+  backend-suite draait op een vast aantal workers in plaats van `-n auto`, dat
+  de cores van de hele host claimde en naast een tweede CI-run tot tienvoudige
+  looptijden leidde.
+- De e2e-tests draaien parallel: elke Playwright-worker krijgt een eigen
+  backend en database, zodat ze elkaars data niet zien. Lokaal 76s -> 25s.
 - Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
   database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
 - Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één

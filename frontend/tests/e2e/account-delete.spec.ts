@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
 
 const SYNTHETIC_EMAIL = 'dev@waggle.local';

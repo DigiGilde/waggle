@@ -7,7 +7,7 @@
  * link-bar. The e2e backend has no Mattermost account, so the reply POST is
  * stubbed to capture the outgoing message body.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';

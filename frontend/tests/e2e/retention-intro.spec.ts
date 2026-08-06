@@ -8,7 +8,8 @@
  * playwright.config.ts does not remap Playwright's testIdAttribute - so this
  * spec queries them via a plain attribute locator rather than getByTestId.
  */
-import { expect, type Page, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 
 import { login } from './fixtures/login';
 

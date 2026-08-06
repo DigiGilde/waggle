@@ -6,7 +6,7 @@
  * Rendered on /leeslijst, which shows both a SortableSection ("Nog te lezen")
  * and the QueuedSection when a future-scheduled outgoing post exists.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';

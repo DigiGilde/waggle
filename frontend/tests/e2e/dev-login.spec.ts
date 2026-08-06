@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 
 test.describe('Dev-login button', () => {
   test('primary Inloggen button and dev button are both visible on login page', async ({

@@ -13,7 +13,7 @@
  * are then seeded on that card through their own REST endpoints.
  */
 import type { APIRequestContext } from '@playwright/test';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 
 import { findCardIdBySourceId, login } from './fixtures/login';
 

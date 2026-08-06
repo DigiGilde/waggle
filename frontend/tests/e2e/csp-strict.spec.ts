@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
 
 // Smoke-check that no CSP `style-src` violation fires while exercising the

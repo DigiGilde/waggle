@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';

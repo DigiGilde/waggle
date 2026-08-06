@@ -18,8 +18,10 @@ PORT="${WAGGLE_E2E_PORT:-18190}"
 # VITE_DEV_LOGIN=1: de e2e-suite test de dev-login-knop, die alleen in
 # opt-in builds bestaat (prod-build shaket 'm eruit). Zonder dit faalt
 # dev-login.spec.ts.
+# build:app = vite zonder vue-tsc: serven vraagt geen typecheck, en op CI
+# doet frontend-test die al.
 if [ ! -d "$REPO_ROOT/frontend/dist" ] || [ -z "${SKIP_FRONTEND_BUILD:-}" ]; then
-  (cd "$REPO_ROOT/frontend" && VITE_DEV_LOGIN=1 npm run build >/dev/null 2>&1)
+  (cd "$REPO_ROOT/frontend" && VITE_DEV_LOGIN=1 npm run build:app >/dev/null 2>&1)
 fi
 
 # Prefer uv from PATH, fall back to home-local install used by the CI runner.

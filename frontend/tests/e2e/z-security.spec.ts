@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 
 test.describe('Security tests', () => {
   test('api vereist auth-cookie op alle protected endpoints', async ({ request }) => {

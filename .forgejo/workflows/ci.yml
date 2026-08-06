@@ -128,10 +128,14 @@ jobs:
         # fail_under=100 lives in pyproject.toml [tool.coverage.report].
         # Each xdist worker owns a test_gwN schema (tests/conftest.py), so
         # parallel runs do not see each other's tables.
+        #
+        # Fixed worker count, not `-n auto`: auto reads the host's core count,
+        # and jobs from sibling CI runs share that host. Two `auto` runs
+        # oversubscribe it and the suite goes from ~95s to ~900s.
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
         run: |
-          uv run pytest -n auto -v --tb=short \
+          uv run pytest -n 6 -v --tb=short \
             --cov=waggle --cov-report=term --cov-report=xml \
             --junitxml=junit.xml
 
@@ -274,7 +278,10 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Build frontend (needed by start-stack.sh)
-        run: npm run build
+        # VITE_DEV_LOGIN=1 must match what start-stack.sh would build, or
+        # SKIP_FRONTEND_BUILD below hands the suite a build without the
+        # dev-login button and dev-login.spec.ts fails.
+        run: VITE_DEV_LOGIN=1 npm run build:app
 
       - name: Run Playwright e2e tests
         # Pick a port unique to this job so concurrent CI runs (the runner
@@ -286,6 +293,7 @@ jobs:
           PGPORT: ${{ env.PG_PORT }}
           PGUSER: waggle
           PGPASSWORD: waggle
+          SKIP_FRONTEND_BUILD: '1'
         run: WAGGLE_E2E_PORT=$((18000 + RANDOM % 1000)) npx playwright test
 
       - name: Upload the Playwright report when e2e fails

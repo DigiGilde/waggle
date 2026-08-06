@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -32,16 +32,17 @@ test('encrypted export roundtrip via UI produces valid AES-256-GCM bundle', asyn
   const recoveryKey = (await keyOutput.textContent()) ?? '';
   expect(recoveryKey.trim().length).toBe(44); // URL-safe base64 of 32 bytes
 
-  // Click "Kopieer naar klembord". In headless Chromium the clipboard API may
-  // fail silently (no permissions), so the checkbox might not be auto-checked.
-  // We click the copy button for coverage, then manually check the checkbox.
-  const copyBtn = modal.getByRole('button', { name: /kopieer naar klembord/i });
-  await copyBtn.click();
-
-  // Manually check the confirmation checkbox in case clipboard was denied.
+  // Tick the confirmation before touching the copy button: handleCopy() also
+  // ticks it, from the continuation of an async clipboard write. Clicking while
+  // that write is in flight toggles the box back off.
   const confirmCheckbox = modal.getByRole('checkbox', { name: /ik heb de herstelcode opgeslagen/i });
   await confirmCheckbox.check();
   await expect(confirmCheckbox).toBeChecked({ timeout: 2000 });
+
+  // Click "Kopieer naar klembord" for coverage; it only ever ticks the box.
+  const copyBtn = modal.getByRole('button', { name: /kopieer naar klembord/i });
+  await copyBtn.click();
+  await expect(confirmCheckbox).toBeChecked();
 
   // Intercept the download triggered by "Download bestand".
   const downloadPromise = page.waitForEvent('download');

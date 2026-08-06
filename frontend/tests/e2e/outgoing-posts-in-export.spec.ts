@@ -9,7 +9,7 @@
  * Seeding approach: API-first (PUT draft after importing a card bundle).
  * The Playwright request fixture reuses the session cookie from the page.
  */
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
