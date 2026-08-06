@@ -1,5 +1,7 @@
 """Settings service."""
 
+import uuid
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +24,7 @@ class _Keep:
 KEEP = _Keep()
 
 
-async def get_settings_row(session: AsyncSession, user_id: str) -> SettingsRow:
+async def get_settings_row(session: AsyncSession, user_id: uuid.UUID) -> SettingsRow:
     """Fetch this user's settings row, creating with defaults if absent."""
     row = (
         await session.execute(select(SettingsRow).where(SettingsRow.user_id == user_id))
@@ -36,7 +38,7 @@ async def get_settings_row(session: AsyncSession, user_id: str) -> SettingsRow:
 
 async def update_settings(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     sync_interval_seconds: int | None = None,
     theme: str | None = None,
     open_links_in_desktop_app: bool | None = None,
@@ -59,7 +61,7 @@ async def update_settings(
     return row
 
 
-async def mark_hint_seen(session: AsyncSession, user_id: str, key: str) -> SettingsRow:
+async def mark_hint_seen(session: AsyncSession, user_id: uuid.UUID, key: str) -> SettingsRow:
     """Append `key` to the user's seen-hints list (idempotent). Reassign a new
     list so SQLAlchemy detects the JSON change."""
     if key not in KNOWN_HINT_KEYS:
@@ -72,7 +74,7 @@ async def mark_hint_seen(session: AsyncSession, user_id: str, key: str) -> Setti
     return row
 
 
-async def reset_hints_seen(session: AsyncSession, user_id: str) -> SettingsRow:
+async def reset_hints_seen(session: AsyncSession, user_id: uuid.UUID) -> SettingsRow:
     """Clear the user's seen-hints list so every one-time hint shows again."""
     row = await get_settings_row(session, user_id)
     if row.hints_seen:

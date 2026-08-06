@@ -7,6 +7,7 @@ in its full context, with a marker on the post that was originally saved.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -111,7 +112,7 @@ def _extract_attachments(post: dict[str, Any]) -> list[dict[str, Any]]:
 
 @router.get("/thread/{card_id}")
 async def mm_thread(
-    card_id: str,
+    card_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],

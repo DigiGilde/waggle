@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+import uuid
 from collections import deque
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -132,7 +133,7 @@ async def _cleanup_interrupted_logs() -> None:
         )
 
 
-async def _sync_one_account(account_id: str) -> None:
+async def _sync_one_account(account_id: uuid.UUID) -> None:
     """Run sync for one account; update its sync-state regardless of success."""
     from .models import ConnectedAccount
     from .services import account_service
@@ -190,7 +191,7 @@ async def _sync_tick_loop() -> None:
         await asyncio.sleep(30)
 
 
-async def trigger_provider_sync(user_id: str, provider: str) -> None:
+async def trigger_provider_sync(user_id: uuid.UUID, provider: str) -> None:
     """Manual one-shot sync for a specific user + provider (called from API route)."""
     settings = get_settings()
     secret = settings.secret_key.get_secret_value()
@@ -208,7 +209,7 @@ async def trigger_provider_sync(user_id: str, provider: str) -> None:
             log.exception("manual_sync_failed", user_id=user_id, provider=provider, error=str(e))
 
 
-async def trigger_account_sync(user_id: str, account_id: str) -> None:
+async def trigger_account_sync(user_id: uuid.UUID, account_id: uuid.UUID) -> None:
     """Manual one-shot sync of a single connected server (per-row button).
 
     Scoped to user_id so a request can never sync someone else's account.

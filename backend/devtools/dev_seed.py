@@ -23,7 +23,7 @@ from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_setti
 from waggle.crypto import encrypt_token
 from waggle.db import session_scope
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
-from waggle.models.base import new_uuid, utcnow
+from waggle.models.base import utcnow
 from waggle.models.outgoing_post import (
     STATE_CANCELLED,
     STATE_DRAFT,
@@ -241,7 +241,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -261,7 +261,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -281,7 +281,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -302,7 +302,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -324,7 +324,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -346,7 +346,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -368,7 +368,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -390,7 +390,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         author = _AUTHORS[n % len(_AUTHORS)]
         sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
         card = Card(
-            id=new_uuid(),
+            id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
@@ -615,7 +615,7 @@ async def _seed_persona(
     await session.flush()
 
     now = utcnow()
-    account_id: str | None = None
+    account_id: uuid.UUID | None = None
     if with_account:
         host = email.split("@")[0]
         account = ConnectedAccount(
@@ -644,7 +644,7 @@ async def _seed_persona(
         track = "reading_list" if n < reading else "inbox"
         session.add(
             Card(
-                id=new_uuid(),
+                id=uuid.uuid4(),
                 user_id=uid,
                 account_id=account_id,
                 source="mattermost",
@@ -737,7 +737,7 @@ _DRAFT_AGES = {
 }
 
 
-async def _age_primary_drafts(session: AsyncSession, user_id: str) -> None:
+async def _age_primary_drafts(session: AsyncSession, user_id: uuid.UUID) -> None:
     now = utcnow()
     rows = list(
         (

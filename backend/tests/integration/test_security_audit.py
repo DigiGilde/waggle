@@ -61,7 +61,7 @@ def _signed_cookie(user, oidc_session) -> str:
     settings = get_settings()
     return sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": user.id, "oidc_session_id": oidc_session.id},
+        {"user_id": str(user.id), "oidc_session_id": str(oidc_session.id)},
     )
 
 
@@ -277,7 +277,7 @@ async def test_me_export_rejects_mismatched_oidc_session(client, session) -> Non
     settings = get_settings()
     forged = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": sam.id, "oidc_session_id": noor_oidc.id},  # sam's id + noor's session
+        {"user_id": str(sam.id), "oidc_session_id": str(noor_oidc.id)},  # sam's id + noor's session
     )
     client.cookies.set("waggle_session", forged)
     r = await client.post("/api/me/export", json={"encrypt": False})
@@ -303,7 +303,7 @@ async def test_me_accept_terms_rejects_missing_oidc_session(client, session) -> 
     settings = get_settings()
     old_style = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": sam.id},  # missing oidc_session_id
+        {"user_id": str(sam.id)},  # missing oidc_session_id
     )
     client.cookies.set("waggle_session", old_style)
     r = await client.post("/api/me/accept-terms", json={"version": 1})

@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import (
     ExpiredSessionError,
     InvalidSessionError,
+    session_uuid,
     sign_session,
     verify_session,
     verify_session_with_iat,
@@ -265,7 +266,7 @@ async def callback(
     )
     await session.commit()
 
-    cookie_payload = {"user_id": user.id, "oidc_session_id": oidc_session.id}
+    cookie_payload = {"user_id": str(user.id), "oidc_session_id": str(oidc_session.id)}
     cookie_value = sign_session(settings.secret_key.get_secret_value(), cookie_payload)
 
     # Determine redirect target: new users go to /welkom (terms page), others to /.
@@ -305,11 +306,11 @@ async def logout(
     Mirrors DELETE /api/me.
     """
     payload = _session_payload
-    oidc_session_id = payload.get("oidc_session_id")
+    oidc_session_id = session_uuid(payload.get("oidc_session_id"))
 
     keycloak_end_session_url: str | None = None
 
-    if oidc_session_id:
+    if oidc_session_id is not None:
         result = await session.execute(select(OidcSession).where(OidcSession.id == oidc_session_id))
         oidc_session = result.scalar_one_or_none()
 
@@ -494,10 +495,10 @@ async def me(
         _maybe_renew_session_cookie(response, settings, payload, signed_at)
         return result
 
-    user_id = payload.get("user_id")
-    oidc_session_id = payload.get("oidc_session_id")
+    user_id = session_uuid(payload.get("user_id"))
+    oidc_session_id = session_uuid(payload.get("oidc_session_id"))
 
-    if not user_id or not oidc_session_id:
+    if user_id is None or oidc_session_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session payload"
         )

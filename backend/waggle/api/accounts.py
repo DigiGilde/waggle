@@ -1,5 +1,6 @@
 """ConnectedAccount endpoints (multi-server: one row per provider+server)."""
 
+import uuid
 from typing import Annotated, Literal, cast
 
 import structlog
@@ -140,7 +141,7 @@ async def create_account(
 @router.put("/{account_id}")
 async def update_account(
     request: Request,
-    account_id: str,
+    account_id: uuid.UUID,
     body: AccountUpdate,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -188,7 +189,7 @@ async def update_account(
 @router.delete("/{account_id}")
 async def delete_account(
     request: Request,
-    account_id: str,
+    account_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],

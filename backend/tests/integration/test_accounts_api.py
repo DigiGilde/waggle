@@ -1,5 +1,7 @@
 """Integration tests for the multi-server accounts endpoints."""
 
+import uuid
+
 import pytest
 
 from waggle.crypto import decrypt_token
@@ -268,7 +270,7 @@ async def test_update_account_nothing_to_update_returns_400(logged_in_client, mo
 
 
 async def test_update_unknown_account_returns_404(logged_in_client) -> None:
-    r = await logged_in_client.put("/api/accounts/nope", json={"label": "x"})
+    r = await logged_in_client.put(f"/api/accounts/{uuid.uuid4()}", json={"label": "x"})
     assert r.status_code == 404
 
 
@@ -308,7 +310,7 @@ async def test_delete_account_purges_returned_refs_best_effort(
 
     monkeypatch.setattr(accounts_module, "delete_ref", fake_delete_ref)
 
-    r = await logged_in_client.delete("/api/accounts/whatever")
+    r = await logged_in_client.delete(f"/api/accounts/{uuid.uuid4()}")
     assert r.status_code == 200
     assert r.json()["deleted"] is True
     assert purged == ["ref-ok"]  # ref-boom raised and was swallowed

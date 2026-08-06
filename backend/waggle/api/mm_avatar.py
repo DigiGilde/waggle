@@ -6,6 +6,7 @@ Proxies avatars/files via the linked MM token so the frontend never has to.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Annotated
 from urllib.parse import quote, unquote
 
@@ -73,7 +74,7 @@ _HTML_PREVIEW_CSP = (
 
 
 async def _require_mm_account(
-    session: AsyncSession, settings: Settings, user_id: str, account_id: str
+    session: AsyncSession, settings: Settings, user_id: uuid.UUID, account_id: uuid.UUID
 ) -> tuple[str, str]:
     """Return (base_url, decrypted_token) for the given MM account, or raise.
 
@@ -166,7 +167,7 @@ def _extract_upstream_filename(headers: httpx.Headers) -> str | None:
 @router.get("/avatar/{user_id}")
 async def mm_avatar(
     user_id: str,
-    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    account_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
@@ -218,7 +219,7 @@ async def mm_avatar(
 @router.get("/file/{file_id}")
 async def mm_file(
     file_id: str,
-    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    account_id: uuid.UUID,
     request: Request,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -295,7 +296,7 @@ async def mm_file(
 async def mm_file_named(
     file_id: str,
     display_name: str,
-    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    account_id: uuid.UUID,
     request: Request,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -321,7 +322,7 @@ async def mm_file_named(
 @router.get("/emoji/name/{emoji_name}")
 async def mm_custom_emoji(
     emoji_name: str,
-    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    account_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],

@@ -6,6 +6,7 @@ A rollback erases both, which is what the spec requires (no event for
 failed/rolled-back imports).
 """
 
+import uuid
 from datetime import timedelta
 from typing import Any, cast
 
@@ -38,7 +39,7 @@ async def emit_event(
     event_type: str,
     detail: dict[str, Any] | None = None,
     *,
-    user_id: str | None = None,
+    user_id: uuid.UUID | None = None,
     ip_hash: str | None = None,
 ) -> AuditEvent:
     if event_type not in VALID_EVENT_TYPES:

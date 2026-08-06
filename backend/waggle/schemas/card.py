@@ -1,5 +1,6 @@
 """Pydantic schemas for Card endpoints."""
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -12,8 +13,8 @@ CardTrackLiteral = Literal["inbox", "reading_list"]
 
 
 class CardRead(BaseModel):
-    id: str
-    account_id: str | None
+    id: uuid.UUID
+    account_id: uuid.UUID | None
     source: Literal["mattermost"]
     source_id: str
     track: CardTrackLiteral

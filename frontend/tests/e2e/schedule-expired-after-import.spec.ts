@@ -26,8 +26,8 @@ test('schedule-expired post becomes failed after import and API confirms cancell
   // Bundle ids are placeholders for FK-resolution inside the bundle; the
   // import-service generates fresh UUIDs for both Card.id and OutgoingPost.id
   // so we look up by source_id (card) and content-match (post) afterwards.
-  const bundleCardId = 'e2e-card-sched-' + process.pid;
-  const bundlePostId = 'e2e-post-sched-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
+  const bundlePostId = crypto.randomUUID();
   const sourceId = 'e2e-src-' + process.pid;
   const postContent = 'Scheduled reply that is now overdue ' + process.pid;
   const pastDate = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();

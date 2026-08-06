@@ -1,5 +1,7 @@
 """Integration tests for /api/cards/{id}/draft and /api/outgoing-files."""
 
+import uuid
+
 import pytest
 from httpx import AsyncClient
 
@@ -68,7 +70,7 @@ async def test_draft_put_creates_then_get_returns_it(
     )
     assert r.status_code == 200, r.text
     body = r.json()
-    assert body["card_id"] == card.id
+    assert body["card_id"] == str(card.id)
     assert body["content"] == "hello"
     assert body["files"] == []
 
@@ -105,7 +107,7 @@ async def test_draft_delete_removes_it(logged_in_client: AsyncClient, session, u
 
 @pytest.mark.asyncio
 async def test_draft_404_for_missing_card(logged_in_client: AsyncClient):
-    r = await logged_in_client.put("/api/cards/no-such-card/draft", json={"content": "hi"})
+    r = await logged_in_client.put(f"/api/cards/{uuid.uuid4()}/draft", json={"content": "hi"})
     assert r.status_code == 404
 
 
@@ -163,7 +165,7 @@ async def test_outgoing_file_delete_removes_local_dir(
 
 @pytest.mark.asyncio
 async def test_outgoing_file_delete_idempotent(logged_in_client: AsyncClient):
-    r = await logged_in_client.delete("/api/outgoing-files/nonexistent")
+    r = await logged_in_client.delete(f"/api/outgoing-files/{uuid.uuid4()}")
     assert r.status_code == 204
 
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import uuid
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any
@@ -34,11 +35,11 @@ _PEOPLE_TEAM_FANOUT = 5
 _PEOPLE_PER_TEAM = 20
 _PEOPLE_MERGED = 25
 
-_cache: TTLCache[tuple[str, str], list[Target]] = TTLCache(maxsize=_MAXSIZE, ttl=_TTL)
-_last_refresh: dict[tuple[str, str], float] = {}
+_cache: TTLCache[tuple[uuid.UUID, uuid.UUID], list[Target]] = TTLCache(maxsize=_MAXSIZE, ttl=_TTL)
+_last_refresh: dict[tuple[uuid.UUID, uuid.UUID], float] = {}
 
 
-def invalidate(user_id: str) -> None:
+def invalidate(user_id: uuid.UUID) -> None:
     """Drop every cached target list and refresh-cooldown for a user. Called on
     MM-account unlink and on account deletion so a re-link never serves stale
     (or another account's) channels."""
@@ -68,7 +69,7 @@ def _display_from_user(u: dict[str, Any]) -> tuple[str, int]:
     return disp, (int(lpu) if isinstance(lpu, int) else 0)
 
 
-async def _fetch_targets(client: MattermostClient, user_id: str) -> list[Target]:
+async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[Target]:
     me = await client.verify_token()
     teams = {t.id: t.display_name for t in await client.list_my_teams()}
     channels = await client.list_my_channels()
@@ -135,7 +136,7 @@ async def _fetch_targets(client: MattermostClient, user_id: str) -> list[Target]
 
 
 async def get_targets(
-    client: MattermostClient, user_id: str, account_id: str, *, refresh: bool
+    client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID, *, refresh: bool
 ) -> list[Target]:
     key = (user_id, account_id)
     force = False
@@ -202,7 +203,7 @@ class ResolvedTarget:
     channel_id has already been created (create_direct_channel), so the row
     always satisfies ck_outgoing_sendable_has_route on insert."""
 
-    account_id: str
+    account_id: uuid.UUID
     channel_id: str
     channel_type: str
     channel_display_name: str
@@ -210,7 +211,7 @@ class ResolvedTarget:
 
 
 async def _find_channel_target(
-    client: MattermostClient, user_id: str, account_id: str, channel_id: str
+    client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID, channel_id: str
 ) -> Target | None:
     """A channel_id must be one the user can actually post to (in their target
     list). If it is not in the cached list it may just be newer than the cache,
@@ -225,8 +226,8 @@ async def _find_channel_target(
 
 async def resolve_target(
     client: MattermostClient,
-    user_id: str,
-    account_id: str,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
     *,
     channel_id: str | None,
     dm_user_id: str | None,

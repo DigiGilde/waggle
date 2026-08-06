@@ -1,6 +1,7 @@
 """Coverage for the multi-server account schema validators + label helpers."""
 
 import os
+import uuid
 
 from waggle.models import ConnectedAccount
 from waggle.schemas.account import AccountCreate, AccountUpdate
@@ -107,4 +108,4 @@ async def test_mark_account_status_by_id_marks_existing(session, user_id) -> Non
 
 async def test_mark_account_status_by_id_noop_when_missing(session) -> None:
     # Unknown id -> the `if account is None: return` no-op branch.
-    await account_service.mark_account_status_by_id(session, "no-such-account", "expired", "x")
+    await account_service.mark_account_status_by_id(session, uuid.uuid4(), "expired", "x")

@@ -528,6 +528,21 @@ Adding a new column or table:
 
 DB conventions:
 - `DateTime(timezone=True)` for all datetimes
+- **Identifier columns are native `uuid`.** Declare them through the
+  `Annotated` types in `models/base.py` (`UuidPk`, `UserFk`, `AccountFk`)
+  rather than repeating `mapped_column`. **Nullability is not a reason to skip
+  them**: write `Mapped[AccountFk | None]` and the `| None` supplies it, while
+  the shared type still carries the foreign key, the `ondelete` and the index.
+  A differing `ondelete` is a real reason - `audit_events.user_id` and
+  `sync_logs.account_id` are `SET NULL`, so both keep their own
+  `mapped_column`. There is no `CardFk` because `outgoing_posts.card_id` is the
+  only card foreign key, and a shared type with one consumer is indirection
+  without a payoff.
+- **Autogenerate cannot write a type change on a referenced column.** Postgres
+  refuses while the two sides of a foreign key disagree, and autogenerate emits
+  no `postgresql_using`. Drop the constraints, cast, recreate - in one
+  transaction, which Postgres gives you for free since its DDL is
+  transactional.
 
 Running the tests locally:
 ```bash

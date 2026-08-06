@@ -5,6 +5,7 @@ import base64
 import contextlib
 import os
 import secrets
+import uuid
 from collections.abc import AsyncIterator
 
 import pytest
@@ -18,9 +19,8 @@ os.environ.setdefault(
     base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("="),
 )
 # Tests run on Postgres only. A schema per xdist worker keeps parallel runs
-# isolated and puts the request-path engine on a non-public search_path, like
-# ZAD does in production. The Alembic path is not covered by that: env.py
-# builds its own engine from the ini section and ignores DATABASE_SCHEMA.
+# isolated and puts both the request-path engine and Alembic on a non-public
+# search_path, which is what a deployment setting DATABASE_SCHEMA gets.
 _DEFAULT_TEST_DSN = "postgresql+asyncpg://waggle:waggle@localhost:5432/waggle"
 os.environ.setdefault("WAGGLE_DATABASE_URL", _DEFAULT_TEST_DSN)
 
@@ -76,7 +76,7 @@ async def session() -> AsyncIterator:
 
 
 @pytest_asyncio.fixture
-async def user_id(session) -> str:
+async def user_id(session) -> uuid.UUID:
     """Provides the synthetic dev-user id, creating it if absent.
 
     Use this fixture in unit tests that call service functions requiring a

@@ -158,7 +158,7 @@ async def logged_in_oidc_client(client, oidc_user, oidc_session_for_user) -> Asy
     settings = get_settings()
     token = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
     client.cookies.set("waggle_session", token)
     yield client

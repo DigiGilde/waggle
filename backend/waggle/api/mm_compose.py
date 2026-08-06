@@ -6,6 +6,7 @@ never card-scoped. Only the `Target` whitelist leaves the backend.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -36,7 +37,7 @@ _MAX_TEAM_IDS = 10
 @limiter.limit("60/minute")
 async def mm_targets(
     request: Request,
-    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    account_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
@@ -62,7 +63,7 @@ async def mm_targets(
 @limiter.limit("20/minute")
 async def mm_people(
     request: Request,
-    account_id: Annotated[str, Query(min_length=1, max_length=36)],
+    account_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],

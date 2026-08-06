@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+import uuid
 from datetime import datetime, timedelta
 
 import httpx
@@ -101,7 +102,7 @@ async def _process_due_cards() -> None:
         await _process_one_with_account(cid, secret)
 
 
-async def _process_one_with_account(card_id: str, secret: str) -> None:
+async def _process_one_with_account(card_id: uuid.UUID, secret: str) -> None:
     """Resolve the card's owner account and call _process_one, or mark failed."""
     async with session_scope() as s:
         card = await s.get(Card, card_id)
@@ -109,13 +110,6 @@ async def _process_one_with_account(card_id: str, secret: str) -> None:
             return
         card_user_id = card.user_id
         card_account_id = card.account_id
-        if not card_user_id:
-            card.cleanup_status = "failed"
-            card.cleanup_last_error = "card has no user_id"
-            card.cleanup_last_attempt_at = utcnow()
-            card.updated_at = utcnow()
-            log.warning("cleanup_card_no_user_id", card_id=card_id)
-            return
 
     async with session_scope() as s:
         acc_q = select(ConnectedAccount).where(
@@ -156,7 +150,7 @@ async def _process_one_with_account(card_id: str, secret: str) -> None:
     await _process_one(client, card_id, mm_user_id)
 
 
-async def _process_one(client: MattermostClient, card_id: str, user_id: str) -> None:
+async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id: str) -> None:
     """Fire one unsave; update DB row according to outcome."""
     try:
         post_id = await _resolve_post_id(card_id)
@@ -166,7 +160,7 @@ async def _process_one(client: MattermostClient, card_id: str, user_id: str) -> 
         log.warning("cleanup_card_disappeared", card_id=card_id)
         return
     try:
-        await client.unsave_post(user_id, post_id)
+        await client.unsave_post(mm_user_id, post_id)
     except MattermostTokenInvalidError:
         # Mark account as expired; flip card back to pending so the retry-loop
         # picks it up once a fresh token is wired.
@@ -232,7 +226,7 @@ class _PostIDLookupError(Exception):
     """Raised when a card's source_id can't be resolved (deleted mid-tick)."""
 
 
-async def _resolve_post_id(card_id: str) -> str:
+async def _resolve_post_id(card_id: uuid.UUID) -> str:
     """Read the source_id (= MM post ID) for a card, mid-tick."""
     async with session_scope() as s:
         card = await s.get(Card, card_id)
@@ -381,7 +375,7 @@ async def run_jti_purge_once() -> int:
 
 
 async def _purge_one_user(
-    user_id: str, posts_days: int | None, cards_days: int | None, stamp: datetime
+    user_id: uuid.UUID, posts_days: int | None, cards_days: int | None, stamp: datetime
 ) -> dict[str, int]:
     """Apply one user's retention settings and release the freed bytes."""
     removed = {"finished_posts": 0, "completed_cards": 0}

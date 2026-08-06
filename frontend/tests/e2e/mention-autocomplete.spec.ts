@@ -20,7 +20,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
   await login(page);
 
   const sourceId = 'e2e-src-mention-' + process.pid;
-  const bundleCardId = 'e2e-card-mention-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
   const now = new Date().toISOString();
 
   const bundle = {

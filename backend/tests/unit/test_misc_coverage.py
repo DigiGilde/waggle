@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, timedelta
 from unittest.mock import patch
 
@@ -267,7 +268,7 @@ async def test_delete_account_returns_false_when_absent(
     session, two_users, secret_key_bytes
 ) -> None:
     a, _ = two_users
-    deleted, refs = await account_service.delete_account_by_id(session, a.id, "nonexistent-id")
+    deleted, refs = await account_service.delete_account_by_id(session, a.id, uuid.uuid4())
     assert deleted is False
     assert refs == []
 

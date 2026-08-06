@@ -9,6 +9,7 @@ On-disk files are fully mocked - we don't touch real outgoing_files paths.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import patch
 
@@ -727,13 +728,13 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
 
 @pytest.mark.asyncio
 async def test_get_scheduled_returns_none_for_unknown(session, user_id) -> None:
-    assert await ops.get_scheduled(session, user_id, "no-such") is None
+    assert await ops.get_scheduled(session, user_id, uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio
 async def test_cancel_scheduled_unknown_raises(session, user_id) -> None:
     with pytest.raises(ops.ScheduledPostNotFoundError):
-        await ops.cancel_scheduled(session, user_id, "missing")
+        await ops.cancel_scheduled(session, user_id, uuid.uuid4())
 
 
 @pytest.mark.asyncio
@@ -783,7 +784,7 @@ async def test_patch_scheduled_unknown_raises(session, user_id) -> None:
         await ops.patch_scheduled(
             session,
             user_id,
-            "missing",
+            uuid.uuid4(),
             content=None,
             scheduled_at=None,
             sequence=None,
@@ -967,7 +968,7 @@ async def test_patch_scheduled_at_in_past_raises(session, user_id) -> None:
 @pytest.mark.asyncio
 async def test_schedule_now_unknown_raises(session, user_id) -> None:
     with pytest.raises(ops.ScheduledPostNotFoundError):
-        await ops.schedule_now(session, user_id, "no-such")
+        await ops.schedule_now(session, user_id, uuid.uuid4())
 
 
 @pytest.mark.asyncio

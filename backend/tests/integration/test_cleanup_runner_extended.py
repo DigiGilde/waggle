@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -169,7 +170,7 @@ async def test_process_one_with_account_returns_when_card_missing(
     """Line 80: card was deleted between phase 1 (mark running) and phase 2."""
     secret = os.environ["WAGGLE_SECRET_KEY"]
     # Should silently return without raising.
-    await cleanup_runner._process_one_with_account("does-not-exist", secret)
+    await cleanup_runner._process_one_with_account(uuid.uuid4(), secret)
 
 
 async def test_process_one_with_account_returns_when_status_not_running(
@@ -190,30 +191,6 @@ async def test_process_one_with_account_returns_when_status_not_running(
     await shared_session.refresh(card)
     # Untouched.
     assert card.cleanup_status == "pending"
-
-
-async def test_process_one_with_account_no_user_id_marks_failed(
-    shared_session,
-    user_id,
-) -> None:
-    """Lines 83-88: card has no user_id (legacy data) -> mark failed."""
-    from sqlalchemy import update
-
-    from tests.conftest import fk_checks_disabled
-
-    card = await _seed_running_card(shared_session, user_id)
-    await shared_session.commit()
-
-    async with fk_checks_disabled(shared_session):
-        await shared_session.execute(update(Card).where(Card.id == card.id).values(user_id=""))
-        await shared_session.commit()
-
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-    await cleanup_runner._process_one_with_account(card.id, secret)
-
-    await shared_session.refresh(card)
-    assert card.cleanup_status == "failed"
-    assert card.cleanup_last_error == "card has no user_id"
 
 
 async def test_process_one_with_account_meta_missing_fields(
@@ -281,29 +258,25 @@ async def test_process_one_card_disappeared_mid_tick(
         async def unsave_post(self, user_id, post_id):  # pragma: no cover
             raise AssertionError("unsave_post should not be called for missing card")
 
-    await cleanup_runner._process_one(_Client(), "missing-card", "u1")
+    await cleanup_runner._process_one(_Client(), uuid.uuid4(), "u1")
 
 
-async def test_token_invalid_skips_account_update_when_card_user_id_missing(
+async def test_token_invalid_skips_account_update_when_card_has_no_account(
     shared_session,
     user_id,
     monkeypatch,
 ) -> None:
-    """Branch 143->147: card.user_id is None -> skip account-status update,
-    still flip card to pending+5min.
+    """card.account_id is None -> skip account-status update, still flip the
+    card to pending+5min.
     """
     from sqlalchemy import update
 
-    from tests.conftest import fk_checks_disabled
-
-    account = await _seed_account(shared_session, user_id)
-    card = await _seed_running_card(shared_session, user_id, account_id=account.id)
+    await _seed_account(shared_session, user_id)
+    card = await _seed_running_card(shared_session, user_id)
     await shared_session.commit()
 
-    # Wipe user_id on the card row across the FK boundary.
-    async with fk_checks_disabled(shared_session):
-        await shared_session.execute(update(Card).where(Card.id == card.id).values(user_id=""))
-        await shared_session.commit()
+    await shared_session.execute(update(Card).where(Card.id == card.id).values(account_id=None))
+    await shared_session.commit()
 
     async def fake_unsave(self, uid, pid):
         raise mm_module.MattermostTokenInvalidError("expired")
@@ -434,7 +407,7 @@ async def test_success_returns_when_card_disappeared(
 async def test_resolve_post_id_raises_for_missing_card(shared_session) -> None:
     """Line 204."""
     with pytest.raises(cleanup_runner._PostIDLookupError):
-        await cleanup_runner._resolve_post_id("does-not-exist")
+        await cleanup_runner._resolve_post_id(uuid.uuid4())
 
 
 async def test_no_account_via_full_tick(shared_session, user_id) -> None:

@@ -7,6 +7,7 @@ test_mm_targets_service.py and patched here so these stay about endpoint wiring.
 from __future__ import annotations
 
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from waggle.config import get_settings
@@ -18,7 +19,7 @@ from waggle.services import outgoing_post_service as ops
 from waggle.services.mm_targets_service import ResolvedTarget, TargetValidationError
 
 
-async def _seed_account(session, user_id: str) -> str:
+async def _seed_account(session, user_id: uuid.UUID) -> str:
     secret = os.environ["WAGGLE_SECRET_KEY"]
     acct = ConnectedAccount(
         user_id=user_id,
@@ -30,7 +31,7 @@ async def _seed_account(session, user_id: str) -> str:
     )
     session.add(acct)
     await session.flush()
-    return acct.id
+    return str(acct.id)
 
 
 def _future_iso() -> str:
@@ -89,14 +90,14 @@ async def test_new_message_draft_crud_roundtrip_by_id(logged_in_client, session,
 
     # PUT against an unknown id is a 404.
     unknown = await logged_in_client.put(
-        "/api/new-message-draft/does-not-exist", json={"content": "x"}
+        f"/api/new-message-draft/{uuid.uuid4()}", json={"content": "x"}
     )
     assert unknown.status_code == 404
 
 
 async def test_new_message_draft_post_unknown_account_400(logged_in_client) -> None:
     r = await logged_in_client.post(
-        "/api/new-message-draft", json={"content": "x", "account_id": "nope"}
+        "/api/new-message-draft", json={"content": "x", "account_id": str(uuid.uuid4())}
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "onbekend account"
@@ -192,7 +193,7 @@ async def test_new_message_scheduled_unknown_account_404(logged_in_client) -> No
     r = await logged_in_client.post(
         "/api/scheduled-posts",
         json={
-            "account_id": "nope",
+            "account_id": str(uuid.uuid4()),
             "content": "x",
             "scheduled_at": _future_iso(),
             "channel_id": "c1",

@@ -20,7 +20,7 @@ test('blockquote in card body and notes renders with left border', async ({ page
   // (so cross-user imports cannot collide on the global UNIQUE id). Look it
   // up by source_id after the import to drive DOM/API queries below.
   const sourceId = 'e2e-src-quote-' + process.pid;
-  const bundleCardId = 'e2e-card-quote-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
   const now = new Date().toISOString();
 
   const bundle = {

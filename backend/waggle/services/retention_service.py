@@ -11,6 +11,7 @@ Drafts are never touched, at any age.
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -29,7 +30,7 @@ def _refs_of(files: list[dict] | None) -> set[str]:
 
 
 async def purge_finished_posts(
-    session: AsyncSession, user_id: str, days: int, now: datetime, limit: int | None = None
+    session: AsyncSession, user_id: uuid.UUID, days: int, now: datetime, limit: int | None = None
 ) -> tuple[int, set[str]]:
     """Delete sent/cancelled/failed rows older than `days`.
 
@@ -56,7 +57,7 @@ async def purge_finished_posts(
 
 
 async def purge_completed_cards(
-    session: AsyncSession, user_id: str, days: int, now: datetime, limit: int | None = None
+    session: AsyncSession, user_id: uuid.UUID, days: int, now: datetime, limit: int | None = None
 ) -> tuple[int, set[str]]:
     """Delete completed/read cards older than `days` that carry no note.
 

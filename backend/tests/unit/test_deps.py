@@ -11,6 +11,7 @@ Covers:
 
 from __future__ import annotations
 
+import uuid
 from unittest.mock import MagicMock
 
 import pytest
@@ -56,7 +57,7 @@ def test_require_session_rejects_expired(monkeypatch) -> None:
     from pydantic import SecretStr
 
     settings = get_settings()
-    cookie = sign_session(settings.secret_key.get_secret_value(), {"user_id": "x"})
+    cookie = sign_session(settings.secret_key.get_secret_value(), {"user_id": str(uuid.uuid4())})
 
     s = MagicMock()
     s.secret_key = settings.secret_key
@@ -160,10 +161,22 @@ async def test_require_user_returns_real_user(session) -> None:
 
     found = await require_user(
         session=session,
-        _session_payload={"user_id": user.id, "oidc_session_id": oidc_session.id},
+        _session_payload={"user_id": str(user.id), "oidc_session_id": str(oidc_session.id)},
         settings=s,
     )
     assert found.id == user.id
+
+
+async def test_require_user_rejects_a_payload_without_an_oidc_session_id(session) -> None:
+    """A legacy cookie carrying only a user_id is not a session."""
+    with pytest.raises(HTTPException) as exc:
+        await require_user(
+            session=session,
+            _session_payload={"user_id": str(uuid.uuid4())},
+            settings=get_settings(),
+        )
+    assert exc.value.status_code == 401
+    assert exc.value.detail == "invalid session payload"
 
 
 # ---------------------------------------------------------------------------
@@ -211,7 +224,7 @@ async def test_get_mm_client_404_when_account_missing(session) -> None:
 
     s = get_settings()
     with pytest.raises(HTTPException) as exc:
-        await get_mm_client_for_card(session, s, user.id, "no-such-account")
+        await get_mm_client_for_card(session, s, user.id, uuid.uuid4())
     assert exc.value.status_code == 404
 
 

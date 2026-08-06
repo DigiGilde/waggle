@@ -18,6 +18,8 @@ Missing branches:
 
 from __future__ import annotations
 
+import uuid
+
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
 from waggle.models import ConnectedAccount
@@ -121,7 +123,7 @@ async def test_list_accounts_handles_account_with_falsy_meta(
 async def test_put_unknown_provider_returns_400(logged_in_client) -> None:
     """PUT is keyed by account id now; an unknown id returns 404."""
     r = await logged_in_client.put(
-        "/api/accounts/no-such-account-id",
+        f"/api/accounts/{uuid.uuid4()}",
         json={"token": "abcdefghij12345"},
     )
     assert r.status_code == 404
@@ -176,7 +178,7 @@ async def test_put_account_returns_account_status_with_username(
     assert r.status_code == 200
     body = r.json()
     assert body == {
-        "id": account.id,
+        "id": str(account.id),
         "provider": "mattermost",
         "connected": True,
         "base_url": "https://mm.example/api/v4",
@@ -196,7 +198,7 @@ async def test_put_account_returns_account_status_with_username(
 
 async def test_delete_unknown_provider_returns_400(logged_in_client) -> None:
     """DELETE is keyed by account id now; an unknown id returns deleted=False."""
-    r = await logged_in_client.delete("/api/accounts/no-such-account-id")
+    r = await logged_in_client.delete(f"/api/accounts/{uuid.uuid4()}")
     assert r.status_code == 200
     assert r.json() == {"deleted": False}
 
@@ -213,6 +215,6 @@ async def test_delete_returns_deleted_true_when_account_present(
 
 async def test_delete_returns_deleted_false_when_no_account(logged_in_client) -> None:
     """delete returns {"deleted": False} when there was nothing to delete."""
-    r = await logged_in_client.delete("/api/accounts/some-missing-id")
+    r = await logged_in_client.delete(f"/api/accounts/{uuid.uuid4()}")
     assert r.status_code == 200
     assert r.json() == {"deleted": False}

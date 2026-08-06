@@ -63,6 +63,69 @@ is gekoppeld aan precies die commit/tag. Deployen gebeurt **alleen** in
    blokkeert dus de deploy. Handmatig de versie-tag pinnen in Operations Manager UI
    is niet meer nodig; bestaande env-vars en ingress-config blijven behouden.
 
+### Migraties die een kolomtype veranderen: stop-then-start
+
+Migraties draaien bij het opstarten van de backend, dus tijdens een rolling
+update commit de nieuwe pod zijn `upgrade head` terwijl de oude nog verkeer
+afhandelt. Voor een additieve migratie is dat prima. Verandert een migratie een
+**bestaand kolomtype**, dan niet: het oude image leest de database dan door zijn
+eigen, inmiddels onjuiste aannames heen.
+
+De uuid-migratie is daar het voorbeeld van. Zodra de kolommen `uuid` zijn, leest
+het vorige image ze als `uuid`-objecten in `str`-velden: `GET /api/cards` geeft
+500, `GET /api/auth/me` geeft 401, voor elke gebruiker, zolang de overlap duurt.
+Schrijven faalt ook, want asyncpg weigert een `str`-bind tegen een
+`uuid`-kolom.
+
+Dus bij zo'n migratie: backend op **0 replicas**, wachten tot de oude pod weg
+is, dan pas het nieuwe image starten. En reken op **geen in-place rollback** -
+er is wel een `downgrade`, maar het oude image terugzetten terwijl het nieuwe
+schrijft kan niet; dat is opnieuw stoppen, downgraden, starten.
+
+#### Controle vooraf: alle identifiers zijn geldige UUID's
+
+De uuid-migratie faalt hard op een rij waarvan een identifier geen geldige UUID
+is - bewust, want de cast stilzwijgend versoepelen zou de fout de database in
+schrijven. Tel die rijen dus eerst. Onderstaande query is een generator: hij
+levert de echte controlequery op, die je daarna uitvoert.
+
+**Zet eerst je `search_path` op het schema van de applicatie** (de waarde van
+`DATABASE_SCHEMA`), anders kijkt de generator in het verkeerde schema:
+
+```sql
+SET search_path TO "<DATABASE_SCHEMA>";
+```
+
+Dat is niet vrijblijvend. Vindt de generator niets, dan geeft hij één lege
+regel terug, en dat ziet er precies zo uit als "alles in orde". **De generator
+hoort 17 regels op te leveren.** Krijg je er nul, dan zit je in het verkeerde
+schema of is de migratie al gedraaid - niet: er valt niets te controleren.
+
+```sql
+SELECT string_agg(
+  format(
+    'SELECT %L AS col, count(*) AS bad FROM %I WHERE %I IS NOT NULL '
+    'AND %I !~* ''^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$''',
+    table_name || '.' || column_name, table_name, column_name, column_name
+  ),
+  E'\nUNION ALL '
+)
+FROM information_schema.columns
+WHERE table_schema = current_schema()
+  AND data_type = 'character varying'
+  AND character_maximum_length = 36
+  AND (column_name = 'id' OR column_name LIKE '%\_id');
+```
+
+Elke regel van de uitvoer moet `bad = 0` melden. Is een telling niet nul, kijk
+dan eerst wát er staat: de regex is strenger dan de cast zelf, dus `{...}`,
+een vorm zonder streepjes of omringende spaties worden als fout gemeld terwijl
+Postgres ze wel accepteert. Is het echt geen UUID, ruim die rij dan op vóór je
+deployt - anders loopt de backend vast bij het opstarten.
+
+Deze controle zegt alleen iets over de data. De stop-then-start hierboven blijft
+nodig ook als alles op nul staat.
+
 ### ZAD auto-deploy (`deploy`-job in `release-and-deploy.yaml`)
 
 Deployen gebeurt **alleen** bij een CalVer-tag (een nieuwe versie). PR's draaien

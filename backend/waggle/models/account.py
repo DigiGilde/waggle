@@ -3,10 +3,10 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, new_uuid, utcnow
+from .base import Base, UserFk, UuidPk, utcnow
 
 
 class ConnectedAccount(Base):
@@ -21,10 +21,8 @@ class ConnectedAccount(Base):
         UniqueConstraint("id", "user_id", name="ux_accounts_id_user"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    id: Mapped[UuidPk]
+    user_id: Mapped[UserFk]
     provider: Mapped[str] = mapped_column(String(16), nullable=False)
     # Server-instance URL. Promoted out of `meta` so it can carry the
     # uniqueness constraint (one account per provider+server) as a plain

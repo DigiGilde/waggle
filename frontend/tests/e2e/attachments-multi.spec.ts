@@ -55,10 +55,12 @@ function makePdfAttachments(n: number, prefix: string): AttachmentSeed[] {
   }));
 }
 
+// opts.id is a human-readable label used to build source_id, not the bundle's
+// card id: CardRecord.id is a real uuid.UUID, so it is minted fresh here.
 function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: string }) {
   const now = new Date().toISOString();
   return {
-    id: opts.id,
+    id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `post-${opts.id}`,
     track: 'inbox',

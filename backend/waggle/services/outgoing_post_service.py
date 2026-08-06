@@ -9,6 +9,7 @@ Handles:
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -56,7 +57,7 @@ class FileRefMissingError(Exception):
     """A file_ref in the request doesn't exist on disk."""
 
 
-def _file_entries_from_refs(refs: list[str], user_id: str) -> list[dict[str, Any]]:
+def _file_entries_from_refs(refs: list[str], user_id: uuid.UUID) -> list[dict[str, Any]]:
     """Build the JSON `files` payload from refs the caller owns.
 
     Every route that accepts file_refs goes through here, so ownership is enforced in
@@ -85,7 +86,7 @@ def _validate_scheduled_at(scheduled_at: datetime) -> None:
 
 
 async def _replace_files(
-    session: AsyncSession, op: OutgoingPost, file_refs: list[str], user_id: str
+    session: AsyncSession, op: OutgoingPost, file_refs: list[str], user_id: uuid.UUID
 ) -> None:
     """Swap op.files to `file_refs` and delete refs no longer held by any active row.
 
@@ -105,7 +106,9 @@ async def _replace_files(
 # ---------- Drafts ----------------------------------------------------------
 
 
-async def get_draft(session: AsyncSession, user_id: str, card_id: str) -> OutgoingPost | None:
+async def get_draft(
+    session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID
+) -> OutgoingPost | None:
     q = select(OutgoingPost).where(
         OutgoingPost.user_id == user_id,
         OutgoingPost.card_id == card_id,
@@ -114,7 +117,7 @@ async def get_draft(session: AsyncSession, user_id: str, card_id: str) -> Outgoi
     return (await session.execute(q)).scalar_one_or_none()
 
 
-async def list_drafts(session: AsyncSession, user_id: str) -> list[OutgoingPost]:
+async def list_drafts(session: AsyncSession, user_id: uuid.UUID) -> list[OutgoingPost]:
     """Every draft this user owns, newest edit first."""
     q = (
         select(OutgoingPost)
@@ -124,7 +127,9 @@ async def list_drafts(session: AsyncSession, user_id: str) -> list[OutgoingPost]
     return list((await session.execute(q)).scalars().all())
 
 
-async def _card_account_id(session: AsyncSession, user_id: str, card_id: str) -> str | None:
+async def _card_account_id(
+    session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID
+) -> uuid.UUID | None:
     """The server-instance the card belongs to (so the outbox row sends via it)."""
     return (
         await session.execute(
@@ -135,8 +140,8 @@ async def _card_account_id(session: AsyncSession, user_id: str, card_id: str) ->
 
 async def upsert_draft(
     session: AsyncSession,
-    user_id: str,
-    card_id: str,
+    user_id: uuid.UUID,
+    card_id: uuid.UUID,
     content: str,
     file_refs: list[str] | None,
 ) -> OutgoingPost:
@@ -168,7 +173,7 @@ async def upsert_draft(
     return op
 
 
-async def delete_draft(session: AsyncSession, user_id: str, card_id: str) -> bool:
+async def delete_draft(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID) -> bool:
     existing = await get_draft(session, user_id, card_id)
     if existing is None:
         return False
@@ -183,7 +188,7 @@ async def delete_draft(session: AsyncSession, user_id: str, card_id: str) -> boo
 
 
 async def get_new_message_draft_by_id(
-    session: AsyncSession, user_id: str, draft_id: str
+    session: AsyncSession, user_id: uuid.UUID, draft_id: uuid.UUID
 ) -> OutgoingPost | None:
     """A specific new-message draft owned by the user (card_id IS NULL, state='draft')."""
     q = select(OutgoingPost).where(
@@ -199,7 +204,7 @@ def _apply_new_message_draft(
     op: OutgoingPost,
     *,
     content: str,
-    account_id: str | None,
+    account_id: uuid.UUID | None,
     channel_id: str | None,
     channel_type: str | None,
     channel_display_name: str | None,
@@ -219,11 +224,11 @@ def _apply_new_message_draft(
 
 async def create_new_message_draft(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     *,
     content: str,
     file_refs: list[str] | None,
-    account_id: str | None = None,
+    account_id: uuid.UUID | None = None,
     channel_id: str | None,
     channel_type: str | None,
     channel_display_name: str | None,
@@ -254,12 +259,12 @@ async def create_new_message_draft(
 
 async def update_new_message_draft(
     session: AsyncSession,
-    user_id: str,
-    draft_id: str,
+    user_id: uuid.UUID,
+    draft_id: uuid.UUID,
     *,
     content: str,
     file_refs: list[str] | None,
-    account_id: str | None = None,
+    account_id: uuid.UUID | None = None,
     channel_id: str | None,
     channel_type: str | None,
     channel_display_name: str | None,
@@ -292,7 +297,7 @@ async def update_new_message_draft(
 
 
 async def delete_new_message_draft_by_id(
-    session: AsyncSession, user_id: str, draft_id: str
+    session: AsyncSession, user_id: uuid.UUID, draft_id: uuid.UUID
 ) -> bool:
     op = await get_new_message_draft_by_id(session, user_id, draft_id)
     if op is None:
@@ -309,8 +314,8 @@ async def delete_new_message_draft_by_id(
 
 async def create_scheduled(
     session: AsyncSession,
-    user_id: str,
-    card_id: str,
+    user_id: uuid.UUID,
+    card_id: uuid.UUID,
     *,
     content: str,
     scheduled_at: datetime,
@@ -364,7 +369,7 @@ async def create_scheduled(
 
 
 async def _find_by_idempotency(
-    session: AsyncSession, user_id: str, idempotency_key: str
+    session: AsyncSession, user_id: uuid.UUID, idempotency_key: str
 ) -> OutgoingPost | None:
     """Look up a row by (user_id, idempotency_key) - the new-message dedupe key.
 
@@ -384,9 +389,9 @@ async def _find_by_idempotency(
 
 async def create_scheduled_new_message(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     *,
-    account_id: str,
+    account_id: uuid.UUID,
     channel_id: str,
     channel_type: str | None,
     channel_display_name: str | None,
@@ -438,7 +443,7 @@ async def create_scheduled_new_message(
 
 
 async def list_scheduled_for_card(
-    session: AsyncSession, user_id: str, card_id: str, *, include_terminal: bool
+    session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID, *, include_terminal: bool
 ) -> list[OutgoingPost]:
     """Posts for one card. include_terminal=False filters out sent/cancelled/failed."""
     conds = [
@@ -457,7 +462,7 @@ async def list_scheduled_for_card(
 
 
 async def list_all_scheduled(
-    session: AsyncSession, user_id: str, *, state_filter: str | None
+    session: AsyncSession, user_id: uuid.UUID, *, state_filter: str | None
 ) -> list[OutgoingPost]:
     """Top-level list for the QueuedSection. state_filter:
     - 'pending': scheduled + sending
@@ -490,7 +495,9 @@ async def list_all_scheduled(
     return list((await session.execute(q)).scalars().all())
 
 
-async def get_scheduled(session: AsyncSession, user_id: str, op_id: str) -> OutgoingPost | None:
+async def get_scheduled(
+    session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID
+) -> OutgoingPost | None:
     """Fetch a scheduled post by id, scoped to user_id."""
     result = await session.execute(
         select(OutgoingPost).where(
@@ -501,7 +508,9 @@ async def get_scheduled(session: AsyncSession, user_id: str, op_id: str) -> Outg
     return result.scalar_one_or_none()
 
 
-async def cancel_scheduled(session: AsyncSession, user_id: str, op_id: str) -> OutgoingPost:
+async def cancel_scheduled(
+    session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID
+) -> OutgoingPost:
     """Soft-cancel a scheduled post. 410 (locked) if state == sending.
 
     Sent / failed / cancelled posts can be re-cancelled (idempotent no-op),
@@ -523,8 +532,8 @@ async def cancel_scheduled(session: AsyncSession, user_id: str, op_id: str) -> O
 
 async def patch_scheduled(
     session: AsyncSession,
-    user_id: str,
-    op_id: str,
+    user_id: uuid.UUID,
+    op_id: uuid.UUID,
     *,
     content: str | None,
     scheduled_at: datetime | None,
@@ -556,7 +565,7 @@ async def patch_scheduled(
     return op
 
 
-async def schedule_now(session: AsyncSession, user_id: str, op_id: str) -> OutgoingPost:
+async def schedule_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID) -> OutgoingPost:
     """Move scheduled_at into the past so the next tick picks it up immediately.
 
     Returns 410 (locked) if the row is already mid-send. Sent / failed /
@@ -574,7 +583,7 @@ async def schedule_now(session: AsyncSession, user_id: str, op_id: str) -> Outgo
     return op
 
 
-async def wipe_done(session: AsyncSession, user_id: str) -> int:
+async def wipe_done(session: AsyncSession, user_id: uuid.UUID) -> int:
     """Remove all sent / cancelled / failed rows + their on-disk files.
 
     Returns the count of removed rows.
@@ -601,7 +610,7 @@ async def wipe_done(session: AsyncSession, user_id: str) -> int:
 # ---------- Internal helpers ------------------------------------------------
 
 
-async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: str) -> None:
+async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: uuid.UUID) -> None:
     """Delete on-disk files for refs no longer attached to any active row."""
     if not refs:
         return
@@ -640,7 +649,7 @@ class FileMissingOnDiskError(Exception):
 
 
 async def upload_files_to_mm(
-    client: Any, channel_id: str, files: list[dict[str, Any]], user_id: str
+    client: Any, channel_id: str, files: list[dict[str, Any]], user_id: uuid.UUID
 ) -> list[str]:
     """Upload each parked file to Mattermost, return the MM file_ids in order.
 

@@ -9,6 +9,7 @@ Covers:
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from waggle.models import ConnectedAccount, SyncLog
@@ -161,10 +162,10 @@ async def test_trigger_account_sync_schedules_background_task(
 
     r = await logged_in_client.post(f"/api/sync/account/{acc.id}")
     assert r.status_code == 200
-    assert r.json() == {"triggered": True, "account_id": acc.id}
+    assert r.json() == {"triggered": True, "account_id": str(acc.id)}
     assert captured == {"uid": user_id, "aid": acc.id}
 
 
 async def test_trigger_account_sync_unknown_account_returns_404(logged_in_client) -> None:
-    r = await logged_in_client.post("/api/sync/account/does-not-exist")
+    r = await logged_in_client.post(f"/api/sync/account/{uuid.uuid4()}")
     assert r.status_code == 404

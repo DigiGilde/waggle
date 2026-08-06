@@ -1,5 +1,6 @@
 """Integration tests for GET /api/mm/cards/{card_id}/resolve-mentions."""
 
+import uuid
 from unittest.mock import AsyncMock
 
 import pytest
@@ -166,7 +167,7 @@ async def test_resolve_mentions_non_member_absent(
 async def test_resolve_mentions_unknown_card_404(logged_in_client: AsyncClient, session, user_id):
     await _seed_mm_account(session, user_id)
     r = await logged_in_client.get(
-        "/api/mm/cards/does-not-exist/resolve-mentions", params={"names": "alice"}
+        f"/api/mm/cards/{uuid.uuid4()}/resolve-mentions", params={"names": "alice"}
     )
     assert r.status_code == 404
 

@@ -1,5 +1,6 @@
 """Pydantic schemas for drafts, scheduled posts, and outgoing files."""
 
+import uuid
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,9 +35,9 @@ class OutgoingFileUpload(BaseModel):
 
 class DraftRead(BaseModel):
     # The outgoing-post id, used to reopen a specific new-message concept.
-    id: str
+    id: uuid.UUID
     # None for a new-message draft; set for a reply draft on a card.
-    card_id: str | None
+    card_id: uuid.UUID | None
     content: str
     files: list[OutgoingFileRef]
     updated_at: UtcDatetime
@@ -62,9 +63,9 @@ class DraftList(BaseModel):
 
 
 class ScheduledPostRead(BaseModel):
-    id: str
-    card_id: str | None
-    account_id: str | None = None
+    id: uuid.UUID
+    card_id: uuid.UUID | None
+    account_id: uuid.UUID | None = None
     channel_id: str | None = None
     channel_type: str | None = None
     channel_display_name: str | None = None
@@ -120,10 +121,10 @@ class NewMessageDraftRead(BaseModel):
     (channel_id + denormalised names), OR a person (dm_user_id + dm_display_name),
     OR neither (compose-first). account_id is the chosen server, if any."""
 
-    id: str
+    id: uuid.UUID
     content: str
     files: list[OutgoingFileRef]
-    account_id: str | None
+    account_id: uuid.UUID | None
     channel_id: str | None
     channel_type: str | None
     channel_display_name: str | None
@@ -144,7 +145,7 @@ class NewMessageDraftWrite(BaseModel):
     # PATCH-under-PUT: None leaves attachments untouched, [] clears them (see
     # DraftWrite). Omitting is the safety net, not the way to say "keep".
     file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
-    account_id: str | None = Field(default=None, max_length=36)
+    account_id: uuid.UUID | None = None
     channel_id: str | None = Field(default=None, max_length=64)
     channel_type: str | None = Field(default=None, max_length=2)
     channel_display_name: str | None = Field(default=None, max_length=255)
@@ -160,7 +161,7 @@ class NewMessageScheduledCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    account_id: str = Field(min_length=1, max_length=36)
+    account_id: uuid.UUID
     content: str = Field(default="", max_length=200_000)
     scheduled_at: UtcDatetime
     channel_id: str | None = Field(default=None, max_length=64)
@@ -179,7 +180,7 @@ class NewMessageCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    account_id: str = Field(min_length=1, max_length=36)
+    account_id: uuid.UUID
     content: str = Field(default="", max_length=200_000)
     channel_id: str | None = Field(default=None, max_length=64)
     dm_user_id: str | None = Field(default=None, max_length=64)

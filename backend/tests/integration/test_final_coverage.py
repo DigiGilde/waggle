@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 from httpx import ASGITransport, AsyncClient
 
 from waggle.auth import sign_session
@@ -20,7 +22,7 @@ async def test_me_oidc_path_returns_dry_run_flag_when_set(
         settings = get_settings()
         cookie = sign_session(
             settings.secret_key.get_secret_value(),
-            {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+            {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
         )
         async with AsyncClient(
             transport=ASGITransport(app=app_with_session),
@@ -32,7 +34,7 @@ async def test_me_oidc_path_returns_dry_run_flag_when_set(
         assert r.status_code == 200
         body = r.json()
         assert body["dry_run"] is True
-        assert body["user_id"] == oidc_user.id
+        assert body["user_id"] == str(oidc_user.id)
     finally:
         monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
         get_settings.cache_clear()
@@ -43,7 +45,7 @@ async def test_bearer_auth_skips_origin_check(app_with_session, oidc_user) -> No
     settings = get_settings()
     cookie = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": "stub"},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(uuid.uuid4())},
     )
     async with AsyncClient(
         transport=ASGITransport(app=app_with_session),
@@ -74,5 +76,5 @@ async def test_thread_404_when_mm_linked_but_card_missing(
         )
     )
     await session.commit()
-    r = await logged_in_client.get("/api/mm/thread/this-card-does-not-exist")
+    r = await logged_in_client.get(f"/api/mm/thread/{uuid.uuid4()}")
     assert r.status_code == 404

@@ -1,5 +1,7 @@
 """Integration tests for cards endpoints."""
 
+import uuid
+
 from waggle.models import Card
 
 
@@ -370,7 +372,7 @@ async def test_cancel_cleanup_when_running_returns_410(session, user_id, logged_
 
 
 async def test_cancel_cleanup_unknown_card_returns_404(logged_in_client) -> None:
-    r = await logged_in_client.post("/api/cards/does-not-exist/cancel-cleanup")
+    r = await logged_in_client.post(f"/api/cards/{uuid.uuid4()}/cancel-cleanup")
     assert r.status_code == 404
 
 
@@ -416,12 +418,12 @@ async def test_read_card_returns_the_card(session, user_id, logged_in_client) ->
     card = await _seed_card(session, user_id, source_id="single")
     r = await logged_in_client.get(f"/api/cards/{card.id}")
     assert r.status_code == 200
-    assert r.json()["id"] == card.id
+    assert r.json()["id"] == str(card.id)
     assert r.json()["source_id"] == "single"
 
 
 async def test_read_card_404_for_unknown_id(logged_in_client) -> None:
-    r = await logged_in_client.get("/api/cards/does-not-exist")
+    r = await logged_in_client.get(f"/api/cards/{uuid.uuid4()}")
     assert r.status_code == 404
 
 
@@ -462,4 +464,18 @@ async def test_read_card_finds_a_completed_card_the_list_omits(
 
     r = await logged_in_client.get(f"/api/cards/{oldest.id}")
     assert r.status_code == 200
-    assert r.json()["id"] == oldest.id
+    assert r.json()["id"] == str(oldest.id)
+
+
+async def test_card_id_serialises_as_a_plain_uuid_string(
+    session, user_id, logged_in_client
+) -> None:
+    """The column and the Python type changed; the wire format must not."""
+    import re
+
+    await _seed_card(session, user_id, source_id="wire-format")
+    r = await logged_in_client.get("/api/cards")
+    assert r.status_code == 200
+    card_id = r.json()["items"][0]["id"]
+    assert isinstance(card_id, str)
+    assert re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", card_id)

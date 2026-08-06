@@ -111,7 +111,7 @@ def _parked_secret() -> tuple[str, str | None]:
 
 def store_upload(
     *,
-    user_id: str,
+    user_id: uuid.UUID,
     filename: str,
     content: bytes,
     mime: str,
@@ -150,7 +150,7 @@ def store_upload(
 
     meta_path = dir_path / META_FILENAME
     meta_path.write_text(
-        json.dumps({"name": safe_name, "mime": mime, "size": size, "user_id": user_id}),
+        json.dumps({"name": safe_name, "mime": mime, "size": size, "user_id": str(user_id)}),
         encoding="utf-8",
     )
     meta_path.chmod(0o600)
@@ -158,7 +158,7 @@ def store_upload(
     return StoredFile(ref=ref, name=safe_name, mime=mime, size=size)
 
 
-def stat_ref(ref: str, user_id: str) -> StoredFile:
+def stat_ref(ref: str, user_id: uuid.UUID) -> StoredFile:
     """Return metadata for a ref the caller owns. Raises FileNotFoundLocalError.
 
     Somebody else's ref, and a ref with no owner at all, both read as missing: a
@@ -168,9 +168,9 @@ def stat_ref(ref: str, user_id: str) -> StoredFile:
     if meta is None:
         raise FileNotFoundLocalError(ref)
     owner = meta.get("user_id")
-    # `owner is None` first so a sidecar with no owner never matches a None caller
-    # id: an ownerless capability must fail closed, not fall through `None != None`.
-    if owner is None or owner != user_id:
+    # The sidecar is JSON, so the owner is the id's canonical string form.
+    # `owner is None` first so an ownerless capability fails closed.
+    if owner is None or owner != str(user_id):
         raise FileNotFoundLocalError(ref)
     return StoredFile(
         ref=ref,
@@ -180,7 +180,7 @@ def stat_ref(ref: str, user_id: str) -> StoredFile:
     )
 
 
-def read_file_bytes(ref: str, user_id: str) -> tuple[str, bytes]:
+def read_file_bytes(ref: str, user_id: uuid.UUID) -> tuple[str, bytes]:
     """Return (filename, decrypted content) for a ref the caller owns."""
     info = stat_ref(ref, user_id)
     file_path = _ref_dir(ref) / info.name
@@ -192,15 +192,21 @@ def read_file_bytes(ref: str, user_id: str) -> tuple[str, bytes]:
     )
 
 
-def delete_ref(ref: str, user_id: str) -> None:
+def delete_ref(ref: str, user_id: uuid.UUID) -> None:
     """Remove the directory for a ref the caller owns. No-op if it is not theirs.
 
     The ownership check is what stops DELETE from being a destructive IDOR once refs
     are the only currency attachments travel in.
     """
+    _delete_owned_ref(ref, str(user_id))
+
+
+def _delete_owned_ref(ref: str, owner_id: str) -> None:
+    """delete_ref, keyed on the sidecar's own string form of the owner id, so the
+    orphan sweep can pass an owner it read straight back out of a sidecar."""
     meta = _read_meta(ref)
     owner = meta.get("user_id") if meta else None
-    if owner is None or owner != user_id:
+    if owner is None or owner != owner_id:
         return
     # The meta came out of that directory, so it exists. ignore_errors covers the race
     # where a concurrent delete got there first.
@@ -259,12 +265,12 @@ def sweep_orphans(referenced: set[str], max_age_seconds: float, now: float) -> i
             # sidecar-less dir, which no owner-scoped path can read anyway.
             shutil.rmtree(sub, ignore_errors=True)
         else:
-            delete_ref(ref, owner)
+            _delete_owned_ref(ref, owner)
         removed += 1
     return removed
 
 
-def total_bytes_for_user(user_id: str) -> int:
+def total_bytes_for_user(user_id: uuid.UUID) -> int:
     """Bytes this user has parked on disk.
 
     Counts what is on disk, not what is attached to a row. A ref only reaches a row
@@ -275,7 +281,7 @@ def total_bytes_for_user(user_id: str) -> int:
     total = 0
     for sub in _iter_ref_dirs():
         meta = _read_meta(sub.name)
-        if meta is not None and meta.get("user_id") == user_id:
+        if meta is not None and meta.get("user_id") == str(user_id):
             total += _dir_bytes(sub)
     return total
 

@@ -1,6 +1,7 @@
 """Tests for import_service.compute_diff (phase 1: validation + diff)."""
 
 import json
+import uuid
 from datetime import UTC, datetime
 
 import pytest
@@ -61,7 +62,7 @@ def _make_plain_bundle(cards: list[dict] | None = None) -> PlainBundle:
 
 def _card_dict(**overrides):
     base = {
-        "id": "abc",
+        "id": str(uuid.uuid4()),
         "source": "mattermost",
         "source_id": "post-1",
         "track": "inbox",
@@ -195,7 +196,7 @@ async def test_compute_diff_empty_db_merge_counts_new_cards(session) -> None:
     bundle = _make_plain_bundle(
         cards=[
             _card_dict(source_id="post-1"),
-            _card_dict(id="def", source_id="post-2"),
+            _card_dict(id=str(uuid.uuid4()), source_id="post-2"),
         ]
     )
 
@@ -225,7 +226,7 @@ async def test_compute_diff_merge_skips_existing_source_id(session) -> None:
     bundle = _make_plain_bundle(
         cards=[
             _card_dict(source_id="post-1"),
-            _card_dict(id="other", source_id="post-2"),
+            _card_dict(id=str(uuid.uuid4()), source_id="post-2"),
         ]
     )
 

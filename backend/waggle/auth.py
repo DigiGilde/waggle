@@ -1,5 +1,6 @@
 """Auth helpers: session-cookie sign/verify."""
 
+import uuid
 from datetime import datetime
 
 from itsdangerous import BadSignature, SignatureExpired, TimedSerializer
@@ -38,6 +39,20 @@ def sign_session(
     secret_legacy: str | bytes | None = None,
 ) -> str:
     return _serializer(secret, secret_legacy).dumps(payload)
+
+
+def session_uuid(value: object) -> uuid.UUID | None:
+    """Bring a session-payload value back to a checked type, or None.
+
+    The payload is JSON, which has no UUID type, so callers would otherwise be
+    holding an `Any` all the way into a query. Returning None on anything
+    unparseable also keeps a bad value out of a uuid bind parameter, where it
+    would raise rather than 401.
+    """
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
 
 
 def verify_session(

@@ -1,5 +1,7 @@
 """Tests for portable_data Pydantic schemas."""
 
+import uuid
+
 import pytest
 from pydantic import ValidationError
 
@@ -11,10 +13,12 @@ from waggle.schemas.portable_data import (
     SettingsRecord,
 )
 
+_CARD_ID = uuid.UUID("00000000-0000-0000-0000-0000000abc12")
+
 
 def _make_card_dict(**overrides):
     base = {
-        "id": "abc-123",
+        "id": str(_CARD_ID),
         "source": "mattermost",
         "source_id": "post-1",
         "track": "inbox",
@@ -83,7 +87,7 @@ def test_card_record_ignores_unknown_field_for_forward_compat() -> None:
     record = CardRecord.model_validate(card)
     # Field is silently dropped, no ValidationError
     assert not hasattr(record, "future_field")
-    assert record.id == "abc-123"
+    assert record.id == _CARD_ID
 
 
 def test_card_record_rejects_invalid_track() -> None:

@@ -6,6 +6,7 @@ account; with zero or several it lands the row straight in Verzendproblemen.
 """
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -52,7 +53,7 @@ def _bundle(outgoing_posts: list[dict]) -> PlainBundle:
 def _new_message_post(**overrides) -> dict:
     now = datetime.now(UTC)
     base = {
-        "id": "op-1",
+        "id": str(uuid.uuid4()),
         "card_id": None,
         "channel_id": _CHAN,
         "channel_type": "O",
@@ -304,8 +305,10 @@ async def test_replace_mode_counts_a_targetless_draft_but_not_an_unroutable_reco
 
     bundle = _bundle(
         [
-            _new_message_post(id="d1", state="draft", channel_id=None, scheduled_at=None),
-            _new_message_post(id="s1", channel_id=None),
+            _new_message_post(
+                id=str(uuid.uuid4()), state="draft", channel_id=None, scheduled_at=None
+            ),
+            _new_message_post(id=str(uuid.uuid4()), channel_id=None),
         ]
     )
     result = await perform_import(

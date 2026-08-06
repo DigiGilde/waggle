@@ -1,6 +1,7 @@
 """Integration tests for import_service phase 2 (atomic write)."""
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -17,6 +18,14 @@ from waggle.schemas.portable_data import (
     SettingsRecord,
 )
 from waggle.services.import_service import perform_import
+
+# Identifiers are UUIDs, but these tests seed a row, reference it from a bundle
+# and then assert on it - so the same label has to keep resolving to the same id.
+_ID_NAMESPACE = uuid.UUID("00000000-0000-0000-0000-000000000042")
+
+
+def _uid(label: str) -> uuid.UUID:
+    return uuid.uuid5(_ID_NAMESPACE, label)
 
 
 def _bundle(
@@ -41,7 +50,7 @@ def _bundle(
 
 def _card_dict(**overrides):
     base = {
-        "id": "uuid-x",
+        "id": _uid("uuid-x"),
         "source": "mattermost",
         "source_id": "post-x",
         "track": "inbox",
@@ -58,8 +67,8 @@ def _card_dict(**overrides):
 def _post_dict(**overrides):
     now = datetime.now(UTC)
     base = {
-        "id": "post-uuid-x",
-        "card_id": "uuid-x",
+        "id": _uid("post-uuid-x"),
+        "card_id": _uid("uuid-x"),
         "state": "draft",
         "content": "hello",
         "created_at": now,
@@ -98,8 +107,8 @@ async def test_real_run_merge_inserts_new_cards(session, user_id) -> None:
             "bundle": json.loads(
                 _bundle(
                     cards=[
-                        _card_dict(id="a", source_id="post-1"),
-                        _card_dict(id="b", source_id="post-2"),
+                        _card_dict(id=_uid("card-a"), source_id="post-1"),
+                        _card_dict(id=_uid("card-b"), source_id="post-2"),
                     ]
                 ).model_dump_json()
             ),
@@ -140,8 +149,8 @@ async def test_real_run_merge_skips_existing(session, user_id) -> None:
             "bundle": json.loads(
                 _bundle(
                     cards=[
-                        _card_dict(id="a", source_id="post-1", notes="overwrite"),
-                        _card_dict(id="b", source_id="post-2"),
+                        _card_dict(id=_uid("card-a"), source_id="post-1", notes="overwrite"),
+                        _card_dict(id=_uid("card-b"), source_id="post-2"),
                     ]
                 ).model_dump_json()
             ),
@@ -283,8 +292,8 @@ async def test_atomic_rollback_on_db_error_writes_no_card_no_audit(session, user
             "bundle": json.loads(
                 _bundle(
                     cards=[
-                        _card_dict(id="a", source_id="post-1"),
-                        _card_dict(id="b", source_id="post-2"),
+                        _card_dict(id=_uid("card-a"), source_id="post-1"),
+                        _card_dict(id=_uid("card-b"), source_id="post-2"),
                     ]
                 ).model_dump_json()
             ),
@@ -320,8 +329,8 @@ async def test_merge_inserts_outgoing_posts_for_imported_cards(session, user_id)
     session.add(SettingsRow(user_id=user_id))
     await session.commit()
 
-    card = _card_dict(id="card-1", source_id="post-1")
-    post = _post_dict(id="op-1", card_id="card-1", state="draft", content="draft text")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
+    post = _post_dict(id=_uid("op-1"), card_id=_uid("card-1"), state="draft", content="draft text")
     body = json.dumps(
         {
             "mode": "merge",
@@ -346,7 +355,7 @@ async def test_merge_keeps_existing_card_draft_over_bundle_draft(session, user_i
     now = datetime.now(UTC)
     # Pre-insert a card and a post.
     existing_card = Card(
-        id="card-1",
+        id=_uid("card-1"),
         user_id=user_id,
         source="mattermost",
         source_id="post-1",
@@ -358,8 +367,8 @@ async def test_merge_keeps_existing_card_draft_over_bundle_draft(session, user_i
     )
     session.add(existing_card)
     existing_post = OutgoingPost(
-        id="op-existing",
-        card_id="card-1",
+        id=_uid("op-existing"),
+        card_id=_uid("card-1"),
         user_id=user_id,
         state="draft",
         content="original",
@@ -370,8 +379,10 @@ async def test_merge_keeps_existing_card_draft_over_bundle_draft(session, user_i
     await session.commit()
 
     # Bundle carries a draft for the same card with different content.
-    card = _card_dict(id="card-1", source_id="post-1")
-    post = _post_dict(id="op-existing", card_id="card-1", state="draft", content="duplicate")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
+    post = _post_dict(
+        id=_uid("op-existing"), card_id=_uid("card-1"), state="draft", content="duplicate"
+    )
     body = json.dumps(
         {
             "mode": "merge",
@@ -399,7 +410,7 @@ async def test_merge_reimport_does_not_duplicate_pending_scheduled_post(session,
     future = now + timedelta(days=1)
     session.add(
         Card(
-            id="card-1",
+            id=_uid("card-1"),
             user_id=user_id,
             source="mattermost",
             source_id="post-1",
@@ -412,8 +423,8 @@ async def test_merge_reimport_does_not_duplicate_pending_scheduled_post(session,
     )
     session.add(
         OutgoingPost(
-            id="op-live",
-            card_id="card-1",
+            id=_uid("op-live"),
+            card_id=_uid("card-1"),
             user_id=user_id,
             state="scheduled",
             content="tot morgen 09:00",
@@ -425,10 +436,10 @@ async def test_merge_reimport_does_not_duplicate_pending_scheduled_post(session,
     )
     await session.commit()
 
-    card = _card_dict(id="card-1", source_id="post-1")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
     post = _post_dict(
-        id="op-live",
-        card_id="card-1",
+        id=_uid("op-live"),
+        card_id=_uid("card-1"),
         state="scheduled",
         content="tot morgen 09:00",
         scheduled_at=future.isoformat(),
@@ -457,7 +468,7 @@ async def test_merge_imports_scheduled_post_even_when_card_has_a_draft(session, 
     future = now + timedelta(days=1)
     session.add(
         Card(
-            id="card-1",
+            id=_uid("card-1"),
             user_id=user_id,
             source="mattermost",
             source_id="post-1",
@@ -470,8 +481,8 @@ async def test_merge_imports_scheduled_post_even_when_card_has_a_draft(session, 
     )
     session.add(
         OutgoingPost(
-            id="op-draft",
-            card_id="card-1",
+            id=_uid("op-draft"),
+            card_id=_uid("card-1"),
             user_id=user_id,
             state="draft",
             content="half-typed",
@@ -481,10 +492,10 @@ async def test_merge_imports_scheduled_post_even_when_card_has_a_draft(session, 
     )
     await session.commit()
 
-    card = _card_dict(id="card-1", source_id="post-1")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
     post = _post_dict(
-        id="op-sched",
-        card_id="card-1",
+        id=_uid("op-sched"),
+        card_id=_uid("card-1"),
         state="scheduled",
         content="geplande boodschap",
         scheduled_at=future.isoformat(),
@@ -514,11 +525,11 @@ async def test_card_with_draft_and_scheduled_posts_imports_both_idempotently(
     session.add(SettingsRow(user_id=user_id))
     future = datetime.now(UTC) + timedelta(days=1)
 
-    card = _card_dict(id="card-1", source_id="post-1")
-    draft = _post_dict(id="op-d", card_id="card-1", state="draft", content="concept")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
+    draft = _post_dict(id=_uid("op-d"), card_id=_uid("card-1"), state="draft", content="concept")
     sched = _post_dict(
-        id="op-s",
-        card_id="card-1",
+        id=_uid("op-s"),
+        card_id=_uid("card-1"),
         state="scheduled",
         content="gepland",
         scheduled_at=future.isoformat(),
@@ -556,8 +567,8 @@ async def test_merge_skips_outgoing_post_when_card_not_imported(session, user_id
     # Bundle has a card and a post, but the card already exists (skipped in merge)
     # and the post references a card_id that was NOT imported (orphan post scenario).
     # We test the explicit case: post references a card_id not in the bundle at all.
-    orphan_post = _post_dict(id="op-orphan", card_id="nonexistent-card", state="draft")
-    card = _card_dict(id="card-1", source_id="post-1")
+    orphan_post = _post_dict(id=_uid("op-orphan"), card_id=_uid("nonexistent-card"), state="draft")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
     body = json.dumps(
         {
             "mode": "merge",
@@ -579,7 +590,7 @@ async def test_replace_clears_existing_posts_and_inserts_bundle_posts(session, u
     session.add(SettingsRow(user_id=user_id))
     now = datetime.now(UTC)
     old_card = Card(
-        id="old-card",
+        id=_uid("old-card"),
         user_id=user_id,
         source="mattermost",
         source_id="old-post",
@@ -592,8 +603,8 @@ async def test_replace_clears_existing_posts_and_inserts_bundle_posts(session, u
     )
     session.add(old_card)
     old_post = OutgoingPost(
-        id="old-op",
-        card_id="old-card",
+        id=_uid("old-op"),
+        card_id=_uid("old-card"),
         user_id=user_id,
         state="draft",
         content="old draft",
@@ -603,8 +614,8 @@ async def test_replace_clears_existing_posts_and_inserts_bundle_posts(session, u
     session.add(old_post)
     await session.commit()
 
-    new_card = _card_dict(id="new-card", source_id="new-post")
-    new_post = _post_dict(id="new-op", card_id="new-card", state="draft")
+    new_card = _card_dict(id=_uid("new-card"), source_id="new-post")
+    new_post = _post_dict(id=_uid("new-op"), card_id=_uid("new-card"), state="draft")
     body = json.dumps(
         {
             "mode": "replace",
@@ -632,10 +643,10 @@ async def test_schedule_expired_transforms_overdue_scheduled_post_to_failed(
     await session.commit()
 
     past_time = datetime.now(UTC) - timedelta(hours=3)
-    card = _card_dict(id="card-1", source_id="post-1")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
     post = _post_dict(
-        id="op-sched",
-        card_id="card-1",
+        id=_uid("op-sched"),
+        card_id=_uid("card-1"),
         state="scheduled",
         scheduled_at=past_time.isoformat(),
     )
@@ -662,10 +673,10 @@ async def test_schedule_expired_not_applied_to_future_scheduled_post(session, us
     await session.commit()
 
     future_time = datetime.now(UTC) + timedelta(hours=2)
-    card = _card_dict(id="card-1", source_id="post-1")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
     post = _post_dict(
-        id="op-future",
-        card_id="card-1",
+        id=_uid("op-future"),
+        card_id=_uid("card-1"),
         state="scheduled",
         scheduled_at=future_time.isoformat(),
     )
@@ -690,10 +701,10 @@ async def test_dry_run_reports_schedule_expired_count_without_writing(session, u
     await session.commit()
 
     past_time = datetime.now(UTC) - timedelta(hours=1)
-    card = _card_dict(id="card-1", source_id="post-1")
+    card = _card_dict(id=_uid("card-1"), source_id="post-1")
     post = _post_dict(
-        id="op-sched",
-        card_id="card-1",
+        id=_uid("op-sched"),
+        card_id=_uid("card-1"),
         state="scheduled",
         scheduled_at=past_time.isoformat(),
     )
@@ -742,8 +753,8 @@ async def test_two_users_can_import_the_same_bundle_without_collision(session) -
     bundle_dict = json.loads(
         _bundle(
             cards=[
-                _card_dict(id="shared-uuid-a", source_id="post-1"),
-                _card_dict(id="shared-uuid-b", source_id="post-2"),
+                _card_dict(id=_uid("shared-uuid-a"), source_id="post-1"),
+                _card_dict(id=_uid("shared-uuid-b"), source_id="post-2"),
             ]
         ).model_dump_json()
     )
@@ -775,8 +786,8 @@ async def test_re_importing_same_bundle_is_idempotent_for_one_user(session, user
 
     bundle_dict = json.loads(
         _bundle(
-            cards=[_card_dict(id="x", source_id="post-1")],
-            outgoing_posts=[_post_dict(id="op-x", card_id="x", state="draft")],
+            cards=[_card_dict(id=_uid("card-x"), source_id="post-1")],
+            outgoing_posts=[_post_dict(id=_uid("op-x"), card_id=_uid("card-x"), state="draft")],
         ).model_dump_json()
     )
     body = json.dumps({"mode": "merge", "bundle": bundle_dict}).encode()

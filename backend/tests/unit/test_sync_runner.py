@@ -401,7 +401,7 @@ async def test_trigger_account_sync_unknown_account_is_noop(session, user_id, mo
 
     monkeypatch.setattr(sync_service, "run_sync", fake_run_sync)
 
-    await sync_runner.trigger_account_sync(user_id, "no-such-account")
+    await sync_runner.trigger_account_sync(user_id, uuid.uuid4())
     assert called is False
 
 

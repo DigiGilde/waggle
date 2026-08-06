@@ -12,6 +12,7 @@ Goals beyond plain coverage:
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -85,12 +86,28 @@ async def test_me_rejects_session_payload_missing_user_id(app_with_session) -> N
     assert r.status_code == 401
 
 
+async def test_me_rejects_session_with_malformed_user_id(app_with_session) -> None:
+    """A signed cookie whose user_id is not a uuid must 401, not reach the query.
+
+    A str bind against a native uuid column raises in asyncpg, so skipping the
+    session_uuid() guard turns this into a 500.
+    """
+    settings = get_settings()
+    cookie = sign_session(
+        settings.secret_key.get_secret_value(),
+        {"user_id": "ghost-user-id", "oidc_session_id": str(uuid.uuid4())},
+    )
+    async with _client(app_with_session, cookie=cookie) as c:
+        r = await c.get("/api/auth/me")
+    assert r.status_code == 401
+
+
 async def test_me_rejects_session_for_unknown_user(app_with_session) -> None:
     """user_id that does not exist in DB -> 401, not 200/500."""
     settings = get_settings()
     cookie = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": "ghost-user-id", "oidc_session_id": "ghost-session"},
+        {"user_id": str(uuid.uuid4()), "oidc_session_id": str(uuid.uuid4())},
     )
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.get("/api/auth/me")
@@ -102,7 +119,7 @@ async def test_me_rejects_session_with_unknown_oidc_session_id(app_with_session,
     settings = get_settings()
     cookie = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": "this-row-does-not-exist"},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(uuid.uuid4())},
     )
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.get("/api/auth/me")
@@ -131,7 +148,7 @@ async def test_me_rejects_session_user_mismatch(
     settings = get_settings()
     cookie = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": other_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(other_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.get("/api/auth/me")
@@ -463,7 +480,7 @@ async def test_logout_uses_keycloak_end_session_url_when_metadata_provides_it(
     settings_obj = get_settings()
     cookie = sign_session(
         settings_obj.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
 
     monkeypatch.setenv("WAGGLE_OIDC_ISSUER", "https://kc.example.com/realms/waggle")
@@ -509,7 +526,9 @@ async def test_logout_handles_undecryptable_id_token(
     await session.flush()
     await session.commit()
 
-    cookie = sign_session(secret_key, {"user_id": oidc_user.id, "oidc_session_id": bad.id})
+    cookie = sign_session(
+        secret_key, {"user_id": str(oidc_user.id), "oidc_session_id": str(bad.id)}
+    )
 
     monkeypatch.setenv("WAGGLE_OIDC_ISSUER", "https://kc.example.com/realms/waggle")
     get_settings.cache_clear()
@@ -546,7 +565,7 @@ async def test_logout_when_oidc_session_row_not_found(app_with_session, oidc_use
     settings_obj = get_settings()
     cookie = sign_session(
         settings_obj.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": "stale-id"},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(uuid.uuid4())},
     )
     async with _client(app_with_session, cookie=cookie) as c:
         r = await c.post("/api/auth/logout", follow_redirects=False)
@@ -561,7 +580,7 @@ async def test_logout_when_metadata_has_no_end_session_endpoint(
     settings_obj = get_settings()
     cookie = sign_session(
         settings_obj.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
 
     monkeypatch.setenv("WAGGLE_OIDC_ISSUER", "https://kc.example.com/realms/waggle")

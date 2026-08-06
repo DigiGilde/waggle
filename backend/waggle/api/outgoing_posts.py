@@ -5,6 +5,7 @@ rate-limits via slowapi (auth.limiter).
 """
 
 import contextlib
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -59,7 +60,7 @@ def _parse_positive_int(value: object) -> int | None:
     return parsed if parsed > 0 else None
 
 
-async def _max_file_bytes_for(session: AsyncSession, user_id: str) -> int:
+async def _max_file_bytes_for(session: AsyncSession, user_id: uuid.UUID) -> int:
     """The biggest file we will accept for this user - never above the hard cap.
 
     Two numbers combine. The dynamic one is the target Mattermost server's own
@@ -138,7 +139,7 @@ def _serialize_scheduled(op) -> ScheduledPostRead:
     )
 
 
-async def _ensure_card(session: AsyncSession, user_id: str, card_id: str) -> Card:
+async def _ensure_card(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID) -> Card:
     from sqlalchemy import select as _select
 
     card = (
@@ -154,7 +155,7 @@ async def _ensure_card(session: AsyncSession, user_id: str, card_id: str) -> Car
 
 @router.get("/api/cards/{card_id}/draft")
 async def get_draft(
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> DraftRead | None:
@@ -176,7 +177,7 @@ async def get_draft(
 @limiter.limit("60/minute")
 async def put_draft(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     body: DraftWrite,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -193,7 +194,7 @@ async def put_draft(
 
 @router.delete("/api/cards/{card_id}/draft", status_code=204)
 async def delete_draft(
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
@@ -223,7 +224,7 @@ async def list_drafts(
 @limiter.limit("30/hour")
 async def create_scheduled_post(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     body: ScheduledPostCreate,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -305,7 +306,7 @@ def _non_empty(content: str, file_refs: list[str]) -> None:
 
 
 async def _verify_account_owned(
-    session: AsyncSession, user_id: str, account_id: str | None
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID | None
 ) -> None:
     """A new-message draft may carry an account_id (chosen server). It is a route
     reference (FK), so validate ownership here even though the target-in-channel
@@ -336,8 +337,8 @@ def _http_from_mm_error(exc: MattermostError) -> HTTPException:
 
 async def _resolve_target_or_http(
     client: MattermostClient,
-    user_id: str,
-    account_id: str,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
     *,
     channel_id: str | None,
     dm_user_id: str | None,
@@ -362,7 +363,7 @@ async def _resolve_target_or_http(
 
 @router.get("/api/new-message-draft/{draft_id}")
 async def get_new_message_draft(
-    draft_id: str,
+    draft_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> NewMessageDraftRead:
@@ -406,7 +407,7 @@ async def create_new_message_draft(
 @limiter.limit("60/minute")
 async def update_new_message_draft(
     request: Request,
-    draft_id: str,
+    draft_id: uuid.UUID,
     body: NewMessageDraftWrite,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -437,7 +438,7 @@ async def update_new_message_draft(
 
 @router.delete("/api/new-message-draft/{draft_id}", status_code=204)
 async def delete_new_message_draft(
-    draft_id: str,
+    draft_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
@@ -560,7 +561,7 @@ async def create_message(
 
 
 async def _maybe_build_mm_client(
-    session: AsyncSession, user_id: str, account_id: str | None
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID | None
 ) -> MattermostClient | None:
     """Build an MM client for the card's server, or None if not usable.
 
@@ -630,7 +631,7 @@ async def list_scheduled_posts(
 
 @router.get("/api/cards/{card_id}/scheduled-posts")
 async def list_scheduled_for_card(
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     include_terminal: Annotated[bool, Query()] = False,
@@ -644,7 +645,7 @@ async def list_scheduled_for_card(
 
 @router.delete("/api/scheduled-posts/{op_id}", status_code=204)
 async def cancel_scheduled_post(
-    op_id: str,
+    op_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
@@ -659,7 +660,7 @@ async def cancel_scheduled_post(
 
 @router.patch("/api/scheduled-posts/{op_id}")
 async def patch_scheduled_post(
-    op_id: str,
+    op_id: uuid.UUID,
     body: ScheduledPostPatch,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -690,7 +691,7 @@ async def patch_scheduled_post(
 
 @router.post("/api/scheduled-posts/{op_id}/send-now")
 async def send_scheduled_now(
-    op_id: str,
+    op_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> ScheduledPostRead:

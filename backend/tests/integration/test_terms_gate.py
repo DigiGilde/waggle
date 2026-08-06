@@ -8,6 +8,7 @@ Tests:
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
 from httpx import ASGITransport, AsyncClient
@@ -16,11 +17,11 @@ from waggle.auth import sign_session
 from waggle.config import get_settings
 
 
-async def _oidc_cookie(user_id: str, oidc_session_id: str) -> str:
+async def _oidc_cookie(user_id: uuid.UUID, oidc_session_id: uuid.UUID) -> str:
     settings = get_settings()
     return sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": user_id, "oidc_session_id": oidc_session_id},
+        {"user_id": str(user_id), "oidc_session_id": str(oidc_session_id)},
     )
 
 
@@ -60,7 +61,7 @@ async def test_accept_terms_sets_accepted_at(
     assert r.status_code == 200
     body = r.json()
     assert body["terms_accepted"] is True
-    assert body["user_id"] == oidc_user_no_terms.id
+    assert body["user_id"] == str(oidc_user_no_terms.id)
 
     # Verify DB was updated and the response echoes its timestamp. Compare
     # instants, not strings: the response serialized the in-memory value, which

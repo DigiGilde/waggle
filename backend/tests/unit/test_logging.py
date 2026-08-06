@@ -9,13 +9,19 @@ import io
 import logging
 import time
 import types
+import uuid
 
 import pytest
 import structlog
 
 from waggle.api.middleware import make_request_context_middleware
 from waggle.config import get_settings
-from waggle.logging_config import _redact_text, configure_logging, redact_processor
+from waggle.logging_config import (
+    _redact_text,
+    configure_logging,
+    redact_processor,
+    stringify_uuids_processor,
+)
 
 
 @pytest.fixture
@@ -110,6 +116,20 @@ def test_redact_processor_leaves_non_string_fields_untouched():
     assert result["count"] == 5
 
 
+def test_stringify_uuids_processor_leaves_other_values_alone():
+    result = stringify_uuids_processor(
+        None,
+        "info",
+        {
+            "event": "tick",
+            "card_id": uuid.UUID("d0ab0645-b8b6-4bca-b237-c457415b9cb4"),
+            "count": 5,
+        },
+    )
+    assert result["card_id"] == "d0ab0645-b8b6-4bca-b237-c457415b9cb4"
+    assert result["count"] == 5
+
+
 # --- the real pipeline -------------------------------------------------------
 
 
@@ -179,6 +199,37 @@ def test_structlog_exception_traceback_is_redacted(pipeline_output):
     out = pipeline_output.getvalue()
     assert "Traceback" in out
     assert "structlog-exc-secret" not in out
+
+
+@pytest.mark.parametrize("environment", ["test", "production"])
+def test_a_uuid_field_renders_as_a_plain_hyphenated_id(environment, monkeypatch):
+    """An operator greps the log store for the id the UI shows them.
+
+    structlog's JSON fallback is repr(), so an unconverted uuid.UUID renders as
+    "UUID('...')" and every structured filter on that field stops matching.
+    """
+    monkeypatch.setenv("WAGGLE_ENVIRONMENT", environment)
+    get_settings.cache_clear()
+    try:
+        configure_logging()
+        handler = logging.getLogger().handlers[0]
+        stream = io.StringIO()
+        old_stream = handler.setStream(stream)
+        try:
+            structlog.get_logger("waggle.uuid_render_test").warning(
+                "cleanup_tick_no_account",
+                card_id=uuid.UUID("d0ab0645-b8b6-4bca-b237-c457415b9cb4"),
+            )
+        finally:
+            handler.setStream(old_stream)
+        out = stream.getvalue()
+        assert "card_id" in out
+        assert "d0ab0645-b8b6-4bca-b237-c457415b9cb4" in out
+        assert "UUID(" not in out
+    finally:
+        monkeypatch.setenv("WAGGLE_ENVIRONMENT", "test")
+        get_settings.cache_clear()
+        configure_logging()
 
 
 @pytest.mark.parametrize("environment", ["test", "production"])

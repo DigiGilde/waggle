@@ -15,6 +15,7 @@ remaining branches:
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Callable
 
 import httpx
@@ -80,7 +81,7 @@ def _patch_upstream(monkeypatch, handler: Callable[[httpx.Request], httpx.Respon
 
 async def test_avatar_returns_404_when_no_mm_account(logged_in_client) -> None:
     # account_id is required; an unknown id resolves to no account -> 404.
-    r = await logged_in_client.get("/api/mm/avatar/u1?account_id=does-not-exist")
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={uuid.uuid4()}")
     assert r.status_code == 404
     assert r.json()["detail"] == "mattermost not linked"
 

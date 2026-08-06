@@ -147,7 +147,7 @@ async def test_me_with_oidc_cookie_returns_user_payload(
     settings = get_settings()
     cookie = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
     async with AsyncClient(
         transport=ASGITransport(app=app_with_session),
@@ -158,7 +158,7 @@ async def test_me_with_oidc_cookie_returns_user_payload(
     assert r.status_code == 200
     body = r.json()
     assert body["authenticated"] is True
-    assert body["user_id"] == oidc_user.id
+    assert body["user_id"] == str(oidc_user.id)
     assert body["email"] == oidc_user.email
     assert body["terms_accepted"] is True
     assert body["terms_accepted_at"] == oidc_user.terms_accepted_at.isoformat()
@@ -174,7 +174,10 @@ async def test_me_with_oidc_cookie_no_terms_returns_null_timestamp(
     settings = get_settings()
     cookie = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": oidc_user_no_terms.id, "oidc_session_id": oidc_session_for_user_no_terms.id},
+        {
+            "user_id": str(oidc_user_no_terms.id),
+            "oidc_session_id": str(oidc_session_for_user_no_terms.id),
+        },
     )
     async with AsyncClient(
         transport=ASGITransport(app=app_with_session),

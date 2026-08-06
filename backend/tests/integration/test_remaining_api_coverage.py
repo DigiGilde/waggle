@@ -10,6 +10,7 @@ api/auth final line, main.py SPA fallback, db.py engine memoization.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -92,7 +93,7 @@ async def test_update_account_nothing_to_update_returns_400(
 
 async def test_update_account_unknown_id_returns_404(logged_in_client) -> None:
     r = await logged_in_client.put(
-        "/api/accounts/no-such-account-id",
+        f"/api/accounts/{uuid.uuid4()}",
         json={"token": "abc1234567xyz"},
     )
     assert r.status_code == 404
@@ -124,7 +125,7 @@ async def test_update_account_generic_verify_failure_returns_422(
 async def test_create_account_unknown_id_then_delete_reports_not_deleted(
     logged_in_client,
 ) -> None:
-    r = await logged_in_client.delete("/api/accounts/no-such-account-id")
+    r = await logged_in_client.delete(f"/api/accounts/{uuid.uuid4()}")
     assert r.status_code == 200
     assert r.json() == {"deleted": False}
 
@@ -1000,7 +1001,7 @@ async def test_remove_reaction_token_invalid_returns_401(
 
 async def test_add_reaction_404_when_card_missing(logged_in_client) -> None:
     r = await logged_in_client.post(
-        "/api/cards/no-such-card/reactions/p1",
+        f"/api/cards/{uuid.uuid4()}/reactions/p1",
         json={"emoji": "tada"},
     )
     assert r.status_code in (400, 404)  # 404 not_found-card; 400 if account check first

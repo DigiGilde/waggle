@@ -30,7 +30,7 @@ async function importCard(
     data: {
       cards: [
         {
-          id: 'e2e-card-' + sourceId,
+          id: crypto.randomUUID(),
           source: 'mattermost',
           source_id: sourceId,
           track: 'inbox',

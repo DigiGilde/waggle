@@ -11,6 +11,7 @@ Physical file attachments (WAGGLE_DATA_DIR/outgoing-files/) are excluded to
 keep the bundle size manageable; only the post metadata is exported.
 """
 
+import uuid
 from datetime import UTC, datetime
 from typing import Literal, cast
 
@@ -28,7 +29,7 @@ from ..schemas.portable_data import (
 from . import settings_service
 
 
-async def build_export_bundle(session: AsyncSession, user_id: str) -> PlainBundle:
+async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> PlainBundle:
     cards = (
         (
             await session.execute(

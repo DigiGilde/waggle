@@ -8,6 +8,7 @@ Proves there is no server-secret binding in the bundle encryption.
 import base64
 import json
 import secrets
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -33,7 +34,7 @@ async def test_encrypted_bundle_imports_on_different_secret_key_server(
         "data": {
             "cards": [
                 {
-                    "id": "uuid-1",
+                    "id": str(uuid.uuid4()),
                     "source": "mattermost",
                     "source_id": "post-cross-1",
                     "track": "inbox",

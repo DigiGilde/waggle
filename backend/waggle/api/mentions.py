@@ -7,6 +7,7 @@ Mattermost channel of the saved card so candidates stay channel-private.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -65,7 +66,7 @@ class ResolveMentionsResponse(BaseModel):
 
 
 async def _require_mm_card_channel(
-    session: AsyncSession, card_id: str, user: User
+    session: AsyncSession, card_id: uuid.UUID, user: User
 ) -> tuple[Card, str]:
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
@@ -116,7 +117,7 @@ async def _mention_candidates(
 @limiter.limit("60/minute")
 async def mention_candidates(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
@@ -134,7 +135,7 @@ async def mention_candidates(
 @limiter.limit("60/minute")
 async def channel_mention_candidates(
     request: Request,
-    account_id: Annotated[str, Query(max_length=36)],
+    account_id: uuid.UUID,
     channel_id: Annotated[str, Query(max_length=64)],
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
@@ -157,7 +158,7 @@ async def channel_mention_candidates(
 @limiter.limit("60/minute")
 async def resolve_mentions(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],

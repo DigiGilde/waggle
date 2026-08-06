@@ -1,5 +1,6 @@
 """Sync endpoints: triggers and status."""
 
+import uuid
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
@@ -72,7 +73,7 @@ async def trigger_sync(
 
 @router.post("/account/{account_id}")
 async def trigger_account_sync_endpoint(
-    account_id: str,
+    account_id: uuid.UUID,
     background: BackgroundTasks,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],

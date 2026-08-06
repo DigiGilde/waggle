@@ -6,6 +6,7 @@ sync-state helpers operate on an account object.
 """
 
 import random
+import uuid
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,7 +30,7 @@ def effective_label(account: ConnectedAccount) -> str:
 
 
 async def get_account_by_id(
-    session: AsyncSession, user_id: str, account_id: str
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID
 ) -> ConnectedAccount | None:
     result = await session.execute(
         select(ConnectedAccount).where(
@@ -41,7 +42,7 @@ async def get_account_by_id(
 
 
 async def get_accounts_for_provider(
-    session: AsyncSession, user_id: str, provider: str
+    session: AsyncSession, user_id: uuid.UUID, provider: str
 ) -> list[ConnectedAccount]:
     result = await session.execute(
         select(ConnectedAccount)
@@ -54,7 +55,7 @@ async def get_accounts_for_provider(
     return list(result.scalars().all())
 
 
-async def get_all_accounts(session: AsyncSession, user_id: str) -> list[ConnectedAccount]:
+async def get_all_accounts(session: AsyncSession, user_id: uuid.UUID) -> list[ConnectedAccount]:
     result = await session.execute(
         select(ConnectedAccount)
         .where(ConnectedAccount.user_id == user_id)
@@ -66,7 +67,7 @@ async def get_all_accounts(session: AsyncSession, user_id: str) -> list[Connecte
 async def create_account(
     session: AsyncSession,
     *,
-    user_id: str,
+    user_id: uuid.UUID,
     provider: str,
     base_url: str,
     token: str,
@@ -126,7 +127,7 @@ async def set_label(
 
 
 async def delete_account_by_id(
-    session: AsyncSession, user_id: str, account_id: str
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID
 ) -> tuple[bool, list[str]]:
     """Delete one connected account; return (deleted, outgoing-file refs to purge).
 
@@ -176,7 +177,7 @@ async def mark_account_status(
 
 async def mark_account_status_by_id(
     session: AsyncSession,
-    account_id: str,
+    account_id: uuid.UUID,
     status: str,
     detail: str | None = None,
 ) -> None:
@@ -213,7 +214,7 @@ async def reset_failures(session: AsyncSession, account: ConnectedAccount) -> No
     await session.flush()
 
 
-async def delete_user(session: AsyncSession, user_id: str) -> list[str]:
+async def delete_user(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
     """Delete a user and all per-user data; return outgoing-file refs to purge.
 
     Cascades via FK ON DELETE CASCADE on cards, connected_accounts, settings,

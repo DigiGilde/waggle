@@ -5,13 +5,13 @@ from datetime import datetime
 from sqlalchemy import DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from .base import Base, new_uuid, utcnow
+from .base import Base, UuidPk, utcnow
 
 
 class User(Base):
     __tablename__ = "users"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    id: Mapped[UuidPk]
     # OIDC subject claim - immutable identifier from Keycloak.
     oidc_sub: Mapped[str] = mapped_column(String(256), nullable=False, unique=True, index=True)
     email: Mapped[str] = mapped_column(String(320), nullable=False, index=True)

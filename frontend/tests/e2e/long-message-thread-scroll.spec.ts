@@ -73,7 +73,7 @@ test('long root message keeps the thread scrollable and readable', async ({ page
     data: {
       cards: [
         {
-          id: 'e2e-card-longthread-' + process.pid,
+          id: crypto.randomUUID(),
           source: 'mattermost',
           source_id: sourceId,
           track: 'reading_list',

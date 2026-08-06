@@ -12,7 +12,7 @@ async function seedInboxCards(page: import('@playwright/test').Page) {
   const past = new Date(Date.now() - 3_600_000).toISOString();
   const tag = process.pid;
   const mk = (n: number, stage: 'nieuw' | 'doe-nu' | 'voltooid') => ({
-    id: `e2e-inbox-${stage}-${tag}-${n}`,
+    id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `e2e-inbox-src-${stage}-${tag}-${n}`,
     track: 'inbox',

@@ -1,5 +1,6 @@
 """Card endpoints."""
 
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -94,7 +95,7 @@ async def list_reading_list(
 
 @router.get("/{card_id}")
 async def read_card(
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
@@ -112,7 +113,7 @@ async def read_card(
 
 @router.patch("/{card_id}")
 async def patch_card(
-    card_id: str,
+    card_id: uuid.UUID,
     body: CardPatch,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -150,7 +151,7 @@ async def patch_card(
 
 @router.post("/{card_id}/mark-viewed")
 async def mark_viewed(
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
@@ -163,7 +164,7 @@ async def mark_viewed(
 
 @router.put("/{card_id}/notes")
 async def update_notes(
-    card_id: str,
+    card_id: uuid.UUID,
     body: NotesUpdate,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -177,7 +178,7 @@ async def update_notes(
 
 @router.post("/{card_id}/retry-cleanup")
 async def retry_cleanup(
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
@@ -193,7 +194,7 @@ async def retry_cleanup(
 @limiter.limit("60/minute")
 async def cancel_cleanup(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
@@ -237,7 +238,7 @@ async def _resolve_thread_root(card: Card, mm: MattermostClient, session: AsyncS
 @limiter.limit("30/minute")
 async def create_reply(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     payload: ReplyRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],

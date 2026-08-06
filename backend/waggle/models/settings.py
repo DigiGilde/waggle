@@ -1,8 +1,9 @@
 """SettingsRow - per-user preferences (PK is user_id, replacing the old singleton id=1)."""
 
+import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, utcnow
@@ -11,8 +12,8 @@ from .base import Base, utcnow
 class SettingsRow(Base):
     __tablename__ = "settings"
 
-    user_id: Mapped[str] = mapped_column(
-        String(36),
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
     )

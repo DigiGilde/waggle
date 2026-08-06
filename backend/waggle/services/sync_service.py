@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -74,7 +75,7 @@ def _sanitize_error(err: Exception) -> str:
 
 
 async def _begin_log(
-    session: AsyncSession, provider: str, job_type: str, *, user_id: str
+    session: AsyncSession, provider: str, job_type: str, *, user_id: uuid.UUID
 ) -> SyncLog:
     entry = SyncLog(provider=provider, job_type=job_type, status="success", user_id=user_id)
     session.add(entry)
@@ -507,7 +508,7 @@ async def run_full_cycle(session: AsyncSession, secret_key: str) -> list[SyncRes
 
 
 async def run_provider_sync(
-    session: AsyncSession, user_id: str, provider: str, secret_key: str
+    session: AsyncSession, user_id: uuid.UUID, provider: str, secret_key: str
 ) -> SyncResult:
     """Manual sync of every connected server for a user+provider.
 

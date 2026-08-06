@@ -117,7 +117,7 @@ async def sam_client(client, two_users_with_data):
     sam_oidc = two_users_with_data["sam_oidc"]
     token = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": sam.id, "oidc_session_id": sam_oidc.id},
+        {"user_id": str(sam.id), "oidc_session_id": str(sam_oidc.id)},
     )
     client.cookies.set("waggle_session", token)
     yield client
@@ -208,8 +208,8 @@ async def test_cookie_signed_with_wrong_secret_returns_401(client, two_users_wit
     forged = sign_session(
         b"wrong-key-totally-different-from-real-32",
         {
-            "user_id": two_users_with_data["sam"].id,
-            "oidc_session_id": two_users_with_data["sam_oidc"].id,
+            "user_id": str(two_users_with_data["sam"].id),
+            "oidc_session_id": str(two_users_with_data["sam_oidc"].id),
         },
     )
     client.cookies.set("waggle_session", forged)
@@ -246,7 +246,7 @@ async def test_cookie_with_mismatched_user_id_and_session_returns_401(
     forged = sign_session(
         settings.secret_key.get_secret_value(),
         {
-            "user_id": sam.id,
+            "user_id": str(sam.id),
             "oidc_session_id": "00000000-0000-0000-0000-000000000000",  # non-existent
         },
     )

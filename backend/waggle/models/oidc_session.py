@@ -2,22 +2,17 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, LargeBinary, String
+from sqlalchemy import DateTime, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, new_uuid, utcnow
+from .base import Base, UserFk, UuidPk, utcnow
 
 
 class OidcSession(Base):
     __tablename__ = "oidc_sessions"
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
-    user_id: Mapped[str] = mapped_column(
-        String(36),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
+    id: Mapped[UuidPk]
+    user_id: Mapped[UserFk]
     # All three tokens encrypted with HKDF domain 'waggle-oidc-refresh-v1'.
     # access + id tokens stored to support revocation and id_token_hint at
     # logout. Refresh token is rotated on every successful refresh per

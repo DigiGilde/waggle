@@ -19,7 +19,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
   await login(page);
 
   const sourceId = 'e2e-src-mrender-' + process.pid;
-  const bundleCardId = 'e2e-card-mrender-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
   const now = new Date().toISOString();
 
   const bundle = {

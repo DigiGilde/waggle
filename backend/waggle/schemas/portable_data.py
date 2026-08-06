@@ -10,6 +10,7 @@ and BundleData use extra="forbid" so a typo in the wrapper surfaces as a
 400 error.
 """
 
+import uuid
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -19,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class CardRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    id: str
+    id: uuid.UUID
     source: Literal["mattermost"]
     source_id: str
 
@@ -58,12 +59,12 @@ class OutgoingPostRecord(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    id: str
+    id: uuid.UUID
     # None for a new message. Without the channel_* fields below, an imported
     # new-message row would violate the outgoing_posts CheckConstraint. The lengths
     # mirror the columns so an over-length value fails validation with a clean 400
     # instead of a Postgres DataError 500.
-    card_id: str | None = None
+    card_id: uuid.UUID | None = None
     channel_id: str | None = Field(default=None, max_length=64)
     channel_type: str | None = Field(default=None, max_length=2)
     channel_display_name: str | None = Field(default=None, max_length=255)

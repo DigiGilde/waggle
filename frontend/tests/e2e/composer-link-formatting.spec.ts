@@ -19,7 +19,7 @@ test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work',
   await login(page);
 
   const sourceId = 'e2e-src-link-' + process.pid;
-  const bundleCardId = 'e2e-card-link-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
   const now = new Date().toISOString();
 
   const bundle = {

@@ -17,7 +17,7 @@ async function seedReadingListCard(page: import('@playwright/test').Page) {
     data: {
       cards: [
         {
-          id: 'e2e-rl-seed-' + process.pid,
+          id: crypto.randomUUID(),
           source: 'mattermost',
           source_id: 'e2e-rl-src-' + process.pid,
           track: 'reading_list',

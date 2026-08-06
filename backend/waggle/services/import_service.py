@@ -8,6 +8,7 @@ Phase 2 (apply_writes): wrapped in a single async with session.begin()
 so a failure rolls back both the data changes and the audit-event.
 """
 
+import uuid
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -18,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api import problems
 from ..models import Card, ConnectedAccount, OutgoingPost
-from ..models.base import new_uuid
 from ..models.outgoing_post import (
     REASON_SCHEDULE_EXPIRED,
     REASON_TOKEN_EXPIRED,
@@ -90,7 +90,7 @@ async def compute_diff(
     session: AsyncSession,
     bundle: PlainBundle,
     *,
-    user_id: str,
+    user_id: uuid.UUID,
     mode: Literal["merge", "replace"],
     apply_settings: list[str],
 ) -> ImportResponse:
@@ -286,7 +286,7 @@ async def perform_import(
     session: AsyncSession,
     raw_body: bytes,
     *,
-    user_id: str,
+    user_id: uuid.UUID,
     dry_run: bool,
 ) -> ImportResponse:
     """Two-phase import.
@@ -349,11 +349,11 @@ async def perform_import(
 
 async def _insert_new_cards(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     bundle: PlainBundle,
     *,
     mode: Literal["merge", "replace"],
-) -> dict[str, str]:
+) -> dict[uuid.UUID, uuid.UUID]:
     """Insert cards from the bundle and return {bundle_card_id -> db_card_id}.
 
     A fresh UUID is generated for every newly-inserted card. We never reuse
@@ -369,7 +369,7 @@ async def _insert_new_cards(
     """
     from .. import models  # noqa: F401 - keep models package warm
 
-    card_id_map: dict[str, str] = {}
+    card_id_map: dict[uuid.UUID, uuid.UUID] = {}
 
     # Bundles intentionally exclude connected_accounts (auth-bound), so an
     # imported card carries no server identity. If the user has exactly one
@@ -392,7 +392,7 @@ async def _insert_new_cards(
     )
     default_account_id = mm_accounts[0] if len(mm_accounts) == 1 else None
 
-    existing_source_to_id: dict[str, str] = {}
+    existing_source_to_id: dict[str, uuid.UUID] = {}
     if mode == "merge":
         rows = (
             await session.execute(
@@ -408,7 +408,7 @@ async def _insert_new_cards(
         if record.source_id in existing_source_to_id:
             card_id_map[record.id] = existing_source_to_id[record.source_id]
             continue
-        new_id = new_uuid()
+        new_id = uuid.uuid4()
         card_id_map[record.id] = new_id
         session.add(
             Card(
@@ -452,7 +452,7 @@ def _new_message_key(record) -> tuple[str | None, str | None, str | None, str]:
     )
 
 
-async def _single_mm_account_id(session: AsyncSession, user_id: str) -> str | None:
+async def _single_mm_account_id(session: AsyncSession, user_id: uuid.UUID) -> uuid.UUID | None:
     """The user's one connected Mattermost account, or None if zero or several.
 
     Mirrors _insert_new_cards' rule: a new-message row has no parent card to take a
@@ -475,7 +475,7 @@ async def _single_mm_account_id(session: AsyncSession, user_id: str) -> str | No
 
 
 async def _existing_new_message_keys(
-    session: AsyncSession, user_id: str
+    session: AsyncSession, user_id: uuid.UUID
 ) -> set[tuple[str | None, str | None, str | None, str]]:
     """(channel_id, dm_user_id, scheduled_at, content) of the user's new-message rows."""
     rows = (
@@ -495,8 +495,8 @@ async def _existing_new_message_keys(
 
 
 async def _existing_card_keys(
-    session: AsyncSession, user_id: str
-) -> set[tuple[str, str | None, str]]:
+    session: AsyncSession, user_id: uuid.UUID
+) -> set[tuple[uuid.UUID, str | None, str]]:
     """(card_id, scheduled_at, content) of the user's existing card-bound rows.
 
     Content-shaped on purpose: live rows carry a UI-generated idempotency_key
@@ -513,7 +513,7 @@ async def _existing_card_keys(
     return {(card_id, _norm_dt(scheduled_at), content) for card_id, scheduled_at, content in rows}
 
 
-async def _cards_with_draft(session: AsyncSession, user_id: str) -> set[str]:
+async def _cards_with_draft(session: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
     """card_ids that already hold their one draft (ux_outgoing_one_draft_per_card)."""
     rows = (
         await session.execute(
@@ -529,11 +529,11 @@ async def _cards_with_draft(session: AsyncSession, user_id: str) -> set[str]:
 
 async def _insert_outgoing_posts(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     bundle: PlainBundle,
     *,
     mode: Literal["merge", "replace"],
-    card_id_map: dict[str, str],
+    card_id_map: dict[uuid.UUID, uuid.UUID],
 ) -> None:
     """Insert outgoing posts from the bundle.
 
@@ -557,7 +557,7 @@ async def _insert_outgoing_posts(
             select(Card.id, Card.account_id).where(Card.id.in_(set(card_id_map.values())))
         )
     ).all()
-    card_account: dict[str, str | None] = {r[0]: r[1] for r in rows}
+    card_account: dict[uuid.UUID, uuid.UUID | None] = {r[0]: r[1] for r in rows}
     # New-message rows route through the user's single connected MM account; with
     # zero or several there is no unambiguous route (see _single_mm_account_id).
     default_account_id = await _single_mm_account_id(session, user_id)
@@ -594,7 +594,7 @@ async def _insert_outgoing_posts(
                 cards_with_draft.add(new_card_id)
             session.add(
                 OutgoingPost(
-                    id=new_uuid(),
+                    id=uuid.uuid4(),
                     user_id=user_id,
                     card_id=new_card_id,
                     account_id=card_account.get(new_card_id),
@@ -629,7 +629,7 @@ async def _insert_outgoing_posts(
             detail = "geen Mattermost-account gekoppeld"
         session.add(
             OutgoingPost(
-                id=new_uuid(),
+                id=uuid.uuid4(),
                 user_id=user_id,
                 card_id=None,
                 account_id=default_account_id,
@@ -654,7 +654,7 @@ async def _insert_outgoing_posts(
         )
 
 
-async def _expire_overdue_scheduled_posts(session: AsyncSession, user_id: str) -> None:
+async def _expire_overdue_scheduled_posts(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Convert any scheduled post with scheduled_at in the past to failed state.
 
     This handles the case where a bundle was exported with future-scheduled posts
@@ -683,7 +683,7 @@ async def _expire_overdue_scheduled_posts(session: AsyncSession, user_id: str) -
 
 
 async def _apply_replace_settings(
-    session: AsyncSession, user_id: str, settings: SettingsRecord
+    session: AsyncSession, user_id: uuid.UUID, settings: SettingsRecord
 ) -> None:
     """Replace mode: overwrite all settings fields from the bundle."""
     row = await settings_service.get_settings_row(session, user_id)
@@ -694,7 +694,7 @@ async def _apply_replace_settings(
 
 async def _apply_settings_partial(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     settings: SettingsRecord,
     keys: list[str],
 ) -> None:

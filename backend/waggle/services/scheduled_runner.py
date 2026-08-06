@@ -12,6 +12,7 @@ rate-limits. Cross-card work runs in parallel up to a small cap.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -101,7 +102,7 @@ def _ensure_aware(dt: datetime | None) -> datetime | None:
 # ---------- Phase 1: claim due rows ----------------------------------------
 
 
-async def _claim_due_rows() -> list[str]:
+async def _claim_due_rows() -> list[uuid.UUID]:
     """Find rows past scheduled_at, flip them to state='sending', commit.
 
     The flip is a conditional UPDATE per row (WHERE state='scheduled'): a cancel
@@ -125,7 +126,7 @@ async def _claim_due_rows() -> list[str]:
             .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
         )
         due_ids = list((await s.execute(q)).scalars().all())
-        claimed: list[str] = []
+        claimed: list[uuid.UUID] = []
         for op_id in due_ids:
             if await _try_claim(s, op_id):
                 claimed.append(op_id)
@@ -133,7 +134,7 @@ async def _claim_due_rows() -> list[str]:
     return claimed
 
 
-async def _try_claim(s, op_id: str) -> bool:
+async def _try_claim(s, op_id: uuid.UUID) -> bool:
     """Conditional claim: only a still-scheduled row flips to 'sending'."""
     res = await s.execute(
         update(OutgoingPost)
@@ -160,7 +161,8 @@ async def _process_due_rows() -> None:
     sem = asyncio.Semaphore(MAX_PARALLEL_CARDS)
 
     async def _worker(
-        target: tuple[str, str | None, str | None, str | None], op_ids: list[str]
+        target: tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None, str | None],
+        op_ids: list[uuid.UUID],
     ) -> None:
         _user_id, card_id, _account_id, _channel_id = target
         async with sem:
@@ -184,7 +186,7 @@ async def _process_due_rows() -> None:
     )
 
 
-async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient | None:
+async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostClient | None:
     """Return a MattermostClient for the row's own account, or None if unavailable.
 
     Identity comes from the row, never from the card. The card is not what we are
@@ -233,8 +235,8 @@ async def _build_mm_client_for_row(op_id: str, secret: str) -> MattermostClient 
 
 
 async def _group_rows_by_target(
-    ids: list[str],
-) -> dict[tuple[str, str | None, str | None, str | None], list[str]]:
+    ids: list[uuid.UUID],
+) -> dict[tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None, str | None], list[uuid.UUID]]:
     """Group ids by (user_id, card_id, account_id, channel_id), preserving order.
 
     Grouping by card serializes the sends within one thread. account_id is in the key
@@ -245,7 +247,9 @@ async def _group_rows_by_target(
     it means the grouping cannot go wrong even if that ever stops holding, and it is
     what the new message will need anyway.
     """
-    out: dict[tuple[str, str | None, str | None, str | None], list[str]] = {}
+    out: dict[
+        tuple[uuid.UUID, uuid.UUID | None, uuid.UUID | None, str | None], list[uuid.UUID]
+    ] = {}
     async with session_scope() as s:
         for op_id in ids:
             op = await s.get(OutgoingPost, op_id)
@@ -259,7 +263,7 @@ async def _group_rows_by_target(
     return out
 
 
-async def _mark_all_failed(ids: list[str], reason: str, detail: str) -> None:
+async def _mark_all_failed(ids: list[uuid.UUID], reason: str, detail: str) -> None:
     async with session_scope() as s:
         for op_id in ids:
             op = await s.get(OutgoingPost, op_id)
@@ -275,7 +279,9 @@ async def _mark_all_failed(ids: list[str], reason: str, detail: str) -> None:
 # ---------- One-row pipeline ------------------------------------------------
 
 
-async def _process_one(client: MattermostClient, card_id: str | None, op_id: str) -> None:
+async def _process_one(
+    client: MattermostClient, card_id: uuid.UUID | None, op_id: uuid.UUID
+) -> None:
     """Run abort-check, file uploads, post-create for a single claimed row.
 
     A new-message row (card_id is None) takes its channel from the row itself and has
@@ -361,7 +367,7 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
             file_ids=file_ids,
             # Stable per row, so a fast re-send after an interrupted attempt dedupes
             # at Mattermost (short cache) instead of double-posting.
-            pending_post_id=op_id,
+            pending_post_id=str(op_id),
         )
     except MattermostTokenInvalidError:
         await _handle_token_invalid([op_id])
@@ -391,7 +397,7 @@ async def _process_one(client: MattermostClient, card_id: str | None, op_id: str
 # ---------- Settle helpers --------------------------------------------------
 
 
-async def _persist_files_memo(op_id: str, files: list[dict[str, Any]]) -> None:
+async def _persist_files_memo(op_id: uuid.UUID, files: list[dict[str, Any]]) -> None:
     """Write the mm_file_id memos back onto the row so a retry does not re-upload."""
     if not files:
         return
@@ -402,11 +408,11 @@ async def _persist_files_memo(op_id: str, files: list[dict[str, Any]]) -> None:
 
 
 async def _settle_sent(
-    op_id: str,
+    op_id: uuid.UUID,
     sent_post_id: str,
     sent_update_at_ms: int,
     files: list[dict[str, Any]],
-    user_id: str,
+    user_id: uuid.UUID,
 ) -> None:
     """Mark sent + clean up local files + optionally complete the card.
 
@@ -465,8 +471,8 @@ async def _settle_sent(
 async def _patch_peer_baselines_after_send(
     session,
     *,
-    card_id: str,
-    sent_op_id: str,
+    card_id: uuid.UUID,
+    sent_op_id: uuid.UUID,
     sent_post_id: str,
     sent_update_at_ms: int,
 ) -> None:
@@ -509,7 +515,7 @@ async def _patch_peer_baselines_after_send(
         peer.updated_at = utcnow()
 
 
-async def _mark_card_done_after_send(card_id: str) -> None:
+async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
     """Mark a card as 'completed' after a successful send.
 
     Branches on card.track; both mirror the manual action ('Markeer als
@@ -556,7 +562,7 @@ async def _mark_card_done_after_send(card_id: str) -> None:
         card.updated_at = utcnow()
 
 
-async def _settle_cancelled(op_id: str, reason: str, detail: str) -> None:
+async def _settle_cancelled(op_id: uuid.UUID, reason: str, detail: str) -> None:
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
         if op is None:
@@ -568,7 +574,7 @@ async def _settle_cancelled(op_id: str, reason: str, detail: str) -> None:
 
 
 async def _settle_failed(
-    op_id: str, detail: str, reason: str, *, last_error: str | None = None
+    op_id: uuid.UUID, detail: str, reason: str, *, last_error: str | None = None
 ) -> None:
     """Terminal failure. `detail` is the user-facing (Dutch) reason; `last_error`
     keeps the sanitized technical string for support without leaking it to the UI."""
@@ -585,7 +591,7 @@ async def _settle_failed(
         op.updated_at = utcnow()
 
 
-async def _settle_mm_error(op_id: str, exc: MattermostError) -> None:
+async def _settle_mm_error(op_id: uuid.UUID, exc: MattermostError) -> None:
     """Route an MM send failure. A permanent rejection (400/403/404/413) fails the
     row with a Dutch reason and no retry; anything else (429/5xx/timeout/network)
     takes the backoff retry path. 401 is handled by the caller before this."""
@@ -600,7 +606,7 @@ async def _settle_mm_error(op_id: str, exc: MattermostError) -> None:
         await _settle_retry(op_id, _sanitize_error(exc))
 
 
-async def _settle_retry(op_id: str, error: str) -> None:
+async def _settle_retry(op_id: uuid.UUID, error: str) -> None:
     """Bump attempt counter; backoff into the future or mark failed if exhausted."""
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
@@ -620,7 +626,7 @@ async def _settle_retry(op_id: str, error: str) -> None:
         op.updated_at = utcnow()
 
 
-async def _handle_token_invalid(op_ids: list[str]) -> None:
+async def _handle_token_invalid(op_ids: list[uuid.UUID]) -> None:
     """401 path: mark account expired + every affected row as failed.
 
     Each op carries account_id - use it to scope the status update to the
@@ -653,7 +659,7 @@ FileMissingOnDiskError = outgoing_post_service.FileMissingOnDiskError
 _upload_files_for_post = outgoing_post_service.upload_files_to_mm
 
 
-async def _resolve_thread_root_for_send(client: MattermostClient, card_id: str) -> str:
+async def _resolve_thread_root_for_send(client: MattermostClient, card_id: uuid.UUID) -> str:
     """Return cached card.thread_root_id; fetch + persist if missing.
 
     Mirrors api.cards._resolve_thread_root, kept local so the runner does not

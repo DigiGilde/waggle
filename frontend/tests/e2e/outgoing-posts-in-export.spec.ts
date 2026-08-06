@@ -24,7 +24,7 @@ test('plain export contains outgoing_posts array with seeded draft', async ({
   // The bundle id is only used to wire outgoing-post FKs inside the bundle;
   // the actual DB Card.id is generated fresh by the import-service so we
   // look it up by source_id after the import.
-  const bundleCardId = 'e2e-card-draft-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
   const sourceId = 'e2e-draft-src-' + process.pid;
   const pastDate = new Date(Date.now() - 60_000).toISOString();
 

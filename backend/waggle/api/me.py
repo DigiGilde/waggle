@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..auth import ExpiredSessionError, InvalidSessionError, verify_session
+from ..auth import ExpiredSessionError, InvalidSessionError, session_uuid, verify_session
 from ..config import Settings, get_settings
 from ..models import OidcSession, User
 from ..schemas.portable_data import ExportRequest, ExportResponse
@@ -81,12 +81,12 @@ async def require_user_problem(
             raise authentication_required()
         return user
 
-    user_id = payload.get("user_id")
-    if not user_id:
+    user_id = session_uuid(payload.get("user_id"))
+    if user_id is None:
         raise authentication_required()
 
-    oidc_session_id = payload.get("oidc_session_id")
-    if not oidc_session_id:
+    oidc_session_id = session_uuid(payload.get("oidc_session_id"))
+    if oidc_session_id is None:
         raise authentication_required()
 
     # Verify the OIDC session exists and belongs to the claimed user_id.
@@ -321,7 +321,7 @@ async def delete_account(
         )
 
     user_id = user.id
-    user_id_prefix = user_id[:8]
+    user_id_prefix = str(user_id)[:8]
 
     # Build the Keycloak end-session URL while the OIDC session still exists.
     # The synthetic-dev path has no OIDC session; fall back to None.

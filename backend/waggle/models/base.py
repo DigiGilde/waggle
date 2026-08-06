@@ -2,8 +2,9 @@
 
 import uuid
 from datetime import UTC, datetime
+from typing import Annotated
 
-from sqlalchemy import DateTime
+from sqlalchemy import DateTime, ForeignKey, Uuid
 from sqlalchemy.orm import DeclarativeBase, mapped_column
 
 
@@ -11,13 +12,31 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-def new_uuid() -> str:
-    return str(uuid.uuid4())
+# The shape of an identifier column, declared once. Changing the UUID version
+# or the storage type is a change here, not in six models.
+UuidPk = Annotated[uuid.UUID, mapped_column(Uuid(), primary_key=True, default=uuid.uuid4)]
+UserFk = Annotated[
+    uuid.UUID,
+    mapped_column(Uuid(), ForeignKey("users.id", ondelete="CASCADE"), index=True),
+]
+# Write Mapped[AccountFk | None] where the column is nullable: nullability comes
+# from the annotation, not from the shared type.
+AccountFk = Annotated[
+    uuid.UUID,
+    mapped_column(Uuid(), ForeignKey("connected_accounts.id", ondelete="CASCADE"), index=True),
+]
 
 
 class Base(DeclarativeBase):
     pass
 
 
-# Re-exports for convenience in model definitions
-__all__ = ["Base", "DateTime", "mapped_column", "new_uuid", "utcnow"]
+__all__ = [
+    "AccountFk",
+    "Base",
+    "DateTime",
+    "UserFk",
+    "UuidPk",
+    "mapped_column",
+    "utcnow",
+]

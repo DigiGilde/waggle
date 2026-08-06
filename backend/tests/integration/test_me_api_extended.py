@@ -11,6 +11,7 @@ public module surface and shows up in coverage).
 from __future__ import annotations
 
 import time
+import uuid
 
 import pytest
 
@@ -126,7 +127,7 @@ async def test_oidc_cookie_with_unknown_user_id_returns_401(client) -> None:
     settings = get_settings()
     token = sign_session(
         settings.secret_key.get_secret_value(),
-        {"user_id": "00000000-0000-0000-0000-deadbeefcafe", "oidc_session_id": "x"},
+        {"user_id": "00000000-0000-0000-0000-deadbeefcafe", "oidc_session_id": str(uuid.uuid4())},
     )
     client.cookies.set("waggle_session", token)
 
@@ -284,7 +285,7 @@ async def test_require_user_problem_returns_user_for_known_oidc_payload(session)
 
     out = await require_user_problem(
         session=session,
-        _session_payload={"user_id": user.id, "oidc_session_id": oidc_session.id},
+        _session_payload={"user_id": str(user.id), "oidc_session_id": str(oidc_session.id)},
         settings=get_settings(),
     )
     assert out.id == user.id

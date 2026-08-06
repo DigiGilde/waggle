@@ -1,5 +1,6 @@
 """Integration tests for export_service."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 from waggle.models import Card, OutgoingPost, SettingsRow
@@ -112,7 +113,7 @@ async def test_build_bundle_empty_outgoing_posts_when_none_exist(session, user_i
 
 
 async def _seed_card_with_post(
-    session, user_id: str, *, card_id: str, state: str, scheduled_at=None
+    session, user_id: uuid.UUID, *, card_id: uuid.UUID, state: str, scheduled_at=None
 ):
     now = datetime.now(UTC)
     card = Card(
@@ -145,7 +146,8 @@ async def _seed_card_with_post(
 async def test_build_bundle_includes_draft_outgoing_posts(session, user_id) -> None:
     session.add(SettingsRow(user_id=user_id))
     await session.flush()
-    post = await _seed_card_with_post(session, user_id, card_id="card-1", state="draft")
+    card_id = uuid.uuid4()
+    post = await _seed_card_with_post(session, user_id, card_id=card_id, state="draft")
 
     bundle = await build_export_bundle(session, user_id)
     assert len(bundle.data.outgoing_posts) == 1
@@ -153,7 +155,7 @@ async def test_build_bundle_includes_draft_outgoing_posts(session, user_id) -> N
     assert rec.id == post.id
     assert rec.state == "draft"
     assert rec.content == "hello world"
-    assert rec.card_id == "card-1"
+    assert rec.card_id == card_id
 
 
 async def test_build_bundle_includes_scheduled_outgoing_posts(session, user_id) -> None:
@@ -161,7 +163,7 @@ async def test_build_bundle_includes_scheduled_outgoing_posts(session, user_id) 
     await session.flush()
     future = datetime.now(UTC) + timedelta(hours=2)
     await _seed_card_with_post(
-        session, user_id, card_id="card-2", state="scheduled", scheduled_at=future
+        session, user_id, card_id=uuid.uuid4(), state="scheduled", scheduled_at=future
     )
 
     bundle = await build_export_bundle(session, user_id)
@@ -173,7 +175,7 @@ async def test_build_bundle_skips_sending_outgoing_posts(session, user_id) -> No
     """Posts in 'sending' state are transient and must not be exported."""
     session.add(SettingsRow(user_id=user_id))
     await session.flush()
-    await _seed_card_with_post(session, user_id, card_id="card-3", state="sending")
+    await _seed_card_with_post(session, user_id, card_id=uuid.uuid4(), state="sending")
 
     bundle = await build_export_bundle(session, user_id)
     assert bundle.data.outgoing_posts == []
@@ -184,8 +186,9 @@ async def test_build_bundle_includes_sent_failed_cancelled_posts(session, user_i
     session.add(SettingsRow(user_id=user_id))
     now = datetime.now(UTC)
     for idx, state in enumerate(["sent", "failed", "cancelled"]):
+        card_id = uuid.uuid4()
         card = Card(
-            id=f"card-{idx}",
+            id=card_id,
             user_id=user_id,
             source="mattermost",
             source_id=f"src-{idx}",
@@ -199,7 +202,7 @@ async def test_build_bundle_includes_sent_failed_cancelled_posts(session, user_i
         session.add(card)
         session.add(
             OutgoingPost(
-                card_id=f"card-{idx}",
+                card_id=card_id,
                 user_id=user_id,
                 state=state,
                 content="msg",
@@ -260,7 +263,7 @@ async def test_build_bundle_excludes_runtime_fields_from_outgoing_posts(session,
     """Excluded fields (files, idempotency_key, etc.) must not appear in the record."""
     session.add(SettingsRow(user_id=user_id))
     await session.flush()
-    await _seed_card_with_post(session, user_id, card_id="card-x", state="draft")
+    await _seed_card_with_post(session, user_id, card_id=uuid.uuid4(), state="draft")
 
     bundle = await build_export_bundle(session, user_id)
     rec = bundle.data.outgoing_posts[0]

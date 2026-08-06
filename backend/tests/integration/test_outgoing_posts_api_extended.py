@@ -18,6 +18,7 @@ Drives the missing branches in waggle/api/outgoing_posts.py:
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
@@ -85,14 +86,14 @@ def _future_iso(seconds: int = 3600) -> str:
 
 @pytest.mark.asyncio
 async def test_get_draft_404_for_unknown_card(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.get("/api/cards/no-such-card/draft")
+    r = await logged_in_client.get(f"/api/cards/{uuid.uuid4()}/draft")
     assert r.status_code == 404
     assert r.json()["detail"] == "card not found"
 
 
 @pytest.mark.asyncio
 async def test_delete_draft_404_for_unknown_card(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.delete("/api/cards/no-such/draft")
+    r = await logged_in_client.delete(f"/api/cards/{uuid.uuid4()}/draft")
     assert r.status_code == 404
 
 
@@ -104,13 +105,13 @@ async def test_create_scheduled_404_for_unknown_card(logged_in_client: AsyncClie
         "abort_on_thread_change": False,
         "file_refs": [],
     }
-    r = await logged_in_client.post("/api/cards/no-such/scheduled-posts", json=body)
+    r = await logged_in_client.post(f"/api/cards/{uuid.uuid4()}/scheduled-posts", json=body)
     assert r.status_code == 404
 
 
 @pytest.mark.asyncio
 async def test_list_scheduled_for_unknown_card_404(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.get("/api/cards/no-such/scheduled-posts")
+    r = await logged_in_client.get(f"/api/cards/{uuid.uuid4()}/scheduled-posts")
     assert r.status_code == 404
 
 
@@ -139,7 +140,7 @@ async def test_draft_get_returns_when_present(
     r = await logged_in_client.get(f"/api/cards/{card.id}/draft")
     assert r.status_code == 200
     body = r.json()
-    assert body["card_id"] == card.id
+    assert body["card_id"] == str(card.id)
     assert body["content"] == "ping"
 
 
@@ -552,7 +553,7 @@ async def test_list_scheduled_invalid_state_filter_422(
 
 @pytest.mark.asyncio
 async def test_patch_404_when_unknown(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.patch("/api/scheduled-posts/no-such-id", json={"content": "x"})
+    r = await logged_in_client.patch(f"/api/scheduled-posts/{uuid.uuid4()}", json={"content": "x"})
     assert r.status_code == 404
 
 
@@ -614,7 +615,7 @@ async def test_patch_410_when_terminal(logged_in_client: AsyncClient, session, u
 
 @pytest.mark.asyncio
 async def test_send_now_404_when_unknown(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.post("/api/scheduled-posts/no-such/send-now")
+    r = await logged_in_client.post(f"/api/scheduled-posts/{uuid.uuid4()}/send-now")
     assert r.status_code == 404
 
 
@@ -1117,7 +1118,7 @@ async def test_a_second_user_cannot_spend_alices_ref(
     alice = _client_as(app_with_session, {"sub": "waggle-user"})
     mallory = _client_as(
         app_with_session,
-        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
     try:
         upload = await alice.post(

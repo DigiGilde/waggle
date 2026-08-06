@@ -22,6 +22,7 @@ non-root saved posts. This file fills the defensive branches:
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -293,7 +294,7 @@ async def test_thread_returns_404_when_card_id_unknown_with_mm_linked(
     lookup we're trying to cover here).
     """
     await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get("/api/mm/thread/does-not-exist")
+    r = await logged_in_client.get(f"/api/mm/thread/{uuid.uuid4()}")
     assert r.status_code == 404
     assert r.json()["detail"] == "card not found"
 

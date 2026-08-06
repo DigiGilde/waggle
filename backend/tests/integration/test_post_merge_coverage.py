@@ -56,7 +56,9 @@ async def test_require_user_session_user_mismatch_returns_401(
     await session.flush()
     await session.commit()
 
-    cookie = sign_session(secret_key, {"user_id": oidc_user.id, "oidc_session_id": bob_session.id})
+    cookie = sign_session(
+        secret_key, {"user_id": str(oidc_user.id), "oidc_session_id": str(bob_session.id)}
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app_with_session),
         base_url="http://testserver",
@@ -123,7 +125,7 @@ async def test_require_user_user_row_deleted_after_session_check_passes(session)
     with pytest.raises(HTTPException) as exc:
         await require_user(
             session=session,
-            _session_payload={"user_id": user_id_val, "oidc_session_id": sess_id},
+            _session_payload={"user_id": str(user_id_val), "oidc_session_id": str(sess_id)},
             settings=s,
         )
     assert exc.value.status_code == 401
@@ -149,7 +151,9 @@ async def test_require_user_problem_user_row_deleted_returns_401(
     sess_id = sess.id
     user_id_val = oidc_user.id
 
-    cookie = sign_session(secret_key, {"user_id": user_id_val, "oidc_session_id": sess_id})
+    cookie = sign_session(
+        secret_key, {"user_id": str(user_id_val), "oidc_session_id": str(sess_id)}
+    )
 
     # Delete user; but FK cascade + delete the session row directly to avoid
     # hitting the "session not found" branch first.
@@ -228,7 +232,7 @@ async def test_perform_import_with_no_outer_transaction(session, user_id) -> Non
     body = (
         b'{"mode":"merge","bundle":{"format_version":1,'
         b'"exported_at":"2026-05-08T16:00:00+00:00","encrypted":false,'
-        b'"data":{"cards":[{"id":"id-no-tx","source":"mattermost",'
+        b'"data":{"cards":[{"id":"11111111-2222-3333-4444-555555555555","source":"mattermost",'
         b'"source_id":"post-no-tx","track":"inbox","position":100,'
         b'"created_at":"2026-05-08T16:00:00+00:00",'
         b'"updated_at":"2026-05-08T16:00:00+00:00",'
@@ -300,7 +304,7 @@ async def test_rate_limit_handler_fires_429_in_production(
 
     cookie = sign_session(
         get_settings().secret_key.get_secret_value(),
-        {"user_id": oidc_user.id, "oidc_session_id": oidc_session_for_user.id},
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
 
     try:

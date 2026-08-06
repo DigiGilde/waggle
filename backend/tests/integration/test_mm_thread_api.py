@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 from waggle.config import get_settings
@@ -202,7 +203,7 @@ async def test_thread_rejects_non_mm_card(logged_in_client, session, user_id) ->
 
 
 async def test_thread_404_on_missing_card(logged_in_client) -> None:
-    r = await logged_in_client.get("/api/mm/thread/does-not-exist")
+    r = await logged_in_client.get(f"/api/mm/thread/{uuid.uuid4()}")
     assert r.status_code == 404
 
 

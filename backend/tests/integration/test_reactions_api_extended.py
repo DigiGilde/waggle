@@ -11,6 +11,7 @@ emoji-name validation branches. Remaining branches:
 
 from __future__ import annotations
 
+import uuid
 from unittest.mock import AsyncMock
 
 from waggle.config import get_settings
@@ -72,7 +73,7 @@ async def test_add_reaction_returns_404_when_card_missing(
 ) -> None:
     await _seed_mm_account(session, user_id)
     r = await logged_in_client.post(
-        "/api/cards/does-not-exist/reactions/p-2",
+        f"/api/cards/{uuid.uuid4()}/reactions/p-2",
         json={"emoji": "thumbsup"},
     )
     assert r.status_code == 404
@@ -97,7 +98,7 @@ async def test_remove_reaction_returns_404_when_card_missing(
     logged_in_client, session, user_id
 ) -> None:
     await _seed_mm_account(session, user_id)
-    r = await logged_in_client.delete("/api/cards/does-not-exist/reactions/p-2/thumbsup")
+    r = await logged_in_client.delete(f"/api/cards/{uuid.uuid4()}/reactions/p-2/thumbsup")
     assert r.status_code == 404
 
 

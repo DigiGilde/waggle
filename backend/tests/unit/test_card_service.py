@@ -8,6 +8,7 @@ renumber_column_if_needed.
 from __future__ import annotations
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -242,7 +243,7 @@ async def test_get_card_returns_card(session: AsyncSession, user_id: str) -> Non
 
 
 async def test_get_card_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
-    assert await card_service.get_card(session, user_id, "no-such-id") is None
+    assert await card_service.get_card(session, user_id, uuid.uuid4()) is None
 
 
 async def test_get_card_cross_user_returns_none(session: AsyncSession, user_id: str) -> None:
@@ -257,7 +258,7 @@ async def test_get_card_cross_user_returns_none(session: AsyncSession, user_id: 
 
 
 async def test_patch_card_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
-    assert await card_service.patch_card(session, user_id, "missing", new_track="inbox") is None
+    assert await card_service.patch_card(session, user_id, uuid.uuid4(), new_track="inbox") is None
 
 
 async def test_patch_card_track_and_position(session: AsyncSession, user_id: str) -> None:
@@ -510,7 +511,7 @@ async def test_patch_card_no_cleanup_for_non_mattermost_inbox_completion(
 async def test_cancel_cleanup_unknown_card_returns_none(
     session: AsyncSession, user_id: str
 ) -> None:
-    assert await card_service.cancel_cleanup(session, user_id, "missing") is None
+    assert await card_service.cancel_cleanup(session, user_id, uuid.uuid4()) is None
 
 
 async def test_cancel_cleanup_when_not_pending_returns_expired(
@@ -728,7 +729,7 @@ async def test_cancel_cleanup_handles_naive_scheduled_at(
 
 
 async def test_retry_cleanup_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
-    assert await card_service.retry_cleanup(session, user_id, "missing") is None
+    assert await card_service.retry_cleanup(session, user_id, uuid.uuid4()) is None
 
 
 async def test_retry_cleanup_non_mattermost_no_op(session: AsyncSession, user_id: str) -> None:
@@ -797,7 +798,7 @@ async def test_retry_cleanup_resets_state(session: AsyncSession, user_id: str) -
 
 
 async def test_update_notes_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
-    assert await card_service.update_notes(session, user_id, "missing", "x") is None
+    assert await card_service.update_notes(session, user_id, uuid.uuid4(), "x") is None
 
 
 async def test_update_notes_writes_value(session: AsyncSession, user_id: str) -> None:
@@ -813,7 +814,7 @@ async def test_update_notes_writes_value(session: AsyncSession, user_id: str) ->
 
 
 async def test_mark_viewed_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
-    assert await card_service.mark_viewed(session, user_id, "missing") is None
+    assert await card_service.mark_viewed(session, user_id, uuid.uuid4()) is None
 
 
 async def test_mark_viewed_sets_then_no_op(session: AsyncSession, user_id: str) -> None:

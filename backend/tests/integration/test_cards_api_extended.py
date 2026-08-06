@@ -8,6 +8,7 @@ the MM thread payload contains no root post, etc.
 
 from __future__ import annotations
 
+import uuid
 from unittest.mock import AsyncMock
 
 import pytest
@@ -101,7 +102,7 @@ async def test_reading_list_empty_returns_empty(logged_in_client: AsyncClient) -
 
 
 async def test_patch_unknown_card_returns_404(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.patch("/api/cards/missing-id", json={"position": 100})
+    r = await logged_in_client.patch(f"/api/cards/{uuid.uuid4()}", json={"position": 100})
     assert r.status_code == 404
 
 
@@ -121,7 +122,7 @@ async def test_patch_track_change_triggers_renumber(
 
 
 async def test_mark_viewed_unknown_returns_404(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.post("/api/cards/missing/mark-viewed")
+    r = await logged_in_client.post(f"/api/cards/{uuid.uuid4()}/mark-viewed")
     assert r.status_code == 404
 
 
@@ -131,7 +132,7 @@ async def test_mark_viewed_unknown_returns_404(logged_in_client: AsyncClient) ->
 
 
 async def test_update_notes_unknown_returns_404(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.put("/api/cards/missing/notes", json={"notes": "x"})
+    r = await logged_in_client.put(f"/api/cards/{uuid.uuid4()}/notes", json={"notes": "x"})
     assert r.status_code == 404
 
 
@@ -141,7 +142,7 @@ async def test_update_notes_unknown_returns_404(logged_in_client: AsyncClient) -
 
 
 async def test_retry_cleanup_unknown_returns_404(logged_in_client: AsyncClient) -> None:
-    r = await logged_in_client.post("/api/cards/missing/retry-cleanup")
+    r = await logged_in_client.post(f"/api/cards/{uuid.uuid4()}/retry-cleanup")
     assert r.status_code == 404
 
 
@@ -171,7 +172,7 @@ async def test_reply_unknown_card_returns_404(
 ) -> None:
     await _seed_mm_account(session, user_id)
     r = await logged_in_client.post(
-        "/api/cards/missing/reply",
+        f"/api/cards/{uuid.uuid4()}/reply",
         json={"message": "x", "file_refs": []},
     )
     assert r.status_code == 404

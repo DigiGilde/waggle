@@ -9,6 +9,7 @@ service is patched so these tests stay about the endpoint wiring.
 from __future__ import annotations
 
 import os
+import uuid
 
 from waggle.crypto import encrypt_token
 from waggle.integrations.mattermost import MattermostError, MattermostTokenInvalidError
@@ -71,7 +72,7 @@ async def test_targets_refresh_flag_forwarded(
 async def test_targets_unknown_account_404(logged_in_client) -> None:
     # get_mm_client_for_card scopes by user_id, so an unknown id and another
     # user's account are the same "not found" 404 (existence never leaks).
-    r = await logged_in_client.get("/api/mm/targets?account_id=does-not-exist")
+    r = await logged_in_client.get(f"/api/mm/targets?account_id={uuid.uuid4()}")
     assert r.status_code == 404
 
 
@@ -104,13 +105,13 @@ async def test_people_short_query_400_no_mm_call(
     monkeypatch.setattr(
         mm_targets_service, "get_people", lambda *a, **k: called.__setitem__("n", called["n"] + 1)
     )
-    r = await logged_in_client.get("/api/mm/people?account_id=x&q=a")
+    r = await logged_in_client.get(f"/api/mm/people?account_id={uuid.uuid4()}&q=a")
     assert r.status_code == 400
     assert called["n"] == 0
 
 
 async def test_people_invalid_query_charset_400(logged_in_client) -> None:
-    r = await logged_in_client.get("/api/mm/people?account_id=x&q=%3Cscript%3E")
+    r = await logged_in_client.get(f"/api/mm/people?account_id={uuid.uuid4()}&q=%3Cscript%3E")
     assert r.status_code == 400
 
 

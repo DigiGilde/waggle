@@ -16,8 +16,8 @@ test('QueuedSection header font-size matches SortableSection header', async ({ p
   await login(page);
 
   const sourceId = 'e2e-src-qfont-' + process.pid;
-  const bundleCardId = 'e2e-card-qfont-' + process.pid;
-  const bundlePostId = 'e2e-post-qfont-' + process.pid;
+  const bundleCardId = crypto.randomUUID();
+  const bundlePostId = crypto.randomUUID();
   const now = new Date().toISOString();
   const future = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 

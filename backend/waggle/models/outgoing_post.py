@@ -7,6 +7,7 @@ State machine:
                        \\-> failed
 """
 
+import uuid
 from datetime import datetime
 from typing import Any
 
@@ -21,10 +22,11 @@ from sqlalchemy import (
     Integer,
     String,
     UniqueConstraint,
+    Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, new_uuid, utcnow
+from .base import AccountFk, Base, UserFk, UuidPk, utcnow
 
 # State values
 STATE_DRAFT = "draft"
@@ -100,25 +102,18 @@ class OutgoingPost(Base):
         Index("ix_outgoing_user_state", "user_id", "state"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    id: Mapped[UuidPk]
+    user_id: Mapped[UserFk]
     # NULL for a new message (composed in the new-message composer). A row
     # with a card takes the card's channel; a new-message row carries its own below.
-    card_id: Mapped[str | None] = mapped_column(
-        String(36),
+    card_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(),
         ForeignKey("cards.id", ondelete="CASCADE"),
         nullable=True,
     )
     # The server-instance to send this post to. Nullable only so the
     # additive migration can backfill legacy rows from the parent card.
-    account_id: Mapped[str | None] = mapped_column(
-        String(36),
-        ForeignKey("connected_accounts.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    account_id: Mapped[AccountFk | None]
     # Target of a new-message row. channel_id is the route once resolved; a sendable
     # row always has one. The denormalised names let the queue draw a row without a
     # Mattermost call. They are Mattermost-supplied plain text: interpolate with

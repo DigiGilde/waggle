@@ -1,11 +1,12 @@
 """SyncLog - audit trail of sync cycles and cleanup retries."""
 
+import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, utcnow
+from .base import Base, UserFk, utcnow
 
 
 class SyncLog(Base):
@@ -19,11 +20,9 @@ class SyncLog(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="success")
     items_imported: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     items_updated: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    account_id: Mapped[str | None] = mapped_column(
-        String(36),
+    user_id: Mapped[UserFk]
+    account_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(),
         ForeignKey("connected_accounts.id", ondelete="SET NULL"),
         nullable=True,
         index=True,

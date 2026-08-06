@@ -1,5 +1,6 @@
 """Pydantic schemas for ConnectedAccount endpoints."""
 
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -15,7 +16,7 @@ _LABEL_MAX = 64
 
 
 class AccountStatus(BaseModel):
-    id: str
+    id: uuid.UUID
     provider: Literal["mattermost"]
     connected: bool
     base_url: str

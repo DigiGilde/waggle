@@ -1,6 +1,7 @@
 """Integration tests for POST /api/me/import (dry-run and real-run)."""
 
 import json
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
@@ -14,7 +15,7 @@ from waggle.services.crypto_bundle import (
 
 def _card_dict(**overrides):
     base = {
-        "id": "uuid-x",
+        "id": str(uuid.uuid4()),
         "source": "mattermost",
         "source_id": "post-x",
         "track": "inbox",
@@ -88,8 +89,8 @@ async def test_real_run_merge_inserts_and_writes_audit(logged_in_client, session
             "mode": "merge",
             "bundle": _bundle_dict(
                 cards=[
-                    _card_dict(id="a", source_id="post-1"),
-                    _card_dict(id="b", source_id="post-2"),
+                    _card_dict(id=str(uuid.uuid4()), source_id="post-1"),
+                    _card_dict(id=str(uuid.uuid4()), source_id="post-2"),
                 ]
             ),
         },
@@ -347,3 +348,20 @@ async def test_real_run_persists_after_session_rollback(logged_in_client, sessio
     assert cards[0].source_id == "commit-check"
     audits = (await session.execute(select(AuditEvent))).scalars().all()
     assert len(audits) == 1
+
+
+async def test_a_bundle_with_a_malformed_card_id_is_rejected_at_the_edge(
+    logged_in_client, session, user_id
+) -> None:
+    """A non-UUID identifier must not reach the database as a bind parameter."""
+    await _ensure_settings_row(session, user_id)
+    r = await logged_in_client.post(
+        "/api/me/import",
+        json={
+            "mode": "merge",
+            "bundle": _bundle_dict(cards=[_card_dict(id="not-a-uuid", source_id="post-1")]),
+        },
+    )
+    assert r.status_code == 400, r.text
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert (await session.execute(select(Card))).scalars().all() == []

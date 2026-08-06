@@ -8,27 +8,28 @@ truncated to 64 chars (hashed to avoid storing PII directly).
 This table is now subject to GDPR retention requirements once user_id is set.
 """
 
+import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, new_uuid, utcnow
+from .base import Base, UuidPk, utcnow
 
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     __table_args__ = (Index("ix_audit_user_occurred", "user_id", "occurred_at"),)
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    id: Mapped[UuidPk]
     event_type: Mapped[str] = mapped_column(String(32), nullable=False)
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
     detail_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
-    user_id: Mapped[str | None] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
 

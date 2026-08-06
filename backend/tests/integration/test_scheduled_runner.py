@@ -505,7 +505,7 @@ async def test_runner_passes_op_id_as_pending_post_id(shared_session, user_id, m
     seen: dict = {}
     _install_create_post_stub(monkeypatch, post_id="p-x", seen=seen)
     await scheduled_runner.run_one_tick()
-    assert seen["pending_post_id"] == op.id
+    assert seen["pending_post_id"] == str(op.id)
 
 
 async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -> None:

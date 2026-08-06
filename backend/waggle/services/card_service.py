@@ -1,6 +1,7 @@
 """Card service - list, patch, mark-viewed."""
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -27,7 +28,7 @@ def _ensure_aware(dt: datetime | None) -> datetime | None:
 
 async def list_cards(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     stage: str | None = None,
     limit: int | None = None,
     offset: int = 0,
@@ -189,7 +190,7 @@ async def list_cards(
 
 async def list_reading_list(
     session: AsyncSession,
-    user_id: str,
+    user_id: uuid.UUID,
     read_filter: str = "all",
 ) -> list[Card]:
     """Return reading-list items, sorted by updated_at desc.
@@ -212,7 +213,7 @@ async def list_reading_list(
     return list((await session.execute(q)).scalars().all())
 
 
-async def get_card(session: AsyncSession, user_id: str, card_id: str) -> Card | None:
+async def get_card(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID) -> Card | None:
     """Fetch a card by id, scoped to user_id. Returns None if not found or
     belongs to a different user (callers treat both cases as 404)."""
     result = await session.execute(select(Card).where(Card.id == card_id, Card.user_id == user_id))
@@ -221,8 +222,8 @@ async def get_card(session: AsyncSession, user_id: str, card_id: str) -> Card | 
 
 async def patch_card(
     session: AsyncSession,
-    user_id: str,
-    card_id: str,
+    user_id: uuid.UUID,
+    card_id: uuid.UUID,
     new_track: str | None = None,
     new_position: int | None = None,
     *,
@@ -346,7 +347,9 @@ async def patch_card(
 CancelCleanupResult = Card | Literal["expired"] | None
 
 
-async def cancel_cleanup(session: AsyncSession, user_id: str, card_id: str) -> CancelCleanupResult:
+async def cancel_cleanup(
+    session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID
+) -> CancelCleanupResult:
     """Cancel a scheduled MM cleanup during the undo window.
 
     Returns:
@@ -399,7 +402,9 @@ async def cancel_cleanup(session: AsyncSession, user_id: str, card_id: str) -> C
     return card
 
 
-async def retry_cleanup(session: AsyncSession, user_id: str, card_id: str) -> Card | None:
+async def retry_cleanup(
+    session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID
+) -> Card | None:
     """Reset cleanup_status to pending so the next sync retries.
     Only operates on completed MM inbox cards. No effect otherwise."""
     card = await get_card(session, user_id, card_id)
@@ -417,7 +422,7 @@ async def retry_cleanup(session: AsyncSession, user_id: str, card_id: str) -> Ca
 
 
 async def update_notes(
-    session: AsyncSession, user_id: str, card_id: str, notes: str
+    session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID, notes: str
 ) -> Card | None:
     card = await get_card(session, user_id, card_id)
     if card is None:
@@ -428,7 +433,7 @@ async def update_notes(
     return card
 
 
-async def mark_viewed(session: AsyncSession, user_id: str, card_id: str) -> Card | None:
+async def mark_viewed(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID) -> Card | None:
     card = await get_card(session, user_id, card_id)
     if card is None:
         return None
@@ -438,7 +443,7 @@ async def mark_viewed(session: AsyncSession, user_id: str, card_id: str) -> Card
     return card
 
 
-async def renumber_column_if_needed(session: AsyncSession, user_id: str, track: str) -> None:
+async def renumber_column_if_needed(session: AsyncSession, user_id: uuid.UUID, track: str) -> None:
     """Renumber positions in a track when they get too densely packed."""
     q = (
         select(Card)

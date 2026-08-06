@@ -15,6 +15,7 @@ import logging
 import logging.config
 import re
 import sys
+import uuid
 
 import structlog
 
@@ -84,6 +85,28 @@ def redact_processor(
     return event_dict
 
 
+def _stringify_uuids(value: object) -> object:
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
+
+
+def stringify_uuids_processor(
+    _logger: structlog.typing.WrappedLogger,
+    _method_name: str,
+    event_dict: structlog.typing.EventDict,
+) -> structlog.typing.EventDict:
+    """Render identifiers as the plain hyphenated form operators search for.
+
+    Both renderers fall back to repr() for an unknown type, so a bare
+    uuid.UUID reaches the log store as "UUID('...')" and every structured
+    filter on that field silently stops matching.
+    """
+    for key, value in event_dict.items():
+        event_dict[key] = _stringify_uuids(value)
+    return event_dict
+
+
 # Runs for structlog events (before wrap_for_formatter) and as the
 # foreign_pre_chain for stdlib records, so both carry the same fields.
 _shared_processors: list[structlog.typing.Processor] = [
@@ -93,6 +116,7 @@ _shared_processors: list[structlog.typing.Processor] = [
     structlog.processors.TimeStamper(fmt="iso", utc=True),
     structlog.processors.StackInfoRenderer(),
     structlog.processors.format_exc_info,
+    stringify_uuids_processor,
 ]
 
 

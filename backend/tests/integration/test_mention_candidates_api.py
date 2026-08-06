@@ -1,5 +1,6 @@
 """Integration tests for GET /api/mm/cards/{card_id}/mention-candidates."""
 
+import uuid
 from unittest.mock import AsyncMock
 
 import pytest
@@ -135,7 +136,7 @@ async def test_mention_candidates_unknown_card_returns_404(
 ):
     await _seed_mm_account(session, user_id)
     r = await logged_in_client.get(
-        "/api/mm/cards/does-not-exist/mention-candidates", params={"q": "a"}
+        f"/api/mm/cards/{uuid.uuid4()}/mention-candidates", params={"q": "a"}
     )
     assert r.status_code == 404
 

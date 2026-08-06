@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -246,7 +247,7 @@ async def test_build_mm_client_returns_none_when_row_has_no_account(
 
 async def test_build_mm_client_returns_none_for_missing_row(shared_session) -> None:
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await scheduled_runner._build_mm_client_for_row("does-not-exist", secret)
+    client = await scheduled_runner._build_mm_client_for_row(uuid.uuid4(), secret)
     assert client is None
 
 
@@ -340,7 +341,7 @@ async def test_group_rows_skips_missing_id(shared_session, user_id) -> None:
     op = await _seed_op(shared_session, card)
     await shared_session.commit()
 
-    out = await scheduled_runner._group_rows_by_target([op.id, "missing-id"])
+    out = await scheduled_runner._group_rows_by_target([op.id, uuid.uuid4()])
     # Key: (user_id, card_id, account_id, channel_id); a card row has channel_id None.
     assert list(out.keys()) == [(user_id, card.id, account.id, None)]
     assert out[(user_id, card.id, account.id, None)] == [op.id]
@@ -376,7 +377,7 @@ async def test_mark_all_failed_only_flips_sending_rows(shared_session, user_id) 
     await shared_session.commit()
 
     await scheduled_runner._mark_all_failed(
-        [op_sending.id, op_scheduled.id, "missing-id"],
+        [op_sending.id, op_scheduled.id, uuid.uuid4()],
         "reason-x",
         "detail-x",
     )
@@ -757,7 +758,7 @@ async def test_file_upload_not_repeated_after_post_retry(
 
 async def test_persist_files_memo_noop_when_op_missing(shared_session) -> None:
     """_persist_files_memo silently returns if the row vanished mid-tick."""
-    await scheduled_runner._persist_files_memo("does-not-exist", [{"ref": "r", "mm_file_id": "x"}])
+    await scheduled_runner._persist_files_memo(uuid.uuid4(), [{"ref": "r", "mm_file_id": "x"}])
 
 
 async def test_delete_account_returns_parked_refs_to_purge(shared_session, user_id) -> None:
@@ -987,7 +988,7 @@ async def test_resolve_thread_root_card_disappeared(
         pass
 
     with pytest.raises(scheduled_runner.FileMissingOnDiskError):
-        await scheduled_runner._resolve_thread_root_for_send(_Client(), "no-such-card")
+        await scheduled_runner._resolve_thread_root_for_send(_Client(), uuid.uuid4())
 
 
 async def test_resolve_thread_root_card_deleted_between_fetch_and_persist(
@@ -1057,22 +1058,22 @@ async def test_create_post_generic_exception_retries(
 
 async def test_settle_sent_returns_when_op_missing(shared_session, user_id) -> None:
     """Cover line 304."""
-    await scheduled_runner._settle_sent("does-not-exist", "p", 1, [], user_id)
+    await scheduled_runner._settle_sent(uuid.uuid4(), "p", 1, [], user_id)
 
 
 async def test_settle_cancelled_returns_when_op_missing(shared_session) -> None:
     """Cover line 420."""
-    await scheduled_runner._settle_cancelled("does-not-exist", "r", "d")
+    await scheduled_runner._settle_cancelled(uuid.uuid4(), "r", "d")
 
 
 async def test_settle_failed_returns_when_op_missing(shared_session) -> None:
     """Cover line 431."""
-    await scheduled_runner._settle_failed("does-not-exist", "d", "r")
+    await scheduled_runner._settle_failed(uuid.uuid4(), "d", "r")
 
 
 async def test_settle_retry_returns_when_op_missing(shared_session) -> None:
     """Cover line 444."""
-    await scheduled_runner._settle_retry("does-not-exist", "err")
+    await scheduled_runner._settle_retry(uuid.uuid4(), "err")
 
 
 async def test_settle_sent_skips_files_without_ref(
@@ -1172,7 +1173,7 @@ async def test_patch_peer_baselines_idempotent_when_post_id_already_present(
 
 async def test_mark_card_done_returns_when_card_missing(shared_session) -> None:
     """Cover line 393."""
-    await scheduled_runner._mark_card_done_after_send("missing")
+    await scheduled_runner._mark_card_done_after_send(uuid.uuid4())
 
 
 def _to_aware(dt: datetime) -> datetime:
@@ -1223,40 +1224,11 @@ async def test_handle_token_invalid_skips_op_not_in_sending(shared_session, user
     op = await _seed_op(shared_session, card, state=STATE_SCHEDULED)
     await shared_session.commit()
 
-    await scheduled_runner._handle_token_invalid([op.id, "missing-id"])
+    await scheduled_runner._handle_token_invalid([op.id, uuid.uuid4()])
 
     await shared_session.refresh(op)
     # Untouched because op.state != STATE_SENDING.
     assert op.state == STATE_SCHEDULED
-
-
-async def test_handle_token_invalid_op_without_user_id(
-    shared_session,
-    user_id,
-    monkeypatch,
-) -> None:
-    """Cover branch 470->474: op.user_id is falsy so account-status update is
-    skipped, but row is still flipped to failed."""
-    from sqlalchemy import update
-
-    from tests.conftest import fk_checks_disabled
-
-    card = await _seed_card(shared_session, user_id)
-    op = await _seed_op(shared_session, card, state=STATE_SENDING)
-    await shared_session.commit()
-
-    # Force user_id to '' on the op row across the FK boundary.
-    async with fk_checks_disabled(shared_session):
-        await shared_session.execute(
-            update(OutgoingPost).where(OutgoingPost.id == op.id).values(user_id="")
-        )
-        await shared_session.commit()
-
-    await scheduled_runner._handle_token_invalid([op.id])
-
-    await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
 
 
 # ---------- _detect_thread_change extra branches ---------------------------

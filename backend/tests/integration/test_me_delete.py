@@ -122,7 +122,7 @@ async def test_delete_purges_outgoing_files_from_disk(
                 "name": "file.bin",
                 "mime": "application/octet-stream",
                 "size": 5,
-                "user_id": oidc_user.id,
+                "user_id": str(oidc_user.id),
             }
         )
     )

@@ -5,6 +5,7 @@ create_scheduled_new_message (+ _find_by_idempotency).
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -157,7 +158,7 @@ async def test_update_new_message_draft_existing(session, user_id, monkeypatch) 
 async def test_update_new_message_draft_missing_returns_none(session, user_id, monkeypatch) -> None:
     _stub_stat_ref(monkeypatch, {})
     result = await ops.update_new_message_draft(
-        session, user_id, "does-not-exist", content="x", file_refs=None, **_channel_target()
+        session, user_id, uuid.uuid4(), content="x", file_refs=None, **_channel_target()
     )
     assert result is None
 
@@ -207,7 +208,7 @@ async def test_delete_new_message_draft_by_id(session, user_id, monkeypatch) -> 
 async def test_delete_new_message_draft_by_id_missing(session, user_id, monkeypatch) -> None:
     _stub_stat_ref(monkeypatch, {})
     _stub_delete_ref(monkeypatch)
-    assert await ops.delete_new_message_draft_by_id(session, user_id, "does-not-exist") is False
+    assert await ops.delete_new_message_draft_by_id(session, user_id, uuid.uuid4()) is False
 
 
 # --- create_scheduled_new_message ----------------------------------------------

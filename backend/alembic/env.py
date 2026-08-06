@@ -59,10 +59,20 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_async_migrations() -> None:
+    # Alembic must land its tables in the same schema the app reads from.
+    # Without this, a deployment that sets DATABASE_SCHEMA gets an app engine
+    # that honours it and a migration engine that does not, so the tables end
+    # up somewhere the application cannot see.
+    settings = get_settings()
+    connect_args: dict[str, object] = {}
+    if settings.database_server_settings:
+        connect_args["server_settings"] = dict(settings.database_server_settings)
+
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

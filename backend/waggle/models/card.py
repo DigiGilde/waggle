@@ -3,10 +3,17 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, new_uuid, utcnow
+from .base import AccountFk, Base, UserFk, UuidPk, utcnow
 
 
 class Card(Base):
@@ -20,18 +27,11 @@ class Card(Base):
         Index("ix_cards_user_track_position", "user_id", "track", "position"),
     )
 
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
-    )
+    id: Mapped[UuidPk]
+    user_id: Mapped[UserFk]
     # The server-instance this card was saved from. Nullable only so the
     # additive migration can backfill legacy rows; sync always sets it.
-    account_id: Mapped[str | None] = mapped_column(
-        String(36),
-        ForeignKey("connected_accounts.id", ondelete="CASCADE"),
-        nullable=True,
-        index=True,
-    )
+    account_id: Mapped[AccountFk | None]
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     source_id: Mapped[str] = mapped_column(String(256), nullable=False)
     # track: 'inbox' | 'reading_list' — which list the card lives on.

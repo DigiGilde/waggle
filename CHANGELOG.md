@@ -5,6 +5,16 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+### Let op bij het uitrollen
+
+- **Deze release vraagt een stop-then-start-deploy, geen rolling update.** De
+  vorige en de nieuwe versie kunnen niet tegelijk op dezelfde database: zolang
+  ze naast elkaar draaien, krijgt elke gebruiker foutmeldingen van de oude
+  versie.
+- **Terugdraaien kan niet meer zodra de migratie is uitgevoerd.**
+- Draai de controlequery uit `docs/deployment.md` vooraf. Vindt die iets, ruim
+  dat op vóór de deploy - de migratie stopt er anders op.
+
 ### Nieuw bericht opstellen
 
 - Je kunt nu nieuwe berichten opstellen en laten afleveren in een kanaal of als
@@ -127,6 +137,8 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
+  database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
 - Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
   `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
   zitten op één plek in plaats van in vier eigen kopieën. De omkaderde-veld-stijl

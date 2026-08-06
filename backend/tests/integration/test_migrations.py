@@ -17,17 +17,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import inspect, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from tests.conftest import test_schema_name as _schema_name
 from waggle.config import get_settings
 from waggle.models import Base
 
@@ -51,12 +52,38 @@ async def _run_maintenance(url: str, statement: str) -> None:
         await engine.dispose()
 
 
+async def _create_schema(url: str) -> None:
+    """DATABASE_SCHEMA is process-wide (tests/conftest.py), so the throwaway
+    database needs that schema too, or CREATE TABLE has nowhere to land."""
+    engine = _migration_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{_schema_name()}"'))
+    finally:
+        await engine.dispose()
+
+
+def _migration_engine(url: str) -> AsyncEngine:
+    """An engine on the throwaway migration database, with the same
+    search_path forwarding waggle/db.py gives the app's own engine.
+
+    A bare create_async_engine(url) would default to the public schema and
+    miss the tables entirely, since upgrade head (via env.py) writes into the
+    configured schema, not public. This keeps every connection in this file
+    on the same footing as production: search_path arrives per connection via
+    server_settings, never as a database-wide default.
+    """
+    return create_async_engine(
+        url, connect_args={"server_settings": {"search_path": _schema_name()}}
+    )
+
+
 @pytest.fixture
 def migration_url(monkeypatch) -> str:
     """An empty database of its own for the migration chain to run against.
 
-    A database per test, not a schema per test: alembic/env.py builds its own engine
-    from the URL alone and never sets search_path, so a schema would not contain it.
+    A database per test, not a schema per test: alembic_version lives in one schema
+    per database, so two tests sharing a database would share migration state.
     Pristine state per test is the point - a test that has to start *below* head would
     otherwise silently start *at* head (you cannot upgrade backwards) and pass while
     proving nothing.
@@ -69,6 +96,7 @@ def migration_url(monkeypatch) -> str:
     name = f"waggle_migration_test_{uuid4().hex[:12]}"
     asyncio.run(_run_maintenance(admin_url, f'CREATE DATABASE "{name}"'))
     url = _with_database(admin_url, name)
+    asyncio.run(_create_schema(url))
     monkeypatch.setenv("WAGGLE_DATABASE_URL", url)
     get_settings.cache_clear()
     try:
@@ -91,7 +119,7 @@ def _reflect(url: str, fn) -> Any:
     """Run a sync SQLAlchemy inspection callable against an async URL."""
 
     async def _run() -> Any:
-        engine = create_async_engine(url)
+        engine = _migration_engine(url)
         try:
             async with engine.connect() as conn:
                 return await conn.run_sync(lambda sync_conn: fn(inspect(sync_conn)))
@@ -190,7 +218,7 @@ def test_migrated_schema_matches_the_models(migration_url):
 
 
 async def _index_def(url: str, index_name: str) -> str | None:
-    engine = create_async_engine(url)
+    engine = _migration_engine(url)
     try:
         async with engine.connect() as conn:
             result = await conn.execute(
@@ -239,13 +267,20 @@ def test_composite_tenant_foreign_keys_survive_a_real_migration(migration_url):
     assert ("connected_accounts", "account_id", "user_id") in fks
 
 
+_UUID = sa.Uuid(as_uuid=False)
+
+
 # Typed selectables so bytea/JSON/timestamptz land correctly: raw SQL would need a
 # '\x00' literal for the bytea column, and a naive DateTime is rejected outright (every
 # datetime column in this project is DateTime(timezone=True)).
-def _seed_tables() -> tuple[sa.TableClause, ...]:
+#
+# id_type has to match the revision under test: asyncpg binds a uuid parameter as uuid,
+# which a varchar(36) column refuses, and vice versa. Tests that seed below
+# cfd9907438fe pass sa.String.
+def _seed_tables(id_type: Any = _UUID) -> tuple[sa.TableClause, ...]:
     users = sa.table(
         "users",
-        sa.column("id", sa.String),
+        sa.column("id", id_type),
         sa.column("oidc_sub", sa.String),
         sa.column("email", sa.String),
         sa.column("terms_version", sa.Integer),
@@ -254,8 +289,8 @@ def _seed_tables() -> tuple[sa.TableClause, ...]:
     )
     accounts = sa.table(
         "connected_accounts",
-        sa.column("id", sa.String),
-        sa.column("user_id", sa.String),
+        sa.column("id", id_type),
+        sa.column("user_id", id_type),
         sa.column("provider", sa.String),
         sa.column("base_url", sa.String),
         sa.column("token_encrypted", sa.LargeBinary),
@@ -267,9 +302,9 @@ def _seed_tables() -> tuple[sa.TableClause, ...]:
     )
     cards = sa.table(
         "cards",
-        sa.column("id", sa.String),
-        sa.column("user_id", sa.String),
-        sa.column("account_id", sa.String),
+        sa.column("id", id_type),
+        sa.column("user_id", id_type),
+        sa.column("account_id", id_type),
         sa.column("source", sa.String),
         sa.column("source_id", sa.String),
         sa.column("track", sa.String),
@@ -283,10 +318,10 @@ def _seed_tables() -> tuple[sa.TableClause, ...]:
     )
     outgoing = sa.table(
         "outgoing_posts",
-        sa.column("id", sa.String),
-        sa.column("user_id", sa.String),
-        sa.column("card_id", sa.String),
-        sa.column("account_id", sa.String),
+        sa.column("id", id_type),
+        sa.column("user_id", id_type),
+        sa.column("card_id", id_type),
+        sa.column("account_id", id_type),
         sa.column("state", sa.String),
         sa.column("content", sa.String),
         sa.column("sequence", sa.Integer),
@@ -300,9 +335,19 @@ def _seed_tables() -> tuple[sa.TableClause, ...]:
     return users, accounts, cards, outgoing
 
 
+def _id(label: str | None) -> str | None:
+    """A stable UUID for a readable label.
+
+    The identifier columns are native uuid from cfd9907438fe onwards, so a seed
+    row cannot carry "u-a" any more. Keeping the labels at the call sites and
+    hashing them here leaves the tests readable and their intent visible.
+    """
+    return None if label is None else str(uuid5(NAMESPACE_URL, label))
+
+
 def _user_row(user_id: str, now: datetime) -> dict[str, Any]:
     return {
-        "id": user_id,
+        "id": _id(user_id),
         "oidc_sub": f"sub-{user_id}",
         "email": f"{user_id}@example.com",
         "terms_version": 1,
@@ -313,8 +358,8 @@ def _user_row(user_id: str, now: datetime) -> dict[str, Any]:
 
 def _account_row(suffix: str, now: datetime) -> dict[str, Any]:
     return {
-        "id": f"acc-{suffix}",
-        "user_id": f"u-{suffix}",
+        "id": _id(f"acc-{suffix}"),
+        "user_id": _id(f"u-{suffix}"),
         "provider": "mattermost",
         "base_url": f"https://{suffix}.example",
         "token_encrypted": b"\x00",
@@ -328,9 +373,9 @@ def _account_row(suffix: str, now: datetime) -> dict[str, Any]:
 
 def _card_row(card_id: str, owner: str, account_id: str, now: datetime) -> dict[str, Any]:
     return {
-        "id": card_id,
-        "user_id": owner,
-        "account_id": account_id,
+        "id": _id(card_id),
+        "user_id": _id(owner),
+        "account_id": _id(account_id),
         "source": "mattermost",
         "source_id": f"p-{card_id}",
         "track": "inbox",
@@ -348,10 +393,10 @@ def _post_row(
     post_id: str, owner: str, card_id: str, account_id: str | None, now: datetime
 ) -> dict[str, Any]:
     return {
-        "id": post_id,
-        "user_id": owner,
-        "card_id": card_id,
-        "account_id": account_id,
+        "id": _id(post_id),
+        "user_id": _id(owner),
+        "card_id": _id(card_id),
+        "account_id": _id(account_id),
         "state": "scheduled",
         "content": "x",
         "sequence": 0,
@@ -381,7 +426,7 @@ def test_the_migrated_schema_actually_accepts_and_rejects_rows(migration_url):
     users, accounts, cards, outgoing = _seed_tables()
 
     async def exercise() -> tuple[bool, bool]:
-        engine = create_async_engine(migration_url)
+        engine = _migration_engine(migration_url)
         try:
             async with engine.begin() as conn:
                 await conn.execute(users.insert(), _user_row("u-a", now))
@@ -396,7 +441,7 @@ def test_the_migrated_schema_actually_accepts_and_rejects_rows(migration_url):
                 accepted = True
 
             rejected = False
-            engine2 = create_async_engine(migration_url)
+            engine2 = _migration_engine(migration_url)
             try:
                 async with engine2.begin() as conn:
                     try:
@@ -421,11 +466,15 @@ def test_the_migrated_schema_actually_accepts_and_rejects_rows(migration_url):
 
 
 async def _outgoing_rows(url: str) -> dict[str, tuple[str, str | None]]:
-    engine = create_async_engine(url)
+    engine = _migration_engine(url)
     try:
         async with engine.connect() as conn:
             result = await conn.execute(text("SELECT id, user_id, account_id FROM outgoing_posts"))
-            return {row[0]: (row[1], row[2]) for row in result.fetchall()}
+            # str(): a uuid column comes back as uuid.UUID, a varchar one as str.
+            return {
+                str(row[0]): (str(row[1]), None if row[2] is None else str(row[2]))
+                for row in result.fetchall()
+            }
     finally:
         await engine.dispose()
 
@@ -452,11 +501,11 @@ def test_the_backfill_repairs_rows_the_new_constraints_would_reject(migration_ur
     cfg = _alembic_config()
     command.upgrade(cfg, _BEFORE)
 
-    users, accounts, cards, outgoing = _seed_tables()
+    users, accounts, cards, outgoing = _seed_tables(sa.String)
     now = datetime(2026, 1, 1, tzinfo=UTC)
 
     async def seed() -> None:
-        engine = create_async_engine(migration_url)
+        engine = _migration_engine(migration_url)
         try:
             async with engine.begin() as conn:
                 await conn.execute(users.insert(), [_user_row("u-a", now), _user_row("u-b", now)])
@@ -481,17 +530,17 @@ def test_the_backfill_repairs_rows_the_new_constraints_would_reject(migration_ur
 
     rows = asyncio.run(_outgoing_rows(migration_url))
 
-    assert rows["op-mismatched-owner"] == (
-        "u-a",
-        "acc-a",
+    assert rows[_id("op-mismatched-owner")] == (
+        _id("u-a"),
+        _id("acc-a"),
     ), "a row's owner must be aligned with its card's owner"
-    assert rows["op-foreign-account"] == (
-        "u-a",
+    assert rows[_id("op-foreign-account")] == (
+        _id("u-a"),
         None,
     ), "an account belonging to someone else must be nulled, not kept"
-    assert rows["op-no-account"] == (
-        "u-a",
-        "acc-a",
+    assert rows[_id("op-no-account")] == (
+        _id("u-a"),
+        _id("acc-a"),
     ), "a row without an account must inherit the card's"
 
 
@@ -499,10 +548,10 @@ def _cl_outgoing() -> sa.TableClause:
     """outgoing_posts with the new-message target columns (the seed def omits them)."""
     return sa.table(
         "outgoing_posts",
-        sa.column("id", sa.String),
-        sa.column("user_id", sa.String),
-        sa.column("card_id", sa.String),
-        sa.column("account_id", sa.String),
+        sa.column("id", _UUID),
+        sa.column("user_id", _UUID),
+        sa.column("card_id", _UUID),
+        sa.column("account_id", _UUID),
         sa.column("channel_id", sa.String),
         sa.column("state", sa.String),
         sa.column("content", sa.String),
@@ -518,10 +567,10 @@ def _cl_outgoing() -> sa.TableClause:
 
 def _cl_row(post_id, *, card_id, account_id, channel_id, state, now, user_id="u-a"):
     return {
-        "id": post_id,
-        "user_id": user_id,
-        "card_id": card_id,
-        "account_id": account_id,
+        "id": _id(post_id),
+        "user_id": _id(user_id),
+        "card_id": _id(card_id),
+        "account_id": _id(account_id),
         "channel_id": channel_id,
         "state": state,
         "content": "x",
@@ -546,7 +595,7 @@ def test_migrated_check_rejects_a_new_message_scheduled_row_without_a_route(migr
     op = _cl_outgoing()
 
     async def exercise() -> tuple[bool, bool]:
-        engine = create_async_engine(migration_url)
+        engine = _migration_engine(migration_url)
         try:
             async with engine.begin() as conn:
                 await conn.execute(users.insert(), _user_row("u-a", now))
@@ -555,7 +604,7 @@ def test_migrated_check_rejects_a_new_message_scheduled_row_without_a_route(migr
             await engine.dispose()
 
         rejected = False
-        engine2 = create_async_engine(migration_url)
+        engine2 = _migration_engine(migration_url)
         try:
             async with engine2.begin() as conn:
                 try:
@@ -576,7 +625,7 @@ def test_migrated_check_rejects_a_new_message_scheduled_row_without_a_route(migr
             await engine2.dispose()
 
         accepted = False
-        engine3 = create_async_engine(migration_url)
+        engine3 = _migration_engine(migration_url)
         try:
             async with engine3.begin() as conn:
                 await conn.execute(
@@ -610,7 +659,7 @@ def test_downgrade_deletes_new_message_rows_but_keeps_card_rows(migration_url):
     op = _cl_outgoing()
 
     async def seed() -> None:
-        engine = create_async_engine(migration_url)
+        engine = _migration_engine(migration_url)
         try:
             async with engine.begin() as conn:
                 await conn.execute(users.insert(), _user_row("u-a", now))
@@ -642,11 +691,11 @@ def test_downgrade_deletes_new_message_rows_but_keeps_card_rows(migration_url):
             await engine.dispose()
 
     async def surviving_ids() -> set[str]:
-        engine = create_async_engine(migration_url)
+        engine = _migration_engine(migration_url)
         try:
             async with engine.connect() as conn:
                 rows = await conn.execute(text("SELECT id FROM outgoing_posts"))
-                return {r[0] for r in rows}
+                return {str(r[0]) for r in rows}
         finally:
             await engine.dispose()
 
@@ -655,13 +704,15 @@ def test_downgrade_deletes_new_message_rows_but_keeps_card_rows(migration_url):
     # relative step means a different revision as soon as one lands on top of it.
     command.downgrade(cfg, _COMPOSITE_FKS)
     remaining = asyncio.run(surviving_ids())
-    assert remaining == {"op-card"}, "downgrade must drop the new-message row, keep the card row"
+    assert remaining == {
+        _id("op-card")
+    }, "downgrade must drop the new-message row, keep the card row"
 
 
-def _settings_table() -> sa.TableClause:
+def _settings_table(id_type: Any = _UUID) -> sa.TableClause:
     return sa.table(
         "settings",
-        sa.column("user_id", sa.String),
+        sa.column("user_id", id_type),
         sa.column("sync_interval_seconds", sa.Integer),
         sa.column("theme", sa.String),
         sa.column("open_links_in_desktop_app", sa.Boolean),
@@ -670,18 +721,18 @@ def _settings_table() -> sa.TableClause:
     )
 
 
-async def _seed_settings(url: str, user_id: str) -> None:
+async def _seed_settings(url: str, user_id: str, id_type: Any = _UUID) -> None:
     """A user plus the settings row every schema from d9126cb3b4d3 onwards accepts."""
-    users, *_ = _seed_tables()
+    users, *_ = _seed_tables(id_type)
     now = datetime(2026, 1, 1, tzinfo=UTC)
-    engine = create_async_engine(url)
+    engine = _migration_engine(url)
     try:
         async with engine.begin() as conn:
             await conn.execute(users.insert(), _user_row(user_id, now))
             await conn.execute(
-                _settings_table().insert(),
+                _settings_table(id_type).insert(),
                 {
-                    "user_id": user_id,
+                    "user_id": _id(user_id),
                     "sync_interval_seconds": 300,
                     "theme": "system",
                     "open_links_in_desktop_app": False,
@@ -694,7 +745,7 @@ async def _seed_settings(url: str, user_id: str) -> None:
 
 
 async def _retention(url: str, user_id: str) -> tuple[int | None, int | None]:
-    engine = create_async_engine(url)
+    engine = _migration_engine(url)
     try:
         async with engine.connect() as conn:
             result = await conn.execute(
@@ -702,7 +753,7 @@ async def _retention(url: str, user_id: str) -> tuple[int | None, int | None]:
                     "SELECT retention_finished_posts_days, retention_completed_cards_days"
                     " FROM settings WHERE user_id = :uid"
                 ),
-                {"uid": user_id},
+                {"uid": _id(user_id)},
             )
             return tuple(result.one())
     finally:
@@ -721,7 +772,7 @@ def test_existing_settings_rows_end_up_with_retention_off(migration_url):
     cfg = _alembic_config()
     command.upgrade(cfg, _COMPOSITE_FKS)
 
-    asyncio.run(_seed_settings(migration_url, "u-old"))
+    asyncio.run(_seed_settings(migration_url, "u-old", sa.String))
 
     command.upgrade(cfg, "head")
 
@@ -739,3 +790,90 @@ def test_a_row_created_after_the_migration_defaults_to_90(migration_url):
     asyncio.run(_seed_settings(migration_url, "u-new"))
 
     assert asyncio.run(_retention(migration_url, "u-new")) == (90, 90)
+
+
+_UUID_COLUMNS = {
+    ("users", "id"),
+    ("cards", "id"),
+    ("cards", "user_id"),
+    ("cards", "account_id"),
+    ("connected_accounts", "id"),
+    ("connected_accounts", "user_id"),
+    ("outgoing_posts", "id"),
+    ("outgoing_posts", "user_id"),
+    ("outgoing_posts", "card_id"),
+    ("outgoing_posts", "account_id"),
+    ("oidc_sessions", "id"),
+    ("oidc_sessions", "user_id"),
+    ("audit_events", "id"),
+    ("audit_events", "user_id"),
+    ("settings", "user_id"),
+    ("sync_logs", "user_id"),
+    ("sync_logs", "account_id"),
+}
+
+
+async def _column_types(url: str) -> dict[tuple[str, str], tuple[str, int | None]]:
+    engine = _migration_engine(url)
+    try:
+        async with engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text(
+                        "SELECT table_name, column_name, data_type, character_maximum_length "
+                        "FROM information_schema.columns "
+                        "WHERE table_schema = current_schema()"
+                    )
+                )
+            ).all()
+    finally:
+        await engine.dispose()
+    return {(t, c): (d, n) for t, c, d, n in rows}
+
+
+def test_identifier_columns_are_native_uuid(migration_url):
+    """String(36) accepts anything 36 characters long; uuid does not."""
+    command.upgrade(_alembic_config(), "head")
+
+    types = asyncio.run(_column_types(migration_url))
+    wrong = {k: types.get(k) for k in _UUID_COLUMNS if types.get(k) != ("uuid", None)}
+
+    assert not wrong, f"still not uuid: {wrong}"
+
+
+def test_the_downgrade_puts_the_identifier_columns_back_to_varchar(migration_url):
+    """The cast is reversible: uuid renders as its canonical 36-character text,
+    at least for the values Waggle wrote (::uuid also accepts braced, uppercase
+    and dash-less input, which the round trip normalises)."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, "-1")
+
+    types = asyncio.run(_column_types(migration_url))
+    wrong = {k: types.get(k) for k in _UUID_COLUMNS if types.get(k) != ("character varying", 36)}
+
+    assert not wrong, f"not back to varchar(36): {wrong}"
+
+
+def test_migrations_run_inside_the_configured_schema(migration_url):
+    """Production runs in a non-public schema (ZAD supplies DATABASE_SCHEMA).
+    If env.py ignores it, upgrade head builds tables the app cannot see."""
+    command.upgrade(_alembic_config(), "head")
+
+    async def _table_schema() -> str:
+        engine = create_async_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                return (
+                    await conn.execute(
+                        text(
+                            "SELECT table_schema FROM information_schema.tables "
+                            "WHERE table_name = 'cards'"
+                        )
+                    )
+                ).scalar_one()
+        finally:
+            await engine.dispose()
+
+    schema = asyncio.run(_table_schema())
+    assert schema != "public", "migrations landed in public, not the configured schema"

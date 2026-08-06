@@ -1,6 +1,7 @@
 """Request-scoped dependencies for FastAPI routes."""
 
 import hashlib
+import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
@@ -11,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import (
     ExpiredSessionError,
     InvalidSessionError,
+    session_uuid,
     verify_session,
 )
 from ..config import Settings, get_settings
@@ -85,14 +87,14 @@ async def require_user(
             )
         return user
 
-    user_id = payload.get("user_id")
-    if not user_id:
+    user_id = session_uuid(payload.get("user_id"))
+    if user_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session payload"
         )
 
-    oidc_session_id = payload.get("oidc_session_id")
-    if not oidc_session_id:
+    oidc_session_id = session_uuid(payload.get("oidc_session_id"))
+    if oidc_session_id is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session payload"
         )
@@ -164,8 +166,8 @@ def build_mm_client(account: ConnectedAccount, settings: Settings) -> Mattermost
 async def get_mm_client_for_card(
     session: AsyncSession,
     settings: Settings,
-    user_id: str,
-    account_id: str | None,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID | None,
 ) -> MattermostClient:
     """Resolve the MM client for the server a card/post belongs to.
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
@@ -43,7 +44,9 @@ async def _assert_post_in_card_thread(
         raise HTTPException(status_code=403, detail="post is not part of this card's thread")
 
 
-async def _load_mm_card_or_404(session: AsyncSession, card_id: str, user_id: str) -> Card:
+async def _load_mm_card_or_404(
+    session: AsyncSession, card_id: uuid.UUID, user_id: uuid.UUID
+) -> Card:
     """Load a card by id, verifying it belongs to user_id. Raises 404 on mismatch."""
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user_id:
@@ -61,7 +64,7 @@ async def _load_mm_card_or_404(session: AsyncSession, card_id: str, user_id: str
 @limiter.limit("60/minute")
 async def add_reaction(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     post_id: str,
     payload: AddReactionRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -96,7 +99,7 @@ async def add_reaction(
 @limiter.limit("60/minute")
 async def remove_reaction(
     request: Request,
-    card_id: str,
+    card_id: uuid.UUID,
     post_id: str,
     emoji: Annotated[str, Path(min_length=1, max_length=64, pattern=_EMOJI_NAME_PATTERN)],
     session: Annotated[AsyncSession, Depends(db_session)],

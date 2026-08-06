@@ -1,5 +1,6 @@
 """Integration tests for /api/scheduled-posts and /api/cards/{id}/scheduled-posts."""
 
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -127,7 +128,7 @@ async def test_create_scheduled_post_happy_path(logged_in_client: AsyncClient, s
     r = await logged_in_client.post(f"/api/cards/{card.id}/scheduled-posts", json=body)
     assert r.status_code == 201, r.text
     payload = r.json()
-    assert payload["card_id"] == card.id
+    assert payload["card_id"] == str(card.id)
     assert payload["state"] == STATE_SCHEDULED
     assert payload["content"] == "morgen 09:00 reactie"
 
@@ -296,7 +297,7 @@ async def test_cancel_returns_410_when_sending(logged_in_client: AsyncClient, se
 
 @pytest.mark.asyncio
 async def test_cancel_returns_404_when_unknown(logged_in_client: AsyncClient):
-    r = await logged_in_client.delete("/api/scheduled-posts/no-such-id")
+    r = await logged_in_client.delete(f"/api/scheduled-posts/{uuid.uuid4()}")
     assert r.status_code == 404
 
 
