@@ -546,7 +546,9 @@ DB conventions:
   written and reparses it on every read. Use `JSON` only if you need the
   original bytes back, which nothing here does. Note the cast is not fully
   reversible: jsonb drops duplicate object keys and does not preserve key
-  order or whitespace. Array order is preserved.
+  order or whitespace. Array order is preserved. And `jsonb` cannot hold a
+  `\u0000` in a string where `json` could, so a Mattermost message containing
+  one now fails the write instead of storing it.
 
 Running the tests locally:
 ```bash

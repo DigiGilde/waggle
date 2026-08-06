@@ -340,6 +340,10 @@ async def test_cleanup_undo_state_round_trips_as_a_dict(
         new_completed_at=utcnow(),
     )
     assert updated is not None
+    # Without expiring first, this would only re-read the dict patch_card just
+    # assigned, and would pass on the old String column too.
+    session.expire(updated)
+    await session.refresh(updated)
     assert isinstance(updated.cleanup_undo_state, dict)
     assert updated.cleanup_undo_state["track"] == "inbox"
 
