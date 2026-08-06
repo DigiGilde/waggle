@@ -167,6 +167,10 @@ gedocumenteerd.
 - De backend-container start sneller: de Python-bytecode zit nu in het image in
   plaats van dat elke start hem opnieuw wegschrijft onder `/app` (1,60 s -> 0,68 s
   voor het inladen van de app; het image wordt er 34 MB groter van).
+- Een bijlage die je uploadt staat nu ook onderweg op het gegevensvolume in
+  plaats van op de schijf van de pod. Die schijf kon vollopen buiten het zicht
+  van de ruimtecontrole om, met een pod-herstart als gevolg; een volle schijf
+  geeft nu de nette melding in plaats van een serverfout.
 - De knopjes op kaarten, in het kaartdetail en op de rijen van uitgaande post
   zijn nu NLDD-knoppen in plaats van zelfgebouwde. Ze zijn overal even groot,
   reageren hetzelfde op de muis en zijn met Tab allemaal bereikbaar.

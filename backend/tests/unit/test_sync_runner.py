@@ -23,7 +23,9 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import tempfile
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -432,11 +434,15 @@ async def test_trigger_account_sync_swallows_exceptions(session, user_id, monkey
 # ---------------------------------------------------------------------------
 
 
-async def _patched_lifespan_context(monkeypatch):
+async def _patched_lifespan_context(monkeypatch, tmp_path):
     """Common setup for lifespan tests: bypass the Alembic-backed _ensure_schema
     + _cleanup_interrupted_logs so we can drive the loop-handle bookkeeping
     against the conftest schema without needing a real migration run.
+
+    data_dir goes to tmp_path because startup creates the upload spool dir under
+    it; on the default ./data that would write into the source tree.
     """
+    monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
     started = {"sync": 0, "cleanup": 0, "scheduled": 0}
     forever = asyncio.Event()
 
@@ -469,10 +475,10 @@ async def _patched_lifespan_context(monkeypatch):
     return started
 
 
-async def test_lifespan_starts_and_stops_loops(monkeypatch) -> None:
+async def test_lifespan_starts_and_stops_loops(monkeypatch, tmp_path) -> None:
     """Drive the FastAPI lifespan context: it must launch the three loop
     tasks and cancel them cleanly on exit."""
-    started = await _patched_lifespan_context(monkeypatch)
+    started = await _patched_lifespan_context(monkeypatch, tmp_path)
 
     monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
     get_settings.cache_clear()
@@ -485,6 +491,8 @@ async def test_lifespan_starts_and_stops_loops(monkeypatch) -> None:
         assert started["sync"] == 1
         assert started["cleanup"] == 1
         assert started["scheduled"] == 1
+        # Startup is the only place that moves the upload spool onto the volume.
+        assert Path(tempfile.gettempdir()) == tmp_path / "tmp"
         assert sync_runner._loop_task is not None
         assert sync_runner._cleanup_loop_task is not None
         assert sync_runner._scheduled_loop_task is not None
@@ -496,9 +504,9 @@ async def test_lifespan_starts_and_stops_loops(monkeypatch) -> None:
     get_settings.cache_clear()
 
 
-async def test_lifespan_skips_dry_run_warning_when_disabled(monkeypatch) -> None:
+async def test_lifespan_skips_dry_run_warning_when_disabled(monkeypatch, tmp_path) -> None:
     """When dry_run=False the startup warning branch is skipped."""
-    await _patched_lifespan_context(monkeypatch)
+    await _patched_lifespan_context(monkeypatch, tmp_path)
 
     monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
     get_settings.cache_clear()
@@ -512,10 +520,10 @@ async def test_lifespan_skips_dry_run_warning_when_disabled(monkeypatch) -> None
     get_settings.cache_clear()
 
 
-async def test_lifespan_handles_none_task_handles(monkeypatch) -> None:
+async def test_lifespan_handles_none_task_handles(monkeypatch, tmp_path) -> None:
     """When one of the loop task globals is forced to None mid-flight, the
     shutdown loop must skip that slot via the `if task_ref is not None` guard."""
-    await _patched_lifespan_context(monkeypatch)
+    await _patched_lifespan_context(monkeypatch, tmp_path)
 
     monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
     get_settings.cache_clear()

@@ -1,10 +1,12 @@
 """FastAPI app factory."""
 
+import errno
 import os
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
+import structlog
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
@@ -35,6 +37,8 @@ from .logging_config import configure_logging
 from .sync_runner import lifespan
 
 STATIC_DIR_ENV = "WAGGLE_STATIC_DIR"
+
+log = structlog.get_logger(__name__)
 
 
 def _resolve_version() -> str:
@@ -110,6 +114,21 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
 
     app.state.limiter = auth.limiter
     app.add_exception_handler(RateLimitExceeded, _on_rate_limit)
+
+    # A full disk during multipart parsing surfaces as OSError(ENOSPC) before any
+    # handler runs, so the disk-free guard in store_upload cannot catch it: the
+    # spooled body is already written by then. Answer 507 like that guard does,
+    # instead of the 500 an unhandled OSError would give.
+    async def _on_disk_full(request: Request, exc: Exception) -> Response:
+        if getattr(exc, "errno", None) != errno.ENOSPC:
+            raise exc
+        log.error("disk_full", path=request.url.path)
+        return JSONResponse(
+            status_code=507,
+            content={"detail": outgoing_posts.DISK_FULL_DETAIL},
+        )
+
+    app.add_exception_handler(OSError, _on_disk_full)
 
     # Session middleware for authlib PKCE-state storage during the OIDC login
     # flow. Distinct from the post-auth `waggle_session` cookie - this one only

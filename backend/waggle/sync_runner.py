@@ -308,7 +308,10 @@ async def lifespan(app):
         orphan_file_sweep_loop,
         retention_sweep_loop,
     )
+    from .services.outgoing_files import configure_upload_tmpdir
     from .services.scheduled_runner import scheduled_loop
+
+    configure_upload_tmpdir()
 
     settings = get_settings()
     if settings.dry_run:

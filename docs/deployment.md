@@ -284,8 +284,13 @@ draagt uitsluitend die bijlagen.
 - **Pad**: `data_dir` is standaard `/app/data` (`WAGGLE_DATA_DIR=./data` onder `WORKDIR
   /app`). Het is configureerbaar: zet `WAGGLE_DATA_DIR` gelijk aan het mountpad als je
   het volume ergens anders mount (bv. `WAGGLE_DATA_DIR=/data` om het buiten `/app` te
-  houden - zie issue #143 voor de bijbehorende read-only-`/app`-hardening).
+  houden - de afweging rond read-only `/app` staat in issue #143).
 - **Mount**: persistent volume op dat pad van de backend-component.
+- **Uploads onderweg**: een upload boven 1 MB wordt tijdens het inlezen eerst volledig
+  naar `<data_dir>/tmp` geschreven en pas daarna versleuteld weggezet. Dat is bewust het
+  volume en niet de schijf van de pod: die bytes tellen anders mee voor
+  `ephemeral-storage`, waar de straf geen foutmelding is maar eviction van de pod. De
+  bestanden worden direct na aanmaak ontlinkt, dus er blijft niets staan na een crash.
 - **Schrijfrechten**: de container draait non-root als uid **10001** (`waggle`). Een vers
   gemount volume overschaduwt de `chown` uit het image, dus de root van het volume moet
   schrijfbaar zijn voor uid 10001 - via `securityContext.fsGroup: 10001` of gelijkwaardige
@@ -300,6 +305,8 @@ draagt uitsluitend die bijlagen.
   Let op: dit per-gebruiker-plafond is een zachte grens - gelijktijdige uploads kunnen
   het begrensd overschrijden (ruwweg `gelijktijdigheid x per-bestand-limiet`). De
   globale disk-vol-guard beschermt het volume; reken bij de sizing met wat marge.
+  Reken bovenop dat plafond nog `gelijktijdigheid x per-bestand-limiet` aan ruimte voor
+  uploads onderweg (zie hierboven): die staan tijdelijk náást de definitieve kopie.
 - **Versleuteling & privacy**: de bijlage-inhoud wordt op app-niveau versleuteld (Fernet,
   eigen HKDF-domein `waggle-parkedfile-v1`), dus een volume-snapshot of backup geeft de
   inhoud niet prijs. Versleutel het volume zelf als defense-in-depth. Bijlagen kunnen

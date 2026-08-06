@@ -27,6 +27,7 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
+import tempfile
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,7 @@ from ..config import get_settings
 from ..crypto import decrypt_parked_file, encrypt_parked_file
 
 OUTGOING_DIR_NAME = "outgoing-files"
+UPLOAD_TMP_DIR_NAME = "tmp"
 # Fallback only. The real ceiling is the target server's FileSettings.MaxFileSize,
 # read from GET /config/client at link time and stored on the account (see
 # account.meta['mm_max_file_size']). This value is Mattermost's own default as of
@@ -92,6 +94,24 @@ def disk_free_bytes() -> int:
     root = _root()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     return shutil.disk_usage(root).free
+
+
+def configure_upload_tmpdir() -> Path:
+    """Move the process temp dir onto the data volume. Call once at startup.
+
+    Starlette spools a multipart body past 1 MB to `tempfile.gettempdir()` while
+    parsing, so an upload is fully on disk before any handler runs. Two things
+    follow from leaving that on the pod's own filesystem: those bytes count
+    against the container's ephemeral-storage limit, where the penalty is
+    eviction rather than a failed request, and `disk_free_bytes` below would be
+    measuring a different filesystem than the one actually taking the upload.
+
+    tempfile has no per-call hook Starlette exposes, so this is process-global.
+    """
+    path = Path(get_settings().data_dir) / UPLOAD_TMP_DIR_NAME
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tempfile.tempdir = str(path)
+    return path
 
 
 def _read_meta(ref: str) -> dict | None:

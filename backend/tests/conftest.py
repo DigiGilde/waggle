@@ -5,6 +5,7 @@ import base64
 import contextlib
 import os
 import secrets
+import tempfile
 import uuid
 from collections.abc import AsyncIterator
 
@@ -100,6 +101,16 @@ async def user_id(session) -> uuid.UUID:
     session.add(user)
     await session.flush()
     return user.id
+
+
+@pytest.fixture(autouse=True)
+def _isolate_process_tempdir(monkeypatch):
+    """Undo any startup that moved tempfile.tempdir onto a test data_dir.
+
+    configure_upload_tmpdir sets it process-wide, so without this a lifespan test
+    leaves every later test's temp files pointing into a tmp_path pytest deletes.
+    """
+    monkeypatch.setattr(tempfile, "tempdir", tempfile.tempdir)
 
 
 @pytest.fixture

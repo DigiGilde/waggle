@@ -48,6 +48,10 @@ from .deps import (
 
 router = APIRouter(tags=["outgoing-posts"])
 
+# Also used by the app-level ENOSPC handler in main.py: a full disk can hit during
+# multipart parsing, before this router's own guard runs.
+DISK_FULL_DETAIL = "Er is nu te weinig opslagruimte voor deze bijlage. Probeer het later opnieuw."
+
 
 def _parse_positive_int(value: object) -> int | None:
     """A usable byte count, or None. Guards a value that comes off a linked server."""
@@ -790,7 +794,7 @@ async def upload_outgoing_file(
         # client has no business knowing it.
         raise HTTPException(
             status_code=status.HTTP_507_INSUFFICIENT_STORAGE,
-            detail="Er is nu te weinig opslagruimte voor deze bijlage. Probeer het later opnieuw.",
+            detail=DISK_FULL_DETAIL,
         ) from exc
     return OutgoingFileUpload(ref=stored.ref, name=stored.name, mime=stored.mime, size=stored.size)
 

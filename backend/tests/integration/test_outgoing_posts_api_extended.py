@@ -18,6 +18,7 @@ Drives the missing branches in waggle/api/outgoing_posts.py:
 
 from __future__ import annotations
 
+import errno
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
@@ -1261,3 +1262,51 @@ async def test_a_bogus_advertised_limit_falls_back_to_the_default(
         files={"file": ("small.txt", b"x" * 10, "text/plain")},
     )
     assert resp.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_a_full_disk_answers_507_not_500(
+    isolated_data_dir,
+    logged_in_client: AsyncClient,
+    monkeypatch,
+) -> None:
+    """ENOSPC anywhere in the upload path reads as 507.
+
+    The multipart body is spooled to disk before the handler runs, so an ENOSPC
+    can arrive where store_upload's disk-free guard cannot see it. The app-level
+    handler is what keeps that from being a 500.
+    """
+    from waggle.services import outgoing_files
+
+    def raise_enospc(**kwargs):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(outgoing_files, "store_upload", raise_enospc)
+
+    resp = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("x.bin", b"x" * 10, "application/octet-stream")},
+    )
+    assert resp.status_code == 507
+    assert "opslagruimte" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_another_oserror_is_not_dressed_up_as_a_full_disk(
+    isolated_data_dir,
+    logged_in_client: AsyncClient,
+    monkeypatch,
+) -> None:
+    """Only ENOSPC maps to 507; any other OSError stays a server error."""
+    from waggle.services import outgoing_files
+
+    def raise_eacces(**kwargs):
+        raise OSError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(outgoing_files, "store_upload", raise_eacces)
+
+    with pytest.raises(OSError, match="Permission denied"):
+        await logged_in_client.post(
+            "/api/outgoing-files",
+            files={"file": ("x.bin", b"x" * 10, "application/octet-stream")},
+        )
