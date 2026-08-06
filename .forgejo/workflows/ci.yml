@@ -288,6 +288,21 @@ jobs:
           PGPASSWORD: waggle
         run: WAGGLE_E2E_PORT=$((18000 + RANDOM % 1000)) npx playwright test
 
+      - name: Upload the Playwright report when e2e fails
+        # Job logs are not reachable through the API (404 even with a token),
+        # so a red e2e otherwise leaves nothing to diagnose from.
+        if: failure()
+        # v3: Forgejo emulates GHES; upload-artifact v4+ transport unsupported.
+        uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
+        with:
+          name: playwright-report
+          # Paths are repo-relative: `defaults.run.working-directory` only
+          # applies to `run` steps.
+          path: |
+            frontend/playwright-report
+            frontend/test-results
+          retention-days: 7
+
   release-scripts:
     # Guards the release-workflow helper scripts (.forgejo/scripts) so a broken
     # changelog-extractor or tag-validator is caught here, not on a tag push.

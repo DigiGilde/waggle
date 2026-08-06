@@ -7,9 +7,9 @@
   Shape: a list of presets, an optional "extra" slot under the presets (the
   abort-on-change checkbox lives there), an optional clear-action with custom
   label ("Pop!" vs "Annuleer planning"), and a "Zelf kiezen..." path that
-  swaps in two inputs: a `time` and a `date`. Split because the combined
-  `datetime-local` widget hides the popover's submit button while open and
-  leaves users without an obvious confirm-affordance after picking a date.
+  swaps in an nldd-time-field and an nldd-date-field. Two fields rather than one
+  native `datetime-local`: that widget hides the popover's submit button while
+  open, leaving no obvious confirm-affordance after picking a date.
 
   Anchoring: 'above' (snooze, bottom-of-card) or 'below-right' (scheduled-
   send dropdown anchored to the chevron).
@@ -20,7 +20,7 @@
   offset is added, so it stays anchored even when the page is scrolled.
 -->
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick, useId } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 
 import { useFocusTrap } from '../../composables/useFocusTrap';
 import { toLocalDatetimeInput, type TimePreset } from '../../lib/scheduledTime';
@@ -83,9 +83,6 @@ const rootRef = ref<HTMLElement | null>(null);
 // gets its own: focus enters the dialog on open and returns to the trigger on
 // close. This is what makes the plan-button keyboard-reachable (WCAG 2.1.1).
 useFocusTrap(rootRef);
-
-const timeId = useId ? useId() : 'tpp-time';
-const dateLabelId = useId ? useId() : 'tpp-date-label';
 
 const combinedValue = computed(() =>
   customDate.value && customTime.value ? `${customDate.value}T${customTime.value}` : '',
@@ -307,17 +304,17 @@ onBeforeUnmount(() => {
       <div v-else :class="$style.custom">
         <div :class="$style.fields">
           <div :class="$style.field">
-            <label :for="timeId" :class="$style.fieldLabel">Tijd</label>
-            <input
-              :id="timeId"
-              type="time"
-              :class="$style.fieldInput"
+            <span :class="$style.fieldLabel">Tijd</span>
+            <nldd-time-field
+              accessible-label="Tijd"
+              size="md"
+              width="full"
               :value="customTime"
-              @change="(e) => customTime = (e.target as HTMLInputElement).value"
+              @change="(e: CustomEvent<{ value: string }>) => customTime = e.detail.value"
             />
           </div>
           <div :class="$style.field">
-            <label :id="dateLabelId" :class="$style.fieldLabel">Datum</label>
+            <span :class="$style.fieldLabel">Datum</span>
             <!-- size=md for the 44px control height (sm is 32px, below the
                  target-size guidance). Its font comes from
                  --semantics-input-fields-md-text-font, which .field overrides
@@ -341,15 +338,17 @@ onBeforeUnmount(() => {
           <slot name="extra" />
         </div>
         <div :class="$style.customActions">
-          <button type="button" :class="$style.item" @click="showCustom = false">Terug</button>
-          <button
-            type="button"
-            :class="[$style.item, $style.itemPrimary]"
+          <nldd-button
+            variant="neutral-transparent"
+            :text="'Terug'"
+            @click="showCustom = false"
+          />
+          <nldd-button
+            variant="primary"
+            :text="displaySubmitLabel"
             :disabled="!combinedValue"
             @click="submitCustom"
-          >
-            {{ displaySubmitLabel }}
-          </button>
+          />
         </div>
       </div>
     </div>
@@ -364,11 +363,13 @@ onBeforeUnmount(() => {
    * menu at the end of <body> (visually onderaan de pagina). */
   position: fixed;
   z-index: 1000;
+  /* Frame as nldd-menu draws one: radius + shadow on the base surface, no
+   * border. The hairline we used to add here is what made this popover read as
+   * a different system than the menus next to it. */
   background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
-  min-width: 280px;
+  min-width: var(--primitives-area-280);
   max-width: calc(100vw - var(--primitives-space-16) * 2);
   display: flex;
   flex-direction: column;
@@ -406,15 +407,6 @@ onBeforeUnmount(() => {
   padding-top: var(--primitives-space-8);
 }
 
-.itemPrimary {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-}
-.itemPrimary:hover:not(:disabled) {
-  background: var(--semantics-links-color);
-  filter: brightness(0.95);
-}
-
 .custom {
   display: flex;
   flex-direction: column;
@@ -424,7 +416,7 @@ onBeforeUnmount(() => {
      .item buttons (Terug should sit at the same left edge as Inplannen,
      not indented by the wrapper). */
   padding: var(--primitives-space-8) 0;
-  min-width: 260px;
+  min-width: var(--primitives-area-240);
 }
 
 .custom > .farFutureNote {
@@ -456,27 +448,6 @@ onBeforeUnmount(() => {
   color: var(--semantics-content-color);
 }
 
-.fieldInput {
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  /* Same border AND corner radius as nldd-date-field next to it. The radius
-     was --radius-md (6px) against the field's 8px, so the two boxes did not
-     line up. NLDD has no time-field, so this chrome is copied by hand. */
-  border: var(--semantics-input-fields-border);
-  border-radius: var(--semantics-controls-md-corner-radius);
-  background: var(--semantics-surfaces-base-background-color);
-  color: var(--semantics-content-color);
-  /* Match nldd-date-field next to it: same 16px tier, same 44px control box. */
-  font-size: var(--primitives-font-size-90);
-  font-family: var(--font-sans);
-  min-height: var(--semantics-controls-md-min-size);
-  width: 100%;
-  box-sizing: border-box;
-}
-.fieldInput:focus {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-}
-
 @media (max-width: 480px) {
   .custom { min-width: 0; }
 }
@@ -486,6 +457,9 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   gap: var(--primitives-space-8);
   margin-top: var(--primitives-space-4);
+  /* The buttons carry their own padding now, so the row supplies the inset the
+     .item padding used to give it - same 12px as .fields above it. */
+  padding: 0 var(--primitives-space-12);
 }
 
 .farFutureNote {

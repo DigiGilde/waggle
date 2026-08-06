@@ -29,6 +29,18 @@ afterEach(() => {
 // document.body, not inside the wrapper element. Tests query document.body
 // directly and unmount after each case to avoid leaking DOM nodes.
 
+/**
+ * The two custom-view actions are nldd-buttons, so their label is a `text`
+ * attribute on a custom element that does not boot here - not text content.
+ * Clicking the host still reaches Vue's @click listener.
+ */
+function actionButton(label: string | RegExp): HTMLElement | undefined {
+  return Array.from(document.querySelectorAll('[role="dialog"] nldd-button')).find((el) => {
+    const text = el.getAttribute('text') ?? '';
+    return typeof label === 'string' ? text === label : label.test(text);
+  }) as HTMLElement | undefined;
+}
+
 describe('TimePresetPicker', () => {
   it('renders presets and calls onSelect on click', async () => {
     const wrapper = mount(TimePresetPicker, {
@@ -121,7 +133,7 @@ describe('TimePresetPicker', () => {
     buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
     await flushPromises();
     // Step back via "Terug"; the button that had focus is now unmounted.
-    buttons().find((b) => b.textContent?.trim() === 'Terug')!.click();
+    actionButton('Terug')!.click();
     await flushPromises();
 
     // Focus is pulled back onto the dialog, not lost to <body> (which would
@@ -176,12 +188,12 @@ describe('TimePresetPicker', () => {
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
-    const timeInput = document.querySelector('[role="dialog"] input[type="time"]') as HTMLInputElement | null;
+    const timeField = document.querySelector('[role="dialog"] nldd-time-field') as HTMLElement | null;
     const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement | null;
-    expect(timeInput).toBeTruthy();
+    expect(timeField).toBeTruthy();
     expect(dateField).toBeTruthy();
-    expect(timeInput!.value).toBe('08:00');
     // Vue binds :value as an attribute on the (non-booting) custom element.
+    expect(timeField!.getAttribute('value')).toBe('08:00');
     expect(dateField!.getAttribute('value')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     wrapper.unmount();
@@ -215,8 +227,8 @@ describe('TimePresetPicker', () => {
   });
 
   it('schedules via the plan button, never on Enter in the fields', async () => {
-    // customDefault zet 12:30 als time-default zodat we niet hoeven typen
-    // in time-input (jsdom's userEvent.type op type=time is rommelig).
+    // customDefault seeds 12:30 so the test needs no typing: nldd-time-field is
+    // a stub here, so its own parsing never runs.
     const customDefault = new Date(2026, 0, 15, 12, 30);
     const wrapper = mount(TimePresetPicker, {
       props: { presets, customDefault, submitLabel: 'Plannen' },
@@ -234,15 +246,15 @@ describe('TimePresetPicker', () => {
     await wrapper.vm.$nextTick();
 
     // Enter in either field must NOT schedule - submission is via the button only.
-    const timeInput = document.querySelector('[role="dialog"] input[type="time"]') as HTMLInputElement;
-    timeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const timeField = document.querySelector('[role="dialog"] nldd-time-field') as HTMLElement;
+    timeField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     dateField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted('select')).toBeFalsy();
 
     // The explicit "Plannen" button schedules (its label may carry a far-future
     // suffix like "Plannen (over N dagen)", so match on the prefix).
-    buttons().find((b) => b.textContent?.trim().startsWith('Plannen'))!.click();
+    actionButton(/^Plannen/)!.click();
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted('select')).toBeTruthy();
     // ISO van local 2026-12-31 12:30 - matcht op datum-deel.
@@ -264,9 +276,7 @@ describe('TimePresetPicker', () => {
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
-    const allButtons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    const submitBtn = allButtons.find((b) => /Plannen \(over \d+ dagen\)/.test(b.textContent?.trim() ?? ''));
-    expect(submitBtn).toBeTruthy();
+    expect(actionButton(/^Plannen \(over \d+ dagen\)$/)).toBeTruthy();
 
     wrapper.unmount();
   });

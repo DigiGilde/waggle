@@ -12,7 +12,7 @@
 -->
 <script setup lang="ts">
 import type { Editor } from '@tiptap/core';
-import { computed, onBeforeUnmount, onMounted, ref, toRaw, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue';
 
 import {
   HEADING_LEVELS,
@@ -138,35 +138,16 @@ function onFormat(key: string): void {
   if (e) runFormat(e, key);
 }
 
-// --- nldd-menu open/close (same pattern as TopNav), shared by both menus ---
-type NlddMenu = HTMLElement & {
-  anchorElement: Element | null;
-  showPopover: () => void;
-  hidePopover: () => void;
-};
-
-const headingTriggerRef = ref<HTMLButtonElement | null>(null);
-const headingMenuRef = ref<NlddMenu | null>(null);
-const headingOpen = ref(false);
-const moreTriggerRef = ref<HTMLButtonElement | null>(null);
-const moreMenuRef = ref<NlddMenu | null>(null);
-const moreOpen = ref(false);
-
-function openMenu(menu: NlddMenu | null, trigger: HTMLElement | null, isOpen: boolean): void {
-  if (!menu || !trigger) return;
-  if (isOpen) menu.hidePopover();
-  else {
-    menu.anchorElement = trigger;
-    menu.showPopover();
-  }
-}
+// Both menus sit in their button's `popup` slot, so opening, anchoring,
+// closing and the aria-haspopup/aria-expanded pair are the component's job.
+// nldd-menu also closes itself on `select` (it collapses its own chain), which
+// is why neither handler below hides anything.
 
 function onHeadingSelect(e: Event): void {
   const value = (e.target as HTMLElement | null)?.getAttribute('value');
   if (value === null || value === undefined) return;
   const editor = raw();
   if (editor) setBlockLevel(editor, Number(value) as BlockLevel);
-  headingMenuRef.value?.hidePopover();
 }
 
 function onMoreSelect(e: Event): void {
@@ -179,25 +160,13 @@ function onMoreSelect(e: Event): void {
   } else if (value === 'highlight') {
     toggleHighlight();
   } else if (INSERT_KEYS.has(value)) {
-    // Inserts open another surface (link-bar/picker), so close the menu first.
-    moreMenuRef.value?.hidePopover();
     onInsert(value);
   } else {
     onFormat(value);
-    // leave the menu open so several formats can be toggled in a row
   }
 }
 
-function onHeadingToggle(e: Event) { headingOpen.value = (e as ToggleEvent).newState === 'open'; }
-function onMoreToggle(e: Event) { moreOpen.value = (e as ToggleEvent).newState === 'open'; }
-
-onMounted(() => {
-  headingMenuRef.value?.addEventListener('toggle', onHeadingToggle);
-  moreMenuRef.value?.addEventListener('toggle', onMoreToggle);
-});
 onBeforeUnmount(() => {
-  headingMenuRef.value?.removeEventListener('toggle', onHeadingToggle);
-  moreMenuRef.value?.removeEventListener('toggle', onMoreToggle);
   raw()?.off('transaction', recompute);
 });
 </script>
@@ -208,46 +177,43 @@ onBeforeUnmount(() => {
     role="toolbar"
     aria-label="Opmaak"
   >
-    <!-- Paragraaf / Kop dropdown -->
-    <button
-      ref="headingTriggerRef"
-      type="button"
-      :class="$style.heading"
-      aria-haspopup="menu"
-      :aria-expanded="headingOpen"
+    <!-- Paragraaf / Kop dropdown. The menu sits in the button's `popup` slot,
+         which anchors it, toggles it and keeps aria-haspopup/aria-expanded in
+         sync; `expandable` supplies the chevron. -->
+    <nldd-button
+      variant="neutral-transparent"
+      size="sm"
+      expandable
+      popup-type="menu"
+      :text="headingLabel"
       :disabled="!editor"
       data-testid="fmt-heading"
-      @click="openMenu(headingMenuRef, headingTriggerRef, headingOpen)"
     >
-      <span>{{ headingLabel }}</span>
-      <nldd-icon
-        name="chevron-down"
-        size="16"
-        aria-hidden="true"
-      />
-    </button>
-    <nldd-menu
-      ref="headingMenuRef"
-      class="composer-fmt-menu"
-      placement="bottom-start"
-      width="180px"
-      @select="onHeadingSelect"
-    >
-      <nldd-menu-item
-        value="0"
-        text="Paragraaf"
-        type="radio"
-        :selected="headingLevel === 0"
-      />
-      <nldd-menu-item
-        v-for="l in HEADING_LEVELS"
-        :key="l"
-        :value="String(l)"
-        :text="`Kop ${l}`"
-        type="radio"
-        :selected="headingLevel === l"
-      />
-    </nldd-menu>
+      <nldd-menu
+        slot="popup"
+        class="composer-fmt-menu"
+        placement="bottom-start"
+        width="180px"
+        @select="onHeadingSelect"
+      >
+        <nldd-menu-item
+          value="0"
+          text="Paragraaf"
+          icon="paragraph-sign"
+          type="radio"
+          :selected="headingLevel === 0"
+        />
+        <nldd-menu-item
+          v-for="l in HEADING_LEVELS"
+          :key="l"
+          :value="String(l)"
+          :text="`Kop ${l}`"
+          :icon="`heading-${l}`"
+          type="radio"
+          :selected="headingLevel === l"
+        />
+      </nldd-menu>
+    </nldd-button>
 
     <span
       :class="$style.divider"
@@ -380,88 +346,81 @@ onBeforeUnmount(() => {
     <!-- "Meer" overflow button: shown once any group collapses. The menu items
          reveal per group at the same widths their inline buttons hide. -->
     <span :class="$style.moreWrap">
-      <button
-        ref="moreTriggerRef"
-        type="button"
-        :class="$style.moreBtn"
-        aria-haspopup="menu"
-        :aria-expanded="moreOpen"
-        aria-label="Meer opmaak"
+      <nldd-icon-button
+        icon="ellipsis"
+        accessible-label="Meer opmaak"
+        size="sm"
+        variant="neutral-transparent"
+        popup-type="menu"
         :disabled="!editor"
         data-testid="fmt-more"
-        @click="openMenu(moreMenuRef, moreTriggerRef, moreOpen)"
       >
-        <nldd-icon
-          name="ellipsis"
-          size="16"
-          aria-hidden="true"
-        />
-      </button>
-      <nldd-menu
-        ref="moreMenuRef"
-        class="composer-fmt-menu"
-        placement="bottom-start"
-        width="220px"
-        @select="onMoreSelect"
-      >
-        <nldd-menu-item
-          v-if="showUnderline"
-          :class="$style.mMarks"
-          value="underline"
-          text="Onderstrepen"
-          icon="underlined"
-        />
-        <nldd-menu-item
-          v-for="item in OVERFLOW_MARKS"
-          :key="item.key"
-          :class="$style.mMarks"
-          :value="item.key"
-          :text="item.label"
-          :icon="item.icon"
-        />
-        <nldd-menu-item
-          v-if="showHighlight"
-          :class="$style.mMarks"
-          value="highlight"
-          text="Markeren"
-          icon="highlighter"
-        />
-        <nldd-menu-divider :class="$style.dBlock" />
-        <nldd-menu-item
-          v-for="item in OVERFLOW_LIST_BLOCKS"
-          :key="item.key"
-          :class="$style.mBlock"
-          :value="item.key"
-          :text="item.label"
-          :icon="item.icon"
-        />
-        <nldd-menu-item
-          v-if="showTodo"
-          :class="$style.mBlock"
-          value="todo"
-          text="Takenlijst"
-          icon="check-list"
-        />
-        <nldd-menu-item
-          v-for="item in OVERFLOW_OTHER_BLOCKS"
-          :key="item.key"
-          :class="$style.mBlock"
-          :value="item.key"
-          :text="item.label"
-          :icon="item.icon"
-        />
-        <template v-if="showInsert">
-          <nldd-menu-divider :class="$style.dInsert" />
+        <nldd-menu
+          slot="popup"
+          class="composer-fmt-menu"
+          placement="bottom-start"
+          width="220px"
+          @select="onMoreSelect"
+        >
           <nldd-menu-item
-            v-for="item in insertItems"
+            v-if="showUnderline"
+            :class="$style.mMarks"
+            value="underline"
+            text="Onderstrepen"
+            icon="underlined"
+          />
+          <nldd-menu-item
+            v-for="item in OVERFLOW_MARKS"
             :key="item.key"
-            :class="$style.mInsert"
+            :class="$style.mMarks"
             :value="item.key"
             :text="item.label"
             :icon="item.icon"
           />
-        </template>
-      </nldd-menu>
+          <nldd-menu-item
+            v-if="showHighlight"
+            :class="$style.mMarks"
+            value="highlight"
+            text="Markeren"
+            icon="highlighter"
+          />
+          <nldd-menu-divider :class="$style.dBlock" />
+          <nldd-menu-item
+            v-for="item in OVERFLOW_LIST_BLOCKS"
+            :key="item.key"
+            :class="$style.mBlock"
+            :value="item.key"
+            :text="item.label"
+            :icon="item.icon"
+          />
+          <nldd-menu-item
+            v-if="showTodo"
+            :class="$style.mBlock"
+            value="todo"
+            text="Takenlijst"
+            icon="check-list"
+          />
+          <nldd-menu-item
+            v-for="item in OVERFLOW_OTHER_BLOCKS"
+            :key="item.key"
+            :class="$style.mBlock"
+            :value="item.key"
+            :text="item.label"
+            :icon="item.icon"
+          />
+          <template v-if="showInsert">
+            <nldd-menu-divider :class="$style.dInsert" />
+            <nldd-menu-item
+              v-for="item in insertItems"
+              :key="item.key"
+              :class="$style.mInsert"
+              :value="item.key"
+              :text="item.label"
+              :icon="item.icon"
+            />
+          </template>
+        </nldd-menu>
+      </nldd-icon-button>
     </span>
   </div>
 </template>
@@ -481,50 +440,6 @@ onBeforeUnmount(() => {
   margin: 0 var(--primitives-space-4);
   background: var(--semantics-dividers-color);
 }
-
-.heading {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  height: 1.75rem;
-  padding: 0 var(--primitives-space-4) 0 var(--primitives-space-8);
-  border: 1px solid transparent;
-  border-radius: var(--primitives-corner-radius-xs);
-  background: transparent;
-  color: var(--semantics-content-color);
-  font-size: var(--primitives-font-size-90);
-  /* No pointer: matches NLDD's button convention (icon-buttons don't use one). */
-  cursor: default;
-  white-space: nowrap;
-}
-
-.heading:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
-.heading:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.moreBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.75rem;
-  height: 1.75rem;
-  border: 1px solid transparent;
-  border-radius: var(--primitives-corner-radius-xs);
-  background: transparent;
-  color: var(--semantics-content-secondary-color);
-  cursor: default;
-}
-.moreBtn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-.moreBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* Progressive overflow (container = composer footer, see ReplyComposer). As the
    composer narrows, groups move into the "Meer" menu one at a time: insert

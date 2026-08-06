@@ -121,6 +121,19 @@ gedocumenteerd.
   handje is voor links en klikbare kaarten/rijen. Voorheen was dit door elkaar
   (de ene knop toonde wel een handje, de andere niet).
 
+### Plannen en uitstellen
+
+- Bij "Zelf kiezen…" kies je de tijd nu met een keuzewiel naast de kalender, in
+  plaats van met een kaal invoerveld. Typen kan nog steeds (`9`, `930`, `9u30`);
+  wat je in het wiel aanwijst legt pas vast als je op Klaar drukt.
+- Het tijd- en het datumveld zien er nu hetzelfde uit. Ze stonden naast elkaar
+  met verschillende randen en hoeken.
+
+### Opmaakbalk
+
+- Het kopjesmenu toont per niveau een icoon, zodat je Kop 1 tot en met Kop 6
+  sneller uit elkaar houdt.
+
 ### Bijlagen bij concepten en geplande berichten
 
 - Je kunt nu ook een bijlage meesturen met een concept of gepland bericht;
@@ -137,6 +150,14 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De zwevende panelen (plannen, bron-pad, "Aan") krijgen hun kader zoals NLDD's
+  eigen menu's dat doen: alleen schaduw en hoekstraal, geen extra haarlijn.
+  Daardoor zien ze er niet langer anders uit dan de menu's ernaast.
+- De twee menu's in de opmaakbalk hangen nu in de popup-slot van hun knop, die
+  het openen, positioneren en `aria-expanded` zelf regelt.
+- Een nieuwe test slaat alarm zodra een NLDD-component zijn padding weer op de
+  buitenkant zet. Onze CSS-reset zou die dan stilzwijgend weghalen, en dat is
+  aan niets te zien.
 - Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
   database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
 - Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één

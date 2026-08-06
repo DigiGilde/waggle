@@ -252,11 +252,11 @@ onBeforeUnmount(removeListeners);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 160px;
+  min-width: var(--primitives-area-160);
   max-width: calc(100vw - var(--primitives-space-16) * 2);
   padding: var(--primitives-space-4);
+  /* Frame as nldd-menu draws one: radius + shadow, no border. */
   background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
 }

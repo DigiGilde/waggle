@@ -160,6 +160,10 @@ function onKeydown(e: KeyboardEvent): void {
   padding: var(--primitives-space-4) var(--primitives-space-8);
 }
 
+/* Chrome copied from nldd-text-field, since the input itself stays native:
+   it is wired to Tiptap through a raw editor reference. Border, radius and
+   focus ring come from the same tokens the component uses, so it does not read
+   as a stranger next to the nldd-buttons beside it. */
 .input {
   flex: 1;
   min-width: 0;
@@ -167,16 +171,15 @@ function onKeydown(e: KeyboardEvent): void {
   font-size: var(--primitives-font-size-90);
   color: var(--semantics-content-color);
   background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-xs);
+  border: var(--semantics-input-fields-border);
+  border-radius: var(--semantics-controls-sm-corner-radius);
   padding: 0.25rem 0.5rem;
   outline: none;
-  box-shadow: none;
 }
 
 .input:focus-visible {
-  border-color: var(--semantics-links-color);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--semantics-links-color) 20%, transparent);
+  outline: var(--semantics-focus-ring-outline);
+  outline-offset: var(--semantics-focus-ring-outline-offset);
 }
 
 .bar nldd-button {

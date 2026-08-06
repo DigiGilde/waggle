@@ -384,8 +384,8 @@ watch(accountRef, () => {
   margin: 0;
   padding: var(--primitives-space-4);
   list-style: none;
+  /* Frame as nldd-menu draws one: radius + shadow, no border. */
   background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
 }
