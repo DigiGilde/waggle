@@ -14,6 +14,11 @@ import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
 import { fetchChannelMentionCandidates } from '../../api/mmCompose';
 import {
+  cancelDelayedDiscard,
+  discardKeyFor,
+  scheduleDelayedDiscard,
+} from '../../lib/delayedDiscard';
+import {
   outgoingQk,
   useCreateNewMessageDraft,
   useCreateNewMessageScheduled,
@@ -25,7 +30,6 @@ import {
 import type { PutNewMessageDraftArgs } from '../../api/outgoingPosts';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
-import { discardKeyFor, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
 import { scheduleDelayedSend } from '../../lib/delayedSend';
 import {
   adoptAttemptKey,
@@ -38,7 +42,6 @@ import {
 import { useComposer } from '../../stores/composer';
 import type { MentionCandidate, NewMessageDraft, Target } from '../../types/api';
 import { toastBus } from '../toast';
-import DiscardButton from './DiscardButton.vue';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
@@ -240,9 +243,14 @@ interface AttemptCtx {
 // or dropped when the message was already delivered).
 let adoptCreate: { gen: number; ctx: AttemptCtx; attempt: string } | null = null;
 
-// Resolves with the id of the concept the in-flight autosave-create produces,
-// or null when it fails. Only a discard uses it.
+// Resolves with the id of the concept the in-flight autosave-create produces, or
+// null when it fails. Only the emptied-cleanup below uses it: emptying the editor
+// while the create is still running would otherwise leave the row behind.
 let createPromise: Promise<string | null> | null = null;
+
+// Set by the send and schedule paths, which delete the row themselves. Without it
+// their resetLocal() would read as "the user emptied this".
+let draftConsumed = false;
 
 // Session-guarded: a failure resolving after close/switch must not surface in
 // (or clear the error of) the concept that is open by then.
@@ -258,9 +266,6 @@ function noteSaveResult(gen: number, err?: unknown): void {
 function createDraftRow(): void {
   creating = true;
   const createdIn = session;
-  // Handed to a discard that lands while this create is still in flight: it is
-  // the only way to learn the id afterwards, since close() bumps `session` and
-  // every adoption below is guarded on the session that started the create.
   let settleCreate: (id: string | null) => void = () => {};
   createPromise = new Promise<string | null>((resolve) => {
     settleCreate = resolve;
@@ -380,47 +385,48 @@ function close() {
   emit('close');
 }
 
-function discardById(id: string): void {
+function discardEmptied(id: string): void {
   scheduleDelayedDiscard({
     key: discardKeyFor({ id, card_id: null }),
+    silent: true,
     fire: () => deleteDraft.mutateAsync(id),
-    onError: () => {
-      toastBus.add({
-        message: 'Weggooien mislukt. Het concept staat nog onder Concepten.',
-        variant: 'error',
-        durationMs: 8000,
-      });
-    },
   });
   void qc.invalidateQueries({ queryKey: outgoingQk.drafts });
 }
 
-function handleDiscard(): void {
-  if (sendMessage.isPending.value || createScheduled.isPending.value) return;
+// This composer has no discard button; emptying it is the discard, the same way
+// the reply bar does it:
+//
+// - content -> the concept lives, and a pending cleanup is taken back.
+// - empty -> clean the concept up after the same 10s window, silently: the user
+//   is mid-edit and did not ask for a message. Typing again is the undo.
+watch([content, doneRefs], ([text, refs]) => {
+  if (!props.open) return;
   const id = currentDraftId.value;
-  const inFlight = createPromise;
-  resetLocal();
-  close();
-  if (id !== null) {
-    discardById(id);
+  if (text.trim() || refs.length > 0) {
+    draftConsumed = false;
+    if (id) cancelDelayedDiscard(discardKeyFor({ id, card_id: null }));
     return;
   }
-  // Nothing persisted and nothing on its way: closing and resetting is the job.
+  if (draftConsumed) return;
+  // Stop the debounced PUT before it writes an empty body onto the row we are
+  // about to delete.
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  if (id) {
+    discardEmptied(id);
+    return;
+  }
+  // Nothing persisted and nothing on its way: there is nothing to clean up.
+  const inFlight = createPromise;
   if (!inFlight) return;
-  // The autosave-create is still running. Wait for its id rather than guessing:
-  // close() has bumped `session`, so no adoption path can hand it to us.
   void inFlight.then((createdId) => {
-    if (createdId) {
-      discardById(createdId);
-      return;
-    }
-    toastBus.add({
-      message: 'Weggooien mislukt. Kijk onder Concepten of het bericht er nog staat.',
-      variant: 'error',
-      durationMs: 8000,
-    });
+    if (createdId) discardEmptied(createdId);
   });
-}
+});
+
 
 function onFileInput(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -460,6 +466,7 @@ function beginAttempt(): AttemptCtx & { attempt: string } {
 // The attempt delivered the message: the concept it consumed can go.
 function finishAttempt(ctx: AttemptCtx): void {
   ctx.state = 'sent';
+  draftConsumed = true;
   if (ctx.draftId) {
     unlockPendingDraft(ctx.draftId);
     clearAttemptKey(ctx.draftId);
@@ -658,11 +665,6 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
               </p>
             </template>
             <template #actions>
-              <DiscardButton
-                labelled
-                :disabled="sendMessage.isPending.value || createScheduled.isPending.value"
-                @discard="handleDiscard"
-              />
               <SendButton
                 :on-send="handleSend"
                 :on-schedule="handleSchedule"

@@ -14,9 +14,10 @@ gedocumenteerd.
 - Een bericht dat je nog niet verstuurt bewaar je als concept. Je kunt aan
   meerdere concepten tegelijk werken; ze staan onder Concepten, waar je ze weer
   opent. Ook een mislukt gepland bericht pak je daar op om het opnieuw te plannen.
-- Een concept kun je nu weggooien: op de Concepten-pagina en in het
-  nieuw-bericht-venster. Weggooien is tien seconden ongedaan te maken, daarna
-  verdwijnt het concept met zijn bijlagen.
+- Een concept kun je nu weggooien op de Concepten-pagina. Weggooien is tien
+  seconden ongedaan te maken, daarna verdwijnt het concept met zijn bijlagen.
+  Maak je een nieuw bericht helemaal leeg, dan ruimt Waggle het concept vanzelf
+  op.
 - Maak je een antwoord in een thread helemaal leeg, dan ruimt Waggle het concept
   op. Ook daar duurt het tien seconden: typ je binnen die tijd verder, dan blijft
   je concept gewoon staan.
