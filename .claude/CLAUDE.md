@@ -551,6 +551,15 @@ WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle \
   uv run pytest
 ```
 
+## API and schema conventions
+
+- **A datetime crossing an edge carries a timezone.** `UtcDatetime` in
+  `schemas/_types.py` refuses a naive value, so no code below it needs to guess
+  what zone a caller meant. Use it for anything parsed from a request body or
+  an import bundle, not bare `datetime`. `test_schema_datetime_fields.py` walks
+  `waggle.schemas` and fails on a bare `datetime` annotation, so a new field
+  that forgets this does not reach main.
+
 ## DnD: position renumbering
 
 Positions are integers with gaps of 100 (`100, 200, 300, ...`). When dropping

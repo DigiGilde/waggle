@@ -118,12 +118,8 @@ async def test_create_oidc_session_encrypts_all_three_tokens(session) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _build_oidc_session(
-    user: User, secret: str, *, expires_in_seconds: int, naive: bool = False
-) -> OidcSession:
+def _build_oidc_session(user: User, secret: str, *, expires_in_seconds: int) -> OidcSession:
     expires = datetime.now(UTC) + timedelta(seconds=expires_in_seconds)
-    if naive:
-        expires = expires.replace(tzinfo=None)
     return OidcSession(
         user_id=user.id,
         refresh_token_encrypted=encrypt_oidc_token("rt-old", secret),

@@ -1,21 +1,16 @@
-"""Shared Pydantic types for API schemas.
-
-UtcDatetime: enforces UTC 'Z' suffix on serialization. Input validation accepts
-naive datetimes (treating them as UTC by convention), and a PlainSerializer
-normalizes for output. A naive value can survive in memory when expire_on_commit
-is false, so the serializer guards against it.
-"""
+"""Shared Pydantic types for API schemas."""
 
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import PlainSerializer
+from pydantic import AwareDatetime, PlainSerializer
 
 
 def _to_utc_z(v: datetime) -> str:
-    if v.tzinfo is None:
-        v = v.replace(tzinfo=UTC)
-    return v.isoformat().replace("+00:00", "Z")
+    return v.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-UtcDatetime = Annotated[datetime, PlainSerializer(_to_utc_z, return_type=str)]
+# Timezone-aware in, Z-suffixed UTC out. A naive value is refused rather than
+# assumed to be UTC: for a value a client sent, that assumption silently shifts
+# it by the client's offset.
+UtcDatetime = Annotated[AwareDatetime, PlainSerializer(_to_utc_z, return_type=str)]

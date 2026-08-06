@@ -126,6 +126,28 @@ deployt - anders loopt de backend vast bij het opstarten.
 Deze controle zegt alleen iets over de data. De stop-then-start hierboven blijft
 nodig ook als alles op nul staat.
 
+#### Een oudere export terugzetten: tijdstippen hebben een `Z` nodig
+
+Sinds deze release weigert `POST /api/me/import` een tijdstip zonder tijdzone.
+Een bundel die op een SQLite-installatie is gemaakt (SQLite werd ondersteund
+tot en met `v2026.7.24`) heeft die tijdzone niet: SQLite geeft een
+`DateTime(timezone=True)`-kolom tijdzoneloos terug, en de export schreef die
+waarde ongewijzigd weg. Zo'n bundel terugzetten geeft HTTP 400 met per veld
+`Input should have timezone info` - op `exported_at` en op elke `created_at`,
+`updated_at` en andere tijdstempel in de bundel.
+
+De waarden zelf zijn UTC, alleen het achtervoegsel ontbreekt. Zet er een `Z`
+achter en de bundel importeert weer. Op een **onversleutelde** bundel (een
+versleutelde export is één blob ciphertext en moet eerst ontsleuteld worden):
+
+```bash
+python3 -c "import re,sys;p=sys.argv[1];s=open(p).read();open(p,'w').write(re.sub(r'\"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)\"', r'\"\1Z\"', s))" waggle-export-2026-07-24.json
+```
+
+Dit raakt alleen JSON-strings die niets anders bevatten dan een tijdstip zonder
+offset; een waarde die al op `Z` of op `+02:00` eindigt blijft staan. Maak eerst
+een kopie van het bestand - het commando schrijft in-place.
+
 ### ZAD auto-deploy (`deploy`-job in `release-and-deploy.yaml`)
 
 Deployen gebeurt **alleen** bij een CalVer-tag (een nieuwe versie). PR's draaien

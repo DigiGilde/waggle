@@ -577,31 +577,11 @@ async def test_cancel_cleanup_inbox_restores_track_and_started_at(
     assert isinstance(result, Card)
     assert result.completed_at is None
     assert result.started_at is not None
+    # The snapshot writer stores isoformat() of an aware column; parsing it back
+    # must stay aware, since nothing re-attaches UTC any more.
+    assert result.started_at.tzinfo is not None
     assert result.cleanup_status == "not_applicable"
     assert result.cleanup_undo_state is None
-
-
-async def test_cancel_cleanup_inbox_started_at_naive_iso_reattaches_utc(
-    session: AsyncSession, user_id: str
-) -> None:
-    """A naive ISO 8601 string in the snapshot must round-trip with tzinfo=UTC."""
-    # The whole point of this test is to feed a naive timestamp; tzinfo intentional.
-    started = datetime(2026, 1, 2, 3, 4, 5)  # noqa: DTZ001
-    snap = {"track": "inbox", "started_at": started.isoformat()}
-    card = await _add_card(
-        session,
-        user_id,
-        source_id="cc-5",
-        track="inbox",
-        completed_at=utcnow(),
-        cleanup_status="pending",
-        cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
-        cleanup_undo_state=json.dumps(snap),
-    )
-    result = await card_service.cancel_cleanup(session, user_id, card.id)
-    assert isinstance(result, Card)
-    assert result.started_at is not None
-    assert result.started_at.tzinfo is not None
 
 
 async def test_cancel_cleanup_inbox_invalid_started_iso_falls_back_to_none(
@@ -701,26 +681,6 @@ async def test_cancel_cleanup_reading_list_unread_reverts(
     assert result.track == "reading_list"
     assert result.completed_at is None
     assert result.cleanup_status == "not_applicable"
-
-
-async def test_cancel_cleanup_handles_naive_scheduled_at(
-    session: AsyncSession, user_id: str
-) -> None:
-    """A naive input value must still compare without raising."""
-    naive_scheduled = (datetime.now(UTC) + timedelta(seconds=10)).replace(tzinfo=None)
-    snap = {"track": "inbox", "started_at": None}
-    card = await _add_card(
-        session,
-        user_id,
-        source_id="cc-11",
-        track="inbox",
-        completed_at=utcnow(),
-        cleanup_status="pending",
-        cleanup_scheduled_at=naive_scheduled,
-        cleanup_undo_state=json.dumps(snap),
-    )
-    result = await card_service.cancel_cleanup(session, user_id, card.id)
-    assert isinstance(result, Card)
 
 
 # ---------------------------------------------------------------------------
@@ -900,29 +860,6 @@ async def test_renumber_repacks_when_spread_too_large(session: AsyncSession, use
         .all()
     )
     assert [r.position for r in rows] == [100, 200, 300]
-
-
-# ---------------------------------------------------------------------------
-# _ensure_aware helper - tested via the public surface above, but a
-# direct edge-case for None.
-# ---------------------------------------------------------------------------
-
-
-def test_ensure_aware_none_returns_none() -> None:
-    assert card_service._ensure_aware(None) is None
-
-
-def test_ensure_aware_aware_pass_through() -> None:
-    dt = datetime.now(UTC)
-    assert card_service._ensure_aware(dt) is dt
-
-
-def test_ensure_aware_naive_attaches_utc() -> None:
-    # Naive datetime is exactly the input the helper exists to fix; tzinfo intentional.
-    dt = datetime(2026, 1, 1)  # noqa: DTZ001
-    out = card_service._ensure_aware(dt)
-    assert out is not None
-    assert out.tzinfo is UTC
 
 
 # Re-export pytest to keep the linter happy if no asyncio markers.

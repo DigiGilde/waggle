@@ -365,3 +365,61 @@ async def test_a_bundle_with_a_malformed_card_id_is_rejected_at_the_edge(
     assert r.status_code == 400, r.text
     assert r.headers["content-type"].startswith("application/problem+json")
     assert (await session.execute(select(Card))).scalars().all() == []
+
+
+async def test_a_bundle_with_a_naive_timestamp_is_rejected_at_the_edge(
+    logged_in_client, session, user_id
+) -> None:
+    """An import bundle is a file a user supplies and may be hand-edited, and a
+    bundle exported from a SQLite-era Waggle carries naive timestamps too.
+    A naive timestamp there used to be read as UTC without anyone noticing."""
+    await _ensure_settings_row(session, user_id)
+    r = await logged_in_client.post(
+        "/api/me/import",
+        json={
+            "mode": "merge",
+            "bundle": _bundle_dict(
+                cards=[_card_dict(source_id="post-1", created_at="2030-01-01T10:00:00")]
+            ),
+        },
+    )
+    assert r.status_code == 400, r.text
+    assert r.headers["content-type"].startswith("application/problem+json")
+    assert (await session.execute(select(Card))).scalars().all() == []
+
+
+async def test_export_bundle_round_trips_back_through_the_import_endpoint(
+    logged_in_client, session, user_id
+) -> None:
+    """Export emits Z-suffixed UTC and import demands an offset; this branch
+    changed both sides. Only a real round trip proves the two still meet."""
+    await _ensure_settings_row(session, user_id)
+    now = datetime.now(UTC)
+    session.add(
+        Card(
+            user_id=user_id,
+            source="mattermost",
+            source_id="round-trip",
+            track="inbox",
+            position=100,
+            source_data={"channel_id": "ch1"},
+            started_at=now,
+            bubble_up_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    exported = await logged_in_client.post("/api/me/export", json={"encrypt": False})
+    assert exported.status_code == 200, exported.text
+    bundle = exported.json()["bundle"]
+    card_json = bundle["data"]["cards"][0]
+    assert card_json["created_at"].endswith("Z"), card_json["created_at"]
+
+    imported = await logged_in_client.post(
+        "/api/me/import", json={"mode": "merge", "bundle": bundle}
+    )
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["dry_run"] is False
+    assert (await session.execute(select(Card))).scalars().all() != []

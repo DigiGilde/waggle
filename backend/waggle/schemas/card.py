@@ -41,8 +41,6 @@ class CardRead(BaseModel):
     def from_card(cls, card: Card, now: datetime | None = None) -> "CardRead":
         ref_now = now if now is not None else datetime.now(UTC)
         bubble_at = card.bubble_up_at
-        if bubble_at is not None and bubble_at.tzinfo is None:
-            bubble_at = bubble_at.replace(tzinfo=UTC)
         return cls.model_validate(
             {
                 **{k: getattr(card, k) for k in cls.model_fields if k != "is_bubbled"},

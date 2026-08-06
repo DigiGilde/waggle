@@ -220,14 +220,8 @@ async def compute_diff(
         added_scheduled = len(bundle_scheduled) - skipped_scheduled
 
     # Calculate how many scheduled posts would be expired at import time.
-    # Bundle datetimes may be parsed as naive (JSON has no timezone-aware type and
-    # `UtcDatetime` accepts naive input), so coerce to UTC-aware before comparing
-    # with `now`.
-    def _aware(dt: datetime) -> datetime:
-        return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
-
     schedule_expired = sum(
-        1 for p in bundle_scheduled if p.scheduled_at is not None and _aware(p.scheduled_at) < now
+        1 for p in bundle_scheduled if p.scheduled_at is not None and p.scheduled_at < now
     )
 
     # Count bundle cards with notes. For merge: only cards that will actually be added
@@ -434,11 +428,9 @@ async def _insert_new_cards(
 
 def _norm_dt(dt: datetime | None) -> str | None:
     """Canonical UTC-ISO form so a DB-read value and a JSON-parsed value compare
-    equal in the dedup key (a JSON-parsed scheduled_at can be tz-naive)."""
+    equal in the dedup key even when the bundle carried a non-UTC offset."""
     if dt is None:
         return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC).isoformat()
 
 

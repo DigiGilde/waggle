@@ -14,7 +14,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, timedelta
+from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -318,7 +318,7 @@ async def test_set_next_sync_at_uses_jitter(session, two_users, secret_key_bytes
     await account_service.set_next_sync_at(session, acc, interval_seconds=300)
     await session.refresh(acc)
     # next_sync_at within base + 300 +/- 30s window.
-    delta = (acc.next_sync_at.replace(tzinfo=UTC) - base).total_seconds()
+    delta = (acc.next_sync_at - base).total_seconds()
     assert 269 <= delta <= 331
 
 

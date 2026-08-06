@@ -8,7 +8,7 @@ human-readable label used for logging/debug.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from waggle.models import Card
 from waggle.models.base import utcnow
@@ -42,13 +42,6 @@ def test_stage_future_bubble_up_returns_bubble_up() -> None:
     """Bubble-up takes precedence over track/started_at when in the future."""
     future = utcnow() + timedelta(hours=2)
     card = _make_card(track="inbox", bubble_up_at=future, started_at=utcnow())
-    assert card.stage == "bubble-up"
-
-
-def test_stage_future_bubble_up_with_naive_datetime_returns_bubble_up() -> None:
-    """A naive value must still compare: the property re-attaches UTC first."""
-    future_naive = (datetime.now(UTC) + timedelta(hours=2)).replace(tzinfo=None)
-    card = _make_card(track="inbox", bubble_up_at=future_naive)
     assert card.stage == "bubble-up"
 
 

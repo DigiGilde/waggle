@@ -69,15 +69,8 @@ class Card(Base):
         """Derived human-readable stage label. For logging/debug only — not persisted."""
         if self.completed_at is not None:
             return "voltooid" if self.track == "inbox" else "gelezen"
-        if self.bubble_up_at is not None:
-            from datetime import UTC
-
-            now = utcnow()
-            bua = self.bubble_up_at
-            if bua.tzinfo is None:
-                bua = bua.replace(tzinfo=UTC)
-            if bua > now:
-                return "bubble-up"
+        if self.bubble_up_at is not None and self.bubble_up_at > utcnow():
+            return "bubble-up"
         if self.track == "reading_list":
             return "ongelezen"
         if self.started_at is not None:

@@ -188,11 +188,6 @@ async def test_tick_skips_cards_scheduled_in_the_future(
     assert log == [], "MM API should not have been called"
 
 
-def _to_aware(dt: datetime) -> datetime:
-    """Re-attach UTC so a naive value still compares."""
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
-
-
 async def test_tick_handles_token_invalid(shared_session, user_id, monkeypatch) -> None:
     """401 from MM: account marked expired, card pushed back to pending+5min."""
     account = await _seed_account(shared_session, user_id)
@@ -213,7 +208,7 @@ async def test_tick_handles_token_invalid(shared_session, user_id, monkeypatch) 
     assert card.cleanup_status == "pending"
     assert card.cleanup_scheduled_at is not None
     # Pushed ~5 minutes into the future.
-    delta = (_to_aware(card.cleanup_scheduled_at) - datetime.now(UTC)).total_seconds()
+    delta = (card.cleanup_scheduled_at - datetime.now(UTC)).total_seconds()
     assert 4 * 60 <= delta <= 6 * 60
     assert account.status == "expired"
 
@@ -239,7 +234,7 @@ async def test_tick_5xx_uses_exponential_backoff(shared_session, user_id, monkey
     assert card.cleanup_last_error is not None
     assert card.cleanup_scheduled_at is not None
     # Backoff is min(2^1, 240) = 2 minutes.
-    delta = (_to_aware(card.cleanup_scheduled_at) - datetime.now(UTC)).total_seconds()
+    delta = (card.cleanup_scheduled_at - datetime.now(UTC)).total_seconds()
     assert 60 <= delta <= 3 * 60
 
 

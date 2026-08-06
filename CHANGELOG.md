@@ -14,6 +14,20 @@ gedocumenteerd.
 - **Terugdraaien kan niet meer zodra de migratie is uitgevoerd.**
 - Draai de controlequery uit `docs/deployment.md` vooraf. Vindt die iets, ruim
   dat op vóór de deploy - de migratie stopt er anders op.
+- **Een export uit een oudere versie kan geweigerd worden bij het
+  terugzetten.** Een bundel die op een SQLite-installatie is gemaakt bevat
+  tijdstippen zonder tijdzone; de import weigert die nu met
+  `Input should have timezone info` (HTTP 400). `docs/deployment.md` beschrijft
+  hoe je zo'n bundel repareert: de tijdstippen in de JSON een `Z` geven.
+
+### Tijdstippen moeten een tijdzone hebben
+
+- De API weigert nu een tijdstip zonder tijdzone, in plaats van er UTC van te
+  maken. Een gepland bericht dat om `09:00` werd ingestuurd zonder offset
+  vertrok daardoor een tot twee uur te laat, afhankelijk van zomer- of
+  wintertijd. De app zelf stuurde altijd al een tijdzone mee; dit raakt eigen
+  scripts, handmatig bewerkte import-bestanden en exports uit een oudere versie
+  (zie "Let op bij het uitrollen").
 
 ### Nieuw bericht opstellen
 

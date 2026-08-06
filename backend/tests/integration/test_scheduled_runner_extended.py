@@ -1,7 +1,6 @@
 """Extended scheduled-runner tests targeting branches the main suite skips.
 
 Covers:
-- `_ensure_aware` helper (naive + aware + None inputs).
 - `_build_mm_client_for_row`: identity comes from the row, not the card;
   rejection paths (no account, account not ok, base_url missing/unsafe).
 - `_group_rows_by_target`: keyed on (card_id, account_id) so one client per group is
@@ -181,21 +180,6 @@ async def _seed_op(session, card, **kwargs) -> OutgoingPost:
     session.add(op)
     await session.flush()
     return op
-
-
-# ---------- _ensure_aware --------------------------------------------------
-
-
-def test_ensure_aware_passthrough_paths() -> None:
-    """Cover the helper for None / aware / naive inputs (lines 65-67)."""
-    assert scheduled_runner._ensure_aware(None) is None
-    aware = datetime(2026, 1, 1, tzinfo=UTC)
-    assert scheduled_runner._ensure_aware(aware) is aware
-    # Naive datetime is exactly the input the helper exists to fix; tzinfo intentional.
-    naive = datetime(2026, 1, 1)  # noqa: DTZ001
-    out = scheduled_runner._ensure_aware(naive)
-    assert out is not None
-    assert out.tzinfo is UTC
 
 
 # ---------- _build_mm_client_for_row ---------------------------------------
@@ -1176,10 +1160,6 @@ async def test_mark_card_done_returns_when_card_missing(shared_session) -> None:
     await scheduled_runner._mark_card_done_after_send(uuid.uuid4())
 
 
-def _to_aware(dt: datetime) -> datetime:
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
-
-
 async def test_mark_card_done_reading_list_already_completed(shared_session, user_id) -> None:
     """Cover line 396: reading_list card already has completed_at."""
     from waggle.models.base import utcnow
@@ -1194,7 +1174,7 @@ async def test_mark_card_done_reading_list_already_completed(shared_session, use
 
     await shared_session.refresh(card)
     # Idempotent: completed_at unchanged.
-    assert _to_aware(card.completed_at) == _to_aware(already)
+    assert card.completed_at == already
 
 
 async def test_mark_card_done_inbox_already_completed(shared_session, user_id) -> None:
@@ -1211,7 +1191,7 @@ async def test_mark_card_done_inbox_already_completed(shared_session, user_id) -
     await scheduled_runner._mark_card_done_after_send(card.id)
 
     await shared_session.refresh(card)
-    assert _to_aware(card.completed_at) == _to_aware(already)
+    assert card.completed_at == already
     assert card.cleanup_status == "succeeded"
 
 

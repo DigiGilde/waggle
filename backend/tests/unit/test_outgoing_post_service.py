@@ -79,25 +79,13 @@ def _stub_delete_ref(monkeypatch) -> list[tuple[str, str]]:
 # --- Validation -------------------------------------------------------------
 
 
-def test_validate_scheduled_at_naive_datetime_assumed_utc() -> None:
-    """Naive datetime is normalized to UTC before comparison (line 73)."""
-    naive_future = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None)
-    # Should not raise
-    ops._validate_scheduled_at(naive_future)
-
-
 def test_validate_scheduled_at_in_past_raises() -> None:
     too_close = datetime.now(UTC) + timedelta(seconds=5)
     with pytest.raises(ops.ScheduledAtInPastError):
         ops._validate_scheduled_at(too_close)
 
 
-def test_ensure_utc_attaches_tz() -> None:
-    # Naive datetime is exactly the input the helper exists to fix; tzinfo intentional.
-    naive = datetime(2026, 1, 1, 12, 0, 0)  # noqa: DTZ001
-    out = ops._ensure_utc(naive)
-    assert out.tzinfo is UTC
-
+def test_ensure_utc_passes_utc_through() -> None:
     aware = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
     assert ops._ensure_utc(aware) is aware
 
@@ -274,16 +262,10 @@ async def test_scheduled_at_with_non_utc_offset_round_trips_as_utc(
     )
     op_id = op.id
 
-    def _stored() -> datetime:
-        row_at = row.scheduled_at
-        assert row_at is not None
-        # The runner's convention is naive == UTC.
-        return row_at if row_at.tzinfo is not None else row_at.replace(tzinfo=UTC)
-
     session.expire_all()
     row = await ops.get_scheduled(session, user_id, op_id)
     assert row is not None
-    assert _stored() == target_utc
+    assert row.scheduled_at == target_utc
 
     # Same boundary on reschedule.
     new_target_utc = target_utc + timedelta(hours=1)
@@ -300,7 +282,7 @@ async def test_scheduled_at_with_non_utc_offset_round_trips_as_utc(
     session.expire_all()
     row = await ops.get_scheduled(session, user_id, op_id)
     assert row is not None
-    assert _stored() == new_target_utc
+    assert row.scheduled_at == new_target_utc
 
 
 @pytest.mark.asyncio
@@ -995,11 +977,7 @@ async def test_schedule_now_moves_scheduled_at_into_past(session, user_id) -> No
     await session.flush()
     out = await ops.schedule_now(session, user_id, op.id)
     assert out.scheduled_at is not None
-    # Compare in UTC.
-    sched = out.scheduled_at
-    if sched.tzinfo is None:
-        sched = sched.replace(tzinfo=UTC)
-    assert sched <= datetime.now(UTC)
+    assert out.scheduled_at <= datetime.now(UTC)
 
 
 @pytest.mark.asyncio

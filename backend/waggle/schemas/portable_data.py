@@ -11,10 +11,11 @@ and BundleData use extra="forbid" so a typo in the wrapper surfaces as a
 """
 
 import uuid
-from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from ._types import UtcDatetime
 
 
 class CardRecord(BaseModel):
@@ -25,16 +26,16 @@ class CardRecord(BaseModel):
     source_id: str
 
     track: Literal["inbox", "reading_list"]
-    started_at: datetime | None = None
-    completed_at: datetime | None = None
+    started_at: UtcDatetime | None = None
+    completed_at: UtcDatetime | None = None
 
     position: int = Field(ge=0, le=2_000_000)
-    bubble_up_at: datetime | None = None
-    viewed_at: datetime | None = None
+    bubble_up_at: UtcDatetime | None = None
+    viewed_at: UtcDatetime | None = None
     source_data: dict[str, Any] = Field(default_factory=dict)
     notes: str = ""
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class SettingsRecord(BaseModel):
@@ -77,12 +78,12 @@ class OutgoingPostRecord(BaseModel):
     dm_display_name: str | None = Field(default=None, max_length=255)
     state: Literal["draft", "scheduled", "sent", "cancelled", "failed"]  # "sending" is excluded
     content: str = ""
-    scheduled_at: datetime | None = None
+    scheduled_at: UtcDatetime | None = None
     sequence: int = 0
     abort_on_thread_change: bool = False
     mark_card_done_on_send: bool = False
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
 
 class BundleData(BaseModel):
@@ -98,7 +99,7 @@ class PlainBundle(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     format_version: Literal[1]
-    exported_at: datetime
+    exported_at: UtcDatetime
     data: BundleData
     encrypted: Literal[False] = False  # discriminator value
 

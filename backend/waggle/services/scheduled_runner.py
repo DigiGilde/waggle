@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -88,15 +88,6 @@ MAX_PARALLEL_CARDS = 4
 # Own lock - explicitly NOT shared with sync_runner so a slow full-sync can't
 # block a scheduled send (and vice-versa).
 _scheduled_lock = asyncio.Lock()
-
-
-def _ensure_aware(dt: datetime | None) -> datetime | None:
-    """A naive datetime can reach here from a request body or an imported bundle
-    (`UtcDatetime` only affects serialization, so Pydantic accepts naive input);
-    treat it as UTC."""
-    if dt is None:
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 # ---------- Phase 1: claim due rows ----------------------------------------

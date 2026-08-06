@@ -7,7 +7,7 @@ account; with zero or several it lands the row straight in Verzendproblemen.
 
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -24,11 +24,11 @@ from waggle.services.export_service import build_export_bundle
 from waggle.services.import_service import _norm_dt, perform_import
 
 
-def test_norm_dt_canonicalises_naive_and_aware() -> None:
+def test_norm_dt_canonicalises_to_utc() -> None:
     aware = datetime(2026, 1, 2, 10, 0, tzinfo=UTC)
-    naive = datetime(2026, 1, 2, 10, 0)  # noqa: DTZ001 - tz-naive DB read, assumed UTC
+    plus_two = datetime(2026, 1, 2, 12, 0, tzinfo=timezone(timedelta(hours=2)))
     assert _norm_dt(None) is None
-    assert _norm_dt(aware) == _norm_dt(naive)
+    assert _norm_dt(aware) == _norm_dt(plus_two)
     assert _norm_dt(aware) == "2026-01-02T10:00:00+00:00"
 
 

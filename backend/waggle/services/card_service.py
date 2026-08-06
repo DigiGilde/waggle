@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from sqlalchemy import func, select
@@ -14,16 +14,6 @@ from ..models.base import utcnow
 # Window during which the user can undo the cleanup before the MM unsave is
 # actually fired. Keep this synced with the frontend toast duration.
 CLEANUP_UNDO_WINDOW_SECONDS = 10
-
-
-def _ensure_aware(dt: datetime | None) -> datetime | None:
-    """A naive datetime can reach here from a request body or an imported bundle -
-    `UtcDatetime` only affects serialization, so Pydantic accepts naive input, and
-    `expire_on_commit=False` lets it flow through without a DB round trip. Re-attach
-    UTC before comparing to utcnow() to avoid a 'naive vs aware' TypeError."""
-    if dt is None:
-        return None
-    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 async def list_cards(
@@ -361,7 +351,7 @@ async def cancel_cleanup(
     if card is None:
         return None
 
-    scheduled = _ensure_aware(card.cleanup_scheduled_at)
+    scheduled = card.cleanup_scheduled_at
     if card.cleanup_status != "pending" or scheduled is None or scheduled <= utcnow():
         return "expired"
 
@@ -383,8 +373,7 @@ async def cancel_cleanup(
         card.track = pre_track
         if pre_started_raw:
             try:
-                dt = datetime.fromisoformat(pre_started_raw)
-                card.started_at = dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+                card.started_at = datetime.fromisoformat(pre_started_raw)
             except ValueError:
                 card.started_at = None
         else:

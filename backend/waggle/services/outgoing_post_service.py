@@ -78,8 +78,6 @@ def _file_entries_from_refs(refs: list[str], user_id: uuid.UUID) -> list[dict[st
 
 def _validate_scheduled_at(scheduled_at: datetime) -> None:
     """Reject scheduled_at < now + MIN_SCHEDULE_OFFSET."""
-    if scheduled_at.tzinfo is None:
-        scheduled_at = scheduled_at.replace(tzinfo=UTC)
     if scheduled_at < utcnow() + MIN_SCHEDULE_OFFSET:
         seconds = MIN_SCHEDULE_OFFSET.total_seconds()
         raise ScheduledAtInPastError(f"scheduled_at must be at least {seconds:.0f}s in the future")
@@ -634,11 +632,8 @@ async def _delete_orphan_refs(session: AsyncSession, refs: set[str], user_id: uu
 
 
 def _ensure_utc(dt: datetime) -> datetime:
-    # Convert (not just tag) aware values, since a non-UTC offset must not be
-    # treated as wall-clock UTC. A naive value is ours already in UTC: `UtcDatetime`
-    # only affects serialization, so Pydantic accepts a naive datetime on request
-    # bodies (and imported bundles) without complaint.
-    return dt.astimezone(UTC) if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+    # Convert, not just tag: a non-UTC offset must not be stored as wall-clock UTC.
+    return dt.astimezone(UTC)
 
 
 # ---------- Upload-at-send-time (shared by the runner and the reply route) ---

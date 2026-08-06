@@ -370,10 +370,7 @@ async def test_transient_failure_retries_with_backoff(shared_session, user_id, m
     assert op.sending_attempts == 1
     assert op.last_error == "create_post failed: HTTP 503"
     # scheduled_at moved into the future
-    sched = op.scheduled_at
-    if sched.tzinfo is None:
-        sched = sched.replace(tzinfo=UTC)
-    assert sched > datetime.now(UTC)
+    assert op.scheduled_at > datetime.now(UTC)
 
 
 async def test_permanent_failure_marks_failed_with_dutch_reason(

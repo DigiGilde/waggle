@@ -87,16 +87,30 @@ async def test_patch_card_bubble_up_set_and_clear(session, user_id, logged_in_cl
     assert body["is_bubbled"] is False
 
 
-async def test_patch_card_bubble_up_with_naive_datetime(session, user_id, logged_in_client) -> None:
-    """Naive bubble_up_at (no offset) from API input is normalized to UTC."""
-    card = await _seed_card(session, user_id)
-    naive_bubble = "2030-01-01T10:00:00"
-    r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"bubble_up_at": naive_bubble})
+async def test_patch_card_bubble_up_rejects_a_naive_datetime(
+    session, user_id, logged_in_client
+) -> None:
+    """A naive bubble_up_at used to be read as UTC, silently shifting a snooze
+    by the caller's offset. It is refused at the edge instead."""
+    card = await _seed_card(session, user_id, source_id="naive-bubble")
+    r = await logged_in_client.patch(
+        f"/api/cards/{card.id}", json={"bubble_up_at": "2030-01-01T10:00:00"}
+    )
+    assert r.status_code == 422
+
+
+async def test_patch_card_bubble_up_serialises_with_a_z_suffix(
+    session, user_id, logged_in_client
+) -> None:
+    """The wire format is Z-suffixed UTC, not +00:00. A field typed as a bare
+    datetime would emit +00:00 and no unit test would notice."""
+    card = await _seed_card(session, user_id, source_id="z-suffix")
+    r = await logged_in_client.patch(
+        f"/api/cards/{card.id}", json={"bubble_up_at": "2030-01-01T12:00:00+02:00"}
+    )
     assert r.status_code == 200
     body = r.json()
-    assert body["bubble_up_at"] is not None
-    assert body["bubble_up_at"].endswith("Z"), "bubble_up_at must be serialized with Z suffix"
-    assert body["is_bubbled"] is True
+    assert body["bubble_up_at"] == "2030-01-01T10:00:00Z", body["bubble_up_at"]
 
 
 async def test_reading_list_is_bubbled_derived_from_server_now(
