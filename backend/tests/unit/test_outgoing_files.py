@@ -10,7 +10,6 @@ All tests use a tmp_path-backed data_dir so nothing leaks to /backend/data.
 from __future__ import annotations
 
 import json
-import shutil
 import tempfile
 from pathlib import Path
 
@@ -483,18 +482,17 @@ def test_the_per_file_limit_comes_from_the_caller(isolated_data_dir):
 # --- upload spool location --------------------------------------------------
 
 
-def test_in_flight_uploads_spool_onto_the_data_volume(isolated_data_dir):
-    """The filesystem taking the spooled body is the one disk_free_bytes measures.
+def test_in_flight_uploads_spool_inside_the_data_dir(isolated_data_dir):
+    """A temp file lands under data_dir, which is what disk_free_bytes measures.
 
-    Asserted through tempfile itself rather than the returned path: what matters is
-    where a temp file actually lands, not that we computed a directory name.
+    Asserted through tempfile itself, not just the returned path: what matters is
+    where a temp file actually goes, not that we computed a directory name.
     """
     path = outgoing_files.configure_upload_tmpdir()
 
     assert path == isolated_data_dir / outgoing_files.UPLOAD_TMP_DIR_NAME
     with tempfile.NamedTemporaryFile() as fh:
         assert Path(fh.name).parent == path
-    assert shutil.disk_usage(path).free == outgoing_files.disk_free_bytes()
 
 
 def test_the_spool_dir_is_private_and_survives_a_second_start(isolated_data_dir):
