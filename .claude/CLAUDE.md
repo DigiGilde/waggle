@@ -542,6 +542,11 @@ DB conventions:
   no `postgresql_using`. Drop the constraints, cast, recreate - in one
   transaction, which Postgres gives you for free since its DDL is
   transactional.
+- **A JSON column is `JSONB`, not `JSON`.** `JSON` stores the document as
+  written and reparses it on every read. Use `JSON` only if you need the
+  original bytes back, which nothing here does. Note the cast is not fully
+  reversible: jsonb drops duplicate object keys and does not preserve key
+  order or whitespace. Array order is preserved.
 
 Running the tests locally:
 ```bash

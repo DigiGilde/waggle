@@ -201,6 +201,9 @@ gedocumenteerd.
   backend en database, zodat ze elkaars data niet zien. Lokaal 76s -> 25s.
 - Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
   database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
+- JSON-kolommen staan nu als `jsonb` in de database: ontleed opgeslagen in
+  plaats van als tekst, sneller te lezen en te indexeren. De ongedaan-maken-
+  momentopname van een kaart was tekst met JSON erin en is nu ook echt JSON.
 - Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
   `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
   zitten op één plek in plaats van in vier eigen kopieën. De omkaderde-veld-stijl

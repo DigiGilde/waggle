@@ -126,6 +126,51 @@ deployt - anders loopt de backend vast bij het opstarten.
 Deze controle zegt alleen iets over de data. De stop-then-start hierboven blijft
 nodig ook als alles op nul staat.
 
+### JSON-kolommen naar `jsonb`: geen stop-then-start nodig
+
+Deze release zet zeven kolommen om van `json` (of, voor `cleanup_undo_state`,
+een `varchar` met een `json.dumps`-tekst erin) naar `jsonb`, en twee kolommen
+van een onbegrensde `varchar` naar `text`. Dat is ook een kolomtype-wijziging,
+maar in tegenstelling tot de uuid-migratie hierboven is een rolling update hier
+wel veilig.
+
+De reden zit in wat het oude image van de kolom denkt. Het oude model
+declareert de zes kolommen als generiek `JSON` en `cleanup_undo_state`,
+`notes` en `content` als (onbegrensde) `String`. Op de wire maakt de
+asyncpg-driver geen onderscheid tussen `json` en `jsonb`: beide komen als
+platte tekst binnen (het `jsonb`-versiebyte wordt door de driver er al
+afgehaald), en SQLAlchemy doet er hetzelfde `json.loads`/`json.dumps` overheen
+ongeacht welk van de twee de kolom in de database is. Voor `text` versus een
+onbegrensde `varchar` geldt hetzelfde: Postgres slaat ze identiek op de schijf
+op, en de driver geeft in beide gevallen gewoon een Python-`str`. Het oude
+image leest de nieuwe kolommen dus door, precies zoals het de oude las - anders
+dan bij de uuid-migratie, waar het oude image een `uuid`-kolom niet als de
+`str` kan lezen die het verwacht.
+
+#### Controle vooraf: `cleanup_undo_state` bevat overal geldige JSON
+
+Zes van de zeven kolommen waren al een `json`-kolom, dus de database
+garandeerde al geldige JSON. `cards.cleanup_undo_state` was een `varchar` en
+dus ongecontroleerd; de cast naar `jsonb` faalt hard op een rij die geen
+geldige JSON bevat. Tel die rijen vooraf:
+
+```sql
+SELECT count(*) AS bad
+FROM cards
+WHERE cleanup_undo_state IS NOT NULL
+  AND NOT pg_input_is_valid(cleanup_undo_state, 'jsonb');
+```
+
+`pg_input_is_valid` (Postgres 16 en later) beantwoordt precies de vraag die de
+cast straks stelt - anders dan een regex op het eerste teken, die `{oops` zou
+doorlaten. Geverifieerd op de draaiende database: `{"track":"inbox"}` en
+`[1,2]` zijn geldig, `not json` en `{oops` niet.
+
+Is de telling niet nul, bekijk dan de rij. Is de inhoud echt geen JSON, zet
+hem dan op `NULL` - de kolom bevat alleen een momentopname voor het
+tien-seconden-ongedaan-maken-venster, dus het verlies van die ene rij is
+onschadelijk.
+
 #### Een oudere export terugzetten: tijdstippen hebben een `Z` nodig
 
 Sinds deze release weigert `POST /api/me/import` een tijdstip zonder tijdzone.
