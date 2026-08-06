@@ -5,10 +5,11 @@ FROM python:3.14.6-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0e
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.1@sha256:cf4eedcaa81655197f625739489effcbe71b61ceb1506f332c3facae5deceded /uv /uvx /usr/local/bin/
 
-# Avoid bytecode + pip cache writes during install.
+# Bytecode is baked in here rather than written on first import at runtime, so
+# UV_COMPILE_BYTECODE is on and PYTHONDONTWRITEBYTECODE is deliberately absent.
 ENV UV_LINK_MODE=copy \
     UV_NO_CACHE=1 \
-    PYTHONDONTWRITEBYTECODE=1
+    UV_COMPILE_BYTECODE=1
 
 WORKDIR /app
 
@@ -28,6 +29,11 @@ COPY backend/alembic.ini ./alembic.ini
 COPY backend/alembic ./alembic
 
 RUN uv sync --frozen --no-dev
+
+# UV_COMPILE_BYTECODE only reaches the venv, and `uv sync` installs waggle
+# editable - so ./waggle and ./alembic are imported as source and would compile
+# on first import at runtime. compileall covers them here.
+RUN /app/.venv/bin/python -m compileall -q waggle alembic
 
 # ---- Stage 2: minimal runtime ----
 FROM python:3.14.6-slim@sha256:cea0e6040540fb2b965b6e7fb5ffa00871e632eef63719f0ea54bca189ce14a6 AS runtime
@@ -63,11 +69,16 @@ ENV PATH="/app/.venv/bin:${PATH}"
 # WAGGLE_DEV_SYNTHETIC_AUTH is pinned off explicitly (not just relying on the
 # pydantic default): synthetic-auth is a passwordless dev fallback and the
 # Settings validator additionally hard-refuses it under environment=production.
+# PYTHONDONTWRITEBYTECODE: the build stage compiled everything, so a runtime
+# write means a stale-cache miss, not a cache fill. Failing to write is silent.
 # AVD-DS-0031: trivy flags the "AUTH" substring, but this is a flag fixed at 0, not a secret.
+# The ignore-pragma below has to stay the line directly above ENV - anything in
+# between (a comment included) disarms it, silently.
 #trivy:ignore:AVD-DS-0031
 ENV WAGGLE_ENVIRONMENT=production \
     WAGGLE_DEV_SYNTHETIC_AUTH=0 \
-    WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1
+    WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1 \
+    PYTHONDONTWRITEBYTECODE=1
 
 USER waggle
 
