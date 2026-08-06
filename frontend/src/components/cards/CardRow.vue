@@ -533,6 +533,7 @@ const isDimmed = computed(() => {
   overflow-clip-margin: 4px;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
 }
 
 .cardActions {
@@ -653,7 +654,10 @@ const isDimmed = computed(() => {
   overflow: clip;
   overflow-clip-margin: 4px;
   text-overflow: ellipsis;
-  max-width: 14rem;
+  /* overflow:clip is not a scroll container, so min-width stays auto and the
+     item cannot shrink at all. That is what a hard cap was working around; it
+     truncated at 224px with 500px+ to spare. Let it use the room it has. */
+  min-width: 0;
 }
 
 .rowMeta {
@@ -754,9 +758,6 @@ const isDimmed = computed(() => {
   .rowSep { display: none; }
 }
 
-@media (max-width: 640px) {
-  .rowCrumbItem { max-width: 140px; }
-}
 
 @media (max-width: 480px) {
   .rowActions { gap: 0; }
