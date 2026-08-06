@@ -164,6 +164,10 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- Het backend-image bevat drie Python-pakketten minder: `watchfiles`,
+  `websockets` en `pyyaml` kwamen mee met een uvicorn-optiepakket, maar Waggle
+  gebruikt geen van drieën. Minder pakketten in het image is minder
+  kwetsbaarheden om na te lopen.
 - De backend-container start sneller: de Python-bytecode zit nu in het image in
   plaats van dat elke start hem opnieuw wegschrijft onder `/app` (1,60 s -> 0,68 s
   voor het inladen van de app; het image wordt er 34 MB groter van).
