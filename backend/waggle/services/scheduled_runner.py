@@ -516,7 +516,6 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
 
     Idempotent: cards that are already in their target state are left alone.
     """
-    import json as _json
     from datetime import timedelta as _td
 
     async with session_scope() as s:
@@ -531,7 +530,7 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
                 "started_at": None,
                 "was_reading_list_unread": True,
             }
-            card.cleanup_undo_state = _json.dumps(pre_snap)
+            card.cleanup_undo_state = pre_snap
             card.completed_at = utcnow()
             card.viewed_at = utcnow()
             card.cleanup_status = "pending"
@@ -544,7 +543,7 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
             "track": card.track,
             "started_at": card.started_at.isoformat() if card.started_at else None,
         }
-        card.cleanup_undo_state = _json.dumps(pre_snap)
+        card.cleanup_undo_state = pre_snap
         card.completed_at = utcnow()
         card.bubble_up_at = None
         card.viewed_at = utcnow()

@@ -7,7 +7,6 @@ renumber_column_if_needed.
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -313,11 +312,36 @@ async def test_patch_card_inbox_complete_queues_cleanup(
     assert updated is not None
     assert updated.cleanup_status == "pending"
     assert updated.cleanup_scheduled_at is not None
-    snap = json.loads(updated.cleanup_undo_state)
+    snap = updated.cleanup_undo_state
     assert snap["track"] == "inbox"
     assert snap["started_at"] is not None
     # Bubble cleared on completion.
     assert updated.bubble_up_at is None
+
+
+async def test_cleanup_undo_state_round_trips_as_a_dict(
+    session: AsyncSession, user_id: str
+) -> None:
+    """It held json.dumps output in a String column, so every reader had to
+    remember to parse it and every writer to serialise it."""
+    card = await _add_card(
+        session,
+        user_id,
+        source_id="round-trip-1",
+        source="mattermost",
+        track="inbox",
+        started_at=utcnow(),
+    )
+    updated = await card_service.patch_card(
+        session,
+        user_id,
+        card.id,
+        completed_at_set=True,
+        new_completed_at=utcnow(),
+    )
+    assert updated is not None
+    assert isinstance(updated.cleanup_undo_state, dict)
+    assert updated.cleanup_undo_state["track"] == "inbox"
 
 
 async def test_patch_card_reading_list_mark_read_queues_cleanup(
@@ -339,7 +363,7 @@ async def test_patch_card_reading_list_mark_read_queues_cleanup(
         new_completed_at=now,
     )
     assert updated.cleanup_status == "pending"
-    snap = json.loads(updated.cleanup_undo_state)
+    snap = updated.cleanup_undo_state
     assert snap.get("was_reading_list_unread") is True
 
 
@@ -571,7 +595,7 @@ async def test_cancel_cleanup_inbox_restores_track_and_started_at(
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
-        cleanup_undo_state=json.dumps(snap),
+        cleanup_undo_state=snap,
     )
     result = await card_service.cancel_cleanup(session, user_id, card.id)
     assert isinstance(result, Card)
@@ -596,7 +620,7 @@ async def test_cancel_cleanup_inbox_invalid_started_iso_falls_back_to_none(
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
-        cleanup_undo_state=json.dumps(snap),
+        cleanup_undo_state=snap,
     )
     result = await card_service.cancel_cleanup(session, user_id, card.id)
     assert isinstance(result, Card)
@@ -623,25 +647,6 @@ async def test_cancel_cleanup_no_undo_state_uses_defaults(
     assert result.started_at is None
 
 
-async def test_cancel_cleanup_corrupt_undo_state_uses_defaults(
-    session: AsyncSession, user_id: str
-) -> None:
-    """Malformed JSON falls back to empty dict (json.JSONDecodeError swallowed)."""
-    card = await _add_card(
-        session,
-        user_id,
-        source_id="cc-8",
-        track="inbox",
-        completed_at=utcnow(),
-        cleanup_status="pending",
-        cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
-        cleanup_undo_state="{not json",
-    )
-    result = await card_service.cancel_cleanup(session, user_id, card.id)
-    assert isinstance(result, Card)
-    assert result.track == "inbox"
-
-
 async def test_cancel_cleanup_started_at_empty_string_branch(
     session: AsyncSession, user_id: str
 ) -> None:
@@ -655,7 +660,7 @@ async def test_cancel_cleanup_started_at_empty_string_branch(
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
-        cleanup_undo_state=json.dumps(snap),
+        cleanup_undo_state=snap,
     )
     result = await card_service.cancel_cleanup(session, user_id, card.id)
     assert isinstance(result, Card)
@@ -674,7 +679,7 @@ async def test_cancel_cleanup_reading_list_unread_reverts(
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
-        cleanup_undo_state=json.dumps(snap),
+        cleanup_undo_state=snap,
     )
     result = await card_service.cancel_cleanup(session, user_id, card.id)
     assert isinstance(result, Card)

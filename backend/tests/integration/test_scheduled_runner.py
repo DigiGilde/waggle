@@ -277,8 +277,6 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
 ) -> None:
     """Reading-list cards: same flag sets completed_at and queues the MM unsave,
     mirroring the manual 'Markeer als gelezen' action."""
-    import json
-
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
     card.track = "reading_list"
@@ -304,7 +302,7 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
     assert card.completed_at is not None
     assert card.cleanup_status == "pending"
     assert card.cleanup_scheduled_at is not None
-    snap = json.loads(card.cleanup_undo_state)
+    snap = card.cleanup_undo_state
     assert snap["was_reading_list_unread"] is True
 
 

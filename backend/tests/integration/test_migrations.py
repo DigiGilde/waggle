@@ -36,6 +36,8 @@ from waggle.models import Base
 _BEFORE = "c1f0a7d92b41"
 _COMPOSITE_FKS = "d9126cb3b4d3"
 _BEFORE_UUID = "30a858a07271"
+_BEFORE_CLEANUP_UNDO_STATE_JSONB = "555e7b0d2c46"
+_CLEANUP_UNDO_STATE_JSONB = "50f55d6691e4"
 
 
 def _with_database(url: str, name: str) -> str:
@@ -918,3 +920,81 @@ def test_json_columns_are_jsonb(migration_url):
     types = asyncio.run(_check())
     wrong = {k: types.get(k) for k in expected if types.get(k) != "jsonb"}
     assert not wrong, f"still not jsonb: {wrong}"
+
+
+def _column_type(migration_url: str, table: str, column: str) -> str:
+    async def _check() -> str:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                return (
+                    await conn.execute(
+                        text(
+                            "SELECT data_type FROM information_schema.columns "
+                            "WHERE table_schema = current_schema() "
+                            "AND table_name = :table AND column_name = :column"
+                        ),
+                        {"table": table, "column": column},
+                    )
+                ).scalar_one()
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_check())
+
+
+def _alembic_version(migration_url: str) -> str:
+    async def _check() -> str:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                return (
+                    await conn.execute(text("SELECT version_num FROM alembic_version"))
+                ).scalar_one()
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_check())
+
+
+def test_cleanup_undo_state_is_jsonb(migration_url):
+    """It held json.dumps output in a varchar column, so every reader had to
+    remember to parse it and every writer to serialise it. Now the database
+    knows it holds JSON."""
+    command.upgrade(_alembic_config(), "head")
+    assert _column_type(migration_url, "cards", "cleanup_undo_state") == "jsonb"
+
+
+def test_invalid_json_in_cleanup_undo_state_aborts_the_migration(migration_url):
+    """Unlike the six columns cast in the previous revision, this one was never
+    constrained to hold valid JSON. A row that is not valid JSON must abort the
+    cast rather than be silently skipped - a skipped row would leave a card the
+    application cannot read afterwards. Postgres DDL is transactional, so the
+    failed cast must leave the schema (and alembic_version) untouched."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, _BEFORE_CLEANUP_UNDO_STATE_JSONB)
+
+    users, accounts, cards, _outgoing = _seed_tables()
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+
+    async def seed_and_corrupt() -> None:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(users.insert(), _user_row("u-a", now))
+                await conn.execute(accounts.insert(), _account_row("a", now))
+                await conn.execute(cards.insert(), _card_row("card-a", "u-a", "acc-a", now))
+                await conn.execute(
+                    text("UPDATE cards SET cleanup_undo_state = 'not json' WHERE id = :id"),
+                    {"id": _id("card-a")},
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(seed_and_corrupt())
+
+    with pytest.raises(Exception, match="invalid input syntax for type json"):
+        command.upgrade(cfg, _CLEANUP_UNDO_STATE_JSONB)
+
+    assert _alembic_version(migration_url) == _BEFORE_CLEANUP_UNDO_STATE_JSONB
+    assert _column_type(migration_url, "cards", "cleanup_undo_state") == "character varying"

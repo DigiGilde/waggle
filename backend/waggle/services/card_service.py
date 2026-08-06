@@ -1,6 +1,5 @@
 """Card service - list, patch, mark-viewed."""
 
-import json
 import uuid
 from datetime import datetime, timedelta
 from typing import Literal
@@ -267,7 +266,7 @@ async def patch_card(
             "track": card.track,
             "started_at": card.started_at.isoformat() if card.started_at else None,
         }
-        card.cleanup_undo_state = json.dumps(pre_snap)
+        card.cleanup_undo_state = pre_snap
         card.cleanup_status = "pending"
         card.cleanup_attempts = 0
         card.cleanup_last_attempt_at = None
@@ -287,7 +286,7 @@ async def patch_card(
             "started_at": None,
             "was_reading_list_unread": True,
         }
-        card.cleanup_undo_state = json.dumps(pre_snap)
+        card.cleanup_undo_state = pre_snap
         card.cleanup_status = "pending"
         card.cleanup_attempts = 0
         card.cleanup_last_attempt_at = None
@@ -358,10 +357,7 @@ async def cancel_cleanup(
     # Restore the pre-complete state from the JSON snapshot.
     snap: dict = {}
     if card.cleanup_undo_state:
-        try:
-            snap = json.loads(card.cleanup_undo_state)
-        except (json.JSONDecodeError, TypeError):
-            snap = {}
+        snap = card.cleanup_undo_state
 
     if snap.get("was_reading_list_unread"):
         # Reading-list "marked as read" cancel: flip back to unread.

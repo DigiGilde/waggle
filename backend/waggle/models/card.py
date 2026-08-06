@@ -45,7 +45,7 @@ class Card(Base):
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # JSON snapshot of (track, started_at, completed_at) taken before setting
     # completed_at so cancel_cleanup can restore. Replaces the old previous_status string.
-    cleanup_undo_state: Mapped[str | None] = mapped_column(String, nullable=True)
+    cleanup_undo_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     cleanup_status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="not_applicable"
     )
