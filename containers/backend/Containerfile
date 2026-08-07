@@ -44,6 +44,13 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
+# The app runs from /app/.venv, so the base interpreter's pip is unused here.
+# Its _vendor/vendor.txt is a package list trivy reads (msgpack, setuptools),
+# and apt cannot patch it - those are vendored wheels, not Debian packages.
+RUN rm -rf /usr/local/lib/python3.*/site-packages/pip \
+           /usr/local/lib/python3.*/site-packages/pip-*.dist-info \
+           /usr/local/bin/pip*
+
 # Non-root user; uid chosen above the typical "system" range so it doesn't
 # clash with anything inherited from the base image.
 RUN groupadd --system --gid 10001 waggle \

@@ -44,6 +44,7 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The backend runs on Python 3.14.7, with the container base image, uv and the
   security-scan image raised to match.
 - Dependency bump: cryptography 50, pydantic-settings 2.15, ruff 0.16.2, ty 0.0.69.
+- The backend runtime image no longer ships pip; the app runs from its own venv.
 
 ## [v2026.8.7]
 
