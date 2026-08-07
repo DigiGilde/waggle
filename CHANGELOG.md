@@ -41,6 +41,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   5.x hold was meant to last only until markdown-it moved, so it is lifted.
 - The backend test job runs `pytest -n auto` again instead of a fixed six
   workers, so the worker count follows the machine it lands on.
+- The backend runs on Python 3.14.7, with the container base image, uv and the
+  security-scan image raised to match.
+- Dependency bump: cryptography 50, pydantic-settings 2.15, ruff 0.16.2, ty 0.0.69.
 
 ## [v2026.8.7]
 
