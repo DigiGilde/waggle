@@ -18,9 +18,9 @@ from sqlalchemy.orm import Mapped, mapped_column
 from .base import Base, enum_column, utcnow
 
 
+# The columns stay plain Integer; this enum is the contract at the schema edge.
 class RetentionDays(IntEnum):
-    """The fixed set of retention periods. The columns stay plain Integer;
-    this enum is the contract enforced at the schema edge."""
+    """The fixed set of retention periods."""
 
     THIRTY = 30
     NINETY = 90

@@ -125,7 +125,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                     last_post_at=c.last_post_at,
                 )
             )
-        else:  # ctype == ChannelType.GROUP, the only member left
+        else:  # a new ChannelType member needs its own branch above, or it lands here
             targets.append(
                 Target(
                     kind="conversation",

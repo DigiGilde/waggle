@@ -93,7 +93,7 @@ class OutgoingPostRecord(BaseModel):
     def _reject_sending(cls, v: OutgoingState) -> OutgoingState:
         # An export never carries a post mid-send.
         if v == OutgoingState.SENDING:
-            raise ValueError("a message that is still sending cannot be exported")
+            raise ValueError("een bericht dat nog verzonden wordt hoort niet in een bundel")
         return v
 
 

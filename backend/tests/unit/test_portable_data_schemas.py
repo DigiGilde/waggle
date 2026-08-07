@@ -159,7 +159,7 @@ def test_outgoing_post_record_rejects_sending() -> None:
     with pytest.raises(ValidationError) as exc:
         OutgoingPostRecord.model_validate(_make_outgoing_post_dict(state="sending"))
     detail = str(exc.value)
-    assert "a message that is still sending cannot be exported" in detail
+    assert "een bericht dat nog verzonden wordt hoort niet in een bundel" in detail
     assert "OutgoingState" not in detail
     assert "<" not in detail
 
