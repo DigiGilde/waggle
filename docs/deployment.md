@@ -239,7 +239,7 @@ Dit raakt alleen JSON-strings die niets anders bevatten dan een tijdstip zonder
 offset; een waarde die al op `Z` of op `+02:00` eindigt blijft staan. Maak eerst
 een kopie van het bestand - het commando schrijft in-place.
 
-### CHECK-constraints op de waardelijsten: deze release is wél rolling-safe
+### CHECK-constraints op de waardelijsten: deze migratie is rolling-safe
 
 Revisie `bbb61972ff62` legt twaalf `CHECK`-constraints aan: tien op de kolommen
 met een gesloten waardelijst (`cards.track`, `cards.cleanup_status`,
@@ -248,9 +248,8 @@ met een gesloten waardelijst (`cards.track`, `cards.cleanup_status`,
 `sync_logs.job_type`, `sync_logs.status`, `settings.theme`,
 `audit_events.event_type`) en twee op de retentiekolommen in `settings`.
 
-**Dit is de eerste release in deze reeks waarvoor stop-then-start niet nodig
-is.** De twee secties hierboven eisten 0 replicas; deze niet. De reden is dat de
-revisie uitsluitend constraints toevoegt:
+**Dit is de eerste revisie in deze reeks die op zichzelf geen stop-then-start
+vraagt.** De reden is dat hij uitsluitend constraints toevoegt:
 
 - **Geen enkel kolomtype verandert.** Nagemeten: `information_schema.columns`
   (type, lengte, nullability, alle tabellen) is byte-voor-byte gelijk op een
@@ -267,6 +266,11 @@ revisie uitsluitend constraints toevoegt:
   geweigerd met `CheckViolationError`, dus het slagen hierboven zegt iets.
 - `ALTER TABLE ... ADD CONSTRAINT` neemt wel een `ACCESS EXCLUSIVE`-lock, maar
   herschrijft de tabel niet; hij scant hem één keer.
+
+**Dat zegt niets over de release als geheel: die gaat wél op 0 replicas.** De
+uuid-migratie en `cleanup_undo_state` uit de twee secties hierboven zitten in
+hetzelfde uitrolvenster en eisen die stop-then-start allebei. Deze sectie is er
+voor de dag waarop deze revisie los van die twee uitrolt.
 
 #### Controle vooraf: geen rij buiten de waardelijst
 
