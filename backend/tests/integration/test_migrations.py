@@ -958,12 +958,22 @@ def _values_in_constraintdef(condef: str) -> set[str]:
     `((x)::text = ANY ((ARRAY['a'::character varying, ...])::text[]))`, and an
     integer list to `ANY (ARRAY[30, 90, ...])`. Values come back as strings in
     both cases so the two kinds compare the same way.
+
+    A single-value list is rendered as a plain `= 'a'::text` with no ARRAY at
+    all, so matching only on ARRAY would read a correct one-member constraint
+    as empty and report it stale forever.
     """
     array = re.search(r"ARRAY\[([^\]]*)\]", condef)
-    if array is None:
-        return set()
+    if array is not None:
+        elements = array.group(1).split(",")
+    else:
+        single = re.search(r"=\s*('(?:[^']|'')*'|\d+)(?:::[a-z ]+)?\)", condef)
+        if single is None:
+            return set()
+        elements = [single.group(1)]
+
     values = set()
-    for element in array.group(1).split(","):
+    for element in elements:
         literal = re.sub(r"(::[a-z ]+)+$", "", element.strip()).strip()
         if literal.startswith("'") and literal.endswith("'"):
             literal = literal[1:-1].replace("''", "'")
