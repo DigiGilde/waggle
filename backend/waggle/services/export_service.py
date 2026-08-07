@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Card, OutgoingPost
+from ..models.outgoing_post import OutgoingState
 from ..schemas.portable_data import (
     BundleData,
     CardRecord,
@@ -66,7 +67,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
         (
             await session.execute(
                 select(OutgoingPost)
-                .where(OutgoingPost.user_id == user_id, OutgoingPost.state != "sending")
+                .where(OutgoingPost.user_id == user_id, OutgoingPost.state != OutgoingState.SENDING)
                 .order_by(OutgoingPost.created_at)
             )
         )

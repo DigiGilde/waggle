@@ -15,6 +15,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from ..models.outgoing_post import ChannelType
 from ._types import UtcDatetime
 
 
@@ -67,7 +68,7 @@ class OutgoingPostRecord(BaseModel):
     # instead of a Postgres DataError 500.
     card_id: uuid.UUID | None = None
     channel_id: str | None = Field(default=None, max_length=64)
-    channel_type: str | None = Field(default=None, max_length=2)
+    channel_type: ChannelType | None = None
     channel_display_name: str | None = Field(default=None, max_length=255)
     team_display_name: str | None = Field(default=None, max_length=255)
     # A new-message draft may target a person before a DM channel exists (dm_* is

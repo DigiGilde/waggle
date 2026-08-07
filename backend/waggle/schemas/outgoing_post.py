@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import MAX_FILE_REFS  # the per-post file cap; single source in config.py
+from ..models.outgoing_post import ChannelType
 from ._types import UtcDatetime
 
 OutgoingState = Literal["draft", "scheduled", "sending", "sent", "cancelled", "failed"]
@@ -147,7 +148,7 @@ class NewMessageDraftWrite(BaseModel):
     file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
     account_id: uuid.UUID | None = None
     channel_id: str | None = Field(default=None, max_length=64)
-    channel_type: str | None = Field(default=None, max_length=2)
+    channel_type: ChannelType | None = None
     channel_display_name: str | None = Field(default=None, max_length=255)
     team_display_name: str | None = Field(default=None, max_length=255)
     dm_user_id: str | None = Field(default=None, max_length=64)

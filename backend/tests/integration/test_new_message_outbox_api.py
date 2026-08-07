@@ -127,6 +127,16 @@ async def test_new_message_draft_post_rejects_card_flags_422(logged_in_client) -
     assert r.status_code == 422
 
 
+async def test_new_message_draft_post_rejects_invalid_channel_type_422(logged_in_client) -> None:
+    """channel_type is O|P|D|G (ChannelType); anything else is a 422, not a stored
+    value that later trips the outgoing_posts CHECK constraint with a 500."""
+    r = await logged_in_client.post(
+        "/api/new-message-draft",
+        json={"content": "hi", "channel_id": "c" * 26, "channel_type": "Z"},
+    )
+    assert r.status_code == 422
+
+
 # --- POST /api/scheduled-posts (new-message) ----------------------------------
 
 

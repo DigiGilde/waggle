@@ -24,6 +24,7 @@ from waggle.crypto import encrypt_token
 from waggle.db import session_scope
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
 from waggle.models.base import utcnow
+from waggle.models.outgoing_post import OutgoingState
 from waggle.models.settings import SettingsRow
 
 
@@ -464,7 +465,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_scheduled1 = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[0].id,
-        state="scheduled",
+        state=OutgoingState.SCHEDULED,
         content="Geplande reactie 1.",
         scheduled_at=now + timedelta(hours=2),
         idempotency_key=f"{ikey_base}-s1",
@@ -472,7 +473,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_scheduled2 = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[1].id,
-        state="scheduled",
+        state=OutgoingState.SCHEDULED,
         content="Geplande reactie 2.",
         scheduled_at=now + timedelta(hours=4),
         idempotency_key=f"{ikey_base}-s2",
@@ -480,7 +481,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_sending = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[2].id,
-        state="sending",
+        state=OutgoingState.SENDING,
         content="Verstuur nu.",
         scheduled_at=now - timedelta(minutes=1),
         sending_attempts=1,
@@ -490,7 +491,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_failed1 = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[3].id,
-        state="failed",
+        state=OutgoingState.FAILED,
         content="Mislukte reactie.",
         scheduled_at=now - timedelta(hours=1),
         sending_attempts=3,
@@ -501,7 +502,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_failed2 = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[4].id,
-        state="failed",
+        state=OutgoingState.FAILED,
         content="Nog een mislukte reactie.",
         scheduled_at=now - timedelta(hours=2),
         sending_attempts=2,
@@ -512,7 +513,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_cancelled = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[5].id,
-        state="cancelled",
+        state=OutgoingState.CANCELLED,
         content="Geannuleerde reactie.",
         scheduled_at=now - timedelta(hours=3),
         cancellation_reason="cancelled_by_user",
@@ -521,7 +522,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_draft = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[6].id,
-        state="draft",
+        state=OutgoingState.DRAFT,
         content="Concept-reactie.",
         scheduled_at=None,
         idempotency_key=None,
@@ -534,7 +535,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_draft2 = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[7].id,
-        state="draft",
+        state=OutgoingState.DRAFT,
         content="Nog even checken of de link naar het document klopt voor ik dit verstuur.",
         scheduled_at=None,
         idempotency_key=None,
@@ -543,7 +544,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     op_sent = OutgoingPost(
         user_id=uid,
         card_id=inbox_cards[8].id,
-        state="sent",
+        state=OutgoingState.SENT,
         content="Dank voor de update, ik neem het mee naar het teamoverleg.",
         scheduled_at=now - timedelta(days=1, hours=2),
         sent_at=now - timedelta(days=1, hours=2) + timedelta(seconds=5),
@@ -735,7 +736,7 @@ async def _age_primary_drafts(session: AsyncSession, user_id: uuid.UUID) -> None
         (
             await session.execute(
                 select(OutgoingPost).where(
-                    OutgoingPost.user_id == user_id, OutgoingPost.state == "draft"
+                    OutgoingPost.user_id == user_id, OutgoingPost.state == OutgoingState.DRAFT
                 )
             )
         )

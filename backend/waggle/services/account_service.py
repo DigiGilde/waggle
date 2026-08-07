@@ -167,10 +167,10 @@ async def delete_account_by_id(
 async def mark_account_status(
     session: AsyncSession,
     account: ConnectedAccount,
-    status: str,
+    status: AccountStatus,
     detail: str | None = None,
 ) -> None:
-    account.status = AccountStatus(status)
+    account.status = status
     account.status_detail = detail
     account.updated_at = utcnow()
     await session.flush()
@@ -179,7 +179,7 @@ async def mark_account_status(
 async def mark_account_status_by_id(
     session: AsyncSession,
     account_id: uuid.UUID,
-    status: str,
+    status: AccountStatus,
     detail: str | None = None,
 ) -> None:
     """Mark status by id; a no-op if the account is gone (e.g. unlinked

@@ -17,6 +17,7 @@ from ..crypto import decrypt_token
 from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
 from ..mm_errors import permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
+from ..models.account import AccountStatus
 from ..schemas.outgoing_post import (
     DraftList,
     DraftRead,
@@ -579,7 +580,7 @@ async def _maybe_build_mm_client(
         ConnectedAccount.user_id == user_id,
     )
     account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != "ok" or not account.base_url:
+    if account is None or account.status != AccountStatus.OK or not account.base_url:
         return None
     from ..security import mm_api_base_url
 

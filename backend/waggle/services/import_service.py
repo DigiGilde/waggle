@@ -147,10 +147,14 @@ async def compute_diff(
             return p.card_id is None and p.channel_id is None and p.state != OutgoingState.DRAFT
 
         bundle_drafts = [
-            p for p in bundle.data.outgoing_posts if p.state == "draft" and not _targetless(p)
+            p
+            for p in bundle.data.outgoing_posts
+            if p.state == OutgoingState.DRAFT and not _targetless(p)
         ]
         bundle_scheduled = [
-            p for p in bundle.data.outgoing_posts if p.state == "scheduled" and not _targetless(p)
+            p
+            for p in bundle.data.outgoing_posts
+            if p.state == OutgoingState.SCHEDULED and not _targetless(p)
         ]
         added_drafts = len(bundle_drafts)
         skipped_drafts = 0
@@ -206,8 +210,10 @@ async def compute_diff(
                 return True
             return (db_card_id, _norm_dt(p.scheduled_at), p.content) in existing_card_keys
 
-        bundle_drafts = [p for p in bundle.data.outgoing_posts if p.state == "draft"]
-        bundle_scheduled = [p for p in bundle.data.outgoing_posts if p.state == "scheduled"]
+        bundle_drafts = [p for p in bundle.data.outgoing_posts if p.state == OutgoingState.DRAFT]
+        bundle_scheduled = [
+            p for p in bundle.data.outgoing_posts if p.state == OutgoingState.SCHEDULED
+        ]
         skipped_drafts = sum(1 for p in bundle_drafts if _post_will_skip(p))
         added_drafts = len(bundle_drafts) - skipped_drafts
         skipped_scheduled = sum(1 for p in bundle_scheduled if _post_will_skip(p))
@@ -620,7 +626,9 @@ async def _insert_outgoing_posts(
                 card_id=None,
                 account_id=default_account_id,
                 channel_id=record.channel_id,
-                channel_type=ChannelType(record.channel_type) if record.channel_type else None,
+                channel_type=(
+                    ChannelType(record.channel_type) if record.channel_type is not None else None
+                ),
                 channel_display_name=record.channel_display_name,
                 team_display_name=record.team_display_name,
                 dm_user_id=record.dm_user_id,

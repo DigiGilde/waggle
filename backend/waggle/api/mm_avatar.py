@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings
 from ..crypto import decrypt_token
 from ..models import ConnectedAccount, User
+from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from .deps import db_session, require_user, settings_dep
 
@@ -86,7 +87,7 @@ async def _require_mm_account(
         ConnectedAccount.user_id == user_id,
     )
     account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != "ok":
+    if account is None or account.status != AccountStatus.OK:
         raise HTTPException(status_code=404, detail="mattermost not linked")
     base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not base_url:

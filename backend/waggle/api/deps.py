@@ -20,6 +20,7 @@ from ..crypto import decrypt_token
 from ..db import get_session
 from ..integrations import MattermostClient
 from ..models import ConnectedAccount, User
+from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 
 
@@ -181,7 +182,7 @@ async def get_mm_client_for_card(
         ConnectedAccount.user_id == user_id,
     )
     account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != "ok":
+    if account is None or account.status != AccountStatus.OK:
         raise HTTPException(status_code=404, detail="mattermost not linked")
     if settings.dev_mm_mock:
         # Preview has no real Mattermost; serve fake channels/people/sends so the
