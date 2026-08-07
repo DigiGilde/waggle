@@ -2,7 +2,9 @@
 
 This is the one failure mode in the enum migration that can silently corrupt
 data - a forgotten values_callable persists the member NAME ('MATTERMOST')
-instead of its value ('mattermost').
+instead of its value ('mattermost'). Covers `track` and `cleanup_status`,
+the two columns actually built with enum_column(); `source` is a plain
+String column (see card.py) with no values_callable to protect.
 """
 
 import pytest
@@ -14,7 +16,6 @@ from waggle.models.card import Card, CardCleanupStatus, CardSource, CardTrack
 @pytest.mark.parametrize(
     ("column", "member", "expected"),
     [
-        ("source", CardSource.MATTERMOST, "mattermost"),
         ("track", CardTrack.READING_LIST, "reading_list"),
         ("cleanup_status", CardCleanupStatus.NOT_APPLICABLE, "not_applicable"),
     ],

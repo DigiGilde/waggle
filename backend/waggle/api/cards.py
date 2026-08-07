@@ -14,6 +14,7 @@ from ..integrations.mattermost import (
     MattermostTokenInvalidError,
 )
 from ..models import Card, User
+from ..models.card import CardSource
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import audit_service, card_service
 from ..services import outgoing_post_service as ops
@@ -256,7 +257,7 @@ async def create_reply(
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
         raise HTTPException(status_code=404, detail="card not found")
-    if card.source != "mattermost":
+    if card.source != CardSource.MATTERMOST:
         raise HTTPException(status_code=400, detail="card is not a Mattermost card")
     mm = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 

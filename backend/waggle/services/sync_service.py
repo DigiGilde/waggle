@@ -22,7 +22,7 @@ from ..integrations import (
 from ..integrations.mattermost import MattermostError, MMChannel, MMPost
 from ..models import Card, ConnectedAccount, SyncLog
 from ..models.base import utcnow
-from ..models.card import CardCleanupStatus
+from ..models.card import CardCleanupStatus, CardSource, CardTrack
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 
@@ -200,7 +200,7 @@ async def sync_mattermost(
     # keeps servers isolated: server A's sync must not see server B's cards
     # as "existing" and wrongly auto-complete them when they fall out of
     # A's flagged set.
-    q = select(Card).where(Card.account_id == account.id, Card.source == "mattermost")
+    q = select(Card).where(Card.account_id == account.id, Card.source == CardSource.MATTERMOST)
     existing_cards = {c.source_id: c for c in (await session.execute(q)).scalars().all()}
 
     # Bulk-fetch every flagged post in a single call: new imports plus the
@@ -230,8 +230,8 @@ async def sync_mattermost(
         select(Card.position)
         .where(
             Card.user_id == waggle_user_id,
-            Card.source == "mattermost",
-            Card.track == "inbox",
+            Card.source == CardSource.MATTERMOST,
+            Card.track == CardTrack.INBOX,
         )
         .order_by(Card.position.desc())
         .limit(1)
@@ -265,9 +265,9 @@ async def sync_mattermost(
         card = Card(
             user_id=waggle_user_id,
             account_id=account.id,
-            source="mattermost",
+            source=CardSource.MATTERMOST,
             source_id=post_id,
-            track="inbox",
+            track=CardTrack.INBOX,
             position=max_pos,
             source_data=_mm_card_source_data(
                 post,
@@ -335,7 +335,7 @@ async def sync_mattermost(
         # (succeeded/failed/pending) and the user consciously dragged it out
         # of done back to in_progress, respect that choice. Only cards whose
         # cleanup has never been engaged qualify for auto-done.
-        if card.cleanup_status != "not_applicable":
+        if card.cleanup_status != CardCleanupStatus.NOT_APPLICABLE:
             continue
         try:
             post_is_present = await client.post_exists(pid)
@@ -417,10 +417,10 @@ async def retry_cleanup(
     now = utcnow()
     q = select(Card).where(
         Card.account_id == account.id,
-        Card.source == "mattermost",
-        Card.track == "inbox",
+        Card.source == CardSource.MATTERMOST,
+        Card.track == CardTrack.INBOX,
         Card.completed_at.isnot(None),
-        Card.cleanup_status.in_(["pending", "failed"]),
+        Card.cleanup_status.in_([CardCleanupStatus.PENDING, CardCleanupStatus.FAILED]),
         Card.cleanup_attempts < 8,
     )
     candidates = list((await session.execute(q)).scalars().all())
@@ -430,7 +430,7 @@ async def retry_cleanup(
     # legacy retry path stays focused on long-tail failures.
     def _inside_undo_window(c: Card) -> bool:
         return (
-            c.cleanup_status == "pending"
+            c.cleanup_status == CardCleanupStatus.PENDING
             and c.cleanup_scheduled_at is not None
             and c.cleanup_scheduled_at > now
         )

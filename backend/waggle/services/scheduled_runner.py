@@ -28,7 +28,7 @@ from ..integrations.mattermost import MattermostError
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.base import utcnow
-from ..models.card import CardCleanupStatus
+from ..models.card import CardCleanupStatus, CardTrack
 from ..models.outgoing_post import (
     REASON_MM_FAILURE,
     REASON_THREAD_CHANGED,
@@ -523,7 +523,7 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
         card = await s.get(Card, card_id)
         if card is None:
             return
-        if card.track == "reading_list":
+        if card.track == CardTrack.READING_LIST:
             if card.completed_at is not None:
                 return
             pre_snap = {

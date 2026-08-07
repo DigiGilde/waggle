@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Card
 from ..models.base import utcnow
-from ..models.card import CardCleanupStatus, CardTrack
+from ..models.card import CardCleanupStatus, CardSource, CardTrack
 
 # Window during which the user can undo the cleanup before the MM unsave is
 # actually fired. Keep this synced with the frontend toast duration.
@@ -48,7 +48,7 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.source == "mattermost",
+                Card.source == CardSource.MATTERMOST,
                 Card.notes != "",
             )
             .order_by(Card.position, Card.id)
@@ -65,8 +65,8 @@ async def list_cards(
             .where(
                 Card.user_id == user_id,
                 Card.completed_at.isnot(None),
-                Card.track == "inbox",
-                Card.source == "mattermost",
+                Card.track == CardTrack.INBOX,
+                Card.source == CardSource.MATTERMOST,
             )
         )
         total = (await session.execute(count_q)).scalar_one()
@@ -75,8 +75,8 @@ async def list_cards(
             .where(
                 Card.user_id == user_id,
                 Card.completed_at.isnot(None),
-                Card.track == "inbox",
-                Card.source == "mattermost",
+                Card.track == CardTrack.INBOX,
+                Card.source == CardSource.MATTERMOST,
             )
             .order_by(Card.completed_at.desc(), Card.id)
             .offset(offset)
@@ -90,10 +90,10 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == "inbox",
+                Card.track == CardTrack.INBOX,
                 Card.started_at.isnot(None),
                 Card.completed_at.is_(None),
-                Card.source == "mattermost",
+                Card.source == CardSource.MATTERMOST,
             )
             .order_by(Card.position, Card.id)
         )
@@ -105,11 +105,11 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == "inbox",
+                Card.track == CardTrack.INBOX,
                 Card.started_at.is_(None),
                 Card.completed_at.is_(None),
                 Card.viewed_at.isnot(None),
-                Card.source == "mattermost",
+                Card.source == CardSource.MATTERMOST,
             )
             .order_by(Card.position, Card.id)
         )
@@ -121,11 +121,11 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == "inbox",
+                Card.track == CardTrack.INBOX,
                 Card.started_at.is_(None),
                 Card.completed_at.is_(None),
                 Card.viewed_at.is_(None),
-                Card.source == "mattermost",
+                Card.source == CardSource.MATTERMOST,
             )
             .order_by(Card.position, Card.id)
         )
@@ -138,9 +138,9 @@ async def list_cards(
         select(Card)
         .where(
             Card.user_id == user_id,
-            Card.track == "inbox",
+            Card.track == CardTrack.INBOX,
             Card.completed_at.is_(None),
-            Card.source == "mattermost",
+            Card.source == CardSource.MATTERMOST,
         )
         .order_by(Card.position, Card.id)
     )
@@ -150,9 +150,9 @@ async def list_cards(
         select(Card)
         .where(
             Card.user_id == user_id,
-            Card.track == "inbox",
+            Card.track == CardTrack.INBOX,
             Card.completed_at.isnot(None),
-            Card.source == "mattermost",
+            Card.source == CardSource.MATTERMOST,
         )
         .order_by(Card.completed_at.desc())
         .limit(50)
@@ -165,9 +165,9 @@ async def list_cards(
             .select_from(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == "inbox",
+                Card.track == CardTrack.INBOX,
                 Card.completed_at.isnot(None),
-                Card.source == "mattermost",
+                Card.source == CardSource.MATTERMOST,
             )
         )
     ).scalar_one()
@@ -192,8 +192,8 @@ async def list_reading_list(
     """
     q = select(Card).where(
         Card.user_id == user_id,
-        Card.track == "reading_list",
-        Card.source == "mattermost",
+        Card.track == CardTrack.READING_LIST,
+        Card.source == CardSource.MATTERMOST,
     )
     if read_filter == "unread":
         q = q.where(Card.completed_at.is_(None))
@@ -237,7 +237,7 @@ async def patch_card(
 
     was_completed = card.completed_at is not None
     was_not_completed = not was_completed
-    was_unread_on_reading_list = card.track == "reading_list" and card.completed_at is None
+    was_unread_on_reading_list = card.track == CardTrack.READING_LIST and card.completed_at is None
 
     if new_track is not None:
         card.track = CardTrack(new_track)
@@ -259,8 +259,8 @@ async def patch_card(
         completed_at_set
         and new_completed_at is not None
         and was_not_completed
-        and card.track == "inbox"
-        and card.source == "mattermost"
+        and card.track == CardTrack.INBOX
+        and card.source == CardSource.MATTERMOST
     ):
         # Snapshot state before setting completed_at (track/started_at already updated).
         pre_snap = {
@@ -276,8 +276,8 @@ async def patch_card(
 
     # Reading-list equivalent: unread -> read triggers cleanup.
     if (
-        card.source == "mattermost"
-        and card.track == "reading_list"
+        card.source == CardSource.MATTERMOST
+        and card.track == CardTrack.READING_LIST
         and was_unread_on_reading_list
         and completed_at_set
         and new_completed_at is not None
@@ -311,7 +311,7 @@ async def patch_card(
         if data.pop("auto_done_reason", None):
             card.source_data = data
         card.cleanup_scheduled_at = None
-        if card.cleanup_status == "pending":
+        if card.cleanup_status == CardCleanupStatus.PENDING:
             card.cleanup_status = CardCleanupStatus.NOT_APPLICABLE
             card.cleanup_attempts = 0
             card.cleanup_last_attempt_at = None
@@ -323,7 +323,7 @@ async def patch_card(
         if data.pop("auto_done_reason", None):
             card.source_data = data
         card.cleanup_scheduled_at = None
-        if card.cleanup_status == "pending":
+        if card.cleanup_status == CardCleanupStatus.PENDING:
             card.cleanup_status = CardCleanupStatus.NOT_APPLICABLE
             card.cleanup_attempts = 0
             card.cleanup_last_attempt_at = None
@@ -352,7 +352,11 @@ async def cancel_cleanup(
         return None
 
     scheduled = card.cleanup_scheduled_at
-    if card.cleanup_status != "pending" or scheduled is None or scheduled <= utcnow():
+    if (
+        card.cleanup_status != CardCleanupStatus.PENDING
+        or scheduled is None
+        or scheduled <= utcnow()
+    ):
         return "expired"
 
     # Restore the pre-complete state from the JSON snapshot.
@@ -396,7 +400,11 @@ async def retry_cleanup(
     card = await get_card(session, user_id, card_id)
     if card is None:
         return None
-    if card.source != "mattermost" or card.completed_at is None or card.track != "inbox":
+    if (
+        card.source != CardSource.MATTERMOST
+        or card.completed_at is None
+        or card.track != CardTrack.INBOX
+    ):
         return card
     card.cleanup_status = CardCleanupStatus.PENDING
     card.cleanup_attempts = 0

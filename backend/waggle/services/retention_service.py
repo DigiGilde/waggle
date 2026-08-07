@@ -18,11 +18,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Card, OutgoingPost
+from ..models.card import CardCleanupStatus
 from ..models.outgoing_post import TERMINAL_STATES
 
 # not_applicable (never owed one, or a queued unsave got cancelled) and
 # succeeded (already confirmed) are the only states with nothing left to do.
-NO_UNSAVE_OWED_STATES = frozenset({"not_applicable", "succeeded"})
+NO_UNSAVE_OWED_STATES = frozenset({CardCleanupStatus.NOT_APPLICABLE, CardCleanupStatus.SUCCEEDED})
 
 
 def _refs_of(files: list[dict] | None) -> set[str]:

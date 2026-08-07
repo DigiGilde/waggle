@@ -26,7 +26,7 @@ from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
 from ..models import Card, ConnectedAccount, OutgoingPost, SettingsRow
 from ..models.base import utcnow
-from ..models.card import CardCleanupStatus
+from ..models.card import CardCleanupStatus, CardSource
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import (
     account_service,
@@ -84,8 +84,8 @@ async def _process_due_cards() -> None:
     async with session_scope() as s:
         now = utcnow()
         q = select(Card).where(
-            Card.source == "mattermost",
-            Card.cleanup_status == "pending",
+            Card.source == CardSource.MATTERMOST,
+            Card.cleanup_status == CardCleanupStatus.PENDING,
             Card.cleanup_scheduled_at.isnot(None),
             Card.cleanup_scheduled_at <= now,
         )
@@ -107,7 +107,7 @@ async def _process_one_with_account(card_id: uuid.UUID, secret: str) -> None:
     """Resolve the card's owner account and call _process_one, or mark failed."""
     async with session_scope() as s:
         card = await s.get(Card, card_id)
-        if card is None or card.cleanup_status != "running":
+        if card is None or card.cleanup_status != CardCleanupStatus.RUNNING:
             return
         card_user_id = card.user_id
         card_account_id = card.account_id
@@ -122,7 +122,7 @@ async def _process_one_with_account(card_id: uuid.UUID, secret: str) -> None:
     if account is None or account.status != "ok":
         async with session_scope() as s:
             card = await s.get(Card, card_id)
-            if card is not None and card.cleanup_status == "running":
+            if card is not None and card.cleanup_status == CardCleanupStatus.RUNNING:
                 card.cleanup_status = CardCleanupStatus.FAILED
                 card.cleanup_last_error = "no MM account"
                 card.cleanup_last_attempt_at = utcnow()
@@ -176,7 +176,7 @@ async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id:
                     s, acc_id, "expired", "token invalid"
                 )
             card = await s.get(Card, card_id)
-            if card is not None and card.cleanup_status == "running":
+            if card is not None and card.cleanup_status == CardCleanupStatus.RUNNING:
                 card.cleanup_status = CardCleanupStatus.PENDING
                 # Schedule a far-future tick so the 2s loop doesn't hammer
                 # while the account is broken; the user-driven reconnect
@@ -191,7 +191,7 @@ async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id:
         msg = _sanitize_error(e)
         async with session_scope() as s:
             card = await s.get(Card, card_id)
-            if card is None or card.cleanup_status != "running":
+            if card is None or card.cleanup_status != CardCleanupStatus.RUNNING:
                 return
             card.cleanup_attempts += 1
             card.cleanup_last_attempt_at = utcnow()

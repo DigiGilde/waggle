@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings
 from ..integrations.mattermost import MattermostClient, MattermostTokenInvalidError
 from ..models import Card, User
+from ..models.card import CardSource
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 
@@ -71,7 +72,7 @@ async def _require_mm_card_channel(
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
         raise HTTPException(status_code=404, detail="card not found")
-    if card.source != "mattermost":
+    if card.source != CardSource.MATTERMOST:
         raise HTTPException(status_code=400, detail="card is not a mattermost post")
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:
