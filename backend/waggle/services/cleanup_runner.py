@@ -25,6 +25,7 @@ from ..db import session_scope
 from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
 from ..models import Card, ConnectedAccount, OutgoingPost, SettingsRow
+from ..models.account import AccountStatus
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardSource
 from ..security import mm_api_base_url, validate_base_url_safe
@@ -119,7 +120,7 @@ async def _process_one_with_account(card_id: uuid.UUID, secret: str) -> None:
         )
         account = (await s.execute(acc_q)).scalar_one_or_none()
 
-    if account is None or account.status != "ok":
+    if account is None or account.status != AccountStatus.OK:
         async with session_scope() as s:
             card = await s.get(Card, card_id)
             if card is not None and card.cleanup_status == CardCleanupStatus.RUNNING:
@@ -173,7 +174,7 @@ async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id:
             acc_id = card_for_user.account_id if card_for_user is not None else None
             if acc_id:
                 await account_service.mark_account_status_by_id(
-                    s, acc_id, "expired", "token invalid"
+                    s, acc_id, AccountStatus.EXPIRED, "token invalid"
                 )
             card = await s.get(Card, card_id)
             if card is not None and card.cleanup_status == CardCleanupStatus.RUNNING:

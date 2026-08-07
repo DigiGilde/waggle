@@ -21,6 +21,7 @@ from ..integrations import (
 )
 from ..integrations.mattermost import MattermostError, MMChannel, MMPost
 from ..models import Card, ConnectedAccount, SyncLog
+from ..models.account import AccountStatus
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardSource, CardTrack
 from ..security import mm_api_base_url, validate_base_url_safe
@@ -184,7 +185,9 @@ async def sync_mattermost(
     try:
         flagged_ids = await client.list_flagged_post_ids(mm_user_id)
     except MattermostTokenInvalidError:
-        await account_service.mark_account_status(session, account, "expired", "token invalid")
+        await account_service.mark_account_status(
+            session, account, AccountStatus.EXPIRED, "token invalid"
+        )
         await _end_log(session, log_entry, status="error", error="token invalid")
         result.errors.append("token invalid")
         return result
@@ -365,14 +368,16 @@ async def sync_mattermost(
         result.auto_completed += 1
 
     if token_invalid:
-        await account_service.mark_account_status(session, account, "expired", "token invalid")
+        await account_service.mark_account_status(
+            session, account, AccountStatus.EXPIRED, "token invalid"
+        )
         await _end_log(session, log_entry, status="error", error="token invalid")
         result.errors.append("token invalid")
         return result
 
     # Mark account as recently-verified.
     account.last_verified_at = utcnow()
-    account.status = "ok"
+    account.status = AccountStatus.OK
     account.status_detail = None
 
     await _end_log(
@@ -389,7 +394,7 @@ async def retry_cleanup(
 ) -> SyncResult:
     """Walk cards with cleanup_status in (pending, failed) and attempt unsave."""
     result = SyncResult(provider="mattermost")
-    if account is None or account.status != "ok":
+    if account is None or account.status != AccountStatus.OK:
         return result
 
     waggle_user_id = account.user_id
@@ -447,7 +452,9 @@ async def retry_cleanup(
         try:
             await client.unsave_post(mm_user_id, card.source_id)
         except MattermostTokenInvalidError:
-            await account_service.mark_account_status(session, account, "expired", "token invalid")
+            await account_service.mark_account_status(
+                session, account, AccountStatus.EXPIRED, "token invalid"
+            )
             await _end_log(
                 session, log_entry, status="error", error="token invalid", updated=processed
             )
@@ -481,7 +488,7 @@ async def run_sync(
     retry_cleanup, commits, returns both results.
     """
     results: list[SyncResult] = []
-    if account.status == "ok":
+    if account.status == AccountStatus.OK:
         results.append(await sync_mattermost(session, account, secret_key))
         results.append(await retry_cleanup(session, account, secret_key))
     await session.commit()
@@ -500,7 +507,7 @@ async def run_full_cycle(session: AsyncSession, secret_key: str) -> list[SyncRes
     accounts = list((await session.execute(mm_q)).scalars().all())
 
     for account in accounts:
-        if account.status == "ok":
+        if account.status == AccountStatus.OK:
             results.append(await sync_mattermost(session, account, secret_key))
             results.append(await retry_cleanup(session, account, secret_key))
 
@@ -533,7 +540,7 @@ async def run_provider_sync(
         agg.errors.append("no account or expired")
         return agg
     for account in accounts:
-        if account.status != "ok":
+        if account.status != AccountStatus.OK:
             continue
         res = await sync_mattermost(session, account, secret_key)
         agg.imported += res.imported

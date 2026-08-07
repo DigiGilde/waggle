@@ -19,13 +19,8 @@ from sqlalchemy.exc import IntegrityError
 
 from waggle.models import Card, OutgoingPost
 from waggle.models.outgoing_post import (
-    REASON_USER,
-    STATE_CANCELLED,
-    STATE_DRAFT,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-    STATE_SENT,
+    CancellationReason,
+    OutgoingState,
 )
 from waggle.services import outgoing_files
 from waggle.services import outgoing_post_service as ops
@@ -229,7 +224,7 @@ async def test_create_scheduled_happy_path(session, user_id, monkeypatch) -> Non
         idempotency_key=None,
         thread_baseline=None,
     )
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.content == "hello"
     assert op.scheduled_at is not None
     assert op.scheduled_at.tzinfo is not None
@@ -359,7 +354,7 @@ async def test_create_scheduled_handles_integrity_error_with_idempotency(
     pre_existing = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="pre",
         scheduled_at=_future(),
         idempotency_key="race-key",
@@ -444,7 +439,7 @@ async def test_create_scheduled_integrity_error_with_key_re_fetches(
         competitor = OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="competitor",
             scheduled_at=_future(),
             idempotency_key="race-key",
@@ -540,7 +535,7 @@ async def test_create_scheduled_integrity_error_then_re_fetch_path(
     seeded = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="seeded",
         scheduled_at=_future(),
         idempotency_key="rk",
@@ -605,7 +600,7 @@ async def test_list_scheduled_for_card_excludes_drafts_and_terminals(session, us
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="s",
             scheduled_at=_future(),
         )
@@ -614,7 +609,7 @@ async def test_list_scheduled_for_card_excludes_drafts_and_terminals(session, us
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_CANCELLED,
+            state=OutgoingState.CANCELLED,
             content="c",
         )
     )
@@ -638,7 +633,7 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="sc",
             scheduled_at=_future(),
         )
@@ -647,7 +642,7 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SENDING,
+            state=OutgoingState.SENDING,
             content="sg",
         )
     )
@@ -655,7 +650,7 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_CANCELLED,
+            state=OutgoingState.CANCELLED,
             content="ca",
         )
     )
@@ -663,7 +658,7 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_FAILED,
+            state=OutgoingState.FAILED,
             content="fa",
         )
     )
@@ -671,7 +666,7 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SENT,
+            state=OutgoingState.SENT,
             content="se",
         )
     )
@@ -688,13 +683,13 @@ async def test_list_all_scheduled_state_filters(session, user_id) -> None:
     pending = await ops.list_all_scheduled(session, user_id, state_filter="pending")
     assert {r.content for r in pending} == {"sc", "sg"}
 
-    cancelled = await ops.list_all_scheduled(session, user_id, state_filter=STATE_CANCELLED)
+    cancelled = await ops.list_all_scheduled(session, user_id, state_filter=OutgoingState.CANCELLED)
     assert {r.content for r in cancelled} == {"ca"}
 
-    failed = await ops.list_all_scheduled(session, user_id, state_filter=STATE_FAILED)
+    failed = await ops.list_all_scheduled(session, user_id, state_filter=OutgoingState.FAILED)
     assert {r.content for r in failed} == {"fa"}
 
-    sent = await ops.list_all_scheduled(session, user_id, state_filter=STATE_SENT)
+    sent = await ops.list_all_scheduled(session, user_id, state_filter=OutgoingState.SENT)
     assert {r.content for r in sent} == {"se"}
 
     all_default = await ops.list_all_scheduled(session, user_id, state_filter=None)
@@ -722,7 +717,7 @@ async def test_cancel_scheduled_unknown_raises(session, user_id) -> None:
 @pytest.mark.asyncio
 async def test_cancel_scheduled_locked_when_sending(session, user_id) -> None:
     card = await _make_card(session, user_id)
-    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENDING, content="x")
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.SENDING, content="x")
     session.add(op)
     await session.flush()
     with pytest.raises(ops.ScheduledPostLockedError):
@@ -735,7 +730,7 @@ async def test_cancel_scheduled_marks_cancelled(session, user_id) -> None:
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=_future(),
     )
@@ -743,8 +738,8 @@ async def test_cancel_scheduled_marks_cancelled(session, user_id) -> None:
     await session.flush()
 
     out = await ops.cancel_scheduled(session, user_id, op.id)
-    assert out.state == STATE_CANCELLED
-    assert out.cancellation_reason == REASON_USER
+    assert out.state == OutgoingState.CANCELLED
+    assert out.cancellation_reason == CancellationReason.USER
     assert out.cancellation_detail is None
 
 
@@ -752,7 +747,7 @@ async def test_cancel_scheduled_marks_cancelled(session, user_id) -> None:
 async def test_cancel_scheduled_idempotent_for_terminal(session, user_id) -> None:
     """cancel on already-cancelled / sent / failed is a no-op (returns row unchanged)."""
     card = await _make_card(session, user_id)
-    for terminal in (STATE_CANCELLED, STATE_SENT, STATE_FAILED):
+    for terminal in (OutgoingState.CANCELLED, OutgoingState.SENT, OutgoingState.FAILED):
         op = OutgoingPost(user_id=user_id, card_id=card.id, state=terminal, content="x")
         session.add(op)
         await session.flush()
@@ -778,7 +773,7 @@ async def test_patch_scheduled_unknown_raises(session, user_id) -> None:
 @pytest.mark.asyncio
 async def test_patch_scheduled_locked_when_sending(session, user_id) -> None:
     card = await _make_card(session, user_id)
-    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENDING, content="x")
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.SENDING, content="x")
     session.add(op)
     await session.flush()
     with pytest.raises(ops.ScheduledPostLockedError):
@@ -797,7 +792,7 @@ async def test_patch_scheduled_locked_when_sending(session, user_id) -> None:
 @pytest.mark.asyncio
 async def test_patch_scheduled_locked_when_terminal(session, user_id) -> None:
     card = await _make_card(session, user_id)
-    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENT, content="x")
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.SENT, content="x")
     session.add(op)
     await session.flush()
     with pytest.raises(ops.ScheduledPostLockedError):
@@ -827,7 +822,7 @@ async def test_patch_scheduled_updates_all_fields(session, user_id, monkeypatch)
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="old",
         scheduled_at=_future(),
         sequence=0,
@@ -867,7 +862,7 @@ async def test_patch_scheduled_clearing_files_to_empty(session, user_id, monkeyp
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="c",
         scheduled_at=_future(),
         files=[{"ref": "r", "name": "n", "mime": "m", "size": 1}],
@@ -896,7 +891,7 @@ async def test_patch_scheduled_skips_file_block_when_refs_none(session, user_id)
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=_future(),
         files=[{"ref": "untouched", "name": "n", "mime": "m", "size": 1}],
@@ -925,7 +920,7 @@ async def test_patch_scheduled_at_in_past_raises(session, user_id) -> None:
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=_future(),
     )
@@ -956,7 +951,7 @@ async def test_schedule_now_unknown_raises(session, user_id) -> None:
 @pytest.mark.asyncio
 async def test_schedule_now_locked_when_sending(session, user_id) -> None:
     card = await _make_card(session, user_id)
-    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENDING, content="x")
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.SENDING, content="x")
     session.add(op)
     await session.flush()
     with pytest.raises(ops.ScheduledPostLockedError):
@@ -969,7 +964,7 @@ async def test_schedule_now_moves_scheduled_at_into_past(session, user_id) -> No
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=_future(7200),
     )
@@ -984,12 +979,12 @@ async def test_schedule_now_moves_scheduled_at_into_past(session, user_id) -> No
 async def test_schedule_now_terminal_is_noop(session, user_id) -> None:
     """sent/failed/cancelled stays unchanged when send-now is invoked."""
     card = await _make_card(session, user_id)
-    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENT, content="x")
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.SENT, content="x")
     session.add(op)
     await session.flush()
     before = op.scheduled_at
     out = await ops.schedule_now(session, user_id, op.id)
-    assert out.state == STATE_SENT
+    assert out.state == OutgoingState.SENT
     assert out.scheduled_at == before
 
 
@@ -1004,7 +999,7 @@ async def test_wipe_done_removes_terminal_and_files(session, user_id, monkeypatc
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="alive",
             scheduled_at=_future(),
             files=[{"ref": "alive-r", "name": "a", "mime": "m", "size": 1}],
@@ -1014,7 +1009,7 @@ async def test_wipe_done_removes_terminal_and_files(session, user_id, monkeypatc
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SENT,
+            state=OutgoingState.SENT,
             content="d1",
             files=[{"ref": "ref-1", "name": "x", "mime": "m", "size": 1}],
         )
@@ -1023,7 +1018,7 @@ async def test_wipe_done_removes_terminal_and_files(session, user_id, monkeypatc
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_CANCELLED,
+            state=OutgoingState.CANCELLED,
             content="d2",
             files=[{"ref": "ref-2", "name": "y", "mime": "m", "size": 1}],
         )
@@ -1032,7 +1027,7 @@ async def test_wipe_done_removes_terminal_and_files(session, user_id, monkeypatc
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_FAILED,
+            state=OutgoingState.FAILED,
             content="d3",
         )
     )
@@ -1059,7 +1054,7 @@ async def test_wipe_done_keeps_ref_shared_with_a_live_draft(session, user_id, mo
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_CANCELLED,
+            state=OutgoingState.CANCELLED,
             content="edited away",
             files=[
                 {"ref": "shared", "name": "a", "mime": "m", "size": 1},
@@ -1071,7 +1066,7 @@ async def test_wipe_done_keeps_ref_shared_with_a_live_draft(session, user_id, mo
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_DRAFT,
+            state=OutgoingState.DRAFT,
             content="still writing",
             files=[{"ref": "shared", "name": "a", "mime": "m", "size": 1}],
         )
@@ -1095,7 +1090,7 @@ async def test_wipe_done_no_terminals_returns_zero(session, user_id, monkeypatch
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="alive",
             scheduled_at=_future(),
         )
@@ -1126,7 +1121,7 @@ async def test_delete_orphan_refs_keeps_still_used(session, user_id, monkeypatch
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="x",
             scheduled_at=_future(),
             files=[{"ref": "shared", "name": "n", "mime": "m", "size": 1}],
@@ -1172,19 +1167,19 @@ def test_to_card_summary_aggregates_state_counts() -> None:
         OutgoingPost(
             user_id="u",
             card_id="c",
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="s1",
             scheduled_at=when_b,
         ),
         OutgoingPost(
             user_id="u",
             card_id="c",
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="s2",
             scheduled_at=when_a,
         ),
-        OutgoingPost(user_id="u", card_id="c", state=STATE_SENDING, content="sg"),
-        OutgoingPost(user_id="u", card_id="c", state=STATE_SENT, content="se"),
+        OutgoingPost(user_id="u", card_id="c", state=OutgoingState.SENDING, content="sg"),
+        OutgoingPost(user_id="u", card_id="c", state=OutgoingState.SENT, content="se"),
     ]
     summary = ops.to_card_summary(rows)
     assert summary == {
@@ -1197,7 +1192,7 @@ def test_to_card_summary_aggregates_state_counts() -> None:
 def test_to_card_summary_no_pending_yields_none_next() -> None:
     rows = [
         OutgoingPost(user_id="u", card_id="c", state="draft", content=""),
-        OutgoingPost(user_id="u", card_id="c", state=STATE_SENT, content=""),
+        OutgoingPost(user_id="u", card_id="c", state=OutgoingState.SENT, content=""),
     ]
     summary = ops.to_card_summary(rows)
     assert summary == {

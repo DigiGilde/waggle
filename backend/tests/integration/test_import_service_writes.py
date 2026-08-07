@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from waggle.models import AuditEvent, Card, OutgoingPost, SettingsRow
-from waggle.models.outgoing_post import REASON_SCHEDULE_EXPIRED
+from waggle.models.outgoing_post import CancellationReason
 from waggle.schemas.portable_data import (
     BundleData,
     CardRecord,
@@ -662,7 +662,7 @@ async def test_schedule_expired_transforms_overdue_scheduled_post_to_failed(
     posts = (await session.execute(select(OutgoingPost))).scalars().all()
     assert len(posts) == 1
     assert posts[0].state == "failed"
-    assert posts[0].cancellation_reason == REASON_SCHEDULE_EXPIRED
+    assert posts[0].cancellation_reason == CancellationReason.SCHEDULE_EXPIRED
     assert "verlopen" in posts[0].last_error.lower()
     assert result.scheduled.schedule_expired == 1
 

@@ -17,7 +17,7 @@ from sqlalchemy import select, text
 from tests.conftest import test_schema_name as schema_name
 from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.models import AuditEvent, Base, Card, OutgoingPost, SettingsRow, User
-from waggle.models.outgoing_post import STATE_SENT
+from waggle.models.outgoing_post import OutgoingState
 from waggle.services import cleanup_runner, outgoing_post_service, retention_service
 
 NOW = datetime(2026, 7, 25, 12, 0, tzinfo=UTC)
@@ -136,7 +136,9 @@ async def test_sweep_removes_old_finished_posts(shared_session) -> None:
     card = _card(user_id, "p-posts", NOW - timedelta(days=100))
     shared_session.add(card)
     await shared_session.flush()
-    post = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENT, content="msg", files=[])
+    post = OutgoingPost(
+        user_id=user_id, card_id=card.id, state=OutgoingState.SENT, content="msg", files=[]
+    )
     shared_session.add(post)
     await shared_session.flush()
     post.updated_at = NOW - timedelta(days=100)
@@ -235,7 +237,7 @@ async def test_sweep_releases_bytes_only_after_the_delete_commits(
     post = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SENT,
+        state=OutgoingState.SENT,
         content="msg",
         files=[{"ref": "r1", "name": "a.txt", "mime": "text/plain", "size": 1}],
     )
@@ -290,7 +292,7 @@ async def test_sweep_deletes_the_bytes_of_a_purged_post(
     post = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_SENT,
+        state=OutgoingState.SENT,
         content="msg",
         files=[{"ref": stored.ref, "name": "oud.txt", "mime": "text/plain", "size": 3}],
     )
@@ -316,7 +318,6 @@ async def test_sweep_spares_a_ref_a_live_draft_still_holds(
     8d3a67c had to repair the opposite of this once).
     """
     from waggle.config import get_settings
-    from waggle.models.outgoing_post import STATE_CANCELLED, STATE_DRAFT
     from waggle.services import outgoing_files
 
     monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
@@ -332,12 +333,16 @@ async def test_sweep_spares_a_ref_a_live_draft_still_holds(
     )
     entry = [{"ref": stored.ref, "name": "gedeeld.txt", "mime": "text/plain", "size": 5}]
     dead = OutgoingPost(
-        user_id=user_id, card_id=card.id, state=STATE_CANCELLED, content="oud", files=entry
+        user_id=user_id, card_id=card.id, state=OutgoingState.CANCELLED, content="oud", files=entry
     )
     shared_session.add(dead)
     shared_session.add(
         OutgoingPost(
-            user_id=user_id, card_id=card.id, state=STATE_DRAFT, content="nieuw", files=entry
+            user_id=user_id,
+            card_id=card.id,
+            state=OutgoingState.DRAFT,
+            content="nieuw",
+            files=entry,
         )
     )
     await shared_session.flush()
@@ -387,7 +392,7 @@ async def test_a_second_sweep_picks_up_the_remaining_finished_posts(
     await shared_session.flush()
     for _ in range(2):
         post = OutgoingPost(
-            user_id=user_id, card_id=card.id, state=STATE_SENT, content="msg", files=[]
+            user_id=user_id, card_id=card.id, state=OutgoingState.SENT, content="msg", files=[]
         )
         shared_session.add(post)
         await shared_session.flush()

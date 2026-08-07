@@ -27,18 +27,10 @@ from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
+from ..models.account import AccountStatus
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardTrack
-from ..models.outgoing_post import (
-    REASON_MM_FAILURE,
-    REASON_THREAD_CHANGED,
-    REASON_TOKEN_EXPIRED,
-    STATE_CANCELLED,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-    STATE_SENT,
-)
+from ..models.outgoing_post import CancellationReason, OutgoingState
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service, audit_service, outgoing_post_service
 from .sync_service import _sanitize_error
@@ -110,7 +102,7 @@ async def _claim_due_rows() -> list[uuid.UUID]:
             select(OutgoingPost.id)
             .where(
                 and_(
-                    OutgoingPost.state == STATE_SCHEDULED,
+                    OutgoingPost.state == OutgoingState.SCHEDULED,
                     OutgoingPost.scheduled_at.isnot(None),
                     OutgoingPost.scheduled_at <= now,
                 )
@@ -130,8 +122,8 @@ async def _try_claim(s, op_id: uuid.UUID) -> bool:
     """Conditional claim: only a still-scheduled row flips to 'sending'."""
     res = await s.execute(
         update(OutgoingPost)
-        .where(OutgoingPost.id == op_id, OutgoingPost.state == STATE_SCHEDULED)
-        .values(state=STATE_SENDING, updated_at=utcnow())
+        .where(OutgoingPost.id == op_id, OutgoingPost.state == OutgoingState.SCHEDULED)
+        .values(state=OutgoingState.SENDING, updated_at=utcnow())
         .execution_options(synchronize_session=False)
     )
     return res.rowcount == 1
@@ -163,7 +155,7 @@ async def _process_due_rows() -> None:
                 # No usable account - mark these rows failed.
                 for op_id in op_ids:
                     await _settle_failed(
-                        op_id, "geen Mattermost-account gekoppeld", REASON_TOKEN_EXPIRED
+                        op_id, "geen Mattermost-account gekoppeld", CancellationReason.TOKEN_EXPIRED
                     )
                 return
             client = client_or_none
@@ -205,7 +197,7 @@ async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostC
             )
         ).scalar_one_or_none()
 
-    if account is None or account.status != "ok":
+    if account is None or account.status != AccountStatus.OK:
         return None
     if get_settings().dev_mm_mock:
         from ..integrations.mattermost_dev import DevMockMattermostClient
@@ -255,13 +247,13 @@ async def _group_rows_by_target(
     return out
 
 
-async def _mark_all_failed(ids: list[uuid.UUID], reason: str, detail: str) -> None:
+async def _mark_all_failed(ids: list[uuid.UUID], reason: CancellationReason, detail: str) -> None:
     async with session_scope() as s:
         for op_id in ids:
             op = await s.get(OutgoingPost, op_id)
-            if op is None or op.state != STATE_SENDING:
+            if op is None or op.state != OutgoingState.SENDING:
                 continue
-            op.state = STATE_FAILED
+            op.state = OutgoingState.FAILED
             op.cancellation_reason = reason
             op.cancellation_detail = detail
             op.last_attempt_at = utcnow()
@@ -282,7 +274,7 @@ async def _process_one(
     # Re-load fresh so we see the latest attempts/error counters.
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
-        if op is None or op.state != STATE_SENDING:
+        if op is None or op.state != OutgoingState.SENDING:
             return
         # Snapshot the bits we need outside the session.
         content = op.content
@@ -301,7 +293,7 @@ async def _process_one(
         # A new-message sendable row always has a channel (the invariant), so in
         # practice this only fires for a card whose source_data lost its channel-id.
         if not channel_id:
-            await _settle_failed(op_id, "kaart mist kanaal-id", REASON_MM_FAILURE)
+            await _settle_failed(op_id, "kaart mist kanaal-id", CancellationReason.MM_FAILURE)
             return
 
     # Abort-on-thread-change: compare baseline to live thread.
@@ -316,7 +308,7 @@ async def _process_one(
             await _settle_retry(op_id, _sanitize_error(exc))
             return
         if changed is not None:
-            await _settle_cancelled(op_id, REASON_THREAD_CHANGED, changed)
+            await _settle_cancelled(op_id, CancellationReason.THREAD_CHANGED, changed)
             return
 
     # Upload files to MM (lazy: may have been done partially in a prior attempt).
@@ -330,7 +322,9 @@ async def _process_one(
         await _handle_token_invalid([op_id])
         return
     except FileMissingOnDiskError as exc:
-        await _settle_failed(op_id, f"lokaal bestand niet meer aanwezig: {exc}", REASON_MM_FAILURE)
+        await _settle_failed(
+            op_id, f"lokaal bestand niet meer aanwezig: {exc}", CancellationReason.MM_FAILURE
+        )
         return
     except MattermostError as exc:
         await _persist_files_memo(op_id, files)
@@ -373,7 +367,7 @@ async def _process_one(
         await _settle_failed(
             op_id,
             _DELIVERY_UNCERTAIN_DETAIL,
-            REASON_MM_FAILURE,
+            CancellationReason.MM_FAILURE,
             last_error=_sanitize_error(exc),
         )
         return
@@ -419,7 +413,7 @@ async def _settle_sent(
         op = await s.get(OutgoingPost, op_id)
         if op is None:
             return
-        op.state = STATE_SENT
+        op.state = OutgoingState.SENT
         op.sent_at = utcnow()
         op.sent_post_id = sent_post_id
         op.last_error = None
@@ -446,7 +440,7 @@ async def _settle_sent(
                 sent_post_id=sent_post_id,
                 sent_update_at_ms=sent_update_at_ms,
             )
-    # File cleanup runs only after STATE_SENT has committed. If it ran inside the
+    # File cleanup runs only after OutgoingState.SENT has committed. If it ran inside the
     # transaction and the process died before the commit, recover_interrupted_sends
     # would mark this (already-sent) row FAILED while its bytes were already gone, so
     # a resend could never find them. Anything left behind is a plain orphan the sweep
@@ -485,7 +479,7 @@ async def _patch_peer_baselines_after_send(
         and_(
             OutgoingPost.card_id == card_id,
             OutgoingPost.id != sent_op_id,
-            OutgoingPost.state.in_((STATE_SCHEDULED, STATE_SENDING)),
+            OutgoingPost.state.in_((OutgoingState.SCHEDULED, OutgoingState.SENDING)),
             OutgoingPost.abort_on_thread_change.is_(True),
             OutgoingPost.thread_baseline.isnot(None),
         )
@@ -553,19 +547,19 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
         card.updated_at = utcnow()
 
 
-async def _settle_cancelled(op_id: uuid.UUID, reason: str, detail: str) -> None:
+async def _settle_cancelled(op_id: uuid.UUID, reason: CancellationReason, detail: str) -> None:
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
         if op is None:
             return
-        op.state = STATE_CANCELLED
+        op.state = OutgoingState.CANCELLED
         op.cancellation_reason = reason
         op.cancellation_detail = detail
         op.updated_at = utcnow()
 
 
 async def _settle_failed(
-    op_id: uuid.UUID, detail: str, reason: str, *, last_error: str | None = None
+    op_id: uuid.UUID, detail: str, reason: CancellationReason, *, last_error: str | None = None
 ) -> None:
     """Terminal failure. `detail` is the user-facing (Dutch) reason; `last_error`
     keeps the sanitized technical string for support without leaking it to the UI."""
@@ -573,7 +567,7 @@ async def _settle_failed(
         op = await s.get(OutgoingPost, op_id)
         if op is None:
             return
-        op.state = STATE_FAILED
+        op.state = OutgoingState.FAILED
         op.cancellation_reason = reason
         op.cancellation_detail = detail
         if last_error is not None:
@@ -590,7 +584,7 @@ async def _settle_mm_error(op_id: uuid.UUID, exc: MattermostError) -> None:
         await _settle_failed(
             op_id,
             PERMANENT_MM_DETAIL[exc.status_code],
-            REASON_MM_FAILURE,
+            CancellationReason.MM_FAILURE,
             last_error=_sanitize_error(exc),
         )
     else:
@@ -607,12 +601,12 @@ async def _settle_retry(op_id: uuid.UUID, error: str) -> None:
         op.last_error = error
         op.last_attempt_at = utcnow()
         if op.sending_attempts >= MAX_ATTEMPTS:
-            op.state = STATE_FAILED
-            op.cancellation_reason = REASON_MM_FAILURE
+            op.state = OutgoingState.FAILED
+            op.cancellation_reason = CancellationReason.MM_FAILURE
             op.cancellation_detail = _TRANSIENT_EXHAUSTED_DETAIL
         else:
             backoff = BACKOFF_MINUTES[min(op.sending_attempts - 1, len(BACKOFF_MINUTES) - 1)]
-            op.state = STATE_SCHEDULED
+            op.state = OutgoingState.SCHEDULED
             op.scheduled_at = utcnow() + timedelta(minutes=backoff)
         op.updated_at = utcnow()
 
@@ -626,17 +620,17 @@ async def _handle_token_invalid(op_ids: list[uuid.UUID]) -> None:
     async with session_scope() as s:
         for op_id in op_ids:
             op = await s.get(OutgoingPost, op_id)
-            if op is None or op.state != STATE_SENDING:
+            if op is None or op.state != OutgoingState.SENDING:
                 continue
             # Mark only the affected server's account as expired. A re-read op
             # in SENDING always has an account_id whose row still exists (FK);
             # the falsy branch only hits legacy rows linked before account_id.
             if op.account_id:
                 await account_service.mark_account_status_by_id(
-                    s, op.account_id, "expired", "token invalid"
+                    s, op.account_id, AccountStatus.EXPIRED, "token invalid"
                 )
-            op.state = STATE_FAILED
-            op.cancellation_reason = REASON_TOKEN_EXPIRED
+            op.state = OutgoingState.FAILED
+            op.cancellation_reason = CancellationReason.TOKEN_EXPIRED
             op.cancellation_detail = "Mattermost-sessie verlopen"
             op.last_attempt_at = utcnow()
             op.updated_at = utcnow()
@@ -746,13 +740,13 @@ async def recover_interrupted_sends() -> None:
     opnieuw plannen'. Auto-rescheduling would risk a double-send.
     """
     async with session_scope() as s:
-        q = select(OutgoingPost).where(OutgoingPost.state == STATE_SENDING)
+        q = select(OutgoingPost).where(OutgoingPost.state == OutgoingState.SENDING)
         rows = list((await s.execute(q)).scalars().all())
         if not rows:
             return
         for op in rows:
-            op.state = STATE_FAILED
-            op.cancellation_reason = REASON_MM_FAILURE
+            op.state = OutgoingState.FAILED
+            op.cancellation_reason = CancellationReason.MM_FAILURE
             op.cancellation_detail = "onderbroken door herstart"
             op.last_error = "onderbroken door herstart"
             op.last_attempt_at = utcnow()

@@ -5,11 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from waggle.models import Card, OutgoingPost, User
-from waggle.models.outgoing_post import (
-    STATE_DRAFT,
-    STATE_SCHEDULED,
-    STATE_SENT,
-)
+from waggle.models.outgoing_post import OutgoingState
 
 
 async def _seed_card(
@@ -42,7 +38,9 @@ async def _seed_op(session, user_id: str, card: Card, *, state: str, content: st
         card_id=card.id,
         state=state,
         content=content,
-        scheduled_at=(datetime.now(UTC) + timedelta(hours=1) if state == STATE_SCHEDULED else None),
+        scheduled_at=(
+            datetime.now(UTC) + timedelta(hours=1) if state == OutgoingState.SCHEDULED else None
+        ),
     )
     session.add(op)
     await session.flush()
@@ -52,8 +50,8 @@ async def _seed_op(session, user_id: str, card: Card, *, state: str, content: st
 @pytest.mark.asyncio
 async def test_list_drafts_returns_only_drafts(logged_in_client, session, user_id) -> None:
     card = await _seed_card(session, user_id, source_id="p-drafts")
-    await _seed_op(session, user_id, card, state=STATE_DRAFT, content="concept")
-    await _seed_op(session, user_id, card, state=STATE_SCHEDULED, content="ingepland")
+    await _seed_op(session, user_id, card, state=OutgoingState.DRAFT, content="concept")
+    await _seed_op(session, user_id, card, state=OutgoingState.SCHEDULED, content="ingepland")
     await session.commit()
 
     r = await logged_in_client.get("/api/drafts")
@@ -68,7 +66,9 @@ async def test_list_drafts_is_scoped_to_the_caller(logged_in_client, session, us
     session.add(other)
     await session.flush()
     other_card = await _seed_card(session, other.id, source_id="p-other")
-    await _seed_op(session, other.id, other_card, state=STATE_DRAFT, content="van iemand anders")
+    await _seed_op(
+        session, other.id, other_card, state=OutgoingState.DRAFT, content="van iemand anders"
+    )
     await session.commit()
 
     r = await logged_in_client.get("/api/drafts")
@@ -87,12 +87,12 @@ async def test_list_drafts_includes_new_message_new_message_draft(
     Concepten page (card-attached drafts included).
     """
     card = await _seed_card(session, user_id, source_id="p-mixed")
-    await _seed_op(session, user_id, card, state=STATE_DRAFT, content="antwoord-concept")
+    await _seed_op(session, user_id, card, state=OutgoingState.DRAFT, content="antwoord-concept")
     session.add(
         OutgoingPost(
             user_id=user_id,
             card_id=None,
-            state=STATE_DRAFT,
+            state=OutgoingState.DRAFT,
             content="nieuw-bericht-concept",
             channel_id="c" * 26,
             channel_type="O",
@@ -116,8 +116,8 @@ async def test_list_drafts_includes_new_message_new_message_draft(
 @pytest.mark.asyncio
 async def test_state_everything_includes_sent(logged_in_client, session, user_id) -> None:
     card = await _seed_card(session, user_id, source_id="p-outbox")
-    await _seed_op(session, user_id, card, state=STATE_SENT, content="verzonden")
-    await _seed_op(session, user_id, card, state=STATE_SCHEDULED, content="ingepland")
+    await _seed_op(session, user_id, card, state=OutgoingState.SENT, content="verzonden")
+    await _seed_op(session, user_id, card, state=OutgoingState.SCHEDULED, content="ingepland")
     await session.commit()
 
     r = await logged_in_client.get("/api/scheduled-posts?state=everything")
@@ -128,8 +128,8 @@ async def test_state_everything_includes_sent(logged_in_client, session, user_id
 @pytest.mark.asyncio
 async def test_state_all_still_excludes_sent(logged_in_client, session, user_id) -> None:
     card = await _seed_card(session, user_id, source_id="p-outbox-all")
-    await _seed_op(session, user_id, card, state=STATE_SENT, content="verzonden")
-    await _seed_op(session, user_id, card, state=STATE_SCHEDULED, content="ingepland")
+    await _seed_op(session, user_id, card, state=OutgoingState.SENT, content="verzonden")
+    await _seed_op(session, user_id, card, state=OutgoingState.SCHEDULED, content="ingepland")
     await session.commit()
 
     r = await logged_in_client.get("/api/scheduled-posts?state=all")
@@ -141,7 +141,7 @@ async def test_state_all_still_excludes_sent(logged_in_client, session, user_id)
 async def test_state_everything_excludes_drafts(logged_in_client, session, user_id) -> None:
     """A draft is not outgoing post: it has never been sent anywhere."""
     card = await _seed_card(session, user_id, source_id="p-outbox-draft")
-    await _seed_op(session, user_id, card, state=STATE_DRAFT, content="concept")
+    await _seed_op(session, user_id, card, state=OutgoingState.DRAFT, content="concept")
     await session.commit()
 
     r = await logged_in_client.get("/api/scheduled-posts?state=everything")

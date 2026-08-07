@@ -11,11 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.base import utcnow
-from waggle.models.outgoing_post import (
-    STATE_DRAFT,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-)
+from waggle.models.outgoing_post import OutgoingState
 
 _CHAN = "channelaaaaaaaaaaaaaaaaaaaa"
 
@@ -72,7 +68,7 @@ async def test_outgoing_post_cannot_point_at_another_users_card(session, user_id
             user_id=user_id,
             card_id=other_card.id,  # someone else's card
             account_id=mine.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="hallo",
             scheduled_at=utcnow(),
         )
@@ -95,7 +91,7 @@ async def test_outgoing_post_cannot_be_sent_with_another_users_account(session, 
             user_id=user_id,
             card_id=my_card.id,
             account_id=other_account.id,  # someone else's token
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="hallo",
             scheduled_at=utcnow(),
         )
@@ -114,7 +110,7 @@ async def test_own_card_and_own_account_is_accepted(session, user_id):
         user_id=user_id,
         card_id=card.id,
         account_id=account.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="hallo",
         scheduled_at=utcnow(),
     )
@@ -135,7 +131,7 @@ async def test_scheduled_new_message_row_without_a_route_is_rejected(session, us
             card_id=None,
             account_id=None,
             channel_id=None,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="hallo",
             scheduled_at=utcnow(),
         )
@@ -153,7 +149,7 @@ async def test_scheduled_new_message_row_with_channel_and_account_is_accepted(se
         account_id=account.id,
         channel_id=_CHAN,
         channel_type="O",
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="hallo",
         scheduled_at=utcnow(),
     )
@@ -164,7 +160,7 @@ async def test_scheduled_new_message_row_with_channel_and_account_is_accepted(se
 
 async def test_new_message_draft_needs_no_route(session, user_id):
     """A draft is exempt: compose-first means the target is chosen later."""
-    op = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="wip")
+    op = OutgoingPost(user_id=user_id, card_id=None, state=OutgoingState.DRAFT, content="wip")
     session.add(op)
     await session.flush()
     assert op.id is not None
@@ -177,7 +173,7 @@ async def test_failed_new_message_row_needs_no_route(session, user_id):
         card_id=None,
         account_id=None,
         channel_id=_CHAN,
-        state=STATE_FAILED,
+        state=OutgoingState.FAILED,
         content="hallo",
         cancellation_detail="geen Mattermost-account gekoppeld",
     )
@@ -198,7 +194,7 @@ async def test_same_idempotency_key_for_one_user_is_rejected(session, user_id):
                 card_id=None,
                 account_id=account.id,
                 channel_id=_CHAN,
-                state=STATE_SCHEDULED,
+                state=OutgoingState.SCHEDULED,
                 content="hallo",
                 scheduled_at=utcnow(),
                 idempotency_key="dup-key",
@@ -218,7 +214,7 @@ async def test_same_idempotency_key_across_users_is_allowed(session, user_id):
             user_id=user_id,
             account_id=mine.id,
             channel_id=_CHAN,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="a",
             scheduled_at=utcnow(),
             idempotency_key="shared",
@@ -229,7 +225,7 @@ async def test_same_idempotency_key_across_users_is_allowed(session, user_id):
             user_id=other_id,
             account_id=theirs.id,
             channel_id=_CHAN,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="b",
             scheduled_at=utcnow(),
             idempotency_key="shared",
@@ -243,8 +239,8 @@ async def test_same_idempotency_key_across_users_is_allowed(session, user_id):
 
 
 async def test_two_new_message_drafts_for_one_user_coexist(session, user_id):
-    op1 = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="a")
-    op2 = OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="b")
+    op1 = OutgoingPost(user_id=user_id, card_id=None, state=OutgoingState.DRAFT, content="a")
+    op2 = OutgoingPost(user_id=user_id, card_id=None, state=OutgoingState.DRAFT, content="b")
     session.add(op1)
     session.add(op2)
     await session.flush()  # no IntegrityError - the singleton unique index was dropped
@@ -256,6 +252,8 @@ async def test_two_new_message_drafts_for_one_user_coexist(session, user_id):
 async def test_a_card_draft_and_a_new_message_draft_coexist(session, user_id):
     account = await _account(session, user_id, "https://mine.example.com")
     card = await _card(session, user_id, account.id, "post-mine")
-    session.add(OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_DRAFT, content="a"))
-    session.add(OutgoingPost(user_id=user_id, card_id=None, state=STATE_DRAFT, content="b"))
+    session.add(
+        OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.DRAFT, content="a")
+    )
+    session.add(OutgoingPost(user_id=user_id, card_id=None, state=OutgoingState.DRAFT, content="b"))
     await session.flush()  # the partial index only covers card_id IS NULL

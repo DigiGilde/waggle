@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from waggle.models import ConnectedAccount, OutgoingPost
-from waggle.models.outgoing_post import STATE_DRAFT, STATE_SCHEDULED
+from waggle.models.outgoing_post import OutgoingState
 from waggle.services import outgoing_files
 from waggle.services import outgoing_post_service as ops
 
@@ -80,7 +80,7 @@ async def test_create_new_message_draft_channel_target(session, user_id, monkeyp
     )
     assert op.id is not None
     assert op.card_id is None
-    assert op.state == STATE_DRAFT
+    assert op.state == OutgoingState.DRAFT
     assert (op.channel_id, op.channel_display_name, op.team_display_name) == (
         "c-1",
         "Town Square",
@@ -241,7 +241,7 @@ async def test_create_scheduled_new_message_creates_routed_row(
         session, user_id, **_new_message_kwargs(account_id=acct)
     )
     assert op.card_id is None
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert (op.account_id, op.channel_id, op.channel_type) == (acct, "c-1", "O")
 
 
@@ -289,7 +289,7 @@ async def test_create_scheduled_new_message_integrity_with_key_refetches(
     # Transient stand-in for a row a concurrent request committed; the function
     # returns it directly after the re-fetch, so it is never inserted here.
     existing = OutgoingPost(
-        id="pre-id", user_id=user_id, card_id=None, state=STATE_SCHEDULED, content="pre"
+        id="pre-id", user_id=user_id, card_id=None, state=OutgoingState.SCHEDULED, content="pre"
     )
 
     # Pre-check misses (patched None), INSERT raises IntegrityError, except-branch

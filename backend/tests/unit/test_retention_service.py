@@ -10,14 +10,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from waggle.models import Card, OutgoingPost
-from waggle.models.outgoing_post import (
-    STATE_CANCELLED,
-    STATE_DRAFT,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-    STATE_SENT,
-)
+from waggle.models.outgoing_post import OutgoingState
 
 NOW = datetime(2026, 7, 25, 12, 0, tzinfo=UTC)
 
@@ -68,7 +61,7 @@ async def test_purges_terminal_posts_past_the_cutoff(session, user_id) -> None:
     from waggle.services import retention_service
 
     card = await _make_card(session, user_id)
-    await _make_post(session, user_id, card, state=STATE_SENT, age_days=100)
+    await _make_post(session, user_id, card, state=OutgoingState.SENT, age_days=100)
 
     count, refs = await retention_service.purge_finished_posts(session, user_id, 90, NOW)
 
@@ -81,7 +74,7 @@ async def test_spares_a_terminal_post_inside_the_cutoff(session, user_id) -> Non
     from waggle.services import retention_service
 
     card = await _make_card(session, user_id)
-    await _make_post(session, user_id, card, state=STATE_CANCELLED, age_days=89)
+    await _make_post(session, user_id, card, state=OutgoingState.CANCELLED, age_days=89)
 
     count, _ = await retention_service.purge_finished_posts(session, user_id, 90, NOW)
 
@@ -94,7 +87,7 @@ async def test_spares_a_terminal_post_exactly_at_the_cutoff(session, user_id) ->
     from waggle.services import retention_service
 
     card = await _make_card(session, user_id)
-    await _make_post(session, user_id, card, state=STATE_CANCELLED, age_days=90)
+    await _make_post(session, user_id, card, state=OutgoingState.CANCELLED, age_days=90)
 
     count, _ = await retention_service.purge_finished_posts(session, user_id, 90, NOW)
 
@@ -106,7 +99,7 @@ async def test_never_purges_a_draft_however_old(session, user_id) -> None:
     from waggle.services import retention_service
 
     card = await _make_card(session, user_id)
-    await _make_post(session, user_id, card, state=STATE_DRAFT, age_days=4000)
+    await _make_post(session, user_id, card, state=OutgoingState.DRAFT, age_days=4000)
 
     count, _ = await retention_service.purge_finished_posts(session, user_id, 30, NOW)
 
@@ -122,7 +115,7 @@ async def test_returns_the_refs_of_purged_posts(session, user_id) -> None:
         session,
         user_id,
         card,
-        state=STATE_FAILED,
+        state=OutgoingState.FAILED,
         age_days=100,
         files=[{"ref": "abc", "name": "a.txt", "mime": "text/plain", "size": 1}],
     )
@@ -143,7 +136,7 @@ async def test_never_purges_another_users_finished_post(session, user_id) -> Non
         session,
         other_user_id,
         card,
-        state=STATE_SENT,
+        state=OutgoingState.SENT,
         age_days=100,
         files=[{"ref": "theirs", "name": "t.txt", "mime": "text/plain", "size": 1}],
     )
@@ -272,7 +265,7 @@ async def test_collects_refs_of_posts_cascading_with_the_card(session, user_id) 
         session,
         user_id,
         card,
-        state=STATE_SENT,
+        state=OutgoingState.SENT,
         age_days=1,
         files=[{"ref": "casc", "name": "c.txt", "mime": "text/plain", "size": 1}],
     )
@@ -284,7 +277,9 @@ async def test_collects_refs_of_posts_cascading_with_the_card(session, user_id) 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", [STATE_DRAFT, STATE_SCHEDULED, STATE_SENDING])
+@pytest.mark.parametrize(
+    "state", [OutgoingState.DRAFT, OutgoingState.SCHEDULED, OutgoingState.SENDING]
+)
 async def test_spares_a_completed_card_carrying_a_live_outgoing_post(
     session, user_id, state
 ) -> None:
@@ -321,7 +316,7 @@ async def test_a_live_post_spares_the_card_but_not_its_terminal_siblings_refs(
         session,
         user_id,
         card,
-        state=STATE_DRAFT,
+        state=OutgoingState.DRAFT,
         age_days=4000,
         files=[{"ref": "live", "name": "l.txt", "mime": "text/plain", "size": 1}],
     )
@@ -329,7 +324,7 @@ async def test_a_live_post_spares_the_card_but_not_its_terminal_siblings_refs(
         session,
         user_id,
         card,
-        state=STATE_SENT,
+        state=OutgoingState.SENT,
         age_days=100,
         files=[{"ref": "gone", "name": "g.txt", "mime": "text/plain", "size": 1}],
     )
@@ -356,7 +351,7 @@ async def test_never_purges_another_users_completed_card(session, user_id) -> No
         session,
         other_user_id,
         card,
-        state=STATE_SENT,
+        state=OutgoingState.SENT,
         age_days=100,
         files=[{"ref": "theirs", "name": "t.txt", "mime": "text/plain", "size": 1}],
     )

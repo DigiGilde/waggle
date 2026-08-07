@@ -711,7 +711,7 @@ async def test_orphan_file_sweep_reaps_only_old_unreferenced_refs(
     from waggle.config import get_settings
     from waggle.db import get_engine, get_session_factory, reset_engine_for_tests
     from waggle.models import Base, Card, OutgoingPost, User
-    from waggle.models.outgoing_post import STATE_DRAFT
+    from waggle.models.outgoing_post import OutgoingState
     from waggle.services import outgoing_files
 
     monkeypatch.setenv("WAGGLE_DATA_DIR", str(tmp_path))
@@ -747,7 +747,7 @@ async def test_orphan_file_sweep_reaps_only_old_unreferenced_refs(
             OutgoingPost(
                 user_id=user.id,
                 card_id=card.id,
-                state=STATE_DRAFT,
+                state=OutgoingState.DRAFT,
                 content="draft",
                 files=[{"ref": held.ref, "name": "held.txt", "mime": "text/plain", "size": 4}],
             )

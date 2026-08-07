@@ -45,12 +45,8 @@ from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
 from waggle.models.outgoing_post import (
-    REASON_MM_FAILURE,
-    REASON_TOKEN_EXPIRED,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-    STATE_SENT,
+    CancellationReason,
+    OutgoingState,
 )
 from waggle.services import outgoing_files, scheduled_runner
 
@@ -169,7 +165,7 @@ async def _seed_op(session, card, **kwargs) -> OutgoingPost:
         card_id=card.id,
         user_id=card.user_id,
         account_id=card.account_id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="msg",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
         sequence=0,
@@ -356,23 +352,23 @@ async def test_group_rows_separates_rows_with_different_accounts(shared_session,
 async def test_mark_all_failed_only_flips_sending_rows(shared_session, user_id) -> None:
     """Cover lines 187-197: helper is unused in production but reachable."""
     card = await _seed_card(shared_session, user_id)
-    op_sending = await _seed_op(shared_session, card, state=STATE_SENDING, content="a")
-    op_scheduled = await _seed_op(shared_session, card, state=STATE_SCHEDULED, content="b")
+    op_sending = await _seed_op(shared_session, card, state=OutgoingState.SENDING, content="a")
+    op_scheduled = await _seed_op(shared_session, card, state=OutgoingState.SCHEDULED, content="b")
     await shared_session.commit()
 
     await scheduled_runner._mark_all_failed(
         [op_sending.id, op_scheduled.id, uuid.uuid4()],
-        "reason-x",
+        CancellationReason.MM_FAILURE,
         "detail-x",
     )
 
     await shared_session.refresh(op_sending)
     await shared_session.refresh(op_scheduled)
-    assert op_sending.state == STATE_FAILED
-    assert op_sending.cancellation_reason == "reason-x"
+    assert op_sending.state == OutgoingState.FAILED
+    assert op_sending.cancellation_reason == CancellationReason.MM_FAILURE
     assert op_sending.cancellation_detail == "detail-x"
     # Non-sending row left alone.
-    assert op_scheduled.state == STATE_SCHEDULED
+    assert op_scheduled.state == OutgoingState.SCHEDULED
 
 
 # ---------- _process_one early-returns ------------------------------------
@@ -383,7 +379,7 @@ async def test_process_one_no_channel_id_marks_failed(
     user_id,
     monkeypatch,
 ) -> None:
-    """source_data missing channel_id -> _settle_failed via REASON_MM_FAILURE
+    """source_data missing channel_id -> _settle_failed via CancellationReason.MM_FAILURE
     (lines 219-220)."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, source_data={}, account_id=account.id)
@@ -393,8 +389,8 @@ async def test_process_one_no_channel_id_marks_failed(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.MM_FAILURE
     assert "kanaal" in (op.cancellation_detail or "")
 
 
@@ -410,17 +406,17 @@ async def test_process_one_returns_when_op_not_in_sending(
     """
     await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id)
-    op = await _seed_op(shared_session, card, state=STATE_SCHEDULED)
+    op = await _seed_op(shared_session, card, state=OutgoingState.SCHEDULED)
     await shared_session.commit()
 
     class _DummyClient:  # type: ignore[no-untyped-def]
         pass
 
-    # Should be a no-op since op.state != STATE_SENDING.
+    # Should be a no-op since op.state != OutgoingState.SENDING.
     await scheduled_runner._process_one(_DummyClient(), card.id, op.id)
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
 
 
 async def test_process_one_returns_when_card_missing(
@@ -431,7 +427,7 @@ async def test_process_one_returns_when_card_missing(
     """Cover line 210: card is None mid-tick (deleted between phase 1 and 2)."""
     await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id)
-    op = await _seed_op(shared_session, card, state=STATE_SENDING)
+    op = await _seed_op(shared_session, card, state=OutgoingState.SENDING)
     await shared_session.commit()
     cid = card.id
     op_id = op.id
@@ -484,8 +480,8 @@ async def test_abort_check_token_invalid_marks_failed(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 async def test_abort_check_generic_error_retries(
@@ -518,7 +514,7 @@ async def test_abort_check_generic_error_retries(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
 
 
@@ -547,8 +543,8 @@ async def test_file_upload_token_invalid(shared_session, user_id, monkeypatch) -
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 async def test_file_upload_missing_on_disk(shared_session, user_id, monkeypatch) -> None:
@@ -571,8 +567,8 @@ async def test_file_upload_missing_on_disk(shared_session, user_id, monkeypatch)
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.MM_FAILURE
     assert "lokaal bestand" in (op.cancellation_detail or "")
 
 
@@ -598,7 +594,7 @@ async def test_file_upload_mm_error_retries(shared_session, user_id, monkeypatch
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
 
 
@@ -660,7 +656,7 @@ async def test_file_upload_reuses_existing_mm_file_id(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT, (op.last_error, op.cancellation_detail)
+    assert op.state == OutgoingState.SENT, (op.last_error, op.cancellation_detail)
     assert captured["file_ids"] == ["already-uploaded"]
 
 
@@ -706,7 +702,7 @@ async def test_file_upload_not_repeated_after_post_retry(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert uploads["n"] == 1
     assert op.files[0]["mm_file_id"] == "mm-c-1"  # memo persisted for the retry
 
@@ -735,7 +731,7 @@ async def test_file_upload_not_repeated_after_post_retry(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT, (op.last_error, op.cancellation_detail)
+    assert op.state == OutgoingState.SENT, (op.last_error, op.cancellation_detail)
     assert uploads["n"] == 1  # no re-upload on the retry
     assert captured["file_ids"] == ["mm-c-1"]
 
@@ -802,7 +798,7 @@ async def test_file_upload_skips_entry_without_ref(shared_session, user_id, monk
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert captured["file_ids"] == []
 
 
@@ -826,8 +822,8 @@ async def test_resolve_thread_root_token_invalid(shared_session, user_id, monkey
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 async def test_resolve_thread_root_generic_error_retries(
@@ -849,7 +845,7 @@ async def test_resolve_thread_root_generic_error_retries(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
 
 
@@ -904,7 +900,7 @@ async def test_resolve_thread_root_fetch_and_persist(
 
     await shared_session.refresh(op)
     await shared_session.refresh(card)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert captured["root_id"] == "root-x"
     assert card.thread_root_id == "root-x"
 
@@ -957,7 +953,7 @@ async def test_resolve_thread_root_falls_back_to_source_id_when_no_root_in_order
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert captured["root_id"] == "my-source-id"
 
 
@@ -1032,7 +1028,7 @@ async def test_create_post_generic_exception_retries(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
     assert "connection reset" in (op.last_error or "") or op.last_error  # sanitized
 
@@ -1104,7 +1100,7 @@ async def test_settle_sent_skips_files_without_ref(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert deleted == []
 
 
@@ -1123,7 +1119,7 @@ async def test_patch_peer_baselines_idempotent_when_post_id_already_present(
     peer = await _seed_op(
         shared_session,
         card,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="peer",
         abort_on_thread_change=True,
         thread_baseline={
@@ -1133,7 +1129,7 @@ async def test_patch_peer_baselines_idempotent_when_post_id_already_present(
             "reply_update_at_ms": [42],
         },
     )
-    sender = await _seed_op(shared_session, card, state=STATE_SENDING, content="sender")
+    sender = await _seed_op(shared_session, card, state=OutgoingState.SENDING, content="sender")
     await shared_session.commit()
 
     async with session_scope() as s:
@@ -1201,14 +1197,14 @@ async def test_mark_card_done_inbox_already_completed(shared_session, user_id) -
 async def test_handle_token_invalid_skips_op_not_in_sending(shared_session, user_id) -> None:
     """Cover line 468: op state already not 'sending'."""
     card = await _seed_card(shared_session, user_id)
-    op = await _seed_op(shared_session, card, state=STATE_SCHEDULED)
+    op = await _seed_op(shared_session, card, state=OutgoingState.SCHEDULED)
     await shared_session.commit()
 
     await scheduled_runner._handle_token_invalid([op.id, uuid.uuid4()])
 
     await shared_session.refresh(op)
-    # Untouched because op.state != STATE_SENDING.
-    assert op.state == STATE_SCHEDULED
+    # Untouched because op.state != OutgoingState.SENDING.
+    assert op.state == OutgoingState.SCHEDULED
 
 
 # ---------- _detect_thread_change extra branches ---------------------------
@@ -1417,14 +1413,16 @@ async def test_handle_token_invalid_op_without_account_id(
     """A SENDING op with no account_id (legacy row) still fails cleanly; the
     account-marking is skipped (the `if op.account_id` falsy branch)."""
     card = await _seed_card(shared_session, user_id, source_id="legacy-card")
-    op = await _seed_op(shared_session, card, state=STATE_SENDING, content="x", account_id=None)
+    op = await _seed_op(
+        shared_session, card, state=OutgoingState.SENDING, content="x", account_id=None
+    )
     await shared_session.commit()
 
     await scheduled_runner._handle_token_invalid([op.id])
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
@@ -1439,7 +1437,6 @@ async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
     unconditionally would take the draft's attachment with it - the exact bug wipe_done
     was hardened against. _settle_sent must route through _delete_orphan_refs.
     """
-    from waggle.models.outgoing_post import STATE_DRAFT
 
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
@@ -1459,7 +1456,7 @@ async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
         card_id=card.id,
         user_id=user_id,
         account_id=account.id,
-        state=STATE_DRAFT,
+        state=OutgoingState.DRAFT,
         content="draft with attachment",
         files=[shared_file],
     )
@@ -1492,7 +1489,7 @@ async def test_settle_sent_keeps_a_ref_that_a_live_draft_still_shares(
 
     # The scheduled row sent, and the shared file is still on disk for the draft.
     await shared_session.refresh(scheduled)
-    assert scheduled.state == STATE_SENT
+    assert scheduled.state == OutgoingState.SENT
     assert outgoing_files.stat_ref(stored.ref, user_id).name == "shared.txt"
 
 
@@ -1507,7 +1504,7 @@ async def test_process_one_skips_when_card_deleted_but_row_survives(
 
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)
-    op = await _seed_op(shared_session, card, state=STATE_SENDING)
+    op = await _seed_op(shared_session, card, state=OutgoingState.SENDING)
     await shared_session.commit()
 
     async with fk_checks_disabled(shared_session):
@@ -1519,7 +1516,7 @@ async def test_process_one_skips_when_card_deleted_but_row_survives(
 
     await scheduled_runner._process_one(_DummyClient(), card.id, op.id)
     await shared_session.refresh(op)
-    assert op.state == STATE_SENDING  # untouched
+    assert op.state == OutgoingState.SENDING  # untouched
 
 
 async def test_new_message_row_is_sent_using_its_own_channel(
@@ -1534,7 +1531,7 @@ async def test_new_message_row_is_sent_using_its_own_channel(
         account_id=account.id,
         channel_id="c" * 26,
         channel_type="O",
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="nieuw bericht",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
         sequence=0,
@@ -1566,6 +1563,6 @@ async def test_new_message_row_is_sent_using_its_own_channel(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert captured["channel_id"] == "c" * 26  # from the row, not a card
     assert captured["root_id"] is None  # new-message: not a reply, no thread root

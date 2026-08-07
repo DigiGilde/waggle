@@ -20,14 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models import Card, OutgoingPost
 from ..models.base import utcnow
 from ..models.outgoing_post import (
-    REASON_USER,
-    STATE_CANCELLED,
-    STATE_DRAFT,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-    STATE_SENT,
     TERMINAL_STATES,
+    CancellationReason,
+    ChannelType,
+    OutgoingState,
 )
 from ..schemas.outgoing_post import OutgoingFileRef
 from . import outgoing_files
@@ -110,7 +106,7 @@ async def get_draft(
     q = select(OutgoingPost).where(
         OutgoingPost.user_id == user_id,
         OutgoingPost.card_id == card_id,
-        OutgoingPost.state == STATE_DRAFT,
+        OutgoingPost.state == OutgoingState.DRAFT,
     )
     return (await session.execute(q)).scalar_one_or_none()
 
@@ -119,7 +115,7 @@ async def list_drafts(session: AsyncSession, user_id: uuid.UUID) -> list[Outgoin
     """Every draft this user owns, newest edit first."""
     q = (
         select(OutgoingPost)
-        .where(OutgoingPost.user_id == user_id, OutgoingPost.state == STATE_DRAFT)
+        .where(OutgoingPost.user_id == user_id, OutgoingPost.state == OutgoingState.DRAFT)
         .order_by(OutgoingPost.updated_at.desc())
     )
     return list((await session.execute(q)).scalars().all())
@@ -162,7 +158,7 @@ async def upsert_draft(
         user_id=user_id,
         card_id=card_id,
         account_id=await _card_account_id(session, user_id, card_id),
-        state=STATE_DRAFT,
+        state=OutgoingState.DRAFT,
         content=content,
         files=_file_entries_from_refs(file_refs, user_id) if file_refs else [],
     )
@@ -193,7 +189,7 @@ async def get_new_message_draft_by_id(
         OutgoingPost.id == draft_id,
         OutgoingPost.user_id == user_id,
         OutgoingPost.card_id.is_(None),
-        OutgoingPost.state == STATE_DRAFT,
+        OutgoingPost.state == OutgoingState.DRAFT,
     )
     return (await session.execute(q)).scalar_one_or_none()
 
@@ -213,7 +209,7 @@ def _apply_new_message_draft(
     op.content = content
     op.account_id = account_id
     op.channel_id = channel_id
-    op.channel_type = channel_type
+    op.channel_type = ChannelType(channel_type) if channel_type is not None else None
     op.channel_display_name = channel_display_name
     op.team_display_name = team_display_name
     op.dm_user_id = dm_user_id
@@ -240,10 +236,10 @@ async def create_new_message_draft(
         user_id=user_id,
         card_id=None,
         account_id=account_id,
-        state=STATE_DRAFT,
+        state=OutgoingState.DRAFT,
         content=content,
         channel_id=channel_id,
-        channel_type=channel_type,
+        channel_type=ChannelType(channel_type) if channel_type is not None else None,
         channel_display_name=channel_display_name,
         team_display_name=team_display_name,
         dm_user_id=dm_user_id,
@@ -341,7 +337,7 @@ async def create_scheduled(
         user_id=user_id,
         card_id=card_id,
         account_id=await _card_account_id(session, user_id, card_id),
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content=content,
         scheduled_at=_ensure_utc(scheduled_at),
         sequence=sequence,
@@ -417,10 +413,10 @@ async def create_scheduled_new_message(
         card_id=None,
         account_id=account_id,
         channel_id=channel_id,
-        channel_type=channel_type,
+        channel_type=ChannelType(channel_type) if channel_type is not None else None,
         channel_display_name=channel_display_name,
         team_display_name=team_display_name,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content=content,
         scheduled_at=_ensure_utc(scheduled_at),
         sequence=sequence,
@@ -447,7 +443,7 @@ async def list_scheduled_for_card(
     conds = [
         OutgoingPost.user_id == user_id,
         OutgoingPost.card_id == card_id,
-        OutgoingPost.state != STATE_DRAFT,
+        OutgoingPost.state != OutgoingState.DRAFT,
     ]
     if not include_terminal:
         conds.append(OutgoingPost.state.notin_(TERMINAL_STATES))
@@ -470,20 +466,27 @@ async def list_all_scheduled(
     - 'everything': every non-draft state, sent included
     - 'all' / None: scheduled + sending + cancelled + failed (no sent, no draft)
     """
-    conds = [OutgoingPost.user_id == user_id, OutgoingPost.state != STATE_DRAFT]
+    conds = [OutgoingPost.user_id == user_id, OutgoingPost.state != OutgoingState.DRAFT]
     if state_filter == "pending":
-        conds.append(OutgoingPost.state.in_({STATE_SCHEDULED, STATE_SENDING}))
-    elif state_filter == STATE_CANCELLED:
-        conds.append(OutgoingPost.state == STATE_CANCELLED)
-    elif state_filter == STATE_FAILED:
-        conds.append(OutgoingPost.state == STATE_FAILED)
-    elif state_filter == STATE_SENT:
-        conds.append(OutgoingPost.state == STATE_SENT)
+        conds.append(OutgoingPost.state.in_({OutgoingState.SCHEDULED, OutgoingState.SENDING}))
+    elif state_filter == OutgoingState.CANCELLED:
+        conds.append(OutgoingPost.state == OutgoingState.CANCELLED)
+    elif state_filter == OutgoingState.FAILED:
+        conds.append(OutgoingPost.state == OutgoingState.FAILED)
+    elif state_filter == OutgoingState.SENT:
+        conds.append(OutgoingPost.state == OutgoingState.SENT)
     elif state_filter == "everything":
         pass  # every non-draft state; the base condition already excludes drafts
     else:
         conds.append(
-            OutgoingPost.state.in_({STATE_SCHEDULED, STATE_SENDING, STATE_CANCELLED, STATE_FAILED})
+            OutgoingPost.state.in_(
+                {
+                    OutgoingState.SCHEDULED,
+                    OutgoingState.SENDING,
+                    OutgoingState.CANCELLED,
+                    OutgoingState.FAILED,
+                }
+            )
         )
     q = (
         select(OutgoingPost)
@@ -517,11 +520,11 @@ async def cancel_scheduled(
     op = await get_scheduled(session, user_id, op_id)
     if op is None:
         raise ScheduledPostNotFoundError(op_id)
-    if op.state == STATE_SENDING:
+    if op.state == OutgoingState.SENDING:
         raise ScheduledPostLockedError(op_id)
-    if op.state == STATE_SCHEDULED:
-        op.state = STATE_CANCELLED
-        op.cancellation_reason = REASON_USER
+    if op.state == OutgoingState.SCHEDULED:
+        op.state = OutgoingState.CANCELLED
+        op.cancellation_reason = CancellationReason.USER
         op.cancellation_detail = None
         op.updated_at = utcnow()
         await session.flush()
@@ -542,7 +545,7 @@ async def patch_scheduled(
     op = await get_scheduled(session, user_id, op_id)
     if op is None:
         raise ScheduledPostNotFoundError(op_id)
-    if op.state == STATE_SENDING:
+    if op.state == OutgoingState.SENDING:
         raise ScheduledPostLockedError(op_id)
     if op.state in TERMINAL_STATES:
         raise ScheduledPostLockedError(op_id)
@@ -572,9 +575,9 @@ async def schedule_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UU
     op = await get_scheduled(session, user_id, op_id)
     if op is None:
         raise ScheduledPostNotFoundError(op_id)
-    if op.state == STATE_SENDING:
+    if op.state == OutgoingState.SENDING:
         raise ScheduledPostLockedError(op_id)
-    if op.state == STATE_SCHEDULED:
+    if op.state == OutgoingState.SCHEDULED:
         op.scheduled_at = utcnow() - timedelta(seconds=1)
         op.updated_at = utcnow()
         await session.flush()
@@ -693,11 +696,13 @@ def to_files_schema(op: OutgoingPost) -> list[OutgoingFileRef]:
 
 def to_card_summary(rows: list[OutgoingPost]) -> dict[str, Any]:
     """Aggregate card-level stats for the CardRead payload (badge data)."""
-    has_draft = any(r.state == STATE_DRAFT for r in rows)
-    pending_count = sum(1 for r in rows if r.state in {STATE_SCHEDULED, STATE_SENDING})
+    has_draft = any(r.state == OutgoingState.DRAFT for r in rows)
+    pending_count = sum(
+        1 for r in rows if r.state in {OutgoingState.SCHEDULED, OutgoingState.SENDING}
+    )
     next_at = None
     scheduled_ats = [
-        t for r in rows if r.state == STATE_SCHEDULED and (t := r.scheduled_at) is not None
+        t for r in rows if r.state == OutgoingState.SCHEDULED and (t := r.scheduled_at) is not None
     ]
     if scheduled_ats:
         next_at = min(scheduled_ats)

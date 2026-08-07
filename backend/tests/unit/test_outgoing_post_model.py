@@ -6,10 +6,8 @@ from sqlalchemy.exc import IntegrityError
 from waggle.models import Card, OutgoingPost, User
 from waggle.models.base import utcnow
 from waggle.models.outgoing_post import (
-    REASON_USER,
-    STATE_DRAFT,
-    STATE_SCHEDULED,
-    STATE_SENT,
+    CancellationReason,
+    OutgoingState,
 )
 
 _user_counter = 0
@@ -52,7 +50,7 @@ async def test_create_draft_default_state(session):
     session.add(op)
     await session.commit()
     await session.refresh(op)
-    assert op.state == STATE_DRAFT
+    assert op.state == OutgoingState.DRAFT
     assert op.scheduled_at is None
     assert op.sequence == 0
     assert op.files == []
@@ -64,11 +62,15 @@ async def test_create_draft_default_state(session):
 @pytest.mark.asyncio
 async def test_unique_draft_per_card_index(session):
     card = await _seed_card(session)
-    session.add(OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_DRAFT, content="a"))
+    session.add(
+        OutgoingPost(card_id=card.id, user_id=card.user_id, state=OutgoingState.DRAFT, content="a")
+    )
     await session.commit()
 
     # Adding a second draft for the same card violates the partial unique index.
-    session.add(OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_DRAFT, content="b"))
+    session.add(
+        OutgoingPost(card_id=card.id, user_id=card.user_id, state=OutgoingState.DRAFT, content="b")
+    )
     with pytest.raises(IntegrityError):
         await session.commit()
     await session.rollback()
@@ -87,7 +89,7 @@ async def test_multiple_scheduled_per_card_allowed(session):
             OutgoingPost(
                 card_id=card.id,
                 user_id=card.user_id,
-                state=STATE_SCHEDULED,
+                state=OutgoingState.SCHEDULED,
                 content=f"msg {seq}",
                 scheduled_at=soon,
                 sequence=seq,
@@ -104,7 +106,7 @@ async def test_idempotency_key_dedupe(session):
         OutgoingPost(
             card_id=card.id,
             user_id=card.user_id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="x",
             idempotency_key="k1",
         )
@@ -115,7 +117,7 @@ async def test_idempotency_key_dedupe(session):
         OutgoingPost(
             card_id=card.id,
             user_id=card.user_id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="dup",
             idempotency_key="k1",
         )
@@ -131,25 +133,27 @@ async def test_cancelled_with_reason(session):
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
     )
     session.add(op)
     await session.commit()
 
     op.state = "cancelled"
-    op.cancellation_reason = REASON_USER
+    op.cancellation_reason = CancellationReason.USER
     op.cancellation_detail = "user clicked cancel"
     await session.commit()
     await session.refresh(op)
-    assert op.cancellation_reason == REASON_USER
+    assert op.cancellation_reason == CancellationReason.USER
 
 
 @pytest.mark.asyncio
 async def test_card_cascade_delete_removes_outgoing(session):
     card = await _seed_card(session)
     session.add(OutgoingPost(card_id=card.id, user_id=card.user_id, content="x"))
-    session.add(OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_SENT, content="y"))
+    session.add(
+        OutgoingPost(card_id=card.id, user_id=card.user_id, state=OutgoingState.SENT, content="y")
+    )
     await session.commit()
 
     await session.delete(card)

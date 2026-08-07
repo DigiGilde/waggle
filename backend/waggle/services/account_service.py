@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..crypto import encrypt_token
 from ..models import ConnectedAccount, OutgoingPost, User
+from ..models.account import AccountStatus
 from ..models.base import utcnow
 
 
@@ -83,7 +84,7 @@ async def create_account(
         base_url=base_url,
         token_encrypted=encrypt_token(token, secret_key),
         meta=meta,
-        status="ok",
+        status=AccountStatus.OK,
         last_verified_at=now,
     )
     session.add(account)
@@ -102,7 +103,7 @@ async def replace_token(
     now = utcnow()
     account.token_encrypted = encrypt_token(token, secret_key)
     account.meta = meta
-    account.status = "ok"
+    account.status = AccountStatus.OK
     account.status_detail = None
     account.last_verified_at = now
     account.consecutive_sync_failures = 0
@@ -169,7 +170,7 @@ async def mark_account_status(
     status: str,
     detail: str | None = None,
 ) -> None:
-    account.status = status
+    account.status = AccountStatus(status)
     account.status_detail = detail
     account.updated_at = utcnow()
     await session.flush()
@@ -252,6 +253,6 @@ async def list_due_accounts(session: AsyncSession) -> list[ConnectedAccount]:
     """
     q = select(ConnectedAccount).where(
         ConnectedAccount.next_sync_at.is_(None) | (ConnectedAccount.next_sync_at <= utcnow()),
-        ConnectedAccount.status == "ok",
+        ConnectedAccount.status == AccountStatus.OK,
     )
     return list((await session.execute(q)).scalars().all())

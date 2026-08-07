@@ -6,12 +6,7 @@ from devtools.dev_seed import _assert_safe_target, _seed_into
 from waggle.config import DEV_SYNTHETIC_OIDC_SUB
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.base import utcnow
-from waggle.models.outgoing_post import (
-    STATE_CANCELLED,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-)
+from waggle.models.outgoing_post import OutgoingState
 
 
 class _FakeSettings:
@@ -106,10 +101,10 @@ async def test_seed_into_happy_path(session):
         .all()
     )
     states = {p.state for p in posts}
-    assert STATE_SCHEDULED in states
-    assert STATE_SENDING in states
-    assert STATE_FAILED in states
-    assert STATE_CANCELLED in states
+    assert OutgoingState.SCHEDULED in states
+    assert OutgoingState.SENDING in states
+    assert OutgoingState.FAILED in states
+    assert OutgoingState.CANCELLED in states
 
 
 async def test_seed_into_idempotent(session):

@@ -10,12 +10,8 @@ from sqlalchemy import select
 from waggle.config import get_settings
 from waggle.models import Card, OutgoingPost
 from waggle.models.outgoing_post import (
-    REASON_USER,
-    STATE_CANCELLED,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENDING,
-    STATE_SENT,
+    CancellationReason,
+    OutgoingState,
 )
 
 
@@ -129,7 +125,7 @@ async def test_create_scheduled_post_happy_path(logged_in_client: AsyncClient, s
     assert r.status_code == 201, r.text
     payload = r.json()
     assert payload["card_id"] == str(card.id)
-    assert payload["state"] == STATE_SCHEDULED
+    assert payload["state"] == OutgoingState.SCHEDULED
     assert payload["content"] == "morgen 09:00 reactie"
 
 
@@ -191,7 +187,7 @@ async def test_idempotency_key_dedupe(logged_in_client: AsyncClient, session, us
 
     # Only one row in DB.
     rows = (await session.execute(select(OutgoingPost))).scalars().all()
-    assert sum(1 for r in rows if r.state == STATE_SCHEDULED) == 1
+    assert sum(1 for r in rows if r.state == OutgoingState.SCHEDULED) == 1
 
 
 @pytest.mark.asyncio
@@ -274,8 +270,8 @@ async def test_cancel_scheduled_returns_204_and_marks_cancelled(
 
     op = await session.get(OutgoingPost, op_id)
     await session.refresh(op)
-    assert op.state == STATE_CANCELLED
-    assert op.cancellation_reason == REASON_USER
+    assert op.state == OutgoingState.CANCELLED
+    assert op.cancellation_reason == CancellationReason.USER
 
 
 @pytest.mark.asyncio
@@ -284,7 +280,7 @@ async def test_cancel_returns_410_when_sending(logged_in_client: AsyncClient, se
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
-        state=STATE_SENDING,
+        state=OutgoingState.SENDING,
         content="x",
         scheduled_at=datetime.now(UTC),
     )
@@ -331,7 +327,7 @@ async def test_patch_410_when_sending(logged_in_client: AsyncClient, session, us
     op = OutgoingPost(
         card_id=card.id,
         user_id=card.user_id,
-        state=STATE_SENDING,
+        state=OutgoingState.SENDING,
         content="x",
     )
     session.add(op)
@@ -372,19 +368,25 @@ async def test_wipe_done_removes_terminal_only(logged_in_client: AsyncClient, se
         OutgoingPost(
             card_id=card.id,
             user_id=card.user_id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="active",
             scheduled_at=datetime.now(UTC) + timedelta(hours=1),
         )
     )
     session.add(
-        OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_CANCELLED, content="dead-1")
+        OutgoingPost(
+            card_id=card.id, user_id=card.user_id, state=OutgoingState.CANCELLED, content="dead-1"
+        )
     )
     session.add(
-        OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_SENT, content="dead-2")
+        OutgoingPost(
+            card_id=card.id, user_id=card.user_id, state=OutgoingState.SENT, content="dead-2"
+        )
     )
     session.add(
-        OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_FAILED, content="dead-3")
+        OutgoingPost(
+            card_id=card.id, user_id=card.user_id, state=OutgoingState.FAILED, content="dead-3"
+        )
     )
     await session.commit()
 
@@ -394,13 +396,15 @@ async def test_wipe_done_removes_terminal_only(logged_in_client: AsyncClient, se
 
     rows = (await session.execute(select(OutgoingPost))).scalars().all()
     assert len(rows) == 1
-    assert rows[0].state == STATE_SCHEDULED
+    assert rows[0].state == OutgoingState.SCHEDULED
 
 
 @pytest.mark.asyncio
 async def test_send_now_410_when_sending(logged_in_client: AsyncClient, session, user_id):
     card = await _seed_card(session, user_id)
-    op = OutgoingPost(card_id=card.id, user_id=card.user_id, state=STATE_SENDING, content="x")
+    op = OutgoingPost(
+        card_id=card.id, user_id=card.user_id, state=OutgoingState.SENDING, content="x"
+    )
     session.add(op)
     await session.commit()
 

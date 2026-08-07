@@ -19,13 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api import problems
 from ..models import Card, ConnectedAccount, OutgoingPost
-from ..models.outgoing_post import (
-    REASON_SCHEDULE_EXPIRED,
-    REASON_TOKEN_EXPIRED,
-    STATE_DRAFT,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-)
+from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
 from ..schemas.portable_data import (
     Bundle,
     CardCounts,
@@ -118,7 +112,7 @@ async def compute_diff(
                 await session.execute(
                     select(OutgoingPost).where(
                         OutgoingPost.user_id == user_id,
-                        OutgoingPost.state == "draft",
+                        OutgoingPost.state == OutgoingState.DRAFT,
                     )
                 )
             )
@@ -130,7 +124,7 @@ async def compute_diff(
                 await session.execute(
                     select(OutgoingPost).where(
                         OutgoingPost.user_id == user_id,
-                        OutgoingPost.state == "scheduled",
+                        OutgoingPost.state == OutgoingState.SCHEDULED,
                     )
                 )
             )
@@ -150,7 +144,7 @@ async def compute_diff(
         # unroutable - keep the "added" count in step with what actually lands.
         # A new-message draft may lack a channel (DM target or no target yet).
         def _targetless(p) -> bool:
-            return p.card_id is None and p.channel_id is None and p.state != STATE_DRAFT
+            return p.card_id is None and p.channel_id is None and p.state != OutgoingState.DRAFT
 
         bundle_drafts = [
             p for p in bundle.data.outgoing_posts if p.state == "draft" and not _targetless(p)
@@ -200,7 +194,7 @@ async def compute_diff(
                 # _insert drops it, so it must not count as "added" here either
                 # (spec: keep the preview count and the insert in step). A draft
                 # may lack a channel. Otherwise dedup on the new-message key.
-                if p.channel_id is None and p.state != STATE_DRAFT:
+                if p.channel_id is None and p.state != OutgoingState.DRAFT:
                     return True
                 return _new_message_key(p) in existing_new_message
             if p.card_id not in bundle_to_existing_db_id:
@@ -208,7 +202,7 @@ async def compute_diff(
             db_card_id = bundle_to_existing_db_id[p.card_id]
             # One draft per card (ux_outgoing_one_draft_per_card): the existing
             # draft wins, like merge keeps existing card data.
-            if p.state == STATE_DRAFT and db_card_id in cards_with_draft:
+            if p.state == OutgoingState.DRAFT and db_card_id in cards_with_draft:
                 return True
             return (db_card_id, _norm_dt(p.scheduled_at), p.content) in existing_card_keys
 
@@ -512,7 +506,7 @@ async def _cards_with_draft(session: AsyncSession, user_id: uuid.UUID) -> set[uu
             select(OutgoingPost.card_id).where(
                 OutgoingPost.user_id == user_id,
                 OutgoingPost.card_id.is_not(None),
-                OutgoingPost.state == STATE_DRAFT,
+                OutgoingPost.state == OutgoingState.DRAFT,
             )
         )
     ).all()
@@ -580,7 +574,7 @@ async def _insert_outgoing_posts(
                 in existing_card_keys
             ):
                 continue
-            if record.state == STATE_DRAFT:
+            if record.state == OutgoingState.DRAFT:
                 if new_card_id in cards_with_draft:
                     continue
                 cards_with_draft.add(new_card_id)
@@ -590,7 +584,7 @@ async def _insert_outgoing_posts(
                     user_id=user_id,
                     card_id=new_card_id,
                     account_id=card_account.get(new_card_id),
-                    state=record.state,
+                    state=OutgoingState(record.state),
                     content=record.content,
                     scheduled_at=record.scheduled_at,
                     sequence=record.sequence,
@@ -605,19 +599,19 @@ async def _insert_outgoing_posts(
 
         # New-message row. Only a draft may lack a channel (a DM target with no
         # channel yet, or no target at all); any other state is unroutable.
-        if record.channel_id is None and record.state != STATE_DRAFT:
+        if record.channel_id is None and record.state != OutgoingState.DRAFT:
             continue
         if mode == "merge" and _new_message_key(record) in existing_new_message:
             continue
-        state = record.state
-        reason: str | None = None
+        state = OutgoingState(record.state)
+        reason: CancellationReason | None = None
         detail: str | None = None
         # A scheduled row with no route cannot satisfy the invariant and would sit
         # unclaimable in the loop; land it straight in Verzendproblemen instead,
         # with the same reason/detail as the runner's no-account path.
-        if state == STATE_SCHEDULED and default_account_id is None:
-            state = STATE_FAILED
-            reason = REASON_TOKEN_EXPIRED
+        if state == OutgoingState.SCHEDULED and default_account_id is None:
+            state = OutgoingState.FAILED
+            reason = CancellationReason.TOKEN_EXPIRED
             detail = "geen Mattermost-account gekoppeld"
         session.add(
             OutgoingPost(
@@ -626,7 +620,7 @@ async def _insert_outgoing_posts(
                 card_id=None,
                 account_id=default_account_id,
                 channel_id=record.channel_id,
-                channel_type=record.channel_type,
+                channel_type=ChannelType(record.channel_type) if record.channel_type else None,
                 channel_display_name=record.channel_display_name,
                 team_display_name=record.team_display_name,
                 dm_user_id=record.dm_user_id,
@@ -661,12 +655,12 @@ async def _expire_overdue_scheduled_posts(session: AsyncSession, user_id: uuid.U
         update(OutgoingPost)
         .where(
             OutgoingPost.user_id == user_id,
-            OutgoingPost.state == "scheduled",
+            OutgoingPost.state == OutgoingState.SCHEDULED,
             OutgoingPost.scheduled_at < now,
         )
         .values(
-            state="failed",
-            cancellation_reason=REASON_SCHEDULE_EXPIRED,
+            state=OutgoingState.FAILED,
+            cancellation_reason=CancellationReason.SCHEDULE_EXPIRED,
             last_error="Verzendmoment verlopen tijdens import",
             updated_at=now,
         )

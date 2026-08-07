@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import select
 
 from waggle.models import ConnectedAccount, OutgoingPost, SettingsRow
-from waggle.models.outgoing_post import STATE_FAILED, STATE_SCHEDULED
+from waggle.models.outgoing_post import OutgoingState
 from waggle.schemas.portable_data import (
     BundleData,
     OutgoingPostRecord,
@@ -109,7 +109,7 @@ async def test_single_account_routes_and_schedules(session, user_id) -> None:
     row = rows[0]
     assert row.card_id is None
     assert row.account_id == acc.id
-    assert row.state == STATE_SCHEDULED
+    assert row.state == OutgoingState.SCHEDULED
     assert row.channel_id == _CHAN
     assert row.channel_display_name == "ontwikkeling"
     assert row.team_display_name == "Team A"
@@ -125,7 +125,7 @@ async def test_no_account_lands_scheduled_row_as_failed(session, user_id) -> Non
 
     rows = await _outgoing(session, user_id)
     assert len(rows) == 1
-    assert rows[0].state == STATE_FAILED
+    assert rows[0].state == OutgoingState.FAILED
     assert rows[0].account_id is None
     assert rows[0].cancellation_detail == "geen Mattermost-account gekoppeld"
 
@@ -142,7 +142,7 @@ async def test_multiple_accounts_land_scheduled_row_as_failed(session, user_id) 
 
     rows = await _outgoing(session, user_id)
     assert len(rows) == 1
-    assert rows[0].state == STATE_FAILED
+    assert rows[0].state == OutgoingState.FAILED
     assert rows[0].account_id is None
 
 
@@ -186,7 +186,7 @@ async def test_export_includes_new_message_channel_fields(session, user_id) -> N
             channel_type="O",
             channel_display_name="ontwikkeling",
             team_display_name="Team A",
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="hallo",
             scheduled_at=_FUTURE,
         )

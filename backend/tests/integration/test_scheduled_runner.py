@@ -16,21 +16,8 @@ from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
-from waggle.models.outgoing_post import (
-    REASON_MM_FAILURE,
-    REASON_THREAD_CHANGED,
-    REASON_TOKEN_EXPIRED,
-    STATE_CANCELLED,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENT,
-)
-from waggle.models.outgoing_post import (
-    STATE_SCHEDULED as _SS,  # alias to keep line lengths short
-)
+from waggle.models.outgoing_post import CancellationReason, OutgoingState
 from waggle.services import outgoing_files, scheduled_runner
-
-assert _SS  # silence linter
 
 
 @pytest_asyncio.fixture
@@ -127,7 +114,7 @@ async def _seed_op(
     session,
     card,
     *,
-    state: str = STATE_SCHEDULED,
+    state: str = OutgoingState.SCHEDULED,
     scheduled_at: datetime | None = None,
     content: str = "msg",
     sequence: int = 0,
@@ -208,7 +195,7 @@ async def test_due_row_is_sent(shared_session, user_id, monkeypatch) -> None:
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert op.sent_post_id == "p-sent"
     assert op.sent_at is not None
     # Default: card untouched after send (track stays inbox, no completed_at).
@@ -228,7 +215,7 @@ async def test_mark_card_done_on_send_transitions_card(
         card_id=card.id,
         user_id=card.user_id,
         account_id=card.account_id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
         mark_card_done_on_send=True,
@@ -241,7 +228,7 @@ async def test_mark_card_done_on_send_transitions_card(
 
     await shared_session.refresh(op)
     await shared_session.refresh(card)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert card.completed_at is not None
     assert card.cleanup_status == "pending"
     assert card.cleanup_scheduled_at is not None
@@ -267,8 +254,8 @@ async def test_recover_interrupted_sends_marks_them_failed(shared_session, user_
     await scheduled_runner.recover_interrupted_sends()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.MM_FAILURE
     assert "onderbroken" in (op.cancellation_detail or "")
 
 
@@ -284,7 +271,7 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
         card_id=card.id,
         user_id=card.user_id,
         account_id=card.account_id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
         mark_card_done_on_send=True,
@@ -297,7 +284,7 @@ async def test_mark_card_done_on_send_marks_reading_list_as_read(
 
     await shared_session.refresh(op)
     await shared_session.refresh(card)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert card.track == "reading_list"
     assert card.completed_at is not None
     assert card.cleanup_status == "pending"
@@ -316,7 +303,7 @@ async def test_future_row_is_not_picked_up(shared_session, user_id, monkeypatch)
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
 
 
 async def test_no_account_marks_failed_token_expired(shared_session, user_id, monkeypatch) -> None:
@@ -327,8 +314,8 @@ async def test_no_account_marks_failed_token_expired(shared_session, user_id, mo
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 # ---------- Failure paths ---------------------------------------------------
@@ -346,8 +333,8 @@ async def test_token_invalid_marks_failed(shared_session, user_id, monkeypatch) 
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_TOKEN_EXPIRED
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 async def test_transient_failure_retries_with_backoff(shared_session, user_id, monkeypatch) -> None:
@@ -364,7 +351,7 @@ async def test_transient_failure_retries_with_backoff(shared_session, user_id, m
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
     assert op.last_error == "create_post failed: HTTP 503"
     # scheduled_at moved into the future
@@ -388,7 +375,7 @@ async def test_permanent_failure_marks_failed_with_dutch_reason(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
+    assert op.state == OutgoingState.FAILED
     assert op.cancellation_detail == "Geen toegang tot dit kanaal (of je mag hier niet posten)."
     assert op.last_error == "create_post failed: HTTP 403"
     assert op.sending_attempts == 0  # permanent errors do not consume a retry
@@ -408,7 +395,7 @@ async def test_transient_5xx_with_status_retries(shared_session, user_id, monkey
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
 
 
@@ -435,8 +422,8 @@ async def test_ambiguous_transport_error_fails_without_retry(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.MM_FAILURE
     assert op.cancellation_detail == scheduled_runner._DELIVERY_UNCERTAIN_DETAIL
     assert op.last_error is not None
     assert op.sending_attempts == 0  # no retry consumed; the row is terminal
@@ -454,7 +441,7 @@ async def test_connect_error_still_retries(shared_session, user_id, monkeypatch)
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SCHEDULED
+    assert op.state == OutgoingState.SCHEDULED
     assert op.sending_attempts == 1
 
 
@@ -475,7 +462,7 @@ async def test_claim_skips_row_cancelled_after_select(shared_session, user_id, m
         # Simulate the user cancel committing in its own transaction mid-claim.
         async with session_scope() as s2:
             row = await s2.get(OutgoingPost, op_id)
-            row.state = STATE_CANCELLED
+            row.state = OutgoingState.CANCELLED
         return await real_try_claim(s, op_id)
 
     monkeypatch.setattr(scheduled_runner, "_try_claim", cancel_then_claim)
@@ -485,7 +472,7 @@ async def test_claim_skips_row_cancelled_after_select(shared_session, user_id, m
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_CANCELLED  # not overwritten back to sending
+    assert op.state == OutgoingState.CANCELLED  # not overwritten back to sending
     assert "pending_post_id" not in seen  # create_post never called
 
 
@@ -511,7 +498,7 @@ async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -
         card_id=card.id,
         user_id=card.user_id,
         account_id=card.account_id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="x",
         scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
         sending_attempts=scheduled_runner.MAX_ATTEMPTS - 1,
@@ -525,8 +512,8 @@ async def test_max_attempts_marks_failed(shared_session, user_id, monkeypatch) -
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_FAILED
-    assert op.cancellation_reason == REASON_MM_FAILURE
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_reason == CancellationReason.MM_FAILURE
     # Exhaustion shows a Dutch reason; the technical string stays in last_error.
     assert op.cancellation_detail == scheduled_runner._TRANSIENT_EXHAUSTED_DETAIL
     assert op.last_error == "create_post failed: HTTP 500"
@@ -571,8 +558,8 @@ async def test_abort_on_thread_change_new_reply_cancels(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_CANCELLED
-    assert op.cancellation_reason == REASON_THREAD_CHANGED
+    assert op.state == OutgoingState.CANCELLED
+    assert op.cancellation_reason == CancellationReason.THREAD_CHANGED
     assert "reactie" in (op.cancellation_detail or "").lower()
 
 
@@ -608,7 +595,7 @@ async def test_abort_on_thread_change_unchanged_sends(shared_session, user_id, m
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
 
 
 async def test_abort_on_thread_change_root_edited_cancels(
@@ -642,7 +629,7 @@ async def test_abort_on_thread_change_root_edited_cancels(
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_CANCELLED
+    assert op.state == OutgoingState.CANCELLED
     assert "hoofdbericht" in (op.cancellation_detail or "").lower()
 
 
@@ -702,7 +689,7 @@ async def test_files_uploaded_then_attached_to_post(shared_session, user_id, mon
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op)
-    assert op.state == STATE_SENT
+    assert op.state == OutgoingState.SENT
     assert captured["upload"]["filename"] == "hello.txt"
     assert captured["create"]["file_ids"] == ["mm-file-1"]
 
@@ -826,8 +813,8 @@ async def test_abort_on_thread_change_ignores_own_in_batch_replies(
 
     await shared_session.refresh(op1)
     await shared_session.refresh(op2)
-    assert op1.state == STATE_SENT, op1.cancellation_detail
-    assert op2.state == STATE_SENT, op2.cancellation_detail
+    assert op1.state == OutgoingState.SENT, op1.cancellation_detail
+    assert op2.state == OutgoingState.SENT, op2.cancellation_detail
     assert sent_counter["n"] == 2
 
 
@@ -910,7 +897,7 @@ async def test_settle_sent_patches_peer_baselines(shared_session, user_id, monke
     await scheduled_runner.run_one_tick()
 
     await shared_session.refresh(op_later)
-    assert op_later.state == STATE_SCHEDULED  # untouched by tick
+    assert op_later.state == OutgoingState.SCHEDULED  # untouched by tick
     assert op_later.thread_baseline["reply_ids"] == ["r-a", "p-now"]
     assert op_later.thread_baseline["reply_update_at_ms"] == [200, 999]
 

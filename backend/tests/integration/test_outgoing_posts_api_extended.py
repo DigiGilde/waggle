@@ -33,12 +33,7 @@ from waggle.crypto import encrypt_token
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MattermostTokenInvalidError
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
-from waggle.models.outgoing_post import (
-    STATE_CANCELLED,
-    STATE_FAILED,
-    STATE_SCHEDULED,
-    STATE_SENT,
-)
+from waggle.models.outgoing_post import OutgoingState
 from waggle.services import outgoing_files
 
 
@@ -537,7 +532,7 @@ async def test_list_scheduled_top_level_returns_serialized(
     items = r.json()["items"]
     assert len(items) == 1
     assert items[0]["content"] == "abc"
-    assert items[0]["state"] == STATE_SCHEDULED
+    assert items[0]["state"] == OutgoingState.SCHEDULED
 
 
 @pytest.mark.asyncio
@@ -607,7 +602,7 @@ async def test_patch_400_when_unknown_file_ref(
 @pytest.mark.asyncio
 async def test_patch_410_when_terminal(logged_in_client: AsyncClient, session, user_id) -> None:
     card = await _seed_card(session, user_id)
-    op = OutgoingPost(user_id=user_id, card_id=card.id, state=STATE_SENT, content="dead")
+    op = OutgoingPost(user_id=user_id, card_id=card.id, state=OutgoingState.SENT, content="dead")
     session.add(op)
     await session.commit()
     r = await logged_in_client.patch(f"/api/scheduled-posts/{op.id}", json={"content": "x"})
@@ -654,7 +649,7 @@ async def test_other_users_scheduled_post_appears_404(
     other_op = OutgoingPost(
         user_id=other.id,
         card_id=other_card.id,
-        state=STATE_SCHEDULED,
+        state=OutgoingState.SCHEDULED,
         content="secret",
         scheduled_at=datetime.now(UTC) + timedelta(hours=1),
     )
@@ -991,14 +986,14 @@ async def test_send_now_410_for_terminal_is_noop_returning_200(
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_FAILED,
+        state=OutgoingState.FAILED,
         content="dead",
     )
     session.add(op)
     await session.commit()
     r = await logged_in_client.post(f"/api/scheduled-posts/{op.id}/send-now")
     assert r.status_code == 200
-    assert r.json()["state"] == STATE_FAILED
+    assert r.json()["state"] == OutgoingState.FAILED
 
 
 @pytest.mark.asyncio
@@ -1009,7 +1004,7 @@ async def test_cancel_scheduled_for_cancelled_is_noop(
     op = OutgoingPost(
         user_id=user_id,
         card_id=card.id,
-        state=STATE_CANCELLED,
+        state=OutgoingState.CANCELLED,
         content="x",
     )
     session.add(op)
@@ -1027,7 +1022,7 @@ async def test_list_scheduled_for_card_with_include_terminal(
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SENT,
+            state=OutgoingState.SENT,
             content="done",
         )
     )
@@ -1035,7 +1030,7 @@ async def test_list_scheduled_for_card_with_include_terminal(
         OutgoingPost(
             user_id=user_id,
             card_id=card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="active",
             scheduled_at=datetime.now(UTC) + timedelta(hours=2),
         )

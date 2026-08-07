@@ -17,7 +17,7 @@ from sqlalchemy import select
 from waggle.crypto import encrypt_token
 from waggle.models import AuditEvent, Card, ConnectedAccount, OutgoingPost, SyncLog, User
 from waggle.models.base import utcnow
-from waggle.models.outgoing_post import STATE_DRAFT, STATE_SCHEDULED
+from waggle.models.outgoing_post import OutgoingState
 from waggle.services import account_service, audit_service, card_service, settings_service
 from waggle.services import outgoing_post_service as op_service
 
@@ -279,7 +279,7 @@ async def test_get_draft_is_per_user(session, alice, bob):
         OutgoingPost(
             user_id=bob.id,
             card_id=bob_card.id,
-            state=STATE_DRAFT,
+            state=OutgoingState.DRAFT,
             content="bob's draft",
             files=[],
         )
@@ -313,7 +313,7 @@ async def test_list_all_scheduled_is_per_user(session, alice, bob):
         OutgoingPost(
             user_id=alice.id,
             card_id=alice_card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="alice's post",
             scheduled_at=future,
         )
@@ -322,7 +322,7 @@ async def test_list_all_scheduled_is_per_user(session, alice, bob):
         OutgoingPost(
             user_id=bob.id,
             card_id=bob_card.id,
-            state=STATE_SCHEDULED,
+            state=OutgoingState.SCHEDULED,
             content="bob's post",
             scheduled_at=future,
         )
