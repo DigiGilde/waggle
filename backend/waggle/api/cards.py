@@ -14,6 +14,7 @@ from ..integrations.mattermost import (
     MattermostTokenInvalidError,
 )
 from ..models import Card, User
+from ..models.audit_event import AuditEventType
 from ..models.card import CardSource
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import audit_service, card_service
@@ -293,7 +294,7 @@ async def create_reply(
     if files:
         await audit_service.emit_event(
             session,
-            "outgoing_attachment_sent",
+            AuditEventType.OUTGOING_ATTACHMENT_SENT,
             {"count": len(files), "channel_id": channel_id, "mode": "reply"},
             user_id=user.id,
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),

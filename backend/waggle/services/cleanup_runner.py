@@ -26,6 +26,7 @@ from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
 from ..models import Card, ConnectedAccount, OutgoingPost, SettingsRow
 from ..models.account import AccountStatus
+from ..models.audit_event import AuditEventType
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardSource
 from ..security import mm_api_base_url, validate_base_url_safe
@@ -396,7 +397,9 @@ async def _purge_one_user(
             removed["completed_cards"] = n
             refs |= r
         if removed["finished_posts"] or removed["completed_cards"]:
-            await audit_service.emit_event(s, "retention_purged", dict(removed), user_id=user_id)
+            await audit_service.emit_event(
+                s, AuditEventType.RETENTION_PURGED, dict(removed), user_id=user_id
+            )
     # Only once the row delete has committed, and through _delete_orphan_refs
     # rather than delete_ref: a live draft can still hold the same ref.
     if refs:

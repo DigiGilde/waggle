@@ -24,6 +24,7 @@ from ..models import Card, ConnectedAccount, SyncLog
 from ..models.account import AccountStatus
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardSource, CardTrack
+from ..models.sync_log import SyncJobType, SyncStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 
@@ -77,9 +78,11 @@ def _sanitize_error(err: Exception) -> str:
 
 
 async def _begin_log(
-    session: AsyncSession, provider: str, job_type: str, *, user_id: uuid.UUID
+    session: AsyncSession, provider: str, job_type: SyncJobType, *, user_id: uuid.UUID
 ) -> SyncLog:
-    entry = SyncLog(provider=provider, job_type=job_type, status="success", user_id=user_id)
+    entry = SyncLog(
+        provider=provider, job_type=job_type, status=SyncStatus.SUCCESS, user_id=user_id
+    )
     session.add(entry)
     await session.flush()
     return entry
@@ -89,7 +92,7 @@ async def _end_log(
     session: AsyncSession,
     entry: SyncLog,
     *,
-    status: str = "success",
+    status: SyncStatus = SyncStatus.SUCCESS,
     imported: int = 0,
     updated: int = 0,
     error: str | None = None,
@@ -180,7 +183,9 @@ async def sync_mattermost(
     )
     client = MattermostClient(base_url, token)
 
-    log_entry = await _begin_log(session, "mattermost", "sync_poll", user_id=waggle_user_id)
+    log_entry = await _begin_log(
+        session, "mattermost", SyncJobType.SYNC_POLL, user_id=waggle_user_id
+    )
 
     try:
         flagged_ids = await client.list_flagged_post_ids(mm_user_id)
@@ -188,12 +193,12 @@ async def sync_mattermost(
         await account_service.mark_account_status(
             session, account, AccountStatus.EXPIRED, "token invalid"
         )
-        await _end_log(session, log_entry, status="error", error="token invalid")
+        await _end_log(session, log_entry, status=SyncStatus.ERROR, error="token invalid")
         result.errors.append("token invalid")
         return result
     except Exception as e:  # noqa: BLE001 - sync failure must surface as result error, not crash
         msg = _sanitize_error(e)
-        await _end_log(session, log_entry, status="error", error=msg)
+        await _end_log(session, log_entry, status=SyncStatus.ERROR, error=msg)
         result.errors.append(msg)
         return result
 
@@ -371,7 +376,7 @@ async def sync_mattermost(
         await account_service.mark_account_status(
             session, account, AccountStatus.EXPIRED, "token invalid"
         )
-        await _end_log(session, log_entry, status="error", error="token invalid")
+        await _end_log(session, log_entry, status=SyncStatus.ERROR, error="token invalid")
         result.errors.append("token invalid")
         return result
 
@@ -417,7 +422,9 @@ async def retry_cleanup(
     )
     client = MattermostClient(base_url, token)
 
-    log_entry = await _begin_log(session, "mattermost", "unsave_retry", user_id=waggle_user_id)
+    log_entry = await _begin_log(
+        session, "mattermost", SyncJobType.UNSAVE_RETRY, user_id=waggle_user_id
+    )
 
     now = utcnow()
     q = select(Card).where(
@@ -456,7 +463,11 @@ async def retry_cleanup(
                 session, account, AccountStatus.EXPIRED, "token invalid"
             )
             await _end_log(
-                session, log_entry, status="error", error="token invalid", updated=processed
+                session,
+                log_entry,
+                status=SyncStatus.ERROR,
+                error="token invalid",
+                updated=processed,
             )
             return result
         except Exception as e:  # noqa: BLE001 - one bad card must not stop the cleanup loop

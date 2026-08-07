@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SettingsRow
 from ..models.base import utcnow
+from ..models.settings import Theme
 
 RETENTION_HINT_KEY = "hint.retention.v1"
 
@@ -49,7 +50,7 @@ async def update_settings(
     if sync_interval_seconds is not None:
         row.sync_interval_seconds = sync_interval_seconds
     if theme is not None:
-        row.theme = theme
+        row.theme = Theme(theme)
     if open_links_in_desktop_app is not None:
         row.open_links_in_desktop_app = open_links_in_desktop_app
     if not isinstance(retention_finished_posts_days, _Keep):

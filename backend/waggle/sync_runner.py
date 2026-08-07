@@ -16,6 +16,7 @@ from sqlalchemy import select, update
 from .config import get_settings
 from .db import session_scope
 from .models import SyncLog
+from .models.sync_log import SyncStatus
 from .services.sync_service import run_provider_sync
 
 log = structlog.get_logger(__name__)
@@ -126,7 +127,7 @@ async def _cleanup_interrupted_logs() -> None:
             update(SyncLog)
             .where(SyncLog.finished_at.is_(None))
             .values(
-                status="error",
+                status=SyncStatus.ERROR,
                 error_message="interrupted by restart",
                 finished_at=_utcnow(),
             )

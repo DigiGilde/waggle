@@ -14,7 +14,7 @@ from sqlalchemy import CursorResult, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import AuditEvent
-from ..models.audit_event import VALID_EVENT_TYPES
+from ..models.audit_event import AuditEventType
 from ..models.base import utcnow
 
 
@@ -36,14 +36,12 @@ async def purge_old_audit_events(session: AsyncSession, retention_days: int) -> 
 
 async def emit_event(
     session: AsyncSession,
-    event_type: str,
+    event_type: AuditEventType,
     detail: dict[str, Any] | None = None,
     *,
     user_id: uuid.UUID | None = None,
     ip_hash: str | None = None,
 ) -> AuditEvent:
-    if event_type not in VALID_EVENT_TYPES:
-        raise ValueError(f"unknown event_type: {event_type}")
     event = AuditEvent(
         event_type=event_type,
         user_id=user_id,

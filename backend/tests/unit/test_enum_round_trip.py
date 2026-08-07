@@ -8,15 +8,19 @@ String column (see card.py) with no values_callable to protect.
 
 `connected_accounts.provider` is deliberately not covered: it is a plain
 String column too (see account.py), so there is no name-versus-value
-indirection to prove.
+indirection to prove. Same reason `sync_logs.provider` has no case below.
 """
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from waggle.models.account import AccountStatus, ConnectedAccount
+from waggle.models.audit_event import AuditEvent, AuditEventType
 from waggle.models.card import Card, CardCleanupStatus, CardSource, CardTrack
 from waggle.models.outgoing_post import CancellationReason, ChannelType, OutgoingPost, OutgoingState
+from waggle.models.settings import SettingsRow, Theme
+from waggle.models.sync_log import SyncJobType, SyncLog, SyncStatus
 
 
 @pytest.mark.parametrize(
@@ -84,3 +88,76 @@ async def test_connected_account_status_stores_the_value_not_the_name(session, u
         {"id": account.id},
     )
     assert raw.scalar() == "expired"
+
+
+@pytest.mark.parametrize(
+    ("column", "member", "expected"),
+    [
+        ("job_type", SyncJobType.UNSAVE_RETRY, "unsave_retry"),
+        ("status", SyncStatus.ERROR, "error"),
+    ],
+)
+async def test_sync_log_enum_columns_store_the_value_not_the_name(
+    session, user_id, column, member, expected
+):
+    entry = SyncLog(user_id=user_id, provider="mattermost", job_type=SyncJobType.SYNC_POLL)
+    setattr(entry, column, member)
+    session.add(entry)
+    await session.flush()
+
+    raw = await session.execute(
+        text(f"SELECT {column} FROM sync_logs WHERE id = :id"),  # noqa: S608
+        {"id": entry.id},
+    )
+    assert raw.scalar() == expected
+
+
+async def test_settings_theme_stores_the_value_not_the_name(session, user_id):
+    row = SettingsRow(user_id=user_id, theme=Theme.DARK)
+    session.add(row)
+    await session.flush()
+
+    raw = await session.execute(
+        text("SELECT theme FROM settings WHERE user_id = :id"),
+        {"id": row.user_id},
+    )
+    assert raw.scalar() == "dark"
+
+
+async def test_audit_event_type_stores_the_value_not_the_name(session, user_id):
+    event = AuditEvent(user_id=user_id, event_type=AuditEventType.DATA_EXPORT)
+    session.add(event)
+    await session.flush()
+
+    raw = await session.execute(
+        text("SELECT event_type FROM audit_events WHERE id = :id"),
+        {"id": event.id},
+    )
+    assert raw.scalar() == "data_export"
+
+
+async def test_retention_days_rejects_a_value_outside_the_set(session, user_id):
+    row = SettingsRow(user_id=user_id, retention_finished_posts_days=45)
+    session.add(row)
+    with pytest.raises(IntegrityError):
+        await session.flush()
+
+
+async def test_retention_days_allows_null(session, user_id):
+    # The Python-side default (90) fires on INSERT whenever the value is None,
+    # so a row must exist first; only an UPDATE can persist an explicit NULL.
+    row = SettingsRow(user_id=user_id)
+    session.add(row)
+    await session.flush()
+    row.retention_finished_posts_days = None
+    row.retention_completed_cards_days = None
+    await session.flush()
+
+    raw = await session.execute(
+        text(
+            "SELECT retention_finished_posts_days, retention_completed_cards_days "
+            "FROM settings WHERE user_id = :id"
+        ),
+        {"id": row.user_id},
+    )
+    assert raw.first() == (None, None)

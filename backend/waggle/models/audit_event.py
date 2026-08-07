@@ -10,12 +10,36 @@ This table is now subject to GDPR retention requirements once user_id is set.
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, UuidPk, utcnow
+from .base import Base, UuidPk, enum_column, utcnow
+
+
+class AuditEventType(StrEnum):
+    DATA_EXPORT = "data_export"
+    DATA_IMPORT_REPLACE = "data_import_replace"
+    DATA_IMPORT_MERGE = "data_import_merge"
+    # Auth events (NEN 7513 / BIO require these to be logged):
+    ACCOUNT_LOGIN = "account_login"
+    ACCOUNT_LOGOUT = "account_logout"
+    ACCOUNT_DELETED = "account_deleted"
+    TERMS_ACCEPTED = "terms_accepted"
+    # Mattermost-token lifecycle (security-relevant: a stolen token
+    # could be silently re-attached without these audit-trails):
+    MM_TOKEN_CONNECTED = "mm_token_connected"  # noqa: S105 - event name, not a credential
+    MM_TOKEN_REMOVED = "mm_token_removed"  # noqa: S105 - event name, not a credential
+    # Attachment data leaving the system to Mattermost, and the quota-refusal
+    # abuse/capacity signal. Draft-level attach/remove churn is deliberately
+    # NOT logged - it is self-service editing, not a trust-boundary crossing.
+    OUTGOING_ATTACHMENT_SENT = "outgoing_attachment_sent"
+    OUTGOING_ATTACHMENT_QUOTA = "outgoing_attachment_quota"
+    # System-initiated deletion the user did not ask for. Draft-level churn
+    # stays unlogged (self-service), but this one is not the user's action.
+    RETENTION_PURGED = "retention_purged"
 
 
 class AuditEvent(Base):
@@ -23,7 +47,10 @@ class AuditEvent(Base):
     __table_args__ = (Index("ix_audit_user_occurred", "user_id", "occurred_at"),)
 
     id: Mapped[UuidPk]
-    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    event_type: Mapped[AuditEventType] = mapped_column(
+        enum_column(AuditEventType, name="ck_audit_events_event_type", length=32),
+        nullable=False,
+    )
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, nullable=False
     )
@@ -32,29 +59,3 @@ class AuditEvent(Base):
         Uuid(), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
     ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
-
-
-VALID_EVENT_TYPES = frozenset(
-    {
-        "data_export",
-        "data_import_replace",
-        "data_import_merge",
-        # Auth events (NEN 7513 / BIO require these to be logged):
-        "account_login",
-        "account_logout",
-        "account_deleted",
-        "terms_accepted",
-        # Mattermost-token lifecycle (security-relevant: a stolen token
-        # could be silently re-attached without these audit-trails):
-        "mm_token_connected",
-        "mm_token_removed",
-        # Attachment data leaving the system to Mattermost, and the quota-refusal
-        # abuse/capacity signal. Draft-level attach/remove churn is deliberately
-        # NOT logged - it is self-service editing, not a trust-boundary crossing.
-        "outgoing_attachment_sent",
-        "outgoing_attachment_quota",
-        # System-initiated deletion the user did not ask for. Draft-level churn
-        # stays unlogged (self-service), but this one is not the user's action.
-        "retention_purged",
-    }
-)

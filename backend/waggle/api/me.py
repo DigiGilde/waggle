@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..auth import ExpiredSessionError, InvalidSessionError, session_uuid, verify_session
 from ..config import Settings, get_settings
 from ..models import OidcSession, User
+from ..models.audit_event import AuditEventType
 from ..schemas.portable_data import ExportRequest, ExportResponse
 from ..services import (
     account_service,
@@ -142,7 +143,7 @@ async def export_data(
 
         await audit_service.emit_event(
             session,
-            "data_export",
+            AuditEventType.DATA_EXPORT,
             {"encrypted": True},
             user_id=user.id,
             ip_hash=ip,
@@ -159,7 +160,7 @@ async def export_data(
 
     await audit_service.emit_event(
         session,
-        "data_export",
+        AuditEventType.DATA_EXPORT,
         {"encrypted": False},
         user_id=user.id,
         ip_hash=ip,
@@ -238,7 +239,7 @@ async def accept_terms(
     user.terms_version = body.version
     await audit_service.emit_event(
         session,
-        "terms_accepted",
+        AuditEventType.TERMS_ACCEPTED,
         {"version": body.version},
         user_id=user.id,
         ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
@@ -351,7 +352,7 @@ async def delete_account(
     # for system-trace purposes.
     await audit_service.emit_event(
         session,
-        "account_deleted",
+        AuditEventType.ACCOUNT_DELETED,
         {"user_id_prefix": user_id_prefix},
         user_id=user_id,
         ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),

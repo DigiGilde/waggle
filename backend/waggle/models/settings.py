@@ -2,15 +2,43 @@
 
 import uuid
 from datetime import datetime
+from enum import StrEnum
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Uuid, text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Uuid,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import Base, utcnow
+from .base import Base, enum_column, utcnow
+
+RETENTION_DAYS = (30, 90, 180, 365)
+
+
+class Theme(StrEnum):
+    SYSTEM = "system"
+    LIGHT = "light"
+    DARK = "dark"
 
 
 class SettingsRow(Base):
     __tablename__ = "settings"
+    __table_args__ = (
+        CheckConstraint(
+            "retention_finished_posts_days IN (30, 90, 180, 365)",
+            name="ck_settings_retention_finished_posts_days",
+        ),
+        CheckConstraint(
+            "retention_completed_cards_days IN (30, 90, 180, 365)",
+            name="ck_settings_retention_completed_cards_days",
+        ),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(),
@@ -18,7 +46,11 @@ class SettingsRow(Base):
         primary_key=True,
     )
     sync_interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
-    theme: Mapped[str] = mapped_column(String(16), nullable=False, default="system")
+    theme: Mapped[Theme] = mapped_column(
+        enum_column(Theme, name="ck_settings_theme", length=16),
+        nullable=False,
+        default=Theme.SYSTEM,
+    )
     open_links_in_desktop_app: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
@@ -38,7 +70,3 @@ class SettingsRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )
-
-
-VALID_THEMES = frozenset({"system", "light", "dark"})
-VALID_RETENTION_DAYS = frozenset({30, 90, 180, 365})

@@ -22,6 +22,7 @@ import pytest
 from waggle.admin_cli import main as admin_main
 from waggle.config import Settings
 from waggle.models import User
+from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow
 from waggle.schemas.portable_data import _coerce_bundle
 from waggle.security import validate_base_url_safe
@@ -290,7 +291,7 @@ async def test_mark_account_status_default_detail_is_none(
     acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
     # detail defaults to None: clears any prior status_detail.
     acc.status_detail = "stale"
-    await account_service.mark_account_status(session, acc, "error")
+    await account_service.mark_account_status(session, acc, AccountStatus.ERROR)
     await session.refresh(acc)
     assert acc.status == "error"
     assert acc.status_detail is None
@@ -301,7 +302,7 @@ async def test_mark_account_status_updates_existing(session, two_users, secret_k
     secret = secret_key_bytes.decode("ascii")
     acc = await _mk_account(session, a.id, "tx", secret, {"base_url": "https://chat.x"})
     await account_service.mark_account_status(
-        session, acc, status="error", detail="reauth required"
+        session, acc, status=AccountStatus.ERROR, detail="reauth required"
     )
     await session.refresh(acc)
     assert acc.status == "error"

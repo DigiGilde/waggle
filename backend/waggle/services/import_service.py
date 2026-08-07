@@ -19,7 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api import problems
 from ..models import Card, ConnectedAccount, OutgoingPost
+from ..models.audit_event import AuditEventType
 from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
+from ..models.settings import Theme
 from ..schemas.portable_data import (
     Bundle,
     CardCounts,
@@ -333,7 +335,7 @@ async def perform_import(
             )
         await audit_service.emit_event(
             session,
-            f"data_import_{request.mode}",
+            AuditEventType(f"data_import_{request.mode}"),
             _audit_detail(diff, request.mode),
             user_id=user_id,
         )
@@ -682,7 +684,7 @@ async def _apply_replace_settings(
     """Replace mode: overwrite all settings fields from the bundle."""
     row = await settings_service.get_settings_row(session, user_id)
     row.sync_interval_seconds = settings.sync_interval_seconds
-    row.theme = settings.theme
+    row.theme = Theme(settings.theme)
     row.open_links_in_desktop_app = settings.open_links_in_desktop_app
 
 
@@ -697,7 +699,7 @@ async def _apply_settings_partial(
     if "sync_interval_seconds" in keys:
         row.sync_interval_seconds = settings.sync_interval_seconds
     if "theme" in keys:
-        row.theme = settings.theme
+        row.theme = Theme(settings.theme)
     if "open_links_in_desktop_app" in keys:
         row.open_links_in_desktop_app = settings.open_links_in_desktop_app
 

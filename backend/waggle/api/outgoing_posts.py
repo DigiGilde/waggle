@@ -18,6 +18,7 @@ from ..integrations import MattermostClient, MattermostError, MattermostTokenInv
 from ..mm_errors import permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
 from ..models.account import AccountStatus
+from ..models.audit_event import AuditEventType
 from ..schemas.outgoing_post import (
     DraftList,
     DraftRead,
@@ -555,7 +556,7 @@ async def create_message(
     if files:
         await audit_service.emit_event(
             session,
-            "outgoing_attachment_sent",
+            AuditEventType.OUTGOING_ATTACHMENT_SENT,
             {"count": len(files), "channel_id": target.channel_id, "mode": "message"},
             user_id=user.id,
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
@@ -777,7 +778,7 @@ async def upload_outgoing_file(
     except outgoing_files.QuotaExceededError as exc:
         await audit_service.emit_event(
             session,
-            "outgoing_attachment_quota",
+            AuditEventType.OUTGOING_ATTACHMENT_QUOTA,
             {"quota_bytes": settings.max_parked_bytes_per_user},
             user_id=user.id,
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),

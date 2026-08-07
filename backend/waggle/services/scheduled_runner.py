@@ -28,6 +28,7 @@ from ..integrations.mattermost import MattermostError
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.account import AccountStatus
+from ..models.audit_event import AuditEventType
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardTrack
 from ..models.outgoing_post import CancellationReason, OutgoingState
@@ -425,7 +426,7 @@ async def _settle_sent(
         if att_count:
             await audit_service.emit_event(
                 s,
-                "outgoing_attachment_sent",
+                AuditEventType.OUTGOING_ATTACHMENT_SENT,
                 {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
                 user_id=user_id,
             )

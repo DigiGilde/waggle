@@ -38,6 +38,7 @@ from ..integrations.oidc import (
     validate_logout_token,
 )
 from ..models import OidcSession, User
+from ..models.audit_event import AuditEventType
 from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
 
@@ -260,7 +261,7 @@ async def callback(
 
     await audit_service.emit_event(
         session,
-        "account_login",
+        AuditEventType.ACCOUNT_LOGIN,
         user_id=user.id,
         ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
     )
@@ -321,7 +322,7 @@ async def logout(
             await auth_service.revoke_oidc_session(oidc_session, settings)
             await audit_service.emit_event(
                 session,
-                "account_logout",
+                AuditEventType.ACCOUNT_LOGOUT,
                 user_id=oidc_session.user_id,
                 ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
             )

@@ -23,8 +23,9 @@ from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_setti
 from waggle.crypto import encrypt_token
 from waggle.db import session_scope
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
+from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow
-from waggle.models.outgoing_post import OutgoingState
+from waggle.models.outgoing_post import CancellationReason, OutgoingState
 from waggle.models.settings import SettingsRow
 
 
@@ -438,7 +439,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         user_id=uid,
         provider="mattermost",
         base_url=_DEV_MM_BASE_URL,
-        status="ok",
+        status=AccountStatus.OK,
         meta={
             "base_url": _DEV_MM_BASE_URL,
             "username": "lokale-dev",
@@ -496,7 +497,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         scheduled_at=now - timedelta(hours=1),
         sending_attempts=3,
         last_error="Mattermost token verlopen.",
-        cancellation_reason="token_expired",
+        cancellation_reason=CancellationReason.TOKEN_EXPIRED,
         idempotency_key=f"{ikey_base}-f1",
     )
     op_failed2 = OutgoingPost(
@@ -507,7 +508,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         scheduled_at=now - timedelta(hours=2),
         sending_attempts=2,
         last_error="MM connection timeout.",
-        cancellation_reason="mm_failure",
+        cancellation_reason=CancellationReason.MM_FAILURE,
         idempotency_key=f"{ikey_base}-f2",
     )
     op_cancelled = OutgoingPost(
@@ -516,7 +517,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         state=OutgoingState.CANCELLED,
         content="Geannuleerde reactie.",
         scheduled_at=now - timedelta(hours=3),
-        cancellation_reason="cancelled_by_user",
+        cancellation_reason=CancellationReason.USER,
         idempotency_key=f"{ikey_base}-c1",
     )
     op_draft = OutgoingPost(
@@ -615,7 +616,7 @@ async def _seed_persona(
             user_id=uid,
             provider="mattermost",
             base_url=_DEV_MM_BASE_URL,
-            status="ok",
+            status=AccountStatus.OK,
             meta={
                 "base_url": _DEV_MM_BASE_URL,
                 "username": host,
@@ -677,7 +678,7 @@ async def _split_primary_across_two_servers(session: AsyncSession) -> int:
         user_id=primary.id,
         provider="mattermost",
         base_url=_DEV_MM_BASE_URL_2,
-        status="ok",
+        status=AccountStatus.OK,
         meta={
             "base_url": _DEV_MM_BASE_URL_2,
             "username": "lokale-dev",

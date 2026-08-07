@@ -4,6 +4,7 @@ import os
 import uuid
 
 from waggle.models import ConnectedAccount
+from waggle.models.account import AccountStatus
 from waggle.schemas.account import AccountCreate, AccountUpdate
 from waggle.services import account_service
 
@@ -101,11 +102,13 @@ async def test_mark_account_status_by_id_marks_existing(session, user_id) -> Non
     session.add(acc)
     await session.flush()
 
-    await account_service.mark_account_status_by_id(session, acc.id, "expired", "gone")
+    await account_service.mark_account_status_by_id(session, acc.id, AccountStatus.EXPIRED, "gone")
     assert acc.status == "expired"
     assert acc.status_detail == "gone"
 
 
 async def test_mark_account_status_by_id_noop_when_missing(session) -> None:
     # Unknown id -> the `if account is None: return` no-op branch.
-    await account_service.mark_account_status_by_id(session, uuid.uuid4(), "expired", "x")
+    await account_service.mark_account_status_by_id(
+        session, uuid.uuid4(), AccountStatus.EXPIRED, "x"
+    )

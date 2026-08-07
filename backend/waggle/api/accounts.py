@@ -14,6 +14,7 @@ from ..integrations import (
     MattermostTokenInvalidError,
 )
 from ..models import ConnectedAccount, User
+from ..models.audit_event import AuditEventType
 from ..schemas.account import (
     AccountCreate,
     AccountsResponse,
@@ -129,7 +130,7 @@ async def create_account(
 
     await audit_service.emit_event(
         session,
-        "mm_token_connected",
+        AuditEventType.MM_TOKEN_CONNECTED,
         {"provider": "mattermost", "mm_username": meta.get("username")},
         user_id=user.id,
         ip_hash=_ip_hash(request, secret),
@@ -174,7 +175,7 @@ async def update_account(
             ) from None
         await audit_service.emit_event(
             session,
-            "mm_token_connected",
+            AuditEventType.MM_TOKEN_CONNECTED,
             {"provider": "mattermost", "mm_username": meta.get("username")},
             user_id=user.id,
             ip_hash=_ip_hash(request, secret),
@@ -200,7 +201,7 @@ async def delete_account(
     if deleted:
         await audit_service.emit_event(
             session,
-            "mm_token_removed",
+            AuditEventType.MM_TOKEN_REMOVED,
             {"provider": "mattermost"},
             user_id=user.id,
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),

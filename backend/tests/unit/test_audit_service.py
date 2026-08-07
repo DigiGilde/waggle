@@ -2,16 +2,16 @@
 
 from datetime import timedelta
 
-import pytest
 from sqlalchemy import select
 
 from waggle.models import AuditEvent
+from waggle.models.audit_event import AuditEventType
 from waggle.models.base import utcnow
 from waggle.services.audit_service import emit_event, purge_old_audit_events
 
 
 async def test_emit_event_adds_row_to_session(session) -> None:
-    await emit_event(session, "data_export", {"encrypted": False})
+    await emit_event(session, AuditEventType.DATA_EXPORT, {"encrypted": False})
     await session.commit()
 
     rows = (await session.execute(select(AuditEvent))).scalars().all()
@@ -21,23 +21,18 @@ async def test_emit_event_adds_row_to_session(session) -> None:
 
 
 async def test_emit_event_with_no_detail_uses_empty_dict(session) -> None:
-    await emit_event(session, "data_export")
+    await emit_event(session, AuditEventType.DATA_EXPORT)
     await session.commit()
     row = (await session.execute(select(AuditEvent))).scalar_one()
     assert row.detail_json == {}
 
 
 async def test_emit_event_does_not_commit(session) -> None:
-    await emit_event(session, "data_export", {"encrypted": True})
+    await emit_event(session, AuditEventType.DATA_EXPORT, {"encrypted": True})
     # Still pending in session, not committed.
     await session.rollback()
     rows = (await session.execute(select(AuditEvent))).scalars().all()
     assert rows == []
-
-
-async def test_emit_event_rejects_unknown_event_type(session) -> None:
-    with pytest.raises(ValueError, match="unknown event_type"):
-        await emit_event(session, "data_oops")
 
 
 # ---------------------------------------------------------------------------
@@ -50,17 +45,17 @@ async def test_purge_removes_only_old_events(session) -> None:
     now = utcnow()
 
     old = AuditEvent(
-        event_type="data_export",
+        event_type=AuditEventType.DATA_EXPORT,
         occurred_at=now - timedelta(days=100),
         detail_json={},
     )
     mid = AuditEvent(
-        event_type="data_export",
+        event_type=AuditEventType.DATA_EXPORT,
         occurred_at=now - timedelta(days=50),
         detail_json={},
     )
     recent = AuditEvent(
-        event_type="data_export",
+        event_type=AuditEventType.DATA_EXPORT,
         occurred_at=now,
         detail_json={},
     )
@@ -82,7 +77,7 @@ async def test_purge_removes_only_old_events(session) -> None:
 async def test_purge_returns_zero_when_nothing_to_delete(session) -> None:
     """No rows older than retention window -> returns 0 without error."""
     event = AuditEvent(
-        event_type="data_export",
+        event_type=AuditEventType.DATA_EXPORT,
         occurred_at=utcnow(),
         detail_json={},
     )
