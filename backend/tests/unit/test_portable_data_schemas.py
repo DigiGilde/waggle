@@ -146,13 +146,22 @@ def _make_outgoing_post_dict(**overrides):
 def test_outgoing_post_record_accepts_terminal_states() -> None:
     for state in ("draft", "scheduled", "sent", "cancelled", "failed"):
         record = OutgoingPostRecord.model_validate(_make_outgoing_post_dict(state=state))
-        assert record.state == state
+        assert record.model_dump(mode="json")["state"] == state
 
 
 def test_outgoing_post_record_rejects_sending() -> None:
-    """An export never carries a post mid-send; "sending" is not exportable."""
-    with pytest.raises(ValidationError):
+    """An export never carries a post mid-send; "sending" is not exportable.
+
+    The message must stay a plain sentence: a Literal of enum members lets
+    Pydantic's own message through, which renders enum members via repr()
+    (`<OutgoingState.DRAFT: 'draft'>, ...`) straight into a user-facing error.
+    """
+    with pytest.raises(ValidationError) as exc:
         OutgoingPostRecord.model_validate(_make_outgoing_post_dict(state="sending"))
+    detail = str(exc.value)
+    assert "a message that is still sending cannot be exported" in detail
+    assert "OutgoingState" not in detail
+    assert "<" not in detail
 
 
 def test_outgoing_post_record_rejects_unknown_state() -> None:

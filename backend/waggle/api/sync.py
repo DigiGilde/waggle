@@ -1,7 +1,7 @@
 """Sync endpoints: triggers and status."""
 
 import uuid
-from typing import Annotated, Literal, cast
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SyncLog, User
-from ..models.sync_log import SyncProvider
+from ..models.sync_log import SyncProvider, SyncStatus
 from ..schemas._types import UtcDatetime
 from ..services import account_service
 from .deps import db_session, require_user
@@ -18,10 +18,10 @@ router = APIRouter(prefix="/api/sync", tags=["sync"])
 
 
 class SyncStatusEntry(BaseModel):
-    provider: Literal["mattermost"]
+    provider: SyncProvider
     last_started_at: UtcDatetime | None
     last_finished_at: UtcDatetime | None
-    last_status: Literal["success", "error"] | None
+    last_status: SyncStatus | None
     last_error: str | None
 
 
@@ -54,10 +54,10 @@ async def sync_status(
     mm_log = await _latest_log(session, user.id, SyncProvider.MATTERMOST)
     return SyncStatusResponse(
         mattermost=SyncStatusEntry(
-            provider=SyncProvider.MATTERMOST.value,
+            provider=SyncProvider.MATTERMOST,
             last_started_at=mm_log.started_at if mm_log else None,
             last_finished_at=mm_log.finished_at if mm_log else None,
-            last_status=cast(Literal["success", "error"] | None, mm_log.status) if mm_log else None,
+            last_status=mm_log.status if mm_log else None,
             last_error=mm_log.error_message if mm_log else None,
         ),
     )

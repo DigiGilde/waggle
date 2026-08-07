@@ -1,16 +1,8 @@
 """Pydantic schemas for Settings endpoints."""
 
-from typing import Literal
-
 from pydantic import BaseModel, Field
 
-from ..models.settings import Theme
-
-# The fixed set of retention periods. None means: do not clean up. Kept as a
-# hand-written Literal, not derived from models.settings.RETENTION_DAYS: ty
-# rejects unpacking or indexing a tuple constant into a Literal's type
-# arguments. test_settings_schema.py asserts the two stay equal.
-RetentionDays = Literal[30, 90, 180, 365]
+from ..models.settings import RetentionDays, Theme
 
 
 class SettingsRead(BaseModel):

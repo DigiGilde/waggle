@@ -87,13 +87,21 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
     for c in channels:
         if c.delete_at != 0:
             continue
+        # Parse once, then branch on the enum: a raw c.type (a bare str on the
+        # MM client model) would type-check against any widened whitelist below,
+        # so a typo there would only surface as a 500 on the request path. This
+        # way it is skipped here instead, exactly like any other unknown type.
+        try:
+            ctype = ChannelType(c.type)
+        except ValueError:
+            continue
         lv = members.get(c.id, 0)
-        if c.type in ("O", "P"):
+        if ctype in (ChannelType.OPEN, ChannelType.PRIVATE):
             targets.append(
                 Target(
                     kind="channel",
                     channel_id=c.id,
-                    channel_type=ChannelType(c.type),
+                    channel_type=ctype,
                     display_name=c.display_name,
                     team_id=c.team_id or None,
                     team_display_name=teams.get(c.team_id) or None,
@@ -101,7 +109,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                     last_post_at=c.last_post_at,
                 )
             )
-        elif c.type == "D":
+        elif ctype == ChannelType.DIRECT:
             other = _dm_other(c.name, me.id)
             u = dm_users.get(other) if other else None
             disp, ver = _display_from_user(u) if u else (c.display_name or "Direct bericht", 0)
@@ -117,7 +125,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                     last_post_at=c.last_post_at,
                 )
             )
-        elif c.type == "G":
+        else:  # ctype == ChannelType.GROUP, the only member left
             targets.append(
                 Target(
                     kind="conversation",
@@ -128,7 +136,6 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                     last_post_at=c.last_post_at,
                 )
             )
-        # Unknown channel types are dropped: the whitelist never forwards them.
 
     # last_viewed_at desc; the never-viewed group (0) then falls back to
     # last_post_at desc; alphabetical is the final tiebreak.

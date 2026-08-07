@@ -11,8 +11,14 @@ from __future__ import annotations
 import os
 import uuid
 
+from waggle.api import mm_compose
 from waggle.crypto import encrypt_token
-from waggle.integrations.mattermost import MattermostError, MattermostTokenInvalidError
+from waggle.integrations.mattermost import (
+    MattermostError,
+    MattermostTokenInvalidError,
+    MMChannelBrief,
+    MMUser,
+)
 from waggle.models import ConnectedAccount
 from waggle.schemas.mm_targets import Target
 from waggle.services import mm_targets_service
@@ -74,6 +80,46 @@ async def test_targets_unknown_account_404(logged_in_client) -> None:
     # user's account are the same "not found" 404 (existence never leaks).
     r = await logged_in_client.get(f"/api/mm/targets?account_id={uuid.uuid4()}")
     assert r.status_code == 404
+
+
+async def test_targets_skips_unknown_channel_type_and_returns_200(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """An unknown channel type (e.g. a widened MM whitelist someone forgot to
+    also widen ChannelType for) must be skipped, not blow up the request.
+    Exercises the real mm_targets_service.get_targets, not a monkeypatched
+    stand-in, so it proves the whole path from a raw MM channel type through."""
+    acct = await _seed_account(session, user_id)
+
+    class _StubClient:
+        async def verify_token(self):
+            return MMUser(id="me", username="me", display_name="Me")
+
+        async def list_my_teams(self):
+            return []
+
+        async def list_my_channels(self):
+            return [
+                MMChannelBrief(
+                    id="c1", type="O", display_name="Town Square", name="", team_id="t1"
+                ),
+                MMChannelBrief(id="x1", type="X", display_name="Weird", name="", team_id=""),
+            ]
+
+        async def list_my_channel_members(self):
+            return {}
+
+        async def get_users_by_ids(self, ids):
+            return {}
+
+    async def fake_get_mm_client_for_card(session, settings, user_id, account_id):
+        return _StubClient()
+
+    monkeypatch.setattr(mm_compose, "get_mm_client_for_card", fake_get_mm_client_for_card)
+    r = await logged_in_client.get(f"/api/mm/targets?account_id={acct}")
+    assert r.status_code == 200
+    ids = [t["channel_id"] for t in r.json()["items"]]
+    assert ids == ["c1"]
 
 
 async def test_targets_maps_token_invalid_401_and_error_502(

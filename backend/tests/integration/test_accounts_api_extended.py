@@ -9,7 +9,7 @@ Existing test_accounts_api.py covers:
 - delete happy path
 
 Missing branches:
-- list when an MM account is connected (return populated AccountStatus)
+- list when an MM account is connected (return populated AccountStatusResponse)
 - update when verify_token raises a non-token Exception (generic 422)
 - update unknown account id -> 404
 - delete unknown account id -> {"deleted": False}
@@ -160,7 +160,7 @@ async def test_put_account_generic_verify_error_returns_422_with_type_name(
 async def test_put_account_returns_account_status_with_username(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    """Happy path returns AccountStatus(connected=True, username from MM)."""
+    """Happy path returns AccountStatusResponse(connected=True, username from MM)."""
     from waggle.integrations import mattermost as mm_module
     from waggle.integrations.mattermost import MMUser
 

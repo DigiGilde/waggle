@@ -5,7 +5,7 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import MAX_FILE_REFS  # the per-post file cap; single source in config.py
-from ..models.outgoing_post import ChannelType, OutgoingState
+from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
 from ._types import UtcDatetime
 
 
@@ -41,7 +41,7 @@ class DraftRead(BaseModel):
     updated_at: UtcDatetime
     # Where a new-message draft is headed, so the overview can show it;
     # all None for a card-attached reply draft.
-    channel_type: str | None = None
+    channel_type: ChannelType | None = None
     channel_display_name: str | None = None
     team_display_name: str | None = None
     dm_display_name: str | None = None
@@ -65,7 +65,7 @@ class ScheduledPostRead(BaseModel):
     card_id: uuid.UUID | None
     account_id: uuid.UUID | None = None
     channel_id: str | None = None
-    channel_type: str | None = None
+    channel_type: ChannelType | None = None
     channel_display_name: str | None = None
     team_display_name: str | None = None
     state: OutgoingState
@@ -74,7 +74,7 @@ class ScheduledPostRead(BaseModel):
     sequence: int
     abort_on_thread_change: bool
     mark_card_done_on_send: bool
-    cancellation_reason: str | None
+    cancellation_reason: CancellationReason | None
     cancellation_detail: str | None
     files: list[OutgoingFileRef]
     sent_post_id: str | None
@@ -124,7 +124,7 @@ class NewMessageDraftRead(BaseModel):
     files: list[OutgoingFileRef]
     account_id: uuid.UUID | None
     channel_id: str | None
-    channel_type: str | None
+    channel_type: ChannelType | None
     channel_display_name: str | None
     team_display_name: str | None
     dm_user_id: str | None

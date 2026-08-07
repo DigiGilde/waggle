@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 
 from sqlalchemy import (
     JSON,
@@ -17,7 +17,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, enum_column, utcnow
 
-RETENTION_DAYS = (30, 90, 180, 365)
+
+class RetentionDays(IntEnum):
+    """The fixed set of retention periods. The columns stay plain Integer;
+    this enum is the contract enforced at the schema edge."""
+
+    THIRTY = 30
+    NINETY = 90
+    ONE_EIGHTY = 180
+    THREE_SIXTY_FIVE = 365
 
 
 class Theme(StrEnum):

@@ -49,16 +49,6 @@ class SettingsRecord(BaseModel):
     open_links_in_desktop_app: bool
 
 
-# An export never carries a post mid-send; SENDING is deliberately absent.
-ExportableState = Literal[
-    OutgoingState.DRAFT,
-    OutgoingState.SCHEDULED,
-    OutgoingState.SENT,
-    OutgoingState.CANCELLED,
-    OutgoingState.FAILED,
-]
-
-
 class OutgoingPostRecord(BaseModel):
     """Portable representation of a draft or scheduled MM reply.
 
@@ -89,7 +79,7 @@ class OutgoingPostRecord(BaseModel):
     # parse fine and older importers ignore the extra fields.
     dm_user_id: str | None = Field(default=None, max_length=64)
     dm_display_name: str | None = Field(default=None, max_length=255)
-    state: ExportableState
+    state: OutgoingState
     content: str = ""
     scheduled_at: UtcDatetime | None = None
     sequence: int = 0
@@ -97,6 +87,14 @@ class OutgoingPostRecord(BaseModel):
     mark_card_done_on_send: bool = False
     created_at: UtcDatetime
     updated_at: UtcDatetime
+
+    @field_validator("state")
+    @classmethod
+    def _reject_sending(cls, v: OutgoingState) -> OutgoingState:
+        # An export never carries a post mid-send.
+        if v == OutgoingState.SENDING:
+            raise ValueError("a message that is still sending cannot be exported")
+        return v
 
 
 class BundleData(BaseModel):

@@ -36,7 +36,7 @@ def _to_status(account: ConnectedAccount) -> AccountStatusResponse:
     meta = account.meta or {}
     return AccountStatusResponse(
         id=account.id,
-        provider=AccountProvider(account.provider),
+        provider=account.provider,
         connected=True,
         base_url=account.base_url,
         label=account_service.effective_label(account),
