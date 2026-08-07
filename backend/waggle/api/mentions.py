@@ -71,8 +71,7 @@ async def _require_mm_card_channel(
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
         raise HTTPException(status_code=404, detail="card not found")
-    # ck_cards_source enforces this at the database level; unreachable in practice.
-    if card.source != "mattermost":  # pragma: no cover
+    if card.source != "mattermost":
         raise HTTPException(status_code=400, detail="card is not a mattermost post")
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:

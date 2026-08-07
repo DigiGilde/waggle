@@ -15,7 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import AccountFk, Base, UserFk, UuidPk, enum_column, utcnow
+from .base import AccountFk, Base, UserFk, UuidPk, enum_column, unconstrained_enum_column, utcnow
 
 
 class CardSource(StrEnum):
@@ -51,8 +51,11 @@ class Card(Base):
     # The server-instance this card was saved from. Nullable only so the
     # additive migration can backfill legacy rows; sync always sets it.
     account_id: Mapped[AccountFk | None]
+    # No CHECK: source is expected to grow beyond "mattermost" (see
+    # unconstrained_enum_column's docstring), and the mattermost-only API
+    # routes already guard against that future.
     source: Mapped[CardSource] = mapped_column(
-        enum_column(CardSource, name="ck_cards_source", length=16), nullable=False
+        unconstrained_enum_column(CardSource, length=16), nullable=False
     )
     source_id: Mapped[str] = mapped_column(String(256), nullable=False)
     track: Mapped[CardTrack] = mapped_column(

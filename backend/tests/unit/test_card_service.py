@@ -164,6 +164,15 @@ async def test_list_cards_nieuw_unviewed_unstarted(session: AsyncSession, user_i
     assert has_more is False
 
 
+async def test_list_cards_filters_legacy_github_rows(session: AsyncSession, user_id: str) -> None:
+    """source != 'mattermost' rows must be filtered out."""
+    await _add_card(session, user_id, source_id="mm", source="mattermost")
+    await _add_card(session, user_id, source_id="gh", source="github")
+    items, total, _ = await card_service.list_cards(session, user_id)
+    assert {c.source_id for c in items} == {"mm"}
+    assert total == 1
+
+
 async def _seed_extra_user(session: AsyncSession, sub: str = "other-sub") -> str:
     """Insert an additional User row and return its id."""
     from waggle.models import User
@@ -211,6 +220,13 @@ async def test_list_reading_list_read(session: AsyncSession, user_id: str) -> No
     await _add_card(session, user_id, source_id="read", track="reading_list", completed_at=now)
     items = await card_service.list_reading_list(session, user_id, "read")
     assert [c.source_id for c in items] == ["read"]
+
+
+async def test_list_reading_list_filters_legacy_source(session: AsyncSession, user_id: str) -> None:
+    await _add_card(session, user_id, source_id="mm", track="reading_list")
+    await _add_card(session, user_id, source_id="gh", track="reading_list", source="github")
+    items = await card_service.list_reading_list(session, user_id, "all")
+    assert {c.source_id for c in items} == {"mm"}
 
 
 # ---------------------------------------------------------------------------
@@ -499,6 +515,22 @@ async def test_patch_card_bubble_up_set_only(session: AsyncSession, user_id: str
     assert updated.bubble_up_at is not None
 
 
+async def test_patch_card_no_cleanup_for_non_mattermost_inbox_completion(
+    session: AsyncSession, user_id: str
+) -> None:
+    """A non-mattermost row completing must NOT enter the cleanup queue."""
+    card = await _add_card(session, user_id, source_id="gh-1", source="github", track="inbox")
+    updated = await card_service.patch_card(
+        session,
+        user_id,
+        card.id,
+        completed_at_set=True,
+        new_completed_at=utcnow(),
+    )
+    assert updated.cleanup_status == "not_applicable"
+    assert updated.cleanup_scheduled_at is None
+
+
 # ---------------------------------------------------------------------------
 # cancel_cleanup
 # ---------------------------------------------------------------------------
@@ -667,6 +699,20 @@ async def test_cancel_cleanup_reading_list_unread_reverts(
 
 async def test_retry_cleanup_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
     assert await card_service.retry_cleanup(session, user_id, uuid.uuid4()) is None
+
+
+async def test_retry_cleanup_non_mattermost_no_op(session: AsyncSession, user_id: str) -> None:
+    card = await _add_card(
+        session,
+        user_id,
+        source_id="r1",
+        source="github",
+        completed_at=utcnow(),
+        cleanup_status="failed",
+    )
+    updated = await card_service.retry_cleanup(session, user_id, card.id)
+    assert updated is not None
+    assert updated.cleanup_status == "failed"
 
 
 async def test_retry_cleanup_uncompleted_no_op(session: AsyncSession, user_id: str) -> None:

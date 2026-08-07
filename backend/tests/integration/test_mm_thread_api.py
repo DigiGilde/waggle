@@ -184,6 +184,24 @@ async def test_thread_with_saved_that_is_not_root(
     assert [m["post_id"] for m in body["messages"]] == ["post-root", "post-reply-1"]
 
 
+async def test_thread_rejects_non_mm_card(logged_in_client, session, user_id) -> None:
+    # Defensive check: legacy DB rows with a source other than 'mattermost'
+    # remain present but must not trigger a thread resolve.
+    account = await _seed_mm_account(session, user_id)
+    legacy_card = Card(
+        user_id=account.user_id,
+        source="legacy",
+        source_id="legacy-1",
+        track="inbox",
+        position=100,
+        source_data={"title": "x"},
+    )
+    session.add(legacy_card)
+    await session.commit()
+    r = await logged_in_client.get(f"/api/mm/thread/{legacy_card.id}")
+    assert r.status_code == 400
+
+
 async def test_thread_404_on_missing_card(logged_in_client) -> None:
     r = await logged_in_client.get(f"/api/mm/thread/{uuid.uuid4()}")
     assert r.status_code == 404
