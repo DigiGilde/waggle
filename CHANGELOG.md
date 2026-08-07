@@ -18,6 +18,14 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   messages live on Uitgaande post, so they were listed twice. The red notice for
   a failed send stays on both pages.
 
+### Tooltips reach the keyboard
+
+- Hints that sat on the native `title` attribute are now `nldd-tooltip`: they
+  appear on keyboard focus as well as hover, and are announced by a screen
+  reader through `aria-describedby`.
+- Where the hint only repeated the control's own label, it is gone rather than
+  restyled - it made a screen reader say the same thing twice.
+
 ### Under the hood
 
 - Documentation is now English: README, CHANGELOG, `docs/**`, CONTRIBUTING,

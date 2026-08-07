@@ -137,7 +137,6 @@ onUnmounted(() => {
           :href="downloadHref"
           download
           :class="$style.downloadBtn"
-          title="Downloaden"
         >
           <nldd-icon
             name="download"

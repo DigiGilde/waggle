@@ -286,15 +286,18 @@ const isDimmed = computed(() => {
         </span>
 
         <nldd-tag v-if="showBubbledUpPill" color="accent" size="sm" text="Bubbled up" />
-        <nldd-tag
+        <nldd-tooltip
           v-if="subKind === 'bubble' && card.bubble_up_at"
-          color="neutral"
-          size="sm"
-          variant="icon-and-text"
-          :icon="STAGE_ICON['bubble-up']"
-          :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
-          :title="new Date(card.bubble_up_at).toLocaleString()"
-        />
+          :text="new Date(card.bubble_up_at).toLocaleString()"
+        >
+          <nldd-tag
+            color="neutral"
+            size="sm"
+            variant="icon-and-text"
+            :icon="STAGE_ICON['bubble-up']"
+            :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
+          />
+        </nldd-tooltip>
 
         <Hint
           :active="!!actionsHintActive"

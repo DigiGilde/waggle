@@ -1,4 +1,5 @@
 import { mount } from '@vue/test-utils';
+import type { VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import QueuedRow from './QueuedRow.vue';
@@ -37,6 +38,13 @@ function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
 // and quietly assert nothing.
 function iconBtn(label: string): string {
   return `nldd-icon-button[accessible-label^="${label}"]`;
+}
+
+// Retry and restore are plain buttons with a visible label. Their hint lives on a
+// wrapping nldd-tooltip, so matching the label keeps these assertions about the
+// action rather than about the hint copy.
+function labelledBtn(wrapper: VueWrapper, label: string) {
+  return wrapper.findAll('button').find((b) => b.text().trim() === label);
 }
 
 describe('QueuedRow state tag (stateTag prop)', () => {
@@ -80,14 +88,14 @@ describe('QueuedRow retry button (Opnieuw)', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost({ state: 'sent' }), card: null },
     });
-    expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(false);
+    expect(labelledBtn(wrapper, 'Opnieuw')).toBeUndefined();
   });
 
   it('is present for a failed post', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost({ state: 'failed' }), card: null },
     });
-    expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(true);
+    expect(labelledBtn(wrapper, 'Opnieuw')).toBeDefined();
   });
 });
 
@@ -103,7 +111,7 @@ function makeNewMessagePost(overrides: Partial<ScheduledPost> = {}): ScheduledPo
   });
 }
 
-const RESTORE_SEL = 'button[title^="Zet terug naar concept"]';
+const RESTORE_LABEL = 'Zet terug naar concept';
 
 describe('QueuedRow new-message rows', () => {
   it('shows the stored target instead of card context and has no card to open', () => {
@@ -111,7 +119,16 @@ describe('QueuedRow new-message rows', () => {
       props: { post: makeNewMessagePost(), card: null },
     });
     expect(wrapper.text()).toContain('# Town Square · Dev');
-    expect(wrapper.find('button[title="Open kaart"]').exists()).toBe(false);
+    // The card-opening button is the row body itself; a new-message row renders a
+    // plain span there instead, so there is nothing to open.
+    expect(wrapper.find('[class*="openBtn"]').exists()).toBe(false);
+  });
+
+  it('a card row does render that card-opening button', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: null },
+    });
+    expect(wrapper.find('[class*="openBtn"]').exists()).toBe(true);
   });
 
   it('labels a DM target with the stored display name', () => {
@@ -150,29 +167,29 @@ describe('QueuedRow new-message rows', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost({ state: 'failed' }), card: null },
     });
-    expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(false);
-    expect(wrapper.find(RESTORE_SEL).exists()).toBe(true);
+    expect(labelledBtn(wrapper, 'Opnieuw')).toBeUndefined();
+    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeDefined();
   });
 
   it('cancelled: also offers the restore action', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost({ state: 'cancelled' }), card: null },
     });
-    expect(wrapper.find(RESTORE_SEL).exists()).toBe(true);
+    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeDefined();
   });
 
   it('sent: offers no restore action', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost({ state: 'sent' }), card: null },
     });
-    expect(wrapper.find(RESTORE_SEL).exists()).toBe(false);
+    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
   });
 
   it('clicking the restore button emits restore', async () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost({ state: 'failed' }), card: null },
     });
-    await wrapper.get(RESTORE_SEL).trigger('click');
+    await labelledBtn(wrapper, RESTORE_LABEL)!.trigger('click');
     expect(wrapper.emitted('restore')).toHaveLength(1);
   });
 
@@ -180,14 +197,14 @@ describe('QueuedRow new-message rows', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost({ state: 'failed' }), card: null, restoreState: 'pending' },
     });
-    expect(wrapper.get(RESTORE_SEL).attributes('disabled')).toBeDefined();
+    expect(labelledBtn(wrapper, RESTORE_LABEL)!.attributes('disabled')).toBeDefined();
   });
 
   it('swaps the button for a confirmation once restored, so a second click cannot duplicate', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost({ state: 'failed' }), card: null, restoreState: 'restored' },
     });
-    expect(wrapper.find(RESTORE_SEL).exists()).toBe(false);
+    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
     expect(wrapper.text()).toContain('Als concept teruggezet');
   });
 
@@ -195,7 +212,7 @@ describe('QueuedRow new-message rows', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost({ state: 'failed' }), card: null },
     });
-    expect(wrapper.find('button[title^="Opnieuw proberen"]').exists()).toBe(true);
-    expect(wrapper.find(RESTORE_SEL).exists()).toBe(false);
+    expect(labelledBtn(wrapper, 'Opnieuw')).toBeDefined();
+    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
   });
 });

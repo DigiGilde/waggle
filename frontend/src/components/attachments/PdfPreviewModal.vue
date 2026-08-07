@@ -65,7 +65,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
             :href="downloadUrl"
             download
             :class="$style.barBtn"
-            title="Downloaden"
           >
             <nldd-icon
               name="download"
@@ -77,7 +76,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
           <button
             type="button"
             :class="$style.barBtn"
-            title="Open in een nieuw tabblad"
             @click="openInNewTab"
           >
             <nldd-icon
@@ -91,7 +89,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
             type="button"
             :class="$style.iconBtn"
             aria-label="Sluiten"
-            title="Sluiten"
             @click="onClose"
           >
             <nldd-icon
@@ -102,6 +99,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
         </div>
       </div>
 
+      <!-- title on an iframe is its accessible name (WCAG 4.1.2), not a tooltip -->
       <iframe
         :src="inlineUrl"
         :class="$style.frame"

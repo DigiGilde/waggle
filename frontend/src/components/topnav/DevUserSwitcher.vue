@@ -81,15 +81,16 @@ async function onResetOnboarding() {
       <option value="">{{ currentLabel }}</option>
       <option v-for="u in users" :key="u.key" :value="u.key">{{ u.name }}</option>
     </select>
-    <button
-      type="button"
-      :class="$style.devButton"
-      :disabled="resetting"
-      title="Wis je geziene onboarding-hints zodat ze opnieuw verschijnen"
-      @click="onResetOnboarding"
-    >
-      Onboarding opnieuw
-    </button>
+    <nldd-tooltip text="Wist je geziene onboarding-hints zodat ze opnieuw verschijnen">
+      <button
+        type="button"
+        :class="$style.devButton"
+        :disabled="resetting"
+        @click="onResetOnboarding"
+      >
+        Onboarding opnieuw
+      </button>
+    </nldd-tooltip>
   </div>
 </template>
 

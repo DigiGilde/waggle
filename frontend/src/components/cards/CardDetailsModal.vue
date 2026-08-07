@@ -233,7 +233,6 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
             type="button"
             :class="[$style.thumbButton, $style.attachmentLink]"
             :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
-            :title="att.name || 'bijlage vergroten'"
             @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`, att.name || 'bijlage')"
           >
             <img

@@ -12,7 +12,7 @@
   stack visually.
 -->
 <script setup lang="ts">
-import { ref, useId } from 'vue';
+import { ref } from 'vue';
 
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
 
@@ -36,8 +36,6 @@ const props = defineProps<SendButtonProps>();
 
 const showMenu = ref(false);
 const chevronRef = ref<HTMLElement | null>(null);
-// Stable id linking the chevron to its reason text via aria-describedby.
-const reasonId = useId();
 
 function onChevronClick() {
   // The chevron stays focusable (aria-disabled, not the disabled attribute) so a
@@ -58,34 +56,31 @@ function handleSchedule(args: {
 
 <template>
   <div :class="$style.wrapper">
-    <button
-      type="button"
-      :class="$style.primary"
-      :disabled="disabled"
-      title="Verzenden (⌘/Ctrl + Enter)"
-      @click="onSend"
-    >
-      <nldd-icon name="paper-plane" size="16" aria-hidden="true" />
-      <span>{{ isSending ? 'Verzenden…' : 'Verzend' }}</span>
-    </button>
-    <button
-      ref="chevronRef"
-      type="button"
-      :class="$style.chevron"
-      :aria-disabled="disabled || !!scheduleDisabledReason"
-      :title="scheduleDisabledReason ?? 'Inplannen voor later'"
-      aria-label="Inplannen voor later"
-      :aria-describedby="scheduleDisabledReason ? reasonId : undefined"
-      aria-haspopup="dialog"
-      :aria-expanded="showMenu"
-      @click="onChevronClick"
-    >
-      <nldd-icon name="chevron-down" size="16" aria-hidden="true" />
-    </button>
-    <span
-      :id="reasonId"
-      class="visually-hidden"
-    >{{ scheduleDisabledReason }}</span>
+    <nldd-tooltip text="⌘/Ctrl + Enter">
+      <button
+        type="button"
+        :class="$style.primary"
+        :disabled="disabled"
+        @click="onSend"
+      >
+        <nldd-icon name="paper-plane" size="16" aria-hidden="true" />
+        <span>{{ isSending ? 'Verzenden…' : 'Verzend' }}</span>
+      </button>
+    </nldd-tooltip>
+    <nldd-tooltip :text="scheduleDisabledReason ?? ''">
+      <button
+        ref="chevronRef"
+        type="button"
+        :class="$style.chevron"
+        :aria-disabled="disabled || !!scheduleDisabledReason"
+        aria-label="Inplannen voor later"
+        aria-haspopup="dialog"
+        :aria-expanded="showMenu"
+        @click="onChevronClick"
+      >
+        <nldd-icon name="chevron-down" size="16" aria-hidden="true" />
+      </button>
+    </nldd-tooltip>
     <SchedulePopover
       v-if="showMenu"
       anchor="below-right"

@@ -41,9 +41,16 @@ test('every route has a main landmark and no content outside one', async ({ page
 
     const violations = await page.evaluate(async (rules) => {
       const runner = (window as unknown as {
-        axe: { run: (ctx: Document, opts: object) => Promise<{ violations: { id: string; nodes: unknown[] }[] }> };
+        axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: unknown[] }[] }> };
       }).axe;
-      const result = await runner.run(document, {
+      // nldd-tooltip parks its aria-describedby target as a visually-hidden span on
+      // document.body, one per instance, outside every landmark. That is a
+      // description belonging to a control inside the page, not content of its own,
+      // so excluding it keeps this rule about what the rule is for.
+      const result = await runner.run({
+        include: ['html'],
+        exclude: ['[id^="nldd-tooltip-"]'],
+      }, {
         runOnly: { type: 'rule', values: rules },
         resultTypes: ['violations'],
       });

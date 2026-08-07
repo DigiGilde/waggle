@@ -175,7 +175,6 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
         v-else
         type="button"
         :class="$style.openBtn"
-        title="Open kaart"
       >
         <span v-if="channelLabel || author" :class="$style.context">
           <span v-if="channelLabel" :class="$style.channel">{{ channelLabel }}</span>
@@ -238,31 +237,37 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
           @click="emit('cancel')"
         />
       </template>
-      <button
+      <nldd-tooltip
         v-if="canRetry && !isNewMessage"
-        type="button"
-        :class="$style.btn"
-        title="Opnieuw proberen (laad de tekst terug in de composer om opnieuw in te plannen)"
-        @click="emit('edit')"
+        text="Laad de tekst terug in de composer om opnieuw in te plannen"
       >
-        <nldd-icon name="arrow-clockwise" size="16" />
-        <span :class="$style.btnLabel">Opnieuw</span>
-      </button>
+        <button
+          type="button"
+          :class="$style.btn"
+          @click="emit('edit')"
+        >
+          <nldd-icon name="arrow-clockwise" size="16" />
+          <span :class="$style.btnLabel">Opnieuw</span>
+        </button>
+      </nldd-tooltip>
       <span
         v-if="canRetry && isNewMessage && restoreState === 'restored'"
         :class="$style.muted"
       >Als concept teruggezet</span>
-      <button
+      <nldd-tooltip
         v-else-if="canRetry && isNewMessage"
-        type="button"
-        :class="$style.btn"
-        :disabled="restoreState === 'pending'"
-        title="Zet terug naar concept (het bericht verschijnt weer onder Concepten)"
-        @click="emit('restore')"
+        text="Het bericht verschijnt weer onder Concepten"
       >
-        <nldd-icon name="arrow-clockwise" size="16" />
-        <span :class="$style.btnLabel">Zet terug naar concept</span>
-      </button>
+        <button
+          type="button"
+          :class="$style.btn"
+          :disabled="restoreState === 'pending'"
+          @click="emit('restore')"
+        >
+          <nldd-icon name="arrow-clockwise" size="16" />
+          <span :class="$style.btnLabel">Zet terug naar concept</span>
+        </button>
+      </nldd-tooltip>
     </div>
   </div>
 </template>

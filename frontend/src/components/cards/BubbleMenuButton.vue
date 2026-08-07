@@ -50,10 +50,12 @@ const label = computed(() =>
     : null
 );
 
-const triggerTitle = computed(() =>
+// Empty in the 'full' variant: the visible label already says it, and
+// nldd-tooltip suppresses itself (and its aria-describedby) on empty text.
+const triggerTooltip = computed(() =>
   props.variant === 'icon'
     ? (isBubbled.value ? `Bubble up op ${formatScheduleLabel(props.card.bubble_up_at!)}` : 'Bubble up...')
-    : undefined
+    : ''
 );
 
 const clearAction = computed(() =>
@@ -65,24 +67,25 @@ const clearAction = computed(() =>
 
 <template>
   <div :class="$style.wrapper">
-    <button
-      ref="triggerRef"
-      type="button"
-      :class="[
-        variant === 'full' ? $style.fullBtn : $style.iconBtn,
-        variant === 'full' && isBubbled ? $style.fullBtnActive : '',
-      ]"
-      :tabindex="tabIndex"
-      :disabled="patch.isPending.value"
-      aria-haspopup="dialog"
-      :aria-expanded="showMenu"
-      :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
-      :title="triggerTitle"
-      @click.stop="showMenu = !showMenu"
-    >
-      <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" />
-      <span v-if="label">{{ label }}</span>
-    </button>
+    <nldd-tooltip :text="triggerTooltip">
+      <button
+        ref="triggerRef"
+        type="button"
+        :class="[
+          variant === 'full' ? $style.fullBtn : $style.iconBtn,
+          variant === 'full' && isBubbled ? $style.fullBtnActive : '',
+        ]"
+        :tabindex="tabIndex"
+        :disabled="patch.isPending.value"
+        aria-haspopup="dialog"
+        :aria-expanded="showMenu"
+        :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
+        @click.stop="showMenu = !showMenu"
+      >
+        <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" />
+        <span v-if="label">{{ label }}</span>
+      </button>
+    </nldd-tooltip>
     <TimePresetPicker
       v-if="showMenu"
       :presets="bubblePresets()"
