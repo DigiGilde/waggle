@@ -3,7 +3,6 @@ import type { Card } from '../types/api';
 /** Section-keys for the Inbox-route, used as collapse-state map keys. */
 export type InboxSectionKey =
   | 'doe-nu'
-  | 'wacht-op-verzending'
   | 'nieuw'
   | 'backlog'
   | 'bubble-up'
@@ -12,7 +11,6 @@ export type InboxSectionKey =
 /** Default open/closed state for Inbox-sections on first load. */
 export const INBOX_SECTION_DEFAULTS: Record<InboxSectionKey, boolean> = {
   'doe-nu': true,
-  'wacht-op-verzending': false,
   nieuw: true,
   backlog: false,
   'bubble-up': false,

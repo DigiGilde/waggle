@@ -64,7 +64,7 @@ const sections = computed<OutboxSection[]>(() => {
       p.state === 'failed' ||
       (p.state === 'cancelled' && p.cancellation_reason !== 'cancelled_by_user')
     ) {
-      // Same rule as partitionScheduled: a system-cancelled send (thread
+      // Same rule as selectProblemPosts: a system-cancelled send (thread
       // changed, token expired) needs attention like a failure; a user
       // cancel is history.
       failed.push(p);
@@ -115,11 +115,11 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
 ]);
 
 /**
- * Same flows as QueuedSection (pending) and ProblemsSection (failed,
- * cancelled, sent): a pending edit must cancel the schedule first and
- * stops on 410 when the runner already claimed the post; the rest just
- * load the content back as a draft on the card. Opening the card then
- * lets useServerDraftSync pick the draft up in the composer.
+ * A pending edit must cancel the schedule first and stops on 410 when the
+ * runner already claimed the post; the other states (failed, cancelled,
+ * sent - the ProblemsSection flow) just load the content back as a draft on
+ * the card. Opening the card then lets useServerDraftSync pick the draft up
+ * in the composer.
  */
 function handleEdit(post: ScheduledPost): void {
   const cardId = post.card_id;
@@ -235,8 +235,8 @@ function handleEdit(post: ScheduledPost): void {
 </template>
 
 <style module>
-/* Section shell mirrors QueuedSection; separation between sections comes
-   from the OverzichtShell rows-gap, not margins. */
+/* Separation between sections comes from the OverzichtShell rows-gap, not
+   margins. */
 .section {
   display: flex;
   flex-direction: column;

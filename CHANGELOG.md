@@ -12,6 +12,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   the raw server message ("card not found", "file ref not found"). Those are now
   Dutch sentences that say what to do, in the one place the user reads them.
 
+### Inbox and reading list
+
+- The "Wacht op verzending" section is gone from Inbox and Leeslijst: scheduled
+  messages live on Uitgaande post, so they were listed twice. The red notice for
+  a failed send stays on both pages.
+
 ### Under the hood
 
 - Documentation is now English: README, CHANGELOG, `docs/**`, CONTRIBUTING,

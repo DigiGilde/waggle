@@ -24,8 +24,8 @@ const CardDetailsModal = defineAsyncComponent(
 
 const cards = useCards();
 // Reading-list cards aren't sectioned in the focus-view, but their data is
-// needed so QueuedSection can show context (channel/author/snippet) for
-// scheduled posts that originate from a reading-list card.
+// needed so ProblemsSection can show context (channel/author/snippet) for
+// failed posts that originate from a reading-list card.
 const readingList = useReadingList();
 const accounts = useAccounts();
 

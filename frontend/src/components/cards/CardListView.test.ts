@@ -58,10 +58,6 @@ vi.mock('../scheduling/ProblemsSection.vue', () => ({
   default: { name: 'ProblemsSection', template: '<div />' },
 }));
 
-vi.mock('../scheduling/QueuedSection.vue', () => ({
-  default: { name: 'QueuedSection', template: '<div />' },
-}));
-
 vi.mock('../topnav/SearchRow.vue', () => ({
   default: { name: 'SearchRow', template: '<div />' },
 }));

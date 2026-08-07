@@ -23,35 +23,24 @@ export function cardMatchesQuery(card: Card, q: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Scheduled-post partitioning (scope varies per view - see scheduledScope)
+// Problem-post selection (scope varies per view - see scheduledScope)
 // ---------------------------------------------------------------------------
 
-export interface ScheduledPartition {
-  pending: ScheduledPost[];
-  problems: ScheduledPost[];
-}
-
-export function partitionScheduled(
+export function selectProblemPosts(
   items: ScheduledPost[],
   scope: 'all' | 'own-cards',
   cardsById: Map<string, Card>,
-): ScheduledPartition {
-  const pending: ScheduledPost[] = [];
-  const problems: ScheduledPost[] = [];
-  for (const p of items) {
+): ScheduledPost[] {
+  return items.filter((p) => {
     // New-message rows have no card, so they never belong to the 'own-cards' scope.
-    if (scope === 'own-cards' && (p.card_id === null || !cardsById.has(p.card_id))) continue;
-    if (p.state === 'scheduled' || p.state === 'sending') {
-      pending.push(p);
-    } else if (p.state === 'failed') {
-      problems.push(p);
-    } else if (p.state === 'cancelled' && p.cancellation_reason !== 'cancelled_by_user') {
-      // User-cancelled rows are not a "problem"; non-user-cancelled ones
-      // (thread_changed / token_expired / mm_failure) belong in Verzendproblemen.
-      problems.push(p);
-    }
-  }
-  return { pending, problems };
+    if (scope === 'own-cards' && (p.card_id === null || !cardsById.has(p.card_id))) return false;
+    // User-cancelled rows are not a "problem"; non-user-cancelled ones
+    // (thread_changed / token_expired / mm_failure) belong in Verzendproblemen.
+    return (
+      p.state === 'failed'
+      || (p.state === 'cancelled' && p.cancellation_reason !== 'cancelled_by_user')
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -126,8 +115,7 @@ export interface CardSectionDef {
 
 export type SectionDef =
   | CardSectionDef
-  | { kind: 'problems' }
-  | { kind: 'queued'; mount: 'always' | 'when-pending' };
+  | { kind: 'problems' };
 
 export interface CardListViewConfig {
   sections: SectionDef[];
@@ -343,7 +331,6 @@ export const inboxCardListConfig: CardListViewConfig = {
       pick: (p) => p['backlog'] ?? [],
       emptyText: 'Backlog is leeg.',
     },
-    { kind: 'queued', mount: 'always' },
     {
       kind: 'cards',
       key: 'bubble-up',
@@ -400,7 +387,6 @@ export const readingListCardListConfig: CardListViewConfig = {
       emptyText: 'Niks te lezen.',
       emptyTextSearching: 'Geen items gevonden voor deze zoekterm.',
     },
-    { kind: 'queued', mount: 'when-pending' },
     {
       kind: 'cards',
       key: 'leeslijst-bubble',

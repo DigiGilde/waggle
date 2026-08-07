@@ -46,9 +46,8 @@ export const OVERVIEW_ICON = {
   terms: 'file-text-badge-check-mark',
 } as const;
 
-/** Sections on the Uitgaande-post overview. 'wacht' matches QueuedSection's
- *  clock so the same concept looks the same on every page; 'verzonden' is
- *  history and gets the archive box, like voltooid/gelezen. */
+/** Sections on the Uitgaande-post overview. 'verzonden' is history and gets
+ *  the archive box, like voltooid/gelezen. */
 export const OUTBOX_SECTION_ICON = {
   mislukt: 'exclamation-triangle',
   wacht: 'clock-arrow-clockwise',

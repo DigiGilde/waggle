@@ -29,9 +29,9 @@ A personal command centre for saved Mattermost messages.
 
 ## What does Waggle do?
 
-- Imports your saved (flagged) Mattermost posts into a **Focus view** with six
-  sections (Doe nu / Wacht op verzending / Nieuw / Backlog / Bubble up in de
-  toekomst / Voltooid) plus a separate **reading list**.
+- Imports your saved (flagged) Mattermost posts into a **Focus view** with five
+  sections (Doe nu / Nieuw / Backlog / Bubble up in de toekomst / Voltooid) plus
+  a separate **reading list**.
 - **Completing** a card automatically unsaves the message in Mattermost (with
   retry/backoff).
 - An **external unsave** in Mattermost automatically completes the card: one

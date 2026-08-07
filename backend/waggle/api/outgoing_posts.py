@@ -4,7 +4,7 @@ All mutating verbs are protected by the existing Origin-CSRF middleware.
 Rate-limits via slowapi (auth.limiter), keyed per user with the IP as fallback.
 
 Every `detail` here is Dutch: the composer and the outbox render it verbatim
-(ComposeOverlay, ReplyComposer, QueuedSection, useFileUpload), so it is UI text,
+(ComposeOverlay, ReplyComposer, UitgaandePost, useFileUpload), so it is UI text,
 not a developer string. Routers whose errors the frontend never shows keep
 English details.
 
