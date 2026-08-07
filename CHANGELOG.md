@@ -25,6 +25,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   reader through `aria-describedby`.
 - Where the hint only repeated the control's own label, it is gone rather than
   restyled - it made a screen reader say the same thing twice.
+- The send hint now names the key your own system uses ("⌘ + Enter" on a Mac,
+  "Ctrl + Enter" on Windows and Linux) instead of listing both, and says nothing
+  at all on a phone or tablet, where you cannot press it.
+- The "…" in a source path and the button that adds a reaction now say what they
+  do on hover and on focus; they were bare icons.
 
 ### Under the hood
 
