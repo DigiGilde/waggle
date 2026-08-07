@@ -7,7 +7,6 @@ from enum import StrEnum
 from sqlalchemy import (
     JSON,
     Boolean,
-    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -29,16 +28,6 @@ class Theme(StrEnum):
 
 class SettingsRow(Base):
     __tablename__ = "settings"
-    __table_args__ = (
-        CheckConstraint(
-            "retention_finished_posts_days IN (30, 90, 180, 365)",
-            name="ck_settings_retention_finished_posts_days",
-        ),
-        CheckConstraint(
-            "retention_completed_cards_days IN (30, 90, 180, 365)",
-            name="ck_settings_retention_completed_cards_days",
-        ),
-    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(),

@@ -13,7 +13,6 @@ indirection to prove. Same reason `sync_logs.provider` has no case below.
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 
 from waggle.models.account import AccountStatus, ConnectedAccount
 from waggle.models.audit_event import AuditEvent, AuditEventType
@@ -134,30 +133,3 @@ async def test_audit_event_type_stores_the_value_not_the_name(session, user_id):
         {"id": event.id},
     )
     assert raw.scalar() == "data_export"
-
-
-async def test_retention_days_rejects_a_value_outside_the_set(session, user_id):
-    row = SettingsRow(user_id=user_id, retention_finished_posts_days=45)
-    session.add(row)
-    with pytest.raises(IntegrityError):
-        await session.flush()
-
-
-async def test_retention_days_allows_null(session, user_id):
-    # The Python-side default (90) fires on INSERT whenever the value is None,
-    # so a row must exist first; only an UPDATE can persist an explicit NULL.
-    row = SettingsRow(user_id=user_id)
-    session.add(row)
-    await session.flush()
-    row.retention_finished_posts_days = None
-    row.retention_completed_cards_days = None
-    await session.flush()
-
-    raw = await session.execute(
-        text(
-            "SELECT retention_finished_posts_days, retention_completed_cards_days "
-            "FROM settings WHERE user_id = :id"
-        ),
-        {"id": row.user_id},
-    )
-    assert raw.first() == (None, None)
