@@ -5,13 +5,14 @@ gedocumenteerd.
 
 ## [Unreleased]
 
+## [v2026.8.7]
+
 ### Let op bij het uitrollen
 
 - **Deze release vraagt een stop-then-start-deploy, geen rolling update.** De
   vorige en de nieuwe versie kunnen niet tegelijk op dezelfde database: zolang
   ze naast elkaar draaien, krijgt elke gebruiker foutmeldingen van de oude
   versie.
-- **Terugdraaien kan niet meer zodra de migratie is uitgevoerd.**
 - Draai de twee controlequery's uit `docs/deployment.md` vooraf (identifiers en
   `cleanup_undo_state`). Vindt een van beide iets, ruim dat op vóór de deploy -
   de migratie stopt er anders op.
@@ -21,33 +22,56 @@ gedocumenteerd.
   `Input should have timezone info` (HTTP 400). `docs/deployment.md` beschrijft
   hoe je zo'n bundel repareert: de tijdstippen in de JSON een `Z` geven.
 
-### Tijdstippen moeten een tijdzone hebben
-
-- De API weigert nu een tijdstip zonder tijdzone, in plaats van er UTC van te
-  maken. Een gepland bericht dat om `09:00` werd ingestuurd zonder offset
-  vertrok daardoor een tot twee uur te laat, afhankelijk van zomer- of
-  wintertijd. De app zelf stuurde altijd al een tijdzone mee; dit raakt eigen
-  scripts, handmatig bewerkte import-bestanden en exports uit een oudere versie
-  (zie "Let op bij het uitrollen").
-
 ### Nieuw bericht opstellen
 
 - Je kunt nu nieuwe berichten opstellen en laten afleveren in een kanaal of als
   direct bericht bij een persoon: kies een doel, schrijf je bericht met opmaak,
   @-mentions en bijlagen, en verstuur het direct of plan het in. Openen via
   "Nieuw bericht" in het menu of met de sneltoets `c`.
-- Een bericht dat je nog niet verstuurt bewaar je als concept. Je kunt aan
+- Een bericht dat je nog niet wilt versturen bewaar je als concept. Je kunt aan
   meerdere concepten tegelijk werken; ze staan onder Concepten, waar je ze weer
   opent. Ook een mislukt gepland bericht pak je daar op om het opnieuw te plannen.
-- Een concept kun je nu weggooien op de Concepten-pagina. Weggooien is tien
-  seconden ongedaan te maken, daarna verdwijnt het concept met zijn bijlagen.
-  Maak je een nieuw bericht helemaal leeg, dan ruimt Waggle het concept vanzelf
-  op.
-- Maak je een antwoord in een thread helemaal leeg, dan ruimt Waggle het concept
-  op. Ook daar duurt het tien seconden: typ je binnen die tijd verder, dan blijft
-  je concept gewoon staan.
-- Het venster opent met een ruimer schrijfvlak, even hoog als dat van notities.
-  Een antwoord in een thread groeit nog steeds mee met wat je typt.
+- Een concept gooi je weg op de Concepten-pagina, of door het helemaal leeg te
+  maken - dat laatste geldt ook voor een antwoord in een thread. Je hebt tien
+  seconden om dat ongedaan te maken; daarna verdwijnt het concept met zijn
+  bijlagen.
+- Je kunt nu ook een bijlage meesturen met een concept of gepland bericht;
+  voorheen kon dat alleen bij een direct antwoord.
+- In alle composers toont het kopjesmenu per niveau een icoon, zodat je Kop 1
+  tot en met Kop 6 sneller uit elkaar houdt.
+
+### Overzichtspagina's
+
+- Nieuwe pagina's Concepten, Uitgaande post en Notities (via het menu)
+  verzamelen je concepten, geplande en verzonden berichten, en notities op één
+  plek.
+
+### Automatisch opruimen
+
+- Afgehandelde berichten en voltooide of gelezen kaarten worden nu desgewenst
+  vanzelf opgeruimd (standaard na 90 dagen; instelbaar op uit, 30, 90, 180 of
+  365). Concepten en kaarten met een notitie blijven altijd staan.
+- Bij bestaande accounts staat deze optie standaard uit. Deze accounts krijgen
+  een eenmalig bericht dat aanbiedt om het op 90 dagen te zetten.
+- Bijlagen van geannuleerde en mislukte berichten bleven onbeperkt op het volume
+  staan. Dat lossen we ook direct op.
+
+### Plannen en uitstellen
+
+- Bij "Zelf kiezen…" kies je datum en tijd nu met een echte kalender (met
+  weeknummers) en een keuzewiel ernaast, in plaats van met twee kale
+  invoervelden.
+- De plan- en snooze-popover zijn nu met het toetsenbord te bereiken en te
+  bedienen; het waren muis-only dialogen die buiten de focus-trap vielen. De
+  focus gaat er bij openen in en keert bij sluiten terug naar de knop, je loopt
+  met de pijltjestoetsen door de opties, en Escape sluit alleen de popover, niet
+  de kaart eronder (WCAG 2.1.1).
+- De API weigert nu een tijdstip zonder tijdzone, in plaats van er UTC van te
+  maken. Een gepland bericht dat om `09:00` werd ingestuurd zonder offset
+  vertrok daardoor een tot twee uur te laat, afhankelijk van zomer- of
+  wintertijd. De app zelf stuurde altijd al een tijdzone mee; dit raakt eigen
+  scripts, handmatig bewerkte import-bestanden en exports uit een oudere versie
+  (zie "Let op bij het uitrollen").
 
 ### Voorwaarden en welkom
 
@@ -57,18 +81,16 @@ gedocumenteerd.
   koppelen doe je in Instellingen (een banner wijst je daarheen als er nog geen
   server gekoppeld is).
 
-### Overzichtspagina's
-
-- Nieuwe pagina's Concepten, Uitgaande post en Notities (via het menu)
-  verzamelen je concepten, geplande en verzonden berichten, en notities op één
-  plek.
-- Uitgaande post staat in inklapbare secties (Mislukt, Wacht op verzending,
-  Verzonden); een concept laat zien op welk bericht het een antwoord is.
-
 ### Toegankelijkheid
 
 - Nieuwe link "Direct naar de inhoud" bovenaan elke pagina: druk op Tab en je
   slaat het menu over. Ook een schermlezer springt nu direct naar de inhoud.
+- Focus blijft binnen een geopende modal: de focus-trap zag knoppen in
+  web-components en de tekst-editor (contenteditable) eerder over het hoofd,
+  waardoor Tab naar de achtergrond kon weglopen (WCAG 2.4.3).
+- De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
+  binnen een web-component (zoals het Mattermost-token-veld), en ook niet meer
+  achter een geopende kaart (WCAG 2.1.4).
 - Een reactie op een bericht vertelt nu ook aan een schermlezer of jij hem
   zelf hebt gegeven; dat was alleen aan de kleur te zien.
 - De kaartdetail-modal markeert het paneel zelf als dialoog in plaats van de
@@ -84,44 +106,35 @@ gedocumenteerd.
 - Bij "Account verwijderen" springt de focus nu echt naar het eerste vinkje;
   dat was de bedoeling maar gebeurde niet. Het e-mailveld doet geen
   spellingscontrole meer.
-- Lopende tekst heeft meer ruimte tussen de regels (regelafstand 1.5 in plaats
-  van 1.125). De pagina stond op NLDD's preset voor eenregelige invoervelden;
-  nu op de preset die NLDD zelf voor lopende tekst gebruikt.
-- Tekst is groter en gelijkmatiger. Berichten, uitlegteksten, formulierlabels
-  en knoppen stonden verspreid op 10 tot 16px terwijl de pagina op 18px staat;
-  ze volgen nu de basis. Compacte menu's houden bewust 16px aan, het formaat
-  dat NLDD zelf voor dat soort oppervlakken gebruikt.
-- Het datumveld in de plan- en snooze-popover is weer 44px hoog (was 32px) en
-  even groot als het tijdveld ernaast.
-- Alle initialen-cirkels gebruiken nu `nldd-avatar` in plaats van eigen CSS met
-  lettertjes van 9 en 10px; een kapotte profielfoto valt vanzelf terug op de
-  initialen. Daarmee staat er nergens in de app nog een hardgecodeerde
-  lettergrootte.
-- Waggle heeft bijna geen eigen ontwerp-tokens meer: spacing, hoekafronding,
-  letterdiktes, schaduwen, focus-ring en overgangen komen nu uit NLDD in plaats
-  van uit een eigen reeks ernaast. Vetgedrukte tekst wordt daardoor iets minder
-  zwaar (600 in plaats van 700, wat NLDD zelf ook aanhoudt) en sommige hoeken
-  iets ronder.
-- Ook kleine tekst (tijdstempels, tellers, kanaal- en auteursnaam) volgt nu
-  NLDD's schaal. Waggle had een eigen reeks lettergroottes die er maar op twee
-  van de zeven stappen mee samenviel; die is opgeheven.
-- De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
-  dat in een web-component zit (zoals het Mattermost-token-veld); losse-letter-
-  sneltoetsen respecteren nu ook de shadow-DOM (WCAG 2.1.4).
-- De plan- en snooze-popover zijn nu met het toetsenbord te bereiken en te
-  bedienen; het waren muis-only dialogen die buiten de focus-trap vielen. De
-  focus gaat er bij openen in en keert bij sluiten terug naar de knop, en Escape
-  sluit alleen de popover, niet de kaart eronder (WCAG 2.1.1).
-- Focus blijft binnen een geopende modal: de focus-trap zag knoppen in
-  web-components en de tekst-editor (contenteditable) eerder over het hoofd,
-  waardoor Tab naar de achtergrond kon weglopen (WCAG 2.4.3).
-- De sneltoets `/` opent de zoekbalk niet meer achter een geopende kaart: een
-  open venster houdt nu de focus in plaats van 'm ongezien naar de achtergrond
-  te sturen.
-- In de plan- en snooze-popover loop je nu ook met de pijltjestoetsen door de
-  opties (naast Tab), en "Zelf kiezen" gebruikt een echte kalender-datumkiezer
-  (met weeknummers) in plaats van het losse invoerveld dat de popover soms
-  wegklikte.
+
+### Tekst en vormgeving
+
+- Tekst is groter, gelijkmatiger en staat ruimer op de regel. Berichten,
+  uitlegteksten, formulierlabels en knoppen stonden verspreid op 10 tot 16px
+  terwijl de pagina op 18px staat; ze volgen nu de basis, met een regelafstand
+  van 1.5 in plaats van 1.125. Compacte menu's houden bewust 16px aan, het
+  formaat dat NLDD zelf voor dat soort oppervlakken gebruikt.
+- Waggle heeft veel minder eigen ontwerp-tokens: lettergroottes, spacing,
+  hoekafronding, letterdiktes, schaduwen, focus-ring en overgangen komen nu uit
+  NLDD in plaats van uit een eigen reeks ernaast. Vetgedrukte tekst wordt
+  daardoor iets minder zwaar (600 in plaats van 700) en de kleinste iconen
+  worden 16px (waren 12-14px).
+- Hoeken en kaders zijn overal gelijk: kaarten, vensters, menu's en zwevende
+  panelen (plannen, bron-pad, "Aan") zijn even rond en krijgen alleen schaduw
+  en hoekstraal, geen extra haarlijn. Sommige menu's en popovers waren nog
+  vierkant.
+- Knoppen, lege toestanden, labels en initialen-cirkels komen nu uit NLDD in
+  plaats van uit eigen CSS. De knopjes op kaarten, in het kaartdetail en op de
+  rijen van uitgaande post zijn daardoor overal even groot, reageren hetzelfde
+  op de muis en zijn met Tab allemaal bereikbaar; een kapotte profielfoto valt
+  vanzelf terug op de initialen. Daarmee staat er nergens in de app nog een
+  hardgecodeerde lettergrootte.
+- Een paar iconen dragen nu het begrip dat ze bedoelen: een video-bijlage toonde
+  een leeg vakje en krijgt een afspeel-driehoek, "Verzend nu" een pijl naar het
+  eind in plaats van een terugdraaiende klok, en Backlog een eigen icoon zodat
+  het niet meer hetzelfde oogt als Inbox.
+- NLDD-design-system naar 0.8.78: kaarten hebben nu een rand in plaats van een
+  schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
 
 ### Opgelost
 
@@ -134,39 +147,23 @@ gedocumenteerd.
   bestaat, waardoor 19 meldingen (banners, toasts, formulierfouten, mislukte
   bijlagen) in gewone tekstkleur stonden en de rode banner-achtergrond helemaal
   wegviel.
+- De opmaak van Mattermost-berichten staat nu op één plek. Zes componenten
+  hadden er elk een eigen kopie van, die onderling uit elkaar waren gelopen:
+  koppen ontbraken op de inbox-kaart, en de spatiëring verschilde per scherm.
 - De muiscursor volgt nu de NLDD-conventie: knoppen tonen de standaardpijl; het
   handje is voor links en klikbare kaarten/rijen. Voorheen was dit door elkaar
   (de ene knop toonde wel een handje, de andere niet).
 
-### Plannen en uitstellen
-
-- Bij "Zelf kiezen…" kies je de tijd nu met een keuzewiel naast de kalender, in
-  plaats van met een kaal invoerveld. Typen kan nog steeds (`9`, `930`, `9u30`);
-  wat je in het wiel aanwijst legt pas vast als je op Klaar drukt.
-- Het tijd- en het datumveld zien er nu hetzelfde uit. Ze stonden naast elkaar
-  met verschillende randen en hoeken.
-
-### Opmaakbalk
-
-- Het kopjesmenu toont per niveau een icoon, zodat je Kop 1 tot en met Kop 6
-  sneller uit elkaar houdt.
-
-### Bijlagen bij concepten en geplande berichten
-
-- Je kunt nu ook een bijlage meesturen met een concept of gepland bericht;
-  voorheen kon dat alleen bij een direct antwoord. Een bijlage overleeft een
-  herlaad, en inplannen wacht tot je uploads klaar zijn.
-
-### Automatisch opruimen
-
-- Afgehandelde berichten en voltooide of gelezen kaarten worden nu desgewenst
-  vanzelf opgeruimd (standaard na 90 dagen; instelbaar op uit, 30, 90, 180 of
-  365). Concepten en kaarten met een notitie blijven altijd staan.
-- Bestaande accounts staan uit; een eenmalig bericht biedt aan het op 90 dagen te
-  zetten.
-
 ### Onder de motorkap
 
+- Waggle draait nu alleen nog op Postgres; de SQLite-optie is vervallen. Dit
+  maakt tijdzone-bewuste datums en database-validatie mogelijk. Een andere
+  database-URL dan `postgresql+asyncpg://` wordt bij het starten geweigerd, en
+  een URL uit `backend/.env` werkt weer.
+- Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
+  database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
+  De ongedaan-maken-momentopname van een kaart was tekst met JSON erin en is nu
+  een echte JSON-kolom.
 - Negen ongebruikte Python-pakketten uit het backend-image gehaald (50 -> 41).
   Ze telden wel mee in de kwetsbaarhedenscan, die een uitrol kan blokkeren op
   code die nooit draait. De beheercommando's `waggle generate-secrets` en
@@ -178,66 +175,10 @@ gedocumenteerd.
   plaats van op de schijf van de pod. Die schijf kon vollopen buiten het zicht
   van de ruimtecontrole om, met een pod-herstart als gevolg; een volle schijf
   geeft nu de nette melding in plaats van een serverfout.
-- De knopjes op kaarten, in het kaartdetail en op de rijen van uitgaande post
-  zijn nu NLDD-knoppen in plaats van zelfgebouwde. Ze zijn overal even groot,
-  reageren hetzelfde op de muis en zijn met Tab allemaal bereikbaar.
-- Een paar iconen dragen nu het begrip dat ze bedoelen: een video-bijlage toonde
-  een leeg vakje en krijgt een afspeel-driehoek, "Verzend nu" een pijl naar het
-  eind in plaats van een terugdraaiende klok, en Backlog een eigen icoon zodat
-  het niet meer hetzelfde oogt als Inbox.
-- Een nieuwe test slaat alarm zodra een icoonnaam niet meer bestaat. Zo'n naam
-  faalde tot nu toe geruisloos: het icoon verdween, zonder melding waar dan ook.
-- De zwevende panelen (plannen, bron-pad, "Aan") krijgen hun kader zoals NLDD's
-  eigen menu's dat doen: alleen schaduw en hoekstraal, geen extra haarlijn.
-  Daardoor zien ze er niet langer anders uit dan de menu's ernaast.
-- De twee menu's in de opmaakbalk hangen nu in de popup-slot van hun knop, die
-  het openen, positioneren en `aria-expanded` zelf regelt.
-- Een nieuwe test slaat alarm zodra een NLDD-component zijn padding weer op de
-  buitenkant zet. Onze CSS-reset zou die dan stilzwijgend weghalen, en dat is
-  aan niets te zien.
-- CI is sneller: de e2e-job bouwde de frontend twee keer (de eerste build werd
-  weggegooid) en typecheckte opnieuw wat de frontend-job al deed. De
-  backend-suite draait op een vast aantal workers in plaats van `-n auto`, dat
-  de cores van de hele host claimde en naast een tweede CI-run tot tienvoudige
-  looptijden leidde.
-- De e2e-tests draaien parallel: elke Playwright-worker krijgt een eigen
-  backend en database, zodat ze elkaars data niet zien. Lokaal 76s -> 25s.
-- Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
-  database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
-- De ongedaan-maken-momentopname van een kaart was tekst met JSON erin en is nu
-  een echte JSON-kolom, zodat de database de inhoud bewaakt in plaats van elke
-  lezer en schrijver apart.
-- Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
-  `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
-  zitten op één plek in plaats van in vier eigen kopieën. De omkaderde-veld-stijl
-  van de composers staat in één gedeelde `Field`/`.field-box`.
-- De twee lege toestanden (Focus zonder koppeling, lege leeslijst) en het
-  "bewaard"-label in een thread komen nu uit NLDD in plaats van uit eigen CSS.
-  De leeslijst-melding is gesplitst in een korte kop met uitleg eronder.
-- De opmaak van Mattermost-berichten staat nu op één plek. Zes componenten
-  hadden er elk een eigen kopie van, die onderling uit elkaar waren gelopen:
-  koppen ontbraken op de inbox-kaart, en de spatiëring verschilde per scherm.
-- Ongeldige waarden op een NLDD-component (variant, kleur, formaat, icoonnaam)
-  falen nu bij het typechecken in plaats van stil verkeerd te renderen; NLDD's
-  gegenereerde template-types vervangen onze eigen losse declaraties.
-- Iconen volgen NLDD's eigen pixelschaal (16-96) in plaats van een eigen
-  `xs`/`sm`-schaal die NLDD niet kent. De kleinste iconen worden daardoor 16px
-  (waren 12-14px).
-- Nieuwe dagelijkse `retention_sweep`-loop past de bewaartermijnen per gebruiker toe
-  en legt alleen aantallen per categorie vast in het audit-log (`retention_purged`).
-- Bijlagen van geannuleerde en mislukte berichten bleven onbeperkt op het volume
-  staan; met een bewaartermijn aan verdwijnen ze mee met het bericht.
 - Geparkeerde bijlagen worden nu versleuteld op schijf (eigen sleutel-domein),
   zodat een volume-snapshot of backup de inhoud niet prijsgeeft.
-- Renovate bumpt npm- en Python-dependencies nu ook binnen een bestaande range
-  (`rangeStrategy: bump` op de npm-, npm-dev- en Python-groep). De default
-  `replace` liet `>=`-floors en caret-ranges op hun oude versie staan, waardoor
-  routine-updates (inclusief in-range security-patches) stil bleven liggen.
-  Grouped per groep; majors blijven een eigen PR.
-- Python-dependencies bijgewerkt naar de laatste versies (o.a. fastapi 0.139,
-  sqlalchemy 2.0.51, pydantic 2.13.4, uvicorn 0.51, structlog 26.1) inclusief
-  in-range security-patches. fastapi 0.139 wijzigt de route-introspectie; een
-  test die `app.routes` uitleest is daarop aangepast.
+- Nieuwe dagelijkse `retention_sweep`-loop past de bewaartermijnen per gebruiker toe
+  en legt alleen aantallen per categorie vast in het audit-log (`retention_purged`).
 - Logging is samengevoegd tot één centrale pijplijn (structlog
   `ProcessorFormatter` op de root-handler): structlog-, stdlib- én
   uvicorn-logs gaan door dezelfde redactie en dezelfde rendering (JSON in
@@ -252,34 +193,32 @@ gedocumenteerd.
   in-process migratie sloopte de redactie-handler en dempte de
   uvicorn-loggers op elke boot (`fileConfig` draait nu alleen nog voor de
   losse Alembic-CLI).
-- Dependencies bijgewerkt: fastapi 0.141.1, uvicorn 0.52.1, alembic 1.19.0,
-  tiptap 3.29.2, dompurify 3.4.13, vite 8.2.0, typescript-eslint 8.66 en
-  cryptography 50.0.0 (security-advisory).
+- De build en de tests slaan nu alarm bij fouten die eerder geruisloos
+  doorgingen: een verdwenen ontwerp-token, een meegeleverd RijksSans-font, een
+  icoonnaam die niet meer bestaat, een ongeldige waarde op een NLDD-component
+  (variant, kleur, formaat) en een NLDD-component die zijn padding weer op de
+  buitenkant zet.
+- CI is sneller: de e2e-job bouwde de frontend twee keer en typecheckte opnieuw
+  wat de frontend-job al deed, en draait nu op drie parallelle workers met een
+  eigen backend en database per worker (lokaal 76s -> 25s). De backend-suite
+  draait op een vast aantal workers in plaats van `-n auto`, dat de cores van de
+  hele host claimde en naast een tweede CI-run tot tienvoudige looptijden leidde.
+- Renovate bumpt npm- en Python-dependencies nu ook binnen een bestaande range
+  (`rangeStrategy: bump`). De default `replace` liet `>=`-floors en
+  caret-ranges op hun oude versie staan, waardoor routine-updates (inclusief
+  in-range security-patches) stil bleven liggen.
+- Dependencies bijgewerkt: fastapi 0.141.1, uvicorn 0.52.1, sqlalchemy 2.0.51,
+  alembic 1.19.0, pydantic 2.13.4, structlog 26.1, tiptap 3.29.2, dompurify
+  3.4.13, vite 8.2.0, typescript-eslint 8.66 en cryptography 50.0.0
+  (security-advisory).
 - CI-toolchain bijgewerkt: uv 0.12.1, trivy 0.73.0, node 24.19.0-alpine en een
   nieuw nginx-basisimage; de fail-closed sha256-pins voor uv en trivy zijn
   tegen de upstream-checksums gecontroleerd.
-- NLDD-design-system naar 0.8.77: kaarten hebben nu een rand in plaats van een
-  schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
-- Een verdwenen ontwerp-token of een meegeleverd RijksSans-font laat de tests en
-  de build nu falen, in plaats van stil de opmaak te slopen.
 - Drie ongebruikte toegankelijkheidspakketten verwijderd; dat scheelt 134
   pakketten en vier van de zes high-severity meldingen in `npm audit`.
-- De laadindicator bij het uploaden van een bijlage is dezelfde als elders in de
-  app, en het aantal naast een sectiekop komt uit één bron in plaats van uit
-  drie kopieën.
-- Hoeken zijn overal gelijk: kaarten, vensters, menu's en zwevende panelen zijn
-  even rond, knoppen en velden houden hun eigen maat. Sommige menu's en
-  popovers waren nog vierkant.
-- Waggle draait nu alleen nog op Postgres; de SQLite-optie is vervallen. Dit
-  maakt tijdzone-bewuste datums, JSONB en database-validatie mogelijk. Een
-  andere database-URL dan `postgresql+asyncpg://` wordt bij het starten
-  geweigerd, en een URL uit `backend/.env` werkt weer.
-- De drie composers (antwoord, nieuw bericht, notities) zien er nu hetzelfde uit:
-  gelijke marge rond het invoerveld, en alle knoppen in de werkbalk even hoog.
-  De verzendknop was als enige groter dan de rest.
-- De composer tekent zijn eigen kader. Antwoord, nieuw bericht en notities
-  declareerden dat alle drie zelf, wat de enige reden was dat ze uit elkaar
-  konden lopen.
+- Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
+  `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
+  zitten op één plek in plaats van in vier eigen kopieën.
 
 ## [v2026.7.24]
 
@@ -863,7 +802,8 @@ afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
 - Postgres in productie, SQLite voor lokale ontwikkeling.
 - Te installeren als progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.7.24...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.7...main
+[v2026.8.7]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.7
 [v2026.7.24]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.24
 [v2026.7.21]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.21
 [v2026.7.20]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.20
