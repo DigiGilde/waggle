@@ -89,7 +89,7 @@ def _future_iso(seconds: int = 3600) -> str:
 async def test_get_draft_404_for_unknown_card(logged_in_client: AsyncClient) -> None:
     r = await logged_in_client.get(f"/api/cards/{uuid.uuid4()}/draft")
     assert r.status_code == 404
-    assert r.json()["detail"] == "card not found"
+    assert r.json()["detail"] == "Deze kaart is niet gevonden."
 
 
 @pytest.mark.asyncio
@@ -129,7 +129,7 @@ async def test_draft_put_with_unknown_file_ref_returns_400(
         json={"content": "hi", "file_refs": ["bogusref"]},
     )
     assert r.status_code == 400
-    assert "file ref not found" in r.json()["detail"]
+    assert "Deze bijlage is niet gevonden" in r.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -500,7 +500,7 @@ async def test_create_scheduled_unknown_file_ref_returns_400(
     }
     r = await logged_in_client.post(f"/api/cards/{card.id}/scheduled-posts", json=body)
     assert r.status_code == 400
-    assert "file ref not found" in r.json()["detail"]
+    assert "Deze bijlage is niet gevonden" in r.json()["detail"]
 
 
 # --- list endpoints ---------------------------------------------------------

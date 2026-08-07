@@ -8,6 +8,13 @@ opaque 502.
 
 from __future__ import annotations
 
+# Shown whenever a stored token stops being accepted. One constant, because three
+# endpoints raise it and a user who reads it in two places should not get two
+# different instructions.
+RECONNECT_REQUIRED_DETAIL = (
+    "Je Mattermost-token is niet meer geldig. Koppel de server opnieuw in Instellingen."
+)
+
 # MM statuses where a retry would only fail again: the request itself is wrong.
 # Everything else (429, 5xx, timeouts, network errors -> status_code None) is
 # transient. 401 is handled separately (token invalid).

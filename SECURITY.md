@@ -1,49 +1,50 @@
-# Beveiligingsmeldingen
+# Security reports
 
-Heb je een kwetsbaarheid in Waggle ontdekt? Bedankt dat je de tijd neemt om
-hem te melden.
+Found a vulnerability in Waggle? Thank you for taking the time to report it.
 
-> Zie ook de [README-disclaimer](README.md#waggle): Waggle is een individueel
-> experiment en wordt **niet** als productie-software beheerd. Er is geen
-> formele beveiligings-SLA.
+> See also the [README disclaimer](README.md#waggle): Waggle is an individual
+> experiment and is **not** maintained as production software. There is no
+> formal security SLA.
 
-## Hoe melden
+## How to report
 
-Waggle volgt het **Coordinated Vulnerability Disclosure (CVD)**-proces van
-het Nationaal Cyber Security Centrum (NCSC):
+Waggle follows the **Coordinated Vulnerability Disclosure (CVD)** process of
+the Dutch National Cyber Security Centre (NCSC):
 
-- Lees `https://www.ncsc.nl/.well-known/security.txt` voor de actuele
-  contactgegevens, PGP-sleutel en disclosure-policy.
-- De Waggle-instantie zelf serveert `/.well-known/security.txt` als redirect
-  naar dezelfde NCSC-bron, zodat scanners en `securitytxt.org` hetzelfde
-  contactpunt krijgen.
+- Read `https://www.ncsc.nl/.well-known/security.txt` for the current contact
+  details, PGP key and disclosure policy.
+- The Waggle instance itself serves `/.well-known/security.txt` as a redirect
+  to that same NCSC source, so scanners and `securitytxt.org` get the same
+  point of contact.
 
-Open **geen** publieke issue voor security-bevindingen. Gebruik de
-NCSC-route hierboven, of stuur een vertrouwelijke mail naar
-`robbert.bos@rijksoverheid.nl` met "Waggle security" in het onderwerp.
+Do **not** open a public issue for security findings. Use the NCSC route above,
+or send a confidential mail to `robbert.bos@rijksoverheid.nl` with "Waggle
+security" in the subject line.
 
-## Wat in scope valt
+## In scope
 
-- Authenticatie / sessie-handling (`backend/waggle/auth.py`,
+- Authentication / session handling (`backend/waggle/auth.py`,
   `backend/waggle/api/middleware.py`)
-- Token-encryptie / HKDF-domain-separation (`backend/waggle/crypto.py`)
-- Mattermost-koppeling (`backend/waggle/integrations/mattermost.py`,
+- Token encryption / HKDF domain separation (`backend/waggle/crypto.py`)
+- The Mattermost integration (`backend/waggle/integrations/mattermost.py`,
   `backend/waggle/api/accounts.py`, `backend/waggle/security.py`)
-- Markdown-/HTML-sanitization in de frontend (`frontend/src/lib/markdown.ts`)
-- CSP / security-headers / CSRF-Origin-validatie
+- Markdown/HTML sanitization in the frontend (`frontend/src/lib/markdown.ts`)
+- CSP / security headers / CSRF Origin validation
 
-## Niet in scope
+## Out of scope
 
-- Theoretische zwaktes onder dreigingsmodellen die het project expliciet niet
-  dekt: multi-user, multi-tenant, openbare deploys, audit-logging,
-  rolgebaseerde toegang. Zie de README-disclaimer.
-- Issues die alleen reproduceerbaar zijn met root-/admin-toegang tot de
-  hostmachine waarop Waggle draait.
-- DoS via brute computational load (rate-limits zijn per-IP, niet globaal).
+- Theoretical weaknesses under threat models the project explicitly does not
+  cover: multi-user, multi-tenant, public deploys, audit logging, role-based
+  access control. See the README disclaimer.
+- Issues that are only reproducible with root/admin access to the host machine
+  Waggle runs on.
+- DoS through brute computational load. Rate limits are a bucket per
+  authenticated user (the client IP as fallback for cookie-less endpoints),
+  never one global bucket; see "Rate limiting" in `docs/security.md`.
 
-## Wat je kan verwachten
+## What to expect
 
-Een individueel onderhouden experiment kan geen 24/7-response garanderen.
-Realistische triage-termijn is enkele werkdagen. Voor kritieke bevindingen
-(RCE, auth-bypass, exfiltratie van encrypted-at-rest tokens) probeer ik
-binnen 48 uur te reageren.
+An individually maintained experiment cannot guarantee a 24/7 response. A
+realistic triage window is a few working days. For critical findings (RCE, auth
+bypass, exfiltration of encrypted-at-rest tokens) I aim to respond within 48
+hours.

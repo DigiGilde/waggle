@@ -120,11 +120,10 @@ class Settings(BaseSettings):
     oidc_jti_cache_maxsize: int = Field(default=10000, ge=1)
     oidc_jti_cache_ttl_seconds: int = Field(default=600, ge=1)
 
-    # Client-authentication-method op het Keycloak token-endpoint.
-    # NL GOV OAuth profile schrijft `private_key_jwt` (of mTLS) verplicht voor;
-    # ZAD-Keycloak-realm gebruikt nu `client_secret`. Setting toegevoegd voor
-    # toekomstige migratie zonder code-wijziging. Default blijft client_secret.
-    # Zie docs/deployment.md "Formele afwijking van NL GOV OAuth-standaard".
+    # Client authentication method on the Keycloak token endpoint. Only
+    # client_secret is implemented; the setting exists so a later migration to
+    # private_key_jwt does not need a config change on top of the code change.
+    # See docs/wdr/0001-oauth-client-authentication.md for why we deviate.
     oidc_client_auth_method: str = "client_secret_basic"
 
     # For local dev without Keycloak: when True, require_user falls back to

@@ -1,7 +1,16 @@
 """Endpoints for drafts, scheduled posts, and outgoing-file uploads.
 
-All mutating verbs are protected by the existing Origin-CSRF middleware. Per-IP
-rate-limits via slowapi (auth.limiter).
+All mutating verbs are protected by the existing Origin-CSRF middleware.
+Rate-limits via slowapi (auth.limiter), keyed per user with the IP as fallback.
+
+Every `detail` here is Dutch: the composer and the outbox render it verbatim
+(ComposeOverlay, ReplyComposer, QueuedSection, useFileUpload), so it is UI text,
+not a developer string. Routers whose errors the frontend never shows keep
+English details.
+
+Each one is a full sentence and ends in a full stop, unless it ends in an
+interpolated value. Not "Kaart niet gevonden." - a label with a stop after it
+is neither a sentence nor a label.
 """
 
 import contextlib
@@ -15,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings, get_settings
 from ..crypto import decrypt_token
 from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
-from ..mm_errors import permanent_mm_detail
+from ..mm_errors import RECONNECT_REQUIRED_DETAIL, permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
 from ..schemas.outgoing_post import (
     DraftList,
@@ -150,7 +159,7 @@ async def _ensure_card(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.
         await session.execute(_select(Card).where(Card.id == card_id, Card.user_id == user_id))
     ).scalar_one_or_none()
     if card is None:
-        raise HTTPException(status_code=404, detail="card not found")
+        raise HTTPException(status_code=404, detail="Deze kaart is niet gevonden.")
     return card
 
 
@@ -190,7 +199,9 @@ async def put_draft(
     try:
         op = await ops.upsert_draft(session, user.id, card_id, body.content, body.file_refs)
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     await session.commit()
     await session.refresh(op)
     return _serialize_draft(op)
@@ -234,7 +245,9 @@ async def create_scheduled_post(
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> ScheduledPostRead:
     if not body.content.strip() and not body.file_refs:
-        raise HTTPException(status_code=400, detail="content or files required")
+        raise HTTPException(
+            status_code=400, detail="Geef een tekst op of voeg ten minste één bijlage toe."
+        )
     card = await _ensure_card(session, user.id, card_id)
 
     # Snapshot the thread now so the runner has something to compare to at
@@ -272,7 +285,9 @@ async def create_scheduled_post(
     except ops.ScheduledAtInPastError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     await session.commit()
     await session.refresh(op)
     return _serialize_scheduled(op)
@@ -300,13 +315,15 @@ def _serialize_new_message_draft(op) -> NewMessageDraftRead:
 def _one_target(channel_id: str | None, dm_user_id: str | None) -> None:
     if bool(channel_id) == bool(dm_user_id):
         raise HTTPException(
-            status_code=400, detail="geef precies één van channel_id of dm_user_id op"
+            status_code=400, detail="Geef precies één van channel_id of dm_user_id op."
         )
 
 
 def _non_empty(content: str, file_refs: list[str]) -> None:
     if not content.strip() and not file_refs:
-        raise HTTPException(status_code=400, detail="content of ten minste één bijlage vereist")
+        raise HTTPException(
+            status_code=400, detail="Geef een tekst op of voeg ten minste één bijlage toe."
+        )
 
 
 async def _verify_account_owned(
@@ -325,7 +342,7 @@ async def _verify_account_owned(
         )
     ).scalar_one_or_none()
     if owned is None:
-        raise HTTPException(status_code=400, detail="onbekend account")
+        raise HTTPException(status_code=400, detail="Dit account is niet gevonden.")
 
 
 def _http_from_mm_error(exc: MattermostError) -> HTTPException:
@@ -335,7 +352,9 @@ def _http_from_mm_error(exc: MattermostError) -> HTTPException:
     status = exc.status_code
     detail = permanent_mm_detail(status)
     if status is None or detail is None:
-        return HTTPException(status_code=502, detail=f"mattermost error: {type(exc).__name__}")
+        return HTTPException(
+            status_code=502, detail=f"Mattermost gaf een fout terug ({type(exc).__name__})."
+        )
     return HTTPException(status_code=status, detail=detail)
 
 
@@ -360,7 +379,7 @@ async def _resolve_target_or_http(
     except mm_targets_service.TargetValidationError as exc:
         raise HTTPException(status_code=400, detail=exc.detail) from exc
     except MattermostTokenInvalidError as exc:
-        raise HTTPException(status_code=401, detail="mattermost token invalid") from exc
+        raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from exc
     except MattermostError as exc:
         raise _http_from_mm_error(exc) from exc
 
@@ -374,7 +393,7 @@ async def get_new_message_draft(
     """A specific new-message draft. 404 if it no longer exists (deleted or sent)."""
     op = await ops.get_new_message_draft_by_id(session, user.id, draft_id)
     if op is None:
-        raise HTTPException(status_code=404, detail="concept niet gevonden")
+        raise HTTPException(status_code=404, detail="Dit concept is niet gevonden.")
     return _serialize_new_message_draft(op)
 
 
@@ -402,7 +421,9 @@ async def create_new_message_draft(
             dm_display_name=body.dm_display_name,
         )
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     await session.commit()
     return _serialize_new_message_draft(op)
 
@@ -433,9 +454,11 @@ async def update_new_message_draft(
             dm_display_name=body.dm_display_name,
         )
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     if op is None:
-        raise HTTPException(status_code=404, detail="concept niet gevonden")
+        raise HTTPException(status_code=404, detail="Dit concept is niet gevonden.")
     await session.commit()
     return _serialize_new_message_draft(op)
 
@@ -507,7 +530,9 @@ async def create_new_message_scheduled_post(
     except ops.ScheduledAtInPastError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     # The composer deletes the source draft (by id) once the schedule succeeds.
     await session.commit()
     return _serialize_scheduled(op)
@@ -526,15 +551,17 @@ async def create_message(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
-                "Mattermost write operations are disabled."
+                "De server staat in read-only-modus (WAGGLE_DRY_RUN=1). "
+                "Schrijfacties naar Mattermost zijn uitgeschakeld."
             ),
         )
     client, target = await _validate_and_resolve(body, user, session, settings)
     try:
         files = ops._file_entries_from_refs(body.file_refs, user.id)
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     try:
         file_ids = await ops.upload_files_to_mm(client, target.channel_id, files, user.id)
         post = await client.create_post(
@@ -544,9 +571,11 @@ async def create_message(
             pending_post_id=body.pending_post_id,
         )
     except MattermostTokenInvalidError as exc:
-        raise HTTPException(status_code=401, detail="mattermost token invalid") from exc
+        raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from exc
     except ops.FileMissingOnDiskError as exc:
-        raise HTTPException(status_code=400, detail=f"file no longer on disk: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage staat niet meer op de server: {exc}"
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except MattermostError as exc:
@@ -656,9 +685,13 @@ async def cancel_scheduled_post(
     try:
         await ops.cancel_scheduled(session, user.id, op_id)
     except ops.ScheduledPostNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="scheduled post not found") from exc
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
     except ops.ScheduledPostLockedError as exc:
-        raise HTTPException(status_code=410, detail="post is being sent") from exc
+        raise HTTPException(
+            status_code=410, detail="Te laat: dit bericht wordt nu verzonden."
+        ) from exc
     await session.commit()
 
 
@@ -681,13 +714,20 @@ async def patch_scheduled_post(
             abort_on_thread_change=body.abort_on_thread_change,
         )
     except ops.ScheduledPostNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="scheduled post not found") from exc
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
     except ops.ScheduledPostLockedError as exc:
-        raise HTTPException(status_code=410, detail="post is being sent or terminal") from exc
+        raise HTTPException(
+            status_code=410,
+            detail="Te laat: dit bericht is al verzonden of wordt nu verzonden.",
+        ) from exc
     except ops.ScheduledAtInPastError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
     await session.commit()
     await session.refresh(op)
     return _serialize_scheduled(op)
@@ -702,9 +742,13 @@ async def send_scheduled_now(
     try:
         op = await ops.schedule_now(session, user.id, op_id)
     except ops.ScheduledPostNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="scheduled post not found") from exc
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
     except ops.ScheduledPostLockedError as exc:
-        raise HTTPException(status_code=410, detail="post is being sent") from exc
+        raise HTTPException(
+            status_code=410, detail="Te laat: dit bericht wordt nu verzonden."
+        ) from exc
     await session.commit()
     await session.refresh(op)
     return _serialize_scheduled(op)

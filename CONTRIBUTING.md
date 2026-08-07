@@ -1,100 +1,104 @@
-# Bijdragen aan Waggle
+# Contributing to Waggle
 
-Waggle is een individueel onderhouden experiment, opengesteld voor
-leerdoeleinden. Bijdragen, feedback en discussies zijn van harte welkom.
-Echter, doordat het een project zonder officiële support is kan het
-even duren voordat je een reactie krijgt.
+Waggle is an individually maintained experiment, published for learning
+purposes. Contributions, feedback and discussion are very welcome. Because the
+project has no official support, though, it may take a while before you get a
+response.
 
-> Lees eerst de [README-disclaimer](README.md#waggle) - er zijn bewuste
-> beperkingen rond informatiebeveiliging, privacy en architectuur die niet
-> via een PR opgelost gaan worden.
+> Read the [README disclaimer](README.md#waggle) first - there are deliberate
+> limitations around information security, privacy and architecture that are
+> not going to be resolved through a PR.
 
-## Issues openen
+## Opening issues
 
-- Bugs, vragen en feature-suggesties: open een issue via het
-  **Issues**-tabblad bovenaan deze repo.
-- **Security-bevindingen niet** op de issue-tracker. Volg
-  [`SECURITY.md`](SECURITY.md) voor de CVD-route via het NCSC.
+- Bugs, questions and feature suggestions: open an issue through the
+  **Issues** tab at the top of this repo.
+- **Security findings do not** belong on the issue tracker. Follow
+  [`SECURITY.md`](SECURITY.md) for the CVD route through the NCSC.
 
-Verzamel bij een bug-report relevante info; denk aan:
+For a bug report, gather the relevant information; think of:
 
-- stappen om het probleem te reproduceren,
-- verwacht versus werkelijk gedrag,
-- browser- en Mattermost-versie,
-- relevante console- of backend-logs (zonder tokens of persoonsgegevens).
+- steps to reproduce the problem,
+- expected versus actual behaviour,
+- browser and Mattermost version,
+- relevant console or backend logs (without tokens or personal data).
 
-## Lokaal draaien
+## Running locally
 
-Zie de [README-quickstart](README.md#dev-quickstart) en het
-[justfile](justfile). Kort:
+See the [README quickstart](README.md#dev-quickstart) and the
+[justfile](justfile). In short:
 
 ```bash
 cd backend && uv sync
 cp .env.example .env
-uv run waggle generate-secrets   # vul WAGGLE_SECRET_KEY in .env
+uv run waggle generate-secrets   # fill in WAGGLE_SECRET_KEY in .env
 uv run uvicorn waggle.main:app --reload --port 8000
 
 cd frontend && npm install && npm run dev   # :5173
 ```
 
-Of `just preview` voor een gebundelde productie-achtige draai op `:8090`.
+Or `just preview` for a bundled, production-like run on `:8090`.
 
-### Debug-flag: Mattermost dry-run
+### Debug flag: Mattermost dry run
 
-Voor lokale testen of UI-werk tegen een snapshot van productiedata zonder per
-ongeluk te schrijven naar je echte Mattermost-account, kun je in `backend/.env`
-de volgende debug-flag zetten:
+For local testing or UI work against a snapshot of production data without
+accidentally writing to your real Mattermost account, you can set the following
+debug flag in `backend/.env`:
 
 ```
 WAGGLE_DRY_RUN=1
 ```
 
-Wat dit doet:
+What this does:
 
-- `cleanup_loop` start niet (geen unsave naar MM)
-- `scheduled_loop` start niet (geen geplande berichten versturen)
-- `POST /api/cards/<id>/reply`, reactions toevoegen/verwijderen en
-  file-upload geven HTTP 503 terug met de melding `WAGGLE_DRY_RUN=1`
-- Sync (lezen van saved-posts, avatars, file-downloads) blijft normaal werken
+- `cleanup_loop` does not start (no unsave to MM)
+- `scheduled_loop` does not start (no scheduled messages are sent)
+- `POST /api/cards/<id>/reply`, adding/removing reactions and file upload
+  return HTTP 503 with the message `WAGGLE_DRY_RUN=1`
+- Sync (reading saved posts, avatars, file downloads) keeps working normally
 
-Bedoeld voor lokaal werk en CI - niet voor productie. Default is `False`.
+Intended for local work and CI, not for production. The default is `False`.
 
-## Tests draaien
+## Running the tests
 
 ```bash
 just test                                     # backend + frontend build
-cd backend && uv run pytest -x -q             # alleen backend, fail-fast
-cd frontend && npx tsc -b && npm run build    # frontend typecheck + build
-cd frontend && npm run lint                   # ESLint (zie open issues)
+cd backend && uv run pytest -x -q             # backend only, fail fast
+cd frontend && npm run typecheck              # vue-tsc, not plain tsc
+cd frontend && npm run build                  # build (runs typecheck first)
+cd frontend && npm run lint                   # ESLint (see open issues)
 ```
 
-CI draait pre-commit, pytest (`-n auto`) en frontend build op elke push en
-PR; zie `.forgejo/workflows/ci.yml`.
+The typecheck has to be `vue-tsc` (`npm run typecheck`). Plain `tsc` skips
+`.vue` templates and passes an invalid component prop without complaint.
 
-## Code-conventies
+CI runs pre-commit, pytest (`-n auto`) and the frontend build on every push and
+PR; see `.forgejo/workflows/ci.yml`.
 
-Code en code-comments staan in het Engels; gebruikersgerichte teksten en
-documentatie zijn in het Nederlands.
+## Code conventions
 
-Voor de gedetailleerde patronen (collapsible-headers, markdown-rendering,
-security-primitieven, DnD-position-renumbering, typografie, commit-stijl,
-etc.) is [`.claude/CLAUDE.md`](.claude/CLAUDE.md) een prettige startpagina -
-daar staat verzameld wat handig is om te weten als je in deze codebase
-duikt.
+Code, code comments and documentation are in English; the user-facing interface
+strings are in Dutch.
 
-## Gedragscode
+For the detailed patterns (collapsible headers, markdown rendering, security
+primitives, DnD position renumbering, typography, commit style, and so on)
+[`.claude/CLAUDE.md`](.claude/CLAUDE.md) is a good starting page - it collects
+what is useful to know when you dive into this codebase.
 
-Door bij te dragen aan dit project ga je akkoord met onze
+## Code of conduct
+
+By contributing to this project you agree to our
 [Code of Conduct](CODE_OF_CONDUCT.md).
 
-## PR-checklist
+## PR checklist
 
-- [ ] Tests (backend + frontend) draaien lokaal groen.
-- [ ] Geen secrets, tokens of persoonlijke data in code, fixtures of
-      commit-messages.
-- [ ] Geen wijziging aan crypto-domeinen in `backend/waggle/crypto.py`
-      zonder een **nieuwe versioned domain-string** (`waggle-<x>-v2`); zie
-      de HKDF-sectie in CLAUDE.md.
-- [ ] Schema-wijzigingen via een idempotente `ALTER TABLE` in
-      `sync_runner._ensure_schema()` (Alembic staat op de v2-backlog).
-- [ ] CHANGELOG / release-notes - n.v.t. tot we een versiebeleid hebben.
+- [ ] Tests (backend + frontend) pass locally.
+- [ ] No secrets, tokens or personal data in code, fixtures or commit messages.
+- [ ] No change to crypto domains in `backend/waggle/crypto.py` without a
+      **new versioned domain string** (`waggle-<x>-v2`); see the HKDF section
+      in CLAUDE.md.
+- [ ] Schema changes as an Alembic revision (`uv run alembic revision
+      --autogenerate`), with the model change and the revision in the same
+      commit. `_ensure_schema()` applies `upgrade head` on the next start.
+- [ ] `CHANGELOG.md` updated under `## [Unreleased]`. Releases derive their
+      notes from that section and fail on a missing or empty one.

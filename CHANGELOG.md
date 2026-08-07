@@ -1,806 +1,804 @@
 # Changelog
 
-Alle noemenswaardige wijzigingen aan Waggle worden in dit bestand
-gedocumenteerd.
+All notable changes to Waggle are documented in this file.
+
+Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Error messages in the composer and outbox are Dutch
+
+- Sending, scheduling, saving a draft or uploading an attachment used to surface
+  the raw server message ("card not found", "file ref not found"). Those are now
+  Dutch sentences that say what to do, in the one place the user reads them.
+
+### Under the hood
+
+- Documentation is now English: README, CHANGELOG, `docs/**`, CONTRIBUTING,
+  SECURITY and the code of conduct. The interface stays Dutch, so the repo reads
+  for contributors who do not speak it. `publiccode.yml` gained an English
+  description.
+- Decisions that are expensive to reverse now live in `docs/wdr/` as numbered
+  Waggle Decision Records, starting with the NL GOV OAuth deviation, the
+  path-based ingress and the documentation language.
+- `docs/deployment.md` was three documents in one (a runbook, a research log and
+  a decision log) and is now only the runbook. The ZAD research and the open
+  questions moved to `docs/zad-platform.md`. Its two separate go-live checklists
+  became one, and the instructions for one specific release moved to that
+  release's CHANGELOG section, where they expire along with it.
+- Four documented instructions that no longer worked are corrected: the README
+  and CONTRIBUTING taught `npx tsc`, which skips `.vue` templates and passes
+  anything; SECURITY claimed per-IP rate limits; the PR checklist described the
+  pre-Alembic schema flow; the HKDF domain table listed four of five domains.
+
 ## [v2026.8.7]
 
-### Let op bij het uitrollen
+### Note when rolling out
 
-- **Deze release vraagt een stop-then-start-deploy, geen rolling update.** De
-  vorige en de nieuwe versie kunnen niet tegelijk op dezelfde database: zolang
-  ze naast elkaar draaien, krijgt elke gebruiker foutmeldingen van de oude
-  versie.
-- Draai de twee controlequery's uit `docs/deployment.md` vooraf (identifiers en
-  `cleanup_undo_state`). Vindt een van beide iets, ruim dat op vóór de deploy -
-  de migratie stopt er anders op.
-- **Een export uit een oudere versie kan geweigerd worden bij het
-  terugzetten.** Een bundel die op een SQLite-installatie is gemaakt bevat
-  tijdstippen zonder tijdzone; de import weigert die nu met
-  `Input should have timezone info` (HTTP 400). `docs/deployment.md` beschrijft
-  hoe je zo'n bundel repareert: de tijdstippen in de JSON een `Z` geven.
+- **This release needed a stop-then-start deploy, not a rolling update.** The
+  previous and the new version cannot sit on the same database at once: for as
+  long as they run side by side, every user gets errors from the old version.
+- Two check queries had to run against the production database first
+  (identifiers and `cleanup_undo_state`); a migration stops on a row that does
+  not pass.
+- **An export from an older version may be refused on restore.** A bundle made
+  on a SQLite installation contains timestamps without a time zone; the import
+  now refuses those with `Input should have timezone info` (HTTP 400). Give the
+  timestamps in the JSON a `Z` and the bundle imports again.
 
-### Nieuw bericht opstellen
+### Composing a new message
 
-- Je kunt nu nieuwe berichten opstellen en laten afleveren in een kanaal of als
-  direct bericht bij een persoon: kies een doel, schrijf je bericht met opmaak,
-  @-mentions en bijlagen, en verstuur het direct of plan het in. Openen via
-  "Nieuw bericht" in het menu of met de sneltoets `c`.
-- Een bericht dat je nog niet wilt versturen bewaar je als concept. Je kunt aan
-  meerdere concepten tegelijk werken; ze staan onder Concepten, waar je ze weer
-  opent. Ook een mislukt gepland bericht pak je daar op om het opnieuw te plannen.
-- Een concept gooi je weg op de Concepten-pagina, of door het helemaal leeg te
-  maken - dat laatste geldt ook voor een antwoord in een thread. Je hebt tien
-  seconden om dat ongedaan te maken; daarna verdwijnt het concept met zijn
-  bijlagen.
-- Je kunt nu ook een bijlage meesturen met een concept of gepland bericht;
-  voorheen kon dat alleen bij een direct antwoord.
-- In alle composers toont het kopjesmenu per niveau een icoon, zodat je Kop 1
-  tot en met Kop 6 sneller uit elkaar houdt.
+- You can now compose new messages and have them delivered to a channel or as a
+  direct message to a person: pick a target, write your message with formatting,
+  @-mentions and attachments, and send it straight away or schedule it. Open it
+  through "Nieuw bericht" in the menu or with the `c` shortcut.
+- A message you do not want to send yet is kept as a draft. You can work on
+  several drafts at once; they live under "Concepten", where you reopen them. A
+  failed scheduled message is picked up there too, to reschedule it.
+- You discard a draft on the Concepten page, or by emptying it completely - the
+  latter goes for a reply in a thread as well. You have ten seconds to undo
+  that; after them the draft disappears along with its attachments.
+- You can now include an attachment with a draft or scheduled message too;
+  previously that only worked on a direct reply.
+- In every composer the heading menu shows an icon per level, so you can tell
+  Kop 1 through Kop 6 apart faster.
 
-### Overzichtspagina's
+### Overview pages
 
-- Nieuwe pagina's Concepten, Uitgaande post en Notities (via het menu)
-  verzamelen je concepten, geplande en verzonden berichten, en notities op één
-  plek.
+- New pages Concepten, Uitgaande post and Notities (through the menu) collect
+  your drafts, scheduled and sent messages, and notes in one place.
 
-### Automatisch opruimen
+### Automatic cleanup
 
-- Afgehandelde berichten en voltooide of gelezen kaarten worden nu desgewenst
-  vanzelf opgeruimd (standaard na 90 dagen; instelbaar op uit, 30, 90, 180 of
-  365). Concepten en kaarten met een notitie blijven altijd staan.
-- Bij bestaande accounts staat deze optie standaard uit. Deze accounts krijgen
-  een eenmalig bericht dat aanbiedt om het op 90 dagen te zetten.
-- Bijlagen van geannuleerde en mislukte berichten bleven onbeperkt op het volume
-  staan. Dat lossen we ook direct op.
+- Finished messages and completed or read cards are now cleaned up
+  automatically if you want (90 days by default; configurable to off, 30, 90,
+  180 or 365). Drafts and cards with a note always stay.
+- For existing accounts the option is off by default. Those accounts get a
+  one-off message offering to set it to 90 days.
+- Attachments of cancelled and failed messages stayed on the volume
+  indefinitely. That is fixed along with it.
 
-### Plannen en uitstellen
+### Scheduling and deferring
 
-- Bij "Zelf kiezen…" kies je datum en tijd nu met een echte kalender (met
-  weeknummers) en een keuzewiel ernaast, in plaats van met twee kale
-  invoervelden.
-- De plan- en snooze-popover zijn nu met het toetsenbord te bereiken en te
-  bedienen; het waren muis-only dialogen die buiten de focus-trap vielen. De
-  focus gaat er bij openen in en keert bij sluiten terug naar de knop, je loopt
-  met de pijltjestoetsen door de opties, en Escape sluit alleen de popover, niet
-  de kaart eronder (WCAG 2.1.1).
-- De API weigert nu een tijdstip zonder tijdzone, in plaats van er UTC van te
-  maken. Een gepland bericht dat om `09:00` werd ingestuurd zonder offset
-  vertrok daardoor een tot twee uur te laat, afhankelijk van zomer- of
-  wintertijd. De app zelf stuurde altijd al een tijdzone mee; dit raakt eigen
-  scripts, handmatig bewerkte import-bestanden en exports uit een oudere versie
-  (zie "Let op bij het uitrollen").
+- Under "Zelf kiezen…" you now pick the date and time with a real calendar (with
+  week numbers) and a selection wheel next to it, instead of two bare input
+  fields.
+- The schedule and snooze popovers can now be reached and operated with the
+  keyboard; they were mouse-only dialogs that fell outside the focus trap. Focus
+  moves into them on open and returns to the button on close, you step through
+  the options with the arrow keys, and Escape closes only the popover, not the
+  card underneath (WCAG 2.1.1).
+- The API now refuses a timestamp without a time zone instead of turning it into
+  UTC. A scheduled message submitted at `09:00` without an offset therefore left
+  one to two hours late, depending on summer or winter time. The app itself
+  always sent a time zone; this affects your own scripts, hand-edited import
+  files and exports from an older version (see "Note when rolling out").
 
-### Voorwaarden en welkom
+### Terms and welcome
 
-- Je ziet nu op de voorwaardenpagina wanneer je de voorwaarden accepteerde, en
-  kunt ze altijd teruglezen via het menu-item Voorwaarden.
-- De welkomstpagina stopt na het accepteren van de voorwaarden; Mattermost
-  koppelen doe je in Instellingen (een banner wijst je daarheen als er nog geen
-  server gekoppeld is).
+- The terms page now shows when you accepted the terms, and you can always read
+  them back through the Voorwaarden menu item.
+- The welcome page stops after you accept the terms; you connect Mattermost in
+  Instellingen (a banner points you there if no server is connected yet).
 
-### Toegankelijkheid
+### Accessibility
 
-- Nieuwe link "Direct naar de inhoud" bovenaan elke pagina: druk op Tab en je
-  slaat het menu over. Ook een schermlezer springt nu direct naar de inhoud.
-- Focus blijft binnen een geopende modal: de focus-trap zag knoppen in
-  web-components en de tekst-editor (contenteditable) eerder over het hoofd,
-  waardoor Tab naar de achtergrond kon weglopen (WCAG 2.4.3).
-- De sneltoets `/` opent de zoekbalk niet meer terwijl je typt in een invoerveld
-  binnen een web-component (zoals het Mattermost-token-veld), en ook niet meer
-  achter een geopende kaart (WCAG 2.1.4).
-- Een reactie op een bericht vertelt nu ook aan een schermlezer of jij hem
-  zelf hebt gegeven; dat was alleen aan de kleur te zien.
-- De kaartdetail-modal markeert het paneel zelf als dialoog in plaats van de
-  achtergrondlaag, zodat een schermlezer de juiste grens aanhoudt.
-- Instellingen gebruikt nu overal dezelfde opbouw voor een veld: label, hint
-  en foutmelding komen uit NLDD. Hints worden daardoor ook echt voorgelezen;
-  ze waren eerder alleen zichtbaar.
-- Een mislukte opslag bij Voorkeuren was volledig stil en is nu zichtbaar.
-  Een thema dat niet opgeslagen kon worden draait ook weer terug.
-- De vinkjes in de import-tabel heten nu hetzelfde als hun zichtbare label
-  ("Toepassen: Thema" in plaats van "Toepassen: theme"), zodat je ze met
-  spraakbediening kunt aanwijzen.
-- Bij "Account verwijderen" springt de focus nu echt naar het eerste vinkje;
-  dat was de bedoeling maar gebeurde niet. Het e-mailveld doet geen
-  spellingscontrole meer.
+- A new "Direct naar de inhoud" link at the top of every page: press Tab and you
+  skip the menu. A screen reader now jumps straight to the content too.
+- Focus stays inside an open modal: the focus trap used to overlook buttons in
+  web components and the text editor (contenteditable), which let Tab escape to
+  the background (WCAG 2.4.3).
+- The `/` shortcut no longer opens the search bar while you are typing in an
+  input field inside a web component (such as the Mattermost token field), nor
+  behind an open card (WCAG 2.1.4).
+- A reaction to a message now also tells a screen reader whether you gave it
+  yourself; that was only visible through colour.
+- The card detail modal marks the panel itself as the dialog instead of the
+  backdrop layer, so a screen reader keeps to the right boundary.
+- Instellingen now uses the same structure for a field everywhere: label, hint
+  and error message come from NLDD. Hints are therefore actually read out; they
+  used to be visible only.
+- A failed save in Voorkeuren was completely silent and is now visible. A theme
+  that could not be saved also reverts.
+- The checkboxes in the import table are now named the same as their visible
+  label ("Toepassen: Thema" instead of "Toepassen: theme"), so you can point at
+  them with voice control.
+- In "Account verwijderen" the focus now really jumps to the first checkbox;
+  that was the intent but it did not happen. The email field no longer runs a
+  spell check.
 
-### Tekst en vormgeving
+### Text and styling
 
-- Tekst is groter, gelijkmatiger en staat ruimer op de regel. Berichten,
-  uitlegteksten, formulierlabels en knoppen stonden verspreid op 10 tot 16px
-  terwijl de pagina op 18px staat; ze volgen nu de basis, met een regelafstand
-  van 1.5 in plaats van 1.125. Compacte menu's houden bewust 16px aan, het
-  formaat dat NLDD zelf voor dat soort oppervlakken gebruikt.
-- Waggle heeft veel minder eigen ontwerp-tokens: lettergroottes, spacing,
-  hoekafronding, letterdiktes, schaduwen, focus-ring en overgangen komen nu uit
-  NLDD in plaats van uit een eigen reeks ernaast. Vetgedrukte tekst wordt
-  daardoor iets minder zwaar (600 in plaats van 700) en de kleinste iconen
-  worden 16px (waren 12-14px).
-- Hoeken en kaders zijn overal gelijk: kaarten, vensters, menu's en zwevende
-  panelen (plannen, bron-pad, "Aan") zijn even rond en krijgen alleen schaduw
-  en hoekstraal, geen extra haarlijn. Sommige menu's en popovers waren nog
-  vierkant.
-- Knoppen, lege toestanden, labels en initialen-cirkels komen nu uit NLDD in
-  plaats van uit eigen CSS. De knopjes op kaarten, in het kaartdetail en op de
-  rijen van uitgaande post zijn daardoor overal even groot, reageren hetzelfde
-  op de muis en zijn met Tab allemaal bereikbaar; een kapotte profielfoto valt
-  vanzelf terug op de initialen. Daarmee staat er nergens in de app nog een
-  hardgecodeerde lettergrootte.
-- Een paar iconen dragen nu het begrip dat ze bedoelen: een video-bijlage toonde
-  een leeg vakje en krijgt een afspeel-driehoek, "Verzend nu" een pijl naar het
-  eind in plaats van een terugdraaiende klok, en Backlog een eigen icoon zodat
-  het niet meer hetzelfde oogt als Inbox.
-- NLDD-design-system naar 0.8.78: kaarten hebben nu een rand in plaats van een
-  schaduw, en foutmeldingen en scheidingslijnen in menu's krijgen meer ruimte.
+- Text is bigger, more even and sits more loosely on the line. Messages,
+  explanatory text, form labels and buttons were scattered across 10 to 16px
+  while the page sits on 18px; they now follow the base, with a line height of
+  1.5 instead of 1.125. Compact menus deliberately stay on 16px, the size NLDD
+  itself uses for that kind of surface.
+- Waggle has far fewer design tokens of its own: font sizes, spacing, corner
+  rounding, font weights, shadows, focus ring and transitions now come from NLDD
+  instead of from a separate set alongside it. Bold text is therefore slightly
+  less heavy (600 instead of 700) and the smallest icons become 16px (they were
+  12-14px).
+- Corners and frames are consistent everywhere: cards, windows, menus and
+  floating panels (scheduling, source path, "Aan") are equally round and get
+  shadow and corner radius only, no extra hairline. Some menus and popovers were
+  still square.
+- Buttons, empty states, labels and initials discs now come from NLDD instead of
+  from custom CSS. The buttons on cards, in the card detail and on the
+  outgoing-post rows are therefore the same size everywhere, respond to the
+  mouse in the same way and are all reachable with Tab; a broken profile picture
+  falls back to the initials by itself. With that, nowhere in the app is there a
+  hardcoded font size left.
+- A few icons now carry the concept they mean: a video attachment showed an
+  empty box and gets a play triangle, "Verzend nu" gets an arrow to the end
+  instead of a rewinding clock, and Backlog gets its own icon so it no longer
+  looks the same as Inbox.
+- NLDD design system to 0.8.78: cards now have a border instead of a shadow, and
+  error messages and separator lines in menus get more room.
 
-### Opgelost
+### Fixed
 
-- Waggle gebruikt RijksSans niet meer. Dat font is volgens de voorwaarden van de
-  Rijksoverheid voorbehouden aan publicaties van de Rijksoverheid en aan werk in
-  haar opdracht; Waggle valt daarbuiten. De app gebruikt nu het systeemlettertype
-  en levert de fontbestanden ook niet meer mee. JetBrains Mono (vrij
-  gelicentieerd) blijft voor code.
-- Foutmeldingen zijn weer rood. Ze verwezen naar een kleur-token dat niet
-  bestaat, waardoor 19 meldingen (banners, toasts, formulierfouten, mislukte
-  bijlagen) in gewone tekstkleur stonden en de rode banner-achtergrond helemaal
-  wegviel.
-- De opmaak van Mattermost-berichten staat nu op één plek. Zes componenten
-  hadden er elk een eigen kopie van, die onderling uit elkaar waren gelopen:
-  koppen ontbraken op de inbox-kaart, en de spatiëring verschilde per scherm.
-- De muiscursor volgt nu de NLDD-conventie: knoppen tonen de standaardpijl; het
-  handje is voor links en klikbare kaarten/rijen. Voorheen was dit door elkaar
-  (de ene knop toonde wel een handje, de andere niet).
+- Waggle no longer uses RijksSans. Under the terms of the Dutch central
+  government that font is reserved for government publications and for work
+  commissioned by it; Waggle falls outside that. The app now uses the system
+  font and no longer ships the font files either. JetBrains Mono (freely
+  licensed) stays for code.
+- Error messages are red again. They referred to a colour token that does not
+  exist, which left 19 messages (banners, toasts, form errors, failed
+  attachments) in ordinary text colour and dropped the red banner background
+  entirely.
+- The formatting of Mattermost messages now lives in one place. Six components
+  each had their own copy of it, which had drifted apart: headings were missing
+  on the inbox card, and the spacing differed per screen.
+- The mouse cursor now follows the NLDD convention: buttons show the standard
+  arrow; the hand is for links and clickable cards/rows. Previously this was
+  mixed (one button showed a hand, another did not).
 
-### Onder de motorkap
+### Under the hood
 
-- Waggle draait nu alleen nog op Postgres; de SQLite-optie is vervallen. Dit
-  maakt tijdzone-bewuste datums en database-validatie mogelijk. Een andere
-  database-URL dan `postgresql+asyncpg://` wordt bij het starten geweigerd, en
-  een URL uit `backend/.env` werkt weer.
-- Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
-  database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
-  De ongedaan-maken-momentopname van een kaart was tekst met JSON erin en is nu
-  een echte JSON-kolom.
-- Negen ongebruikte Python-pakketten uit het backend-image gehaald (50 -> 41).
-  Ze telden wel mee in de kwetsbaarhedenscan, die een uitrol kan blokkeren op
-  code die nooit draait. De beheercommando's `waggle generate-secrets` en
-  `waggle rotate-keys` werken ongewijzigd.
-- De backend-container start sneller: de Python-bytecode zit nu in het image in
-  plaats van dat elke start hem opnieuw wegschrijft onder `/app` (1,60 s -> 0,68 s
-  voor het inladen van de app; het image wordt er 34 MB groter van).
-- Een bijlage die je uploadt staat nu ook onderweg op het gegevensvolume in
-  plaats van op de schijf van de pod. Die schijf kon vollopen buiten het zicht
-  van de ruimtecontrole om, met een pod-herstart als gevolg; een volle schijf
-  geeft nu de nette melding in plaats van een serverfout.
-- Geparkeerde bijlagen worden nu versleuteld op schijf (eigen sleutel-domein),
-  zodat een volume-snapshot of backup de inhoud niet prijsgeeft.
-- Nieuwe dagelijkse `retention_sweep`-loop past de bewaartermijnen per gebruiker toe
-  en legt alleen aantallen per categorie vast in het audit-log (`retention_purged`).
-- Logging is samengevoegd tot één centrale pijplijn (structlog
-  `ProcessorFormatter` op de root-handler): structlog-, stdlib- én
-  uvicorn-logs gaan door dezelfde redactie en dezelfde rendering (JSON in
-  productie). Voorheen omzeilden structlog en uvicorn de redactie allebei.
-- Redactiepatronen verbreed: ook geciteerde/JSON-vormen (`"token": "..."`),
-  alle cookie-pairs, OAuth-queryparameters (`?code=`/`&state=`),
-  secret-veldnamen en traceback-tekst worden geredact.
-- Logniveau instelbaar via `WAGGLE_LOG_LEVEL` (default INFO); stdlib-INFO
-  (o.a. CSRF-blocks, audit-events) verscheen voorheen helemaal niet.
-  Elke request krijgt een `request_id` in alle bijbehorende logregels.
-- Alembic zet de logging-config niet meer terug bij het opstarten: de
-  in-process migratie sloopte de redactie-handler en dempte de
-  uvicorn-loggers op elke boot (`fileConfig` draait nu alleen nog voor de
-  losse Alembic-CLI).
-- De build en de tests slaan nu alarm bij fouten die eerder geruisloos
-  doorgingen: een verdwenen ontwerp-token, een meegeleverd RijksSans-font, een
-  icoonnaam die niet meer bestaat, een ongeldige waarde op een NLDD-component
-  (variant, kleur, formaat) en een NLDD-component die zijn padding weer op de
-  buitenkant zet.
-- CI is sneller: de e2e-job bouwde de frontend twee keer en typecheckte opnieuw
-  wat de frontend-job al deed, en draait nu op drie parallelle workers met een
-  eigen backend en database per worker (lokaal 76s -> 25s). De backend-suite
-  draait op een vast aantal workers in plaats van `-n auto`, dat de cores van de
-  hele host claimde en naast een tweede CI-run tot tienvoudige looptijden leidde.
-- Renovate bumpt npm- en Python-dependencies nu ook binnen een bestaande range
-  (`rangeStrategy: bump`). De default `replace` liet `>=`-floors en
-  caret-ranges op hun oude versie staan, waardoor routine-updates (inclusief
-  in-range security-patches) stil bleven liggen.
-- Dependencies bijgewerkt: fastapi 0.141.1, uvicorn 0.52.1, sqlalchemy 2.0.51,
+- Waggle now runs on Postgres only; the SQLite option is gone. This enables
+  time-zone-aware dates and database validation. A database URL other than
+  `postgresql+asyncpg://` is refused at startup, and a URL from `backend/.env`
+  works again.
+- Identifiers are now real UUIDs instead of text that looks like one: the
+  database validates them, compares them faster and stores them at half the
+  size. A card's undo snapshot was text with JSON in it and is now a real JSON
+  column.
+- Nine unused Python packages removed from the backend image (50 -> 41). They
+  still counted in the vulnerability scan, which can block a rollout over code
+  that never runs. The admin commands `waggle generate-secrets` and `waggle
+  rotate-keys` are unchanged.
+- The backend container starts faster: the Python bytecode now sits in the image
+  instead of being written out again under `/app` on every start (1.60 s ->
+  0.68 s for loading the app; it makes the image 34 MB bigger).
+- An attachment you upload now sits on the data volume while it is in flight
+  too, rather than on the pod's own disk. That disk could fill up outside the
+  view of the space check, taking the pod down with it; a full disk now gives
+  the proper message instead of a server error.
+- Parked attachments are now encrypted on disk (their own key domain), so a
+  volume snapshot or backup does not give the content away.
+- A new daily `retention_sweep` loop applies the retention periods per user and
+  records only counts per category in the audit log (`retention_purged`).
+- Logging has been merged into one central pipeline (structlog
+  `ProcessorFormatter` on the root handler): structlog, stdlib and uvicorn logs
+  all go through the same redaction and the same rendering (JSON in production).
+  Previously structlog and uvicorn both bypassed the redaction.
+- Redaction patterns widened: quoted/JSON forms (`"token": "..."`), all cookie
+  pairs, OAuth query parameters (`?code=`/`&state=`), secret field names and
+  traceback text are redacted too.
+- The log level is configurable through `WAGGLE_LOG_LEVEL` (default INFO);
+  stdlib INFO (CSRF blocks, audit events among others) did not appear at all
+  before. Every request gets a `request_id` in all its log lines.
+- Alembic no longer resets the logging config at startup: the in-process
+  migration tore down the redaction handler and muted the uvicorn loggers on
+  every boot (`fileConfig` now only runs for the standalone Alembic CLI).
+- The build and the tests now raise the alarm on failures that used to pass
+  silently: a vanished design token, a shipped RijksSans font, an icon name that
+  no longer exists, an invalid value on an NLDD component (variant, colour,
+  size) and an NLDD component that puts its padding back on the outside.
+- CI is faster: the e2e job built the frontend twice and type-checked again what
+  the frontend job already did, and now runs on three parallel workers with its
+  own backend and database per worker (locally 76s -> 25s). The backend suite
+  runs on a fixed number of workers instead of `-n auto`, which claimed the
+  cores of the entire host and, alongside a second CI run, led to tenfold
+  runtimes.
+- Renovate now also bumps npm and Python dependencies within an existing range
+  (`rangeStrategy: bump`). The default `replace` left `>=` floors and caret
+  ranges on their old version, which meant routine updates (including in-range
+  security patches) quietly stalled.
+- Dependencies updated: fastapi 0.141.1, uvicorn 0.52.1, sqlalchemy 2.0.51,
   alembic 1.19.0, pydantic 2.13.4, structlog 26.1, tiptap 3.29.2, dompurify
-  3.4.13, vite 8.2.0, typescript-eslint 8.66 en cryptography 50.0.0
-  (security-advisory).
-- CI-toolchain bijgewerkt: uv 0.12.1, trivy 0.73.0, node 24.19.0-alpine en een
-  nieuw nginx-basisimage; de fail-closed sha256-pins voor uv en trivy zijn
-  tegen de upstream-checksums gecontroleerd.
-- Drie ongebruikte toegankelijkheidspakketten verwijderd; dat scheelt 134
-  pakketten en vier van de zes high-severity meldingen in `npm audit`.
-- Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
-  `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
-  zitten op één plek in plaats van in vier eigen kopieën.
+  3.4.13, vite 8.2.0, typescript-eslint 8.66 and cryptography 50.0.0 (security
+  advisory).
+- CI toolchain updated: uv 0.12.1, trivy 0.73.0, node 24.19.0-alpine and a new
+  nginx base image; the fail-closed sha256 pins for uv and trivy have been
+  checked against the upstream checksums.
+- Three unused accessibility packages removed; that saves 134 packages and four
+  of the six high-severity findings in `npm audit`.
+- All windows (compose, card detail, recovery code, shortcuts) now share one
+  `Modal` component: overlay, focus trap, scroll lock, Escape, header and width
+  live in one place instead of in four separate copies.
 
 ## [v2026.7.24]
 
-### Verbeterd
+### Improved
 
-- Zoeken doorzoekt nu ook je notities bij een kaart (naast berichttekst, auteur
-  en kanaal).
-- De "Voltooid"-teller toont nu het echte totaal aantal voltooide kaarten in
-  plaats van maximaal het geladen aantal (dat op 50 bleef hangen).
-- Het tijdelijke "wordt opgeruimd"-label op net-voltooide kaarten is weg: het
-  vroeg geen actie (de opruiming loopt vanzelf) en flikkerde. Mislukt de
-  opruiming toch, dan blijft de aparte foutmelding wel staan.
+- Search now covers the notes on a card as well (alongside message text, author
+  and channel).
+- The "Voltooid" counter now shows the real total number of completed cards
+  instead of at most the number loaded (which stalled at 50).
+- The temporary "wordt opgeruimd" label on just-completed cards is gone: it
+  asked for no action (the cleanup runs by itself) and flickered. If the cleanup
+  does fail, the separate error message still stays.
 
-### Opgelost
+### Fixed
 
-- De teller bij "Wacht op verzending" had een afwijkend omkaderd boxje; hij is
-  nu opgemaakt als de tellers van de andere secties.
+- The counter on "Wacht op verzending" had an oddly framed box; it is now styled
+  like the counters of the other sections.
 
-### Onder de motorkap
+### Under the hood
 
-- Renovate ververst voortaan zelf de `UV_SHA256`/`TRIVY_BIN_SHA256`-pin bij een
-  uv- of trivy-bump (postUpgradeTask). Voorheen bumpte renovate alleen de versie
-  en faalde CI closed tot de sha handmatig werd bijgewerkt.
-- Afhankelijkheden bijgewerkt: `@nldd/design-system` 0.8.70,
-  `@tanstack/vue-query` 5.101.4 en de Keycloak- en Renovate-images.
+- Renovate now refreshes the `UV_SHA256`/`TRIVY_BIN_SHA256` pin itself on a uv or
+  trivy bump (postUpgradeTask). Previously renovate bumped only the version and
+  CI failed closed until the sha was updated by hand.
+- Dependencies updated: `@nldd/design-system` 0.8.70, `@tanstack/vue-query`
+  5.101.4 and the Keycloak and Renovate images.
 
 ## [v2026.7.21]
 
-### Opgelost
+### Fixed
 
-- HTML-bijlage-preview werkte niet in productie: de SPA-CSP (`frame-src
-  'none'`) blokkeerde de sandbox-iframe. Nu `frame-src 'self'`, zodat de
-  afgeschermde preview laadt.
-- "Nieuw tabblad" toonde de HTML-broncode i.p.v. de pagina en waarschuwde
-  onterecht. Het opent nu de gesandboxede `?preview=html` (rendert correct en
-  kan niet bij je sessie), zonder waarschuwing.
+- The HTML attachment preview did not work in production: the SPA CSP
+  (`frame-src 'none'`) blocked the sandbox iframe. Now `frame-src 'self'`, so
+  the sandboxed preview loads.
+- "Nieuw tabblad" showed the HTML source instead of the page and warned
+  incorrectly. It now opens the sandboxed `?preview=html` (which renders
+  correctly and cannot reach your session), without a warning.
 
-### Onder de motorkap
+### Under the hood
 
-- Frontend-CSP: `${OIDC_ISSUER}` uit `connect-src`/`form-action` gehaald - de
-  SPA praat alleen met de eigen backend, dus de Keycloak-origin was overbodig.
-  De nginx-config is nu statisch (geen template/entrypoint-substitutie meer).
-- Geparkeerde bijlagen hebben nu een eigenaar. Elke lees-, schrijf- en verwijderactie
-  noemt nu de eigenaar, en er geldt een plafond van 1 GB per gebruiker.
-- De maximale bestandsgrootte wordt niet meer gegokt, maar aan de Mattermost-server
-  gevraagd (die geeft hem aan elke ingelogde client). Er stonden drie constanten in de
-  code die elkaar tegenspraken: Mattermost verhoogde zijn eigen standaard van 50 naar
-  100 MB en één comment liep achter.
-- De SQLite-databaselocatie volgt nu `WAGGLE_DATA_DIR`, zodat db en geparkeerde
-  bijlagen altijd op hetzelfde volume staan. Enkele ongebruikte config-variabelen
-  verwijderd. (In productie draait Postgres; dit raakt alleen de SQLite-fallback.)
-- CI `release-scripts`-job was flaky op de runner: de changelog-check las
-  intermitterend een lege sectie. De teststap heeft nu een retry met diagnostiek
-  bij een gefaalde poging.
-- Afhankelijkheden en CI-tooling bijgewerkt: npm-(dev-)dependencies, diverse
-  GitHub-actions en de CI/container-images (o.a. `setup-node` en `jest-dom` naar
-  v7, uv 0.11.30, `actions/checkout` 7.0.1 en herbouwde base-images).
+- Frontend CSP: `${OIDC_ISSUER}` removed from `connect-src`/`form-action` - the
+  SPA talks only to its own backend, so the Keycloak origin was superfluous. The
+  nginx config is now static (no more template/entrypoint substitution).
+- Parked attachments now have an owner. Every read, write and delete action now
+  names the owner, and a ceiling of 1 GB per user applies.
+- The maximum file size is no longer guessed but asked of the Mattermost server
+  (which hands it to every logged-in client). There were three constants in the
+  code contradicting each other: Mattermost raised its own default from 50 to
+  100 MB and one comment lagged behind.
+- The SQLite database location now follows `WAGGLE_DATA_DIR`, so the db and
+  parked attachments always sit on the same volume. A few unused config
+  variables removed. (Production runs Postgres; this only affects the SQLite
+  fallback.)
+- The CI `release-scripts` job was flaky on the runner: the changelog check
+  intermittently read an empty section. The test step now has a retry with
+  diagnostics on a failed attempt.
+- Dependencies and CI tooling updated: npm (dev) dependencies, various GitHub
+  actions and the CI/container images (among others `setup-node` and `jest-dom`
+  to v7, uv 0.11.30, `actions/checkout` 7.0.1 and rebuilt base images).
 
 ## [v2026.7.20]
 
-### Bijlagen: previews van bestanden en grotere kaartjes
+### Attachments: file previews and larger tiles
 
-- Niet-afbeelding-bijlagen zijn nu grotere kaartjes in een grid (met type-icoon,
-  naam op leesbare grootte, bestandsgrootte en een aparte download-knop) in
-  plaats van kleine chips.
-- Video's speel je direct op de pagina af in een modal-speler (met download);
-  de file-proxy ondersteunt nu HTTP Range zodat je vlot kunt scrubben.
-- PDF's open je in-page in een preview-modal (met download + open-in-tabblad).
-- HTML-bijlagen (bv. rapporten) open je standaard in een veilige, afgeschermde
-  sandbox-preview (scripts/grafieken werken, maar het bestand kan niet bij je
-  sessie). Los te downloaden, of - met waarschuwing - buiten de sandbox in een
-  nieuw tabblad te openen.
+- Non-image attachments are now larger tiles in a grid (with a type icon, the
+  name at a readable size, the file size and a separate download button) instead
+  of small chips.
+- You play videos straight on the page in a modal player (with download); the
+  file proxy now supports HTTP Range so you can scrub smoothly.
+- You open PDFs in-page in a preview modal (with download + open-in-tab).
+- HTML attachments (reports, for instance) open by default in a safe, sandboxed
+  preview (scripts/charts work, but the file cannot reach your session).
+  Downloadable separately, or - with a warning - openable outside the sandbox in
+  a new tab.
 
 ### Onboarding
 
-- Onboarding-hints: token-hint op het token-veld en een 8-staps
-  inbox-rondleiding (menu, secties, snelle acties, kaart openen, thread,
-  antwoorden, status en acties, verzenden).
-- De rondleiding komt met een voorbeeldbericht zodat er altijd iets is om
-  naar te wijzen - ook met een lege "Doe nu". Het verdwijnt zodra je
-  de rondleiding afrondt of overslaat.
-- Bestaande gebruikers met een gekoppelde server krijgen de rondleiding niet
-  alsnog te zien (datamigratie).
+- Onboarding hints: a token hint on the token field and an 8-step inbox tour
+  (menu, sections, quick actions, opening a card, thread, replying, status and
+  actions, sending).
+- The tour comes with an example message so there is always something to point
+  at, even with an empty "Doe nu". It disappears as soon as you finish or skip
+  the tour.
+- Existing users with a connected server do not get the tour after the fact (a
+  data migration).
 
-### Verbeterd
+### Improved
 
-- Sectie-iconen zeggen nu wat ze bedoelen: "Doe nu" is een vlag (was een oog,
-  dat in NLDD "tonen" betekent), "Voltooid" en "Gelezen" zijn een archiefdoos
-  en de leeslijst een boek - overal hetzelfde icoon voor hetzelfde begrip.
-- De status- en actie-knoppen in de kaart-modal hebben dezelfde iconen als de
-  secties waar ze de kaart heen sturen, en de statusrij staat nu in dezelfde
-  volgorde als die secties: Doe nu, Nieuw, Backlog, Bubble up, Voltooid.
-- De toggle "Toon/verberg (concept) antwoord" is weg; de antwoord-composer
-  staat altijd open. Scheelt een klik en een knop.
-- De notities-editor kreeg links (met Cmd/Ctrl+K) en emoji, plus een
-  takenlijst-knop. De takenlijst is nu ook in de thread-composer beschikbaar
-  (Mattermost rendert `- [ ]` als checklist).
-- Opmaak-werkbalk: de lijst-soorten (opsomming, genummerd, takenlijst) staan
-  nu gegroepeerd, gescheiden van citaat en codeblok.
-- Het snooze-icoon (bubble-up) is nu een timer in plaats van een maan; past
-  logischer bij "laat deze kaart later terugkomen".
-- Doorhalen, markeren en codeblok in de opmaak-werkbalk gebruiken nu native
-  NLDD-iconen (`strikethrough` / `highlighter` / `code-block`) in plaats van
-  eigen inline-SVG's, met uniforme icoongrootte.
+- Section icons now say what they mean: "Doe nu" is a flag (it was an eye, which
+  in NLDD means "show"), "Voltooid" and "Gelezen" are an archive box and the
+  reading list is a book - the same icon for the same concept everywhere.
+- The status and action buttons in the card modal have the same icons as the
+  sections they send the card to, and the status row is now in the same order as
+  those sections: Doe nu, Nieuw, Backlog, Bubble up, Voltooid.
+- The "Toon/verberg (concept) antwoord" toggle is gone; the reply composer is
+  always open. That saves a click and a button.
+- The notes editor gained links (with Cmd/Ctrl+K) and emoji, plus a task-list
+  button. The task list is now available in the thread composer too (Mattermost
+  renders `- [ ]` as a checklist).
+- Formatting toolbar: the list types (bullet, numbered, task list) are now
+  grouped, separated from quote and code block.
+- The snooze icon (bubble-up) is now a timer instead of a moon; it fits "let this
+  card come back later" more logically.
+- Strikethrough, highlight and code block in the formatting toolbar now use
+  native NLDD icons (`strikethrough` / `highlighter` / `code-block`) instead of
+  custom inline SVGs, with a uniform icon size.
 
-### Opgelost
+### Fixed
 
-- De beeld-lightbox lag onder de bovenbalk: linksboven klikken raakte de
-  navigatie in plaats van de lightbox te sluiten. Hij wordt nu naar `body`
-  geteleporteerd, net als de andere modals.
-- In een codeblok sprong het eerste teken in (inline `<code>`-padding); nu
-  staat elke regel vlak, in zowel de composer als de notities-editor.
-- De tekst-inspringing van de notities-editor is gelijkgetrokken met de
-  thread-composer.
-- Een link met een dubbele punt in de URL (bv. een LinkedIn-permalink) werd als
-  platte tekst getoond; emoji-shortcodes binnen URLs worden nu met rust gelaten.
-- In de reageerders-hover staat de naam weer netjes uitgelijnd met de avatar.
+- The image lightbox sat under the top bar: clicking at the top left hit the
+  navigation instead of closing the lightbox. It is now teleported to `body`,
+  like the other modals.
+- In a code block the first character was indented (inline `<code>` padding);
+  now every line sits flush, in both the composer and the notes editor.
+- The text indentation of the notes editor has been aligned with the thread
+  composer.
+- A link with a colon in the URL (a LinkedIn permalink, for instance) was shown
+  as plain text; emoji shortcodes inside URLs are now left alone.
+- In the reactor hover the name lines up neatly with the avatar again.
 
-### Onder de motorkap
+### Under the hood
 
-- De backend voor het opstellen en plannen van een nieuw bericht (aan een kanaal
-  of persoon) staat er: datamodel, server-side doelvalidatie, een bewaard
-  concept, en direct verzenden of inplannen. De composer volgt later.
-- Rate-limits gelden nu per gebruiker in plaats van per IP (IP als fallback),
-  zodat een gebruiker achter een gedeeld IP niet de limiet van iedereen vult.
-- Een bericht dat Mattermost definitief weigert (geen toegang, kanaal weg, te
-  groot) mislukt nu meteen met een duidelijke Nederlandse uitleg; tijdelijke
-  fouten worden opnieuw geprobeerd.
-- De uitgaande wachtrij kan geen bericht meer versturen met het Mattermost-token
-  van een andere gebruiker. `outgoing_posts` heeft nu composite foreign keys naar
-  de kaart en het account van de eigenaar, en de runner leest de afzender van de
-  rij in plaats van van de kaart. Niet exploiteerbaar, maar de garantie zat in een
-  gewoonte in plaats van in het schema.
-- Uitloggen beëindigt nu ook de centrale Keycloak-sessie: de app navigeert
-  top-level naar het end-session-endpoint (RP-initiated logout) i.p.v. via een
-  fetch-redirect, zodat de volgende inlog niet stil via SSO doorgaat.
-- Backchannel-logout heeft nu een rate-limit (60/min in productie).
-- OIDC-inloggen blijft werken tijdens Keycloak-sleutelrotatie: de JWKS wordt
-  bij een onbekende sleutel-id direct herophaald i.p.v. tot een uur te falen.
-- OIDC-tokenvalidatie gehard: asymmetrische-algoritme-allowlist, `sub` en `exp`
-  verplicht, en malformed tokens worden netjes geweigerd i.p.v. een
-  onafgehandelde 500.
-- Productie weigert te starten zonder `WAGGLE_PUBLIC_HOST` als OIDC aan staat:
-  de redirect- en post-logout-URL mogen niet van de (spoofbare) Host-header
-  afhangen. Op ZAD staat deze variabele al automatisch goed.
-- De dev-only endpoints (wachtwoordloze login, gebruiker wisselen, onboarding
-  resetten) bestaan in productie niet meer: ze worden alleen geregistreerd als
-  de dev-vlag aanstaat.
-- Alembic-migraties worden voortaan getest: `upgrade`, `downgrade` en opnieuw
-  `upgrade` op zowel SQLite als Postgres, met een controle dat het gemigreerde
-  schema overeenkomt met de modellen. De testsuite bouwde haar schema rechtstreeks
-  uit de modellen, dus een kapotte of ontbrekende revisie bleef groen.
-- `click` naar 8.4.2: 8.3.2 had een advisory (PYSEC-2026-2132), waardoor de
-  pip-audit-gate op elke PR afging. Transitief via `typer`.
-- Renovate biedt linkify-it 6 niet meer aan: die major laat de default-export
-  vallen die `markdown-it` importeert, waardoor de build en alle composer-tests
-  breken. Geblokkeerd tot markdown-it meegaat.
-- Renovate biedt TypeScript 7 niet meer aan: `vue-tsc` crasht erop
-  (`typescript/lib/tsc` bestaat niet meer) en `typescript-eslint` eist `<6.1.0`.
-  Geblokkeerd tot beide tools 7 ondersteunen.
-- De frontend-container-build faalde op `npm ci` (`Missing: emojibase@17.0.0 from
-  lock file`): de Containerfile kopieerde `frontend/.npmrc` niet mee, waardoor npm
-  daar zonder `legacy-peer-deps` draaide en de lockfile afkeurde die juist mét die
-  vlag is gegenereerd.
-- De file-proxy serveert HTML-previews met een strikte CSP (`sandbox
-  allow-scripts` + geen netwerk) en `X-Frame-Options: SAMEORIGIN`, zodat een
-  rapport rendert maar niet bij je sessie kan of gegevens kan exfiltreren.
-- NLDD design-system naar 0.8.69: popovers en menu's flitsen niet meer kort op
-  een default-positie voordat ze geplaatst worden, en de pagina blijft verborgen
-  tot de web-components geladen zijn (geen flash of unstyled content).
-- npm >= 11 vastgelegd (`engines` in `package.json` + Renovate `constraints`)
-  zodat de lockfile niet opnieuw scheef raakt: npm < 11 gooit `emojibase` uit
-  `package-lock.json`, wat Renovate's lockfile-onderhoud liet afbreken
-  (`lockfile-error`) en zo de dependency-PR's blokkeerde.
-- De `e2e`-CI-job wacht niet meer op `frontend-test`; hij bouwt zijn eigen
-  frontend en deelt er niets mee. De jobs draaien nu parallel, wat de langste
-  CI-stap eerder laat starten.
-- Renovate-config opgeschoond: `forgejo`-platform, Python-groep op `pep621` (de
-  `uv`-manager bestaat niet) en de dubbele regex-manager voor `zad-actions` weg.
-- Afhankelijkheids- en digest-bumps: TipTap 3.27.1 -> 3.28.0, linkify-it 5.0.2 +
-  markdown-it 14.3.0 (npm-overrides), uv -> 0.11.29, renovate-image -> 43.259.2,
-  dev-Keycloak 26.6 -> 26.7, nginx-unprivileged 1.31.2 -> 1.31.3 en verse
-  digest-pins voor Postgres 17 en Python 3.14.6.
+- The backend for composing and scheduling a new message (to a channel or a
+  person) is in place: data model, server-side target validation, a saved draft,
+  and sending directly or scheduling. The composer follows later.
+- Rate limits now apply per user instead of per IP (IP as a fallback), so a user
+  behind a shared IP does not fill everyone's limit.
+- A message that Mattermost definitively refuses (no access, channel gone, too
+  big) now fails immediately with a clear Dutch explanation; temporary errors are
+  retried.
+- The outgoing queue can no longer send a message with another user's Mattermost
+  token. `outgoing_posts` now has composite foreign keys to the owner's card and
+  account, and the runner reads the sender from the row instead of from the card.
+  Not exploitable, but the guarantee lived in a habit rather than in the schema.
+- Logging out now ends the central Keycloak session too: the app navigates
+  top-level to the end-session endpoint (RP-initiated logout) instead of through
+  a fetch redirect, so the next login does not silently continue through SSO.
+- Backchannel logout now has a rate limit (60/min in production).
+- OIDC login keeps working during a Keycloak key rotation: on an unknown key id
+  the JWKS is refetched immediately instead of failing for up to an hour.
+- OIDC token validation hardened: an asymmetric-algorithm allowlist, `sub` and
+  `exp` mandatory, and malformed tokens are refused cleanly instead of raising an
+  unhandled 500.
+- Production refuses to start without `WAGGLE_PUBLIC_HOST` when OIDC is on: the
+  redirect and post-logout URL must not depend on the (spoofable) Host header. On
+  ZAD this variable is already set correctly automatically.
+- The dev-only endpoints (passwordless login, switching user, resetting
+  onboarding) no longer exist in production: they are only registered when the
+  dev flag is on.
+- Alembic migrations are now tested: `upgrade`, `downgrade` and `upgrade` again
+  on both SQLite and Postgres, with a check that the migrated schema matches the
+  models. The test suite built its schema straight from the models, so a broken
+  or missing revision stayed green.
+- `click` to 8.4.2: 8.3.2 had an advisory (PYSEC-2026-2132), which set off the
+  pip-audit gate on every PR. Transitive through `typer`.
+- Renovate no longer offers linkify-it 6: that major drops the default export
+  `markdown-it` imports, which breaks the build and all composer tests. Blocked
+  until markdown-it follows.
+- Renovate no longer offers TypeScript 7: `vue-tsc` crashes on it
+  (`typescript/lib/tsc` no longer exists) and `typescript-eslint` requires
+  `<6.1.0`. Blocked until both tools support 7.
+- The frontend container build failed on `npm ci` (`Missing: emojibase@17.0.0
+  from lock file`): the Containerfile did not copy `frontend/.npmrc` along, which
+  made npm run there without `legacy-peer-deps` and reject the lockfile that was
+  generated precisely with that flag.
+- The file proxy serves HTML previews with a strict CSP (`sandbox allow-scripts`
+  + no network) and `X-Frame-Options: SAMEORIGIN`, so a report renders but cannot
+  reach your session or exfiltrate data.
+- NLDD design system to 0.8.69: popovers and menus no longer flash briefly at a
+  default position before being placed, and the page stays hidden until the web
+  components have loaded (no flash of unstyled content).
+- npm >= 11 pinned down (`engines` in `package.json` + Renovate `constraints`) so
+  the lockfile does not skew again: npm < 11 throws `emojibase` out of
+  `package-lock.json`, which made Renovate's lockfile maintenance abort
+  (`lockfile-error`) and thereby blocked the dependency PRs.
+- The `e2e` CI job no longer waits for `frontend-test`; it builds its own
+  frontend and shares nothing with it. The jobs now run in parallel, which lets
+  the longest CI step start earlier.
+- Renovate config cleaned up: the `forgejo` platform, the Python group on
+  `pep621` (the `uv` manager does not exist) and the duplicate regex manager for
+  `zad-actions` gone.
+- Dependency and digest bumps: TipTap 3.27.1 -> 3.28.0, linkify-it 5.0.2 +
+  markdown-it 14.3.0 (npm overrides), uv -> 0.11.29, renovate image -> 43.259.2,
+  dev Keycloak 26.6 -> 26.7, nginx-unprivileged 1.31.2 -> 1.31.3 and fresh digest
+  pins for Postgres 17 and Python 3.14.6.
 
 ## [v2026.6.30]
 
-### Verbeterd
+### Improved
 
-- Een kaart op Voltooid (of Gelezen) zetten in de modal sluit de modal nu
-  meteen, in plaats van markeren-en-dan-zelf-sluiten.
-- Scheduled-send biedt 's ochtends vóór 08:00 nu ook "Vandaag 08:00" als
-  snelkeuze, naast "Morgen 08:00".
-- De scheduled-send-popover klapt naar boven (of scrollt intern) wanneer er
-  onderaan het scherm te weinig ruimte is, zodat hij niet meer buiten beeld
-  valt.
+- Setting a card to Voltooid (or Gelezen) in the modal now closes the modal
+  straight away, instead of marking it and leaving you to close it yourself.
+- Scheduled send now offers "Vandaag 08:00" as a quick choice in the morning
+  before 08:00, alongside "Morgen 08:00".
+- The scheduled-send popover opens upwards (or scrolls internally) when there is
+  too little room at the bottom of the screen, so it no longer falls out of
+  view.
 
-### Opgelost
+### Fixed
 
-- De profielkaart van een @-mention toont nu de avatar (de proxy-URL miste het
-  vereiste `account_id`); zonder avatar blijven de initialen staan. Dezelfde
-  fix geldt voor de @-mention-autocomplete tijdens het opstellen van een
-  antwoord.
-- De sluit-knop op die profielkaart sluit alleen de kaart zelf, niet ook de
-  onderliggende kaart-modal.
-- De thread-toon/verberg-knop in de kaart-modal toont weer een icoon (de oude
-  icoonnaam bestond niet meer in de NLDD-set).
-- Een `>`-citaat (en losse `<`/`&`) in een antwoord kwam als HTML-entiteit
-  (`&gt;`) in Mattermost aan, waardoor de blockquote-opmaak wegviel; de
-  markdown wordt nu letterlijk verstuurd.
+- The profile card of an @-mention now shows the avatar (the proxy URL was
+  missing the required `account_id`); without an avatar the initials stay. The
+  same fix applies to the @-mention autocomplete while composing a reply.
+- The close button on that profile card closes only the card itself, not the
+  underlying card modal as well.
+- The thread show/hide button in the card modal shows an icon again (the old icon
+  name no longer existed in the NLDD set).
+- A `>` quote (and a lone `<`/`&`) in a reply arrived in Mattermost as an HTML
+  entity (`&gt;`), which dropped the blockquote formatting; the markdown is now
+  sent literally.
 
 ## [v2026.6.28]
 
-### Verbeteringen aan de editor
+### Editor improvements
 
-- De antwoord-composer en notities-editor heeft nu een opmaak-werkbalk. De basis
-  bestaat uit een Paragraaf/Kop 1-6-dropdown, vet, cursief, doorhalen, code,
-  opsomming, genummerde lijst, citaat en codeblok en links.
-  Voor de antwoord-composer aanvullend nog een bijlage- en emoji-knop. Voor de
-  notities-editor een onderstrepen, takenlijst en highlight opties.
-- `Ctrl/Cmd+K` opent een inline link-balk: typ of plak een URL voor de selectie,
-  of pas een bestaande link aan / verwijder 'm. Geen `window.prompt` meer; de
-  sneltoets-hint toont platform-bewust (Cmd op Mac, Ctrl elders).
-- Strakkere horizontale marges zodat de editor de beschikbare breedte beter
-  benut.
+- The reply composer and notes editor now have a formatting toolbar. The basis
+  is a Paragraaf/Kop 1-6 dropdown, bold, italic, strikethrough, code, bullet
+  list, numbered list, quote and code block, and links. The reply composer adds
+  an attachment and emoji button. The notes editor adds underline, task list and
+  highlight options.
+- `Ctrl/Cmd+K` opens an inline link bar: type or paste a URL for the selection,
+  or edit an existing link / remove it. No more `window.prompt`; the shortcut
+  hint is platform-aware (Cmd on Mac, Ctrl elsewhere).
+- Tighter horizontal margins so the editor makes better use of the available
+  width.
 
-### Reacties en custom emojis
+### Reactions and custom emoji
 
-- Hover of focus op een emoji-reactie toont nu wie er reageerden (avatar +
-  naam), met "Jij" bovenaan voor je eigen reactie.
-- Eigen Mattermost-emoji (custom emoticons) worden nu als afbeelding getoond, zowel
-  in reacties als in berichttekst; onbekende codes vallen terug op `:naam:`.
+- Hovering or focusing an emoji reaction now shows who reacted (avatar + name),
+  with "Jij" at the top for your own reaction.
+- Your own Mattermost emoji (custom emoticons) are now shown as an image, both in
+  reactions and in message text; unknown codes fall back to `:name:`.
 
-### Verbeterd
+### Improved
 
-- Importeren: het bestand kies je nu via een gestylede sleepzone (slepen of
-  klikken) die de gekozen bestandsnaam toont en een ongeldig bestand duidelijk
-  als fout markeert, in plaats van de kale native bestand-knop.
-- Home/End springen nu naar de eerste/laatste kaart binnen een sectie (Focus en
-  leeslijst), als aanvulling op de pijltjestoetsen.
+- Importing: you now pick the file through a styled drop zone (drag or click)
+  that shows the chosen filename and clearly marks an invalid file as an error,
+  instead of the bare native file button.
+- Home/End now jump to the first/last card within a section (Focus and the
+  reading list), as a complement to the arrow keys.
 
-### Opgelost
+### Fixed
 
-- Een geopende kaart-modal (en de afbeelding-lightbox) vergrendelt nu de
-  achtergrond-scroll, zodat de pagina eronder niet meer wegscrolt.
-- Verzonden/getoonde berichten gebruiken nu dezelfde rustige koppen-schaal als de
-  editor (Kop 1 bescheiden, Kop 5/6 niet kleiner dan bodytekst) i.p.v. de grote
-  browser-default.
-- Een getypte markdown-link `[tekst](url)` werd ontsnapt verstuurd
-  (`\[tekst\](url)`) en kwam in Mattermost als platte tekst aan; nu wordt het
-  bij het typen een echte link en als schone markdown verstuurd.
-- Afbeelding-previews in de Inbox- en leeslijst-stream worden weer getoond.
-- De bubble-up-popover opende buiten beeld bij een gescrolde pagina (o.a. een
-  lange kaart in de modal); staat nu correct boven de knop.
+- An open card modal (and the image lightbox) now locks the background scroll, so
+  the page underneath no longer scrolls away.
+- Sent/displayed messages now use the same calm heading scale as the editor (Kop
+  1 modest, Kop 5/6 no smaller than body text) instead of the large browser
+  default.
+- A typed markdown link `[text](url)` was sent escaped (`\[text\](url)`) and
+  arrived in Mattermost as plain text; it now becomes a real link as you type and
+  is sent as clean markdown.
+- Image previews in the Inbox and reading-list stream are shown again.
+- The bubble-up popover opened out of view on a scrolled page (among others on a
+  long card in the modal); it now sits correctly above the button.
 
-### Design-system opfrissing
+### Design system refresh
 
-- De reageerders- en mention-profiel-popovers zijn herbouwd op het
-  NLDD-popover-component (consistente styling, top-layer-positionering en
-  light-dismiss); de reageerders-lijst opent links onder de badge.
-- Statuslabels (concept/ingepland, de "Wacht op verzending"-telling, "Bubbled
-  up", "Verschijnt over ...") gebruiken nu de design-system-tag: beter leesbaar,
-  AA-contrast in licht en donker, geen HOOFDLETTERS meer.
-- Im-/export tonen een laad-indicator over het paneel bij acties langer dan een
-  seconde; de invoer is dan vergrendeld. Korte acties tonen niets.
-- Een thread laden toont nu een laad-animatie naast de tekst.
-- De "/"-zoeksneltoets staat als toetsenbord-hint in het menu (verborgen op
-  apparaten zonder toetsenbord).
-- Op smalle schermen klapt de bron-breadcrumb op een kaart in tot `… > kanaal`;
-  de `…` opent server + team in een dropdown. Lange kanaalnamen kappen af met
-  een ellipsis, zodat de kaart-acties niet meer buiten de kaart vallen.
-- De geplande/mislukte-berichten-lijst stapelt op smalle schermen in één kolom
-  (tijd, bericht, acties onder elkaar) i.p.v. een vaste 3-koloms-grid die de
-  inhoud buiten de kaart duwde.
+- The reactor and mention profile popovers have been rebuilt on the NLDD popover
+  component (consistent styling, top-layer positioning and light dismiss); the
+  reactor list opens to the left below the badge.
+- Status labels (draft/scheduled, the "Wacht op verzending" count, "Bubbled up",
+  "Verschijnt over ...") now use the design system tag: more readable, AA
+  contrast in light and dark, no more CAPITALS.
+- Im/export show a loading indicator over the panel for actions longer than a
+  second; the input is locked meanwhile. Short actions show nothing.
+- Loading a thread now shows a loading animation next to the text.
+- The "/" search shortcut appears as a keyboard hint in the menu (hidden on
+  devices without a keyboard).
+- On narrow screens the source breadcrumb on a card collapses to `… > channel`;
+  the `…` opens the server + team in a dropdown. Long channel names truncate with
+  an ellipsis, so the card actions no longer fall outside the card.
+- The scheduled/failed message list stacks into a single column on narrow screens
+  (time, message, actions below each other) instead of a fixed 3-column grid that
+  pushed the content outside the card.
 
-### Onder de motorkap
+### Under the hood
 
-- ZAD-productie wordt automatisch (her)deployed bij een CalVer-tag via
-  `release-and-deploy.yaml` (build -> release -> deploy; deploy draait alleen na
-  een geslaagde release). PR's draaien `test-build` (build + scan, geen push),
-  main pusht `:latest` via `publish-main`; de container-build zelf is een
-  herbruikbare workflow (`_container-build`). De ZAD-deploymentnaam is
-  configureerbaar via `ZAD_DEPLOYMENT_NAME` i.p.v. vast in de workflow, en de
-  ZAD-deploy-action staat op v4.0.6.
-- `package-lock.json` opnieuw gegenereerd met npm 11 (de versie in de
-  CI-container) zodat verplichte peer-packages - `emojibase` en
-  `vue-eslint-parser` - weer in de lockfile staan. Een eerdere herberekening
-  onder oudere npm liet ze vallen, waardoor `npm ci` in de frontend-image en
-  de ESLint-stap braken. `vue-eslint-parser` is bovendien expliciet als
-  devDependency vastgelegd.
-- NLDD design-system 0.8.56 -> 0.8.63. Statuslabels en laad-indicatoren
-  gebruiken nu `nldd-tag` / `nldd-activity-indicator` en de button-variant
-  `neutral-base`; de dark-mode tag-fix komt mee.
-- Afhankelijkheids- en digest-bumps: renovate-image -> 43.245.0, Node
-  24.16.0 -> 24.18.0, TipTap 3.26.0 -> 3.27.1, `@axe-core/cli` 4.11.3 ->
-  4.12.1, uv -> 0.11.25, `actions/cache` v5 -> v6 plus digest-bumps voor
-  dev-Keycloak 26.6 en Postgres 17.
-- Release-notes bevatten nu per service een klikbare link naar de
-  container-image (image-ref als linktekst naar de package-pagina).
-- Renovate bundelt updates in logische lanes: naast npm / npm-dev / Python /
-  nldd nu ook een `container images`-lane (postgres, keycloak, node, nginx) en
-  trivy/uv terug bij de CI-lane. `prHourlyLimit` 2 -> 5. Security, digest-
-  rebuilds en majors blijven losse PR's.
-- Markdown-sanitisatietests draaien onder jsdom i.p.v. happy-dom; happy-dom
-  past DOMPurify's allow-lists vanaf 3.4.11 verkeerd toe (blok-tags ontwrapt,
-  `class=` lekt door). Test-only, geen browser-regressie; deblokkeert de
-  dompurify security-bump.
-- Renovate bumpt Postgres niet meer voorbij major 17 (`allowedVersions <18`):
-  ZAD draait op 17, dev-compose blijft gelijk tot ZAD meegaat.
-- Security-bumps tegen gepubliceerde advisories, zodat de fail-closed
-  pip-/npm-audit-stappen groen blijven. Backend: msgpack 1.1.2 -> 1.2.1
-  (GHSA-6v7p-g79w-8964), pydantic-settings 2.13.1 -> 2.14.2
-  (GHSA-4xgf-cpjx-pc3j) en joserfc 1.6.5 -> 1.7.1 (CVE-2026-48990).
-  Frontend: dompurify 3.4.1 -> 3.4.11 (GHSA-cmwh-pvxp-8882), vite 8.0.10 ->
-  8.0.16 (CVE-2026-53571) en via npm-overrides linkify-it 5.0.0 -> 5.0.1
-  (GHSA-22p9-wv53-3rq4) + markdown-it 14.1.1 -> 14.2.0 (GHSA-6v5v-wf23-fmfq).
+- ZAD production is (re)deployed automatically on a CalVer tag through
+  `release-and-deploy.yaml` (build -> release -> deploy; deploy only runs after a
+  successful release). PRs run `test-build` (build + scan, no push), main pushes
+  `:latest` through `publish-main`; the container build itself is a reusable
+  workflow (`_container-build`). The ZAD deployment name is configurable through
+  `ZAD_DEPLOYMENT_NAME` instead of being fixed in the workflow, and the ZAD
+  deploy action is on v4.0.6.
+- `package-lock.json` regenerated with npm 11 (the version in the CI container)
+  so that the mandatory peer packages - `emojibase` and `vue-eslint-parser` - are
+  back in the lockfile. An earlier recalculation under an older npm dropped them,
+  which broke `npm ci` in the frontend image and the ESLint step.
+  `vue-eslint-parser` is moreover pinned explicitly as a devDependency.
+- NLDD design system 0.8.56 -> 0.8.63. Status labels and loading indicators now
+  use `nldd-tag` / `nldd-activity-indicator` and the button variant
+  `neutral-base`; the dark-mode tag fix comes along.
+- Dependency and digest bumps: renovate image -> 43.245.0, Node 24.16.0 ->
+  24.18.0, TipTap 3.26.0 -> 3.27.1, `@axe-core/cli` 4.11.3 -> 4.12.1, uv ->
+  0.11.25, `actions/cache` v5 -> v6 plus digest bumps for dev Keycloak 26.6 and
+  Postgres 17.
+- Release notes now contain a clickable link to the container image per service
+  (the image ref as link text to the package page).
+- Renovate bundles updates into logical lanes: alongside npm / npm-dev / Python /
+  nldd there is now a `container images` lane (postgres, keycloak, node, nginx)
+  and trivy/uv are back with the CI lane. `prHourlyLimit` 2 -> 5. Security,
+  digest rebuilds and majors stay separate PRs.
+- Markdown sanitization tests run under jsdom instead of happy-dom; from 3.4.11
+  happy-dom applies DOMPurify's allow lists incorrectly (block tags unwrapped,
+  `class=` leaks through). Test-only, no browser regression; it unblocks the
+  dompurify security bump.
+- Renovate no longer bumps Postgres past major 17 (`allowedVersions <18`): ZAD
+  runs on 17, dev compose stays equal until ZAD follows.
+- Security bumps against published advisories, so the fail-closed pip/npm audit
+  steps stay green. Backend: msgpack 1.1.2 -> 1.2.1 (GHSA-6v7p-g79w-8964),
+  pydantic-settings 2.13.1 -> 2.14.2 (GHSA-4xgf-cpjx-pc3j) and joserfc 1.6.5 ->
+  1.7.1 (CVE-2026-48990). Frontend: dompurify 3.4.1 -> 3.4.11
+  (GHSA-cmwh-pvxp-8882), vite 8.0.10 -> 8.0.16 (CVE-2026-53571) and through npm
+  overrides linkify-it 5.0.0 -> 5.0.1 (GHSA-22p9-wv53-3rq4) + markdown-it 14.1.1
+  -> 14.2.0 (GHSA-6v5v-wf23-fmfq).
 
 ## [v2026.6.16]
 
-### Meerdere Mattermost-servers koppelen
+### Connecting multiple Mattermost servers
 
-- Veel overheidsorganisaties draaien hun eigen Mattermost-instantie; je kunt
-  nu meerdere servers tegelijk koppelen, zodat berichten uit verschillende
-  organisaties samen in één Waggle-overzicht komen. Een community-server
-  ernaast werkt ook prima. Elke server heeft een eigen token, basis-URL en
-  status; de instellingen tonen ze als een lijst met per server token
-  vervangen, synchroniseren en loskoppelen.
-- Geef een server een eigen label; laat je het leeg, dan toont Waggle de host
-  van de basis-URL als naam.
-- Bij twee of meer gekoppelde servers krijgt de breadcrumb op een kaart de
-  server-naam voorop, zodat je ziet uit welke omgeving een bewaard bericht komt.
-- Synchronisatie is per server gescheiden: een verlopen token op de ene server
-  houdt het synchroniseren van een gezonde server niet langer tegen, en de
-  waarschuwingsbalk benoemt welke server opnieuw gekoppeld moet worden.
+- Many government organisations run their own Mattermost instance; you can now
+  connect several servers at once, so messages from different organisations come
+  together in one Waggle overview. A community server alongside works fine too.
+  Every server has its own token, base URL and status; the settings show them as
+  a list with per-server replace token, synchronise and disconnect.
+- Give a server its own label; leave it empty and Waggle shows the host of the
+  base URL as the name.
+- With two or more connected servers, the breadcrumb on a card gets the server
+  name first, so you can see which environment a saved message came from.
+- Synchronisation is separated per server: an expired token on one server no
+  longer holds up synchronising a healthy one, and the warning bar names which
+  server needs reconnecting.
 
-### @-vermeldingen
+### @-mentions
 
-- Een `@naam` in een bewaard bericht of thread-reactie toont nu de echte
-  weergavenaam. Klik (of Enter) opent een kaartje met foto, functie en
-  een knop om de persoon in Mattermost te openen. Werkt met muis,
-  toetsenbord en schermlezer. Een onbekende of verwijderde gebruiker
-  blijft gewoon als `@naam` staan.
-- Herkenning blijft binnen het kanaal van de kaart; namen worden alleen
-  kort lokaal onthouden en bij uitloggen gewist.
+- An `@name` in a saved message or thread reply now shows the real display name.
+  A click (or Enter) opens a card with a photo, job title and a button to open
+  the person in Mattermost. Works with mouse, keyboard and screen reader. An
+  unknown or deleted user simply stays as `@name`.
+- Recognition stays within the card's channel; names are only remembered locally
+  for a short while and cleared on logout.
 
-### Onder de motorkap
+### Under the hood
 
-Security & CI-hardening:
+Security & CI hardening:
 
-- De image-build-gate (`trivy image` op het gebouwde artefact) draait nu op
-  elke PR i.p.v. pas na merge: build + scan zonder push, zodat OS-package-CVE's
-  al vóór merge geblokkeerd worden. De frontend-runtime draait daarbij
-  `apk upgrade` (net als de backend al `apt-get upgrade` deed), zodat
-  gefixte base-OS-CVE's bij build-time meekomen i.p.v. te wachten op een
-  upstream-rebuild.
-- trivy fs scant nu ook misconfiguraties (Containerfile/compose) naast vuln
-  en secret, en de SBOM-generatie is van syft naar trivy verhuisd - één
-  CI-dependency minder.
-- CI authentiseert tegen ghcr.io (geen anonymous-pull rate-limit-flakes meer
-  op trivy/uv-pulls). Renovate draait via een nachtelijke Forgejo-runner met
-  OSV-alerts en een eigen snelle image-digest-lane, zodat base-image-CVE's
-  binnen een dag als PR verschijnen. Geen automerge.
-- nginx-base bijgewerkt naar de gepatchte digest met openssl 3.5.7-r0
-  (CVE-2026-45447, heap use-after-free in `PKCS7_verify`, HIGH); de trivy
-  image-scan-gate is daarmee weer groen.
+- The image build gate (`trivy image` on the built artefact) now runs on every PR
+  instead of only after merge: build + scan without push, so OS package CVEs are
+  blocked before merge. The frontend runtime runs `apk upgrade` as part of that
+  (just as the backend already did `apt-get upgrade`), so fixed base OS CVEs come
+  along at build time instead of waiting for an upstream rebuild.
+- trivy fs now also scans misconfigurations (Containerfile/compose) alongside
+  vuln and secret, and SBOM generation has moved from syft to trivy - one CI
+  dependency fewer.
+- CI authenticates against ghcr.io (no more anonymous-pull rate-limit flakes on
+  trivy/uv pulls). Renovate runs through a nightly Forgejo runner with OSV alerts
+  and its own fast image-digest lane, so base image CVEs appear as a PR within a
+  day. No automerge.
+- nginx base updated to the patched digest with openssl 3.5.7-r0
+  (CVE-2026-45447, heap use-after-free in `PKCS7_verify`, HIGH); that makes the
+  trivy image scan gate green again.
 
-Releases & CI-infra:
+Releases & CI infra:
 
-- Releases worden nu automatisch aangemaakt bij een CalVer-tag: de
-  release-notes komen uit de bijbehorende CHANGELOG-sectie, en de build faalt
-  bewust als die sectie ontbreekt of leeg is.
-- CI-actions grote versie-bumps: `actions/checkout` v4 -> v6.0.3,
-  `actions/cache` v3 -> v5, `actions/setup-node` v4 -> v6.4.0 en de frontend
-  build-image van `node:20` naar `node:24.16.0-alpine`.
-- CI hergebruikt uv-, npm-, pre-commit- en Playwright-caches tussen runs;
-  ~1-2 min sneller per build en minder netwerk-afhankelijk.
+- Releases are now created automatically on a CalVer tag: the release notes come
+  from the matching CHANGELOG section, and the build deliberately fails if that
+  section is missing or empty.
+- Major version bumps for CI actions: `actions/checkout` v4 -> v6.0.3,
+  `actions/cache` v3 -> v5, `actions/setup-node` v4 -> v6.4.0 and the frontend
+  build image from `node:20` to `node:24.16.0-alpine`.
+- CI reuses uv, npm, pre-commit and Playwright caches between runs; ~1-2 min
+  faster per build and less network-dependent.
 
-Afhankelijkheden:
+Dependencies:
 
-- Backend Python 3.13 -> 3.14 (container, CI-tests en lockfile); dev-Postgres
-  16 -> 17, gelijk aan de engine op ZAD en op digest vastgezet.
-- Security-bumps tegen gepubliceerde CVE's: cryptography 46.0.7 -> 49.0.0
+- Backend Python 3.13 -> 3.14 (container, CI tests and lockfile); dev Postgres 16
+  -> 17, equal to the engine on ZAD and pinned to a digest.
+- Security bumps against published CVEs: cryptography 46.0.7 -> 49.0.0
   (GHSA-537c-gmf6-5ccf), python-multipart 0.0.28 -> 0.0.32
-  (CVE-2026-53537/53538/53539/53540), starlette 1.0.0 -> 1.3.1
-  (PYSEC-2026-161, CVE-2026-48817/48818, incl. de bijbehorende
-  deprecation-fix), idna 3.11 -> 3.15 (CVE-2026-45409) en cachetools 5.x ->
-  7.1.4. pip (dev-tooling) 26.1.1 -> 26.1.2 tegen PYSEC-2026-196, zodat de
-  fail-closed pip-audit-stap groen blijft.
-- Frontend: NLDD design-system 0.8.44 -> 0.8.56 - import-, export- en
-  account-verwijderen-knoppen tonen tijdens uitvoering een laad-indicator en
-  negeren een tweede klik (geen dubbele actie meer). eslint 9 -> 10
-  (`no-useless-assignment` ruimde drie overbodige initialisaties op), TipTap
-  3.22.5 -> 3.26.0 plus kleinere bumps. `@types/dompurify` verwijderd -
-  DOMPurify levert sinds 3.0 eigen TypeScript-types.
-- Dev-tooling- en CI-bumps: uv 0.11.14 -> 0.11.19 (incl. `UV_SHA256`), trivy
-  0.70 -> 0.71, `@axe-core/cli` 4.11.2 -> 4.11.3 en Keycloak (dev) 26.0 ->
-  26.6; resterende CI-images vastgepind op digest.
-- Frontend-coverage zichtbaar via `@vitest/coverage-v8` (`just coverage` +
-  CI-artefact; baseline 51%, geen drempel).
+  (CVE-2026-53537/53538/53539/53540), starlette 1.0.0 -> 1.3.1 (PYSEC-2026-161,
+  CVE-2026-48817/48818, including the accompanying deprecation fix), idna 3.11 ->
+  3.15 (CVE-2026-45409) and cachetools 5.x -> 7.1.4. pip (dev tooling) 26.1.1 ->
+  26.1.2 against PYSEC-2026-196, so the fail-closed pip-audit step stays green.
+- Frontend: NLDD design system 0.8.44 -> 0.8.56 - import, export and
+  account-deletion buttons show a loading indicator while running and ignore a
+  second click (no more double actions). eslint 9 -> 10 (`no-useless-assignment`
+  cleaned up three redundant initialisations), TipTap 3.22.5 -> 3.26.0 plus
+  smaller bumps. `@types/dompurify` removed - DOMPurify has shipped its own
+  TypeScript types since 3.0.
+- Dev tooling and CI bumps: uv 0.11.14 -> 0.11.19 (including `UV_SHA256`), trivy
+  0.70 -> 0.71, `@axe-core/cli` 4.11.2 -> 4.11.3 and Keycloak (dev) 26.0 -> 26.6;
+  remaining CI images pinned to a digest.
+- Frontend coverage visible through `@vitest/coverage-v8` (`just coverage` + a CI
+  artefact; baseline 51%, no threshold).
 
 ## [v2026.5.18]
 
-### Overig
+### Other
 
-- Bewaarde berichten die zijn opgehaald voordat de avatar-versiefunctie
-  bestond, tonen weer de echte profielfoto in plaats van de
-  initialen-fallback.
-- De sectiekop "Wacht op verzending" heeft nu dezelfde tekstgrootte als de
-  andere sectiekoppen, in zowel de inbox als de leeslijst.
+- Saved messages fetched before the avatar versioning feature existed show the
+  real profile picture again instead of the initials fallback.
+- The "Wacht op verzending" section heading now has the same text size as the
+  other section headings, in both the inbox and the reading list.
 
-### Onder de motorkap
+### Under the hood
 
-- Toeleveringsketen-hardening: GitHub Actions, container-basisimages en
-  de security-tools (trivy, syft, uv) in CI verankeren nu altijd op een
-  onveranderlijke hash - nooit meer een kaal versienummer. Trivy en uv
-  draaien waar mogelijk als digest-gepinde container; syft wordt
-  geverifieerd tegen een vooraf in de repo vastgelegde sha256. Wijkt een
-  hash af, dan stopt de build met een fout. Renovate houdt de digests
-  bij. Geen zichtbare wijziging.
-- De gedeelde Mattermost-clientfabriek valideert nu, net als het
-  avatar-pad, de opgeslagen server-URL tegen interne adressen
-  (verdediging-in-de-diepte; bestaande accounts waren al niet
-  kwetsbaar). Geen zichtbare wijziging.
+- Supply chain hardening: GitHub Actions, container base images and the security
+  tools (trivy, syft, uv) in CI now always anchor on an immutable hash - never a
+  bare version number again. Trivy and uv run as a digest-pinned container where
+  possible; syft is verified against a sha256 recorded in the repo up front. If a
+  hash differs, the build stops with an error. Renovate keeps the digests up to
+  date. No visible change.
+- The shared Mattermost client factory now validates the stored server URL
+  against internal addresses, just as the avatar path did (defence in depth;
+  existing accounts were not vulnerable). No visible change.
 
 ## [v2026.5.17]
 
-### @-vermeldingen in antwoorden
+### @-mentions in replies
 
-- Je kunt in een antwoord collega's met `@` vermelden. Typ `@` voor een
-  lijst van mensen uit het kanaal van de kaart - personen die je recent
-  hebt genoemd staan bovenaan - of typ door om gericht te zoeken. Je
-  mag ook een volledige naam met spatie typen, zodat je collega's met
-  dezelfde voornaam uit elkaar houdt. Alleen kanaalleden worden getoond;
-  staat er meer dan er past, dan meldt de lijst dat je verder kunt
-  typen.
-- Heeft iemand geen avatar, dan toont de lijst diens initialen. De lijst
-  is volledig met het toetsenbord te bedienen en voor schermlezers
-  toegankelijk (gepind kopje, aangekondigde status, zichtbare selectie).
+- You can mention colleagues with `@` in a reply. Type `@` for a list of people
+  from the card's channel - people you mentioned recently are at the top - or
+  keep typing to search specifically. You may also type a full name with a space,
+  so you can tell colleagues with the same first name apart. Only channel members
+  are shown; if there are more than fit, the list says you can keep typing.
+- If someone has no avatar, the list shows their initials. The list is fully
+  keyboard operable and accessible to screen readers (a pinned heading, an
+  announced status, a visible selection).
 
-### Weergave van threads en kaarten
+### Thread and card display
 
-- Lange threads blijven leesbaar: het oorspronkelijke bericht plakt niet
-  meer bovenaan, maar scrollt mee met de reacties - een lang bericht duwt
-  de reacties niet langer weg.
-- De kaartdetail-weergave benut de schermhoogte beter en houdt op grote
-  schermen een vaste, kleine rand aan in plaats van veel loze ruimte.
-- Een duidelijke scheidingslijn tussen het oorspronkelijke bericht en de
-  reacties.
-- Kaarten in de leeslijst hebben meer ademruimte op desktop en een
-  prettiger regellengte; de lijst en de detailweergave hebben nu een
-  consistente, leesbare breedte.
-- De leeslijst heeft nu exact dezelfde breedte als de inbox en het
-  zoekveld erboven.
-- Het bericht in de kaartdetail-modal breekt nu ongeveer op hetzelfde
-  punt af als in de lijst.
+- Long threads stay readable: the original message no longer sticks to the top
+  but scrolls along with the replies - a long message no longer pushes the
+  replies away.
+- The card detail view makes better use of the screen height and keeps a fixed,
+  small margin on large screens instead of a lot of empty space.
+- A clear separator line between the original message and the replies.
+- Cards in the reading list have more breathing room on desktop and a more
+  pleasant line length; the list and the detail view now have a consistent,
+  readable width.
+- The reading list now has exactly the same width as the inbox and the search
+  field above it.
+- The message in the card detail modal now breaks at roughly the same point as in
+  the list.
 
-### Mobiel scrollen en slepen
+### Mobile scrolling and dragging
 
-- Op iOS Safari springt de leeslijst niet meer naar boven tijdens
-  scrollen, bij een snelle actie (gelezen of voltooien) of bij het
-  herordenen van kaarten.
-- Kaarten herordenen met slepen selecteert niet langer per ongeluk de
-  tekst eronder.
-- De pagina verspringt niet meer wanneer de Safari-adresbalk in- of
-  uitschuift.
+- On iOS Safari the reading list no longer jumps to the top while scrolling, on a
+  quick action (read or complete) or when reordering cards.
+- Reordering cards by dragging no longer accidentally selects the text
+  underneath.
+- The page no longer shifts when the Safari address bar slides in or out.
 
-### Overig
+### Other
 
-- Emoji-reacties tonen Mattermost-shortcodes nu correct; de reactie-knop
-  is compacter.
-- De bubble-up-status wordt server-side bepaald, wat 'm betrouwbaarder
-  maakt rond tijdzone- en middernachtgrenzen.
-- De avatar-fallback in de leeslijst is robuuster: geen verspringende
-  layout meer en geen losse DOM-manipulatie.
-- Vet en doorhalen werken nu ook met de Mattermost-schrijfwijze, met een
-  spatie net binnen de markeertekens (`**woord **`, `~~woord ~~`); eerder
-  bleven de tekens dan letterlijk staan.
-- Vetgedrukte tekst is zwaarder gezet, zodat het duidelijker opvalt.
-- Het "Wacht op verzending"-icoon wijst nu vooruit in plaats van terug, en
-  de knop om de herstelcode te kopiëren heeft een icoon gekregen.
-- Het Waggle-menu en optioneel het zoekveld blijven nu bovenaan in
-  beeld tijdens het scrollen op Focus en de leeslijst.
+- Emoji reactions now show Mattermost shortcodes correctly; the reaction button
+  is more compact.
+- The bubble-up status is determined server-side, which makes it more reliable
+  around time zone and midnight boundaries.
+- The avatar fallback in the reading list is more robust: no more shifting layout
+  and no loose DOM manipulation.
+- Bold and strikethrough now work with the Mattermost spelling too, with a space
+  just inside the marker characters (`**word **`, `~~word ~~`); previously the
+  characters stayed there literally.
+- Bold text is set heavier, so it stands out more clearly.
+- The "Wacht op verzending" icon now points forwards instead of backwards, and
+  the button to copy the recovery code has gained an icon.
+- The Waggle menu and, optionally, the search field now stay at the top of the
+  screen while scrolling on Focus and the reading list.
 
-### Onder de motorkap
+### Under the hood
 
-- De instellingenpagina gebruikt nu hetzelfde scroll- en
-  sticky-mechanisme als de overige pagina's.
-- De volledige-hoogte-paginaopmaak staat nu in één gedeelde class in
-  plaats van per pagina herhaald. Idem voor de iOS-Safari-veilige
-  full-height-stijl.
-- Het NLDD-design-system is bijgewerkt naar 0.8.44; codeblokken gebruiken
-  nu het JetBrains Mono-lettertype en enkele iconen zijn hertekend.
-- De scheidingslijn in de verzendknop blijft subtiel zichtbaar in
-  uitgeschakelde staat, en de lettertype-fallbacks in de tokens verwijzen
-  weer naar de juiste namen (RijksSans, JetBrains Mono).
-- Wijzigt iemand zijn Mattermost-profielfoto, dan tonen we voortaan de
-  nieuwe foto in plaats van een verouderde uit de browsercache: de
-  avatar-URL bevat nu een versiemarkering die met de foto meeverandert.
-- Ongebruikte board-/Kanban-sleepcode (`useBoardDnd`) verwijderd en de
-  resterende Kanban-verwijzingen (verouderde comments, een onjuiste
-  release-notitie) opgeschoond: de Kanban-weergave staat niet meer op de
-  roadmap en de code was nergens gekoppeld. Geen zichtbare wijziging.
-- Ontwikkelaarsmodus: een dev-login-knop (alleen zichtbaar als
-  synthetic-auth aanstaat) en een dev-seed voor realistische lokale
-  testdata, met harde beveiliging tegen draaien tegen productie. Deze
-  dev-hulpmiddelen zitten niet in de productie-build. De norm voor
-  testdata staat nu in de projectdocumentatie.
-- Inbox en leeslijst delen nu een kaart- en lijst-implementatie in
-  plaats van twee bijna-identieke kopieen; weergave en gedrag zijn
-  ongewijzigd.
+- The settings page now uses the same scroll and sticky mechanism as the other
+  pages.
+- The full-height page layout now lives in one shared class instead of being
+  repeated per page. The same goes for the iOS-Safari-safe full-height style.
+- The NLDD design system has been updated to 0.8.44; code blocks now use the
+  JetBrains Mono typeface and a few icons have been redrawn.
+- The separator line in the send button stays subtly visible in the disabled
+  state, and the font family fallbacks in the tokens point at the correct names
+  again (RijksSans, JetBrains Mono).
+- If someone changes their Mattermost profile picture, we now show the new one
+  instead of a stale one from the browser cache: the avatar URL now contains a
+  version marker that changes along with the picture.
+- Unused board/Kanban drag code (`useBoardDnd`) removed and the remaining Kanban
+  references (outdated comments, an incorrect release note) cleaned up: the
+  Kanban view is no longer on the roadmap and the code was not wired up anywhere.
+  No visible change.
+- Developer mode: a dev login button (only visible when synthetic auth is on) and
+  a dev seed for realistic local test data, with hard protection against running
+  against production. These dev tools are not in the production build. The norm
+  for test data is now in the project documentation.
+- The inbox and reading list now share a card and list implementation instead of
+  two near-identical copies; display and behaviour are unchanged.
 
 ## [v2026.5.12]
 
-Eerste publieke release. Een persoonlijk command-centrum voor je gevlaggede
-Mattermost-berichten. Iedereen die via Keycloak inlogt krijgt een eigen,
-afgeschermde werkruimte; er zijn geen rollen of beheerderstooling.
+First public release. A personal command centre for your flagged Mattermost
+messages. Everyone who logs in through Keycloak gets their own, sealed-off
+workspace; there are no roles or admin tooling.
 
-### Je berichten ordenen
+### Organising your messages
 
-- Een focus-overzicht met zes secties - Doe nu, Wacht op verzending, Nieuw,
-  Backlog, Later oppakken en Voltooid - plus een aparte leeslijst voor
-  referentiemateriaal.
-- Kaarten tussen secties slepen; je volgorde blijft bewaard.
-- Een "Nieuw"-markering op berichten die je nog niet hebt bekeken.
-- Een detailweergave per kaart met de threadcontext, bijlagen, je notities
-  en een antwoordveld.
-- Snelacties per kaart: nu oppakken, afronden, uitstellen naar later, een notitie
-  maken of antwoorden.
+- A focus overview with six sections - Doe nu, Wacht op verzending, Nieuw,
+  Backlog, Later oppakken and Voltooid - plus a separate reading list for
+  reference material.
+- Drag cards between sections; your order is preserved.
+- A "Nieuw" marker on messages you have not looked at yet.
+- A detail view per card with the thread context, attachments, your notes and a
+  reply field.
+- Quick actions per card: pick it up now, finish it, defer it to later, make a
+  note or reply.
 
-### Mattermost-koppeling
+### Mattermost integration
 
-- Tweerichtingssynchronisatie van je gevlaggede berichten: ze worden
-  opgehaald, en als je een kaart afrondt wordt het bericht in Mattermost
-  automatisch ge-unsaved (met automatische herhaalpogingen). Andersom
-  geldt ook: haal je de vlag weg in Mattermost zelf, dan wordt de kaart
-  hier voltooid.
-- Koppelen kan met een persoonlijk toegangstoken (voorkeur) of met je
-  browser-sessiecookie, voor omgevingen waar tokens uitstaan (o.a.
-  Digilab).
-- Tokens worden versleuteld opgeslagen.
-- Automatisch synchroniseren op een instelbaar interval (1 tot 60 minuten,
-  standaard elke 5 minuten).
-- Avatars en bestanden lopen via de server, zodat je Mattermost-
-  inloggegevens nooit in de browser belanden.
-- Per kaart de volledige thread inzien, met een verwijzing naar het
-  oorspronkelijke kanaal.
+- Two-way synchronisation of your flagged messages: they are fetched, and when
+  you finish a card the message is unsaved in Mattermost automatically (with
+  automatic retries). The reverse holds too: remove the flag in Mattermost itself
+  and the card is completed here.
+- You can connect with a personal access token (preferred) or with your browser
+  session cookie, for environments where tokens are switched off (Digilab among
+  them).
+- Tokens are stored encrypted.
+- Automatic synchronisation on a configurable interval (1 to 60 minutes, every 5
+  minutes by default).
+- Avatars and files go through the server, so your Mattermost credentials never
+  end up in the browser.
+- View the full thread per card, with a reference to the original channel.
 
-### Antwoorden en plannen
+### Replying and scheduling
 
-- Een tekstverwerker met emoji- en kaomoji-suggesties.
-- Emoji-reacties toevoegen en verwijderen.
-- Bijlagen meesturen bij een antwoord.
-- Een concept-antwoord per kaart bewaren voor later.
-- Berichten inplannen voor latere verzending, met een aparte wachtrij.
+- A text editor with emoji and kaomoji suggestions.
+- Adding and removing emoji reactions.
+- Sending attachments along with a reply.
+- Keeping a draft reply per card for later.
+- Scheduling messages for later delivery, with a separate queue.
 
-### Account en instellingen
+### Account and settings
 
-- Een instellingenpagina voor je account, synchronisatie, Mattermost-
-  koppeling, export en voorkeuren.
-- Je eigen gegevens exporteren en weer importeren als versleuteld bestand,
-  beveiligd met een herstelsleutel.
-- Je account verwijderen, met een duidelijke bevestigingsstap.
-- Een donker en licht thema, en volledige bediening met het toetsenbord.
+- A settings page for your account, synchronisation, Mattermost connection,
+  export and preferences.
+- Exporting your own data and importing it again as an encrypted file, protected
+  with a recovery key.
+- Deleting your account, with a clear confirmation step.
+- A dark and a light theme, and full keyboard operation.
 
-### Inloggen en sessie
+### Login and session
 
-- Inloggen via Keycloak (single sign-on).
-- Je sessie blijft tot zeven dagen geldig en wordt bij gebruik vanzelf
-  verlengd. Daarna log je opnieuw in zonder wachtwoordprompt zolang je
-  Keycloak-sessie nog loopt.
-- Centrale uitlog-afhandeling, zodat een sessie ook van buitenaf kan
-  worden beëindigd.
+- Logging in through Keycloak (single sign-on).
+- Your session stays valid for up to seven days and is extended automatically
+  while in use. After that you log in again without a password prompt, as long as
+  your Keycloak session is still running.
+- Central logout handling, so a session can also be ended from the outside.
 
-### Onder de motorkap
+### Under the hood
 
-- Beveiliging: snelheidsbegrenzing tegen brute force, CSRF-bescherming en
-  beveiligingsheaders.
-- Een auditlogboek van beveiligingsrelevante gebeurtenissen, standaard 90
-  dagen bewaard.
-- Een statusbanner in de interface wanneer de server of Mattermost
-  onbereikbaar is.
-- Postgres in productie, SQLite voor lokale ontwikkeling.
-- Te installeren als progressive web app (PWA).
+- Security: rate limiting against brute force, CSRF protection and security
+  headers.
+- An audit log of security-relevant events, kept for 90 days by default.
+- A status banner in the interface when the server or Mattermost is unreachable.
+- Postgres in production, SQLite for local development.
+- Installable as a progressive web app (PWA).
 
 [Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.7...main
 [v2026.8.7]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.7

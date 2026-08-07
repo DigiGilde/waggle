@@ -1,0 +1,44 @@
+# Waggle Decision Records (WDR)
+
+A WDR records a decision that is expensive to reverse and cheap to forget: why
+Waggle deviates from a standard, why a platform option was chosen over the
+obvious one, why a rule exists that looks arbitrary from the code alone.
+
+It is not a design document and not a changelog entry. If the answer to "why is
+this like this?" is visible in the code or in `git log`, it does not need a WDR.
+
+## Format
+
+Copy the shape of an existing record. Five headings, kept short:
+
+- **Context** - the situation and the constraint. What made a choice necessary.
+- **Decision** - what we do, in one or two sentences.
+- **Consequences** - what this costs us, including what it makes harder.
+- **Revisit when** - the concrete trigger that should reopen this. A WDR without
+  one quietly becomes permanent.
+
+Front matter carries `Status` (Proposed / Accepted / Superseded by WDR-NNNN) and
+`Date`. A superseded record is never deleted or edited into something else: add
+a new one and link them. The record of a decision we reversed is worth more than
+the decision itself.
+
+Number files `NNNN-short-slug.md`, sequentially, never reused.
+
+## Index
+
+| # | Title | Status | Date |
+|---|---|---|---|
+| [0001](0001-oauth-client-authentication.md) | `client_secret_basic` instead of `private_key_jwt` | Accepted | 2026-05-11 |
+| [0002](0002-path-based-ingress.md) | Path-based ingress instead of a frontend proxy | Accepted | 2026-05-11 |
+| [0003](0003-documentation-language.md) | Documentation in English, interface in Dutch | Accepted | 2026-08-07 |
+
+## Candidates not yet written
+
+Decisions that live only in commit messages or in `.claude/CLAUDE.md` today, and
+would earn a record if someone reconstructs the reasoning:
+
+- Postgres only; the SQLite option dropped.
+- OIDC only; no local password authentication.
+- No type scale of its own - sizes come from NLDD (#181).
+- `nldd-app-view` not adopted.
+- RijksSans stripped from the bundle on licence grounds.

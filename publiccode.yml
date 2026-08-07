@@ -19,6 +19,34 @@ categories:
 developmentStatus: concept
 
 description:
+  en:
+    shortDescription: >
+      Experimental personal command centre for saved Mattermost messages -
+      individual research, not production ready.
+    longDescription: >
+      NOTE: Waggle is an individual experiment within the Dutch central
+      government and is known not to meet the requirements and standards the
+      Dutch government sets for production software (BIO/ISO 27001, DPIA/GDPR,
+      WCAG 2.2, NeRDS, Forum Standaardisatie). No formal maintenance, no SLA,
+      single-user single-tenant architecture.
+
+      Waggle imports your flagged Mattermost posts into one kanban board with
+      the columns backlog, in progress and done, plus a separate reading list.
+      It has two-way sync with Mattermost (completing a card in Waggle unsaves
+      the post in Mattermost automatically; posts unsaved externally move to
+      done automatically), a rich preview of messages with markdown rendering,
+      attachments, thread context and private notes. Bubble-up to defer cards,
+      a blocked flag for waiting on others, and full keyboard navigation.
+
+      The user interface is in Dutch; the documentation is in English.
+    features:
+      - Mattermost sync of flagged messages
+      - Kanban board (backlog, in progress, done)
+      - Reading list
+      - Bubble-up / defer
+      - Markdown rendering + emoji + thread context
+      - Private notes per card
+      - Dark/light theme, keyboard navigation
   nl:
     shortDescription: >
       Experimenteel persoonlijk command-centrum voor bewaarde

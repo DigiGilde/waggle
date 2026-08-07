@@ -1,436 +1,221 @@
 # Deployment - ZAD (zad.rijksapp.nl)
 
-Deze checklist beschrijft hoe Waggle op ZAD ingericht wordt via de Operations
-Manager UI. ZAD levert ingress, TLS, Postgres en Keycloak; wij leveren twee
-container-images en de configuratie.
+How Waggle is deployed on ZAD through the Operations Manager UI. ZAD provides
+ingress, TLS, Postgres and Keycloak; we provide two container images and the
+configuration.
 
-## Vereisten
+This is the runbook. What we found out about the platform, and the questions
+still open with the Digi Gilde team, are in
+[`zad-platform.md`](zad-platform.md); the choices that came out of it are in the
+[decision records](wdr/README.md).
 
-- Beide images gepubliceerd in een ZAD-toegankelijke registry. Productie
-  pullt het **versie-tag-image** (zie "Release & versionering" hieronder):
+## Requirements
+
+- Both images published in a registry ZAD can reach. Production pulls the
+  **version-tag image** (see "Release and versioning" below):
   - `code.overheid.nl/robbert.bos/waggle/waggle-backend:2026.5.12`
   - `code.overheid.nl/robbert.bos/waggle/waggle-frontend:2026.5.12`
-- Postgres-service en Keycloak-realm geconfigureerd via Operations Manager UI
-  (selfservice; ZAD biedt beide als platform-services binnen het deployment).
+- Postgres service and Keycloak realm configured through the Operations Manager
+  UI (self-service; ZAD offers both as platform services within the
+  deployment).
 
-## Release & versionering
+## Release and versioning
 
-### Versieschema
+### Version scheme
 
-CalVer `YYYY.M.D`, PEP 440-compatibel, afgeleid via hatch-vcs uit de
-git-tag. Tag-formaat: `vYYYY.M.D` (de `v`-prefix wordt gestript). De
-versie zit in de image-metadata (`importlib.metadata.version("waggle")`,
-ook zichtbaar in `/openapi.json`).
+CalVer `YYYY.M.D`, PEP 440 compatible, derived by hatch-vcs from the git tag.
+Tag format: `vYYYY.M.D` (the `v` prefix is stripped). The version sits in the
+image metadata (`importlib.metadata.version("waggle")`, also visible in
+`/openapi.json`).
 
-### CI-workflows (`.forgejo/workflows/`)
+### CI workflows (`.forgejo/workflows/`)
 
-De container-build zit in een herbruikbare workflow `_container-build.yaml`
-(`workflow_call`, input `push`), aangeroepen door drie consumers - elk één doel:
+The container build lives in a reusable workflow `_container-build.yaml`
+(`workflow_call`, input `push`), called by three consumers, each with a single
+purpose:
 
-| Workflow             | Trigger          | Doet                              | Image-tags             |
+| Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
-| `test-build`         | pull request     | build + trivy-gate, **geen push** | -                      |
-| `publish-main`       | push naar `main` | build + scan + push (dev-image)   | `:latest` + `:<sha>`   |
-| `release-and-deploy` | CalVer-tag `vX`  | build + push, release, deploy     | `:<versie>` + `:<sha>` |
+| `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
+| `publish-main`       | push to `main`   | build + scan + push (dev image)   | `:latest` + `:<sha>`   |
+| `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
-De `:<sha>`-tag wordt bij elke push gezet (immutable, herleidbaarheid). De versie
-wordt in de image geinjecteerd via build-arg `WAGGLE_VERSION` ->
-`SETUPTOOLS_SCM_PRETEND_VERSION` (de build-context heeft geen `.git`), dus de versie
-is gekoppeld aan precies die commit/tag. Deployen gebeurt **alleen** in
-`release-and-deploy` (op een tag); PR/main deployen nooit.
+The `:<sha>` tag is set on every push (immutable, traceable). The version is
+injected into the image through the build arg `WAGGLE_VERSION` ->
+`SETUPTOOLS_SCM_PRETEND_VERSION` (the build context has no `.git`), so the
+version is tied to exactly that commit/tag. Deploying happens **only** in
+`release-and-deploy` (on a tag); PR and main never deploy.
 
-### Een release uitbrengen
+### Cutting a release
 
-1. Werk `CHANGELOG.md` bij: hernoem `## [Unreleased]` naar `## [vYYYY.M.D]`,
-   zet een verse lege `## [Unreleased]` erboven, en voeg onderaan een
-   reference-link toe
+1. **Read the "Note when rolling out" section under `## [Unreleased]`, if there
+   is one.** That is where a release records what is different about deploying
+   it: a migration that is not rolling-safe, a check query to run against
+   production data first. Step 4 deploys on its own, so that work happens *now*,
+   not after the tag. Most releases have no such section, and then there is
+   nothing to do here.
+2. Update `CHANGELOG.md`: rename `## [Unreleased]` to `## [vYYYY.M.D]`, put a
+   fresh empty `## [Unreleased]` above it, and add a reference link at the
+   bottom
    (`[vYYYY.M.D]: https://code.overheid.nl/robbertbos/waggle/releases/tag/vYYYY.M.D`);
-   werk ook de `[Unreleased]`-compare-link bij.
-2. Merge naar `main`. CI bouwt en pusht `:latest` + `:<sha>` (dev-versie).
-3. Tag de merge-commit en push de tag:
+   update the `[Unreleased]` compare link as well.
+3. Merge to `main`. CI builds and pushes `:latest` + `:<sha>` (the dev version).
+4. Tag the merge commit and push the tag. **This deploys**: build, Forgejo
+   release and rollout to `productie` follow without a further prompt.
    ```bash
    git tag v2026.5.12 <merge-sha>
-   git push origin v2026.5.12    # container-build + release-object + ZAD-deploy
+   git push origin v2026.5.12    # container build + release object + ZAD deploy
    ```
-4. CI bouwt op de tag `waggle-backend:2026.5.12` + `waggle-frontend:2026.5.12`
-   (+ `:<sha>`). Dit zijn de productie-images.
-5. `release-and-deploy.yaml` draait: `build` (push `:VERSION` + `:sha`), `release`
-   (Forgejo-release uit de `## [v2026.5.12]`-changelog-sectie; faalt als die sectie
-   ontbreekt of leeg is) en `deploy`.
-6. De `deploy`-job deployt backend + frontend naar de ZAD-`productie`-deployment
-   met de `:VERSION`-images - maar **alleen als build én release geslaagd zijn**
-   (`needs: [build, release]`). Een gefaalde release (bv. ontbrekende changelog)
-   blokkeert dus de deploy. Handmatig de versie-tag pinnen in Operations Manager UI
-   is niet meer nodig; bestaande env-vars en ingress-config blijven behouden.
+5. On the tag, CI builds `waggle-backend:2026.5.12` +
+   `waggle-frontend:2026.5.12` (plus `:<sha>`). These are the production
+   images.
+6. `release-and-deploy.yaml` runs: `build` (push `:VERSION` + `:sha`), `release`
+   (a Forgejo release from the `## [v2026.5.12]` changelog section; it fails if
+   that section is missing or empty) and `deploy`.
+7. The `deploy` job deploys backend + frontend to the ZAD `productie`
+   deployment with the `:VERSION` images, but **only if both build and release
+   succeeded** (`needs: [build, release]`). A failed release (a missing
+   changelog, for instance) therefore blocks the deploy. Pinning the version tag
+   by hand in the Operations Manager UI is no longer necessary; existing env
+   vars and ingress config are preserved.
 
-### Migraties die een kolomtype veranderen: stop-then-start
+### Multiple builds in one day
 
-Migraties draaien bij het opstarten van de backend, dus tijdens een rolling
-update commit de nieuwe pod zijn `upgrade head` terwijl de oude nog verkeer
-afhandelt. Voor een additieve migratie is dat prima. Verandert een migratie een
-**bestaand kolomtype**, dan is het de vraag: het oude image leest de database
-dan door zijn eigen, inmiddels onjuiste aannames heen. Of dat misgaat hangt van
-het type af - de sectie over `cleanup_undo_state` hieronder is een geval waarin
-twee van de drie kolommen wél veilig zijn. Ga er dus niet vanuit dat elk
-typewijziging-verhaal hetzelfde loopt; zoek per migratie uit welke casts
-Postgres zelf toepast.
+CalVer has day resolution, so a second release on the same day collides. Suffix
+it with an incrementing extra segment (PEP 440 conformant, still sorts
+correctly):
 
-De uuid-migratie is daar het voorbeeld van. Zodra de kolommen `uuid` zijn, leest
-het vorige image ze als `uuid`-objecten in `str`-velden: `GET /api/cards` geeft
-500, `GET /api/auth/me` geeft 401, voor elke gebruiker, zolang de overlap duurt.
-Schrijven faalt ook, want asyncpg weigert een `str`-bind tegen een
-`uuid`-kolom.
+- 1st of the day: `v2026.5.16`
+- 2nd: `v2026.5.16.1`
+- 3rd: `v2026.5.16.2`
 
-Dus bij zo'n migratie: backend op **0 replicas**, wachten tot de oude pod weg
-is, dan pas het nieuwe image starten. En reken op **geen in-place rollback** -
-er is wel een `downgrade`, maar het oude image terugzetten terwijl het nieuwe
-schrijft kan niet; dat is opnieuw stoppen, downgraden, starten.
-
-#### Controle vooraf: alle identifiers zijn geldige UUID's
-
-De uuid-migratie faalt hard op een rij waarvan een identifier geen geldige UUID
-is - bewust, want de cast stilzwijgend versoepelen zou de fout de database in
-schrijven. Tel die rijen dus eerst. Onderstaande query is een generator: hij
-levert de echte controlequery op, die je daarna uitvoert.
-
-**Zet eerst je `search_path` op het schema van de applicatie** (de waarde van
-`DATABASE_SCHEMA`), anders kijkt de generator in het verkeerde schema:
-
-```sql
-SET search_path TO "<DATABASE_SCHEMA>";
-```
-
-Dat is niet vrijblijvend. Vindt de generator niets, dan geeft hij één lege
-regel terug, en dat ziet er precies zo uit als "alles in orde". **De generator
-hoort 17 regels op te leveren.** Krijg je er nul, dan zit je in het verkeerde
-schema of is de migratie al gedraaid - niet: er valt niets te controleren.
-
-```sql
-SELECT string_agg(
-  format(
-    'SELECT %L AS col, count(*) AS bad FROM %I WHERE %I IS NOT NULL '
-    'AND %I !~* ''^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$''',
-    table_name || '.' || column_name, table_name, column_name, column_name
-  ),
-  E'\nUNION ALL '
-)
-FROM information_schema.columns
-WHERE table_schema = current_schema()
-  AND data_type = 'character varying'
-  AND character_maximum_length = 36
-  AND (column_name = 'id' OR column_name LIKE '%\_id');
-```
-
-Elke regel van de uitvoer moet `bad = 0` melden. Is een telling niet nul, kijk
-dan eerst wát er staat: de regex is strenger dan de cast zelf, dus `{...}`,
-een vorm zonder streepjes of omringende spaties worden als fout gemeld terwijl
-Postgres ze wel accepteert. Is het echt geen UUID, ruim die rij dan op vóór je
-deployt - anders loopt de backend vast bij het opstarten.
-
-Deze controle zegt alleen iets over de data. De stop-then-start hierboven blijft
-nodig ook als alles op nul staat.
-
-### `cleanup_undo_state` naar `json`: stop-then-start blijft nodig
-
-Deze release verandert drie kolomtypes. `cards.notes` en
-`outgoing_posts.content` gaan van een onbegrensde `varchar` naar `text`, en
-`cards.cleanup_undo_state` gaat van `varchar` naar `json`. Twee van die drie
-zijn rolling-safe, één niet, en die ene beslist: **ook deze release gaat op 0
-replicas voordat het nieuwe image start.** Dat is geen extra beperking - de
-uuid-migratie hierboven eiste die stop-then-start toch al.
-
-**Wel rolling-safe: `notes` en `content` naar `text`.** Het oude model
-declareert beide als een onbegrensde `String`, dus de parameter compileert naar
-`$n::VARCHAR`. `pg_cast` bevat `varchar` naar `text` als *implicit* cast, dus
-Postgres past hem vanzelf toe. Nagemeten met de modellen van de merge-base
-tegen een database op deze branch: een `UPDATE` van `notes` slaagt gewoon. Dat
-de twee op de schijf hetzelfde zijn helpt hier niet - het gaat om wat `pg_cast`
-toestaat.
-
-**Niet rolling-safe: `cards.cleanup_undo_state`.** Het oude model declareert de
-kolom als `String`; SQLAlchemy's `AsyncpgString` zet `render_bind_cast = True`,
-dus die parameter compileert óók naar `$n::VARCHAR`. En `pg_cast` kent maar twee
-casts die op `json` of `jsonb` uitkomen - `json` naar `jsonb` en omgekeerd,
-beide *assignment* - dus geen `varchar` naar `json`. Postgres weigert:
-
-```
-column "cleanup_undo_state" is of type json but expression is of type character varying
-```
-
-Nagemeten met dezelfde merge-base-modellen:
-
-- **INSERT van een kaart faalt**, ook een kaart die de kolom niet aanraakt: de
-  ORM schrijft altijd de volledige kolomlijst, dus de `::VARCHAR`-bind zit er
-  sowieso in. Tijdens een rolling window betekent dat: elke sync-tick die een
-  nieuw Mattermost-bericht opslaat faalt, voor elke gebruiker.
-- **UPDATE van de kolom faalt** met dezelfde fout.
-- **Lezen faalt stil, en herstelt verkeerd**: de driver geeft nu een `dict`, de
-  oude `json.loads(...)` daarop gooit een `TypeError`, en de oude code slikt die
-  in en gaat verder met een lege momentopname. Ongedaan maken doet dan niet
-  niets - het schrijft de defaults: de kaart gaat naar de inbox en verliest
-  `started_at` en `completed_at`. Een gelezen leeslijst-kaart komt zo in de
-  inbox terug.
-
-**Tweede, losstaande reden.** `ALTER TABLE cards ALTER COLUMN ... TYPE json`
-neemt een `ACCESS EXCLUSIVE`-lock en herschrijft de tabel, en niets zet een
-`lock_timeout` (de `command.upgrade` in `waggle/sync_runner.py`,
-`_run_migrations`). Bij een rolling update sluit de migratie aan in de rij
-achter de openstaande transacties van de oude pod, en blokkeert intussen *alle*
-toegang tot `cards`. Ook zonder de cast-fout hierboven zou een rolling update
-dus geen goed idee zijn. De twee `text`-wijzigingen herschrijven de tabel niet.
-
-Dus: backend op **0 replicas**, wachten tot de oude pod weg is, dan pas het
-nieuwe image starten - net als bij de uuid-migratie hierboven.
-
-#### Controle vooraf: `cleanup_undo_state` bevat geldige JSON
-
-Eén kolom, één vraag. De zes bestaande `json`-kolommen (`cards.source_data`,
-`audit_events.detail_json`, `connected_accounts.meta`, `outgoing_posts.files`,
-`outgoing_posts.thread_baseline`, `settings.hints_seen`) veranderen niet en
-hoeven dus niet gecontroleerd te worden. `cleanup_undo_state` wel: die was een
-`varchar` die toevallig `json.dumps`-uitvoer ontving, dus niets garandeerde dat
-er geldige JSON in staat. De cast controleert dat alsnog, en breekt de migratie
-af op de eerste rij die niet deugt - en daarmee `_ensure_schema()`, en daarmee
-het opstarten van de backend.
-
-Zet eerst je `search_path`, om dezelfde reden als bij de uuid-controle
-hierboven: in het verkeerde schema kijkt de query naar de verkeerde tabel.
-
-```sql
-SET search_path TO "<DATABASE_SCHEMA>";
-```
-
-```sql
-SELECT count(*) AS bad FROM cards
-WHERE cleanup_undo_state IS NOT NULL
-  AND NOT pg_input_is_valid(cleanup_undo_state::text, 'json');
-```
-
-Dit hoort `bad = 0` te melden. `pg_input_is_valid` (Postgres 16 en later)
-beantwoordt precies de vraag die de cast straks stelt - anders dan een regex op
-het eerste teken, die `{oops` zou doorlaten. De `::text`-cast staat er zodat de
-query in beide toestanden werkt: geverifieerd op de draaiende database, zowel
-vóór de migratie (kolom nog `varchar`) als erna (kolom `json`). Zonder die cast
-bestaat de functie-aanroep in één van de twee niet.
-
-Is de telling niet nul, bekijk dan de rij. Je mag hem op `NULL` zetten: de kolom
-bevat alleen een momentopname voor het tien-seconden-ongedaan-maken-venster, dus
-dat verlies is onschadelijk.
-
-#### Een oudere export terugzetten: tijdstippen hebben een `Z` nodig
-
-Sinds deze release weigert `POST /api/me/import` een tijdstip zonder tijdzone.
-Een bundel die op een SQLite-installatie is gemaakt (SQLite werd ondersteund
-tot en met `v2026.7.24`) heeft die tijdzone niet: SQLite geeft een
-`DateTime(timezone=True)`-kolom tijdzoneloos terug, en de export schreef die
-waarde ongewijzigd weg. Zo'n bundel terugzetten geeft HTTP 400 met per veld
-`Input should have timezone info` - op `exported_at` en op elke `created_at`,
-`updated_at` en andere tijdstempel in de bundel.
-
-De waarden zelf zijn UTC, alleen het achtervoegsel ontbreekt. Zet er een `Z`
-achter en de bundel importeert weer. Op een **onversleutelde** bundel (een
-versleutelde export is één blob ciphertext en moet eerst ontsleuteld worden):
-
-```bash
-python3 -c "import re,sys;p=sys.argv[1];s=open(p).read();open(p,'w').write(re.sub(r'\"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)\"', r'\"\1Z\"', s))" waggle-export-2026-07-24.json
-```
-
-Dit raakt alleen JSON-strings die niets anders bevatten dan een tijdstip zonder
-offset; een waarde die al op `Z` of op `+02:00` eindigt blijft staan. Maak eerst
-een kopie van het bestand - het commando schrijft in-place.
-
-### ZAD auto-deploy (`deploy`-job in `release-and-deploy.yaml`)
-
-Deployen gebeurt **alleen** bij een CalVer-tag (een nieuwe versie). PR's draaien
-`test-build` en main `publish-main` - geen van beide deployt; testen doe je lokaal
-(`just preview`). De `deploy`-job heeft `needs: [build, release]`, dus het start pas
-na een geslaagde build én Forgejo-release. Het draait dan een guard (forward-only +
-tag-op-main) en zet backend + frontend in één atomaire `zad-actions/deploy@v4`-call
-op de `productie`-deployment, gegate op het `ZAD_API_KEY`-secret (no-op waar ZAD
-niet geconfigureerd is).
-
-#### Eenmalige ZAD-setup (checklist)
-
-1. **Forgejo Actions** (Settings -> Actions): secret `ZAD_API_KEY` + variabele
-   `ZAD_PROJECT_ID`. Zonder deze no-op't de deploy-stap. Optioneel: variabele
-   `ZAD_DEPLOYMENT_NAME` om de deployment-naam te overschrijven (default `productie`).
-2. **Componenten** `backend` en `frontend` bestaan in het ZAD-project op de
-   deployment uit `ZAD_DEPLOYMENT_NAME` (default `productie`), matchend met wat de
-   workflow stuurt - anders maakt de upsert nieuwe componenten aan i.p.v. de
-   bestaande bij te werken. Het image moet public zijn (of zet een
-   image-pull-secret op de deployment).
-3. **Productie-env** (op de `productie`-deployment, Operations Manager UI): de
-   echte `WAGGLE_SECRET_KEY`, echte OIDC, `WAGGLE_DRY_RUN=0`. `WAGGLE_ENVIRONMENT`
-   blijft de image-default `production`. Zet hier **nooit** `WAGGLE_DEV_SYNTHETIC_AUTH`
-   of `WAGGLE_ENVIRONMENT=development` - dat is een passwordless auth-bypass; de
-   backend weigert te booten bij `production`+synthetic-auth, maar `development`
-   zou de guard juist uitschakelen. De dev-login (`just preview`) is puur lokaal.
-4. **Image-opruiming**: een Forgejo package-cleanup-rule (owner Settings ->
-   Packages) op `waggle-backend`/`waggle-frontend`, bv. "verwijder versies ouder dan
-   30 dagen, behoud `latest` en `v*`". Vangt de per-commit `:sha`-images zonder
-   workflow-code.
-
-### Release-notes & Forgejo-release (`release`-job in `release-and-deploy.yaml`)
-
-Een CalVer-tag-push maakt automatisch een Forgejo-release (de `release`-job, naast
-`build`; `deploy` heeft beide als `needs`). De notes komen uit de changelog-sectie
-waarvan de header exact `## [<tag>]` is (bv. `## [v2026.5.12]`). De stap **faalt als
-die sectie ontbreekt of leeg is** - zo ontstaan er geen lege releases, en een lege
-changelog blokkeert meteen ook de deploy.
-
-- Helper-scripts: `.forgejo/scripts/validate-calver-tag.sh` (tag-formaat) en
-  `changelog-section.sh` (extractie + lege-notes-vangrail), getest in CI via
-  `.forgejo/scripts/test-release-scripts.sh` (job `release-scripts`).
-- **Mislukte release opnieuw draaien**: *Re-run* de `release-and-deploy`-run voor
-  die tag (er is geen aparte handmatige release-workflow meer).
-- Token: de automatische run-token (`forgejo.token`) met
-  `permissions: contents: write`. Krijgt die op een instantie geen
-  release-write, maak dan een applicatie-token (`write:repository`) en zet 'm
-  als repo-secret.
-
-### Meerdere builds op een dag
-
-CalVer heeft dagresolutie, dus een tweede release op dezelfde dag botst.
-Suffix met een oplopend extra segment (PEP 440-conform, blijft correct
-sorteren):
-
-- 1e van de dag: `v2026.5.16`
-- 2e: `v2026.5.16.1`
-- 3e: `v2026.5.16.2`
-
-Controleer welke al bestaan voor je tagt:
+Check which ones already exist before you tag:
 
 ```bash
 git tag -l 'v2026.5.16*'
 ```
 
-Voor de release-notes heeft elke same-day-tag een eigen changelog-header nodig
-die exact matcht: `## [v2026.5.16.1]`, `## [v2026.5.16.2]`, enz.
+For the release notes, every same-day tag needs its own changelog header that
+matches exactly: `## [v2026.5.16.1]`, `## [v2026.5.16.2]`, and so on.
 
-### Voor de eerste tag
+### Before the first tag
 
-Zolang er nog geen `vYYYY.M.D`-tag bestaat geeft een main-build
-`0.0.0.dev0+g<sha>` (hatch-vcs heeft geen tag om vanaf te tellen). Dat is
-verwacht; na de eerste tag wordt het netjes. De `:<sha>`-tag werkt altijd.
+As long as no `vYYYY.M.D` tag exists, a main build produces
+`0.0.0.dev0+g<sha>` (hatch-vcs has no tag to count from). That is expected;
+after the first tag it becomes tidy. The `:<sha>` tag always works.
+
+### Release notes and the Forgejo release
+
+Pushing a CalVer tag automatically creates a Forgejo release (the `release`
+job, alongside `build`; `deploy` has both as `needs`). The notes come from the
+changelog section whose header is exactly `## [<tag>]` (for example
+`## [v2026.5.12]`). The step **fails if that section is missing or empty**, so
+no empty releases come into being, and an empty changelog immediately blocks the
+deploy too.
+
+- Helper scripts: `.forgejo/scripts/validate-calver-tag.sh` (tag format) and
+  `changelog-section.sh` (extraction + empty-notes guard rail), tested in CI
+  through `.forgejo/scripts/test-release-scripts.sh` (job `release-scripts`).
+- **Re-running a failed release**: *re-run* the `release-and-deploy` run for
+  that tag (there is no separate manual release workflow any more).
+- Token: the automatic run token (`forgejo.token`) with
+  `permissions: contents: write`. If that does not get release-write on an
+  instance, create an application token (`write:repository`) and set it as a
+  repo secret.
+
+### ZAD auto-deploy (the `deploy` job)
+
+Deploying happens **only** on a CalVer tag. PRs run `test-build` and main runs
+`publish-main`; neither deploys. You test locally (`just preview`). The `deploy`
+job has `needs: [build, release]`, so it only starts after a successful build
+and Forgejo release. It then runs a guard (forward-only + tag-on-main) and puts
+backend + frontend on the `productie` deployment in one atomic
+`zad-actions/deploy@v4` call, gated on the `ZAD_API_KEY` secret (a no-op where
+ZAD is not configured).
+
+#### One-off ZAD setup
+
+1. **Forgejo Actions** (Settings -> Actions): secret `ZAD_API_KEY` + variable
+   `ZAD_PROJECT_ID`. Without these the deploy step is a no-op. Optional: the
+   variable `ZAD_DEPLOYMENT_NAME` to override the deployment name (default
+   `productie`).
+2. **Components** `backend` and `frontend` exist in the ZAD project on the
+   deployment from `ZAD_DEPLOYMENT_NAME` (default `productie`), matching what
+   the workflow sends. Otherwise the upsert creates new components instead of
+   updating the existing ones. The image must be public (or set an image pull
+   secret on the deployment).
+3. **Production env** (on the `productie` deployment, Operations Manager UI):
+   the real `WAGGLE_SECRET_KEY`, real OIDC, `WAGGLE_DRY_RUN=0`.
+   `WAGGLE_ENVIRONMENT` stays on the image default `production`. **Never** set
+   `WAGGLE_DEV_SYNTHETIC_AUTH` or `WAGGLE_ENVIRONMENT=development` here - that
+   is a passwordless auth bypass; the backend refuses to boot on
+   `production`+synthetic auth, but `development` would switch that very guard
+   off. The dev login (`just preview`) is purely local.
+4. **Image cleanup**: a Forgejo package cleanup rule (owner Settings ->
+   Packages) on `waggle-backend`/`waggle-frontend`, for example "delete versions
+   older than 30 days, keep `latest` and `v*`". That catches the per-commit
+   `:sha` images without any workflow code.
+
+## Migrations that change a column type
+
+Migrations run when the backend starts, so during a rolling update the new pod
+commits its `upgrade head` while the old one is still handling traffic. For an
+additive migration that is fine.
+
+If a migration changes an **existing column type**, it may not be: the old image
+then reads the database through its own, by now incorrect, assumptions. Whether
+that actually breaks depends on the types involved, and the deciding question is
+narrow - which casts does Postgres apply by itself? SQLAlchemy's asyncpg dialect
+compiles a `String` parameter to `$n::VARCHAR`, so a target type that `pg_cast`
+does not reach from `varchar` makes every write from the old pod fail, while one
+it reaches implicitly (`varchar` to `text`) is harmless. Look it up per
+migration rather than assuming; the same release can contain both kinds.
+
+When a migration is not rolling-safe, the deploy is: scale the backend to **0
+replicas**, wait until the old pod is gone, then start the new image. Count on
+**no in-place rollback** - there is a `downgrade`, but putting the old image back
+while the new one writes is not possible.
+
+A second reason to check: `ALTER TABLE ... TYPE` on a type that needs a rewrite
+takes an `ACCESS EXCLUSIVE` lock, and nothing sets a `lock_timeout`
+(`_run_migrations` in `waggle/sync_runner.py`). During a rolling update it queues
+behind the old pod's open transactions and blocks all access to that table
+meanwhile.
+
+**A release that is not rolling-safe says so in the CHANGELOG**, in a "Note when
+rolling out" section under its version, together with any check query that has
+to run against production data first. Write that section in the same PR as the
+migration; it ends up in the release notes on its own. And read it before you
+push the tag, because the tag deploys itself.
 
 ## Operations Manager UI - services
 
 ### Service: `waggle-backend`
 
-Image: zie hierboven.
+Image: see "Requirements".
 
-Env-vars (ZAD injecteert de gemarkeerde automatisch via service-binding):
+Env vars (ZAD injects the marked ones automatically through service binding):
 
-| Var | Waarde | Door |
+| Var | Value | By |
 |---|---|---|
-| `WAGGLE_SECRET_KEY` | 32-byte base64-url; via `uv run waggle generate-secrets` | Ons (eenmalig in Operations Manager UI als secret-type env-var) |
-| `DATABASE_SERVER_HOST` | Postgres-host | ZAD (auto via service-binding) |
-| `DATABASE_SERVER_PORT` | Postgres-port | ZAD (auto via service-binding) |
-| `DATABASE_SERVER_USER` | Postgres-user | ZAD (auto via service-binding) |
-| `DATABASE_PASSWORD` | Postgres-password | ZAD (auto via service-binding) |
-| `DATABASE_DB` | Postgres-database | ZAD (auto via service-binding) |
-| `DATABASE_SCHEMA` | Postgres-schema; gemapped op `search_path` via asyncpg `server_settings` | ZAD (auto via service-binding) |
+| `WAGGLE_SECRET_KEY` | 32-byte base64-url; through `uv run waggle generate-secrets` | Us (once, in the Operations Manager UI as a secret-type env var) |
+| `DATABASE_SERVER_HOST` | Postgres host | ZAD (auto through service binding) |
+| `DATABASE_SERVER_PORT` | Postgres port | ZAD (auto through service binding) |
+| `DATABASE_SERVER_USER` | Postgres user | ZAD (auto through service binding) |
+| `DATABASE_PASSWORD` | Postgres password | ZAD (auto through service binding) |
+| `DATABASE_DB` | Postgres database | ZAD (auto through service binding) |
+| `DATABASE_SCHEMA` | Postgres schema; mapped onto `search_path` through asyncpg `server_settings` | ZAD (auto through service binding) |
 | `WAGGLE_OIDC_ISSUER` | `${OIDC_ISSUER}` | ZAD (auto) |
 | `WAGGLE_OIDC_CLIENT_ID` | `${OIDC_CLIENT_ID}` | ZAD (auto) |
 | `WAGGLE_OIDC_CLIENT_SECRET` | `${OIDC_CLIENT_SECRET}` | ZAD (auto) |
-| `WAGGLE_PUBLIC_HOST` | `${PUBLIC_HOST}` (bv. `https://waggle.rijksapp.nl`) | ZAD (auto) |
-| `WAGGLE_ALLOWED_ORIGINS` | `${PUBLIC_HOST}` | Ons |
-| `WAGGLE_ENVIRONMENT` | `production` | Containerfile-default |
-| `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR van ZAD-ingress-controller-pods | **Ons - vragen aan ZAD-team** |
-| `WAGGLE_DRY_RUN` | `0` voor productie (niet de Containerfile-default `1`). Let op: de bewaartermijn-sweep draait bewust ook met `1`, dus ook een dry-run-omgeving ruimt oude berichten en kaarten op | Ons |
-| `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Plafond op geparkeerde bijlagen per gebruiker; default 1 GB | Ons (alleen zetten als je wilt afwijken) |
-| `WAGGLE_AUDIT_RETENTION_DAYS` | Bewaartermijn van `audit_events` in dagen; default 90. De nachtelijke `audit_purge`-loop verwijdert oudere rijen | Ons (alleen zetten als je wilt afwijken) |
-| `WAGGLE_DATA_DIR` | Map voor runtime-data (geparkeerde bijlagen). Default `./data` -> `/app/data` onder `WORKDIR`. Zet gelijk aan het mountpad van het volume | Ons (alleen zetten bij een ander mountpad dan `/app/data`) |
-
-### Postgres-versie
-
-**Productie draait Postgres 17.** ZAD zet Postgres neer met CloudNativePG; de
-basis-`Cluster` staat op `ghcr.io/cloudnative-pg/postgresql:17` en de
-productie-overlay `odcn` patcht storage, PDB en resources, maar niet de image.
-Bron: `RijksICTGilde/RIG-Cluster`, bestand
-`infrastructure/bootstrap/infrastructure/postgresql/database/base/cluster.yaml`.
-
-`compose.dev.yaml` pint dezelfde major, zodat lokaal testen van migraties
-representatief is. Wijkt ZAD ooit af, dan is dat de plek om mee te bewegen.
-
-Het is een gedeelde instance: Keycloak, Forgejo, OPI en alle project- en
-PR-databases staan erop, met 2Gi geheugen en 2 CPU. Een migratie die een tabel
-herschrijft, houdt de lock op onze eigen tabellen en raakt andere tenants niet,
-maar CPU en I/O zijn wel gedeeld - plan een zware migratie buiten piekmomenten.
-
-## Persistent volume voor runtime-data
-
-**Zonder dit volume verdwijnen alle geparkeerde bijlagen bij elke deploy** - en elke
-release is een herstart.
-
-De backend parkeert bijlagen van concepten en geplande berichten op schijf onder
-`<data_dir>/outgoing-files/`, en uploadt ze pas naar Mattermost op het moment van
-verzenden (zo omzeilen we MM's 7-dagen-vervaltermijn voor niet-gekoppelde bestanden).
-Een bericht dat je maandag inplant, houdt zijn bijlage dus het hele weekend op dat
-volume.
-
-De database staat in productie in Postgres (via de ZAD-service-binding), dus het volume
-draagt uitsluitend die bijlagen.
-
-- **Pad**: `data_dir` is standaard `/app/data` (`WAGGLE_DATA_DIR=./data` onder `WORKDIR
-  /app`). Het is configureerbaar: zet `WAGGLE_DATA_DIR` gelijk aan het mountpad als je
-  het volume ergens anders mount (bv. `WAGGLE_DATA_DIR=/data` om het buiten `/app` te
-  houden - de afweging rond read-only `/app` staat in issue #143).
-- **Mount**: persistent volume op dat pad van de backend-component.
-- **Uploads onderweg**: een upload boven 1 MB wordt tijdens het inlezen eerst volledig
-  naar `<data_dir>/tmp` geschreven en pas daarna versleuteld weggezet. Dat is bewust het
-  volume en niet de schijf van de pod: die bytes tellen anders mee voor
-  `ephemeral-storage`, waar de straf geen foutmelding is maar eviction van de pod. De
-  bestanden worden direct na aanmaak ontlinkt, dus er blijft niets staan na een crash.
-- **Schrijfrechten**: de container draait non-root als uid **10001** (`waggle`). Een vers
-  gemount volume overschaduwt de `chown` uit het image, dus de root van het volume moet
-  schrijfbaar zijn voor uid 10001 - via `securityContext.fsGroup: 10001` of gelijkwaardige
-  ownership. De app schrijft pas bij de eerste bijlage-upload (niet bij het opstarten),
-  dus een gezonde pod is geen bewijs dat het volume schrijfbaar is; test met een upload of
-  een one-shot job-pod (zie "Sleutelrotatie" voor het job-pod-mechanisme).
-- **Grootte**: reken met 10 bijlagen per bericht x de bestandslimiet van je
-  Mattermost-server (standaard 100 MB) x het aantal openstaande concepten en geplande
-  berichten per gebruiker. `WAGGLE_MAX_PARKED_BYTES_PER_USER` (default 1 GB) begrenst
-  dat per gebruiker; het volume moet dus ruwweg `1 GB x aantal gebruikers` aankunnen,
-  plus marge - de uploadroute weigert al bij minder dan 100 MB vrije ruimte.
-  Let op: dit per-gebruiker-plafond is een zachte grens - gelijktijdige uploads kunnen
-  het begrensd overschrijden (ruwweg `gelijktijdigheid x per-bestand-limiet`). De
-  globale disk-vol-guard beschermt het volume; reken bij de sizing met wat marge.
-  Reken bovenop dat plafond nog `gelijktijdigheid x per-bestand-limiet` aan ruimte voor
-  uploads onderweg (zie hierboven): die staan tijdelijk náást de definitieve kopie.
-- **Versleuteling & privacy**: de bijlage-inhoud wordt op app-niveau versleuteld (Fernet,
-  eigen HKDF-domein `waggle-parkedfile-v1`), dus een volume-snapshot of backup geeft de
-  inhoud niet prijs. Versleutel het volume zelf als defense-in-depth. Bijlagen kunnen
-  persoonsgegevens (mogelijk bijzondere categorieën) bevatten: leg deze verwerking en de
-  bewaartermijn vast in het verwerkingsregister/de DPIA.
-- **Bewaartermijn**: de gebruiker kiest zelf per categorie of en wanneer Waggle opruimt:
-  niet opruimen, of na 30, 90, 180 of 365 dagen. Nieuwe accounts staan standaard op 90
-  dagen; accounts van vóór deze wijziging staan uit tot de gebruiker het aanzet (anders
-  had de eerste nachtelijke opruiming jaren archief gewist voor iemand de instelling had
-  gezien). De dagelijkse `retention_sweep` verwijdert dan afgehandelde uitgaande berichten
-  (verzonden, geannuleerd, mislukt) inclusief hun bijlagen, plus voltooide en gelezen
-  kaarten zonder notitie. Concepten en kaarten met een notitie blijven altijd staan,
-  ongeacht hun leeftijd; concepten zijn voor de gebruiker terug te vinden via "Concepten"
-  in het menu. **Let op**: elke gebruiker kan het opruimen ook helemaal uitzetten, dus
-  opslagbeperking is geen systeemgarantie - reken bij de sizing op accounts die niets
-  opruimen. De 7-daagse opruiming geldt onveranderd alléén voor *losgekoppelde* bijlagen
-  (chip verwijderd, tabblad gesloten) die geen enkel bericht meer refereert; een bijlage
-  aan een concept of gepland bericht blijft staan tot het bericht verzonden of verwijderd
-  is, ook als het maanden vooruit is ingepland.
-
-Stond deze eis eerder alleen in een comment in `containers/backend/Containerfile`. Dat
-was te dun voor iets waar bijlagen van afhangen: een comment is geen configuratie.
-
-## Go-live-checklist (aanvullingen)
-
-- [ ] Persistent volume gekoppeld op `data_dir` (default `/app/data`) en schrijfbaar
-      voor uid 10001 - gecontroleerd met een test-upload of job-pod (zie hierboven).
-- [ ] Volume versleuteld-at-rest (defense-in-depth naast de app-encryptie), en de
-      bijlage-verwerking + bewaartermijn vastgelegd in het verwerkingsregister/DPIA.
-- [ ] Handmatige toegankelijkheidstoets op inbox, kaartdetail, composer en instellingen.
-      Automatische checks dekken 20 tot 30 procent van de WCAG-succescriteria; alleen
-      axe is niet genoeg.
-- [ ] Gepubliceerde toegankelijkheidsverklaring, met een link ernaartoe in de app.
+| `WAGGLE_PUBLIC_HOST` | `${PUBLIC_HOST}` (e.g. `https://waggle.rijksapp.nl`) | ZAD (auto) |
+| `WAGGLE_ALLOWED_ORIGINS` | `${PUBLIC_HOST}` | Us |
+| `WAGGLE_ENVIRONMENT` | `production` | Containerfile default |
+| `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR of the ZAD ingress controller pods | **Us - see [zad-platform.md](zad-platform.md) §1** |
+| `WAGGLE_DRY_RUN` | `0` for production (not the Containerfile default `1`). Note: the retention sweep deliberately also runs with `1`, so a dry-run environment cleans up old messages and cards too | Us |
+| `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Ceiling on parked attachments per user; default 1 GB | Us (only set it if you want to deviate) |
+| `WAGGLE_AUDIT_RETENTION_DAYS` | Retention of `audit_events` in days; default 90. The nightly `audit_purge` loop deletes older rows | Us (only set it if you want to deviate) |
+| `WAGGLE_DATA_DIR` | Directory for runtime data (parked attachments). Default `./data` -> `/app/data` under `WORKDIR`. Set it equal to the mount path of the volume | Us (only set it for a mount path other than `/app/data`) |
 
 Probes:
 
@@ -447,465 +232,318 @@ readinessProbe:
   failureThreshold: 2
 ```
 
-`/api/health` is task-aware: `503` bij DB-down of crashed background-loop.
-`failureThreshold: 3` op liveness geeft 30s grace voor transient DB-blips.
+`/api/health` is task-aware: `503` when the DB is down or a background loop has
+crashed. `failureThreshold: 3` on liveness gives 30s of grace for transient DB
+blips.
 
 ### Service: `waggle-frontend`
 
-Image: zie hierboven.
+Image: see "Requirements".
 
-Env-vars: geen. De nginx-config is statisch (`containers/frontend/default.conf`);
-de CSP heeft geen Keycloak-origin nodig omdat de SPA uitsluitend met de eigen
-same-origin backend praat. (De vroegere `OIDC_ISSUER`-var is vervallen.)
+Env vars: none. The nginx config is static
+(`containers/frontend/default.conf`); the CSP does not need a Keycloak origin
+because the SPA talks exclusively to its own same-origin backend. (The former
+`OIDC_ISSUER` var is gone.)
 
-Probe: `GET /` (port 8080) - nginx serveert de SPA-index.
+Probe: `GET /` (port 8080) - nginx serves the SPA index.
 
-De frontend-container heeft géén `proxy_pass` naar de backend meer; ZAD's
-HAProxy doet multi-path-routing op één hostname (zie "Path-based ingress"
-onder Onderzoek hieronder). Operations Manager UI moet beide componenten
-aan dezelfde ingress hangen met paden:
+The frontend container has no `proxy_pass` to the backend; ZAD's HAProxy does
+multi-path routing on a single hostname
+([WDR-0002](wdr/0002-path-based-ingress.md)). Attach both components to the same
+ingress with paths:
+
 - `/api/*` → `waggle-backend`
 - `/` → `waggle-frontend`
 
-## Verificatie-checklist (voor go-live)
+### Postgres version
 
-- [ ] **X-Forwarded-For-handling**: ZAD-ingress strip incoming
-      `X-Forwarded-For` van extern verkeer en zet alleen z'n eigen waarde.
-      `WAGGLE_FORWARDED_ALLOW_IPS` is gezet op die ingress-CIDR. **Verifieren
-      met ZAD-team.**
-- [ ] **Keycloak post-logout-allowlist**: realm-config bevat exact
-      `https://waggle.rijksapp.nl/account-verwijderd` en
-      `https://waggle.rijksapp.nl/inloggen` in `Valid post logout redirect URIs`.
-      Geen `*` of wildcards. Voorkomt open-redirect via end-session-flow.
-- [ ] **`acr_values` (eIDAS-niveau)**: bevestig welk LoA ZAD-Keycloak voor
-      onze realm uitgeeft (`/substantial` of `/high`). Zet
-      `WAGGLE_OIDC_REQUIRED_ACR` overeenkomstig. Waggle vraagt en valideert
-      het niveau dan beide kanten op.
-- [ ] **`WAGGLE_DRY_RUN=0`** bij productie - default in Containerfile is `1`
-      als fail-safe. Zonder override blijft Waggle "read-only" naar
-      Mattermost.
-- [ ] **Package-visibility**: container-package op `code.overheid.nl` op
-      `Public`, anders heeft ZAD een `imagePullSecret` nodig.
-- [ ] **DNSSEC + IPv6 + RPKI**: ZAD/SIDN-verantwoordelijkheid voor de
-      `rijksapp.nl`-zone, maar wij valideren via internet.nl-test (zie
-      smoke-test). Bevestig met ZAD-team dat alle drie actief zijn.
-- [ ] **`/.well-known/security.txt`**: 301-redirect naar
-      `https://www.ncsc.nl/.well-known/security.txt` (door nginx, niet
-      backend - corrigeert container-split-bug). Verifieer:
-      `curl -I https://waggle.rijksapp.nl/.well-known/security.txt | grep -i location`
+**Production runs Postgres 17.** ZAD provisions Postgres with CloudNativePG; the
+base `Cluster` is on `ghcr.io/cloudnative-pg/postgresql:17` and the production
+overlay `odcn` patches storage, PDB and resources, but not the image. Source:
+`RijksICTGilde/RIG-Cluster`, file
+`infrastructure/bootstrap/infrastructure/postgresql/database/base/cluster.yaml`.
 
-## Onderzoek naar ZAD (verifieer voor go-live)
+`compose.dev.yaml` pins the same major, so testing migrations locally is
+representative. If ZAD ever diverges, that is the place to follow along.
 
-Veel antwoorden komen uit `https://github.com/RijksICTGilde/RIG-Cluster`
-(de publieke bron-of-truth voor ZAD's Operations Manager). De openstaande
-vragen voor het Digi Gilde team staan onder elke sectie als concrete copy-paste.
+It is a shared instance: Keycloak, Forgejo, OPI and all project and PR databases
+sit on it, with 2Gi of memory and 2 CPU. A migration that rewrites a table holds
+the lock on our own tables and does not affect other tenants, but CPU and I/O
+are shared - schedule a heavy migration outside peak hours.
 
-### 1. `WAGGLE_FORWARDED_ALLOW_IPS` - ingress-CIDR
+### Overriding Containerfile defaults
 
-**Wat we weten over ZAD:**
-Production-ingress is **HAProxy** (OpenShift-router), niet nginx-ingress.
-Zie `bootstrap/.../odcn-production/ingress-rijksapp.yaml` met
-`haproxy.router.openshift.io/*` annotations. HAProxy zet `X-Forwarded-For`
-default goed (overschrijft binnenkomende waarde met het echte client-IP).
-
-**Pragmatische default**: `WAGGLE_FORWARDED_ALLOW_IPS=*` is acceptabel
-zolang ZAD-NetworkPolicy garandeert dat alleen HAProxy-router-pods de
-backend mogen bereiken (geen directe pod-IP-access vanaf andere namespaces).
-
-**Vraag aan Digi Gilde team voor 100% zekerheid:**
-> Welk CIDR-range hebben jullie HAProxy-router-pods op odcn-production?
-> En garandeert jullie NetworkPolicy dat `waggle-backend` alleen via die
-> HAProxy bereikbaar is (geen oost-west verkeer van andere namespaces
-> direct naar onze pods)?
-
-### 2. `WAGGLE_OIDC_REQUIRED_ACR` - eIDAS Level of Assurance
-
-**Wat we weten over ZAD:**
-Geen ACR/eIDAS-LoA-vermelding in ZAD-docs of -templates
-(`features/keycloak-*.md`, `docs/keycloak.md`). Het ZAD zelf
-configureert geen `acr_values`-mapping in de standaard SSO-Rijk IDP-setup.
-
-**Pragmatische default**: `WAGGLE_OIDC_REQUIRED_ACR=` (leeg) - check uit.
-NL GOV profile is een SHOULD (niet MUST) voor acr-validatie zolang er
-geen realm-specifieke LoA wordt uitgegeven.
-
-**Vraag aan Digi Gilde team:**
-> Geeft jullie SSO-Rijk-IDP een `acr`-claim mee in id-tokens voor
-> rijksapp-projecten? Zo ja, welke waarde (eIDAS LoA URL of realm-specifieke
-> ACR-naam)? Wij willen `WAGGLE_OIDC_REQUIRED_ACR` zo nodig zetten zodat we
-> tokens met een lager niveau weigeren.
-
-### 3. `WAGGLE_OIDC_CLIENT_AUTH_METHOD` - client-authenticatie
-
-**Wat we weten over ZAD:**
-ZAD gebruikt **`client_secret`**-based authenticatie. Zie
-`features/keycloak-additional-clients.md` (de Kubernetes-secret bevat
-`client-id` + `client-secret` + `realm` + `host` + `discovery-url`). Geen
-`private_key_jwt`-setup in templates of bootstrap.
-
-**Onze keuze**: `WAGGLE_OIDC_CLIENT_AUTH_METHOD=client_secret_basic` -
-gemotiveerde afwijking van NL GOV OAuth profile zolang ZAD geen
-`private_key_jwt` ondersteunt.
-
-**Vraag aan Digi Gilde team (lange termijn):**
-> Is er een roadmap-item om `private_key_jwt` (RFC 7521 + RFC 7523) als
-> client-authentication-method op het Keycloak token-endpoint te
-> ondersteunen? Het NL GOV Assurance Profile for OAuth 2.0 sectie 3.3
-> stelt dit verplicht (`MUST`). Wij willen migreren zodra het beschikbaar
-> is voor onze realm.
-
-**Onderbouwing met referenties:**
-
-- **NL GOV Assurance Profiles for OAuth 2.0, sectie 3.3 "Client Authentication"**:
-  https://logius-standaarden.github.io/OAuth-NL-profiel/#client-authentication
-  > "Clients with a confidential client_id MUST authenticate to the token
-  > endpoint using either `private_key_jwt` ... or mutual TLS"
-- **NL GOV Assurance Profiles for OpenID Connect 1.0, sectie 5.2 "Token Endpoint"**:
-  https://logius-standaarden.github.io/OpenID-NL-profiel/#token-endpoint
-  > "client_secret_basic and client_secret_post MUST NOT be used"
-- **Forum Standaardisatie - pas-toe-of-leg-uit**: beide profielen staan op de
-  lijst van verplichte open standaarden voor de overheid.
-
-### 4. Redirect-URI's en wildcards
-
-**Wat we weten over ZAD:**
-ZAD gebruikt **wildcards** in Keycloak-redirect-URIs (bv.
-`https://grist.rijksapp.nl/*`, zie `features/keycloak-additional-clients.md`).
-Onze eis voor "exact match" voor post-logout-redirect-URI is daarmee
-strenger dan ZAD's gangbare praktijk.
-
-**Pragmatische default**: Waggle staat slechts twee post-logout-redirect-URI's
-toe (`/account-verwijderd` en `/inloggen`). Bevestig dat de realm-config
-dit ondersteunt - anders moet de Keycloak-client niet via de
-`additional-clients`-template (wildcards) maar via een handmatige
-realm-config (exact match) ingericht worden.
-
-**Vraag aan Digi Gilde team:**
-> Kunnen jullie Keycloak-realm de twee URIs als **exacte match** op
-> `Valid post logout redirect URIs` zetten (in plaats van een wildcard
-> `https://waggle.rijksapp.nl/*`)? Reden: open-redirect-mitigatie. Als
-> wildcards de standaard zijn voor jullie SSO-template, accepteren we dat
-> als gemotiveerde afwijking - maar exact-match is voorkeur.
-
-### 5. Security-headers + HSTS - dubbele set
-
-**Wat we weten over ZAD:**
-`features/security-headers.md` toont dat ZAD zelf al security-headers
-toepast via:
-
-- HAProxy-router-annotatie:
-  `haproxy.router.openshift.io/hsts_header: "max-age=31536000;includeSubDomains;preload"`
-- `opi/middleware/security_headers.py` als FastAPI-middleware op
-  Operations-Manager-apps
-
-Onze nginx-container zet ook deze headers (8 stuks, strenger CSP).
-**Dat is OK** - de browser honoreert de strengste waarde. Dubbele HSTS-set
-is harmless. Dubbele CSP: de eerste-gezette wint per RFC, dus volgorde
-maakt uit. Onze nginx-container zet ze direct in z'n response, dus die
-hebben voorrang boven backend-middleware.
-
-**Geen vraag voor Digi Gilde team**: onze headers werken naast hun ingress-headers.
-
-### 6. Path-based ingress vs. nginx-proxy
-
-**Wat we weten over ZAD:**
-`features/multi-path-ingress.md` toont dat ZAD's Operations Manager UI
-multiple paths per ingress ondersteunt. Voorbeeld:
-
-```yaml
-components:
-  - name: backend
-    publish-on-web: true
-    path:
-      - match: "/api"
-  - name: frontend
-    publish-on-web: true
-    path:
-      - match: "/"
-```
-
-Met deze setup routeert ZAD HAProxy direct:
-- `waggle.rijksapp.nl/api/*` → `waggle-backend` (port 8000)
-- `waggle.rijksapp.nl/*` → `waggle-frontend` (port 8080, alleen statisch)
-
-**Onze keuze: multi-path-ingress**. Reden:
-- Eén origin voor de browser → CSP `connect-src 'self'` blijft simpel
-- Backend hoeft geen CORS-config voor een externe ingress-host
-- Geen nginx-proxy-hop in het pad - minder latency, minder code
-- par-dpia-form gebruikt hetzelfde patroon (referentie binnen het
-  Logius-ecosysteem)
-
-Dev-pariteit: lokaal werkt `just preview` zonder ingress doordat de
-backend zelf de statische frontend-bundle serveert via `WAGGLE_STATIC_DIR`.
-Geen ingress-simulator nodig - alleen de productie-deploy gebruikt
-multi-path-routing.
-
-**Operations Manager UI**: configureer beide componenten op dezelfde
-ingress-hostname met de `path: match` settings hierboven.
-
-### 7. Image-publishing flow
-
-**Wat we weten over ZAD:**
-Operations Manager UI pullt images vanaf een willekeurige OCI-registry zolang
-die publiek bereikbaar is. Geen Logius-eigen-registry-eis.
-
-**Onze keuze**: `code.overheid.nl/robbert.bos/waggle/waggle-{backend,frontend}` -
-publicatie via Logius-Forgejo. Werkt mits het package public is (anders heeft
-Operations Manager UI een imagePullSecret nodig).
-
-**Geen vraag**: alleen verificatie dat `code.overheid.nl`-package public
-staat (zie verificatie-checklist hieronder).
-
-### 8. `WAGGLE_DRY_RUN=0` - schrijfacties naar Mattermost
-
-Niet aan Digi Gilde team, maar aan jezelf: het Containerfile zet `WAGGLE_DRY_RUN=1`
-als fail-safe (de container schrijft NIETS naar Mattermost zolang dit `1`
-is - alle scheduled-posts/cleanup/reactions worden in de log gezet maar
-niet uitgevoerd). In productie expliciet `WAGGLE_DRY_RUN=0` zetten in
-Operations Manager UI.
-
-## Hoe Containerfile-defaults te overschrijven
-
-`containers/backend/Containerfile` zet:
+`containers/backend/Containerfile` sets:
 
 ```dockerfile
 ENV WAGGLE_ENVIRONMENT=production \
     WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1
 ```
 
-Deze `ENV`-directives zijn alleen defaults *binnen* de image. ZAD's
-Operations Manager UI laat je per service-deployment env-vars zetten die
-**voorrang krijgen**: de runtime-config overschrijft de Containerfile-default.
+These `ENV` directives are only defaults *inside* the image. Env vars set per
+service deployment in the Operations Manager UI **take precedence**.
 
-Volgorde van precedentie (laagste -> hoogste):
+Order of precedence (lowest -> highest):
 
-1. Containerfile `ENV` (alleen wat in stage-2 staat)
-2. Service-deployment env-vars in Operations Manager UI ← jouw plek
-3. `docker run -e VAR=...` als je lokaal test
+1. Containerfile `ENV` (only what is in stage 2)
+2. Service deployment env vars in the Operations Manager UI ← your place
+3. `docker run -e VAR=...` when testing locally
 
-Dus: zet in Operations Manager UI alle vars uit de tabel hierboven met de
-echte productie-waarden, en de Containerfile-defaults raken irrelevant.
+So: set all vars from the table above with the real production values, and the
+Containerfile defaults become irrelevant.
 
-## Go-live planning
+## Persistent volume for runtime data
 
-### Wat al kan zonder antwoord van Digi Gilde team
+**Without this volume all parked attachments disappear on every deploy**, and
+every release is a restart.
 
-Met de huidige defaults + ZAD-bevindingen kan Waggle live:
+The backend parks attachments belonging to drafts and scheduled messages on disk
+under `<data_dir>/outgoing-files/`, and only uploads them to Mattermost at the
+moment of sending (that is how we sidestep MM's 7-day expiry for unattached
+files). So a message you schedule on Monday keeps its attachment on that volume
+all weekend.
 
-| Item | Default | Bron |
+In production the database lives in Postgres (through the ZAD service binding),
+so the volume carries nothing but those attachments.
+
+- **Path**: `data_dir` defaults to `/app/data` (`WAGGLE_DATA_DIR=./data` under
+  `WORKDIR /app`). It is configurable: set `WAGGLE_DATA_DIR` equal to the mount
+  path if you mount the volume elsewhere (for example `WAGGLE_DATA_DIR=/data` to
+  keep it outside `/app` - the trade-off around a read-only `/app` is in issue
+  #143).
+- **Mount**: a persistent volume at that path on the backend component.
+- **Uploads in flight**: an upload over 1 MB is written out in full to
+  `<data_dir>/tmp` while it is read, and only encrypted into place afterwards.
+  That is deliberately the volume and not the pod's own disk: those bytes would
+  otherwise count towards `ephemeral-storage`, where the penalty is not an error
+  but eviction of the pod. The files are unlinked immediately after creation, so
+  nothing is left behind after a crash.
+- **Write permissions**: the container runs non-root as uid **10001**
+  (`waggle`). A freshly mounted volume shadows the `chown` from the image, so
+  the root of the volume must be writable by uid 10001 - through
+  `securityContext.fsGroup: 10001` or equivalent ownership. The app only writes
+  on the first attachment upload (not at startup), so a healthy pod is no proof
+  that the volume is writable; test with an upload or a one-shot job pod (see
+  "Key rotation" for the job pod mechanism).
+- **Size**: reckon with 10 attachments per message x the file limit of your
+  Mattermost server (100 MB by default) x the number of open drafts and
+  scheduled messages per user. `WAGGLE_MAX_PARKED_BYTES_PER_USER` (default 1 GB)
+  bounds that per user, so the volume has to handle roughly `1 GB x number of
+  users`, plus headroom - the upload route already refuses below 100 MB of free
+  space. Note that this per-user ceiling is a soft limit: concurrent uploads can
+  exceed it by a bounded amount (roughly `concurrency x per-file limit`). The
+  global disk-full guard protects the volume; allow some headroom in the
+  sizing. On top of that ceiling, budget another `concurrency x per-file limit`
+  for uploads in flight (see above): those sit next to the final copy for a
+  while.
+- **Encryption and privacy**: attachment content is encrypted at the app level
+  (Fernet, its own HKDF domain `waggle-parkedfile-v1`), so a volume snapshot or
+  backup does not give the content away. Encrypt the volume itself as defence in
+  depth. Attachments may contain personal data (possibly special categories):
+  record this processing and its retention period in the processing register /
+  the DPIA.
+- **Retention**: the user chooses per category whether and when Waggle cleans
+  up: never, or after 30, 90, 180 or 365 days. New accounts default to 90 days;
+  accounts predating this change are off until the user switches it on
+  (otherwise the first nightly cleanup would have wiped years of archive before
+  anyone had seen the setting). The daily `retention_sweep` then deletes
+  finished outgoing messages (sent, cancelled, failed) including their
+  attachments, plus completed and read cards without a note. Drafts and cards
+  with a note always stay, regardless of age; users can find drafts again
+  through "Concepten" in the menu. **Note**: every user can also switch cleanup
+  off entirely, so storage limitation is not a system guarantee - size for
+  accounts that clean up nothing. The 7-day cleanup applies, unchanged, only to
+  *detached* attachments (chip removed, tab closed) that no message references
+  any more; an attachment on a draft or scheduled message stays until the
+  message is sent or deleted, even if it is scheduled months ahead.
+
+This requirement used to live only in a comment in
+`containers/backend/Containerfile`. That was too thin for something attachments
+depend on: a comment is not configuration.
+
+## Go-live checklist
+
+One list, run before the first production deploy.
+
+**Platform and ingress**
+
+- [ ] **X-Forwarded-For handling**: the ZAD ingress strips the incoming
+      `X-Forwarded-For` from external traffic and sets only its own value.
+      `WAGGLE_FORWARDED_ALLOW_IPS` is set to that ingress CIDR. Verify with the
+      ZAD team; see [zad-platform.md](zad-platform.md) §1.
+- [ ] **Package visibility**: the container package on `code.overheid.nl` set to
+      `Public`, otherwise ZAD needs an `imagePullSecret`.
+- [ ] **DNSSEC + IPv6 + RPKI**: a ZAD/SIDN responsibility for the
+      `rijksapp.nl` zone, but we validate it through the internet.nl test (see
+      smoke test). Confirm with the ZAD team that all three are active.
+
+**Authentication**
+
+- [ ] **Keycloak post-logout allowlist**: the realm config contains exactly
+      `https://waggle.rijksapp.nl/account-verwijderd` and
+      `https://waggle.rijksapp.nl/inloggen` in `Valid post logout redirect
+      URIs`. No `*` or wildcards. This prevents an open redirect through the
+      end-session flow.
+- [ ] **`acr_values` (eIDAS level)**: confirm which LoA the ZAD Keycloak issues
+      for our realm (`/substantial` or `/high`). Set
+      `WAGGLE_OIDC_REQUIRED_ACR` accordingly. Waggle then requests and validates
+      the level in both directions.
+
+**Application config**
+
+- [ ] **`WAGGLE_DRY_RUN=0`** in production. The Containerfile default is
+      `WAGGLE_DRY_RUN=1` as a fail-safe: with it, the container writes **nothing**
+      to Mattermost - scheduled posts, cleanup and reactions are logged but not
+      executed. Note the retention sweep is deliberately exempt and runs either
+      way, because deleting on privacy grounds is an obligation rather than a
+      write to Mattermost.
+- [ ] **`/.well-known/security.txt`**: a 301 redirect to
+      `https://www.ncsc.nl/.well-known/security.txt` (by nginx, not the backend
+      - this corrects a container-split bug). Verify with:
+      `curl -I https://waggle.rijksapp.nl/.well-known/security.txt | grep -i location`
+
+**Storage and data protection**
+
+- [ ] Persistent volume attached at `data_dir` (default `/app/data`) and
+      writable by uid 10001 - verified with a test upload or job pod, not just a
+      healthy pod.
+- [ ] Volume encrypted at rest (defence in depth alongside the app-level
+      encryption), and the attachment processing + retention period recorded in
+      the processing register / DPIA.
+
+**Accessibility**
+
+- [ ] Manual accessibility test on the inbox, card detail, composer and
+      settings. Automated checks cover 20 to 30 percent of the WCAG success
+      criteria; axe alone is not enough.
+- [ ] A published accessibility statement, with a link to it in the app.
+
+### Defaults we can go live with
+
+None of the open platform questions block go-live. The defaults and why they are
+safe:
+
+| Item | Default | Rationale |
 |---|---|---|
-| `WAGGLE_FORWARDED_ALLOW_IPS` | `*` | HAProxy zet `X-Forwarded-For` default goed (zie ZAD ingress-config) |
-| `WAGGLE_OIDC_REQUIRED_ACR` | `` (leeg) | ZAD geeft geen `acr`-claim - check uitgeschakeld |
-| `WAGGLE_OIDC_CLIENT_AUTH_METHOD` | `client_secret_basic` | ZAD-platform-keuze; afwijking van NL GOV gedocumenteerd |
-| Redirect-URIs | wildcards via Operations Manager UI-template | Standaard ZAD-praktijk |
-| Security-headers | onze nginx + ZAD's HAProxy gecombineerd | Browser eert de strengste; redundant maar harmless |
-| HSTS preload | onze waarde komt door | ZAD-HAProxy zet dezelfde waarde |
+| `WAGGLE_FORWARDED_ALLOW_IPS` | `*` | HAProxy sets `X-Forwarded-For` correctly by default |
+| `WAGGLE_OIDC_REQUIRED_ACR` | `` (empty) | ZAD issues no `acr` claim - check disabled |
+| `WAGGLE_OIDC_CLIENT_AUTH_METHOD` | `client_secret_basic` | Platform constraint; see [WDR-0001](wdr/0001-oauth-client-authentication.md) |
+| Redirect URIs | wildcards through the Operations Manager UI template | Standard ZAD practice |
+| Security headers | our nginx + ZAD's HAProxy combined | The browser honours the strictest; redundant but harmless |
+| HSTS preload | our value gets through | The ZAD HAProxy sets the same value |
 
-### Issues om bij Digi Gilde team in te dienen (optimalisatie, niet blocker)
+### Order of work
 
-Vier concrete issues voor het Digi Gilde team (in te dienen op
-[github.com/RijksICTGilde/RIG-Cluster](https://github.com/RijksICTGilde/RIG-Cluster/issues)):
+1. **Image publishing** on the code.overheid.nl Forgejo registry: works through
+   CI
+2. **Operations Manager UI** at ZAD: services + env vars + `code.overheid.nl`
+   image paths
+3. **`/api/health` smoke test** on the ZAD staging URL
+4. **Internet.nl scan** on the production URL (expect a score of 80%+)
+5. **File the issues** with the Digi Gilde team for optimisations (in parallel -
+   not a go-live blocker; see [zad-platform.md](zad-platform.md))
 
-#### Issue 1: HAProxy-router-CIDR + NetworkPolicy
+## Key rotation
 
-**Titel**: "Documenteer HAProxy-router-IP-range voor `--forwarded-allow-ips`-config"
+When `WAGGLE_SECRET_KEY` has to be swapped (compromise, periodic rotation, or on
+first introduction of the non-zero salt):
 
-**Body**:
-> Apps die uvicorn/gunicorn met `--forwarded-allow-ips` configureren
-> hebben een specifieke ingress-CIDR nodig (i.p.v. `*`) voor strikte
-> rate-limiting. Voor Waggle (`waggle.rijksapp.nl`):
->
-> - Welke CIDR-range hebben de HAProxy-router-pods op odcn-production?
-> - Garandeert jullie NetworkPolicy dat alleen HAProxy de backend pods
->   bereikt (geen oost-west verkeer van andere namespaces)?
->
-> Documenteren in `features/`-folder zou bij meer apps helpen.
+1. Generate a new key: `uv run waggle generate-secrets` (locally or in an admin
+   shell on the backend pod)
+2. Stop the backend (or put it in maintenance mode)
+3. Run the rotation:
+   `uv run waggle rotate-keys --from <old-key> --to <new-key>`
+   - Idempotent: re-runs are safe
+   - Prints a report of re-encrypted vs skipped
+4. Update the Operations Manager UI:
+   - `WAGGLE_SECRET_KEY` = `<new-key>`
+   - `WAGGLE_SECRET_KEY_LEGACY` = `<old-key>` (for ~24h, for in-flight cookies
+     and cached responses)
+5. Restart the backend
+6. After 24h: remove `WAGGLE_SECRET_KEY_LEGACY` from the Operations Manager UI
 
-#### Issue 2: ACR/eIDAS-LoA roadmap
+How it works: `MultiFernet` tries decrypting with both new AND legacy; encrypt
+always uses new. All existing tokens have already been re-encrypted, but the
+LEGACY window protects cookies and in-flight tokens that were issued before the
+rotation and have not been revisited yet.
 
-**Titel**: "Optionele `acr_values`-mapping in SSO-Rijk-IDP voor LoA-validatie"
+**NOTE**: without `WAGGLE_SECRET_KEY_LEGACY` after a fresh rotation, session
+cookies of active users break (a forced re-login). That may be acceptable during
+a security incident, but for a planned rotation the 24h window is the
+user-friendly route.
 
-**Body**:
-> NL GOV OpenID Connect profile (SHOULD) vereist eIDAS LoA-validatie via
-> de `acr`-claim. Op dit moment geeft jullie SSO-Rijk-IDP geen
-> `acr`-claim mee (niet in `docs/keycloak.md` of templates). Voor apps
-> die `WAGGLE_OIDC_REQUIRED_ACR=...` willen activeren (zoals Waggle bij
-> v1.1), is een realm-config voor `acr_values` nodig.
->
-> Concreet: kan de IDP-config een `acr`-mapper toevoegen die het
-> SSO-Rijk-authenticatie-niveau door-mapt naar het eIDAS-LoA-formaat?
+### Running it on ZAD
 
-#### Issue 3: `private_key_jwt`-support voor Keycloak-clients
+The `rotate-keys` CLI needs access to the production Postgres, which is not
+publicly reachable on ZAD. Three realistic options:
 
-**Titel**: "Optionele `private_key_jwt`-client-auth-method voor NL GOV OAuth-profile-conformiteit"
+1. **A one-shot job pod (recommended)** - configure a second service in the
+   Operations Manager UI with the same image, a service binding to Postgres, and
+   `command: ["uv", "run", "waggle", "rotate-keys", "--from", "K1", "--to", "K2"]`
+   plus `restartPolicy: Never`. Set both env vars `WAGGLE_SECRET_KEY` and
+   `WAGGLE_SECRET_KEY_LEGACY`. The pod runs once, then delete it.
+2. **Exec into the running backend pod** - through a shell feature in the
+   Operations Manager UI, if available. The fastest route, but manual and with a
+   risk of concurrent writes; scaling to 0 before running the CLI is safer.
+3. **Lazy on-startup rotation in the backend** - not implemented in v1; it would
+   block health probes for as long as the rotation takes.
 
-**Body**:
-> NL GOV Assurance Profiles for OAuth 2.0 sectie 3.3 (MUST):
->
-> > "Clients with a confidential client_id MUST authenticate to the token
-> > endpoint using either `private_key_jwt` ... or mutual TLS"
->
-> ZAD gebruikt nu `client_secret_basic` (zie
-> `features/keycloak-additional-clients.md` - het Kubernetes-secret bevat
-> `client-secret`, geen public-key-pair). Voor apps die NL GOV-conform
-> willen draaien (zoals Waggle bij v1.1), kunnen jullie een
-> `private_key_jwt`-template toevoegen?
->
-> Concreet: in `keycloak-additional-clients`-config een
-> `client-auth-method: private_key_jwt`-optie + automatische
-> key-pair-generatie + public-key-registratie bij Keycloak.
-
-#### Issue 4: Exact-match `post.logout.redirect.uris` per client
-
-**Titel**: "Optionele exact-match `Valid post logout redirect URIs` (geen wildcards)"
-
-**Body**:
-> Voor open-redirect-mitigatie willen wij dat onze
-> `post.logout.redirect.uris` in Keycloak **exacte match**-strings zijn,
-> niet wildcards (`https://waggle.rijksapp.nl/*`). Concrete URIs:
->
-> - `https://waggle.rijksapp.nl/account-verwijderd`
-> - `https://waggle.rijksapp.nl/inloggen`
->
-> Kunnen jullie de `additional-clients`-template een
-> `exact-post-logout-uris`-flag geven die deze URIs één-op-één in de
-> realm-config zet (zonder `/*`-suffix)?
->
-> Werk-around tot dan: handmatige realm-config voor onze client - we
-> wijken af van de standaard-template.
-
-### Volgorde van werkzaamheden
-
-1. **Image-publishing** op de code.overheid.nl Forgejo-registry: werkt via CI
-2. **Operations Manager UI** bij ZAD: services + env-vars + `code.overheid.nl`-image-paths
-3. **`/api/health`-smoke-test** op de ZAD-staging-URL
-4. **Internet.nl-scan** op de productie-URL (verwacht 80%+ score)
-7. **Issues bij Digi Gilde team** indienen voor optimalisaties (parallel - geen go-live-blocker)
-
-## Formele afwijking van NL GOV OAuth-standaard
-
-NL GOV OAuth profile schrijft `private_key_jwt` (of mTLS) als verplichte
-client-authentication-method op het token-endpoint. Waggle gebruikt nu
-`client_secret`.
-
-**Reden voor de afwijking:**
-
-- ZAD-Keycloak-realm-config draait met `client_secret`. Realm-side support
-  voor `private_key_jwt` is nog niet bevestigd voor onze realm
-- Het secret wordt in transit beschermd door TLS (ZAD-ingress)
-- ZAD-Keycloak-rotatieprocedure dekt restrisico
-
-**Migratie-pad:**
-
-- `WAGGLE_OIDC_CLIENT_AUTH_METHOD` setting is in deze release toegevoegd
-  (default `client_secret`)
-- Wanneer ZAD-Keycloak-realm `private_key_jwt` ondersteunt: genereer
-  key-pair, registreer publieke key bij Keycloak, zet
-  `WAGGLE_OIDC_CLIENT_AUTH_METHOD=private_key_jwt` plus de bijbehorende
-  key-pair-env-vars
-- Aparte issue voor v1.1 om de feitelijke `private_key_jwt`-implementatie
-  in `backend/waggle/integrations/oidc.py` toe te voegen
-
-## Sleutelrotatie
-
-Wanneer `WAGGLE_SECRET_KEY` gewisseld moet worden (compromise, periodieke
-rotatie, of bij eerste keer non-zero-salt-introductie):
-
-1. Genereer nieuwe key: `uv run waggle generate-secrets` (lokaal of in
-   admin-shell op de backend-pod)
-2. Stop de backend (of zet 'm in maintenance-mode)
-3. Run de rotation: `uv run waggle rotate-keys --from <oude-key> --to <nieuwe-key>`
-   - Idempotent: re-runs zijn safe
-   - Print rapportage van #re-encrypted vs skipped
-4. Update Operations Manager UI:
-   - `WAGGLE_SECRET_KEY` = `<nieuwe-key>`
-   - `WAGGLE_SECRET_KEY_LEGACY` = `<oude-key>` (gedurende ~24u voor
-     in-flight cookies/cached responses)
-5. Restart backend
-6. Na 24u: verwijder `WAGGLE_SECRET_KEY_LEGACY` uit Operations Manager UI
-
-Werking: `MultiFernet` probeert decrypten met new EN legacy; encrypt
-gebruikt altijd new. Alle bestaande tokens zijn al re-encrypted, maar de
-LEGACY-window beschermt cookies en in-flight tokens die zijn uitgegeven
-voor de rotation maar nog niet zijn herzien.
-
-**LET OP**: zonder `WAGGLE_SECRET_KEY_LEGACY` na een verse rotation breken
-sessie-cookies van actieve users (forced re-login). Dat kan acceptabel
-zijn bij een security-incident, maar bij geplande rotatie is de
-24u-window de gebruikersvriendelijke route.
-
-### Uitvoer op ZAD
-
-De `rotate-keys`-CLI moet toegang hebben tot de productie-Postgres, die
-op ZAD niet publiek bereikbaar is. Drie reële opties:
-
-1. **One-shot job-pod (aanbevolen)** - configureer in Operations Manager
-   UI een tweede service met dezelfde image, service-binding naar Postgres,
-   en `command: ["uv", "run", "waggle", "rotate-keys", "--from", "K1", "--to", "K2"]`
-   plus `restartPolicy: Never`. Beide env-vars `WAGGLE_SECRET_KEY` en
-   `WAGGLE_SECRET_KEY_LEGACY` zetten. Pod runt eenmalig, daarna verwijderen.
-2. **Exec in draaiende backend-pod** - via een shell-feature in Operations
-   Manager UI, indien beschikbaar. Snelste route, maar handmatig en met
-   het risico op concurrent writes; scale-naar-0 vóór de CLI is veiliger.
-3. **Lazy on-startup rotation in de backend** - niet geïmplementeerd in
-   v1; blokkeert health-probes zolang de rotation duurt.
-
-## Smoke-test na go-live
+## Smoke test after go-live
 
 ### Headers + endpoints
 
 ```bash
-# Alle security-headers aanwezig op de SPA-respons:
+# All security headers present on the SPA response:
 curl -sI https://waggle.rijksapp.nl/ | grep -E '^(strict-transport|content-security|x-frame|x-content-type|referrer|permissions|cross-origin-opener-policy|cross-origin-resource-policy)'
-# Verwacht: alle 8 headers (HSTS, CSP, X-Frame, X-Content-Type, Referrer-Policy,
+# Expect: all 8 headers (HSTS, CSP, X-Frame, X-Content-Type, Referrer-Policy,
 # Permissions-Policy, COOP, CORP).
 
-# HSTS ook op /api/* (niet alleen SPA):
+# HSTS on /api/* too (not just the SPA):
 curl -sI https://waggle.rijksapp.nl/api/health | grep -i strict-transport
-# Verwacht: max-age=31536000; includeSubDomains; preload
+# Expect: max-age=31536000; includeSubDomains; preload
 
 # security.txt redirect:
 curl -sI https://waggle.rijksapp.nl/.well-known/security.txt | grep -iE '^(http|location)'
-# Verwacht: 301 Moved Permanently + Location: https://www.ncsc.nl/.well-known/security.txt
+# Expect: 301 Moved Permanently + Location: https://www.ncsc.nl/.well-known/security.txt
 
-# Health-endpoint:
+# Health endpoint:
 curl -s https://waggle.rijksapp.nl/api/health | jq
-# Verwacht: {"status": "ok", "db": true, "tasks": {"sync": "running", ...}}
+# Expect: {"status": "ok", "db": true, "tasks": {"sync": "running", ...}}
 ```
 
-### Internet.nl-conformiteit-scan
+### Internet.nl conformance scan
 
 ```bash
-# Web-test (mailtest niet relevant - we draaien geen mail-server):
+# Web test (the mail test is not relevant - we run no mail server):
 open https://internet.nl/site/waggle.rijksapp.nl/
-# Verwacht: minstens 80% score op:
-# - HTTPS, TLS-versie + cipher-suites
-# - HSTS (incl. preload-eligibility)
-# - Security-headers (alle 8)
-# - security.txt aanwezig
-# - DNSSEC actief op rijksapp.nl-zone
-# - IPv6 dual-stack
-# - RPKI route origin-validation
+# Expect at least an 80% score on:
+# - HTTPS, TLS version + cipher suites
+# - HSTS (including preload eligibility)
+# - Security headers (all 8)
+# - security.txt present
+# - DNSSEC active on the rijksapp.nl zone
+# - IPv6 dual stack
+# - RPKI route origin validation
 ```
 
-### Browser-flow
+### Browser flow
 
-- Login: https://waggle.rijksapp.nl -> redirect naar Keycloak -> inloggen ->
-  redirect terug -> inbox laadt
-- DevTools console: **geen** CSP-violations (`Refused to apply inline style`,
-  `Refused to load script`, etc.)
-- Logout via account-menu -> redirect naar Keycloak end-session ->
-  doorverwijzing naar `/inloggen`
+- Login: https://waggle.rijksapp.nl -> redirect to Keycloak -> log in ->
+  redirect back -> the inbox loads
+- DevTools console: **no** CSP violations (`Refused to apply inline style`,
+  `Refused to load script`, and so on)
+- Logout through the account menu -> redirect to the Keycloak end session ->
+  forwarded to `/inloggen`
 
-### HSTS preload-list submit (na 1 maand stable)
+### HSTS preload list submission (after 1 month of stability)
 
 ```
-1. Verifieer dat HSTS-header gezet is met preload-token: zie smoke-test boven
+1. Verify that the HSTS header is set with the preload token: see the smoke test above
 2. Open https://hstspreload.org/?domain=waggle.rijksapp.nl
-3. Voltooi de eligibility-check
-4. Submit voor opname in Chromium-preload-list
+3. Complete the eligibility check
+4. Submit for inclusion in the Chromium preload list
 ```
 
-LET OP: HSTS-preload is moeilijk uit te zetten (preload-list-removal duurt
-maanden tot Chrome-versie-cycle). Pas submitten als de site stable is en
-`includeSubDomains` echt klopt.
+NOTE: HSTS preload is hard to switch off (removal from the preload list takes
+months, up to a Chrome version cycle). Only submit once the site is stable and
+`includeSubDomains` really is correct.
