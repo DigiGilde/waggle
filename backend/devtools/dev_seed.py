@@ -25,6 +25,7 @@ from waggle.db import session_scope
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
 from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow
+from waggle.models.card import CardTrack
 from waggle.models.outgoing_post import CancellationReason, OutgoingState
 from waggle.models.settings import SettingsRow
 
@@ -239,7 +240,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="reading_list",
+            track=CardTrack.READING_LIST,
             position=(n + 1) * 100,
             completed_at=None,
             bubble_up_at=None,
@@ -259,7 +260,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="reading_list",
+            track=CardTrack.READING_LIST,
             position=(n + 1) * 100,
             completed_at=None,
             bubble_up_at=now + timedelta(hours=bub_i + 1),
@@ -279,7 +280,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="reading_list",
+            track=CardTrack.READING_LIST,
             position=(n + 1) * 100,
             completed_at=now - timedelta(days=read_i + 1),
             bubble_up_at=None,
@@ -300,7 +301,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="inbox",
+            track=CardTrack.INBOX,
             position=(n + 1) * 100,
             started_at=None,
             completed_at=None,
@@ -322,7 +323,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="inbox",
+            track=CardTrack.INBOX,
             position=(n + 1) * 100,
             started_at=now - timedelta(hours=doe_i + 2),
             completed_at=None,
@@ -344,7 +345,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="inbox",
+            track=CardTrack.INBOX,
             position=(n + 1) * 100,
             started_at=None,
             completed_at=None,
@@ -366,7 +367,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="inbox",
+            track=CardTrack.INBOX,
             position=(n + 1) * 100,
             started_at=now - timedelta(days=done_i + 2),
             completed_at=now - timedelta(days=done_i + 1),
@@ -388,7 +389,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track="inbox",
+            track=CardTrack.INBOX,
             position=(n + 1) * 100,
             started_at=None,
             completed_at=None,

@@ -79,7 +79,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
     other_ids = {
         other
         for c in channels
-        if c.type == "D" and c.delete_at == 0 and (other := _dm_other(c.name, me.id))
+        if c.type == ChannelType.DIRECT and c.delete_at == 0 and (other := _dm_other(c.name, me.id))
     }
     dm_users = await client.get_users_by_ids(list(other_ids)) if other_ids else {}
 

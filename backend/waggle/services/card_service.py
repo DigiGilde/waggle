@@ -369,9 +369,13 @@ async def cancel_cleanup(
         card.completed_at = None
     else:
         # Inbox card cancel: restore track + started_at, clear completed_at.
-        pre_track = snap.get("track", "inbox")
         pre_started_raw = snap.get("started_at")
-        card.track = pre_track
+        # The snapshot is JSON, so a bare assignment would put an unchecked
+        # string in an enum column and fail the CHECK on flush, not here.
+        try:
+            card.track = CardTrack(snap.get("track", CardTrack.INBOX))
+        except ValueError:
+            card.track = CardTrack.INBOX
         if pre_started_raw:
             try:
                 card.started_at = datetime.fromisoformat(pre_started_raw)

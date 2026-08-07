@@ -92,12 +92,12 @@ class Card(Base):
 
     @property
     def stage(self) -> str:
-        """Derived human-readable stage label. For logging/debug only — not persisted."""
+        """Derived human-readable stage label. For logging/debug only, not persisted."""
         if self.completed_at is not None:
-            return "voltooid" if self.track == "inbox" else "gelezen"
+            return "voltooid" if self.track == CardTrack.INBOX else "gelezen"
         if self.bubble_up_at is not None and self.bubble_up_at > utcnow():
             return "bubble-up"
-        if self.track == "reading_list":
+        if self.track == CardTrack.READING_LIST:
             return "ongelezen"
         if self.started_at is not None:
             return "doe-nu"

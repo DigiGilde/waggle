@@ -873,3 +873,29 @@ async def test_renumber_repacks_when_spread_too_large(session: AsyncSession, use
 
 # Re-export pytest to keep the linter happy if no asyncio markers.
 _ = pytest
+
+
+async def test_cancel_cleanup_unknown_track_in_snapshot_falls_back_to_inbox(
+    session: AsyncSession, user_id: str
+) -> None:
+    """The snapshot is JSON, so its track is unchecked until it reaches the column.
+
+    Assigning it straight through would pass the enum untouched and fail the
+    CHECK on flush, which surfaces as a 500 instead of a restored card.
+    """
+    snap = {"track": "bogus", "started_at": None}
+    card = await _add_card(
+        session,
+        user_id,
+        source_id="cc-bogus-track",
+        track="inbox",
+        completed_at=utcnow(),
+        cleanup_status="pending",
+        cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
+        cleanup_undo_state=snap,
+    )
+    result = await card_service.cancel_cleanup(session, user_id, card.id)
+    assert isinstance(result, Card)
+    assert result.track == "inbox"
+    # The CHECK is what a bare assignment would have tripped, so flush here.
+    await session.flush()
