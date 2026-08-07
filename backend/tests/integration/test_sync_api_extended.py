@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from waggle.models import ConnectedAccount, SyncLog
+from waggle.models import ConnectedAccount, SyncLog, User
 from waggle.models.base import utcnow
 
 
@@ -169,3 +169,38 @@ async def test_trigger_account_sync_schedules_background_task(
 async def test_trigger_account_sync_unknown_account_returns_404(logged_in_client) -> None:
     r = await logged_in_client.post(f"/api/sync/account/{uuid.uuid4()}")
     assert r.status_code == 404
+
+
+async def test_sync_status_does_not_leak_another_users_log(session, logged_in_client) -> None:
+    """The status endpoint scopes on user_id, not just on provider.
+
+    Without that filter the newest row in the whole table wins, so one tenant
+    reads another's sync time, status and error message.
+    """
+    other = User(
+        oidc_sub="sync-leak-probe-sub",
+        email="other@example.com",
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    session.add(other)
+    await session.flush()
+
+    session.add(
+        SyncLog(
+            provider="mattermost",
+            job_type="sync_poll",
+            status="error",
+            items_imported=0,
+            items_updated=0,
+            finished_at=utcnow(),
+            error_message="andermans foutmelding",
+            user_id=other.id,
+        )
+    )
+    await session.flush()
+
+    r = await logged_in_client.get("/api/sync/status")
+    assert r.status_code == 200
+    assert r.json()["mattermost"]["last_error"] is None
+    assert r.json()["mattermost"]["last_finished_at"] is None

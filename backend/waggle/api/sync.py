@@ -29,10 +29,16 @@ class SyncStatusResponse(BaseModel):
     mattermost: SyncStatusEntry
 
 
-async def _latest_log(session: AsyncSession, provider: SyncProvider) -> SyncLog | None:
+async def _latest_log(
+    session: AsyncSession, user_id: uuid.UUID, provider: SyncProvider
+) -> SyncLog | None:
     q = (
         select(SyncLog)
-        .where(SyncLog.provider == provider, SyncLog.finished_at.is_not(None))
+        .where(
+            SyncLog.user_id == user_id,
+            SyncLog.provider == provider,
+            SyncLog.finished_at.is_not(None),
+        )
         .order_by(SyncLog.id.desc())
         .limit(1)
     )
@@ -45,7 +51,7 @@ async def sync_status(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> SyncStatusResponse:
-    mm_log = await _latest_log(session, SyncProvider.MATTERMOST)
+    mm_log = await _latest_log(session, user.id, SyncProvider.MATTERMOST)
     return SyncStatusResponse(
         mattermost=SyncStatusEntry(
             provider=SyncProvider.MATTERMOST.value,
