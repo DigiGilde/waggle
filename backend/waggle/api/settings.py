@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SettingsRow, User
+from ..models.settings import Theme
 from ..schemas.settings import HintSeenRequest, RetentionDays, SettingsPatch, SettingsRead
 from ..services import settings_service
 from .deps import db_session, require_user
@@ -79,7 +80,7 @@ async def update_settings(
         session,
         user.id,
         body.sync_interval_seconds,
-        body.theme,
+        Theme(body.theme) if body.theme is not None else None,
         body.open_links_in_desktop_app,
         retention_finished_posts_days=(
             body.retention_finished_posts_days

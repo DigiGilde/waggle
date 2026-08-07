@@ -17,7 +17,7 @@ from ..crypto import decrypt_token
 from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
 from ..mm_errors import permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
-from ..models.account import AccountStatus
+from ..models.account import AccountProvider, AccountStatus
 from ..models.audit_event import AuditEventType
 from ..schemas.outgoing_post import (
     DraftList,
@@ -86,7 +86,7 @@ async def _max_file_bytes_for(session: AsyncSession, user_id: uuid.UUID) -> int:
             await session.execute(
                 select(ConnectedAccount.meta).where(
                     ConnectedAccount.user_id == user_id,
-                    ConnectedAccount.provider == "mattermost",
+                    ConnectedAccount.provider == AccountProvider.MATTERMOST,
                 )
             )
         )

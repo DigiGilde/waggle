@@ -14,6 +14,7 @@ from ..integrations import (
     MattermostTokenInvalidError,
 )
 from ..models import ConnectedAccount, User
+from ..models.account import AccountProvider
 from ..models.audit_event import AuditEventType
 from ..schemas.account import (
     AccountCreate,
@@ -92,7 +93,7 @@ async def list_accounts(
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> AccountsResponse:
     accounts = await account_service.get_all_accounts(session, user.id)
-    mm = [a for a in accounts if a.provider == "mattermost"]
+    mm = [a for a in accounts if a.provider == AccountProvider.MATTERMOST]
     return AccountsResponse(accounts=[_to_status(a) for a in mm])
 
 
@@ -115,7 +116,7 @@ async def create_account(
         account = await account_service.create_account(
             session,
             user_id=user.id,
-            provider="mattermost",
+            provider=AccountProvider.MATTERMOST,
             base_url=base_url,
             token=body.token,
             secret_key=secret,

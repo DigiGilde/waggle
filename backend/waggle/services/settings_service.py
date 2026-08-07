@@ -41,7 +41,7 @@ async def update_settings(
     session: AsyncSession,
     user_id: uuid.UUID,
     sync_interval_seconds: int | None = None,
-    theme: str | None = None,
+    theme: Theme | None = None,
     open_links_in_desktop_app: bool | None = None,
     retention_finished_posts_days: int | _Keep | None = KEEP,
     retention_completed_cards_days: int | _Keep | None = KEEP,

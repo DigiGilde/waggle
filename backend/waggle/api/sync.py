@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SyncLog, User
+from ..models.sync_log import SyncProvider
 from ..schemas._types import UtcDatetime
 from ..services import account_service
 from .deps import db_session, require_user
@@ -28,7 +29,7 @@ class SyncStatusResponse(BaseModel):
     mattermost: SyncStatusEntry
 
 
-async def _latest_log(session: AsyncSession, provider: str) -> SyncLog | None:
+async def _latest_log(session: AsyncSession, provider: SyncProvider) -> SyncLog | None:
     q = (
         select(SyncLog)
         .where(SyncLog.provider == provider, SyncLog.finished_at.is_not(None))
@@ -44,10 +45,10 @@ async def sync_status(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> SyncStatusResponse:
-    mm_log = await _latest_log(session, "mattermost")
+    mm_log = await _latest_log(session, SyncProvider.MATTERMOST)
     return SyncStatusResponse(
         mattermost=SyncStatusEntry(
-            provider="mattermost",
+            provider=SyncProvider.MATTERMOST.value,
             last_started_at=mm_log.started_at if mm_log else None,
             last_finished_at=mm_log.finished_at if mm_log else None,
             last_status=cast(Literal["success", "error"] | None, mm_log.status) if mm_log else None,
@@ -62,7 +63,7 @@ async def trigger_sync(
     background: BackgroundTasks,
     user: Annotated[User, Depends(require_user)],
 ) -> dict:
-    if provider != "mattermost":
+    if provider != SyncProvider.MATTERMOST:
         raise HTTPException(status_code=400, detail="unknown provider")
     # Import here to avoid circular imports.
     from ..sync_runner import trigger_provider_sync

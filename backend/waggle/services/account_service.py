@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..crypto import encrypt_token
 from ..models import ConnectedAccount, OutgoingPost, User
-from ..models.account import AccountStatus
+from ..models.account import AccountProvider, AccountStatus
 from ..models.base import utcnow
 
 
@@ -69,7 +69,7 @@ async def create_account(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
-    provider: str,
+    provider: AccountProvider,
     base_url: str,
     token: str,
     secret_key: str,

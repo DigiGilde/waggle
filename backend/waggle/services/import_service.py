@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api import problems
 from ..models import Card, ConnectedAccount, OutgoingPost
+from ..models.account import AccountProvider
 from ..models.audit_event import AuditEventType
 from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
 from ..models.settings import Theme
@@ -379,7 +380,7 @@ async def _insert_new_cards(
             await session.execute(
                 select(ConnectedAccount.id).where(
                     ConnectedAccount.user_id == user_id,
-                    ConnectedAccount.provider == "mattermost",
+                    ConnectedAccount.provider == AccountProvider.MATTERMOST,
                 )
             )
         )
@@ -458,7 +459,7 @@ async def _single_mm_account_id(session: AsyncSession, user_id: uuid.UUID) -> uu
             await session.execute(
                 select(ConnectedAccount.id).where(
                     ConnectedAccount.user_id == user_id,
-                    ConnectedAccount.provider == "mattermost",
+                    ConnectedAccount.provider == AccountProvider.MATTERMOST,
                 )
             )
         )

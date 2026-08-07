@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from waggle.crypto import encrypt_token
 from waggle.models import AuditEvent, Card, ConnectedAccount, OutgoingPost, SyncLog, User
+from waggle.models.audit_event import AuditEventType
 from waggle.models.base import utcnow
 from waggle.models.outgoing_post import OutgoingState
 from waggle.services import account_service, audit_service, card_service, settings_service
@@ -240,8 +241,8 @@ async def test_settings_are_per_user(session, alice, bob):
 @pytest.mark.asyncio
 async def test_audit_events_carry_per_user_id(session, alice, bob):
     """Audit events emitted for alice have alice's user_id; bob's have bob's."""
-    await audit_service.emit_event(session, "data_export", user_id=alice.id)
-    await audit_service.emit_event(session, "data_export", user_id=bob.id)
+    await audit_service.emit_event(session, AuditEventType.DATA_EXPORT, user_id=alice.id)
+    await audit_service.emit_event(session, AuditEventType.DATA_EXPORT, user_id=bob.id)
     await session.flush()
 
     alice_events = (

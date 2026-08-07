@@ -21,6 +21,10 @@ class SyncStatus(StrEnum):
     ERROR = "error"
 
 
+class SyncProvider(StrEnum):
+    MATTERMOST = "mattermost"
+
+
 class SyncLog(Base):
     __tablename__ = "sync_logs"
 
@@ -49,7 +53,3 @@ class SyncLog(Base):
         index=True,
     )
     error_message: Mapped[str | None] = mapped_column(String(1000), nullable=True)
-
-
-class SyncProvider(StrEnum):
-    MATTERMOST = "mattermost"

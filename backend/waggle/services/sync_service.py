@@ -21,10 +21,10 @@ from ..integrations import (
 )
 from ..integrations.mattermost import MattermostError, MMChannel, MMPost
 from ..models import Card, ConnectedAccount, SyncLog
-from ..models.account import AccountStatus
+from ..models.account import AccountProvider, AccountStatus
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardSource, CardTrack
-from ..models.sync_log import SyncJobType, SyncStatus
+from ..models.sync_log import SyncJobType, SyncProvider, SyncStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 
@@ -78,7 +78,7 @@ def _sanitize_error(err: Exception) -> str:
 
 
 async def _begin_log(
-    session: AsyncSession, provider: str, job_type: SyncJobType, *, user_id: uuid.UUID
+    session: AsyncSession, provider: SyncProvider, job_type: SyncJobType, *, user_id: uuid.UUID
 ) -> SyncLog:
     entry = SyncLog(
         provider=provider, job_type=job_type, status=SyncStatus.SUCCESS, user_id=user_id
@@ -184,7 +184,7 @@ async def sync_mattermost(
     client = MattermostClient(base_url, token)
 
     log_entry = await _begin_log(
-        session, "mattermost", SyncJobType.SYNC_POLL, user_id=waggle_user_id
+        session, SyncProvider.MATTERMOST, SyncJobType.SYNC_POLL, user_id=waggle_user_id
     )
 
     try:
@@ -423,7 +423,7 @@ async def retry_cleanup(
     client = MattermostClient(base_url, token)
 
     log_entry = await _begin_log(
-        session, "mattermost", SyncJobType.UNSAVE_RETRY, user_id=waggle_user_id
+        session, SyncProvider.MATTERMOST, SyncJobType.UNSAVE_RETRY, user_id=waggle_user_id
     )
 
     now = utcnow()
@@ -514,7 +514,7 @@ async def run_full_cycle(session: AsyncSession, secret_key: str) -> list[SyncRes
     been migrated yet.
     """
     results: list[SyncResult] = []
-    mm_q = select(ConnectedAccount).where(ConnectedAccount.provider == "mattermost")
+    mm_q = select(ConnectedAccount).where(ConnectedAccount.provider == AccountProvider.MATTERMOST)
     accounts = list((await session.execute(mm_q)).scalars().all())
 
     for account in accounts:
@@ -535,14 +535,14 @@ async def run_provider_sync(
     synced independently and its outcome merged into the aggregate result.
     """
     agg = SyncResult(provider=provider)
-    if provider != "mattermost":
+    if provider != SyncProvider.MATTERMOST:
         agg.errors.append("unsupported provider")
         return agg
     q = (
         select(ConnectedAccount)
         .where(
             ConnectedAccount.user_id == user_id,
-            ConnectedAccount.provider == "mattermost",
+            ConnectedAccount.provider == AccountProvider.MATTERMOST,
         )
         .order_by(ConnectedAccount.created_at)
     )
