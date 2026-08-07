@@ -155,7 +155,6 @@ onUnmounted(() => {
   flex-direction: column;
   gap: var(--primitives-space-4);
   position: relative;
-  min-height: 140px;
   cursor: text;
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-sm);
@@ -172,7 +171,7 @@ onUnmounted(() => {
 }
 
 .wrapper :global(.ProseMirror) {
-  min-height: 120px;
+  min-height: var(--composer-workspace-min-height);
   outline: none;
   box-shadow: none;
   font-family: inherit;

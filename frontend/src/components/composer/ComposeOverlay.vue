@@ -627,6 +627,7 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
           <MessageEditor
             :value="content"
             :tasks="true"
+            min-height="var(--composer-workspace-min-height)"
             :account-id="accountId"
             :mention-fetch="mentionFetch"
             aria-label="Bericht"

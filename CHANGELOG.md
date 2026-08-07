@@ -46,6 +46,8 @@ gedocumenteerd.
 - Maak je een antwoord in een thread helemaal leeg, dan ruimt Waggle het concept
   op. Ook daar duurt het tien seconden: typ je binnen die tijd verder, dan blijft
   je concept gewoon staan.
+- Het venster opent met een ruimer schrijfvlak, even hoog als dat van notities.
+  Een antwoord in een thread groeit nog steeds mee met wat je typt.
 
 ### Voorwaarden en welkom
 

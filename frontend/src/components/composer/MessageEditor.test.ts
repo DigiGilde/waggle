@@ -93,6 +93,16 @@ describe('MessageEditor', () => {
     expect(withFetch.get('[data-testid="editor"]').attributes('data-extensions')).toBe('1');
   });
 
+  // The height is a CSS contract: the prop lands on the box as a custom
+  // property that only the .ProseMirror rule reads. No layout in happy-dom, so
+  // this guards the wiring, not the rendered height.
+  it('passes minHeight to the typing surface as a custom property', () => {
+    const dflt = mount(MessageEditor, { props: { value: '' } });
+    expect(dflt.element.getAttribute('style')).toContain('--editor-min-height: 3rem');
+    const roomy = mount(MessageEditor, { props: { value: '', minHeight: '120px' } });
+    expect(roomy.element.getAttribute('style')).toContain('--editor-min-height: 120px');
+  });
+
   it('exposes focus()', () => {
     const w = mount(MessageEditor, { props: { value: '' } });
     expect(typeof (w.vm as unknown as { focus: () => void }).focus).toBe('function');
