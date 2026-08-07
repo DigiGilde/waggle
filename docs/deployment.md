@@ -239,6 +239,105 @@ Dit raakt alleen JSON-strings die niets anders bevatten dan een tijdstip zonder
 offset; een waarde die al op `Z` of op `+02:00` eindigt blijft staan. Maak eerst
 een kopie van het bestand - het commando schrijft in-place.
 
+### CHECK-constraints op de waardelijsten: deze release is wél rolling-safe
+
+Revisie `bbb61972ff62` legt twaalf `CHECK`-constraints aan: tien op de kolommen
+met een gesloten waardelijst (`cards.track`, `cards.cleanup_status`,
+`outgoing_posts.state`, `outgoing_posts.cancellation_reason`,
+`outgoing_posts.channel_type`, `connected_accounts.status`,
+`sync_logs.job_type`, `sync_logs.status`, `settings.theme`,
+`audit_events.event_type`) en twee op de retentiekolommen in `settings`.
+
+**Dit is de eerste release in deze reeks waarvoor stop-then-start niet nodig
+is.** De twee secties hierboven eisten 0 replicas; deze niet. De reden is dat de
+revisie uitsluitend constraints toevoegt:
+
+- **Geen enkel kolomtype verandert.** Nagemeten: `information_schema.columns`
+  (type, lengte, nullability, alle tabellen) is byte-voor-byte gelijk op een
+  database op `555e7b0d2c46` en één op `bbb61972ff62`. De `length=`-pin in
+  `enum_column()` is precies wat dat garandeert; zonder die pin zou
+  SQLAlchemy de kolom laten krimpen naar de langste waarde en was het wél een
+  tabelherschrijving.
+- **Geen enkele kolom versmalt zijn toegestane verzameling.** Er is dus geen
+  waarde die het vorige image schreef en de nieuwe constraint weigert.
+  Nagemeten met de modellen van de merge-base tegen een database op deze head:
+  elke waarde die dat image kan schrijven is per kolom weggeschreven en werd
+  geaccepteerd, en teruglezen slaagt ook. Als controle daarop: dezelfde
+  merge-base-modellen die `track = 'rss'` proberen te schrijven worden wél
+  geweigerd met `CheckViolationError`, dus het slagen hierboven zegt iets.
+- `ALTER TABLE ... ADD CONSTRAINT` neemt wel een `ACCESS EXCLUSIVE`-lock, maar
+  herschrijft de tabel niet; hij scant hem één keer.
+
+#### Controle vooraf: geen rij buiten de waardelijst
+
+`ADD CONSTRAINT` faalt op een bestaande rij die niet voldoet, met
+`CheckViolationError`. Dat breekt `_ensure_schema()` af en daarmee het opstarten
+van de backend. Nagemeten op een wegwerpdatabase: de upgrade breekt af, en
+`alembic_version` blijft op de vorige revisie staan omdat Postgres DDL
+transactioneel is. Tel die rijen dus eerst.
+
+Zet eerst je `search_path`, om dezelfde reden als bij de controles hierboven:
+
+```sql
+SET search_path TO "<DATABASE_SCHEMA>";
+```
+
+```sql
+SELECT 'cards.track' AS col, count(*) AS bad FROM cards
+  WHERE track NOT IN ('inbox', 'reading_list')
+UNION ALL SELECT 'cards.cleanup_status', count(*) FROM cards
+  WHERE cleanup_status NOT IN ('not_applicable', 'pending', 'running', 'succeeded', 'failed')
+UNION ALL SELECT 'outgoing_posts.state', count(*) FROM outgoing_posts
+  WHERE state NOT IN ('draft', 'scheduled', 'sending', 'sent', 'cancelled', 'failed')
+UNION ALL SELECT 'outgoing_posts.cancellation_reason', count(*) FROM outgoing_posts
+  WHERE cancellation_reason NOT IN ('cancelled_by_user', 'thread_changed', 'token_expired',
+                                    'mm_failure', 'schedule_expired_during_import')
+UNION ALL SELECT 'outgoing_posts.channel_type', count(*) FROM outgoing_posts
+  WHERE channel_type NOT IN ('O', 'P', 'D', 'G')
+UNION ALL SELECT 'connected_accounts.status', count(*) FROM connected_accounts
+  WHERE status NOT IN ('ok', 'expired', 'error')
+UNION ALL SELECT 'sync_logs.job_type', count(*) FROM sync_logs
+  WHERE job_type NOT IN ('sync_poll', 'unsave_retry', 'manual_trigger')
+UNION ALL SELECT 'sync_logs.status', count(*) FROM sync_logs
+  WHERE status NOT IN ('success', 'error')
+UNION ALL SELECT 'settings.theme', count(*) FROM settings
+  WHERE theme NOT IN ('system', 'light', 'dark')
+UNION ALL SELECT 'audit_events.event_type', count(*) FROM audit_events
+  WHERE event_type NOT IN ('data_export', 'data_import_replace', 'data_import_merge',
+                           'account_login', 'account_logout', 'account_deleted',
+                           'terms_accepted', 'mm_token_connected', 'mm_token_removed',
+                           'outgoing_attachment_sent', 'outgoing_attachment_quota',
+                           'retention_purged')
+UNION ALL SELECT 'settings.retention_finished_posts_days', count(*) FROM settings
+  WHERE retention_finished_posts_days NOT IN (30, 90, 180, 365)
+UNION ALL SELECT 'settings.retention_completed_cards_days', count(*) FROM settings
+  WHERE retention_completed_cards_days NOT IN (30, 90, 180, 365);
+```
+
+**De query hoort 12 regels op te leveren, allemaal met `bad = 0`.** Krijg je er
+minder, dan zit je in het verkeerde schema; dat ziet er anders precies zo uit
+als "alles in orde".
+
+`NOT IN` levert `NULL` op voor een `NULL`-waarde, dus een lege
+`cancellation_reason`, `channel_type` of retentiekolom telt niet mee. Dat klopt:
+die kolommen zijn nullable en een `CHECK` die `NULL` oplevert geldt als voldaan.
+
+De query werkt in beide toestanden, geverifieerd op een draaiende database zowel
+vóór als na de migratie: er verandert geen kolomtype, dus er is geen versie van
+deze controle die maar in één van de twee bestaat.
+
+Is een telling niet nul, dan staat daar data die er nooit had mogen staan: geen
+enkele kolom versmalt in deze release, dus geen enkele waarde die de code ooit
+schreef wordt nu geweigerd. Ruim die rij op vóór je deployt.
+
+Twee kolommen verdienen extra aandacht, ook als je de migratie zou uitstellen:
+`cards.track` en `cards.cleanup_status`. Sinds deze release leest de applicatie
+ze door een `Enum`-type, en dat weigert een waarde buiten de verzameling **bij
+het lezen**. Eén afwijkende rij maakt die kaart dus onlaadbaar, een harde 500 op
+een kaart die de gebruiker gewoon ziet staan, en dat gebeurt al voordat de
+migratie draait. `cards.track` was sinds het eerste schema een onbegrensde
+`varchar(16)`, dus niets heeft dat ooit tegengehouden.
+
 ### ZAD auto-deploy (`deploy`-job in `release-and-deploy.yaml`)
 
 Deployen gebeurt **alleen** bij een CalVer-tag (een nieuwe versie). PR's draaien

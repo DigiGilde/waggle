@@ -12,9 +12,9 @@ gedocumenteerd.
   ze naast elkaar draaien, krijgt elke gebruiker foutmeldingen van de oude
   versie.
 - **Terugdraaien kan niet meer zodra de migratie is uitgevoerd.**
-- Draai de twee controlequery's uit `docs/deployment.md` vooraf (identifiers en
-  `cleanup_undo_state`). Vindt een van beide iets, ruim dat op vóór de deploy -
-  de migratie stopt er anders op.
+- Draai de drie controlequery's uit `docs/deployment.md` vooraf (identifiers,
+  `cleanup_undo_state` en de waardelijsten). Vindt een ervan iets, ruim dat op
+  vóór de deploy - de migratie stopt er anders op.
 - **Een export uit een oudere versie kan geweigerd worden bij het
   terugzetten.** Een bundel die op een SQLite-installatie is gemaakt bevat
   tijdstippen zonder tijdzone; de import weigert die nu met
@@ -165,6 +165,11 @@ gedocumenteerd.
 
 ### Onder de motorkap
 
+- De twaalf gesloten waardelijsten (kaartspoor, opruimstatus, status van
+  uitgaande post, thema, retentietermijn en zo verder) worden nu ook door de
+  database afgedwongen, niet alleen door de code.
+- `docs/deployment.md` heeft er een controle vooraf bij die per kolom telt
+  hoeveel rijen buiten de lijst vallen. De migratie stopt op zo'n rij.
 - Negen ongebruikte Python-pakketten uit het backend-image gehaald (50 -> 41).
   Ze telden wel mee in de kwetsbaarhedenscan, die een uitrol kan blokkeren op
   code die nooit draait. De beheercommando's `waggle generate-secrets` en

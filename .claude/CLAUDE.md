@@ -554,6 +554,38 @@ DB conventions:
   whitespace, so the cast back is lossy), and it can hold a NUL escape inside a
   string, which `jsonb` refuses - one Mattermost message containing it would
   otherwise be a permanent write failure.
+- **A closed value list goes through `enum_column()`** (`models/base.py`), with a
+  `StrEnum` next to the model as its only home. Both keyword arguments are
+  mandatory and neither is cosmetic. Without `values_callable` SQLAlchemy
+  persists the member *name*: the column ends up holding `'CANCELLED'` where
+  every reader expects `'cancelled'`. Without `length` it derives the width from
+  the longest value and *shrinks* the column (measured: `varchar(16)` to
+  `varchar(9)` on `outgoing_posts.state`), which is a type change and a table
+  rewrite, and it turns a rolling-safe release into a stop-then-start one.
+  Constraint names are `ck_<table>_<column>`.
+- **Those CHECKs are invisible to autogenerate and to the drift test, so the
+  revision is hand-written.** `Enum(create_constraint=True)` yields a
+  *type-bound* CheckConstraint and alembic filters exactly those out of its
+  comparison (`autogenerate/compare/check_constraints.py`, `not
+  sqla_compat._is_type_bound(ck)`). So `--autogenerate` emits nothing and
+  `test_migrated_schema_matches_the_models` stays green with no constraint in
+  any revision at all. What guards them is
+  `test_the_migrated_schema_carries_every_enum_check_constraint`, which queries
+  `pg_constraint` on a migrated schema by name; add the name there in the same
+  commit as the column. The filtering is one-sided, so that same drift test has
+  to exclude the type-bound names or it reports every one of them as "removed"
+  once a revision creates it.
+- **A hand-written `CheckConstraint` is the opposite case**: it is *not*
+  type-bound, so autogenerate does see it, and declaring one in the model
+  without its revision turns the drift test red. Declaration and revision land in
+  one commit. (`settings.retention_*` are the two: they stay `Integer`, because
+  `Enum(IntEnum)` renders `VARCHAR` and would change the wire contract to
+  `"90"`.)
+- **The database CHECK is the only guard on the write path.** Measured from
+  three sides: SQLAlchemy's `Enum` raises `LookupError` on *reading* an
+  out-of-set value, but accepts both an ORM write and a raw bind of one. So an
+  enum column with no CHECK blocks reads only, which is the worst combination -
+  one stray row makes the record unloadable while nothing stopped it going in.
 
 Running the tests locally:
 ```bash
