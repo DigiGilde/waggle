@@ -13,6 +13,7 @@ only serve as the connection to issue CREATE DATABASE over.
 
 import asyncio
 import os
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,7 @@ from alembic.util import sqla_compat
 from tests.conftest import test_schema_name as _schema_name
 from waggle.config import get_settings
 from waggle.models import Base
+from waggle.models.settings import RetentionDays
 
 # The revision under test, and the one it upgrades from.
 _BEFORE = "c1f0a7d92b41"
@@ -198,15 +200,17 @@ def test_upgrade_downgrade_upgrade_is_stable(migration_url):
     assert _schema(migration_url) == after_first_upgrade
 
 
-def _type_bound_check_names() -> set[str]:
-    """The CHECK names alembic's own comparator filters out of the metadata side.
+def _type_bound_checks() -> set[tuple[str, str]]:
+    """The (table, name) pairs alembic's comparator drops from the metadata side.
 
     Derived from the metadata with the same predicate alembic uses, so a new
     enum_column() lands here automatically and a hand-written CheckConstraint
-    (the two retention ones) never does.
+    (the two retention ones) never does. Keyed on the table as well as the name,
+    so a hand-written CHECK that happens to reuse a name on another table stays
+    in the comparison.
     """
     return {
-        ck.name
+        (table.name, ck.name)
         for table in Base.metadata.tables.values()
         for ck in table.constraints
         if isinstance(ck, sa.CheckConstraint) and sqla_compat._is_type_bound(ck)
@@ -233,16 +237,13 @@ def test_migrated_schema_matches_the_models(migration_url):
     """
     cfg = _alembic_config()
     command.upgrade(cfg, "head")
+    type_bound = _type_bound_checks()
+
+    def include(obj, name, type_, _reflected, _compare_to) -> bool:
+        return not (type_ == "check_constraint" and (obj.table.name, name) in type_bound)
 
     def diff(sync_conn) -> list:
-        context = MigrationContext.configure(
-            sync_conn,
-            opts={
-                "include_object": lambda _obj, name, type_, _reflected, _compare_to: not (
-                    type_ == "check_constraint" and name in _type_bound_check_names()
-                )
-            },
-        )
+        context = MigrationContext.configure(sync_conn, opts={"include_object": include})
         return list(compare_metadata(context, Base.metadata))
 
     diffs = _reflect(migration_url, lambda insp: diff(insp.bind))
@@ -893,33 +894,41 @@ def test_the_downgrade_puts_the_identifier_columns_back_to_varchar(migration_url
     assert not wrong, f"not back to varchar(36): {wrong}"
 
 
-_ENUM_CHECK_CONSTRAINTS = {
-    "ck_cards_track",
-    "ck_cards_cleanup_status",
-    "ck_outgoing_posts_state",
-    "ck_outgoing_posts_cancellation_reason",
-    "ck_outgoing_posts_channel_type",
-    "ck_connected_accounts_status",
-    "ck_sync_logs_job_type",
-    "ck_sync_logs_status",
-    "ck_settings_theme",
-    "ck_audit_events_event_type",
-    "ck_settings_retention_finished_posts_days",
-    "ck_settings_retention_completed_cards_days",
-}
+def _declared_check_names() -> set[str]:
+    """Every named CHECK the models declare, derived rather than retyped.
+
+    A hand-written list is only as good as the memory of whoever adds the next
+    enum column: convert one more column and a retyped list keeps passing while
+    nothing enforces the new constraint. Derived, a new `enum_column()` is
+    demanded here the moment it exists.
+    """
+    return {
+        ck.name
+        for table in Base.metadata.tables.values()
+        for ck in table.constraints
+        if isinstance(ck, sa.CheckConstraint) and isinstance(ck.name, str)
+    }
 
 
-async def _check_constraint_names(url: str) -> set[str]:
+# The one CHECK that predates this revision, so the one the downgrade keeps.
+_PRE_EXISTING_CHECK = "ck_outgoing_sendable_has_route"
+
+
+def _enum_revision_check_names() -> set[str]:
+    return _declared_check_names() - {_PRE_EXISTING_CHECK}
+
+
+async def _check_constraint_defs(url: str) -> dict[str, str]:
     engine = _migration_engine(url)
     try:
         async with engine.connect() as conn:
             rows = await conn.execute(
                 text(
-                    "SELECT conname FROM pg_constraint "
+                    "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
                     "WHERE contype = 'c' AND connamespace = current_schema()::regnamespace"
                 )
             )
-            return {r[0] for r in rows}
+            return dict(rows.all())
     finally:
         await engine.dispose()
 
@@ -935,10 +944,71 @@ def test_the_migrated_schema_carries_every_enum_check_constraint(migration_url):
     """
     command.upgrade(_alembic_config(), "head")
 
-    present = asyncio.run(_check_constraint_names(migration_url))
+    present = set(asyncio.run(_check_constraint_defs(migration_url)))
 
-    missing = _ENUM_CHECK_CONSTRAINTS - present
+    missing = _declared_check_names() - present
     assert not missing, f"the migrated schema is missing check constraints: {sorted(missing)}"
+
+
+def _values_in_constraintdef(condef: str) -> set[str]:
+    """The literals Postgres renders inside a CHECK's value list.
+
+    Written against what the catalog returns, not against what the revision
+    says: Postgres normalises `x IN ('a', 'b')` to
+    `((x)::text = ANY ((ARRAY['a'::character varying, ...])::text[]))`, and an
+    integer list to `ANY (ARRAY[30, 90, ...])`. Values come back as strings in
+    both cases so the two kinds compare the same way.
+    """
+    array = re.search(r"ARRAY\[([^\]]*)\]", condef)
+    if array is None:
+        return set()
+    values = set()
+    for element in array.group(1).split(","):
+        literal = re.sub(r"(::[a-z ]+)+$", "", element.strip()).strip()
+        if literal.startswith("'") and literal.endswith("'"):
+            literal = literal[1:-1].replace("''", "'")
+        values.add(literal)
+    return values
+
+
+def _expected_check_values() -> dict[str, set[str]]:
+    """Constraint name to the values the models say it should permit.
+
+    Read off the Enum types and off RetentionDays, so widening an enum changes
+    what this test demands without anyone editing the test.
+    """
+    expected = {
+        column.type.name: {str(v) for v in column.type.enums}
+        for table in Base.metadata.tables.values()
+        for column in table.columns
+        if isinstance(column.type, sa.Enum) and column.type.name
+    }
+    for column in ("retention_finished_posts_days", "retention_completed_cards_days"):
+        expected[f"ck_settings_{column}"] = {str(d.value) for d in RetentionDays}
+    return expected
+
+
+def test_the_migrated_check_constraints_list_the_current_enum_values(migration_url):
+    """Names are not enough: a constraint can exist and be stale.
+
+    Adding a member to an existing enum is far likelier than adding a column,
+    and it needs a revision of its own. Without this the model would accept
+    `track='archive'` while the database rejected the INSERT against a CHECK
+    still listing two values - a 500 on an ordinary user action.
+    """
+    command.upgrade(_alembic_config(), "head")
+
+    defs = asyncio.run(_check_constraint_defs(migration_url))
+    expected = _expected_check_values()
+    assert expected, "nothing to compare: the models declare no enum-backed CHECK"
+
+    stale = {
+        name: (sorted(values), sorted(_values_in_constraintdef(defs.get(name, ""))))
+        for name, values in expected.items()
+        if _values_in_constraintdef(defs.get(name, "")) != values
+    }
+
+    assert not stale, f"the migrated CHECKs no longer match the enums (want, got): {stale}"
 
 
 def test_the_downgrade_removes_every_enum_check_constraint(migration_url):
@@ -947,9 +1017,11 @@ def test_the_downgrade_removes_every_enum_check_constraint(migration_url):
     command.upgrade(cfg, "head")
     command.downgrade(cfg, _TEXT_AND_JSON)
 
-    present = asyncio.run(_check_constraint_names(migration_url))
+    present = set(asyncio.run(_check_constraint_defs(migration_url)))
 
-    assert not (_ENUM_CHECK_CONSTRAINTS & present), "the downgrade left check constraints behind"
+    left_behind = _enum_revision_check_names() & present
+    assert not left_behind, f"the downgrade left check constraints behind: {sorted(left_behind)}"
+    assert _PRE_EXISTING_CHECK in present, "the downgrade must keep the constraint it did not add"
 
 
 def test_the_migrated_check_rejects_a_value_outside_the_enum(migration_url):
@@ -1007,11 +1079,12 @@ def test_a_row_outside_the_enum_aborts_the_upgrade(migration_url):
 
     asyncio.run(seed())
 
-    with pytest.raises(Exception, match="ck_cards_track"):
+    with pytest.raises(sa.exc.IntegrityError, match="ck_cards_track"):
         command.upgrade(cfg, _ENUM_CHECKS)
 
     assert _alembic_version(migration_url) == _TEXT_AND_JSON
-    assert not (_ENUM_CHECK_CONSTRAINTS & asyncio.run(_check_constraint_names(migration_url)))
+    present = set(asyncio.run(_check_constraint_defs(migration_url)))
+    assert not (_enum_revision_check_names() & present)
 
 
 def test_migrations_run_inside_the_configured_schema(migration_url):
