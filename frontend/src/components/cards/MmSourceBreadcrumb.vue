@@ -95,22 +95,24 @@ onBeforeUnmount(removeListeners);
     <!-- Narrow screens: collapse server/team behind a "…" dropdown. Hidden on
          desktop via CSS. -->
     <template v-if="hiddenLevels.length">
-      <button
-        ref="triggerRef"
-        type="button"
-        :class="$style.moreCrumb"
-        :aria-expanded="showLevels"
-        aria-haspopup="menu"
-        aria-label="Toon volledig bron-pad"
-        @click.stop="showLevels = !showLevels"
-        @pointerdown.stop
-      >
-        <nldd-icon
-          name="ellipsis"
-          size="16"
-          aria-hidden="true"
-        />
-      </button>
+      <nldd-tooltip text="Toon volledig bron-pad">
+        <button
+          ref="triggerRef"
+          type="button"
+          :class="$style.moreCrumb"
+          :aria-expanded="showLevels"
+          aria-haspopup="menu"
+          aria-label="Toon volledig bron-pad"
+          @click.stop="showLevels = !showLevels"
+          @pointerdown.stop
+        >
+          <nldd-icon
+            name="ellipsis"
+            size="16"
+            aria-hidden="true"
+          />
+        </button>
+      </nldd-tooltip>
       <span
         :class="[$style.crumbSep, $style.moreSep]"
         aria-hidden="true"
