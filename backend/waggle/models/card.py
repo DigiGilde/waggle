@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     DateTime,
     Index,
     Integer,
@@ -11,7 +12,6 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import AccountFk, Base, UserFk, UuidPk, utcnow
@@ -45,7 +45,7 @@ class Card(Base):
     viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # JSON snapshot of (track, started_at, completed_at) taken before setting
     # completed_at so cancel_cleanup can restore. Replaces the old previous_status string.
-    cleanup_undo_state: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    cleanup_undo_state: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     cleanup_status: Mapped[str] = mapped_column(
         String(16), nullable=False, default="not_applicable"
     )
@@ -57,7 +57,7 @@ class Card(Base):
     cleanup_scheduled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    source_data: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    source_data: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
     thread_root_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

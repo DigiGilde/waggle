@@ -70,9 +70,10 @@ update commit de nieuwe pod zijn `upgrade head` terwijl de oude nog verkeer
 afhandelt. Voor een additieve migratie is dat prima. Verandert een migratie een
 **bestaand kolomtype**, dan is het de vraag: het oude image leest de database
 dan door zijn eigen, inmiddels onjuiste aannames heen. Of dat misgaat hangt van
-het type af - de jsonb-sectie hieronder is een geval waarin acht van de negen
-kolommen wél veilig zijn. Ga er dus niet vanuit dat elk typewijziging-verhaal
-hetzelfde loopt; zoek per migratie uit welke casts Postgres zelf toepast.
+het type af - de sectie over `cleanup_undo_state` hieronder is een geval waarin
+twee van de drie kolommen wél veilig zijn. Ga er dus niet vanuit dat elk
+typewijziging-verhaal hetzelfde loopt; zoek per migratie uit welke casts
+Postgres zelf toepast.
 
 De uuid-migratie is daar het voorbeeld van. Zodra de kolommen `uuid` zijn, leest
 het vorige image ze als `uuid`-objecten in `str`-velden: `GET /api/cards` geeft
@@ -129,44 +130,39 @@ deployt - anders loopt de backend vast bij het opstarten.
 Deze controle zegt alleen iets over de data. De stop-then-start hierboven blijft
 nodig ook als alles op nul staat.
 
-### JSON-kolommen naar `jsonb`: stop-then-start blijft nodig
+### `cleanup_undo_state` naar `json`: stop-then-start blijft nodig
 
-Deze release zet zeven kolommen om naar `jsonb` en twee kolommen van een
-onbegrensde `varchar` naar `text`. Acht van die negen zijn rolling-safe, één
-niet, en die ene beslist: **ook deze release gaat op 0 replicas voordat het
-nieuwe image start.**
+Deze release verandert drie kolomtypes. `cards.notes` en
+`outgoing_posts.content` gaan van een onbegrensde `varchar` naar `text`, en
+`cards.cleanup_undo_state` gaat van `varchar` naar `json`. Twee van die drie
+zijn rolling-safe, één niet, en die ene beslist: **ook deze release gaat op 0
+replicas voordat het nieuwe image start.** Dat is geen extra beperking - de
+uuid-migratie hierboven eiste die stop-then-start toch al.
 
-**Wel rolling-safe: de zes `json` naar `jsonb` en de twee `varchar` naar
-`text`.** Het oude model declareert die zes als generiek `JSON` en `notes` en
-`content` als (onbegrensde) `String`. Op de wire maakt de asyncpg-driver geen
-onderscheid tussen `json` en `jsonb`: beide komen als platte tekst binnen (het
-`jsonb`-versiebyte haalt de driver er al af), en SQLAlchemy doet er hetzelfde
-`json.loads`/`json.dumps` overheen ongeacht welk van de twee de kolom is.
-Schrijven werkt ook, maar niet omdat er geen cast in de SQL staat: SQLAlchemy's
-`JSON`-type zet er wel degelijk één (`$n::JSON`). Het werkt omdat `json` naar
-`jsonb` als *assignment cast* in `pg_cast` staat, dus Postgres past hem vanzelf
-toe. Om dezelfde reden werkt `varchar` tegen een `text`-kolom: dat is zelfs een
-*implicit* cast. Dat de twee op de schijf hetzelfde zijn helpt hier niet - het
-gaat om wat `pg_cast` toestaat.
+**Wel rolling-safe: `notes` en `content` naar `text`.** Het oude model
+declareert beide als een onbegrensde `String`, dus de parameter compileert naar
+`$n::VARCHAR`. `pg_cast` bevat `varchar` naar `text` als *implicit* cast, dus
+Postgres past hem vanzelf toe. Nagemeten met de modellen van de merge-base
+tegen een database op deze branch: een `UPDATE` van `notes` slaagt gewoon. Dat
+de twee op de schijf hetzelfde zijn helpt hier niet - het gaat om wat `pg_cast`
+toestaat.
 
-**Niet rolling-safe: `cards.cleanup_undo_state`.** Die ging van `varchar` naar
-`jsonb`, en dat is een ander verhaal dan de zes hierboven. Het oude model
-declareert de kolom als `String`; SQLAlchemy's `AsyncpgString` zet
-`render_bind_cast = True`, dus die parameter compileert naar `$n::VARCHAR`. En
-`pg_cast` bevat wél `json` naar `jsonb`, maar géén `varchar` naar `jsonb`.
-Postgres weigert dus:
+**Niet rolling-safe: `cards.cleanup_undo_state`.** Het oude model declareert de
+kolom als `String`; SQLAlchemy's `AsyncpgString` zet `render_bind_cast = True`,
+dus die parameter compileert óók naar `$n::VARCHAR`. En `pg_cast` kent maar twee
+casts die op `json` of `jsonb` uitkomen - `json` naar `jsonb` en omgekeerd,
+beide *assignment* - dus geen `varchar` naar `json`. Postgres weigert:
 
 ```
-column "cleanup_undo_state" is of type jsonb but expression is of type character varying
+column "cleanup_undo_state" is of type json but expression is of type character varying
 ```
 
-Nagemeten met de modellen van de merge-base (`git archive 18b9f6d
-backend/waggle/models`) tegen een database op deze branch:
+Nagemeten met dezelfde merge-base-modellen:
 
 - **INSERT van een kaart faalt**, ook een kaart die de kolom niet aanraakt: de
-  ORM schrijft altijd de volledige kolomlijst, dus `$12::VARCHAR` zit er sowieso
-  in. Tijdens een rolling window betekent dat: elke sync-tick die een nieuw
-  Mattermost-bericht opslaat faalt, voor elke gebruiker.
+  ORM schrijft altijd de volledige kolomlijst, dus de `::VARCHAR`-bind zit er
+  sowieso in. Tijdens een rolling window betekent dat: elke sync-tick die een
+  nieuw Mattermost-bericht opslaat faalt, voor elke gebruiker.
 - **UPDATE van de kolom faalt** met dezelfde fout.
 - **Lezen faalt stil, en herstelt verkeerd**: de driver geeft nu een `dict`, de
   oude `json.loads(...)` daarop gooit een `TypeError`, en de oude code slikt die
@@ -175,86 +171,51 @@ backend/waggle/models`) tegen een database op deze branch:
   `started_at` en `completed_at`. Een gelezen leeslijst-kaart komt zo in de
   inbox terug.
 
-**Tweede, losstaande reden.** `ALTER TABLE cards ALTER COLUMN ... TYPE jsonb`
+**Tweede, losstaande reden.** `ALTER TABLE cards ALTER COLUMN ... TYPE json`
 neemt een `ACCESS EXCLUSIVE`-lock en herschrijft de tabel, en niets zet een
-`lock_timeout` (de `command.upgrade` in `waggle/sync_runner.py`, `_run_migrations`).
-Bij een rolling update sluit de
-migratie aan in de rij achter de openstaande transacties van de oude pod, en
-blokkeert intussen *alle* toegang tot `cards`. Ook zonder de cast-fout hierboven
-zou een rolling update dus geen goed idee zijn.
+`lock_timeout` (de `command.upgrade` in `waggle/sync_runner.py`,
+`_run_migrations`). Bij een rolling update sluit de migratie aan in de rij
+achter de openstaande transacties van de oude pod, en blokkeert intussen *alle*
+toegang tot `cards`. Ook zonder de cast-fout hierboven zou een rolling update
+dus geen goed idee zijn. De twee `text`-wijzigingen herschrijven de tabel niet.
 
 Dus: backend op **0 replicas**, wachten tot de oude pod weg is, dan pas het
 nieuwe image starten - net als bij de uuid-migratie hierboven.
 
-#### Controle vooraf: alle zeven kolommen bevatten `jsonb`-geldige JSON
+#### Controle vooraf: `cleanup_undo_state` bevat geldige JSON
 
-Zet ook hier eerst je `search_path`, om dezelfde reden als bij de uuid-controle
-hierboven: in het verkeerde schema kijkt de query naar de verkeerde tabellen.
-Deze controle faalt wel luidruchtig (een niet-bestaande tabel geeft een fout,
-geen lege regel), maar goed gericht kijken kost niets.
+Eén kolom, één vraag. De zes bestaande `json`-kolommen (`cards.source_data`,
+`audit_events.detail_json`, `connected_accounts.meta`, `outgoing_posts.files`,
+`outgoing_posts.thread_baseline`, `settings.hints_seen`) veranderen niet en
+hoeven dus niet gecontroleerd te worden. `cleanup_undo_state` wel: die was een
+`varchar` die toevallig `json.dumps`-uitvoer ontving, dus niets garandeerde dat
+er geldige JSON in staat. De cast controleert dat alsnog, en breekt de migratie
+af op de eerste rij die niet deugt - en daarmee `_ensure_schema()`, en daarmee
+het opstarten van de backend.
+
+Zet eerst je `search_path`, om dezelfde reden als bij de uuid-controle
+hierboven: in het verkeerde schema kijkt de query naar de verkeerde tabel.
 
 ```sql
 SET search_path TO "<DATABASE_SCHEMA>";
 ```
 
-Controleer daarna alle zeven, niet alleen `cleanup_undo_state`. Een `json`-kolom
-garandeert geldige *syntaxis*, en dat is niet hetzelfde als castbaar naar
-`jsonb`: `jsonb` bewaart strings als `text`, en Postgres-`text` kan geen NUL
-bevatten. Een `\u0000` in een string wordt door `json` geaccepteerd en door
-`jsonb` geweigerd:
-
-```
-INSERT INTO nultest VALUES ('{"m": "a\u0000b"}');   -- json-kolom: INSERT 0 1
-ALTER TABLE nultest ALTER COLUMN j TYPE jsonb USING j::jsonb;
-ERROR:  unsupported Unicode escape sequence
-DETAIL:  \u0000 cannot be converted to text.
-```
-
-Dat is bereikbaar: `sync_service._mm_card_source_data` zet de berichttekst, de
-kanaal- en teamnaam en de bijlagenamen uit Mattermost rechtstreeks in
-`cards.source_data`. Eén zo'n rij breekt de migratie af, daarmee
-`_ensure_schema()`, en daarmee start de backend niet op.
-
 ```sql
-SELECT 'cards.cleanup_undo_state' AS col, count(*) AS bad FROM cards
-  WHERE cleanup_undo_state IS NOT NULL
-    AND NOT pg_input_is_valid(cleanup_undo_state::text, 'jsonb')
-UNION ALL SELECT 'cards.source_data', count(*) FROM cards
-  WHERE source_data IS NOT NULL
-    AND NOT pg_input_is_valid(source_data::text, 'jsonb')
-UNION ALL SELECT 'audit_events.detail_json', count(*) FROM audit_events
-  WHERE detail_json IS NOT NULL
-    AND NOT pg_input_is_valid(detail_json::text, 'jsonb')
-UNION ALL SELECT 'connected_accounts.meta', count(*) FROM connected_accounts
-  WHERE meta IS NOT NULL
-    AND NOT pg_input_is_valid(meta::text, 'jsonb')
-UNION ALL SELECT 'outgoing_posts.files', count(*) FROM outgoing_posts
-  WHERE files IS NOT NULL
-    AND NOT pg_input_is_valid(files::text, 'jsonb')
-UNION ALL SELECT 'outgoing_posts.thread_baseline', count(*) FROM outgoing_posts
-  WHERE thread_baseline IS NOT NULL
-    AND NOT pg_input_is_valid(thread_baseline::text, 'jsonb')
-UNION ALL SELECT 'settings.hints_seen', count(*) FROM settings
-  WHERE hints_seen IS NOT NULL
-    AND NOT pg_input_is_valid(hints_seen::text, 'jsonb');
+SELECT count(*) AS bad FROM cards
+WHERE cleanup_undo_state IS NOT NULL
+  AND NOT pg_input_is_valid(cleanup_undo_state::text, 'json');
 ```
 
-Elke regel hoort `bad = 0` te melden. `pg_input_is_valid` (Postgres 16 en later)
+Dit hoort `bad = 0` te melden. `pg_input_is_valid` (Postgres 16 en later)
 beantwoordt precies de vraag die de cast straks stelt - anders dan een regex op
-het eerste teken, die `{oops` zou doorlaten. Geverifieerd op de draaiende
-database: `{"track":"inbox"}` en `[1,2]` zijn geldig, `not json`, `{oops` en de
-`\u0000`-rij hierboven niet. De `::text`-cast is er zodat deze query blijft
-werken nadat de migratie al gedraaid heeft: de kolommen zijn dan al `jsonb`, en
-zonder cast bestaat de functie-aanroep dan niet meer.
+het eerste teken, die `{oops` zou doorlaten. De `::text`-cast staat er zodat de
+query in beide toestanden werkt: geverifieerd op de draaiende database, zowel
+vóór de migratie (kolom nog `varchar`) als erna (kolom `json`). Zonder die cast
+bestaat de functie-aanroep in één van de twee niet.
 
-Is een telling niet nul, bekijk dan de rij. Voor `cleanup_undo_state` mag je hem
-op `NULL` zetten - die kolom bevat alleen een momentopname voor het
-tien-seconden-ongedaan-maken-venster, dus dat verlies is onschadelijk. Voor de
-andere zes moet de inhoud gerepareerd worden.
-
-**Gevolg na de migratie:** deze kolommen kunnen een `\u0000` daarna ook niet
-meer *opslaan*. Een Mattermost-bericht met een NUL erin verandert een
-kaart-sync die eerst gewoon slaagde in een blijvende schrijffout.
+Is de telling niet nul, bekijk dan de rij. Je mag hem op `NULL` zetten: de kolom
+bevat alleen een momentopname voor het tien-seconden-ongedaan-maken-venster, dus
+dat verlies is onschadelijk.
 
 #### Een oudere export terugzetten: tijdstippen hebben een `Z` nodig
 

@@ -13,11 +13,8 @@ gedocumenteerd.
   versie.
 - **Terugdraaien kan niet meer zodra de migratie is uitgevoerd.**
 - Draai de twee controlequery's uit `docs/deployment.md` vooraf (identifiers en
-  JSON-kolommen). Vindt een van beide iets, ruim dat op vóór de deploy - de
-  migratie stopt er anders op.
-- **Een Mattermost-bericht met een NUL-teken erin blokkeert voortaan de sync van
-  die kaart.** `jsonb` kan zo'n teken niet opslaan waar de oude `json`-kolom dat
-  wel deed.
+  `cleanup_undo_state`). Vindt een van beide iets, ruim dat op vóór de deploy -
+  de migratie stopt er anders op.
 - **Een export uit een oudere versie kan geweigerd worden bij het
   terugzetten.** Een bundel die op een SQLite-installatie is gemaakt bevat
   tijdstippen zonder tijdzone; de import weigert die nu met
@@ -205,9 +202,9 @@ gedocumenteerd.
   backend en database, zodat ze elkaars data niet zien. Lokaal 76s -> 25s.
 - Identifiers zijn nu echte UUID's in plaats van tekst die er zo uitziet: de
   database controleert ze, vergelijkt ze sneller en slaat ze half zo groot op.
-- JSON-kolommen staan nu als `jsonb` in de database: ontleed opgeslagen in
-  plaats van als tekst, sneller te lezen en te indexeren. De ongedaan-maken-
-  momentopname van een kaart was tekst met JSON erin en is nu ook echt JSON.
+- De ongedaan-maken-momentopname van een kaart was tekst met JSON erin en is nu
+  een echte JSON-kolom, zodat de database de inhoud bewaakt in plaats van elke
+  lezer en schrijver apart.
 - Alle vensters (opstellen, kaartdetail, herstelcode, sneltoetsen) delen nu één
   `Modal`-component: overlay, focus-trap, scroll-lock, Escape, header en breedte
   zitten op één plek in plaats van in vier eigen kopieën. De omkaderde-veld-stijl

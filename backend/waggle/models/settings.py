@@ -3,8 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Uuid, text
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, utcnow
@@ -26,7 +25,7 @@ class SettingsRow(Base):
     # Reassign a new list to mutate: SQLAlchemy does not track in-place changes to
     # a JSON column, so .append() is silently lost.
     hints_seen: Mapped[list[str]] = mapped_column(
-        JSONB, nullable=False, default=list, server_default=text("'[]'")
+        JSON, nullable=False, default=list, server_default=text("'[]'")
     )
     # NULL means: do not clean up this category. New rows opt in at 90 days;
     # the migration switches existing accounts off so nothing vanishes on deploy.

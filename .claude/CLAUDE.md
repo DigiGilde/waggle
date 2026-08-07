@@ -542,13 +542,18 @@ DB conventions:
   no `postgresql_using`. Drop the constraints, cast, recreate - in one
   transaction, which Postgres gives you for free since its DDL is
   transactional.
-- **A JSON column is `JSONB`, not `JSON`.** `JSON` stores the document as
-  written and reparses it on every read. Use `JSON` only if you need the
-  original bytes back, which nothing here does. Note the cast is not fully
-  reversible: jsonb drops duplicate object keys and does not preserve key
-  order or whitespace. Array order is preserved. And `jsonb` cannot hold a
-  `\u0000` in a string where `json` could, so a Mattermost message containing
-  one now fails the write instead of storing it.
+- **A JSON column is `JSON` here, not `JSONB`.** Waggle reads every JSON column
+  whole and parses it in Python; nothing filters or indexes on JSON contents in
+  SQL. `json` wins on exactly that pattern. Measured on 50k rows of a
+  `cards.source_data`-shaped payload: whole-column SELECT 15-17 ms (`json`) vs
+  87-90 ms (`jsonb`), INSERT of all 50k 136 ms vs 172 ms, same 39 MB on disk.
+  `jsonb` only wins where Postgres itself does the work: `WHERE doc->>'author'
+  = ...` is 6.5 ms vs 18 ms. Reach for `jsonb` when you add such a query, not
+  before. Two more things `json` gives you: it stores the document as written
+  (`jsonb` drops duplicate object keys and does not preserve key order or
+  whitespace, so the cast back is lossy), and it can hold a NUL escape inside a
+  string, which `jsonb` refuses - one Mattermost message containing it would
+  otherwise be a permanent write failure.
 
 Running the tests locally:
 ```bash

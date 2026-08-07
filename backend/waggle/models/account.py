@@ -3,8 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Integer, LargeBinary, String, UniqueConstraint
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy import JSON, DateTime, Integer, LargeBinary, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base, UserFk, UuidPk, utcnow
@@ -30,7 +29,7 @@ class ConnectedAccount(Base):
     # column index instead of a JSON-expression index.
     base_url: Mapped[str] = mapped_column(String(512), nullable=False)
     token_encrypted: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    meta: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    meta: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
     status_detail: Mapped[str | None] = mapped_column(String(500), nullable=True)
     last_verified_at: Mapped[datetime | None] = mapped_column(
