@@ -28,6 +28,7 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
+from alembic.util import sqla_compat
 from tests.conftest import test_schema_name as _schema_name
 from waggle.config import get_settings
 from waggle.models import Base
@@ -38,6 +39,7 @@ _COMPOSITE_FKS = "d9126cb3b4d3"
 _BEFORE_UUID = "30a858a07271"
 _BEFORE_TEXT_AND_JSON = "cfd9907438fe"
 _TEXT_AND_JSON = "555e7b0d2c46"
+_ENUM_CHECKS = "bbb61972ff62"
 
 
 def _with_database(url: str, name: str) -> str:
@@ -196,6 +198,21 @@ def test_upgrade_downgrade_upgrade_is_stable(migration_url):
     assert _schema(migration_url) == after_first_upgrade
 
 
+def _type_bound_check_names() -> set[str]:
+    """The CHECK names alembic's own comparator filters out of the metadata side.
+
+    Derived from the metadata with the same predicate alembic uses, so a new
+    enum_column() lands here automatically and a hand-written CheckConstraint
+    (the two retention ones) never does.
+    """
+    return {
+        ck.name
+        for table in Base.metadata.tables.values()
+        for ck in table.constraints
+        if isinstance(ck, sa.CheckConstraint) and sqla_compat._is_type_bound(ck)
+    }
+
+
 def test_migrated_schema_matches_the_models(migration_url):
     """`upgrade head` produces exactly the schema the models declare.
 
@@ -207,12 +224,25 @@ def test_migrated_schema_matches_the_models(migration_url):
     unique constraint, an index, or a foreign key - and a composite FK whose parent
     lacks the matching unique key is perfectly valid DDL that simply rejects every
     INSERT. That is the kind of thing that only surfaces in production.
+
+    The CHECKs that `enum_column()` produces are excluded, because alembic drops
+    them from the metadata side of the comparison but not from the reflected
+    side: leaving them in would report every one of them as "removed" the moment
+    a revision creates it. That blindness is exactly why
+    test_the_migrated_schema_carries_every_enum_check_constraint exists.
     """
     cfg = _alembic_config()
     command.upgrade(cfg, "head")
 
     def diff(sync_conn) -> list:
-        context = MigrationContext.configure(sync_conn)
+        context = MigrationContext.configure(
+            sync_conn,
+            opts={
+                "include_object": lambda _obj, name, type_, _reflected, _compare_to: not (
+                    type_ == "check_constraint" and name in _type_bound_check_names()
+                )
+            },
+        )
         return list(compare_metadata(context, Base.metadata))
 
     diffs = _reflect(migration_url, lambda insp: diff(insp.bind))
@@ -861,6 +891,127 @@ def test_the_downgrade_puts_the_identifier_columns_back_to_varchar(migration_url
     wrong = {k: types.get(k) for k in _UUID_COLUMNS if types.get(k) != ("character varying", 36)}
 
     assert not wrong, f"not back to varchar(36): {wrong}"
+
+
+_ENUM_CHECK_CONSTRAINTS = {
+    "ck_cards_track",
+    "ck_cards_cleanup_status",
+    "ck_outgoing_posts_state",
+    "ck_outgoing_posts_cancellation_reason",
+    "ck_outgoing_posts_channel_type",
+    "ck_connected_accounts_status",
+    "ck_sync_logs_job_type",
+    "ck_sync_logs_status",
+    "ck_settings_theme",
+    "ck_audit_events_event_type",
+    "ck_settings_retention_finished_posts_days",
+    "ck_settings_retention_completed_cards_days",
+}
+
+
+async def _check_constraint_names(url: str) -> set[str]:
+    engine = _migration_engine(url)
+    try:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT conname FROM pg_constraint "
+                    "WHERE contype = 'c' AND connamespace = current_schema()::regnamespace"
+                )
+            )
+            return {r[0] for r in rows}
+    finally:
+        await engine.dispose()
+
+
+def test_the_migrated_schema_carries_every_enum_check_constraint(migration_url):
+    """The value lists are enforced by the database, not only by the models.
+
+    Ten of these come from `enum_column()`, which yields a *type-bound*
+    CheckConstraint. Alembic filters exactly those out of its autogenerate
+    comparison, so `test_migrated_schema_matches_the_models` above stays green
+    with none of them in any revision - measured, not assumed. A catalog query
+    is the only thing that sees the gap.
+    """
+    command.upgrade(_alembic_config(), "head")
+
+    present = asyncio.run(_check_constraint_names(migration_url))
+
+    missing = _ENUM_CHECK_CONSTRAINTS - present
+    assert not missing, f"the migrated schema is missing check constraints: {sorted(missing)}"
+
+
+def test_the_downgrade_removes_every_enum_check_constraint(migration_url):
+    """A revision that adds constraints it cannot drop is not reversible."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+    command.downgrade(cfg, _TEXT_AND_JSON)
+
+    present = asyncio.run(_check_constraint_names(migration_url))
+
+    assert not (_ENUM_CHECK_CONSTRAINTS & present), "the downgrade left check constraints behind"
+
+
+def test_the_migrated_check_rejects_a_value_outside_the_enum(migration_url):
+    """The CHECK is the only guard on the write path: SQLAlchemy's Enum
+    validates on read, and binds a raw out-of-set string without complaint."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, "head")
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    users, accounts, cards, _outgoing = _seed_tables()
+
+    async def exercise() -> bool:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(users.insert(), _user_row("u-a", now))
+                await conn.execute(accounts.insert(), _account_row("a", now))
+        finally:
+            await engine.dispose()
+
+        engine2 = _migration_engine(migration_url)
+        try:
+            async with engine2.begin() as conn:
+                row = _card_row("card-bad", "u-a", "acc-a", now) | {"track": "rss"}
+                try:
+                    await conn.execute(cards.insert(), row)
+                except sa.exc.IntegrityError:
+                    return True
+                return False
+        finally:
+            await engine2.dispose()
+
+    assert asyncio.run(exercise()), "a track outside the enum must violate the migrated CHECK"
+
+
+def test_a_row_outside_the_enum_aborts_the_upgrade(migration_url):
+    """ADD CONSTRAINT fails on non-conforming rows, which aborts `_ensure_schema()`
+    and thereby the boot. That is why docs/deployment.md carries a pre-deploy
+    count. Postgres DDL is transactional, so alembic_version stays put."""
+    cfg = _alembic_config()
+    command.upgrade(cfg, _TEXT_AND_JSON)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
+    users, accounts, cards, _outgoing = _seed_tables()
+
+    async def seed() -> None:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(users.insert(), _user_row("u-a", now))
+                await conn.execute(accounts.insert(), _account_row("a", now))
+                await conn.execute(
+                    cards.insert(), _card_row("card-bad", "u-a", "acc-a", now) | {"track": "rss"}
+                )
+        finally:
+            await engine.dispose()
+
+    asyncio.run(seed())
+
+    with pytest.raises(Exception, match="ck_cards_track"):
+        command.upgrade(cfg, _ENUM_CHECKS)
+
+    assert _alembic_version(migration_url) == _TEXT_AND_JSON
+    assert not (_ENUM_CHECK_CONSTRAINTS & asyncio.run(_check_constraint_names(migration_url)))
 
 
 def test_migrations_run_inside_the_configured_schema(migration_url):

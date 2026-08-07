@@ -7,6 +7,7 @@ from enum import IntEnum, StrEnum
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -34,8 +35,20 @@ class Theme(StrEnum):
     DARK = "dark"
 
 
+def _retention_check(column: str) -> CheckConstraint:
+    """The retention columns are Integer, so `enum_column()` cannot carry them:
+    Enum(IntEnum) renders VARCHAR and would change the wire contract to "90"."""
+    allowed = ", ".join(str(d.value) for d in RetentionDays)
+    return CheckConstraint(f"{column} IN ({allowed})", name=f"ck_settings_{column}")
+
+
 class SettingsRow(Base):
     __tablename__ = "settings"
+    # NULL means "off", and a CHECK that evaluates to NULL counts as satisfied.
+    __table_args__ = (
+        _retention_check("retention_finished_posts_days"),
+        _retention_check("retention_completed_cards_days"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(),

@@ -13,6 +13,7 @@ indirection to prove. Same reason `sync_logs.provider` has no case below.
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from waggle.models.account import AccountStatus, ConnectedAccount
 from waggle.models.audit_event import AuditEvent, AuditEventType
@@ -133,3 +134,35 @@ async def test_audit_event_type_stores_the_value_not_the_name(session, user_id):
         {"id": event.id},
     )
     assert raw.scalar() == "data_export"
+
+
+async def test_retention_days_allows_null(session, user_id):
+    """NULL means "do not clean up this category", and a CHECK that evaluates to
+    NULL counts as satisfied."""
+    row = SettingsRow(user_id=user_id)
+    session.add(row)
+    await session.flush()
+
+    # Assigning None on the constructor would be overwritten by the column
+    # default of 90; switching cleanup off is an update, as it is in the API.
+    row.retention_finished_posts_days = None
+    row.retention_completed_cards_days = None
+    await session.flush()
+
+    raw = await session.execute(
+        text("SELECT retention_finished_posts_days FROM settings WHERE user_id = :id"),
+        {"id": row.user_id},
+    )
+    assert raw.scalar() is None
+
+
+@pytest.mark.parametrize(
+    "column",
+    ["retention_finished_posts_days", "retention_completed_cards_days"],
+)
+async def test_retention_days_rejects_a_value_outside_the_set(session, user_id, column):
+    row = SettingsRow(user_id=user_id, **{column: 45})
+    session.add(row)
+
+    with pytest.raises(IntegrityError):
+        await session.flush()
