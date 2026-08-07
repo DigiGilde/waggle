@@ -189,16 +189,6 @@ async def test_resolve_mentions_other_users_card_404(
 
 
 @pytest.mark.asyncio
-async def test_resolve_mentions_non_mm_card_400(logged_in_client: AsyncClient, session, user_id):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, source="rss", source_data={})
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice"}
-    )
-    assert r.status_code == 400
-
-
-@pytest.mark.asyncio
 async def test_resolve_mentions_missing_channel_id_400(
     logged_in_client: AsyncClient, session, user_id
 ):

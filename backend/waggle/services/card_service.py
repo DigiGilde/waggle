@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Card
 from ..models.base import utcnow
+from ..models.card import CardCleanupStatus, CardTrack
 
 # Window during which the user can undo the cleanup before the MM unsave is
 # actually fired. Keep this synced with the frontend toast duration.
@@ -239,7 +240,7 @@ async def patch_card(
     was_unread_on_reading_list = card.track == "reading_list" and card.completed_at is None
 
     if new_track is not None:
-        card.track = new_track
+        card.track = CardTrack(new_track)
     if new_position is not None:
         card.position = new_position
     if started_at_set:
@@ -267,7 +268,7 @@ async def patch_card(
             "started_at": card.started_at.isoformat() if card.started_at else None,
         }
         card.cleanup_undo_state = pre_snap
-        card.cleanup_status = "pending"
+        card.cleanup_status = CardCleanupStatus.PENDING
         card.cleanup_attempts = 0
         card.cleanup_last_attempt_at = None
         card.cleanup_last_error = None
@@ -287,7 +288,7 @@ async def patch_card(
             "was_reading_list_unread": True,
         }
         card.cleanup_undo_state = pre_snap
-        card.cleanup_status = "pending"
+        card.cleanup_status = CardCleanupStatus.PENDING
         card.cleanup_attempts = 0
         card.cleanup_last_attempt_at = None
         card.cleanup_last_error = None
@@ -311,7 +312,7 @@ async def patch_card(
             card.source_data = data
         card.cleanup_scheduled_at = None
         if card.cleanup_status == "pending":
-            card.cleanup_status = "not_applicable"
+            card.cleanup_status = CardCleanupStatus.NOT_APPLICABLE
             card.cleanup_attempts = 0
             card.cleanup_last_attempt_at = None
             card.cleanup_last_error = None
@@ -323,7 +324,7 @@ async def patch_card(
             card.source_data = data
         card.cleanup_scheduled_at = None
         if card.cleanup_status == "pending":
-            card.cleanup_status = "not_applicable"
+            card.cleanup_status = CardCleanupStatus.NOT_APPLICABLE
             card.cleanup_attempts = 0
             card.cleanup_last_attempt_at = None
             card.cleanup_last_error = None
@@ -377,7 +378,7 @@ async def cancel_cleanup(
         card.completed_at = None
 
     card.cleanup_undo_state = None
-    card.cleanup_status = "not_applicable"
+    card.cleanup_status = CardCleanupStatus.NOT_APPLICABLE
     card.cleanup_attempts = 0
     card.cleanup_last_attempt_at = None
     card.cleanup_last_error = None
@@ -397,7 +398,7 @@ async def retry_cleanup(
         return None
     if card.source != "mattermost" or card.completed_at is None or card.track != "inbox":
         return card
-    card.cleanup_status = "pending"
+    card.cleanup_status = CardCleanupStatus.PENDING
     card.cleanup_attempts = 0
     card.cleanup_last_attempt_at = None
     card.cleanup_last_error = None

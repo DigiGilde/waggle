@@ -26,6 +26,7 @@ from ..integrations import MattermostClient, MattermostTokenInvalidError
 from ..integrations.mattermost import MattermostError
 from ..models import Card, ConnectedAccount, OutgoingPost, SettingsRow
 from ..models.base import utcnow
+from ..models.card import CardCleanupStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import (
     account_service,
@@ -93,7 +94,7 @@ async def _process_due_cards() -> None:
             return
         ready_ids = [c.id for c in ready]
         for card in ready:
-            card.cleanup_status = "running"
+            card.cleanup_status = CardCleanupStatus.RUNNING
             card.updated_at = utcnow()
         # session_scope commits on context exit.
 
@@ -122,7 +123,7 @@ async def _process_one_with_account(card_id: uuid.UUID, secret: str) -> None:
         async with session_scope() as s:
             card = await s.get(Card, card_id)
             if card is not None and card.cleanup_status == "running":
-                card.cleanup_status = "failed"
+                card.cleanup_status = CardCleanupStatus.FAILED
                 card.cleanup_last_error = "no MM account"
                 card.cleanup_last_attempt_at = utcnow()
                 card.updated_at = utcnow()
@@ -176,7 +177,7 @@ async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id:
                 )
             card = await s.get(Card, card_id)
             if card is not None and card.cleanup_status == "running":
-                card.cleanup_status = "pending"
+                card.cleanup_status = CardCleanupStatus.PENDING
                 # Schedule a far-future tick so the 2s loop doesn't hammer
                 # while the account is broken; the user-driven reconnect
                 # flow re-arms scheduled_at via retry_cleanup or a fresh
@@ -198,12 +199,12 @@ async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id:
             if card.cleanup_attempts >= 8:
                 # Give up. The user can restart via the existing retry-cleanup
                 # endpoint.
-                card.cleanup_status = "failed"
+                card.cleanup_status = CardCleanupStatus.FAILED
                 card.cleanup_scheduled_at = None
             else:
                 # Back to pending with exponential backoff.
                 backoff_min = min(2**card.cleanup_attempts, 240)
-                card.cleanup_status = "pending"
+                card.cleanup_status = CardCleanupStatus.PENDING
                 card.cleanup_scheduled_at = utcnow() + timedelta(minutes=backoff_min)
             card.updated_at = utcnow()
         return
@@ -215,7 +216,7 @@ async def _process_one(client: MattermostClient, card_id: uuid.UUID, mm_user_id:
             return
         # Even if a parallel retry pushed the card back to pending in the
         # meantime, the unsave succeeded - settle on succeeded.
-        card.cleanup_status = "succeeded"
+        card.cleanup_status = CardCleanupStatus.SUCCEEDED
         card.cleanup_last_error = None
         card.cleanup_last_attempt_at = utcnow()
         card.cleanup_scheduled_at = None

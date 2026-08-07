@@ -22,6 +22,7 @@ from ..integrations import (
 from ..integrations.mattermost import MattermostError, MMChannel, MMPost
 from ..models import Card, ConnectedAccount, SyncLog
 from ..models.base import utcnow
+from ..models.card import CardCleanupStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 
@@ -457,11 +458,11 @@ async def retry_cleanup(
             card.cleanup_last_attempt_at = utcnow()
             card.cleanup_last_error = msg
             if card.cleanup_attempts >= 8:
-                card.cleanup_status = "failed"
+                card.cleanup_status = CardCleanupStatus.FAILED
             result.cleanup_failed += 1
             continue
         else:
-            card.cleanup_status = "succeeded"
+            card.cleanup_status = CardCleanupStatus.SUCCEEDED
             card.cleanup_last_attempt_at = utcnow()
             card.cleanup_last_error = None
             result.cleanup_succeeded += 1

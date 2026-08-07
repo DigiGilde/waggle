@@ -80,35 +80,12 @@ async def test_add_reaction_returns_404_when_card_missing(
     assert r.json()["detail"] == "card not found"
 
 
-async def test_add_reaction_returns_400_when_card_not_mattermost(
-    logged_in_client, session, user_id
-) -> None:
-    """A card with source != "mattermost" cannot have reactions (line 51)."""
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, source="legacy")
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/reactions/p-2",
-        json={"emoji": "thumbsup"},
-    )
-    assert r.status_code == 400
-    assert "Mattermost" in r.json()["detail"]
-
-
 async def test_remove_reaction_returns_404_when_card_missing(
     logged_in_client, session, user_id
 ) -> None:
     await _seed_mm_account(session, user_id)
     r = await logged_in_client.delete(f"/api/cards/{uuid.uuid4()}/reactions/p-2/thumbsup")
     assert r.status_code == 404
-
-
-async def test_remove_reaction_returns_400_when_card_not_mattermost(
-    logged_in_client, session, user_id
-) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, source="legacy")
-    r = await logged_in_client.delete(f"/api/cards/{card.id}/reactions/p-2/thumbsup")
-    assert r.status_code == 400
 
 
 # ---------------------------------------------------------------------------

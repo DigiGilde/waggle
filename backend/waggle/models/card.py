@@ -1,6 +1,7 @@
 """Card - central entity, polymorphic via `source` + `source_data` JSON."""
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import (
@@ -14,7 +15,24 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import AccountFk, Base, UserFk, UuidPk, utcnow
+from .base import AccountFk, Base, UserFk, UuidPk, enum_column, utcnow
+
+
+class CardSource(StrEnum):
+    MATTERMOST = "mattermost"
+
+
+class CardTrack(StrEnum):
+    INBOX = "inbox"
+    READING_LIST = "reading_list"
+
+
+class CardCleanupStatus(StrEnum):
+    NOT_APPLICABLE = "not_applicable"
+    PENDING = "pending"
+    RUNNING = "running"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
 
 
 class Card(Base):
@@ -33,10 +51,15 @@ class Card(Base):
     # The server-instance this card was saved from. Nullable only so the
     # additive migration can backfill legacy rows; sync always sets it.
     account_id: Mapped[AccountFk | None]
-    source: Mapped[str] = mapped_column(String(16), nullable=False)
+    source: Mapped[CardSource] = mapped_column(
+        enum_column(CardSource, name="ck_cards_source", length=16), nullable=False
+    )
     source_id: Mapped[str] = mapped_column(String(256), nullable=False)
-    # track: 'inbox' | 'reading_list' — which list the card lives on.
-    track: Mapped[str] = mapped_column(String(16), nullable=False, default="inbox")
+    track: Mapped[CardTrack] = mapped_column(
+        enum_column(CardTrack, name="ck_cards_track", length=16),
+        nullable=False,
+        default=CardTrack.INBOX,
+    )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     # Timestamps that drive section placement (all nullable = not yet in that state).
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -46,8 +69,10 @@ class Card(Base):
     # JSON snapshot of (track, started_at, completed_at) taken before setting
     # completed_at so cancel_cleanup can restore. Replaces the old previous_status string.
     cleanup_undo_state: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
-    cleanup_status: Mapped[str] = mapped_column(
-        String(16), nullable=False, default="not_applicable"
+    cleanup_status: Mapped[CardCleanupStatus] = mapped_column(
+        enum_column(CardCleanupStatus, name="ck_cards_cleanup_status", length=16),
+        nullable=False,
+        default=CardCleanupStatus.NOT_APPLICABLE,
     )
     cleanup_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     cleanup_last_error: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -79,8 +104,3 @@ class Card(Base):
         if self.viewed_at is None:
             return "nieuw"
         return "backlog"
-
-
-VALID_SOURCES = frozenset({"mattermost"})
-VALID_TRACKS = frozenset({"inbox", "reading_list"})
-VALID_CLEANUP_STATUSES = frozenset({"not_applicable", "pending", "running", "succeeded", "failed"})

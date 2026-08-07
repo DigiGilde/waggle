@@ -28,6 +28,7 @@ from ..integrations.mattermost import MattermostError
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.base import utcnow
+from ..models.card import CardCleanupStatus
 from ..models.outgoing_post import (
     REASON_MM_FAILURE,
     REASON_THREAD_CHANGED,
@@ -533,7 +534,7 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
             card.cleanup_undo_state = pre_snap
             card.completed_at = utcnow()
             card.viewed_at = utcnow()
-            card.cleanup_status = "pending"
+            card.cleanup_status = CardCleanupStatus.PENDING
             card.cleanup_scheduled_at = utcnow() + _td(seconds=10)
             card.updated_at = utcnow()
             return
@@ -547,7 +548,7 @@ async def _mark_card_done_after_send(card_id: uuid.UUID) -> None:
         card.completed_at = utcnow()
         card.bubble_up_at = None
         card.viewed_at = utcnow()
-        card.cleanup_status = "pending"
+        card.cleanup_status = CardCleanupStatus.PENDING
         card.cleanup_scheduled_at = utcnow() + _td(seconds=10)
         card.updated_at = utcnow()
 

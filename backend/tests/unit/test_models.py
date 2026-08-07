@@ -118,35 +118,6 @@ async def test_card_same_source_id_different_servers_allowed(session: AsyncSessi
     assert len(result.scalars().all()) == 2
 
 
-async def test_card_same_source_id_different_source_allowed(session: AsyncSession) -> None:
-    # source column stays a string; unique is over (source, account_id, source_id).
-    user = await _seed_user(session)
-    acc = await _seed_account(session, user, "https://a.example.com")
-    session.add(
-        Card(
-            user_id=user.id,
-            account_id=acc.id,
-            source="legacy",
-            source_id="x",
-            track="inbox",
-            position=100,
-        )
-    )
-    session.add(
-        Card(
-            user_id=user.id,
-            account_id=acc.id,
-            source="mattermost",
-            source_id="x",
-            track="inbox",
-            position=100,
-        )
-    )
-    await session.commit()
-    result = await session.execute(select(Card))
-    assert len(result.scalars().all()) == 2
-
-
 async def test_connected_account_unique_provider_base_url_per_user(
     session: AsyncSession,
 ) -> None:

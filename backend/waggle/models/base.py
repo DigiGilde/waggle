@@ -1,15 +1,34 @@
 """SQLAlchemy Declarative base."""
 
+import enum
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated
 
-from sqlalchemy import DateTime, ForeignKey, Uuid
+from sqlalchemy import DateTime, Enum, ForeignKey, Uuid
 from sqlalchemy.orm import DeclarativeBase, mapped_column
 
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def enum_column(enum_cls: type[enum.StrEnum], *, name: str, length: int) -> Enum:
+    """A varchar column constrained to an enum's values.
+
+    All four arguments matter. Without values_callable SQLAlchemy persists the
+    member NAME, so the column would hold 'READING_LIST'; without length it
+    derives the width from the longest value, which shrinks the column and
+    forces a table rewrite.
+    """
+    return Enum(
+        enum_cls,
+        native_enum=False,
+        create_constraint=True,
+        values_callable=lambda e: [m.value for m in e],
+        name=name,
+        length=length,
+    )
 
 
 # The shape of an identifier column, declared once. Changing the UUID version
@@ -37,6 +56,7 @@ __all__ = [
     "DateTime",
     "UserFk",
     "UuidPk",
+    "enum_column",
     "mapped_column",
     "utcnow",
 ]

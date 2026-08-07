@@ -162,18 +162,6 @@ async def test_mention_candidates_other_users_card_returns_404(
 
 
 @pytest.mark.asyncio
-async def test_mention_candidates_non_mm_card_returns_400(
-    logged_in_client: AsyncClient, session, user_id
-):
-    await _seed_mm_account(session, user_id)
-    # source != mattermost. Card model only allows "mattermost" via the
-    # API, but a defensively crafted row exercises the branch.
-    card = await _seed_card(session, user_id, source="rss")
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
-    assert r.status_code == 400
-
-
-@pytest.mark.asyncio
 async def test_mention_candidates_missing_channel_id_returns_400(
     logged_in_client: AsyncClient, session, user_id
 ):

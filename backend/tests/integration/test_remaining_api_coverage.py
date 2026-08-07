@@ -1007,27 +1007,6 @@ async def test_add_reaction_404_when_card_missing(logged_in_client) -> None:
     assert r.status_code in (400, 404)  # 404 not_found-card; 400 if account check first
 
 
-async def test_add_reaction_400_when_card_not_mattermost(
-    logged_in_client, session, user_id
-) -> None:
-    await _add_account(session, user_id)
-    card = Card(
-        user_id=user_id,
-        source="legacy",
-        source_id="x",
-        track="inbox",
-        position=100,
-        source_data={"title": "x"},
-    )
-    session.add(card)
-    await session.commit()
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/reactions/p1",
-        json={"emoji": "tada"},
-    )
-    assert r.status_code == 400
-
-
 # ---------------------------------------------------------------------------
 # main.py: SPA fallback and api/* miss path
 # ---------------------------------------------------------------------------

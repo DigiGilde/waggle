@@ -179,21 +179,6 @@ async def test_reply_unknown_card_returns_404(
 
 
 @pytest.mark.asyncio
-async def test_reply_non_mattermost_card_returns_400(
-    session, user_id, logged_in_client: AsyncClient
-) -> None:
-    await _seed_mm_account(session, user_id)
-    card = await _seed_mm_card(session, user_id, source_id="gh-2")
-    card.source = "github"
-    await session.commit()
-    r = await logged_in_client.post(
-        f"/api/cards/{card.id}/reply",
-        json={"message": "x", "file_refs": []},
-    )
-    assert r.status_code == 400
-
-
-@pytest.mark.asyncio
 async def test_reply_missing_channel_id_returns_409(
     session, user_id, logged_in_client: AsyncClient
 ) -> None:
