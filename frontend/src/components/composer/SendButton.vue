@@ -14,6 +14,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 
+import { shortcutHint } from '../../lib/platform';
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
 
 export interface SendButtonProps {
@@ -36,6 +37,7 @@ const props = defineProps<SendButtonProps>();
 
 const showMenu = ref(false);
 const chevronRef = ref<HTMLElement | null>(null);
+const sendHint = shortcutHint('Enter');
 
 function onChevronClick() {
   // The chevron stays focusable (aria-disabled, not the disabled attribute) so a
@@ -56,7 +58,7 @@ function handleSchedule(args: {
 
 <template>
   <div :class="$style.wrapper">
-    <nldd-tooltip text="⌘/Ctrl + Enter">
+    <nldd-tooltip :text="sendHint">
       <button
         type="button"
         :class="$style.primary"
