@@ -12,6 +12,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from ..models.outgoing_post import ChannelType
+
 TargetKind = Literal["channel", "conversation", "person"]
 
 
@@ -22,7 +24,7 @@ class Target(BaseModel):
     display_name: str
     # Present for channel/conversation targets (something already postable).
     channel_id: str | None = None
-    channel_type: str | None = None  # O|P|D|G
+    channel_type: ChannelType | None = None
     team_id: str | None = None
     team_display_name: str | None = None  # null for D/G and person
     # Present for a person target (and hydrated D conversations).

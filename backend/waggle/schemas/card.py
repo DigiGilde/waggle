@@ -2,22 +2,20 @@
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ..models import Card
+from ..models.card import Card, CardCleanupStatus, CardSource, CardTrack
 from ._types import UtcDatetime
-
-CardTrackLiteral = Literal["inbox", "reading_list"]
 
 
 class CardRead(BaseModel):
     id: uuid.UUID
     account_id: uuid.UUID | None
-    source: Literal["mattermost"]
+    source: CardSource
     source_id: str
-    track: CardTrackLiteral
+    track: CardTrack
     position: int
     started_at: UtcDatetime | None
     completed_at: UtcDatetime | None
@@ -25,7 +23,7 @@ class CardRead(BaseModel):
     # Computed in from_card (bubble_up_at vs server-now); not a stored column.
     is_bubbled: bool
     viewed_at: UtcDatetime | None
-    cleanup_status: Literal["not_applicable", "pending", "running", "succeeded", "failed"]
+    cleanup_status: CardCleanupStatus
     cleanup_attempts: int
     cleanup_last_error: str | None
     cleanup_last_attempt_at: UtcDatetime | None
@@ -54,7 +52,7 @@ class NotesUpdate(BaseModel):
 
 
 class CardPatch(BaseModel):
-    track: CardTrackLiteral | None = None
+    track: CardTrack | None = None
     position: int | None = Field(default=None, ge=0, le=1_000_000_000)
     # started_at: explicit null -> clear; datetime -> set; absent -> unchanged.
     started_at: UtcDatetime | None = None

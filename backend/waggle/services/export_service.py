@@ -13,7 +13,6 @@ keep the bundle size manageable; only the post metadata is exported.
 
 import uuid
 from datetime import UTC, datetime
-from typing import Literal, cast
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -103,7 +102,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
 
     settings_record = SettingsRecord(
         sync_interval_seconds=settings_row.sync_interval_seconds,
-        theme=cast(Literal["system", "light", "dark"], settings_row.theme),
+        theme=settings_row.theme,
         open_links_in_desktop_app=settings_row.open_links_in_desktop_app,
     )
 

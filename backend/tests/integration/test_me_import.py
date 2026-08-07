@@ -153,6 +153,36 @@ async def test_invalid_format_version_returns_problem_json(
     )
 
 
+async def test_invalid_card_track_returns_400_not_500(logged_in_client, session, user_id) -> None:
+    """CardTrack is a StrEnum now; an unlisted value must stay a 400 problem
+    response (raised while parsing the bundle), not a 500."""
+    await _ensure_settings_row(session, user_id)
+    r = await logged_in_client.post(
+        "/api/me/import",
+        json={
+            "mode": "merge",
+            "bundle": _bundle_dict(cards=[_card_dict(track="archived")]),
+        },
+    )
+    assert r.status_code == 400
+    assert r.headers["content-type"].startswith("application/problem+json")
+
+
+async def test_invalid_settings_theme_returns_400_not_500(
+    logged_in_client, session, user_id
+) -> None:
+    await _ensure_settings_row(session, user_id)
+    r = await logged_in_client.post(
+        "/api/me/import",
+        json={
+            "mode": "merge",
+            "bundle": _bundle_dict(theme="solarized"),
+        },
+    )
+    assert r.status_code == 400
+    assert r.headers["content-type"].startswith("application/problem+json")
+
+
 async def test_extra_top_level_field_returns_400(logged_in_client, session, user_id) -> None:
     await _ensure_settings_row(session, user_id)
     bundle = _bundle_dict()

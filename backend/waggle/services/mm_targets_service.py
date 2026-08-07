@@ -19,6 +19,7 @@ from typing import Any
 from cachetools import TTLCache
 
 from ..integrations.mattermost import MattermostClient
+from ..models.outgoing_post import ChannelType
 from ..schemas.mm_targets import Target
 
 # Mattermost ids (channel/user/team) are 26-char lowercase alphanumerics.
@@ -92,7 +93,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                 Target(
                     kind="channel",
                     channel_id=c.id,
-                    channel_type=c.type,
+                    channel_type=ChannelType(c.type),
                     display_name=c.display_name,
                     team_id=c.team_id or None,
                     team_display_name=teams.get(c.team_id) or None,
@@ -108,7 +109,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                 Target(
                     kind="conversation",
                     channel_id=c.id,
-                    channel_type="D",
+                    channel_type=ChannelType.DIRECT,
                     display_name=disp,
                     mm_user_id=other,
                     avatar_version=ver,
@@ -121,7 +122,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
                 Target(
                     kind="conversation",
                     channel_id=c.id,
-                    channel_type="G",
+                    channel_type=ChannelType.GROUP,
                     display_name=c.display_name or "Groepsgesprek",
                     last_viewed_at=lv,
                     last_post_at=c.last_post_at,
@@ -205,7 +206,7 @@ class ResolvedTarget:
 
     account_id: uuid.UUID
     channel_id: str
-    channel_type: str
+    channel_type: ChannelType
     channel_display_name: str
     team_display_name: str | None
 
@@ -249,7 +250,7 @@ async def resolve_target(
         return ResolvedTarget(
             account_id=account_id,
             channel_id=match.channel_id or channel_id,
-            channel_type=match.channel_type or "O",
+            channel_type=match.channel_type or ChannelType.OPEN,
             channel_display_name=match.display_name,
             team_display_name=match.team_display_name,
         )
@@ -276,7 +277,7 @@ async def resolve_target(
     return ResolvedTarget(
         account_id=account_id,
         channel_id=channel.id,
-        channel_type="D",
+        channel_type=ChannelType.DIRECT,
         channel_display_name=person.display_name,
         team_display_name=None,
     )

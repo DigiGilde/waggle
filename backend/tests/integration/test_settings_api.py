@@ -88,3 +88,10 @@ async def test_put_settings_theme_only_leaves_retention_alone(logged_in_client) 
 
     assert r.json()["retention_finished_posts_days"] == 90
     assert r.json()["retention_completed_cards_days"] == 90
+
+
+async def test_put_settings_rejects_unknown_theme_with_422(logged_in_client) -> None:
+    """Theme is a StrEnum; an unlisted value must be a 422, not a 500 from
+    the model's own CHECK-backed enum column."""
+    r = await logged_in_client.put("/api/settings", json={"theme": "solarized"})
+    assert r.status_code == 422

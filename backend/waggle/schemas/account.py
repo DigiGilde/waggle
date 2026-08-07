@@ -1,10 +1,11 @@
 """Pydantic schemas for ConnectedAccount endpoints."""
 
 import uuid
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
+from ..models.account import AccountProvider, AccountStatus
 from ..security import normalize_mm_base_url, validate_base_url_safe
 from ._types import UtcDatetime
 
@@ -15,15 +16,15 @@ TOKEN_PATTERN = r"^[A-Za-z0-9_\-\.~+=]+$"  # noqa: S105 — regex, not a credent
 _LABEL_MAX = 64
 
 
-class AccountStatus(BaseModel):
+class AccountStatusResponse(BaseModel):
     id: uuid.UUID
-    provider: Literal["mattermost"]
+    provider: AccountProvider
     connected: bool
     base_url: str
     # Effective display label: the user-set meta label, or the base_url host
     # as a fallback (computed server-side so the UI never has to guess).
     label: str
-    status: Literal["ok", "expired", "error"] | None
+    status: AccountStatus | None
     status_detail: str | None
     username: str | None
     last_verified_at: UtcDatetime | None
@@ -74,5 +75,5 @@ class AccountUpdate(BaseModel):
 
 
 class AccountsResponse(BaseModel):
-    accounts: list[AccountStatus]
+    accounts: list[AccountStatusResponse]
     meta: dict[str, Any] = Field(default_factory=dict)

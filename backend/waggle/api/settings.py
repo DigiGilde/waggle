@@ -1,17 +1,14 @@
 """Settings endpoints."""
 
-from typing import Annotated, Literal, cast
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SettingsRow, User
-from ..models.settings import Theme
 from ..schemas.settings import HintSeenRequest, RetentionDays, SettingsPatch, SettingsRead
 from ..services import settings_service
 from .deps import db_session, require_user
-
-_Theme = Literal["system", "light", "dark"]
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -22,7 +19,7 @@ dev_router = APIRouter(prefix="/api/settings", tags=["dev"], include_in_schema=F
 def _to_read(row: SettingsRow) -> SettingsRead:
     return SettingsRead(
         sync_interval_seconds=row.sync_interval_seconds,
-        theme=cast(_Theme, row.theme),
+        theme=row.theme,
         open_links_in_desktop_app=row.open_links_in_desktop_app,
         hints_seen=row.hints_seen,
         retention_finished_posts_days=cast(RetentionDays | None, row.retention_finished_posts_days),
@@ -80,7 +77,7 @@ async def update_settings(
         session,
         user.id,
         body.sync_interval_seconds,
-        Theme(body.theme) if body.theme is not None else None,
+        body.theme,
         body.open_links_in_desktop_app,
         retention_finished_posts_days=(
             body.retention_finished_posts_days

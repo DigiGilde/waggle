@@ -15,7 +15,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from ..models.outgoing_post import ChannelType
+from ..models.card import CardSource, CardTrack
+from ..models.outgoing_post import ChannelType, OutgoingState
+from ..models.settings import Theme
 from ._types import UtcDatetime
 
 
@@ -23,10 +25,10 @@ class CardRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: uuid.UUID
-    source: Literal["mattermost"]
+    source: CardSource
     source_id: str
 
-    track: Literal["inbox", "reading_list"]
+    track: CardTrack
     started_at: UtcDatetime | None = None
     completed_at: UtcDatetime | None = None
 
@@ -43,8 +45,18 @@ class SettingsRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     sync_interval_seconds: int = Field(ge=60, le=3600)
-    theme: Literal["system", "light", "dark"]
+    theme: Theme
     open_links_in_desktop_app: bool
+
+
+# An export never carries a post mid-send; SENDING is deliberately absent.
+ExportableState = Literal[
+    OutgoingState.DRAFT,
+    OutgoingState.SCHEDULED,
+    OutgoingState.SENT,
+    OutgoingState.CANCELLED,
+    OutgoingState.FAILED,
+]
 
 
 class OutgoingPostRecord(BaseModel):
@@ -77,7 +89,7 @@ class OutgoingPostRecord(BaseModel):
     # parse fine and older importers ignore the extra fields.
     dm_user_id: str | None = Field(default=None, max_length=64)
     dm_display_name: str | None = Field(default=None, max_length=255)
-    state: Literal["draft", "scheduled", "sent", "cancelled", "failed"]  # "sending" is excluded
+    state: ExportableState
     content: str = ""
     scheduled_at: UtcDatetime | None = None
     sequence: int = 0

@@ -1,7 +1,7 @@
 """ConnectedAccount endpoints (multi-server: one row per provider+server)."""
 
 import uuid
-from typing import Annotated, Literal, cast
+from typing import Annotated
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -19,7 +19,7 @@ from ..models.audit_event import AuditEventType
 from ..schemas.account import (
     AccountCreate,
     AccountsResponse,
-    AccountStatus,
+    AccountStatusResponse,
     AccountUpdate,
 )
 from ..security import mm_api_base_url, normalize_mm_base_url
@@ -32,15 +32,15 @@ logger = structlog.get_logger(__name__)
 router = APIRouter(prefix="/api/accounts", tags=["accounts"])
 
 
-def _to_status(account: ConnectedAccount) -> AccountStatus:
+def _to_status(account: ConnectedAccount) -> AccountStatusResponse:
     meta = account.meta or {}
-    return AccountStatus(
+    return AccountStatusResponse(
         id=account.id,
-        provider=cast(Literal["mattermost"], account.provider),
+        provider=AccountProvider(account.provider),
         connected=True,
         base_url=account.base_url,
         label=account_service.effective_label(account),
-        status=cast(Literal["ok", "expired", "error"] | None, account.status),
+        status=account.status,
         status_detail=account.status_detail,
         username=meta.get("username"),
         last_verified_at=account.last_verified_at,
@@ -104,7 +104,7 @@ async def create_account(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
-) -> AccountStatus:
+) -> AccountStatusResponse:
     secret = settings.secret_key.get_secret_value()
     base_url = body.base_url or normalize_mm_base_url(settings.mattermost_base_url)
 
@@ -148,7 +148,7 @@ async def update_account(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
-) -> AccountStatus:
+) -> AccountStatusResponse:
     if body.token is None and body.label is None:
         raise HTTPException(status_code=400, detail="nothing to update")
 

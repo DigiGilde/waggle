@@ -9,6 +9,7 @@ from waggle.schemas.portable_data import (
     CardRecord,
     EncryptedBundle,
     ImportRequest,
+    OutgoingPostRecord,
     PlainBundle,
     SettingsRecord,
 )
@@ -120,6 +121,43 @@ def test_settings_record_rejects_high_sync_interval() -> None:
     s["sync_interval_seconds"] = 99999
     with pytest.raises(ValidationError):
         SettingsRecord.model_validate(s)
+
+
+def test_settings_record_rejects_invalid_theme() -> None:
+    s = _make_settings_dict()
+    s["theme"] = "solarized"
+    with pytest.raises(ValidationError):
+        SettingsRecord.model_validate(s)
+
+
+def _make_outgoing_post_dict(**overrides):
+    base = {
+        "id": str(uuid.uuid4()),
+        "card_id": None,
+        "state": "draft",
+        "content": "hi",
+        "created_at": "2026-03-01T12:00:00Z",
+        "updated_at": "2026-03-01T12:00:00Z",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_outgoing_post_record_accepts_terminal_states() -> None:
+    for state in ("draft", "scheduled", "sent", "cancelled", "failed"):
+        record = OutgoingPostRecord.model_validate(_make_outgoing_post_dict(state=state))
+        assert record.state == state
+
+
+def test_outgoing_post_record_rejects_sending() -> None:
+    """An export never carries a post mid-send; "sending" is not exportable."""
+    with pytest.raises(ValidationError):
+        OutgoingPostRecord.model_validate(_make_outgoing_post_dict(state="sending"))
+
+
+def test_outgoing_post_record_rejects_unknown_state() -> None:
+    with pytest.raises(ValidationError):
+        OutgoingPostRecord.model_validate(_make_outgoing_post_dict(state="not_a_state"))
 
 
 def test_encrypted_bundle_parses() -> None:

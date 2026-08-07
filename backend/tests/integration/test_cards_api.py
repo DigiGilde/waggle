@@ -99,6 +99,16 @@ async def test_patch_card_bubble_up_rejects_a_naive_datetime(
     assert r.status_code == 422
 
 
+async def test_patch_card_rejects_unknown_track_with_422(
+    session, user_id, logged_in_client
+) -> None:
+    """CardTrack is a StrEnum; an unlisted value must be a 422, not a 500 from
+    the model's own CHECK-backed enum column."""
+    card = await _seed_card(session, user_id, source_id="bad-track")
+    r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"track": "archived"})
+    assert r.status_code == 422
+
+
 async def test_patch_card_bubble_up_serialises_with_a_z_suffix(
     session, user_id, logged_in_client
 ) -> None:

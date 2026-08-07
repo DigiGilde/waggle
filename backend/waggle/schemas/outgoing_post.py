@@ -1,15 +1,12 @@
 """Pydantic schemas for drafts, scheduled posts, and outgoing files."""
 
 import uuid
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import MAX_FILE_REFS  # the per-post file cap; single source in config.py
-from ..models.outgoing_post import ChannelType
+from ..models.outgoing_post import ChannelType, OutgoingState
 from ._types import UtcDatetime
-
-OutgoingState = Literal["draft", "scheduled", "sending", "sent", "cancelled", "failed"]
 
 
 class OutgoingFileRef(BaseModel):
