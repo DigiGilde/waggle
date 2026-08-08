@@ -238,8 +238,8 @@ function returnToInbox() {
 }
 
 .sectionTitle {
-  font-size: var(--primitives-font-size-70);
-  color: var(--semantics-content-secondary-color);
+  /* Same tier as the reply section's heading and NLDD's form-field label: these
+     name a row of buttons, so they are not meta and not secondary. */
   font-weight: var(--primitives-font-weight-body-bold);
 }
 

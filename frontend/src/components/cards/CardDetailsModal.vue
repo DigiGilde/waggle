@@ -506,9 +506,10 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 
 .notesHeader,
 .sectionHeader {
-  font-size: var(--primitives-font-size-80);
+  /* One step above the 18px content it heads. Without a rule an <h3> falls back
+     to the UA's 1.17em (21.06px), which is a value nobody chose. */
+  font-size: var(--primitives-font-size-200);
   font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-color);
   margin: 0;
 }
 
