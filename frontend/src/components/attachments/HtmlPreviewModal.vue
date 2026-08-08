@@ -106,7 +106,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
 
       <div :class="$style.frameWrap">
         <!-- sandbox WITHOUT allow-same-origin: opaque origin, no session access -->
-        <!-- title on an iframe is its accessible name (WCAG 4.1.2), not a tooltip -->
         <iframe
           :src="previewUrl"
           sandbox="allow-scripts"

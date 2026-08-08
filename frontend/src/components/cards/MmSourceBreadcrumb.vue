@@ -183,10 +183,7 @@ onBeforeUnmount(removeListeners);
       </template>
     </span>
 
-    <!-- Current channel + optional thread crumb (always shown). The title stays
-         native here: .channel is ellipsised, so this reveals overflow rather than
-         adding information. The full string is already the accessible name, and a
-         tooltip per card row would cost a custom element for no a11y gain. -->
+    <!-- Current channel + optional thread crumb (always shown). -->
     <a
       v-if="mmLinks?.channelUrl"
       :href="mmLinks.channelUrl"

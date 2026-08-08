@@ -99,7 +99,6 @@ onUnmounted(() => document.removeEventListener('keydown', onKey, true));
         </div>
       </div>
 
-      <!-- title on an iframe is its accessible name (WCAG 4.1.2), not a tooltip -->
       <iframe
         :src="inlineUrl"
         :class="$style.frame"
