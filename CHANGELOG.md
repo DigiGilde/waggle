@@ -6,19 +6,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-### Note when rolling out
-
-- **A rolling update is fine this time.** The migration only adds CHECK
-  constraints: no column changes type, and the previous image writes only values
-  the new constraints allow. Both were measured against a database at the new
-  revision.
-- Count the rows that fall outside a list before deploying: the migration stops
-  on the first one it finds, and a backend that cannot finish its migration does
-  not start. The twelve constraints in
-  `alembic/versions/bbb61972ff62_enum_check_constraints.py` spell out what each
-  column allows, so one `NOT IN` count per column answers it. A NULL passes,
-  in such a count and in the constraint alike.
-
 ### Error messages in the composer and outbox are Dutch
 
 - Sending, scheduling, saving a draft or uploading an attachment used to surface
@@ -209,7 +196,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The twelve closed value lists (card track, cleanup status, outgoing-post state,
   theme, retention period and so on) each live in one place now, read by the
   column, the API schema and a database CHECK alike. Ten value lists that were
-  declared and never read are gone.
+  declared and never read are gone. A rolling update is fine: no column changes
+  type, and the previous image writes only values the new constraints allow. The
+  migration does stop on a row that holds something else, naming the constraint
+  it failed.
 
 ### Fixed
 
