@@ -36,6 +36,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   and CONTRIBUTING taught `npx tsc`, which skips `.vue` templates and passes
   anything; SECURITY claimed per-IP rate limits; the PR checklist described the
   pre-Alembic schema flow; the HKDF domain table listed four of five domains.
+- The frontend build was broken: markdown-it 15 imports a named `LinkifyIt`
+  export that only linkify-it 6 has, while an npm override still forced 5.x. The
+  5.x hold was meant to last only until markdown-it moved, so it is lifted.
 
 ## [v2026.8.7]
 
