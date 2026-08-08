@@ -287,8 +287,10 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: /notulen\.pdf openen/i }).click();
-    const dialog = page.getByRole('dialog', { name: 'PDF-voorvertoning' });
-    await expect(dialog).toBeVisible();
+    // Scope on the nldd-window host: its <dialog> is in the shadow root, and
+    // the slotted content is not a DOM descendant of that dialog.
+    const dialog = page.locator('nldd-window[accessible-label="PDF-voorvertoning"]');
+    await expect(dialog).toBeAttached();
     const frame = dialog.locator('iframe');
     // Loaded via the named URL so the browser viewer shows the real filename.
     await expect(frame).toHaveAttribute('src', /\/api\/mm\/file\/media-pdf\/notulen\.pdf/);

@@ -4,10 +4,9 @@
   sandboxed PDF viewer, so no risk warning is needed - unlike HTML.
 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 
 import { useScrollLock } from '../../composables/useScrollLock';
-import { useFocusTrap } from '../../composables/useFocusTrap';
 
 const props = defineProps<{
   fileId: string;
@@ -16,7 +15,8 @@ const props = defineProps<{
   onClose: () => void;
 }>();
 
-const containerRef = ref<HTMLElement | null>(null);
+type WindowEl = HTMLElement & { show?: () => void; updateComplete?: Promise<unknown> };
+const windowRef = ref<WindowEl | null>(null);
 
 // The trailing filename segment is what the browser's built-in PDF viewer
 // shows as its title (it ignores Content-Disposition there).
@@ -30,114 +30,76 @@ function openInNewTab() {
   window.open(inlineUrl.value, '_blank', 'noopener,noreferrer');
 }
 
-function onKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return;
-  e.stopImmediatePropagation();
-  e.preventDefault();
-  props.onClose();
-}
-
 useScrollLock();
-useFocusTrap(containerRef);
 
-onMounted(() => document.addEventListener('keydown', onKey, true));
-onUnmounted(() => document.removeEventListener('keydown', onKey, true));
+// Escape needs no handler of its own: this dialog opens on top of the card
+// modal's, and the browser closes only the topmost one.
+onMounted(async () => {
+  const el = windowRef.value;
+  if (!el) return;
+  await el.updateComplete;
+  el.show?.();
+});
 </script>
 
 <template>
-  <div
-    :class="$style.overlay"
-    @click="onClose"
+  <nldd-window
+    ref="windowRef"
+    accessible-label="PDF-voorvertoning"
+    width="min(1200px, 95vw)"
+    height="90vh"
+    @close="onClose"
   >
-    <div
-      ref="containerRef"
-      tabindex="-1"
-      :class="$style.dialog"
-      role="dialog"
-      aria-modal="true"
-      aria-label="PDF-voorvertoning"
-      @click.stop
-    >
-      <div :class="$style.header">
-        <span :class="$style.filename">{{ filename || 'bijlage.pdf' }}</span>
-        <div :class="$style.actions">
-          <a
-            :href="downloadUrl"
-            download
-            :class="$style.barBtn"
-          >
-            <nldd-icon
-              name="download"
-              size="16"
-              aria-hidden="true"
-            />
-            <span>Download</span>
-          </a>
-          <button
-            type="button"
-            :class="$style.barBtn"
-            @click="openInNewTab"
-          >
-            <nldd-icon
-              name="external-link"
-              size="16"
-              aria-hidden="true"
-            />
-            <span>Nieuw tabblad</span>
-          </button>
-          <button
-            type="button"
-            :class="$style.iconBtn"
-            aria-label="Sluiten"
-            @click="onClose"
-          >
-            <nldd-icon
-              name="dismiss"
-              size="16"
-            />
-          </button>
-        </div>
+    <div :class="$style.header">
+      <span :class="$style.filename">{{ filename || 'bijlage.pdf' }}</span>
+      <div :class="$style.actions">
+        <a
+          :href="downloadUrl"
+          download
+          :class="$style.barBtn"
+        >
+          <nldd-icon
+            name="download"
+            size="16"
+            aria-hidden="true"
+          />
+          <span>Download</span>
+        </a>
+        <button
+          type="button"
+          :class="$style.barBtn"
+          @click="openInNewTab"
+        >
+          <nldd-icon
+            name="external-link"
+            size="16"
+            aria-hidden="true"
+          />
+          <span>Nieuw tabblad</span>
+        </button>
+        <button
+          type="button"
+          :class="$style.iconBtn"
+          aria-label="Sluiten"
+          @click="onClose"
+        >
+          <nldd-icon
+            name="dismiss"
+            size="16"
+          />
+        </button>
       </div>
-
-      <iframe
-        :src="inlineUrl"
-        :class="$style.frame"
-        title="PDF-voorvertoning"
-      />
     </div>
-  </div>
+
+    <iframe
+      :src="inlineUrl"
+      :class="$style.frame"
+      title="PDF-voorvertoning"
+    />
+  </nldd-window>
 </template>
 
 <style module>
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.85);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--primitives-space-16);
-  z-index: 200;
-  animation: fadeIn 0.12s ease-out;
-}
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.dialog {
-  background: var(--semantics-surfaces-base-background-color, white);
-  color: var(--semantics-content-color);
-  border-radius: var(--primitives-corner-radius-md, var(--primitives-corner-radius-xs));
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
-  width: min(1200px, 95vw);
-  height: 90vh;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.dialog:focus-visible { outline: none; box-shadow: none; }
-
 .header {
   display: flex;
   align-items: center;
