@@ -39,6 +39,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The frontend build was broken: markdown-it 15 imports a named `LinkifyIt`
   export that only linkify-it 6 has, while an npm override still forced 5.x. The
   5.x hold was meant to last only until markdown-it moved, so it is lifted.
+- The backend test job runs `pytest -n auto` again instead of a fixed six
+  workers, so the worker count follows the machine it lands on.
 
 ## [v2026.8.7]
 

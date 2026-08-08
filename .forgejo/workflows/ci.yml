@@ -129,13 +129,12 @@ jobs:
         # Each xdist worker owns a test_gwN schema (tests/conftest.py), so
         # parallel runs do not see each other's tables.
         #
-        # Fixed worker count, not `-n auto`: auto reads the host's core count,
-        # and jobs from sibling CI runs share that host. Two `auto` runs
-        # oversubscribe it and the suite goes from ~95s to ~900s.
+        # `auto` reads the host's core count, not the job slot's, and the runner
+        # shares that host between concurrent jobs.
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
         run: |
-          uv run pytest -n 6 -v --tb=short \
+          uv run pytest -n auto -v --tb=short \
             --cov=waggle --cov-report=term --cov-report=xml \
             --junitxml=junit.xml
 
