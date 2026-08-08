@@ -155,7 +155,6 @@ function formatPosted(postedAt: string): string {
                   type="button"
                   :class="$style.thumbButton"
                   :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
-                  :title="att.name || 'bijlage vergroten'"
                   @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${accountId ?? ''}`, att.name || 'bijlage')"
                 >
                   <img
@@ -173,7 +172,6 @@ function formatPosted(postedAt: string): string {
                   target="_blank"
                   rel="noopener noreferrer"
                   :class="$style.fileChip"
-                  :title="att.name || 'bijlage openen'"
                 >
                   <nldd-icon name="file-text" size="16" aria-hidden="true" />
                   <span>{{ att.name || 'bijlage' }}</span>

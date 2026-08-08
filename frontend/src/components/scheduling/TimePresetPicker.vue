@@ -24,6 +24,7 @@ import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 
 import { useFocusTrap } from '../../composables/useFocusTrap';
 import { toLocalDatetimeInput, type TimePreset } from '../../lib/scheduledTime';
+import { overlayHost } from '../../stores/overlayHost';
 
 export interface TimePresetPickerProps {
   presets: TimePreset[];
@@ -258,7 +259,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="overlayHost">
     <div
       ref="rootRef"
       :class="$style.menu"

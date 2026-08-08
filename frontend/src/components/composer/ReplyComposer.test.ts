@@ -256,11 +256,14 @@ describe('ReplyComposer', () => {
       b.attributes('aria-label') ?? '',
     ));
     expect(chevron?.attributes('aria-disabled')).toBe('true');
-    expect(chevron?.attributes('title')).toMatch(/mislukt/i);
-    // The reason is wired to the button for assistive tech, not only the tooltip.
-    const describedBy = chevron?.attributes('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    expect(wrapper.find(`#${describedBy}`).text()).toMatch(/mislukt/i);
+    // The reason goes to nldd-tooltip, which shows it on focus as well as hover and
+    // owns the aria-describedby wiring. Assert it wraps the chevron and not some
+    // other control, since that is the part this component is responsible for.
+    const tooltip = wrapper.findAll('nldd-tooltip').find(
+      (t) => /mislukt/i.test(t.attributes('text') ?? ''),
+    );
+    expect(tooltip).toBeDefined();
+    expect(tooltip!.find('button').attributes('aria-label')).toBe('Inplannen voor later');
   });
 
   it('clicking nieuw antwoord resets the composer', async () => {

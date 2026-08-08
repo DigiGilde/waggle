@@ -39,7 +39,6 @@ function describe(hasDraft: boolean | undefined, scheduledCount: number): string
     icon="calendar-event"
     :text="String(scheduledCount)"
     :accessible-label="describe(hasDraft, scheduledCount)"
-    :title="describe(hasDraft, scheduledCount)"
   />
   <nldd-tag
     v-else-if="shouldRender"
@@ -48,6 +47,5 @@ function describe(hasDraft: boolean | undefined, scheduledCount: number): string
     variant="icon"
     icon="pencil-on-square"
     :accessible-label="describe(hasDraft, scheduledCount)"
-    :title="describe(hasDraft, scheduledCount)"
   />
 </template>

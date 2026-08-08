@@ -16,56 +16,59 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
     v-if="files.length > 0"
     :class="$style.list"
   >
-    <span
+    <nldd-tooltip
       v-for="f in files"
       :key="f.localId"
-      :class="$style.chip"
-      :data-status="f.status"
-      :title="f.error"
+      :text="f.error ?? ''"
     >
-      <img
-        v-if="f.previewUrl"
-        :class="$style.chipThumb"
-        :src="f.previewUrl"
-        alt=""
-      >
-      <nldd-icon
-        v-else
-        name="paperclip"
-        size="16"
-        aria-hidden="true"
-      />
-      {{ f.name }}
-      <nldd-activity-indicator
-        v-if="f.status === 'uploading'"
-        size="16"
-        aria-hidden="true"
-      />
-      <!-- Non-color cue for the error state (WCAG 1.4.1): a text label, not only the tint. -->
       <span
-        v-if="f.status === 'error'"
-        :class="$style.chipError"
+        :class="$style.chip"
+        :data-status="f.status"
       >
-        Mislukt
+        <img
+          v-if="f.previewUrl"
+          :class="$style.chipThumb"
+          :src="f.previewUrl"
+          alt=""
+        >
+        <nldd-icon
+          v-else
+          name="paperclip"
+          size="16"
+          aria-hidden="true"
+        />
+        {{ f.name }}
+        <nldd-activity-indicator
+          v-if="f.status === 'uploading'"
+          size="16"
+          aria-hidden="true"
+        />
+        <!-- Non-color cue for the error state (WCAG 1.4.1): a text label, not only the tint. -->
+        <span
+          v-if="f.status === 'error'"
+          :class="$style.chipError"
+        >
+          Mislukt
+        </span>
+        <button
+          v-if="f.status === 'error'"
+          type="button"
+          :class="$style.retryBtn"
+          :aria-label="`Opnieuw uploaden: ${f.name}`"
+          @click="emit('retry', f.localId)"
+        >
+          Opnieuw
+        </button>
+        <button
+          type="button"
+          :class="$style.removeBtn"
+          :aria-label="`Verwijder ${f.name}`"
+          @click="emit('remove', f.localId)"
+        >
+          &times;
+        </button>
       </span>
-      <button
-        v-if="f.status === 'error'"
-        type="button"
-        :class="$style.retryBtn"
-        :aria-label="`Opnieuw uploaden: ${f.name}`"
-        @click="emit('retry', f.localId)"
-      >
-        Opnieuw
-      </button>
-      <button
-        type="button"
-        :class="$style.removeBtn"
-        :aria-label="`Verwijder ${f.name}`"
-        @click="emit('remove', f.localId)"
-      >
-        &times;
-      </button>
-    </span>
+    </nldd-tooltip>
   </div>
 </template>
 

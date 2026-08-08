@@ -40,6 +40,7 @@ export function attachmentKind(att: MattermostAttachment): AttachmentKind {
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import { overlayHost } from '../../stores/overlayHost';
 import { formatFileSize } from '../cards/cardViewUtils';
 import ImageLightbox from '../cards/ImageLightbox.vue';
 import HtmlPreviewModal from './HtmlPreviewModal.vue';
@@ -212,7 +213,6 @@ function cardActionHint(att: MattermostAttachment): string {
         <button
           type="button"
           :class="$style.fileCardMain"
-          :title="cardActionHint(att)"
           :aria-label="cardActionHint(att)"
           @click.stop="onCardClick(att)"
         >
@@ -230,20 +230,21 @@ function cardActionHint(att: MattermostAttachment): string {
             </span>
           </span>
         </button>
-        <a
-          :class="$style.fileCardDownload"
-          :href="fileUrl(att.id, { download: true })"
-          download
-          :aria-label="`${att.name || 'bijlage'} downloaden`"
-          title="Downloaden"
-          @click.stop
-        >
-          <nldd-icon
-            name="download"
-            size="16"
-            aria-hidden="true"
-          />
-        </a>
+        <nldd-tooltip text="Downloaden">
+          <a
+            :class="$style.fileCardDownload"
+            :href="fileUrl(att.id, { download: true })"
+            download
+            :aria-label="`${att.name || 'bijlage'} downloaden`"
+            @click.stop
+          >
+            <nldd-icon
+              name="download"
+              size="16"
+              aria-hidden="true"
+            />
+          </a>
+        </nldd-tooltip>
       </div>
       <span
         v-if="hiddenFileCount > 0"
@@ -253,7 +254,7 @@ function cardActionHint(att: MattermostAttachment): string {
       </span>
     </div>
 
-    <Teleport to="body">
+    <Teleport :to="overlayHost">
       <ImageLightbox
         v-if="viewer?.mode === 'video'"
         kind="video"

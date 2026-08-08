@@ -19,6 +19,7 @@ import {
   searchEmojiByShortcode,
   type EmojiEntry,
 } from '../../../lib/emojiLookup';
+import { overlayHostElement } from '../../../stores/overlayHost';
 import { addRecent, loadRecents } from './emojiRecents';
 import { KAOMOJI_MAP } from './kaomoji';
 import dropdownStyles from './emojiSuggest.module.css';
@@ -89,8 +90,11 @@ function createDropdown(initial: DropdownState): DropdownInstance {
   el.className = dropdownStyles.dropdown;
   el.setAttribute('role', 'listbox');
   el.setAttribute('aria-label', 'Emoji-suggesties');
-  // floating-ui positions the popup with absolute coordinates.
-  el.style.position = 'absolute';
+  // position:fixed + floating-ui's `fixed` strategy = viewport coordinates.
+  // Absolute would resolve against the popup's offsetParent, which is null once
+  // it lives inside the modal's display:contents host - the popup then lands
+  // hundreds of pixels off, below the fold.
+  el.style.position = 'fixed';
   el.style.top = '0';
   el.style.left = '0';
   el.style.zIndex = '1000';
@@ -219,6 +223,7 @@ function createRender(): SuggestionRender {
       // computePosition is async; it returns the absolute coords the popup
       // should be placed at given placement + middleware.
       void computePosition(reference, popup, {
+        strategy: 'fixed',
         placement: 'bottom-start',
         middleware: [offset(4), flip(), shift({ padding: 8 })],
       })
@@ -239,9 +244,10 @@ function createRender(): SuggestionRender {
         selectedIndex: 0,
         command: props.command,
       });
-      // Append into document.body so the popup escapes any overflow:hidden
-      // ancestor (modals, scroll-containers).
-      document.body.appendChild(dropdown.el);
+      // Append outside the editor so the popup escapes any overflow:hidden
+      // ancestor - into the open modal when there is one, since a modal
+      // <dialog> is in the top layer and <body> cannot reach it.
+      overlayHostElement().appendChild(dropdown.el);
 
       getClientRect = props.clientRect ?? null;
       if (!getClientRect) return;

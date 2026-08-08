@@ -3,6 +3,7 @@
   listing the app-global shortcuts and the message-editor shortcuts.
 -->
 <script setup lang="ts">
+import { modifierKey } from '../lib/platform';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 import Modal from './Modal.vue';
 
@@ -10,10 +11,7 @@ const { isOpen, close } = useShortcutHelp();
 
 // Show the real modifier for this platform, not a "Ctrl/Cmd" catch-all: the app
 // knows which OS the user is on.
-const isMac =
-  typeof navigator !== 'undefined' &&
-  /mac|iphone|ipad|ipod/i.test(navigator.platform || navigator.userAgent || '');
-const mod = isMac ? '⌘' : 'Ctrl';
+const mod = modifierKey();
 
 interface Shortcut {
   keys: string[];

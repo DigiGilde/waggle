@@ -1,54 +1,92 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { isOverlayOpen, overlayHost } from '../stores/overlayHost';
+
 import Modal from './Modal.vue';
 
-function mountModal() {
-  return mount(Modal, {
-    props: { labelledby: 'heading-id' },
+type WindowStub = HTMLElement & { open: boolean; hide: () => void };
+
+// Modal registers itself in a module-level stack, so a wrapper left mounted
+// leaks into the next test.
+const mounted: { unmount: () => void }[] = [];
+
+function mountModal(props: Record<string, unknown> = {}) {
+  const w = mount(Modal, {
+    props: { title: 'Titel', ...props },
     slots: { default: '<p class="content">Inhoud</p>' },
     attachTo: document.body,
   });
+  mounted.push(w);
+  return w;
 }
 
+// The real behaviour under test lives in nldd-window: Escape, the backdrop
+// click and the top-layer stacking are the browser's, verified in Playwright.
+// What Vue owns is the shell around it - the label, the width preset, the
+// close plumbing and the overlay-host registration.
 describe('Modal', () => {
   afterEach(() => {
+    while (mounted.length) mounted.pop()!.unmount();
     document.body.innerHTML = '';
   });
 
-  it('renders the slot content inside a labelled dialog', () => {
+  it('renders the slot content in an nldd-window named after the title', () => {
     const w = mountModal();
-    const dialog = w.get('[role="dialog"]');
-    expect(dialog.attributes('aria-modal')).toBe('true');
-    expect(dialog.attributes('aria-labelledby')).toBe('heading-id');
+    const win = w.get('nldd-window');
+    expect(win.attributes('accessible-label')).toBe('Titel');
     expect(w.find('.content').exists()).toBe(true);
   });
 
-  it('emits close when the backdrop is clicked', async () => {
-    const w = mountModal();
-    // role="dialog" is on the panel; the backdrop is the outer overlay.
-    await w.get('[data-testid="modal-backdrop"]').trigger('click');
-    expect(w.emitted('close')).toHaveLength(1);
+  it('prefers an explicit accessibleLabel over the title', () => {
+    const w = mountModal({ title: undefined, accessibleLabel: 'Kaartdetails' });
+    expect(w.get('nldd-window').attributes('accessible-label')).toBe('Kaartdetails');
   });
 
-  it('does not emit close when the panel itself is clicked', async () => {
-    const w = mountModal();
-    await w.get('[tabindex="-1"]').trigger('click');
-    expect(w.emitted('close')).toBeUndefined();
+  it.each([
+    ['sm', 'min(30rem, 92vw)'],
+    ['md', 'min(52rem, 94vw)'],
+    ['lg', 'var(--content-max-width)'],
+  ])('maps size %s to a width', (size, width) => {
+    const w = mountModal({ size });
+    expect(w.get('nldd-window').attributes('width')).toBe(width);
   });
 
-  it('emits close on Escape', async () => {
+  it('opens the window on mount', async () => {
     const w = mountModal();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     await w.vm.$nextTick();
+    expect((w.get('nldd-window').element as WindowStub).open).toBe(true);
+  });
+
+  it('emits close when the window closes', async () => {
+    const w = mountModal();
+    await w.vm.$nextTick();
+    (w.get('nldd-window').element as WindowStub).hide();
     expect(w.emitted('close')).toHaveLength(1);
   });
 
-  it('stops listening for Escape after unmount', async () => {
+  it('closes the window when the close button is pressed', async () => {
     const w = mountModal();
-    w.unmount();
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    // No error and no late emit: the handler was removed on unmount.
+    await w.vm.$nextTick();
+    await w.get('nldd-icon-button').trigger('click');
+    expect(w.emitted('close')).toHaveLength(1);
+  });
+
+  it('ignores a close event bubbling out of the slotted content', async () => {
+    const w = mountModal();
+    await w.vm.$nextTick();
+    w.get('.content').element
+      .dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
     expect(w.emitted('close')).toBeUndefined();
+  });
+
+  it('is the overlay host while open, and body again once closed', async () => {
+    expect(overlayHost.value).toBe('body');
+    const w = mountModal();
+    await w.vm.$nextTick();
+    expect(overlayHost.value).toBe(w.get('nldd-window').element);
+    expect(isOverlayOpen()).toBe(true);
+    w.unmount();
+    expect(overlayHost.value).toBe('body');
   });
 });

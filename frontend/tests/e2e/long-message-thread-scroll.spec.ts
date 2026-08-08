@@ -119,7 +119,7 @@ test('long root message keeps the thread scrollable and readable', async ({ page
   await expect(card).toBeVisible();
   await card.click();
 
-  const dialog = page.getByRole('dialog');
+  const dialog = page.locator('nldd-window');
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: /toon de hele thread/i }).click();
 

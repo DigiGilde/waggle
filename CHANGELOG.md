@@ -64,8 +64,31 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   messages live on Uitgaande post, so they were listed twice. The red notice for
   a failed send stays on both pages.
 
+### Tooltips reach the keyboard
+
+- Hints that sat on the native `title` attribute are now `nldd-tooltip`: they
+  appear on keyboard focus as well as hover, and are announced by a screen
+  reader through `aria-describedby`.
+- Where the hint only repeated the control's own label, it is gone rather than
+  restyled - it made a screen reader say the same thing twice.
+- The send hint now names the key your own system uses ("⌘ + Enter" on a Mac,
+  "Ctrl + Enter" on Windows and Linux) instead of listing both, and says nothing
+  at all on a phone or tablet, where you cannot press it.
+- The "…" in a source path and the button that adds a reaction now say what they
+  do on hover and on focus; they were bare icons.
+
 ### Under the hood
 
+- Dialogs are now real browser dialogs. The shared modal shell is built on
+  `nldd-window`, so the backdrop, the focus trap and focus restore come from the
+  browser instead of from Waggle's own code. Everything that has to float above
+  a dialog - the lightbox, the file previews, toasts, the plan popover, the
+  @-mention and emoji dropdowns - moved with it, because a dialog in the browser
+  top layer cannot be reached by any z-index.
+- Three single-key shortcuts (`c`, `/`, `?`) shared one copy of a check for "is
+  a modal open" that only looked at the page, not into a component's shadow
+  root; it is now one shared check that both the new dialogs and the older
+  overlays register with.
 - Documentation is now English: README, CHANGELOG, `docs/**`, CONTRIBUTING,
   SECURITY and the code of conduct. The interface stays Dutch, so the repo reads
   for contributors who do not speak it. `publiccode.yml` gained an English

@@ -180,15 +180,17 @@ function handlePickerSelect(e: { name: string }) {
       <span v-else :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
       <span :class="$style.count">{{ r.count }}</span>
     </button>
-    <button
-      type="button"
-      :class="$style.addBtn"
-      aria-label="Voeg reactie toe"
-      :disabled="disabled"
-      @click="pickerOpen = !pickerOpen"
-    >
-      <nldd-icon name="face-smiling-badge-plus" size="16" aria-hidden="true" />
-    </button>
+    <nldd-tooltip text="Voeg reactie toe">
+      <button
+        type="button"
+        :class="$style.addBtn"
+        aria-label="Voeg reactie toe"
+        :disabled="disabled"
+        @click="pickerOpen = !pickerOpen"
+      >
+        <nldd-icon name="face-smiling-badge-plus" size="16" aria-hidden="true" />
+      </button>
+    </nldd-tooltip>
     <EmojiPicker
       v-if="pickerOpen"
       @select="handlePickerSelect"

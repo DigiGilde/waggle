@@ -105,7 +105,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await expect(card).toBeVisible();
     await card.click();
 
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
 
     // Reply composer is shown by default for MM cards. Focus its editor.
@@ -116,7 +116,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await replyEditor.click();
     await page.keyboard.type('hoi @al');
 
-    // Dropdown opens (rendered into document.body, outside the dialog).
+    // Dropdown opens (appended into the open modal, so it clears the top layer).
     const dropdown = page.locator('[role="listbox"][aria-label="Mention-suggesties"]');
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
 

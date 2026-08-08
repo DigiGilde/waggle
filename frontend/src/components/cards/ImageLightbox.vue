@@ -1,6 +1,7 @@
 <!--
-  Full-screen media lightbox overlay (image or video). Rendered above the
-  card-detail modal (z-index 200 > 100). Escape closes the lightbox only
+  Full-screen media lightbox overlay (image or video). Renders into the open
+  modal (overlayHost) rather than <body>: a modal <dialog> lives in the top
+  layer, which no z-index in <body> can reach. Escape closes the lightbox only
   (stopImmediatePropagation prevents the underlying modal from also closing).
 
   Optional carousel UI: when `position.total > 1` AND the matching
@@ -15,6 +16,7 @@
 import { onMounted, onUnmounted, ref } from 'vue';
 
 import { useScrollLock } from '../../composables/useScrollLock';
+import { overlayHost } from '../../stores/overlayHost';
 
 const props = defineProps<{
   src: string;
@@ -87,7 +89,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <Teleport to="body">
+  <Teleport :to="overlayHost">
     <div
       :class="$style.overlay"
       role="dialog"
@@ -137,7 +139,6 @@ onUnmounted(() => {
           :href="downloadHref"
           download
           :class="$style.downloadBtn"
-          title="Downloaden"
         >
           <nldd-icon
             name="download"
@@ -183,7 +184,7 @@ onUnmounted(() => {
 </template>
 
 <style module>
-/* z-index:200 - above the card-detail modal (100). */
+/* z-index:200 - above the card-detail modal's own content. */
 .overlay {
   position: fixed;
   inset: 0;

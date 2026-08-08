@@ -109,7 +109,7 @@ test.describe("Overzichtspagina's", () => {
     await row.click();
 
     // The modal opens on the page itself; the URL must not jump to the inbox.
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL(/\/concept-berichten$/);
     // The message appears twice (a collapsed-thread summary button plus the
@@ -162,7 +162,7 @@ test.describe("Overzichtspagina's", () => {
     // The whole row body is clickable; the reply text sits inside it.
     await page.getByText(scheduledContent).click();
     // The modal opens on the page itself; the URL must not jump to the inbox.
-    const outboxDialog = page.getByRole('dialog');
+    const outboxDialog = page.locator('nldd-window');
     await expect(outboxDialog).toBeVisible();
     await expect(page).toHaveURL(/\/uitgaande-post$/);
     await expect(outboxDialog.getByText(cardMessage).first()).toBeVisible();
@@ -185,7 +185,7 @@ test.describe("Overzichtspagina's", () => {
 
     await noteRow.click();
     // The modal opens on the page itself; the URL must not jump to the inbox.
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL(/\/notities$/);
     await expect(dialog.getByText(cardMessage).first()).toBeVisible();
