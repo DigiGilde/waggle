@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { overlayHost } from '../../stores/overlayHost';
+
 import { useToast, useToastList } from './useToast';
 import Toast from './Toast.vue';
 
@@ -7,14 +9,20 @@ const { removeToast } = useToast();
 </script>
 
 <template>
-  <div v-if="list.length > 0" :class="$style.container">
-    <Toast
-      v-for="t in list"
-      :key="t.id"
-      :toast="t"
-      :on-dismiss="removeToast"
-    />
-  </div>
+  <!-- Into the open modal, not <body>: most toasts are fired from inside one
+       (send, schedule, card actions) and a modal <dialog> is in the top layer,
+       above anything <body> can stack. Vue moves the container along when the
+       modal closes, so a toast outlives the surface that raised it. -->
+  <Teleport :to="overlayHost">
+    <div v-if="list.length > 0" :class="$style.container">
+      <Toast
+        v-for="t in list"
+        :key="t.id"
+        :toast="t"
+        :on-dismiss="removeToast"
+      />
+    </div>
+  </Teleport>
 </template>
 
 <style module>

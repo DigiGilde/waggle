@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { type MmScheme, parseMmLinks } from '../../lib/mmLinks';
+import { overlayHost } from '../../stores/overlayHost';
 import type { MattermostSourceData } from '../../types/api';
 
 const props = defineProps<{
@@ -117,7 +118,7 @@ onBeforeUnmount(removeListeners);
         :class="[$style.crumbSep, $style.moreSep]"
         aria-hidden="true"
       >&gt;</span>
-      <Teleport to="body">
+      <Teleport :to="overlayHost">
         <div
           v-if="showLevels"
           ref="menuRef"

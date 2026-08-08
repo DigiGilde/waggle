@@ -1,21 +1,25 @@
 <script setup lang="ts">
+import { overlayHost } from '../../stores/overlayHost';
+
 defineOptions({ name: 'SkipTourButton' });
 
 const emit = defineEmits<{ skip: [] }>();
 </script>
 
 <template>
-  <div :class="$style.dock">
-    <nldd-button
-      variant="neutral-tinted"
-      text="Rondleiding overslaan"
-      @click="emit('skip')"
-    />
-  </div>
+  <Teleport :to="overlayHost">
+    <div :class="$style.dock">
+      <nldd-button
+        variant="neutral-tinted"
+        text="Rondleiding overslaan"
+        @click="emit('skip')"
+      />
+    </div>
+  </Teleport>
 </template>
 
 <style module>
-/* Above the card modal (z-index 100): steps 5-8 run inside it, and that is exactly
+/* Above the card modal's own content: steps 5-8 run inside it, and that is exactly
    where you must still be able to get out. */
 .dock {
   position: fixed;

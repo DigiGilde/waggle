@@ -16,6 +16,7 @@ import {
 
 import type { MentionCandidate } from '../../../types/api';
 import { orderByRecent, recordRecentMention } from '../../../lib/recentMentions';
+import { overlayHostElement } from '../../../stores/overlayHost';
 import { initials } from '../../cards/cardViewUtils';
 import dropdownStyles from './mentionSuggest.module.css';
 
@@ -74,7 +75,11 @@ function createDropdown(initial: DropdownState, accountId: string | null): Dropd
   el.setAttribute('role', 'listbox');
   el.setAttribute('aria-label', 'Mention-suggesties');
   el.setAttribute('aria-live', 'polite');
-  el.style.position = 'absolute';
+  // position:fixed + floating-ui's `fixed` strategy = viewport coordinates.
+  // Absolute would resolve against the popup's offsetParent, which is null once
+  // it lives inside the modal's display:contents host - the popup then lands
+  // hundreds of pixels off, below the fold.
+  el.style.position = 'fixed';
   el.style.top = '0';
   el.style.left = '0';
   el.style.zIndex = '1000';
@@ -319,6 +324,7 @@ function createRender(getOptions: () => MentionSuggestOptions): SuggestionRender
 
     function position(reference: ReferenceElement, popup: HTMLElement) {
       void computePosition(reference, popup, {
+        strategy: 'fixed',
         placement: 'bottom-start',
         middleware: [offset(4), flip(), shift({ padding: 8 })],
       })
@@ -344,7 +350,9 @@ function createRender(getOptions: () => MentionSuggestOptions): SuggestionRender
           window.location.href = '/instellingen';
         },
       }, getOptions().accountId);
-      document.body.appendChild(dropdown.el);
+      // Into the open modal when there is one: a modal <dialog> is in the top
+      // layer, which nothing appended to <body> can stack above.
+      overlayHostElement().appendChild(dropdown.el);
       editorDom = (props.editor?.view?.dom as HTMLElement | undefined) ?? null;
       document.addEventListener('pointerdown', onDocPointerDown, true);
       syncAria();

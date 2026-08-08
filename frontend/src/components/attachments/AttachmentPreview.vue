@@ -40,6 +40,7 @@ export function attachmentKind(att: MattermostAttachment): AttachmentKind {
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import { overlayHost } from '../../stores/overlayHost';
 import { formatFileSize } from '../cards/cardViewUtils';
 import ImageLightbox from '../cards/ImageLightbox.vue';
 import HtmlPreviewModal from './HtmlPreviewModal.vue';
@@ -253,7 +254,7 @@ function cardActionHint(att: MattermostAttachment): string {
       </span>
     </div>
 
-    <Teleport to="body">
+    <Teleport :to="overlayHost">
       <ImageLightbox
         v-if="viewer?.mode === 'video'"
         kind="video"
