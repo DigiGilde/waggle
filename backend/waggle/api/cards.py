@@ -1,4 +1,13 @@
-"""Card endpoints."""
+"""Card endpoints.
+
+The `detail` strings are Dutch: the reply composer and the notes editor render
+them verbatim (ReplyComposer, CardDetailsModal). Routers whose errors the
+frontend never shows keep English details.
+
+Each one is a full sentence and ends in a full stop, unless it ends in an
+interpolated value. Not "Kaart niet gevonden." - a label with a stop after it
+is neither a sentence nor a label.
+"""
 
 import uuid
 from datetime import UTC, datetime
@@ -13,6 +22,7 @@ from ..integrations.mattermost import (
     MattermostClient,
     MattermostTokenInvalidError,
 )
+from ..mm_errors import RECONNECT_REQUIRED_DETAIL
 from ..models import Card, User
 from ..models.audit_event import AuditEventType
 from ..models.card import CardSource
@@ -109,7 +119,9 @@ async def read_card(
     """
     card = await card_service.get_card(session, user.id, card_id)
     if card is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
+        )
     return CardRead.from_card(card)
 
 
@@ -143,7 +155,9 @@ async def patch_card(
         new_viewed_at=body.viewed_at,
     )
     if card is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
+        )
     await session.commit()
     if body.track is not None:
         await card_service.renumber_column_if_needed(session, user.id, card.track)
@@ -159,7 +173,9 @@ async def mark_viewed(
 ) -> CardRead:
     card = await card_service.mark_viewed(session, user.id, card_id)
     if card is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
+        )
     await session.commit()
     return CardRead.from_card(card)
 
@@ -173,7 +189,9 @@ async def update_notes(
 ) -> CardRead:
     card = await card_service.update_notes(session, user.id, card_id, body.notes)
     if card is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
+        )
     await session.commit()
     return CardRead.from_card(card)
 
@@ -187,7 +205,9 @@ async def retry_cleanup(
     """Reset cleanup state so the next sync retries the MM unsave."""
     card = await card_service.retry_cleanup(session, user.id, card_id)
     if card is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
+        )
     await session.commit()
     return CardRead.from_card(card)
 
@@ -208,9 +228,13 @@ async def cancel_cleanup(
     """
     result = await card_service.cancel_cleanup(session, user.id, card_id)
     if result is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="card not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
+        )
     if result == "expired":
-        raise HTTPException(status_code=status.HTTP_410_GONE, detail="cleanup window expired")
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE, detail="Te laat: het opruimen is al gestart."
+        )
     await session.commit()
     return CardRead.from_card(result)
 
@@ -250,28 +274,32 @@ async def create_reply(
         raise HTTPException(
             status_code=503,
             detail=(
-                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
-                "Mattermost write operations are disabled."
+                "De server staat in read-only-modus (WAGGLE_DRY_RUN=1). "
+                "Schrijfacties naar Mattermost zijn uitgeschakeld."
             ),
         )
 
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
-        raise HTTPException(status_code=404, detail="card not found")
+        raise HTTPException(status_code=404, detail="Deze kaart is niet gevonden.")
     if card.source != CardSource.MATTERMOST:
-        raise HTTPException(status_code=400, detail="card is not a Mattermost card")
+        raise HTTPException(status_code=400, detail="Deze kaart komt niet uit Mattermost.")
     mm = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:
-        raise HTTPException(status_code=409, detail="card missing channel_id")
+        raise HTTPException(
+            status_code=409, detail="Deze kaart heeft geen kanaal; antwoorden kan niet."
+        )
 
     # Validate ownership and build the files payload in one place - a ref belonging to
     # someone else raises the same 400 as one that does not exist.
     try:
         files = ops._file_entries_from_refs(payload.file_refs, user.id)
     except ops.FileRefMissingError as exc:
-        raise HTTPException(status_code=400, detail=f"file ref not found: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
 
     root_id = await _resolve_thread_root(card, mm, session)
 
@@ -285,9 +313,11 @@ async def create_reply(
             pending_post_id=payload.idempotency_key,
         )
     except MattermostTokenInvalidError as exc:
-        raise HTTPException(status_code=401, detail="Mattermost token invalid") from exc
+        raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from exc
     except ops.FileMissingOnDiskError as exc:
-        raise HTTPException(status_code=400, detail=f"file no longer on disk: {exc}") from exc
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage staat niet meer op de server: {exc}"
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

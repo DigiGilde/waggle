@@ -12,10 +12,10 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=astral-sh/uv
-  UV_VERSION: 0.12.1
+  UV_VERSION: 0.12.3
   # sha256 of uv-x86_64-unknown-linux-gnu.tar.gz - refresh on bump,
   # or the install step fails closed.
-  UV_SHA256: 90b2f223fb69d19db49e117da601f64978593417988530aa733d456141b4bcbb
+  UV_SHA256: 600cf9a742aca00d292673b16b5acffaa7b8c269a364ad0c2e79498dcb1fe101
 
 jobs:
   pre-commit:
@@ -129,13 +129,12 @@ jobs:
         # Each xdist worker owns a test_gwN schema (tests/conftest.py), so
         # parallel runs do not see each other's tables.
         #
-        # Fixed worker count, not `-n auto`: auto reads the host's core count,
-        # and jobs from sibling CI runs share that host. Two `auto` runs
-        # oversubscribe it and the suite goes from ~95s to ~900s.
+        # `auto` reads the host's core count, not the job slot's, and the runner
+        # shares that host between concurrent jobs.
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
         run: |
-          uv run pytest -n 6 -v --tb=short \
+          uv run pytest -n auto -v --tb=short \
             --cov=waggle --cov-report=term --cov-report=xml \
             --junitxml=junit.xml
 

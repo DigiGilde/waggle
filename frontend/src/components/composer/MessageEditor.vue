@@ -31,8 +31,14 @@ const props = withDefaults(
     /** MM account, threaded to the mention autocomplete for candidate avatars. */
     accountId?: string | null;
     ariaLabel?: string;
+    /**
+     * Minimum height of the typing surface, as a CSS length. The box grows with
+     * it and the toolbar stays right below the text; putting the height on the
+     * box instead leaves the slack under the toolbar.
+     */
+    minHeight?: string;
   }>(),
-  { disabled: false, tasks: false, mentionFetch: null, accountId: null },
+  { disabled: false, tasks: false, mentionFetch: null, accountId: null, minHeight: '3rem' },
 );
 const emit = defineEmits<{ change: [md: string]; submit: []; attach: [] }>();
 
@@ -96,6 +102,7 @@ defineExpose({ focus });
 <template>
   <div
     :class="[$style.editor, 'field-box']"
+    :style="{ '--editor-min-height': minHeight }"
     @click="handleBoxClick"
   >
     <slot name="above" />
@@ -153,7 +160,7 @@ defineExpose({ focus });
 
 .editor :global(.ProseMirror) {
   outline: none;
-  min-height: 3rem;
+  min-height: var(--editor-min-height, 3rem);
 }
 
 .editor :global(.ProseMirror):focus,

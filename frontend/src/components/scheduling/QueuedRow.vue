@@ -1,6 +1,6 @@
 <!--
-  Single waiting-post row used by QueuedSection, ProblemsSection and the
-  /uitgaande-post overview.
+  Single waiting-post row used by ProblemsSection and the /uitgaande-post
+  overview.
 
   Body shows context for the thread the post replies to (channel, author,
   original-message snippet) so the user can identify what they're queued to

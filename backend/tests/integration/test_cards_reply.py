@@ -196,7 +196,7 @@ async def test_reply_with_a_foreign_ref_is_rejected(
         json={"message": "x", "file_refs": [stored.ref]},
     )
     assert r.status_code == 400
-    assert "file ref not found" in r.json()["detail"]
+    assert "Deze bijlage is niet gevonden" in r.json()["detail"]
 
 
 @pytest.mark.asyncio
@@ -344,4 +344,4 @@ async def test_reply_with_a_ref_whose_bytes_vanished_returns_400(
         json={"message": "x", "file_refs": [stored.ref]},
     )
     assert r.status_code == 400
-    assert "no longer on disk" in r.json()["detail"]
+    assert "niet meer op de server" in r.json()["detail"]

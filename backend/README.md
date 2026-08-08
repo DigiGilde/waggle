@@ -1,6 +1,6 @@
 # Waggle backend
 
-FastAPI service voor Waggle — zie root-level README voor projectinfo.
+FastAPI service for Waggle - see the root-level README for project info.
 
 ## Dev
 

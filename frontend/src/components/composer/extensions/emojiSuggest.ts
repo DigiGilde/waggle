@@ -392,8 +392,8 @@ export const EmojiSuggest = Extension.create({
             (e) => !matchedRecentSet.has(e.shortcode),
           );
           const combined = [...matchedRecents, ...others];
-          // Voor word-char queries die exact een kaomoji-pattern zijn
-          // (bv. `:D`): zet de kaomoji-match vooraan.
+          // For word-char queries that are exactly a kaomoji pattern
+          // (e.g. `:D`): put the kaomoji match first.
           if (kaomoji && !combined.some((e) => e.shortcode === kaomoji.shortcode)) {
             return [kaomoji, ...combined].slice(0, MAX_SEARCH);
           }

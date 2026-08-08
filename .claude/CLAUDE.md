@@ -7,27 +7,31 @@ again.
 
 Frontend = Vue 3.5 (Composition API + `<script setup>`) + Vite + TypeScript +
 TanStack Vue Query + the NLDD design system (Lit web components).
-Backend = Python 3.13 + FastAPI + SQLAlchemy-async + Alembic.
+Backend = Python 3.14 + FastAPI + SQLAlchemy-async + Alembic.
 Postgres is the only supported database, in dev and in production; it runs
 via `compose.dev.yaml` for local development and testing.
 
 ## Language conventions
 
-The split is **code-facing vs. human-facing**, so that the codebase can go
-international without touching the product's Dutch surface.
+The split is **the product surface vs. everything around it**. The UI is Dutch;
+every written artefact about the code is English, so the repo reads for
+contributors who do not speak Dutch.
 
 **English:**
 
 - Commit messages, branch names, PR titles and descriptions.
 - Code comments (already the rule; see below).
 - Claude instructions: this file and everything under `.claude/skills/**`.
+- `README.md`, `CHANGELOG.md`, `docs/**`, `CONTRIBUTING.md`, `SECURITY.md` and
+  `CODE_OF_CONDUCT.md`.
 
 **Dutch:**
 
-- `README.md`, `docs/**` and `CHANGELOG.md` - written for users and operators,
-  not for contributors.
-- All UI strings. When English prose quotes one ("Doe nu", "Zet op takenlijst"),
-  keep it in Dutch: it is the literal text in the code.
+- All UI strings, and the route paths that mirror them (`/leeslijst`,
+  `/instellingen`, ...).
+- When English prose quotes a UI string ("Doe nu", "Zet op takenlijst"), keep it
+  in Dutch: it is the literal text in the code. The CHANGELOG does this a lot -
+  its opening note says so.
 
 ## Quick start
 
@@ -48,7 +52,10 @@ cd backend && uv run pytest -x -q           # backend only, stop at first failur
 just lint                                   # ruff check + format check + eslint
 ```
 
-First time: `uv run waggle generate-secrets`, then put the value in `.env`.
+First time: `uv run waggle generate-secrets`, then put `WAGGLE_SECRET_KEY` in
+`.env`. Login is OIDC (dev Keycloak from `compose.dev.yaml`) or the dev-only
+synthetic-auth fallback (`WAGGLE_DEV_SYNTHETIC_AUTH=1`); there is no password
+auth and no `set-password` command.
 
 ## Code patterns
 
@@ -348,7 +355,7 @@ frontend/src/
 
 ## Backend structure
 
-Python 3.13 + FastAPI + SQLAlchemy-async + Alembic. Schema via Alembic revisions
+Python 3.14 + FastAPI + SQLAlchemy-async + Alembic. Schema via Alembic revisions
 in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 `upgrade head` in the FastAPI lifespan and bootstraps the synthetic dev user when
 `WAGGLE_DEV_SYNTHETIC_AUTH=1`.
@@ -364,8 +371,8 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 ## Git and PR conventions
 
-- **Language**: commit messages, branch names and PR titles/descriptions are in
-  English (see "Language conventions" above). The CHANGELOG stays Dutch.
+- **Language**: commit messages, branch names, PR titles/descriptions and the
+  CHANGELOG are in English (see "Language conventions" above).
 - **PR titles**: plain descriptive names, no conventional-commits prefix
   (`feat:`, `fix:`, etc.). No library, no semver automation, no changelog
   tooling — a prefix adds nothing and misleads when one PR bundles several kinds
@@ -376,10 +383,16 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   commit per logical change.
 - **Update CHANGELOG.md**: there is a hand-maintained `CHANGELOG.md` (no
   tooling, no semver automation). Notable changes go under `## Unreleased` in the
-  right subsection - "Onder de motorkap" for CI/security/deps/infra, its own
+  right subsection - "Under the hood" for CI/security/deps/infra, its own
   `### heading` for user-visible features. Update it in the same PR as the
   change. `git log` remains the source of truth for fine-grained history; the
   CHANGELOG is the readable summary.
+- **A change that makes the release undeployable gets a "Note when rolling out"
+  section**, at the top of `## [Unreleased]`: a migration that is not
+  rolling-safe, a check query to run against production first. A CalVer tag
+  deploys itself, so this is the only place the person tagging will see it, and
+  it lands in the release notes for free. Rare - most releases have no such
+  section.
 - **Short and to the point**: release notes / CHANGELOG entries are terse - what
   changed plus a short why, ~1-2 lines per bullet. No elaboration, repetition or
   implementation detail (that belongs in `git log` / the PR description). One
@@ -399,6 +412,17 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   context), no manual token.
 - The release ritual (Unreleased -> dated header before tagging) and the
   two-remotes push are described in `docs/deployment.md`.
+
+## Decision records
+
+Decisions that are expensive to reverse and cheap to forget live in
+`docs/wdr/` as numbered Waggle Decision Records (Context / Decision /
+Consequences / Revisit when). Read `docs/wdr/README.md` before adding one, and
+add one rather than burying the reasoning in a comment when the question is "why
+do we deviate from X". A superseded record gets a successor, never an edit.
+
+`docs/wdr/README.md` also lists decisions that deserve a record but do not have
+one yet.
 
 ## Historical context
 
@@ -428,9 +452,13 @@ of token or signing use case): use a **new versioned string**
 (`waggle-<domain>-v1`), never reuse an existing one. This prevents a compromise
 of one key from exposing another domain.
 
-Existing domains (see `backend/waggle/crypto.py`):
-- `waggle-fernet-v1` — token encryption at rest (Mattermost tokens)
-- `waggle-cookie-v1` — signed session cookie (itsdangerous)
+Existing domains - the list in `backend/waggle/crypto.py`'s module docstring is
+the one to keep in sync:
+- `waggle-fernet-v1` - token encryption at rest (Mattermost tokens)
+- `waggle-cookie-v1` - signed session cookie (itsdangerous)
+- `waggle-oidc-refresh-v1` - OIDC refresh/access/id tokens at rest
+- `waggle-oidc-state-v1` - SessionMiddleware secret for the PKCE-state cookie
+- `waggle-parkedfile-v1` - parked outgoing attachments at rest
 
 ### Cookie security is environment-dependent
 
@@ -455,10 +483,12 @@ never one global key: `key_func=lambda: "global"` is forbidden, because one user
 with a bad IP would lock out everyone. Any `@limiter.limit(...)` handler MUST
 take `request: Request` as its first parameter (slowapi requires it).
 
-### bcrypt rounds: 14
+### No password authentication
 
-`BCRYPT_ROUNDS = 14` in `backend/waggle/auth.py` — slow enough to block brute
-force. Raise it for next-gen hardware; never lower it below 12.
+There is no local password login: authentication is OIDC only (plus the dev-only
+synthetic-auth fallback). Do not add a password field, a hash column or a bcrypt
+dependency back without reopening that decision - `waggle/auth.py` deliberately
+carries session-cookie signing and nothing else.
 
 ## Dev/test data (the norm)
 
@@ -696,9 +726,10 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   DevTools -> Network -> "Disable cache" to actually see the new build.
 - **Forgejo runner label**: use `runs-on: ubuntu-latest` (which matches the
   runner), not `docker` - the job would sit on `waiting` forever.
-- **Testing login locally**: `.venv/bin/python -c "from waggle.auth import
-  hash_password; print(hash_password('pw'))"` -> set the resulting hash as the
-  `WAGGLE_PASSWORD_HASH` env var when starting the preview.
+- **Testing login locally**: start the preview with
+  `WAGGLE_DEV_SYNTHETIC_AUTH=1` and use the dev-login button, or run the dev
+  Keycloak from `compose.dev.yaml` and log in as `sam@example.com` /
+  `noor@example.com` (password `welkom123`).
 - **A sticky element under a scroll container's padding**: a `top: 0` sticky lets
   a sliver through when the scroll container has `padding-top`. Move the padding
   to the inner list element (see `ThreadView`).

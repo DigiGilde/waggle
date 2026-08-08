@@ -1,44 +1,42 @@
-# Code of Conduct voor bijdragers
+# Contributor Code of Conduct
 
-## Onze belofte
+## Our pledge
 
-Wij als leden, bijdragers en leiders beloven dat deelname aan onze
-gemeenschap voor iedereen vrij is van intimidatie, ongeacht leeftijd,
-lichaamsgrootte, zichtbare of onzichtbare beperking, etniciteit, geslacht,
-genderidentiteit en -expressie, ervaringsniveau, opleiding, sociaal-
-economische status, nationaliteit, persoonlijke verschijning, ras,
-religie, of seksuele identiteit en geaardheid.
+We as members, contributors and leaders pledge to make participation in our
+community a harassment-free experience for everyone, regardless of age, body
+size, visible or invisible disability, ethnicity, sex characteristics, gender
+identity and expression, level of experience, education, socio-economic status,
+nationality, personal appearance, race, religion, or sexual identity and
+orientation.
 
-## Onze normen
+## Our standards
 
-Voorbeelden van gedrag dat bijdraagt aan een positieve omgeving:
+Examples of behaviour that contributes to a positive environment:
 
-- Empathie en vriendelijkheid tonen aan andere mensen
-- Respect tonen voor verschillende meningen, standpunten en ervaringen
-- Constructieve feedback geven en accepteren
-- Verantwoordelijkheid nemen voor onze fouten en leren van de gevolgen
-- Focus op wat het beste is voor de gemeenschap
+- Demonstrating empathy and kindness toward other people
+- Being respectful of differing opinions, viewpoints and experiences
+- Giving and gracefully accepting constructive feedback
+- Accepting responsibility for our mistakes and learning from the consequences
+- Focusing on what is best for the community
 
-Voorbeelden van onaanvaardbaar gedrag:
+Examples of unacceptable behaviour:
 
-- Het gebruik van geseksualiseerde taal of beelden
-- Trollen, beledigende of denigrerende opmerkingen, persoonlijke of
-  politieke aanvallen
-- Publieke of privé-intimidatie
-- Het publiceren van privé-informatie van anderen zonder expliciete
-  toestemming
-- Ander gedrag dat redelijkerwijs ongepast geacht kan worden in een
-  professionele omgeving
+- The use of sexualized language or imagery
+- Trolling, insulting or derogatory comments, and personal or political attacks
+- Public or private harassment
+- Publishing others' private information without their explicit permission
+- Other conduct which could reasonably be considered inappropriate in a
+  professional setting
 
-## Handhaving
+## Enforcement
 
-Gevallen van onaanvaardbaar gedrag kunnen worden gemeld bij de
-projectbeheerder via robbert.bos@rijksoverheid.nl. Alle klachten
-worden snel en eerlijk behandeld en met respect voor de privacy en
-veiligheid van de melder.
+Instances of unacceptable behaviour may be reported to the project maintainer
+at robbert.bos@rijksoverheid.nl. All complaints will be reviewed and
+investigated promptly and fairly, with respect for the privacy and security of
+the reporter.
 
-## Toeschrijving
+## Attribution
 
-Deze Code of Conduct is een aanpassing van de Contributor Covenant,
-versie 2.1, beschikbaar via
-https://www.contributor-covenant.org/nl/version/2/1/code_of_conduct/
+This Code of Conduct is adapted from the Contributor Covenant, version 2.1,
+available at
+https://www.contributor-covenant.org/version/2/1/code_of_conduct/

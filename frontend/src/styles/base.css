@@ -26,10 +26,10 @@ body {
 }
 
 /* The one field-box look: a bordered box that lights up when a control inside it
-   is focused. Single source of truth for the composer boxes (ComposeOverlay's
-   Bericht via Field.vue, ReplyComposer's .wrapper) so the border + focus glow
-   are defined once. Per-box metrics (padding, min-height, layout, drop-target,
-   send-state) stay on each consumer. */
+   is focused. Single source of truth for the composer boxes (MessageEditor's
+   root, NotesEditor's .wrapper) so the border + focus glow are defined once.
+   Per-box metrics (padding, min-height, layout, drop-target, send-state) stay on
+   each consumer. */
 .field-box {
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-sm);
@@ -51,6 +51,14 @@ body {
 .field-box:focus-within {
   border-color: var(--semantics-links-color);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantics-links-color) 20%, transparent);
+}
+
+/* Room for a composer that opens as its own workspace (new message, notes)
+   instead of growing inline under a thread. It belongs on the typing surface,
+   never on the box: nothing in the box grows, so slack there lands as dead space
+   below the toolbar. */
+:root {
+  --composer-workspace-min-height: 120px;
 }
 
 /* WAI-aria pattern: visible-to-screenreaders, off-screen for sighted users.

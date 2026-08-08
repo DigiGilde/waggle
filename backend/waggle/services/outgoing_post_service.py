@@ -458,7 +458,7 @@ async def list_scheduled_for_card(
 async def list_all_scheduled(
     session: AsyncSession, user_id: uuid.UUID, *, state_filter: str | None
 ) -> list[OutgoingPost]:
-    """Top-level list for the QueuedSection. state_filter:
+    """Top-level list of outgoing posts. state_filter:
     - 'pending': scheduled + sending
     - 'cancelled': cancelled only
     - 'failed': failed only

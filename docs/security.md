@@ -1,226 +1,228 @@
-# Security architectuur
+# Security architecture
 
-Overzicht van de security-primitieven en design-keuzes in Waggle. Bedoeld
-voor reviewers (interne audit, NCSC, externe consultancy) en voor
-ontwikkelaars die nieuwe security-relevante code toevoegen. Voor
-productie-deploy-stappen en environment-variabelen: zie
-[`deployment.md`](deployment.md).
+An overview of the security primitives and design choices in Waggle. Intended
+for reviewers (internal audit, NCSC, external consultancy) and for developers
+adding new security-relevant code. For production deploy steps and environment
+variables, see [`deployment.md`](deployment.md).
 
 ## Threat model
 
-Meerdere gebruikers, één proces, één pod, één gedeeld volume. Gehost op de
-Nederlandse overheidscloud (ZAD / `rijksapp.nl`). De primaire schermwaarde:
+Multiple users, one process, one pod, one shared volume. Hosted on the Dutch
+government cloud (ZAD / `rijksapp.nl`). The primary assets to protect:
 
-- Mattermost-tokens voor het persoonlijke account van de gebruiker
-- OIDC refresh-tokens voor Keycloak-sessie
-- Cookies + sessie-data tijdens login-flow
-- Inhoud van bewaarde Mattermost-berichten (privacy)
+- Mattermost tokens for the user's personal account
+- OIDC refresh tokens for the Keycloak session
+- Cookies + session data during the login flow
+- The content of saved Mattermost messages (privacy)
 
-De primaire aanvalsvectoren:
+The primary attack vectors:
 
-- Token-exfiltratie via SQL-injection of file-read
-- XSS / CSRF tegen de SPA
-- Replay-aanvallen op login-tokens
-- **Cross-tenant lekken**: de gegevens, tokens of uitgaande berichten van de ene
-  gebruiker bereikbaar via de sessie van een andere
-- Man-in-the-middle op de transport-laag (ZAD-ingress regelt TLS)
-- Compromittering van de ZAD-Keycloak-realm (out-of-scope; aanname:
-  ZAD-platform veiliger dan onze app)
+- Token exfiltration through SQL injection or file read
+- XSS / CSRF against the SPA
+- Replay attacks on login tokens
+- **Cross-tenant leaks**: one user's data, tokens or outgoing messages
+  reachable through another user's session
+- Man in the middle on the transport layer (the ZAD ingress handles TLS)
+- Compromise of the ZAD Keycloak realm (out of scope; the assumption is that
+  the ZAD platform is more secure than our app)
 
-### Cross-tenant-isolatie is een primaire eis
+### Cross-tenant isolation is a primary requirement
 
-Sinds de OIDC-login draaien er meerdere gebruikers in hetzelfde proces. Isolatie is
-daarmee geen buiten-scope-item maar een kerneis, en ze rust op twee lagen:
+Since OIDC login was introduced, multiple users run in the same process.
+Isolation is therefore not an out-of-scope item but a core requirement, and it
+rests on two layers:
 
-- **Op het requestpad**: elke tenant-tabel heeft een `user_id`-FK en elke query loopt
-  via `Depends(require_user)`.
-- **Buiten het requestpad**: de uitgaande wachtrij (`scheduled_runner`) draait zonder
-  gebruiker en heeft die vangrail niet. Daar is de isolatie een *databasegarantie*.
-  `outgoing_posts` heeft composite foreign keys naar `cards(id, user_id)` en
-  `connected_accounts(id, user_id)`: een rij kan niet aan de kaart van een ander hangen,
-  en het account waarvan het token de rij verstuurt is per constraint een account van de
-  eigenaar van die rij. De runner leest zijn afzender van de rij, nooit van de kaart.
+- **On the request path**: every tenant table has a `user_id` FK and every query
+  goes through `Depends(require_user)`.
+- **Off the request path**: the outgoing queue (`scheduled_runner`) runs without
+  a user and does not have that guard rail. There, isolation is a *database
+  guarantee*. `outgoing_posts` has composite foreign keys to `cards(id,
+  user_id)` and `connected_accounts(id, user_id)`: a row cannot hang off someone
+  else's card, and the account whose token sends the row is, by constraint, an
+  account belonging to the owner of that row. The runner reads its sender from
+  the row, never from the card.
 
-Wat **buiten** scope valt: geavanceerde DoS-bescherming (ZAD-ingress regelt
-rate-limiting op netwerk-niveau) en gerichte aanvallen op ZAD-infrastructuur.
+What falls **outside** the scope: advanced DoS protection (the ZAD ingress
+handles rate limiting at the network level) and targeted attacks on ZAD
+infrastructure.
 
-## Crypto-primitieven
+## Crypto primitives
 
-### HKDF-domain-separation
+### HKDF domain separation
 
-De rauwe `WAGGLE_SECRET_KEY` wordt **nooit** direct gebruikt. Elke
-crypto-context derives een eigen key via HKDF-SHA256 met een unieke
-domein-string. Vier domeinen:
+The raw `WAGGLE_SECRET_KEY` is **never** used directly. Every crypto context
+derives its own key through HKDF-SHA256 with a unique domain string. Five
+domains:
 
-| Domein | Gebruik |
+| Domain | Use |
 |---|---|
-| `waggle-fernet-v1` | Fernet-key voor Mattermost-token-encryptie at rest |
-| `waggle-cookie-v1` | itsdangerous `TimedSerializer`-key voor sessie-cookie |
-| `waggle-oidc-refresh-v1` | Fernet-key voor OIDC refresh/access/id-tokens at rest |
-| `waggle-oidc-state-v1` | Starlette `SessionMiddleware`-key voor PKCE-state-cookie |
+| `waggle-fernet-v1` | Fernet key for Mattermost token encryption at rest |
+| `waggle-cookie-v1` | itsdangerous `TimedSerializer` key for the session cookie |
+| `waggle-oidc-refresh-v1` | Fernet key for OIDC refresh/access/id tokens at rest |
+| `waggle-oidc-state-v1` | Starlette `SessionMiddleware` key for the PKCE state cookie |
+| `waggle-parkedfile-v1` | Fernet key for parked outgoing attachments at rest |
 
-Bron: `backend/waggle/crypto.py`.
+Source: `backend/waggle/crypto.py` - its module docstring carries the same list,
+and that is the one to keep in sync when a domain is added.
 
-**Waarom**: compromittering van één domein-key impliceert geen toegang tot
-de andere. Bij toevoegen van een nieuw crypto-domein altijd een **nieuwe
-versioned string** (`waggle-<naam>-v1`) gebruiken, nooit een bestaande
-hergebruiken.
+**Why**: compromising one domain key does not imply access to the others. When
+adding a new crypto domain, always use a **new versioned string**
+(`waggle-<name>-v1`), never reuse an existing one.
 
 ### HKDF non-zero salt
 
-`_derive_key` gebruikt `salt=b"waggle-2026"` (vast applicatie-niveau,
-niet rotation-proof). Voorkomt zero-salt-fallback uit RFC 5869.
-Functioneel werkt het ook met `salt=None` mits `WAGGLE_SECRET_KEY` goed
-entropie-rijk is, maar non-zero salt is best-practice.
+`_derive_key` uses `salt=b"waggle-2026"` (fixed at application level, not
+rotation-proof). It avoids the zero-salt fallback from RFC 5869. Functionally it
+would also work with `salt=None` provided `WAGGLE_SECRET_KEY` has enough
+entropy, but a non-zero salt is best practice.
 
-Bron: `backend/waggle/crypto.py:HKDF_SALT`.
+Source: `backend/waggle/crypto.py:HKDF_SALT`.
 
-### MultiFernet-rotation
+### MultiFernet rotation
 
-`fernet_for_tokens()` en `_fernet_for_oidc()` returnen optioneel een
-`MultiFernet([new, legacy])` wanneer `secret_legacy` wordt meegegeven.
-Encrypt-pad gebruikt altijd de eerste key (= nieuw), decrypt-pad probeert
-beide in volgorde. Tijdens een sleutelrotatie kan zo elke bestaande
-ciphertext nog gelezen worden terwijl alle nieuwe writes met de nieuwe
-key encrypten.
+`fernet_for_tokens()` and `_fernet_for_oidc()` optionally return a
+`MultiFernet([new, legacy])` when `secret_legacy` is supplied. The encrypt path
+always uses the first key (the new one); the decrypt path tries both in order.
+During a key rotation this keeps every existing ciphertext readable while all
+new writes encrypt with the new key.
 
-Operationeel: `WAGGLE_SECRET_KEY_LEGACY` wordt **alleen** gezet tijdens
-het rotation-window (~24u). De `waggle rotate-keys`-CLI re-encrypt alle
-DB-rows in batch; daarna kan `WAGGLE_SECRET_KEY_LEGACY` weg.
+Operationally: `WAGGLE_SECRET_KEY_LEGACY` is set **only** during the rotation
+window (~24h). The `waggle rotate-keys` CLI re-encrypts all DB rows in batches;
+after that `WAGGLE_SECRET_KEY_LEGACY` can go.
 
-Bron: `backend/waggle/crypto.py:fernet_for_tokens` +
+Source: `backend/waggle/crypto.py:fernet_for_tokens` +
 `backend/waggle/admin_cli.py:rotate_keys`.
 
-Cookie-signing volgt hetzelfde pattern via itsdangerous's
-list-of-keys-API in `backend/waggle/auth.py:_serializer`.
+Cookie signing follows the same pattern through itsdangerous's list-of-keys API
+in `backend/waggle/auth.py:_serializer`.
 
-### Fernet TTL op OIDC-refresh-tokens
+### Fernet TTL on OIDC refresh tokens
 
-`decrypt_oidc_token` accepteert `ttl_seconds`-parameter. Refresh-tokens
-decrypten alleen als de Fernet-timestamp binnen `oidc_session.expires_at
-+ 7 dagen` ligt. Beperkt de window voor stolen-token-replay als een
-backup of DB-dump van een verre datum opduikt.
+`decrypt_oidc_token` accepts a `ttl_seconds` parameter. Refresh tokens only
+decrypt if the Fernet timestamp falls within `oidc_session.expires_at + 7 days`.
+This limits the window for stolen-token replay if a backup or DB dump from a
+distant date turns up.
 
-Bron: `backend/waggle/services/auth_service.py:_refresh_token_ttl`.
+Source: `backend/waggle/services/auth_service.py:_refresh_token_ttl`.
 
-## OIDC-validatie (NL GOV profile)
+## OIDC validation (NL GOV profile)
 
-`backend/waggle/integrations/oidc.py:validate_id_token` voert per
-id-token de volgende checks uit:
+`backend/waggle/integrations/oidc.py:validate_id_token` runs the following
+checks per id token:
 
-1. **Signature**: tegen Keycloak's JWKS (60-min cache, stale-fallback bij
-   network-error op JWKS-fetch).
-2. **`iss`**: exact match met `WAGGLE_OIDC_ISSUER`.
-3. **`aud` / `azp`**: client-id moet in `aud`-list of als `azp`.
-4. **`exp`**: authlib-built-in (claim.validate()).
-5. **`iat`**: max 5 min in de toekomst (clock-skew-tolerance).
-6. **`jti`-replay**: in-memory `TTLCache` (default 10000 entries / 600s)
-   houdt eerder geziene `jti`-waarden bij. Hergebruik = reject.
-   Configureerbaar via `WAGGLE_OIDC_JTI_CACHE_MAXSIZE` +
-   `_TTL_SECONDS`.
-7. **`acr`** (optioneel): wanneer `WAGGLE_OIDC_REQUIRED_ACR` gezet is,
-   moet `claims["acr"]` exact matchen. Tegelijk wordt het niveau
-   aangevraagd in de authorization-request (`acr_values=`).
-8. **`nonce`** (optioneel): wanneer de caller een `expected_nonce`
-   meegeeft, moet `claims["nonce"]` matchen. Voor refresh-flow waar geen
-   nonce is, wordt deze check overgeslagen.
+1. **Signature**: against Keycloak's JWKS (60-min cache, stale fallback on a
+   network error during the JWKS fetch).
+2. **`iss`**: exact match with `WAGGLE_OIDC_ISSUER`.
+3. **`aud` / `azp`**: the client id must be in the `aud` list or appear as
+   `azp`.
+4. **`exp`**: authlib built-in (claim.validate()).
+5. **`iat`**: at most 5 min in the future (clock-skew tolerance).
+6. **`jti` replay**: an in-memory `TTLCache` (default 10000 entries / 600s)
+   tracks previously seen `jti` values. Reuse means reject. Configurable through
+   `WAGGLE_OIDC_JTI_CACHE_MAXSIZE` + `_TTL_SECONDS`.
+7. **`acr`** (optional): when `WAGGLE_OIDC_REQUIRED_ACR` is set,
+   `claims["acr"]` must match exactly. The level is requested in the
+   authorization request at the same time (`acr_values=`).
+8. **`nonce`** (optional): when the caller supplies an `expected_nonce`,
+   `claims["nonce"]` must match. For the refresh flow, where there is no nonce,
+   this check is skipped.
 
-Login-init genereert per request een verse nonce via
-`secrets.token_urlsafe(32)`, slaat het op in de PKCE-state-cookie en
-stuurt het mee in `authorize_redirect()`. Bij callback wordt de
-opgeslagen nonce vergeleken met de `nonce`-claim in het id-token.
+Login init generates a fresh nonce per request through
+`secrets.token_urlsafe(32)`, stores it in the PKCE state cookie and sends it
+along in `authorize_redirect()`. On callback the stored nonce is compared with
+the `nonce` claim in the id token.
 
-Bron: `backend/waggle/api/auth.py:login` + `callback`.
+Source: `backend/waggle/api/auth.py:login` + `callback`.
 
 ## Transport + middleware
 
-### Origin-validatie (CSRF)
+### Origin validation (CSRF)
 
-Alle muterende verbs (POST/PUT/PATCH/DELETE) checken `Origin` tegen
-`WAGGLE_ALLOWED_ORIGINS`. Mismatched origin = 403. Servicepaden
-(backchannel-logout, etc.) zijn in `CSRF_EXEMPT_PATHS` uitgesloten.
+All mutating verbs (POST/PUT/PATCH/DELETE) check `Origin` against
+`WAGGLE_ALLOWED_ORIGINS`. A mismatched origin means 403. Service paths
+(backchannel logout, and so on) are excluded through `CSRF_EXEMPT_PATHS`.
 
-Bron: `backend/waggle/api/middleware.py:make_origin_middleware`.
+Source: `backend/waggle/api/middleware.py:make_origin_middleware`.
 
-### Sec-Fetch-Site (CSRF defense-in-depth)
+### Sec-Fetch-Site (CSRF defence in depth)
 
-Voor moderne browsers wordt de `Sec-Fetch-Site` request-header
-gecheckt: `cross-site` op een muterend verb → 403. Niet-spoofable
-vanuit JavaScript, dus betrouwbaarder dan Origin alleen. Missing header
-(oudere clients) valt door naar de Origin-check.
+For modern browsers the `Sec-Fetch-Site` request header is checked:
+`cross-site` on a mutating verb means 403. It cannot be spoofed from
+JavaScript, so it is more reliable than Origin alone. A missing header (older
+clients) falls through to the Origin check.
 
-Bron: `backend/waggle/api/middleware.py` (zelfde middleware-functie).
+Source: `backend/waggle/api/middleware.py` (same middleware function).
 
-### Rate-limiting (per gebruiker, IP als fallback)
+### Rate limiting (per user, IP as fallback)
 
-`slowapi` met een eigen `key_func`: bij een geldige sessiecookie (alleen een
-HMAC-check, geen database-hit) is de bucket de ingelogde gebruiker; zonder
-geldige cookie valt hij terug op het client-IP. Dit is eerlijker in een
-multi-tenant opstelling - één gebruiker achter een gedeelde NAT vult niet de
-bucket van iedereen - en het blijft een bucket per gebruiker, nooit één globale
-sleutel. Endpoints zonder cookie (`/api/auth/login`, backchannel-logout) blijven
-per-IP.
+`slowapi` with a custom `key_func`: with a valid session cookie (an HMAC check
+only, no database hit) the bucket is the logged-in user; without a valid cookie
+it falls back to the client IP. This is fairer in a multi-tenant setup - one
+user behind a shared NAT does not fill everyone's bucket - and it stays a bucket
+per user, never one global key. Endpoints without a cookie
+(`/api/auth/login`, backchannel logout) remain per IP.
 
-- `/api/auth/login`: 20/hour (per-IP, geen cookie)
+- `/api/auth/login`: 20/hour (per IP, no cookie)
 - `/api/me` DELETE: 3/hour
 - Export: 5/hour
 - Import: 10/hour
-- Nieuw bericht plannen (`POST /api/scheduled-posts`): 30/hour
-- Direct verzenden (`POST /api/messages`): 30/minute
-- Kanaal-/personenkiezer (`GET /api/mm/targets` / `/api/mm/people`): 60 resp.
-  20/minute
+- Scheduling a new message (`POST /api/scheduled-posts`): 30/hour
+- Sending directly (`POST /api/messages`): 30/minute
+- Channel/people picker (`GET /api/mm/targets` / `/api/mm/people`): 60 and
+  20/minute respectively
 
-De IP-fallback vereist `--forwarded-allow-ips` op uvicorn zodat het echte
-client-IP uit `X-Forwarded-For` (gezet door ZAD-ingress) wordt gebruikt - anders
-zou elke IP-gekeyde request hetzelfde proxy-pod-IP zien en zouden die clients één
-rate-limit-bucket delen.
+The IP fallback requires `--forwarded-allow-ips` on uvicorn so that the real
+client IP from `X-Forwarded-For` (set by the ZAD ingress) is used. Otherwise
+every IP-keyed request would see the same proxy pod IP and those clients would
+share a single rate-limit bucket.
 
-Configureerbaar via `WAGGLE_FORWARDED_ALLOW_IPS` env-var.
+Configurable through the `WAGGLE_FORWARDED_ALLOW_IPS` env var.
 
-### Logging PII-redactie
+### PII redaction in logging
 
-Alle logging loopt door één pijplijn: structlog rendert via een
-`ProcessorFormatter` op de root-handler, en dezelfde keten verwerkt ook
-stdlib-`logging`-records en de uvicorn-loggers (die expliciet naar root
-propageren i.p.v. hun eigen handlers te gebruiken). De redactie draait op
-precies één punt in die keten en scrubt bekende secret-vormen, ook in
-geciteerde/JSON-vorm, in geneste veldwaarden en in traceback-tekst:
+All logging runs through one pipeline: structlog renders through a
+`ProcessorFormatter` on the root handler, and that same chain also processes
+stdlib `logging` records and the uvicorn loggers (which propagate explicitly to
+root instead of using their own handlers). Redaction runs at exactly one point
+in that chain and scrubs known secret shapes, including in quoted/JSON form, in
+nested field values and in traceback text:
 
-- `Authorization: Bearer <x>` en `"Authorization": "Bearer <x>"`
-- `Cookie:`/`Set-Cookie:`-waarden (alle pairs, niet alleen het eerste)
+- `Authorization: Bearer <x>` and `"Authorization": "Bearer <x>"`
+- `Cookie:`/`Set-Cookie:` values (all pairs, not just the first)
 - `token=x`, `"token": "x"`, `access_token`, `MMAUTHTOKEN`, ...
-- OAuth-queryparameters (`?code=`, `&state=`) in URLs en access-logregels
-- event-velden met een secret-naam (`token`, `password`, `authorization`)
-  worden integraal vervangen door `REDACTED`
+- OAuth query parameters (`?code=`, `&state=`) in URLs and access log lines
+- event fields with a secret-sounding name (`token`, `password`,
+  `authorization`) are replaced wholesale with `REDACTED`
 
-De redactie is een best-effort vangnet op bekende patronen. De primaire
-verdediging blijft source-side sanitization: log `str(exc)` of een
-allowlist-samenvatting (`_sanitize_error`), nooit rauwe payloads of headers.
+Redaction is a best-effort safety net over known patterns. The primary defence
+remains source-side sanitization: log `str(exc)` or an allowlist summary
+(`_sanitize_error`), never raw payloads or headers.
 
-Logniveau instelbaar via `WAGGLE_LOG_LEVEL` (default `INFO`). Elke request
-krijgt via middleware een `request_id` dat in alle logregels van die request
-meekomt.
+The log level is configurable through `WAGGLE_LOG_LEVEL` (default `INFO`). Every
+request gets a `request_id` through middleware that travels with all log lines
+for that request.
 
-Bron: `backend/waggle/logging_config.py`.
+Source: `backend/waggle/logging_config.py`.
 
-## Sessie-cookies
+## Session cookies
 
-`SessionMiddleware` (Starlette) voor PKCE-state tijdens OIDC-redirect:
+`SessionMiddleware` (Starlette) for the PKCE state during the OIDC redirect:
 
-- 10 minuten TTL
+- 10 minute TTL
 - `HttpOnly`, `SameSite=Lax`
-- `Secure` flag automatisch in productie (`WAGGLE_ENVIRONMENT=production`)
-- Signed met `oidc_state_signing_key(secret)` - eigen HKDF-domein
+- `Secure` flag set automatically in production
+  (`WAGGLE_ENVIRONMENT=production`)
+- Signed with `oidc_state_signing_key(secret)` - its own HKDF domain
 
-Post-auth-sessie (`waggle_session`):
+Post-auth session (`waggle_session`):
 
-- 30 dagen TTL (configureerbaar via `WAGGLE_COOKIE_MAX_AGE`)
+- 30 day TTL (configurable through `WAGGLE_COOKIE_MAX_AGE`)
 - `HttpOnly`, `SameSite=Lax`, `Secure` in prod
-- itsdangerous `TimedSerializer` met `cookie_signing_key(secret)`
+- itsdangerous `TimedSerializer` with `cookie_signing_key(secret)`
 
 ## Frontend-side CSP
 
-Nginx serveert de SPA met strict CSP (geen `'unsafe-inline'`):
+Nginx serves the SPA with a strict CSP (no `'unsafe-inline'`):
 
 ```
 default-src 'self';
@@ -239,134 +241,134 @@ form-action 'self';
 upgrade-insecure-requests
 ```
 
-`connect-src` en `form-action` zijn `'self'`-only: de SPA praat uitsluitend
-met de eigen same-origin backend. De redirect naar Keycloak is een top-level
-navigatie (valt onder geen van beide directives), dus de Keycloak-origin
-hoeft hier niet op de whitelist. De config is statisch (geen
-`${OIDC_ISSUER}`-substitutie meer).
+`connect-src` and `form-action` are `'self'` only: the SPA talks exclusively to
+its own same-origin backend. The redirect to Keycloak is a top-level navigation
+(covered by neither directive), so the Keycloak origin does not need to be
+allowlisted here. The config is static (no more `${OIDC_ISSUER}`
+substitution).
 
-`frame-src 'self'` staat de HTML-bijlage-preview toe: die laadt het
-same-origin endpoint `/api/mm/file/...?preview=html` in een afgeschermde
-iframe. Dat antwoord is zelf dichtgetimmerd (backend-CSP `sandbox
-allow-scripts`, opaque origin, geen netwerk), dus same-origin frames
-toestaan blijft veilig terwijl `frame-ancestors 'none'` nog steeds verbiedt
-dat iemand de SPA zelf inbedt.
+`frame-src 'self'` permits the HTML attachment preview: it loads the
+same-origin endpoint `/api/mm/file/...?preview=html` in a sandboxed iframe. That
+response is locked down in its own right (backend CSP `sandbox allow-scripts`,
+opaque origin, no network), so allowing same-origin frames stays safe while
+`frame-ancestors 'none'` still forbids anyone from embedding the SPA itself.
 
-Plus zeven andere security-headers: HSTS met preload-token, X-Frame,
-X-Content-Type, Referrer-Policy, Permissions-Policy, COOP, CORP. Zie
+Plus seven other security headers: HSTS with the preload token, X-Frame,
+X-Content-Type, Referrer-Policy, Permissions-Policy, COOP, CORP. See
 `containers/frontend/default.conf`.
 
-## Sleutelrotatie
+## Key rotation
 
-Stap-voor-stap-procedure: zie `docs/deployment.md` sectie
-"Sleutelrotatie".
+Step-by-step procedure: see the "Key rotation" section in
+`docs/deployment.md`.
 
 ## Coordinated Vulnerability Disclosure
 
-`/.well-known/security.txt` redirect naar
-`https://www.ncsc.nl/.well-known/security.txt` (NCSC voert het
-CVD-proces uit voor Rijksoverheid). Configuratie in
-`containers/frontend/default.conf` (nginx) +
-`backend/waggle/main.py` (FastAPI-route, fallback voor lokale dev). Zie
-`SECURITY.md` voor disclosure-policy.
+`/.well-known/security.txt` redirects to
+`https://www.ncsc.nl/.well-known/security.txt` (the NCSC runs the CVD process
+for the Dutch central government). Configuration in
+`containers/frontend/default.conf` (nginx) + `backend/waggle/main.py` (FastAPI
+route, fallback for local dev). See `SECURITY.md` for the disclosure policy.
 
-## Security-scanning in CI
+## Security scanning in CI
 
-`.forgejo/workflows/security-scan.yaml` draait op elke push + PR +
-weekly cron:
+`.forgejo/workflows/security-scan.yaml` runs on every push + PR + a weekly
+cron:
 
-- `pip-audit`: Python SCA via OSV
+- `pip-audit`: Python SCA through OSV
 - `bandit`: Python SAST
 - `npm audit`: JS SCA
-- `trivy fs`: filesystem CVE-scan
-- `syft`: SBOM-generatie (SPDX + CycloneDX als artifact)
+- `trivy fs`: filesystem CVE scan
+- `syft`: SBOM generation (SPDX + CycloneDX as an artifact)
 
-Plus `trivy image` in de `_container-build`-workflow op de gebouwde
-images, vóór de push naar de registry.
+Plus `trivy image` in the `_container-build` workflow against the built images,
+before the push to the registry.
 
-Tool-versies zijn gepind met `# renovate:`-markers; Renovate raised
-weekly PRs voor versie-bumps.
+Tool versions are pinned with `# renovate:` markers; Renovate raises weekly PRs
+for version bumps.
 
-## Geparkeerde bijlagen
+## Parked attachments
 
-Bijlagen van concepten, geplande berichten en antwoorden staan tot het moment
-van verzenden op schijf onder `<data_dir>/outgoing-files/`; Waggle uploadt ze
-pas bij het verzenden zelf. De inhoud is at rest versleuteld met Fernet onder
-een eigen HKDF-domein (`waggle-parkedfile-v1`), dus een volume-snapshot of
-backup geeft de inhoud niet prijs. Per gebruiker geldt een plafond
+Attachments belonging to drafts, scheduled messages and replies sit on disk
+under `<data_dir>/outgoing-files/` until the moment of sending; Waggle only
+uploads them at send time. The content is encrypted at rest with Fernet under
+its own HKDF domain (`waggle-parkedfile-v1`), so a volume snapshot or backup
+does not give the content away. There is a per-user ceiling
 (`WAGGLE_MAX_PARKED_BYTES_PER_USER`, default 1 GB).
 
-Bron: `backend/waggle/services/outgoing_files.py`.
+Source: `backend/waggle/services/outgoing_files.py`.
 
-### Orphan-sweep (7 dagen)
+### Orphan sweep (7 days)
 
-Een bijlage die in de composer wordt losgekoppeld (chip verwijderd, tabblad
-gesloten voordat het concept was opgeslagen) hangt aan geen enkele rij meer.
-Een dagelijkse loop verwijdert zulke losse mappen zodra ze ouder zijn dan 7
-dagen. Alles waar nog een concept, gepland bericht of verzonden bericht naar
-verwijst blijft staan - de verwijzingen worden over alle gebruikers heen
-verzameld.
+An attachment that gets detached in the composer (chip removed, tab closed
+before the draft was saved) no longer hangs off any row. A daily loop deletes
+such loose directories once they are older than 7 days. Anything still
+referenced by a draft, scheduled message or sent message stays - the references
+are collected across all users.
 
-Bron: `backend/waggle/services/cleanup_runner.py:run_orphan_file_sweep_once`.
+Source: `backend/waggle/services/cleanup_runner.py:run_orphan_file_sweep_once`.
 
-## Bewaartermijnen (dataminimalisatie)
+## Retention periods (data minimisation)
 
-Twee kolommen op `settings` bepalen wat er automatisch verdwijnt:
-`retention_finished_posts_days` en `retention_completed_cards_days`. Beide
-staan op 30, 90, 180, 365 of leeg; leeg betekent: die categorie wordt niet
-opgeruimd. De termijn is dus een **gebruikersinstelling**, geen env-var.
+Two columns on `settings` decide what disappears automatically:
+`retention_finished_posts_days` and `retention_completed_cards_days`. Both are
+set to 30, 90, 180, 365 or empty; empty means that category is not cleaned up.
+The period is therefore a **user setting**, not an env var.
 
-- Nieuwe accounts staan standaard op 90 dagen.
-- Accounts van vóór de migratie staan **uit**. Dat is een bewuste keuze: de
-  eerste nachtelijke opruiming zou anders jaren archief hebben gewist voordat
-  iemand de instelling had gezien. Die gebruikers krijgen eenmalig een bericht
-  met het aanbod om alsnog op 90 dagen te zetten.
+- New accounts default to 90 days.
+- Accounts predating the migration are **off**. That is a deliberate choice: the
+  first nightly cleanup would otherwise have wiped years of archive before
+  anyone had seen the setting. Those users get a one-off message offering to
+  switch to 90 days after all.
 
-De dagelijkse `retention_sweep` verwijdert per gebruiker:
+The daily `retention_sweep` deletes, per user:
 
-- afgehandelde uitgaande berichten (verzonden, geannuleerd, mislukt) inclusief
-  hun bijlagen;
-- voltooide en gelezen kaarten, maar alleen die zonder notitie en zonder nog
-  levend uitgaand bericht (een concept aan die kaart zou anders mee cascaden).
+- finished outgoing messages (sent, cancelled, failed) including their
+  attachments;
+- completed and read cards, but only those without a note and without a still
+  live outgoing message (a draft attached to that card would otherwise cascade
+  along).
 
-Wat op **geen enkele leeftijd** verdwijnt: concepten, en kaarten met een
-notitie. Dat is onafgemaakt of zelf toegevoegd werk. Een kaart die Mattermost
-nog een unsave schuldig is (`cleanup_status` pending, running of failed) wordt
-evenmin opgeruimd, zodat die verplichting niet stil wegvalt.
+What disappears at **no age at all**: drafts, and cards with a note. That is
+unfinished or self-added work. A card that still owes Mattermost an unsave
+(`cleanup_status` pending, running or failed) is not cleaned up either, so that
+obligation does not quietly vanish.
 
-De sweep draait ook met `WAGGLE_DRY_RUN=1`: privacy-gedreven verwijdering is
-een verplichting, geen schrijfactie naar Mattermost - dezelfde regel als bij
-`audit_purge`. De loop verschijnt als `retention_sweep` in `/api/health`.
+The sweep also runs with `WAGGLE_DRY_RUN=1`: privacy-driven deletion is an
+obligation, not a write action towards Mattermost - the same rule as for
+`audit_purge`. The loop appears as `retention_sweep` in `/api/health`.
 
-Bron: `backend/waggle/services/retention_service.py` +
+Source: `backend/waggle/services/retention_service.py` +
 `backend/waggle/services/cleanup_runner.py:run_retention_sweep_once`.
 
-## Audit-trail
+## Audit trail
 
-`audit_events` SQL-tabel logt:
+The `audit_events` SQL table logs:
 
-- Login, logout, account-verwijdering en acceptatie van de voorwaarden
+- Login, logout, account deletion and acceptance of the terms
   (`account_login`, `account_logout`, `account_deleted`, `terms_accepted`)
-- Koppelen en loskoppelen van een Mattermost-token (`mm_token_connected`,
-  `mm_token_removed`) - alleen metadata, nooit het token zelf
-- Export en import van de eigen data (`data_export`, `data_import_replace`,
+- Connecting and disconnecting a Mattermost token (`mm_token_connected`,
+  `mm_token_removed`) - metadata only, never the token itself
+- Export and import of one's own data (`data_export`, `data_import_replace`,
   `data_import_merge`)
-- Bijlagen die naar Mattermost vertrekken (`outgoing_attachment_sent`) en
-  uploads die op het quotum stuiten (`outgoing_attachment_quota`)
-- Automatisch opgeruimde rijen (`retention_purged`) - alleen de aantallen per
-  categorie, geen inhoud
+- Attachments leaving for Mattermost (`outgoing_attachment_sent`) and uploads
+  that hit the quota (`outgoing_attachment_quota`)
+- Automatically cleaned-up rows (`retention_purged`) - only the counts per
+  category, no content
 
-Bron: `backend/waggle/models/audit_event.py:VALID_EVENT_TYPES`.
+Source: `backend/waggle/models/audit_event.py:VALID_EVENT_TYPES`.
 
-Retentie: 90 dagen (configureerbaar via `WAGGLE_AUDIT_RETENTION_DAYS`).
-Nightly `audit_purge`-background-loop verwijdert oudere rijen.
+Retention: 90 days (configurable through `WAGGLE_AUDIT_RETENTION_DAYS`). A
+nightly `audit_purge` background loop deletes older rows.
 
-## Verdere referenties
+## Further references
 
-- `docs/deployment.md` - operationele go-live-checklist
-- `SECURITY.md` - CVD-policy
-- `CONTRIBUTING.md` - secure-coding-conventies
-- `.forgejo/workflows/security-scan.yaml` - CI-scans
-- `backend/waggle/crypto.py` - alle crypto-primitieven
-- `backend/waggle/integrations/oidc.py` - OIDC-validatie
+- `docs/deployment.md` - deploy runbook and go-live checklist
+- `docs/zad-platform.md` - platform findings and open questions with ZAD
+- `docs/wdr/` - decision records, including the NL GOV OAuth deviation
+- `SECURITY.md` - CVD policy
+- `CONTRIBUTING.md` - secure coding conventions
+- `.forgejo/workflows/security-scan.yaml` - CI scans
+- `backend/waggle/crypto.py` - all crypto primitives
+- `backend/waggle/integrations/oidc.py` - OIDC validation
 - `containers/frontend/default.conf` - frontend CSP + headers

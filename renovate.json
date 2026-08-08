@@ -110,11 +110,6 @@
       "description": "TypeScript 7 no longer exports `typescript/lib/tsc`; vue-tsc resolves exactly that path and crashes (ERR_PACKAGE_PATH_NOT_EXPORTED), and typescript-eslint peers on `typescript <6.1.0`. legacy-peer-deps hides this at install time, so the PR looks fine until the typecheck runs. Hold TS on 6.x until both tools support 7.",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
-    },
-    {
-      "description": "linkify-it is an override, not a direct dep: it exists to lift the transitive version markdown-it resolves. markdown-it 14.3.0 declares `linkify-it: ^5.0.2`, and v6 drops the default export markdown-it imports - forcing it breaks the vite build ('default' is not exported by linkify-it/build/index.mjs) and every composer test. Hold on 5.x until markdown-it moves.",
-      "matchPackageNames": ["linkify-it"],
-      "allowedVersions": "<6"
     }
   ],
   "customManagers": [

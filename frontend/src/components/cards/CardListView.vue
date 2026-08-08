@@ -8,20 +8,19 @@ import { useSectionReorder } from '../../composables/useSectionReorder';
 import { useSectionCollapseState } from '../../stores/sectionCollapseState';
 import type { Card } from '../../types/api';
 import ProblemsSection from '../scheduling/ProblemsSection.vue';
-import QueuedSection from '../scheduling/QueuedSection.vue';
 import SearchRow from '../topnav/SearchRow.vue';
 import SortableSection from '../sections/SortableSection.vue';
 import CardRow from './CardRow.vue';
 import {
   cardMatchesQuery,
-  partitionScheduled,
+  selectProblemPosts,
   type CardListViewConfig,
   type CardSectionDef,
 } from './cardListConfig';
 
 const props = defineProps<{
   cards: Card[];
-  /** Extra cards used only for QueuedSection context lookup (inbox only). */
+  /** Extra cards used only for ProblemsSection context lookup (inbox only). */
   contextCards?: Card[];
   config: CardListViewConfig;
   /** Server-side total for a `countFromTotal` section (e.g. capped Voltooid). */
@@ -111,42 +110,30 @@ const cardsById = computed(() => {
   for (const section of cardSectionDefs.value) {
     for (const c of section.pick(partitioned.value)) m.set(c.id, c);
   }
-  // Context cards (reading-list items in inbox) for QueuedSection lookup.
+  // Context cards (reading-list items in inbox) for ProblemsSection lookup.
   for (const c of (props.contextCards ?? [])) m.set(c.id, c);
   return m;
 });
 
-const scheduledPartition = computed(() =>
-  partitionScheduled(
+const problemPosts = computed(() =>
+  selectProblemPosts(
     scheduled.data.value?.items ?? [],
     props.config.scheduledScope,
     cardsById.value,
   ),
 );
 
-const pendingPosts = computed(() => scheduledPartition.value.pending);
-const problemPosts = computed(() => scheduledPartition.value.problems);
-
 // ---------------------------------------------------------------------------
 // Search auto-expand (inbox only)
 // ---------------------------------------------------------------------------
 
-const matchedPending = computed(() => {
-  if (!query.value) return pendingPosts.value;
-  const needle = query.value.toLowerCase();
-  return pendingPosts.value.filter((p) => p.content.toLowerCase().includes(needle));
-});
-
-watch([query, partitioned, matchedPending] as const, ([q]) => {
+watch([query, partitioned] as const, ([q]) => {
   if (!props.config.searchExpand || !q) return;
   for (const def of cardSectionDefs.value) {
     const cards = def.pick(partitioned.value);
     if (cards.length > 0 && !open[def.key]) {
       collapseState.set(def.key, true);
     }
-  }
-  if (matchedPending.value.length > 0 && !open['wacht-op-verzending']) {
-    collapseState.set('wacht-op-verzending', true);
   }
 });
 
@@ -228,15 +215,6 @@ function renderCard(sectionCards: Card[]) {
         <template v-if="sectionDef.kind === 'problems'">
           <ProblemsSection
             :posts="problemPosts"
-            :cards-by-id="cardsById"
-            @open-card="emit('openCard', $event)"
-          />
-        </template>
-
-        <template v-else-if="sectionDef.kind === 'queued'">
-          <QueuedSection
-            v-if="sectionDef.mount === 'always' || pendingPosts.length > 0"
-            :posts="pendingPosts"
             :cards-by-id="cardsById"
             @open-card="emit('openCard', $event)"
           />

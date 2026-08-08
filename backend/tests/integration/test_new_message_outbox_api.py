@@ -100,7 +100,7 @@ async def test_new_message_draft_post_unknown_account_400(logged_in_client) -> N
         "/api/new-message-draft", json={"content": "x", "account_id": str(uuid.uuid4())}
     )
     assert r.status_code == 400
-    assert r.json()["detail"] == "onbekend account"
+    assert r.json()["detail"] == "Dit account is niet gevonden."
 
 
 async def test_new_message_draft_post_missing_file_ref_400(logged_in_client) -> None:

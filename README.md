@@ -1,141 +1,144 @@
 # Waggle
 
-Persoonlijk command-centrum voor bewaarde Mattermost-berichten.
+A personal command centre for saved Mattermost messages.
 
-> ### **EXPERIMENTEEL — NIET PRODUCTIEKLAAR**
+> ### **EXPERIMENTAL - NOT PRODUCTION READY**
 >
-> **Waggle is een individueel experiment** van een Rijksoverheid-medewerker,
-> opengesteld als open source voor leer-, deel- en discussie-doeleinden.
+> **Waggle is an individual experiment** by an employee of the Dutch central
+> government, published as open source for learning, sharing and discussion.
 >
-> Het is **bekend dat dit project (nog) niet voldoet** aan de vereisten en
-> standaarden die de Rijksoverheid stelt aan productie-software, waaronder
-> maar niet beperkt tot:
+> It is **known not to meet (yet)** the requirements and standards that the
+> Dutch government sets for production software, including but not limited to:
 >
-> - **Informatiebeveiliging**: geen BIO/ISO 27001-toetsing, geen pentest,
->   geen formele threat-model-review.
-> - **Privacy**: geen DPIA uitgevoerd; niet beoordeeld op AVG-geschiktheid.
->   Niet geschikt voor verwerking van bijzondere of gevoelige
->   persoonsgegevens.
-> - **Toegankelijkheid**: niet getoetst op WCAG 2.2 / EN 301 549.
-> - **Standaarden**: niet getoetst aan de [NeRDS](https://minbzk.github.io/NeRDS/)-richtlijnen
->   of "pas-toe-of-leg-uit"-standaarden van Forum Standaardisatie.
-> - **Beheer**: geen formeel beheer, geen SLA, geen supportkanaal, geen
->   garantie op continuïteit. Kan zonder aankondiging stoppen of breken.
-> - **Architectuur**: single-user, lokale deploy. Geen schaalbaarheid,
->   geen hoogbeschikbaarheid, geen audit-logging, geen rolgebaseerde toegang.
+> - **Information security**: no BIO/ISO 27001 assessment (BIO is the Dutch
+>   government baseline for information security), no penetration test, no
+>   formal threat-model review.
+> - **Privacy**: no DPIA carried out; not assessed for GDPR suitability. Not
+>   suitable for processing special-category or otherwise sensitive personal
+>   data.
+> - **Accessibility**: not tested against WCAG 2.2 / EN 301 549.
+> - **Standards**: not assessed against the [NeRDS](https://minbzk.github.io/NeRDS/)
+>   guidelines or the "comply or explain" standards of Forum Standaardisatie.
+> - **Operations**: no formal maintenance, no SLA, no support channel, no
+>   continuity guarantee. It may break or stop without notice.
+> - **Architecture**: single-user, local deploy. No scalability, no high
+>   availability, no audit logging, no role-based access control.
 >
-> Gebruik uitsluitend op eigen risico en voor verkennende doeleinden.
-> Bijdragen, feedback en issues zijn zeer welkom — dit is een leeromgeving.
+> Use at your own risk and for exploratory purposes only. Contributions,
+> feedback and issues are very welcome - this is a learning environment.
 
-## Wat doet Waggle?
+## What does Waggle do?
 
-- Importeert jouw gevlaggede (saved/flagged) Mattermost-posts in een
-  **Focus-view** met zes secties (Doe nu / Wacht op verzending / Nieuw /
-  Backlog / Bubble up in de toekomst / Voltooid) plus een aparte
-  **leeslijst**.
-- Bij **voltooien** van een kaart wordt het bericht automatisch in Mattermost
-  ge-unsaved (met retry/backoff).
-- Bij **externe unsave** in Mattermost wordt de kaart automatisch voltooid —
-  één mentaal model, één bron van waarheid.
-- Rich preview per kaart: markdown-body, bijlagen (afbeeldingen in lightbox,
-  bestanden als chips), author-avatar, thread-context, notities.
-- Bubble-up: stel een kaart uit tot een moment in de toekomst.
-- Blocked-flag: markeer dat je op iemand anders wacht.
-- "Nieuw"-badge op nog-niet-bekeken kaarten, donker/licht thema, volledige
-  toetsenbord-navigatie.
+- Imports your saved (flagged) Mattermost posts into a **Focus view** with five
+  sections (Doe nu / Nieuw / Backlog / Bubble up in de toekomst / Voltooid) plus
+  a separate **reading list**.
+- **Completing** a card automatically unsaves the message in Mattermost (with
+  retry/backoff).
+- An **external unsave** in Mattermost automatically completes the card: one
+  mental model, one source of truth.
+- Rich preview per card: markdown body, attachments (images in a lightbox,
+  files as chips), author avatar, thread context, notes.
+- Bubble-up: defer a card to a moment in the future.
+- Blocked flag: mark that you are waiting on someone else.
+- A "Nieuw" badge on cards you have not looked at yet, dark/light theme, full
+  keyboard navigation.
 
-## Architectuur
+Note that the user interface is in Dutch; the section names above are the
+literal labels in the app.
 
-- **Backend**: Python 3.13 + FastAPI + SQLAlchemy async + Postgres (dev en prod).
-  Tokens versleuteld at rest met Fernet (HKDF-domain-separated key).
-  Auth via signed session-cookie. Rate-limit + Origin-check als CSRF-bescherming.
-- **Frontend**: Vue 3.5 (Composition API + `<script setup>`) + Vite + TypeScript +
-  TanStack Vue Query + Vue Router. NLDD-design-system (Lit web-components +
-  design tokens, OKLCH, dark/light).
-- **Sync**: asyncio-loop binnen de FastAPI lifespan, concurrency-guard via
-  `asyncio.Lock`. Default interval 5 min (instelbaar 1-60 min).
+## Architecture
 
-## Dev-quickstart
+- **Backend**: Python 3.14 + FastAPI + SQLAlchemy async + Postgres (dev and
+  prod). Tokens encrypted at rest with Fernet (HKDF domain-separated key).
+  Auth via a signed session cookie. Rate limiting + Origin check as CSRF
+  protection.
+- **Frontend**: Vue 3.5 (Composition API + `<script setup>`) + Vite +
+  TypeScript + TanStack Vue Query + Vue Router. NLDD design system (Lit web
+  components + design tokens, OKLCH, dark/light).
+- **Sync**: an asyncio loop inside the FastAPI lifespan, concurrency guarded by
+  an `asyncio.Lock`. Default interval 5 min (configurable 1-60 min).
 
-Vereist: Postgres draait (zie "Lokale dev-stack" hieronder) en
-`WAGGLE_DATABASE_URL` staat in `.env` - de backend heeft geen fallback-database
-en start niet zonder.
+## Dev quickstart
+
+Requires: Postgres running (see "Local dev stack" below) and
+`WAGGLE_DATABASE_URL` set in `.env`. The backend has no fallback database and
+will not start without it.
 
 ```bash
 # Backend
 cd backend
 uv sync
 uv run waggle generate-secrets      # → WAGGLE_SECRET_KEY=...
-# Zet de waarde in een lokaal .env-bestand naast pyproject.toml.
-# Login gaat via OIDC (start Keycloak via compose.dev.yaml) of via de
+# Put the value in a local .env file next to pyproject.toml.
+# Login goes through OIDC (start Keycloak via compose.dev.yaml) or through the
 # dev-only synthetic-auth fallback (WAGGLE_DEV_SYNTHETIC_AUTH=1).
 uv run uvicorn waggle.main:app --reload --port 8000
 ```
 
 ```bash
-# Frontend (aparte terminal)
+# Frontend (separate terminal)
 cd frontend
 npm install
 npm run dev     # → http://localhost:5173
 ```
 
-Of alles in één commando via het justfile:
+Or everything through the justfile:
 ```bash
-just dev-backend     # backend met reload op :8000
-just dev-frontend    # vite dev-server op :5173
-just preview         # bouwt frontend + start backend die static serveert op :8090
+just dev-backend     # backend with reload on :8000
+just dev-frontend    # vite dev server on :5173
+just preview         # builds the frontend + starts the backend serving static on :8090
 just urls
 ```
 
-## Lokale dev-stack: Keycloak + Postgres
+## Local dev stack: Keycloak + Postgres
 
-`compose.dev.yaml` start twee services voor lokale ontwikkeling:
+`compose.dev.yaml` starts two services for local development:
 
-- **Keycloak** (port 8082) - OIDC-provider met het `waggle-dev`-realm
-  pre-geladen. Vervangt het externe ZAD-Keycloak voor offline-werken.
-- **Postgres 17** (port 5432) - dezelfde engine die op ZAD draait. Vereist:
-  de backend heeft geen fallback-database en start niet zonder
+- **Keycloak** (port 8082) - OIDC provider with the `waggle-dev` realm
+  preloaded. Replaces the external ZAD Keycloak so you can work offline.
+- **Postgres 17** (port 5432) - the same engine that runs on ZAD. Required: the
+  backend has no fallback database and will not start without
   `WAGGLE_DATABASE_URL`.
 
-We werken met **podman compose** (zelfde compose-spec als docker, geen
-daemon-vereiste). `docker compose` werkt overigens ook.
+We use **podman compose** (same compose spec as docker, no daemon required).
+`docker compose` works too.
 
 ```bash
-# Start de hele stack (Keycloak + Postgres)
+# Start the whole stack (Keycloak + Postgres)
 podman compose -f compose.dev.yaml up -d
 
-# Of alleen Postgres (nodig om de backend te starten of tests te draaien)
+# Or just Postgres (needed to start the backend or run the tests)
 podman compose -f compose.dev.yaml up -d postgres
 
-# Default bindt Keycloak aan localhost:8082, Postgres aan localhost:5432.
-# Andere host of poort? Zet KC_HOSTNAME, KC_PORT of PG_PORT als shell-env.
-# De dev-realm gebruikt wildcard redirect-URIs dus extra hosts werken zonder
-# realm-aanpassing; KC_HOSTNAME stuurt alleen de issuer-claim in tokens.
+# By default Keycloak binds to localhost:8082 and Postgres to localhost:5432.
+# Different host or port? Set KC_HOSTNAME, KC_PORT or PG_PORT as shell env vars.
+# The dev realm uses wildcard redirect URIs, so extra hosts work without
+# changing the realm; KC_HOSTNAME only steers the issuer claim in tokens.
 KC_PORT=8085 PG_PORT=15432 podman compose -f compose.dev.yaml up -d
 ```
 
-Backend tegen Postgres draaien:
+Running the backend against Postgres:
 
 ```env
 # In backend/.env
 WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle
 ```
 
-Alembic past het schema automatisch toe bij eerste startup (zie
+Alembic applies the schema automatically on first startup (see
 `backend/alembic/`).
 
-Keycloak is beschikbaar zodra de healthcheck slaagt (~30-60 sec):
+Keycloak is available once its healthcheck passes (~30-60 sec):
 
-| URL (default) | Beschrijving |
+| URL (default) | Description |
 |-----|--------------|
-| `http://localhost:8082/admin/master/console/` | Realm-admin (admin / admin) |
-| `http://localhost:8082/realms/waggle-dev/.well-known/openid-configuration` | OIDC discovery-endpoint |
+| `http://localhost:8082/admin/master/console/` | Realm admin (admin / admin) |
+| `http://localhost:8082/realms/waggle-dev/.well-known/openid-configuration` | OIDC discovery endpoint |
 
-**Testgebruikers** (beide met wachtwoord `welkom123`):
+**Test users** (both with password `welkom123`):
 - `sam@example.com`
 - `noor@example.com`
 
-**Backend `.env` instellen** (zie ook `backend/.env.example`):
+**Backend `.env` setup** (see also `backend/.env.example`):
 
 ```env
 WAGGLE_OIDC_ISSUER=http://localhost:8082/realms/waggle-dev
@@ -145,83 +148,91 @@ WAGGLE_PUBLIC_HOST=http://localhost:5173
 WAGGLE_DEV_SYNTHETIC_AUTH=0
 ```
 
-Verificatie nadat Keycloak opgestart is:
+Verification once Keycloak has started:
 
 ```bash
 curl -sf http://localhost:8082/realms/waggle-dev/.well-known/openid-configuration \
   | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['issuer']); print(d['token_endpoint'])"
-# Verwacht:
+# Expected:
 # http://localhost:8082/realms/waggle-dev
 # http://localhost:8082/realms/waggle-dev/protocol/openid-connect/token
 ```
 
-Stoppen:
+Stopping:
 ```bash
 podman compose -f compose.dev.yaml down
 ```
 
-## Mattermost-token aansluiten
+## Connecting a Mattermost token
 
-Waggle heeft een Mattermost-token nodig. Er zijn twee routes, afhankelijk van
-hoe jouw Mattermost-instantie is geconfigureerd.
+Waggle needs a Mattermost token. There are two routes, depending on how your
+Mattermost instance is configured.
 
-### Route A — Persoonlijke Access Token (voorkeur)
+### Route A - Personal access token (preferred)
 
-Werkt wanneer de Mattermost-beheerder persoonlijke tokens heeft ingeschakeld.
+Works when the Mattermost administrator has enabled personal access tokens.
 
-1. Log in op je Mattermost-omgeving in de browser.
-2. Klik op je profielfoto linksboven en kies **Profiel**.
-3. Open het tabblad **Security** (in oudere versies: _Account Settings → Security_).
-4. Scroll naar **Persoonlijke toegangstokens** en klik **Aanmaken**.
-5. Geef het token een naam (bv. `Waggle`) en klik **Aanmaken**.
-6. Kopieer de getoonde **Access Token** (niet de Token-ID).
-7. Plak het token in Waggle (Instellingen → Mattermost) en klik opslaan.
+1. Log in to your Mattermost environment in the browser.
+2. Click your profile picture in the top left and choose **Profile**.
+3. Open the **Security** tab (in older versions: _Account Settings → Security_).
+4. Scroll to **Personal Access Tokens** and click **Create**.
+5. Give the token a name (e.g. `Waggle`) and click **Create**.
+6. Copy the **Access Token** that is shown (not the Token ID).
+7. Paste the token into Waggle (Instellingen → Mattermost) and save.
 
-### Route B — Browser-sessie-cookie
+### Route B - Browser session cookie
 
-Werkt op instanties waar persoonlijke tokens uitgeschakeld zijn (o.a. de
-Digilab-instantie).
+Works on instances where personal access tokens are disabled (among them the
+Digilab instance).
 
-1. Log in op Mattermost in je browser.
-2. Open de developer tools (F12 of Ctrl/⌘+Shift+I).
-3. Ga naar **Application** (Chrome/Edge) of **Storage** (Firefox) →
-   **Cookies** en selecteer je Mattermost-domein.
-4. Zoek de cookie `MMAUTHTOKEN` en kopieer de waarde.
-5. Plak die waarde in het Token-veld in Waggle.
+1. Log in to Mattermost in your browser.
+2. Open the developer tools (F12 or Ctrl/⌘+Shift+I).
+3. Go to **Application** (Chrome/Edge) or **Storage** (Firefox) → **Cookies**
+   and select your Mattermost domain.
+4. Find the `MMAUTHTOKEN` cookie and copy its value.
+5. Paste that value into the Token field in Waggle.
 
-De sessie-token verloopt wanneer je in Mattermost uitlogt of de sessie
-afloopt; je moet 'm dan opnieuw ophalen.
+The session token expires when you log out of Mattermost or when the session
+ends; you have to fetch it again after that.
 
-Tokens worden versleuteld opgeslagen (Fernet, HKDF-afgeleide key).
+Tokens are stored encrypted (Fernet, HKDF-derived key).
 
 ## Tests
 
 ```bash
-cd backend && uv run pytest -x -q     # backend pytest
-cd frontend && npx tsc --noEmit       # frontend typecheck
-cd frontend && npm run build          # frontend build
+cd backend && uv run pytest -x -q     # backend pytest (needs Postgres)
+cd frontend && npm run typecheck      # frontend typecheck
+cd frontend && npm run build          # frontend build (runs typecheck first)
 ```
 
-Via justfile:
+`npm run typecheck` is `vue-tsc`. Do not substitute `npx tsc --noEmit`: plain
+`tsc` does not look inside `.vue` templates, so it reports success on an invalid
+component prop.
+
+Through the justfile:
 ```bash
 just test       # backend pytest + frontend build
 ```
 
-## Preview bouwen
+## Building a preview
 
 ```bash
-just preview     # bouwt frontend + start backend die static serveert op :8090
+just preview     # builds the frontend + starts the backend serving static on :8090
 ```
 
-Vereist `WAGGLE_SECRET_KEY` in `.env` of environment.
+Requires `WAGGLE_SECRET_KEY` in `.env` or the environment.
 
 ## Deploy
 
-Voor ZAD-deployment (`waggle.rijks.app` op `zad.rijksapp.nl`): zie
-[`docs/deployment.md`](docs/deployment.md).
+For the ZAD deployment (`waggle.rijksapp.nl`), see
+[`docs/deployment.md`](docs/deployment.md). Platform findings and open questions
+are in [`docs/zad-platform.md`](docs/zad-platform.md); decisions that are
+expensive to reverse are recorded in [`docs/wdr/`](docs/wdr/README.md).
 
-## Licentie
+## Licence
 
-Open source onder de [EUPL-1.2](LICENSE). Zie [`publiccode.yml`](publiccode.yml) voor machine-leesbare metadata.
+Open source under the [EUPL-1.2](LICENSE). See [`publiccode.yml`](publiccode.yml)
+for machine-readable metadata.
 
-Ontwikkeld en onderhouden door Robbert Bos (<robbert.bos@rijksoverheid.nl>) — zie de disclaimer bovenaan dit bestand voor de context.
+Developed and maintained by Robbert Bos (<robbert.bos@rijksoverheid.nl>) - see
+the disclaimer at the top of this file for context.
