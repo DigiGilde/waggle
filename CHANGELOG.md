@@ -12,45 +12,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   constraints: no column changes type, and the previous image writes only values
   the new constraints allow. Both were measured against a database at the new
   revision.
-- Run this against production first. Every row must report `bad = 0`; the
-  migration stops on one that does not, and a backend that cannot finish its
-  migration does not start. Set your `search_path` to the application schema
-  first, or the query looks at the wrong tables.
-
-  ```sql
-  SELECT 'cards.track' AS col, count(*) AS bad FROM cards
-    WHERE track NOT IN ('inbox', 'reading_list')
-  UNION ALL SELECT 'cards.cleanup_status', count(*) FROM cards
-    WHERE cleanup_status NOT IN ('not_applicable', 'pending', 'running', 'succeeded', 'failed')
-  UNION ALL SELECT 'outgoing_posts.state', count(*) FROM outgoing_posts
-    WHERE state NOT IN ('draft', 'scheduled', 'sending', 'sent', 'cancelled', 'failed')
-  UNION ALL SELECT 'outgoing_posts.cancellation_reason', count(*) FROM outgoing_posts
-    WHERE cancellation_reason NOT IN ('cancelled_by_user', 'thread_changed', 'token_expired',
-                                      'mm_failure', 'schedule_expired_during_import')
-  UNION ALL SELECT 'outgoing_posts.channel_type', count(*) FROM outgoing_posts
-    WHERE channel_type NOT IN ('O', 'P', 'D', 'G')
-  UNION ALL SELECT 'connected_accounts.status', count(*) FROM connected_accounts
-    WHERE status NOT IN ('ok', 'expired', 'error')
-  UNION ALL SELECT 'sync_logs.job_type', count(*) FROM sync_logs
-    WHERE job_type NOT IN ('sync_poll', 'unsave_retry', 'manual_trigger')
-  UNION ALL SELECT 'sync_logs.status', count(*) FROM sync_logs
-    WHERE status NOT IN ('success', 'error')
-  UNION ALL SELECT 'settings.theme', count(*) FROM settings
-    WHERE theme NOT IN ('system', 'light', 'dark')
-  UNION ALL SELECT 'audit_events.event_type', count(*) FROM audit_events
-    WHERE event_type NOT IN ('data_export', 'data_import_replace', 'data_import_merge',
-                             'account_login', 'account_logout', 'account_deleted',
-                             'terms_accepted', 'mm_token_connected', 'mm_token_removed',
-                             'outgoing_attachment_sent', 'outgoing_attachment_quota',
-                             'retention_purged')
-  UNION ALL SELECT 'settings.retention_finished_posts_days', count(*) FROM settings
-    WHERE retention_finished_posts_days NOT IN (30, 90, 180, 365)
-  UNION ALL SELECT 'settings.retention_completed_cards_days', count(*) FROM settings
-    WHERE retention_completed_cards_days NOT IN (30, 90, 180, 365);
-  ```
-
-  A NULL counts as passing, in the query and in the constraint alike, so the two
-  agree on a switched-off retention period.
+- Count the rows that fall outside a list before deploying: the migration stops
+  on the first one it finds, and a backend that cannot finish its migration does
+  not start. The twelve constraints in
+  `alembic/versions/bbb61972ff62_enum_check_constraints.py` spell out what each
+  column allows, so one `NOT IN` count per column answers it. A NULL passes,
+  in such a count and in the constraint alike.
 
 ### Error messages in the composer and outbox are Dutch
 
