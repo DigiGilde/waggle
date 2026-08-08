@@ -99,7 +99,7 @@ test('blockquote in card body and notes renders with left border', async ({ page
     await card.click();
 
     // CardDetailsModal: rendered blockquote should have a non-zero left border.
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
     const messageQuote = dialog.locator('blockquote').first();
     await expect(messageQuote).toBeVisible();

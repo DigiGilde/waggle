@@ -20,10 +20,10 @@ test('encrypted export roundtrip via UI produces valid AES-256-GCM bundle', asyn
   const generateBtn = page.getByRole('button', { name: /genereer & download/i });
   await generateBtn.click();
 
-  // Wait for RecoveryKeyModal to appear. It now uses the shared Modal, which
-  // renders role="dialog" with the "Hier is je herstelcode" heading as its
-  // accessible name; its content lives in the light DOM inside that dialog.
-  const modal = page.getByRole('dialog', { name: /herstelcode/i });
+  // Wait for RecoveryKeyModal to appear. The shared Modal renders an
+  // <nldd-window>, whose <dialog> sits in its shadow root - scope on the host,
+  // because the slotted content is not a DOM descendant of that dialog.
+  const modal = page.locator('nldd-window');
   await expect(modal).toBeVisible({ timeout: 10_000 });
 
   // Read the recovery key from the <output> element.

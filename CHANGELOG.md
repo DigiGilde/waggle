@@ -33,6 +33,16 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- Dialogs are now real browser dialogs. The shared modal shell is built on
+  `nldd-window`, so the backdrop, the focus trap and focus restore come from the
+  browser instead of from Waggle's own code. Everything that has to float above
+  a dialog - the lightbox, the file previews, toasts, the plan popover, the
+  @-mention and emoji dropdowns - moved with it, because a dialog in the browser
+  top layer cannot be reached by any z-index.
+- Three single-key shortcuts (`c`, `/`, `?`) shared one copy of a check for "is
+  a modal open" that only looked at the page, not into a component's shadow
+  root; it is now one shared check that both the new dialogs and the older
+  overlays register with.
 - Documentation is now English: README, CHANGELOG, `docs/**`, CONTRIBUTING,
   SECURITY and the code of conduct. The interface stays Dutch, so the repo reads
   for contributors who do not speak it. `publiccode.yml` gained an English

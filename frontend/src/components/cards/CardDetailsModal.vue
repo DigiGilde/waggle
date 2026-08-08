@@ -1,12 +1,6 @@
 <!--
   Card detail modal. Opens over the focus or reading-list view with full MM post content,
   thread toggle, attachment viewer, notes editor and card actions.
-
-  A11y:
-  - role="dialog" + aria-modal="true" + aria-labelledby="modal-title"
-  - Focus trap via useFocusTrap (Tab/Shift+Tab stays inside modal)
-  - Escape key closes the modal
-  - Click on backdrop closes the modal
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
@@ -54,6 +48,13 @@ const demoThread = computed(() => (demo.value ? buildOnboardingThread(new Date()
 // --- Mattermost source data ---
 const sd = computed(() => props.card.source_data as MattermostSourceData);
 const serverBadge = useAccountBadge(() => props.card);
+
+// The header is a breadcrumb, not a title, so the dialog needs a name of its own:
+// nldd-window takes aria-label, never aria-labelledby.
+const dialogLabel = computed(() => {
+  const channel = sd.value?.channel_display_name || sd.value?.channel_name;
+  return channel ? `Kaartdetails: ${channel}` : 'Kaartdetails';
+});
 
 const settings = useSettings();
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
@@ -136,6 +137,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   <Modal
     size="lg"
     labelledby="modal-title"
+    :accessible-label="dialogLabel"
     :class="$style.cardModal"
     :style="{ '--modal-body-padding': '0' }"
     @close="onClose"
@@ -333,15 +335,17 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
         </div>
       </Hint>
     </div>
-  </Modal>
 
-  <MentionProfilePopover
-    v-if="mentionPopover"
-    :user="mentionPopover.user"
-    :account-id="card.account_id"
-    :anchor="mentionPopover.anchor"
-    @close="closeMentionPopover"
-  />
+    <!-- Inside the Modal on purpose: a popover outside the open dialog is
+         inert, so it would render but not be clickable or reachable by AT. -->
+    <MentionProfilePopover
+      v-if="mentionPopover"
+      :user="mentionPopover.user"
+      :account-id="card.account_id"
+      :anchor="mentionPopover.anchor"
+      @close="closeMentionPopover"
+    />
+  </Modal>
 </template>
 
 <style module>

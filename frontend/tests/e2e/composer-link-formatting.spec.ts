@@ -96,7 +96,7 @@ test('typed markdown link is sent as clean markdown; toolbar + Cmd/Ctrl+K work',
     await expect(card).toBeVisible();
     await card.click();
 
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
 
     const replyEditor = dialog

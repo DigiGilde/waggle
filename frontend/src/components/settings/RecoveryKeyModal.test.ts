@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import RecoveryKeyModal from './RecoveryKeyModal.vue';
 
@@ -100,7 +100,7 @@ describe('RecoveryKeyModal', () => {
     expect(onConfirmDownload).not.toHaveBeenCalled();
   });
 
-  it('closing the modal (backdrop click) triggers onCancel', async () => {
+  it('closing the window triggers onCancel', async () => {
     const onCancel = vi.fn();
     const wrapper = mount(RecoveryKeyModal, {
       props: {
@@ -110,9 +110,12 @@ describe('RecoveryKeyModal', () => {
       },
       attachTo: document.body,
     });
-    // The shared Modal emits `close` on a backdrop click; RecoveryKeyModal wires
-    // that to onCancel. role="dialog" is on the panel, so click the backdrop.
-    await wrapper.get('[data-testid="modal-backdrop"]').trigger('click');
+    // Escape, the backdrop click and the close button all reach the shared
+    // Modal as nldd-window's `close`; RecoveryKeyModal wires that to onCancel.
+    // Modal opens the window a microtask after mount; hide() no-ops before that.
+    await flushPromises();
+    (wrapper.get('nldd-window').element as HTMLElement & { hide: () => void }).hide();
+    await wrapper.vm.$nextTick();
     expect(onCancel).toHaveBeenCalledOnce();
     wrapper.unmount();
   });

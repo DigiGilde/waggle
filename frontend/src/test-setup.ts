@@ -51,3 +51,22 @@ if (!customElements.get('nldd-popover')) {
     toggle() {}
   });
 }
+
+// nldd-window wraps a native <dialog> in its shadow root. happy-dom implements
+// HTMLDialogElement but fires neither `cancel` nor `close` on Escape, so the
+// real element cannot drive a test. The stub keeps the one contract Modal.vue
+// relies on: hide() closes and emits `close`. Escape, the backdrop click and
+// top-layer stacking are verified in Playwright and in the preview.
+if (!customElements.get('nldd-window')) {
+  customElements.define('nldd-window', class extends HTMLElement {
+    open = false;
+    show() {
+      this.open = true;
+    }
+    hide() {
+      if (!this.open) return;
+      this.open = false;
+      this.dispatchEvent(new CustomEvent('close', { bubbles: true, composed: true }));
+    }
+  });
+}

@@ -1,154 +1,148 @@
 <!--
-  Centered modal shell: a fixed backdrop that centers a panel, with a focus trap
-  (Tab stays inside, focus restored on close), body-scroll-lock, Escape-to-close
-  and backdrop-click-to-close. The one shell every dialog uses so a new overlay
-  never hand-rolls the overlay, trap, header, width or scroll region again.
+  Centered modal shell around <nldd-window>, a native <dialog> opened with
+  showModal(). The browser supplies the backdrop, the focus trap, focus restore,
+  Escape and the stacking; this file adds Waggle's header, size presets and
+  scroll region. The one shell every dialog uses so a new overlay never
+  hand-rolls those again.
 
   Header: pass `title` for the standard `<nldd-title>` heading, or fill the
   `#header` slot for a custom header (e.g. a breadcrumb). A close button is
-  always rendered top-right. Width comes from the `size` preset (sm/md/lg), not
-  an inline `--modal-max-width`. The default slot is the scrollable body;
-  `#actions` is an optional footer row that stays out of the scroll region.
+  always rendered top-right. Width comes from the `size` preset (sm/md/lg). The
+  default slot is the scrollable body; `#actions` is an optional footer row that
+  stays out of the scroll region.
+
+  The dialog is named by `accessible-label`, which nldd-window renders as
+  aria-label - it has no aria-labelledby. `title` supplies it; a consumer that
+  fills `#header` instead must pass `accessibleLabel`.
 -->
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, useId } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';
 
-import { useFocusTrap } from '../composables/useFocusTrap';
 import { useScrollLock } from '../composables/useScrollLock';
+import { popOverlayHost, pushOverlayHost } from '../stores/overlayHost';
 
 const props = withDefaults(
   defineProps<{
     labelledby?: string;
     title?: string;
+    accessibleLabel?: string;
     titleSize?: 4 | 5;
     size?: 'sm' | 'md' | 'lg';
     closeLabel?: string;
   }>(),
-  { labelledby: undefined, title: undefined, titleSize: 4, size: 'md', closeLabel: 'Sluiten' },
+  {
+    labelledby: undefined,
+    title: undefined,
+    accessibleLabel: undefined,
+    titleSize: 4,
+    size: 'md',
+    closeLabel: 'Sluiten',
+  },
 );
 const emit = defineEmits<{ close: [] }>();
 
-const modalRef = ref<HTMLElement | null>(null);
-useFocusTrap(modalRef);
+type WindowEl = HTMLElement & { show?: () => void; hide?: () => void; updateComplete?: Promise<unknown> };
+
+const windowRef = ref<WindowEl | null>(null);
 useScrollLock();
 
 // The built-in title needs an id for aria-labelledby; use the caller's if given,
-// else a generated one. A custom #header supplies its own heading + labelledby.
+// else a generated one. A custom #header supplies its own heading.
 const autoId = useId();
 const headingId = computed(() => props.labelledby ?? autoId);
-const ariaLabelledby = computed(() => (props.title ? headingId.value : props.labelledby));
+const accessibleName = computed(() => props.accessibleLabel ?? props.title);
 
-function onEsc(e: KeyboardEvent) {
-  // Inner popups (LinkBar, EmojiPicker) stopPropagation their own Escape, so a
-  // reaching Escape means "close the modal".
-  if (e.key === 'Escape') emit('close');
+const WIDTHS = {
+  sm: 'min(30rem, 92vw)',
+  md: 'min(52rem, 94vw)',
+  lg: 'var(--content-max-width)',
+} as const;
+const width = computed(() => WIDTHS[props.size]);
+
+let unmounting = false;
+
+onMounted(async () => {
+  const el = windowRef.value;
+  if (!el) return;
+  pushOverlayHost(el);
+  // Lit renders its shadow DOM in a microtask, and show() looks the <dialog> up
+  // there - without this the very first show() finds nothing and silently no-ops.
+  await el.updateComplete;
+  if (!unmounting) el.show?.();
+});
+
+onBeforeUnmount(() => {
+  unmounting = true;
+  const el = windowRef.value;
+  if (!el) return;
+  popOverlayHost(el);
+  // close() rather than plain removal, so the browser restores focus to
+  // whatever opened the modal.
+  el.hide?.();
+});
+
+// nldd-window's `close` bubbles and is composed, so a slotted component firing
+// its own `close` reaches this listener too. Only the window's own counts.
+function onWindowClose(e: Event) {
+  if (unmounting || e.target !== windowRef.value) return;
+  emit('close');
 }
-onMounted(() => document.addEventListener('keydown', onEsc));
-onUnmounted(() => document.removeEventListener('keydown', onEsc));
 </script>
 
 <template>
-  <div
-    :class="$style.overlay"
-    data-testid="modal-backdrop"
-    @click="emit('close')"
+  <nldd-window
+    ref="windowRef"
+    :accessible-label="accessibleName"
+    :width="width"
+    @close="onWindowClose"
   >
-    <div
-      ref="modalRef"
-      :class="$style.modal"
-      :data-size="size"
-      role="dialog"
-      aria-modal="true"
-      :aria-labelledby="ariaLabelledby"
-      tabindex="-1"
-      @click.stop
+    <header
+      v-if="title || $slots.header"
+      :class="$style.header"
     >
-      <header
-        v-if="title || $slots.header"
-        :class="$style.header"
+      <nldd-title
+        v-if="title"
+        :size="titleSize"
+        :class="$style.heading"
       >
-        <nldd-title
-          v-if="title"
-          :size="titleSize"
-          :class="$style.heading"
-        >
-          <h2 :id="headingId">
-            {{ title }}
-          </h2>
-        </nldd-title>
-        <div
-          v-else
-          :class="$style.heading"
-        >
-          <slot name="header" />
-        </div>
-        <nldd-icon-button
-          icon="dismiss"
-          :accessible-label="closeLabel"
-          variant="neutral-transparent"
-          :class="$style.close"
-          @click="emit('close')"
-        />
-      </header>
-
-      <div :class="$style.body">
-        <slot />
+        <h2 :id="headingId">
+          {{ title }}
+        </h2>
+      </nldd-title>
+      <div
+        v-else
+        :class="$style.heading"
+      >
+        <slot name="header" />
       </div>
+      <nldd-icon-button
+        icon="dismiss"
+        :accessible-label="closeLabel"
+        variant="neutral-transparent"
+        :class="$style.close"
+        @click="windowRef?.hide?.()"
+      />
+    </header>
 
-      <footer
-        v-if="$slots.actions"
-        :class="$style.footer"
-      >
-        <slot name="actions" />
-      </footer>
+    <div :class="$style.body">
+      <slot />
     </div>
-  </div>
+
+    <footer
+      v-if="$slots.actions"
+      :class="$style.footer"
+    >
+      <slot name="actions" />
+    </footer>
+  </nldd-window>
 </template>
 
 <style module>
-.overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.45);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--primitives-space-16);
-  z-index: 100;
-  backdrop-filter: blur(3px);
-}
-
-.modal {
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--semantics-overlays-corner-radius);
-  box-shadow: var(--semantics-overlays-box-shadow);
-  max-width: var(--modal-max-width, var(--content-max-width));
-  width: 100%;
-  max-height: calc(100vh - 2 * var(--primitives-space-16));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.modal[data-size='sm'] {
-  --modal-max-width: min(30rem, 92vw);
-}
-.modal[data-size='md'] {
-  --modal-max-width: min(52rem, 94vw);
-}
-.modal[data-size='lg'] {
-  --modal-max-width: var(--content-max-width);
-}
-
-.modal:focus {
-  /* The panel takes programmatic focus from the trap and carries role="dialog";
-     keep the drop shadow but show no focus halo. */
-  outline: none;
-  box-shadow: var(--semantics-overlays-box-shadow);
-}
-
 .header {
   display: flex;
+  /* flex: none - the header and footer are flex items of nldd-window's column
+     and would otherwise shrink to make room for a tall body. */
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--primitives-space-12);
@@ -170,6 +164,11 @@ onUnmounted(() => document.removeEventListener('keydown', onEsc));
 }
 
 .body {
+  /* nldd-window's .window is a flex column with overflow:hidden and its
+     .window__body sets min-height:0, so this is the only scroll region and the
+     footer stays out of it. */
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   /* Consumers with their own inner padding (e.g. CardDetailsModal's reading
      column + mobile overrides) set --modal-body-padding: 0 and pad inside. */
@@ -180,18 +179,9 @@ onUnmounted(() => document.removeEventListener('keydown', onEsc));
 
 .footer {
   display: flex;
+  flex: none;
   justify-content: flex-end;
   gap: var(--primitives-space-8);
   padding: 0 var(--primitives-space-16) var(--primitives-space-16);
-}
-
-@media (max-width: 640px) {
-  .overlay {
-    padding: var(--primitives-space-4);
-  }
-  /* Higher specificity to override source order for .modal inside .overlay. */
-  .overlay .modal {
-    max-height: 96vh;
-  }
 }
 </style>

@@ -144,7 +144,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
     await expect(mmLink).toHaveAttribute('target', '_blank');
     // The card-detail modal did not open from the mention click.
     await expect(
-      page.getByRole('dialog').filter({ hasText: 'Mijn notities' }),
+      page.locator('nldd-window').filter({ hasText: 'Mijn notities' }),
     ).toHaveCount(0);
 
     // The subtle close button dismisses it.
@@ -159,7 +159,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
     await page.keyboard.press('Enter');
     await expect(popover).toBeVisible();
     await expect(
-      page.getByRole('dialog').filter({ hasText: 'Mijn notities' }),
+      page.locator('nldd-window').filter({ hasText: 'Mijn notities' }),
     ).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(popover).toBeHidden();
