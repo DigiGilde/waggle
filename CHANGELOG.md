@@ -6,6 +6,14 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Composer markdown reaches Mattermost as typed
+
+- A channel reference now arrives as `~town-square` instead of `\~town-square`.
+  The editor escaped every tilde because GFM uses `~~` for strikethrough, which
+  stopped Mattermost autolinking the channel. A doubled `~~` stays escaped.
+- A task list no longer gains a blank line between its items, so Mattermost
+  renders it tight instead of spacing every item into its own paragraph.
+
 ### Error messages in the composer and outbox are Dutch
 
 - Sending, scheduling, saving a draft or uploading an attachment used to surface

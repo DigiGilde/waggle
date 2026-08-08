@@ -39,11 +39,11 @@ export const MD_MM_FIXTURES: readonly MarkdownFixture[] = [
   },
   {
     name: 'task list',
-    // tiptap-markdown inserts a blank line between task-list items on
-    // serialisation. Both forms are valid GFM and Mattermost renders them
-    // identically.
+    // tiptap-markdown inserts a blank line between task-list items, which makes
+    // it a loose list; tightenTaskLists takes it back out (see
+    // markdownSerialize.ts).
     markdown: '- [ ] todo\n- [x] done',
-    expectedRoundTrip: '- [ ] todo\n\n- [x] done',
+    expectedRoundTrip: '- [ ] todo\n- [x] done',
   },
   {
     name: 'blockquote',
@@ -55,11 +55,11 @@ export const MD_MM_FIXTURES: readonly MarkdownFixture[] = [
   },
   {
     name: 'mention + channel + shortcode (plain text through)',
-    // tiptap-markdown escapes "~" because it is a GFM strikethrough
-    // delimiter. The backslash is invisible to end-users and Mattermost
-    // renders \~town-square the same as ~town-square.
+    // tiptap-markdown escapes "~" because it is a GFM strikethrough delimiter;
+    // unescapeLoneTilde takes it back off so Mattermost still autolinks the
+    // channel (see markdownSerialize.ts).
     markdown: '@robbert in ~town-square :tada:',
-    expectedRoundTrip: '@robbert in \\~town-square :tada:',
+    expectedRoundTrip: '@robbert in ~town-square :tada:',
   },
   {
     name: 'hard break (two-space newline)',
