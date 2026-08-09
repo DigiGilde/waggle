@@ -192,6 +192,56 @@ async def test_create_account_invalid_token_returns_422(logged_in_client, monkey
     assert r.status_code == 422
 
 
+async def test_create_account_unreachable_server_returns_502(logged_in_client, monkeypatch) -> None:
+    """An unreachable server is 502, so a caller can tell it from a bad token."""
+    from waggle.integrations import mattermost as mm_module
+
+    async def fake_verify(self):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
+    r = await logged_in_client.post("/api/accounts", json={"token": "abcdefghij12345"})
+    assert r.status_code == 502
+    assert "OSError" in r.json()["detail"]
+    assert "connection refused" not in r.json()["detail"]
+
+
+@pytest.mark.parametrize("upstream", [403, 404])
+async def test_create_account_upstream_4xx_stays_422(
+    logged_in_client, monkeypatch, upstream: int
+) -> None:
+    """An upstream 4xx is about what we sent - a token without the rights, or a
+    URL that is not a Mattermost server - so it is not a gateway failure."""
+    import httpx
+
+    from waggle.integrations import mattermost as mm_module
+
+    async def fake_verify(self):
+        response = httpx.Response(upstream, request=httpx.Request("GET", "https://x/users/me"))
+        raise httpx.HTTPStatusError("nope", request=response.request, response=response)
+
+    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
+    r = await logged_in_client.post("/api/accounts", json={"token": "abcdefghij12345"})
+    assert r.status_code == 422
+
+
+async def test_create_account_upstream_5xx_is_502(logged_in_client, monkeypatch) -> None:
+    """An upstream 5xx is the server's problem, not the token's."""
+    import httpx
+
+    from waggle.integrations import mattermost as mm_module
+
+    async def fake_verify(self):
+        response = httpx.Response(503, request=httpx.Request("GET", "https://x/users/me"))
+        raise httpx.HTTPStatusError("boom", request=response.request, response=response)
+
+    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify)
+    r = await logged_in_client.post("/api/accounts", json={"token": "abcdefghij12345"})
+    assert r.status_code == 502
+    assert "HTTPStatusError" in r.json()["detail"]
+    assert "boom" not in r.json()["detail"]  # raw message must NOT leak
+
+
 async def test_create_duplicate_server_returns_409(logged_in_client, monkeypatch) -> None:
     _stub_verify(monkeypatch)
     payload = {

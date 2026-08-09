@@ -61,8 +61,20 @@ async def _verify_token(base_url: str, token: str) -> dict:
             detail="Mattermost token invalid",
         ) from None
     except Exception as e:  # noqa: BLE001 - hide upstream verify-error type from client
+        # A caller cannot tell an invalid token from an unreachable host when
+        # both arrive as 422, so split on who is at fault. An upstream 4xx -
+        # 403 on a token without the rights, 404 on a URL that is not a
+        # Mattermost server - is about what we sent, and stays 422. Only a 5xx
+        # or no answer at all is a gateway failure.
+        # `.response.status_code` reading as in services/sync_service.py.
+        upstream = getattr(getattr(e, "response", None), "status_code", None)
+        client_fault = isinstance(upstream, int) and 400 <= upstream < 500
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            status_code=(
+                status.HTTP_422_UNPROCESSABLE_CONTENT
+                if client_fault
+                else status.HTTP_502_BAD_GATEWAY
+            ),
             detail=f"Mattermost verification failed: {type(e).__name__}",
         ) from None
 

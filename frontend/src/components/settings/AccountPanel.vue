@@ -9,15 +9,11 @@ import {
   useUpdateAccount,
 } from '../../api/hooks';
 import type { AccountStatusResponse } from '../../types/api';
-import { ApiError } from '../../api/client';
+import { accountErrorTarget } from '../../lib/accountErrors';
 import Hint from '../hints/Hint.vue';
+import ConfirmDialog from '../ConfirmDialog.vue';
+import MattermostServerFields from './MattermostServerFields.vue';
 import { useHint } from '../../composables/useHint';
-
-type NlddModalDialogElement = HTMLElement & {
-  show(): void;
-  hide(): void;
-  updateComplete?: Promise<unknown>;
-};
 
 // Waggle is Mattermost-only. This panel only accepts `provider: 'mattermost'`.
 defineProps<{
@@ -183,22 +179,15 @@ function handleSubmit(e: Event) {
 
 // Disconnect-confirm modal. window.confirm() has inconsistent screen-reader
 // behaviour (NVDA resets focus, VoiceOver sometimes only reads "alert"),
-// can't be styled, and ignores prefers-reduced-motion - so we use the NLDD
-// dialog instead. WCAG 2.1 4.1.2. NLDD's modal-dialog handles focus-trap
-// and initial-focus internally via its _manageFocus helper.
-const disconnectDialogRef = ref<NlddModalDialogElement | null>(null);
+// can't be styled, and ignores prefers-reduced-motion. WCAG 2.1 4.1.2.
 const disconnectTarget = ref<AccountStatusResponse | null>(null);
 
-async function openDisconnectDialog(account: AccountStatusResponse) {
+function openDisconnectDialog(account: AccountStatusResponse) {
   disconnectTarget.value = account;
-  const el = disconnectDialogRef.value;
-  if (!el) return;
-  if (el.updateComplete) await el.updateComplete;
-  el.show();
 }
 
 function closeDisconnectDialog() {
-  disconnectDialogRef.value?.hide();
+  disconnectTarget.value = null;
 }
 
 function confirmDisconnect() {
@@ -208,24 +197,29 @@ function confirmDisconnect() {
   deleteAccount.mutate(target.id);
 }
 
-function mutationErrorMessage(err: unknown): string | null {
-  if (!err) return null;
-  const status = err instanceof ApiError ? err.status : (err as { status?: number }).status;
-  if (status === 422) return 'Token is ongeldig - controleer en probeer opnieuw';
-  if (status === 409) return 'Deze Mattermost-server is al gekoppeld.';
-  if (status === 400) return 'Geef een nieuw token of label op om bij te werken.';
-  return 'Opslaan mislukt.';
-}
-
-const errorMessage = computed(() => {
+// Gated on isError, never on the error's shape: an error carrying no status
+// still has to land somewhere the user can see it.
+const saveError = computed(() => {
   if (editingAccountId.value && updateAccount.isError.value) {
-    return mutationErrorMessage(updateAccount.error.value);
+    return accountErrorTarget(updateAccount.error.value);
   }
   if (!editingAccountId.value && createAccount.isError.value) {
-    return mutationErrorMessage(createAccount.error.value);
+    return accountErrorTarget(createAccount.error.value);
   }
   return null;
 });
+
+const errorField = computed(() => saveError.value?.field ?? null);
+// `undefined` rather than `false`: on an element that has not upgraded yet Vue
+// writes the attribute, and form-field reads it with hasAttribute(), for which
+// the string "false" is true.
+const tokenInvalid = computed(() => errorField.value === 'token' || undefined);
+const fieldErrorMessage = computed(() =>
+  saveError.value?.field ? saveError.value.message : null,
+);
+const bannerMessage = computed(() =>
+  saveError.value && saveError.value.field === null ? saveError.value.message : null,
+);
 </script>
 
 <template>
@@ -303,34 +297,31 @@ const errorMessage = computed(() => {
           <nldd-form-field label="Nieuw token">
             <nldd-password-field
               :value="token"
+              :invalid="tokenInvalid"
+              error-message="edit-token-error"
               placeholder="plak je nieuwe token hier"
               autocomplete="off"
               @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
             />
+            <nldd-form-field-error-text id="edit-token-error">
+              {{ errorField === 'token' ? fieldErrorMessage : '' }}
+            </nldd-form-field-error-text>
           </nldd-form-field>
 
-          <nldd-form-field label="Basis-URL" :optional="true">
-            <nldd-text-field
-              :value="baseUrl"
-              placeholder="https://digilab.overheid.nl/chat"
-              autocomplete="off"
-              @input="(e: CustomEvent<{ value: string }>) => baseUrl = e.detail.value"
-            />
-          </nldd-form-field>
-
-          <nldd-form-field label="Label" :optional="true">
-            <nldd-text-field
-              :value="label"
-              placeholder="bijv. Werk of Digilab"
-              autocomplete="off"
-              @input="(e: CustomEvent<{ value: string }>) => label = e.detail.value"
-            />
-          </nldd-form-field>
+          <MattermostServerFields
+            id-prefix="edit"
+            :base-url="baseUrl"
+            :label="label"
+            :error-field="errorField"
+            :error-message="fieldErrorMessage"
+            @update:base-url="baseUrl = $event"
+            @update:label="label = $event"
+          />
 
           <nldd-banner
-            v-if="errorMessage"
+            v-if="bannerMessage"
             variant="critical"
-            :text="errorMessage"
+            :text="bannerMessage"
           />
 
           <nldd-button-group orientation="horizontal">
@@ -379,35 +370,32 @@ const errorMessage = computed(() => {
         <nldd-form-field label="Token">
           <nldd-password-field
             :value="token"
+            :invalid="tokenInvalid"
+            error-message="new-token-error"
             placeholder="plak je token hier"
             autocomplete="off"
             @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
           />
+          <nldd-form-field-error-text id="new-token-error">
+            {{ errorField === 'token' ? fieldErrorMessage : '' }}
+          </nldd-form-field-error-text>
         </nldd-form-field>
       </Hint>
 
-      <nldd-form-field label="Basis-URL" :optional="true">
-        <nldd-text-field
-          :value="baseUrl"
-          placeholder="https://digilab.overheid.nl/chat"
-          autocomplete="off"
-          @input="(e: CustomEvent<{ value: string }>) => baseUrl = e.detail.value"
-        />
-      </nldd-form-field>
-
-      <nldd-form-field label="Label" :optional="true">
-        <nldd-text-field
-          :value="label"
-          placeholder="bijv. Werk of Digilab"
-          autocomplete="off"
-          @input="(e: CustomEvent<{ value: string }>) => label = e.detail.value"
-        />
-      </nldd-form-field>
+      <MattermostServerFields
+        id-prefix="new"
+        :base-url="baseUrl"
+        :label="label"
+        :error-field="errorField"
+        :error-message="fieldErrorMessage"
+        @update:base-url="baseUrl = $event"
+        @update:label="label = $event"
+      />
 
       <nldd-banner
-        v-if="errorMessage"
+        v-if="bannerMessage"
         variant="critical"
-        :text="errorMessage"
+        :text="bannerMessage"
       />
 
       <nldd-button-group orientation="horizontal">
@@ -428,24 +416,22 @@ const errorMessage = computed(() => {
       </nldd-button-group>
     </form>
 
-    <nldd-modal-dialog
-      ref="disconnectDialogRef"
+    <ConfirmDialog
+      v-if="disconnectTarget"
       accessible-label="Mattermost-koppeling verwijderen?"
       @close="closeDisconnectDialog"
     >
-      <nldd-container layout="stack" gap="12" :class="$style.disconnectBody">
-        <nldd-title :size="5">
-          <h2>Mattermost-koppeling verwijderen?</h2>
-        </nldd-title>
-        <p :class="$style.disconnectText">
-          Je verbreekt de koppeling met
-          <strong>{{ disconnectTarget?.label }}</strong>. De opgeslagen
-          berichten van deze server verdwijnen mee uit Waggle, net als je
-          ingeplande berichten en concepten voor deze server (inclusief
-          bijlagen). Dit kun je niet ongedaan maken. Berichten van andere
-          servers blijven staan. Je kunt deze server later opnieuw koppelen.
-        </p>
-      </nldd-container>
+      <nldd-title :size="5">
+        <h2>Mattermost-koppeling verwijderen?</h2>
+      </nldd-title>
+      <p :class="$style.disconnectText">
+        Je verbreekt de koppeling met
+        <strong>{{ disconnectTarget.label }}</strong>. De opgeslagen
+        berichten van deze server verdwijnen mee uit Waggle, net als je
+        ingeplande berichten en concepten voor deze server (inclusief
+        bijlagen). Dit kun je niet ongedaan maken. Berichten van andere
+        servers blijven staan. Je kunt deze server later opnieuw koppelen.
+      </p>
 
       <nldd-button
         slot="actions"
@@ -459,7 +445,7 @@ const errorMessage = computed(() => {
         text="Verwijder koppeling"
         @click="confirmDisconnect"
       />
-    </nldd-modal-dialog>
+    </ConfirmDialog>
 
     <!-- Token help: collapsible explanation with steps. Chevron-expand
          pattern identical to the collapsible section headers. Default
@@ -624,11 +610,6 @@ const errorMessage = computed(() => {
 /* Empty alert region drops out of the flex flow so it doesn't add a gap
  * above the buttons when there is no error to show. */
 
-
-.disconnectBody {
-  width: 100%;
-  text-align: left;
-}
 
 .disconnectText {
   margin: 0;

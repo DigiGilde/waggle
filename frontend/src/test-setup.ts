@@ -20,7 +20,7 @@ const NLDD_TAGS = [
   'nldd-list', 'nldd-list-item', 'nldd-cells', 'nldd-menu', 'nldd-tooltip',
   'nldd-icon', 'nldd-title', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',
   'nldd-avatar',
-  'nldd-banner', 'nldd-form-field-help-text', 'nldd-activity-indicator',
+  'nldd-banner', 'nldd-form-field-help-text', 'nldd-form-field-error-text', 'nldd-activity-indicator',
   'nldd-skip-link',
 ];
 
@@ -31,8 +31,9 @@ for (const tag of NLDD_TAGS) {
   }
 }
 
-// nldd-modal-dialog has show()/hide() methods used in onMounted.
-// Register a separate stub with those methods so tests don't throw.
+// nldd-modal-dialog keeps its <dialog> in its shadow root and is driven with
+// show()/hide(); ConfirmDialog.vue calls both. happy-dom boots neither, so
+// stub the two methods.
 if (!customElements.get('nldd-modal-dialog')) {
   customElements.define('nldd-modal-dialog', class extends HTMLElement {
     show() {}

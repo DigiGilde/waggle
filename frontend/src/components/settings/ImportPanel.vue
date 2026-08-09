@@ -56,12 +56,13 @@ const recoveryKey = ref('');
 const showRecoveryKeyField = ref(false);
 const pending = ref(false);
 const error = ref<string | null>(null);
+const recoveryKeyError = ref<string | null>(null);
 const diff = ref<ImportResponse | null>(null);
 const applySettings = ref<string[]>([]);
 const replaceConfirm = ref('');
 const result = ref<ImportResponse | null>(null);
 
-const recoveryKeyInputRef = ref<HTMLInputElement | null>(null);
+const recoveryKeyInputRef = ref<HTMLElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const fileName = ref<string | null>(null);
 const isDragging = ref(false);
@@ -142,6 +143,7 @@ async function onNextFromSelect() {
   if (!bundle.value || pending.value) return;
   pending.value = true;
   error.value = null;
+  recoveryKeyError.value = null;
   try {
     const res = await importData({
       dryRun: true,
@@ -153,9 +155,15 @@ async function onNextFromSelect() {
     step.value = 'preview';
   } catch (e) {
     if (e instanceof ApiError) {
-      error.value = e.problem?.detail ?? e.problem?.title ?? e.message;
       const problemType = e.problem?.type ?? '';
-      if (problemType.endsWith('/decryption-failed') || problemType.endsWith('/recovery-key-required')) {
+      if (problemType.endsWith('/decryption-failed')) {
+        recoveryKeyError.value = 'De herstelcode klopt niet.';
+      } else if (problemType.endsWith('/recovery-key-required')) {
+        recoveryKeyError.value = 'Vul de herstelcode in die je bij de export hebt gekregen.';
+      } else {
+        error.value = e.problem?.detail ?? e.problem?.title ?? e.message;
+      }
+      if (recoveryKeyError.value) {
         await nextTick();
         recoveryKeyInputRef.value?.focus();
       }
@@ -172,6 +180,7 @@ async function onImport() {
   if (effectiveMode.value === 'replace' && replaceConfirm.value !== REPLACE_CONFIRM_TEXT) return;
   pending.value = true;
   error.value = null;
+  recoveryKeyError.value = null;
   try {
     const importResult = await importData({
       dryRun: false,
@@ -209,6 +218,7 @@ function resetWizard() {
   recoveryKey.value = '';
   showRecoveryKeyField.value = false;
   error.value = null;
+  recoveryKeyError.value = null;
   fileName.value = null;
   isDragging.value = false;
   // Clear the native input so re-selecting the same file fires `change` again.
@@ -312,19 +322,25 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             :text="error"
           />
 
-          <template v-if="showRecoveryKeyField">
-            <label for="import-recovery-key">Herstelcode</label>
-            <!-- Niet :disabled tijdens pending: de error-handler focust dit veld
-             terwijl pending nog true is; een disabled veld is niet focusbaar. -->
-            <input
-              id="import-recovery-key"
+          <nldd-form-field
+            v-if="showRecoveryKeyField"
+            label="Herstelcode"
+          >
+            <!-- No :disabled while pending: the error handler focuses this field
+                 while pending is still true, and a disabled field is not focusable. -->
+            <nldd-password-field
               ref="recoveryKeyInputRef"
-              type="password"
+              input-id="import-recovery-key"
               :value="recoveryKey"
-              class="font-mono"
-              @input="(e: Event) => recoveryKey = (e.target as HTMLInputElement).value"
-            >
-          </template>
+              :invalid="!!recoveryKeyError || undefined"
+              error-message="import-recovery-key-error"
+              autocomplete="off"
+              @input="(e: CustomEvent<{ value: string }>) => { recoveryKey = e.detail.value; recoveryKeyError = null; }"
+            />
+            <nldd-form-field-error-text id="import-recovery-key-error">
+              {{ recoveryKeyError }}
+            </nldd-form-field-error-text>
+          </nldd-form-field>
 
           <nldd-form-field
             v-if="mode === 'settings'"

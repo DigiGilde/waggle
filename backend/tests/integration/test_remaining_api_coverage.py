@@ -99,10 +99,10 @@ async def test_update_account_unknown_id_returns_404(logged_in_client) -> None:
     assert r.status_code == 404
 
 
-async def test_update_account_generic_verify_failure_returns_422(
+async def test_update_account_generic_verify_failure_returns_502(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    """A non-token-invalid exception during verify -> 422 with sanitized detail."""
+    """A non-token-invalid exception during verify -> 502 with sanitized detail."""
     from waggle.integrations import mattermost as mm_mod
 
     acc = await _add_account(session, user_id, base_url="https://chat.example.com")
@@ -117,7 +117,7 @@ async def test_update_account_generic_verify_failure_returns_422(
         f"/api/accounts/{acc.id}",
         json={"token": "abcdef1234567890", "base_url": "https://chat.example.com"},
     )
-    assert r.status_code == 422
+    assert r.status_code == 502
     assert "RuntimeError" in r.json()["detail"]
     assert "upstream timeout" not in r.json()["detail"]  # raw message must NOT leak
 

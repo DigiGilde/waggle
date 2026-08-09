@@ -14,6 +14,22 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - A task list no longer gains a blank line between its items, so Mattermost
   renders it tight instead of spacing every item into its own paragraph.
 
+### Instellingen points at the field that went wrong
+
+- A failed server save now puts the message on the field that caused it,
+  instead of in one banner under all three fields.
+- A base URL that is refused or unreachable used to report "Token is ongeldig"
+  on a token that was fine. Those were three different failures sharing one
+  message; they are now told apart.
+- The recovery code in the import wizard is a normal field, and a code that
+  does not decrypt says "De herstelcode klopt niet." at the field itself.
+- In "Account verwijderen", the e-mail field says why the button is disabled
+  rather than leaving it unexplained.
+- "Thema" and "Sync-interval" are sets of radio buttons instead of dropdowns,
+  matching the choice below them: every option is visible without opening
+  anything.
+- "Sync-interval" is down to three steps: "1 minuut", "5 minuten" and "1 uur".
+
 ### Error messages in the composer and outbox are Dutch
 
 - Sending, scheduling, saving a draft or uploading an attachment used to surface
@@ -62,6 +78,14 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   a dialog - the lightbox, the file previews, toasts, the plan popover, the
   @-mention and emoji dropdowns - moved with it, because a dialog in the browser
   top layer cannot be reached by any z-index.
+- The delete confirm in Instellingen moved onto that shell; it carries a form,
+  which is what the shell is for. The disconnect confirm stays on NLDD's
+  `nldd-modal-dialog`, which is the component for a question with buttons - it
+  now registers with the overlay stack, so the single-key shortcuts no longer
+  stay live behind it.
+- Verifying a Mattermost token answers 502 when the server cannot be reached.
+  It was 422, the same status as an invalid token and as a rejected base URL,
+  which is why one message covered all three.
 - Three single-key shortcuts (`c`, `/`, `?`) shared one copy of a check for "is
   a modal open" that only looked at the page, not into a component's shadow
   root; it is now one shared check that both the new dialogs and the older

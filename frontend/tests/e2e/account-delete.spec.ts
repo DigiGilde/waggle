@@ -11,9 +11,9 @@ const SYNTHETIC_EMAIL = 'dev@waggle.local';
  * NLDD selector notes (see project CLAUDE.md):
  *   - nldd-text-field/nldd-checkbox-field render a native input inside their
  *     shadow DOM. Pierce with a chained locator (`.locator('input')`).
- *   - nldd-modal-dialog renders to the top-layer via dialog.showModal();
- *     toBeVisible() against the host can be flaky, so we assert via internal
- *     content (modal title, role="alert").
+ *   - the dialog is Modal.vue on nldd-window, a native <dialog> opened with
+ *     showModal(); toBeVisible() against the host can be flaky, so we assert
+ *     via internal content (modal title, role="alert").
  */
 test.describe('Account verwijderen', () => {
   test('settings toont de verwijder-sectie', async ({ page }) => {
@@ -37,7 +37,7 @@ test.describe('Account verwijderen', () => {
 
     // Tick the two consent checkboxes via the host nldd-checkbox-field's
     // inner native checkbox.
-    const consents = page.locator('nldd-modal-dialog nldd-checkbox-field');
+    const consents = page.locator('nldd-window nldd-checkbox-field');
     await consents.nth(0).locator('input[type="checkbox"]').check();
     await consents.nth(1).locator('input[type="checkbox"]').check();
     await expect(submit).toHaveAttribute('disabled', /.*/);
@@ -46,7 +46,13 @@ test.describe('Account verwijderen', () => {
     await emailInput.fill('not-the-right@example.com');
     await expect(submit).toHaveAttribute('disabled', /.*/);
 
+    // On blur the field says why, instead of leaving the button silently
+    // disabled. The error text is display:none until form-field marks it.
+    await emailInput.blur();
+    await expect(page.locator('#confirm-email-error')).toBeVisible();
+
     await emailInput.fill(SYNTHETIC_EMAIL.toUpperCase());
+    await expect(page.locator('#confirm-email-error')).toBeHidden();
     await expect(submit).not.toHaveAttribute('disabled', /.*/);
   });
 
@@ -72,7 +78,7 @@ test.describe('Account verwijderen', () => {
 
     await expect(page.getByRole('heading', { name: 'Weet je het zeker?' })).toBeVisible();
 
-    const consents = page.locator('nldd-modal-dialog nldd-checkbox-field');
+    const consents = page.locator('nldd-window nldd-checkbox-field');
     await consents.nth(0).locator('input[type="checkbox"]').check();
     await consents.nth(1).locator('input[type="checkbox"]').check();
     await page.locator('#confirm-email').locator('input').fill(SYNTHETIC_EMAIL);
@@ -92,7 +98,7 @@ test.describe('Account verwijderen', () => {
     await expect(modalTitle).toBeVisible();
 
     await page
-      .locator('nldd-modal-dialog')
+      .locator('nldd-window')
       .getByRole('button', { name: 'Annuleren' })
       .click();
     await expect(modalTitle).toHaveCount(0);

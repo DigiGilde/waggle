@@ -703,8 +703,16 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   The stubs in `src/test-setup.ts` are bare `HTMLElement`s, so a binding that
   becomes `el.initials` in the browser shows up as `attributes('initials')` in a
   test. Asserting on the attribute is fine, but it is testing the stub - do not
-  conclude the attribute exists in production. Register every new `nldd-*` tag in
-  `NLDD_TAGS` or Vue logs an unknown-element warning.
+  conclude the attribute exists in production. `NLDD_TAGS` is not about warnings:
+  `vitest.config.ts` sets `isCustomElement: tag => tag.startsWith('nldd-')`, so
+  Vue never warns for these. Register a tag there when a test needs the element
+  to behave (a stub with `show()`/`hide()`), and keep the list complete anyway.
+- **A `false` boolean binding on an `nldd-*` element is not nothing.** Vue writes
+  `setAttribute(key, "false")` whenever the element has not upgraded yet, and
+  NLDD reads these with `hasAttribute()`, for which `"false"` is true. Bind
+  `cond || undefined` for anything NLDD tests that way - `invalid` above all,
+  since a stray `invalid` attribute makes `nldd-form-field` reveal its error
+  text permanently.
 - **NLDD web components in Playwright**: `fill()` does not work on a
   custom-element host (e.g. `<nldd-text-field>`). Pierce the shadow DOM with a
   chained locator: `page.locator('#id').locator('input').fill('...')`. The

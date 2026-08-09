@@ -26,7 +26,13 @@ export default [
       'vue/multi-word-component-names': 'off',
       // <nldd-*> are Lit web-components; their children use the native
       // HTML5 `slot=` attribute, which Vue otherwise flags as deprecated.
-      'vue/no-deprecated-slot-attribute': ['error', { ignoreParents: ['/^nldd-/'] }],
+      // ConfirmDialog renders its default slot straight into nldd-modal-dialog,
+      // so its children are that component's light-DOM children and carry the
+      // same native attribute.
+      'vue/no-deprecated-slot-attribute': [
+        'error',
+        { ignoreParents: ['/^nldd-/', 'ConfirmDialog'] },
+      ],
       // Allow _-prefixed args + caught errors; Vue/event handlers often
       // declare them for clarity even when unused.
       '@typescript-eslint/no-unused-vars': [

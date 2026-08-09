@@ -1,5 +1,19 @@
+import type { Page } from '@playwright/test';
+
 import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
+
+/**
+ * Settings save on change, with no submit button, so the PUT is still in
+ * flight when the action resolves. Reloading without waiting for it races the
+ * save: green on a fast machine, red on a loaded runner. Arm this before the
+ * action, await it after.
+ */
+function settingsSaved(page: Page) {
+  return page.waitForResponse(
+    (r) => r.url().includes('/api/settings') && r.request().method() === 'PUT' && r.ok(),
+  );
+}
 
 test.describe('Settings', () => {
   test('settings pagina toont het Mattermost-paneel (niet-gekoppeld)', async ({ page }) => {
@@ -37,24 +51,34 @@ test.describe('Settings', () => {
     await login(page);
     await page.goto('/instellingen');
 
-    // PreferencesPanel uses NlddDropdown (a web component wrapping a <select>).
-    // Settings save automatically on change - no "opslaan" button needed.
-    // Use aria-label to find the correct dropdown.
-    const intervalSelect = page.getByRole('combobox', { name: 'Sync-interval' });
-    await intervalSelect.selectOption('600');
+    // Sync-interval is a radio group. Address it by accessible name: the
+    // native input sits two shadow roots down and carries the label as
+    // aria-label. Saves automatically on change, no "opslaan" button.
+    await expect(page.getByRole('radiogroup', { name: 'Sync-interval' })).toBeVisible();
+    const saved = settingsSaved(page);
+    await page.getByRole('radio', { name: '1 uur' }).check();
+    await saved;
 
     // Reload to confirm the setting was persisted.
     await page.reload();
-    await expect(intervalSelect).toHaveValue('600');
+    await expect(page.getByRole('radio', { name: '1 uur' })).toBeChecked();
   });
 
   test('thema-voorkeur toepast data-theme attribuut', async ({ page }) => {
     await login(page);
     await page.goto('/instellingen');
 
-    // Theme dropdown saves automatically, no "opslaan" button.
-    const themeSelect = page.getByRole('combobox', { name: 'Thema' });
-    await themeSelect.selectOption('dark');
+    // Thema is a radio group. Address it by accessible name: the native input
+    // sits two shadow roots down and carries the label as aria-label.
+    // Saves automatically on change, no "opslaan" button.
+    await expect(page.getByRole('radiogroup', { name: 'Thema' })).toBeVisible();
+    const saved = settingsSaved(page);
+    await page.getByRole('radio', { name: 'Donker' }).check();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await saved;
+
+    // Reload to confirm the setting was persisted.
+    await page.reload();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   });
 });

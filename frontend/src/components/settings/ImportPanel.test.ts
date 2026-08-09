@@ -181,8 +181,8 @@ describe('ImportPanel', () => {
     );
   });
 
-  it('shows recovery-key field when bundle is encrypted', async () => {
-    const wrapper = mountPanel( { props: { mode: 'settings' } });
+  // Picks an encrypted bundle so the recovery-key field renders.
+  async function selectEncryptedBundle(wrapper: ReturnType<typeof mountPanel>) {
     const fileInput = wrapper.find('input[type="file"]');
     const file = new File(
       [JSON.stringify({ format_version: 1, encrypted: true, cipher: 'aes-256-gcm', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'abc' })],
@@ -191,9 +191,76 @@ describe('ImportPanel', () => {
     );
     Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
     await fileInput.trigger('change');
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+  }
+
+  function problem(type: string, detail: string) {
+    return new meApi.ApiError(400, { type, title: detail, status: 400, detail }, detail);
+  }
+
+  // nldd-password-field is stubbed as a bare HTMLElement, so the `invalid`
+  // binding lands as an attribute string ("" / "true" vs absent / "false")
+  // where it is a boolean property in the browser.
+  function recoveryKeyInvalid(wrapper: ReturnType<typeof mountPanel>): boolean {
+    const attr = wrapper.find('nldd-password-field').attributes('invalid');
+    return attr === '' || attr === 'true';
+  }
+
+  it('shows recovery-key field when bundle is encrypted', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    await selectEncryptedBundle(wrapper);
+
+    const field = wrapper.find('nldd-password-field');
+    expect(field.exists()).toBe(true);
+    // The e2e spec fills #import-recovery-key; nldd-form-field preserves a
+    // consumer-set input-id and forwards it to the inner native <input>.
+    expect(field.attributes('input-id')).toBe('import-recovery-key');
+  });
+
+  it('puts a decryption failure on the recovery-key field, not in the banner', async () => {
+    vi.spyOn(meApi, 'importData').mockRejectedValue(
+      problem('https://waggle.example/problems/decryption-failed', 'Ontsleutelen mislukt'),
+    );
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    await selectEncryptedBundle(wrapper);
+
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.find('input[type="password"]').exists()).toBe(true);
+    expect(wrapper.find('#import-recovery-key-error').text()).toBe('De herstelcode klopt niet.');
+    expect(recoveryKeyInvalid(wrapper)).toBe(true);
+    expect(wrapper.find('nldd-banner[variant="critical"]').exists()).toBe(false);
+
+    // Typing clears the field error. Dispatch on the element that carries the
+    // handler: events do not reliably bubble through an nldd-* ancestor in happy-dom.
+    wrapper.find('nldd-password-field').element.dispatchEvent(
+      new CustomEvent('input', { detail: { value: 'nieuwe-code' } }),
+    );
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('#import-recovery-key-error').text()).toBe('');
+    expect(recoveryKeyInvalid(wrapper)).toBe(false);
+  });
+
+  it('keeps an unrelated import error in the banner', async () => {
+    vi.spyOn(meApi, 'importData').mockRejectedValue(
+      problem('https://waggle.example/problems/import-failed', 'De bundel is onleesbaar.'),
+    );
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    await selectEncryptedBundle(wrapper);
+
+    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
+      .toBe('De bundel is onleesbaar.');
+    expect(wrapper.find('#import-recovery-key-error').text()).toBe('');
+    expect(recoveryKeyInvalid(wrapper)).toBe(false);
   });
 
   it('shows preview counts in step 2 after successful dry-run', async () => {

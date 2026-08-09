@@ -19,16 +19,15 @@ watch(() => props.failed, (failed) => {
   if (failed) setTheme(props.value.theme);
 });
 
-const INTERVAL_OPTIONS: Array<{ label: string; value: string }> = [
-  { label: '1 minuut', value: '60' },
-  { label: '5 minuten', value: '300' },
-  { label: '10 minuten', value: '600' },
-  { label: '30 minuten', value: '1800' },
-  { label: '1 uur', value: '3600' },
+const INTERVAL_OPTIONS = [
+  { value: '60', label: '1 minuut' },
+  { value: '300', label: '5 minuten' },
+  { value: '3600', label: '1 uur' },
 ];
 
 function readEventValue(e: Event): string {
-  // nldd-dropdown re-dispatches change with detail.value; native select uses target.value
+  // nldd-radio-button-group fires change with detail: { checked, value }; the
+  // target fallback keeps a plain input working.
   const ce = e as CustomEvent<{ value: string }>;
   return ce.detail?.value ?? (e.target as HTMLSelectElement | HTMLInputElement | null)?.value ?? '';
 }
@@ -52,9 +51,9 @@ function saveOpenLinksInDesktopApp(e: Event) {
 
 <template>
   <div>
-    <!-- aria-label on each <select> is load-bearing: nldd-form-field's <label>
-         lives in its shadow DOM and cannot name the select across that boundary.
-         nldd-dropdown only DEV-warns when it is missing. -->
+    <!-- These groups need no explicit accessible name: nldd-form-field labels
+         the slotted element itself, and that element already carries
+         role="radiogroup". -->
     <div :class="$style.fields">
       <!--
         :key forceert remount wanneer de waarde van buiten verandert (bv.
@@ -62,45 +61,43 @@ function saveOpenLinksInDesktopApp(e: Event) {
         DOM-state op de oude waarde staan.
       -->
       <nldd-form-field label="Sync-interval">
-        <nldd-dropdown
+        <nldd-radio-button-group
           :key="`sync-${value.sync_interval_seconds}`"
+          name="sync-interval"
           @change="saveInterval"
         >
-          <select
-            :value="String(value.sync_interval_seconds)"
-            aria-label="Sync-interval"
-          >
-            <option
-              v-for="o in INTERVAL_OPTIONS"
-              :key="o.value"
-              :value="o.value"
-            >
-              {{ o.label }}
-            </option>
-          </select>
-        </nldd-dropdown>
+          <nldd-radio-button-field
+            v-for="o in INTERVAL_OPTIONS"
+            :key="o.value"
+            :value="o.value"
+            :label="o.label"
+            :checked="String(value.sync_interval_seconds) === o.value"
+          />
+        </nldd-radio-button-group>
       </nldd-form-field>
 
       <nldd-form-field label="Thema">
-        <nldd-dropdown
+        <nldd-radio-button-group
           :key="`theme-${value.theme}`"
+          name="theme"
           @change="saveTheme"
         >
-          <select
-            :value="value.theme"
-            aria-label="Thema"
-          >
-            <option value="system">
-              Systeem
-            </option>
-            <option value="light">
-              Licht
-            </option>
-            <option value="dark">
-              Donker
-            </option>
-          </select>
-        </nldd-dropdown>
+          <nldd-radio-button-field
+            value="system"
+            label="Systeem"
+            :checked="value.theme === 'system'"
+          />
+          <nldd-radio-button-field
+            value="light"
+            label="Licht"
+            :checked="value.theme === 'light'"
+          />
+          <nldd-radio-button-field
+            value="dark"
+            label="Donker"
+            :checked="value.theme === 'dark'"
+          />
+        </nldd-radio-button-group>
       </nldd-form-field>
     </div>
 
@@ -142,6 +139,9 @@ function saveOpenLinksInDesktopApp(e: Event) {
 .fields {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  /* Without this the shorter group stretches to match the taller one and
+     leaves dead space below its last option. */
+  align-items: start;
   gap: var(--primitives-space-20);
 }
 

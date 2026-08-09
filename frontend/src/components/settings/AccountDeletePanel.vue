@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 
 import { ApiError } from '../../api/client';
 import { useDeleteMe, useMe } from '../../api/hooks';
+import Modal from '../Modal.vue';
 
 const me = useMe();
 const deleteMe = useDeleteMe();
@@ -15,18 +16,26 @@ const dataAcceptance = ref(false);
 const typedEmail = ref('');
 const error = ref<string | null>(null);
 
-type DialogEl = HTMLElement & {
-  show(): void;
-  hide(): void;
-  updateComplete?: Promise<unknown>;
-};
-const dialogRef = ref<DialogEl | null>(null);
 const firstCheckboxRef = ref<HTMLElement | null>(null);
 
 const emailMatches = computed(() => {
   const target = userEmail.value.trim().toLowerCase();
   return target.length > 0 && typedEmail.value.trim().toLowerCase() === target;
 });
+
+// Shown on blur, not per keystroke: every address is a mismatch while it is
+// still being typed. Without this the submit button is simply disabled and
+// nothing says why.
+const emailBlurred = ref(false);
+const emailError = computed(() =>
+  emailBlurred.value && typedEmail.value.trim() !== '' && !emailMatches.value
+    ? 'Dit is niet het e-mailadres van je account.'
+    : null,
+);
+// `undefined` rather than `false`: on an element that has not upgraded yet Vue
+// writes the attribute, and form-field reads it with hasAttribute(), for which
+// the string "false" is true.
+const emailInvalid = computed(() => !!emailError.value || undefined);
 
 const canSubmit = computed(
   () =>
@@ -36,16 +45,21 @@ const canSubmit = computed(
     !deleteMe.isPending.value,
 );
 
+function onEmailInput(e: CustomEvent<{ value: string }>) {
+  typedEmail.value = e.detail.value;
+  emailBlurred.value = false;
+}
+
 function openModal() {
   understandIrreversible.value = false;
   dataAcceptance.value = false;
   typedEmail.value = '';
+  emailBlurred.value = false;
   error.value = null;
   showModal.value = true;
 }
 
 function closeModal() {
-  dialogRef.value?.hide();
   showModal.value = false;
 }
 
@@ -70,24 +84,17 @@ async function onConfirm() {
   }
 }
 
-// nldd-modal-dialog renders into the top-layer only when show() is called
-// imperatively. The `open` attribute alone keeps the host hidden, so we wait
-// for v-if to mount the dialog then call show() ourselves. After show(),
-// move keyboard-focus to the first checkbox so the user lands inside the
-// destructive flow (WCAG 2.4.3) instead of on whatever the dialog defaults
-// to (often the close-X button).
+// Move keyboard-focus to the first checkbox so the user lands inside the
+// destructive flow (WCAG 2.4.3) rather than on the dialog's close button,
+// which is what showModal() would pick.
 watch(showModal, async (open) => {
   if (!open) return;
-  await nextTick();
-  const el = dialogRef.value;
-  if (!el) return;
-  if (el.updateComplete) await el.updateComplete;
-  el.show();
   await nextTick();
   // Two shadow roots deep: nldd-checkbox-field wraps nldd-checkbox, and only
   // that inner element owns the native input. Neither exposes focus() or
   // delegatesFocus, and each schedules its first update on its own microtask,
-  // so both updateComplete awaits are needed before the roots exist.
+  // so both updateComplete awaits are needed before the roots exist. Those
+  // awaits also put this after Modal's own show().
   type LitHost = HTMLElement & { updateComplete?: Promise<unknown> };
   const host = firstCheckboxRef.value as LitHost | null;
   if (host?.updateComplete) await host.updateComplete;
@@ -113,16 +120,13 @@ watch(showModal, async (open) => {
       />
     </nldd-button-group>
 
-    <nldd-modal-dialog
+    <Modal
       v-if="showModal"
-      ref="dialogRef"
+      title="Weet je het zeker?"
       accessible-label="Account verwijderen bevestigen"
       @close="closeModal"
     >
       <nldd-container layout="stack" gap="16" :class="$style.modalBody">
-        <nldd-title :size="3">
-          <h2>Weet je het zeker?</h2>
-        </nldd-title>
         <p :class="$style.modalLead">
           Je werkruimte met alle opgeslagen berichten, notities en geplande berichten wordt
           onherroepelijk verwijderd.
@@ -147,15 +151,23 @@ watch(showModal, async (open) => {
           label="Typ je e-mailadres ter bevestiging:"
           :supporting-label="userEmail"
         >
+          <!-- focusout, not blur: blur does not bubble, so it never crosses
+               out of the text field's shadow root. -->
           <nldd-text-field
             id="confirm-email"
             type="email"
             autocomplete="off"
             no-spellcheck
             :value="typedEmail"
+            :invalid="emailInvalid"
+            error-message="confirm-email-error"
             :placeholder="userEmail"
-            @input="(e: CustomEvent<{ value: string }>) => typedEmail = e.detail.value"
+            @input="onEmailInput"
+            @focusout="emailBlurred = true"
           />
+          <nldd-form-field-error-text id="confirm-email-error">
+            {{ emailError }}
+          </nldd-form-field-error-text>
         </nldd-form-field>
 
         <nldd-banner
@@ -165,25 +177,25 @@ watch(showModal, async (open) => {
         />
       </nldd-container>
 
-      <nldd-button
-        slot="actions"
-        variant="neutral-tinted"
-        text="Annuleren"
-        :disabled="deleteMe.isPending.value"
-        @click="closeModal"
-      />
-      <nldd-button
-        slot="actions"
-        variant="destructive"
-        text="Verwijder definitief"
-        :loading="deleteMe.isPending.value"
-        :disabled="!canSubmit"
-        @click="onConfirm"
-      />
-      <span v-if="deleteMe.isPending.value" class="visually-hidden" role="status">
-        Account wordt verwijderd, een moment geduld.
-      </span>
-    </nldd-modal-dialog>
+      <template #actions>
+        <nldd-button
+          variant="neutral-tinted"
+          text="Annuleren"
+          :disabled="deleteMe.isPending.value"
+          @click="closeModal"
+        />
+        <nldd-button
+          variant="destructive"
+          text="Verwijder definitief"
+          :loading="deleteMe.isPending.value"
+          :disabled="!canSubmit"
+          @click="onConfirm"
+        />
+        <span v-if="deleteMe.isPending.value" class="visually-hidden" role="status">
+          Account wordt verwijderd, een moment geduld.
+        </span>
+      </template>
+    </Modal>
   </div>
 </template>
 

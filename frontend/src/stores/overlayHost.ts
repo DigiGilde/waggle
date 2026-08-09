@@ -39,9 +39,8 @@ export function overlayHostElement(): HTMLElement {
  * Whether any modal owns the keyboard, for the single-key shortcut guards.
  *
  * The DOM query stays as a fallback: it still catches the surfaces this store
- * knows nothing about - `nldd-modal-dialog` in the account panels and any
- * hand-rolled `aria-modal` overlay. It cannot see into a shadow root, which is
- * exactly why the stack exists.
+ * knows nothing about - any hand-rolled `aria-modal` overlay. It cannot see
+ * into a shadow root, which is exactly why the stack exists.
  */
 export function isOverlayOpen(): boolean {
   return stack.value.length > 0

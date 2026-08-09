@@ -1,6 +1,6 @@
 /**
- * Test 4: Wrong recovery key -> decryption-failed error with focus returned
- * to the #import-recovery-key input field.
+ * Test 4: Wrong recovery key -> decryption-failed error on the recovery-key
+ * field itself, with focus returned to the #import-recovery-key input.
  *
  * We construct an encrypted bundle in TypeScript using Node.js built-in crypto
  * (AES-256-GCM, matching what the backend crypto_bundle.py produces), then
@@ -64,7 +64,7 @@ async function buildEncryptedBundle(
   return { filePath, realKey };
 }
 
-test('wrong recovery key shows decryption-failed alert and focuses the key field', async ({
+test('wrong recovery key shows a field error and focuses the key field', async ({
   page,
 }) => {
   const tmpFile = path.join(os.tmpdir(), `waggle-e2e-enc2-${process.pid}.json`);
@@ -80,6 +80,8 @@ test('wrong recovery key shows decryption-failed alert and focuses the key field
     const fileInput = page.getByLabel(/bestand selecteren/i);
     await fileInput.setInputFiles(tmpFile);
 
+    // Resolves to the native <input> inside nldd-password-field's shadow root -
+    // nldd-form-field keeps the consumer-set input-id and forwards it there.
     const recoveryKeyInput = page.locator('#import-recovery-key');
     await expect(recoveryKeyInput).toBeVisible({ timeout: 5_000 });
 
@@ -90,10 +92,11 @@ test('wrong recovery key shows decryption-failed alert and focuses the key field
     // Click "Volgende" to trigger the dry-run import (which decrypts).
     await page.getByRole('button', { name: /start import/i }).first().click();
 
-    // An error alert should appear with decryption-failed wording.
-    const alert = page.getByRole('alert');
-    await expect(alert).toBeVisible({ timeout: 10_000 });
-    await expect(alert).toContainText(/herstelcode|ontsleutel|mislukt/i);
+    // The error lands on the field itself, not in the panel-wide banner. The
+    // error text is display:none until nldd-form-field marks it invalid.
+    const fieldError = page.locator('#import-recovery-key-error');
+    await expect(fieldError).toBeVisible({ timeout: 10_000 });
+    await expect(fieldError).toContainText(/herstelcode/i);
 
     // Focus must return to the recovery-key input.
     await expect(recoveryKeyInput).toBeFocused({ timeout: 2_000 });

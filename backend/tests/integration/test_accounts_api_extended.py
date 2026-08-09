@@ -130,10 +130,10 @@ async def test_put_unknown_provider_returns_400(logged_in_client) -> None:
     assert r.json()["detail"] == "account not found"
 
 
-async def test_put_account_generic_verify_error_returns_422_with_type_name(
+async def test_put_account_generic_verify_error_returns_502_with_type_name(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    """verify_token raises non-token Exception -> 422 with type name only."""
+    """verify_token raises non-token Exception -> 502 with type name only."""
     from waggle.integrations import mattermost as mm_module
 
     account = await _seed_connected_account(session, user_id)
@@ -150,7 +150,7 @@ async def test_put_account_generic_verify_error_returns_422_with_type_name(
         f"/api/accounts/{account.id}",
         json={"token": "abcdefghij12345"},
     )
-    assert r.status_code == 422
+    assert r.status_code == 502
     detail = r.json()["detail"]
     # The detail mentions only the exception class name - the message is omitted.
     assert "CustomNetworkBoomError" in detail

@@ -14,6 +14,21 @@
   The dialog is named by `accessible-label`, which nldd-window renders as
   aria-label - it has no aria-labelledby. `title` supplies it; a consumer that
   fills `#header` instead must pass `accessibleLabel`.
+
+  The header is hand-written on purpose. nldd-window's own docs point at
+  `nldd-page` with a sticky header for a title bar; that was tried on
+  2026-08-09 and costs more than it gives here.
+  - nldd-page renders a `<main>` in its shadow root. Measured with a dialog
+    open: two visible main landmarks in the flattened tree, which is the
+    `landmark-one-main` violation `tests/e2e/landmarks.spec.ts` guards
+    app-wide. The guidance is written for a window used as a window, not for a
+    dialog layered over a route that already has a `<main>`.
+  - The scroll region moves into nldd-page's shadow root, so the
+    `scroll-padding-block` below stops applying and nothing here can reach it.
+    `long-message-thread-scroll.spec.ts` fails on exactly that.
+
+  A message dialog - a question, a sentence, buttons - is a different shape and
+  belongs on ConfirmDialog.vue, which wraps NLDD's own nldd-modal-dialog.
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue';

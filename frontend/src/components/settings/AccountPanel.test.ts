@@ -114,29 +114,48 @@ describe('AccountPanel', () => {
     );
   });
 
-  it('shows an error message when create fails', async () => {
+  function mountWithCreateError(error: unknown) {
     vi.mocked(hooks.useCreateAccount).mockReturnValue(
       makeMutationMock({
         isError: ref(true),
-        error: ref({ status: 422 }),
+        error: ref(error),
         mutate: vi.fn(), // no onSuccess call
       }) as ReturnType<typeof hooks.useCreateAccount>,
     );
+    return mount(AccountPanel, { props: { provider: 'mattermost' } });
+  }
 
-    const wrapper = mount(AccountPanel, { props: { provider: 'mattermost' } });
+  it('puts an invalid token on the token field, not in the banner', () => {
+    const wrapper = mountWithCreateError({ status: 422 });
 
     const tokenField = wrapper.find('nldd-password-field');
-    tokenField.element.dispatchEvent(
-      new CustomEvent('input', { detail: { value: 'bad-token' }, bubbles: true }),
-    );
-    await wrapper.vm.$nextTick();
+    expect(tokenField.attributes('invalid')).toBeDefined();
+    expect(wrapper.find('#new-token-error').text()).toContain('Token is ongeldig');
+    expect(wrapper.find('nldd-banner[variant="critical"]').exists()).toBe(false);
+  });
 
-    const submitBtn = wrapper.find('nldd-button[variant="primary"]');
-    await submitBtn.trigger('click');
+  it('puts a rejected base-URL on the base-URL field rather than on the token', () => {
+    const wrapper = mountWithCreateError({
+      status: 422,
+      body: { detail: [{ loc: ['body', 'base_url'], msg: 'nope' }] },
+    });
 
-    // The message is a text attribute on nldd-banner now, not slotted content.
+    expect(wrapper.find('nldd-password-field').attributes('invalid')).toBeUndefined();
+    expect(wrapper.find('#new-baseurl-error').text()).toContain('basis-URL');
+  });
+
+  it('puts an unreachable server on the base-URL field', () => {
+    const wrapper = mountWithCreateError({ status: 502 });
+    expect(wrapper.find('#new-baseurl-error').text()).toContain('niet bereiken');
+  });
+
+  // The regression this guards: an error with no status used to render nothing.
+  it('still shows an error that carries no status, panel-level', () => {
+    const wrapper = mountWithCreateError(new TypeError('Failed to fetch'));
+
     expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
-      .toContain('Token is ongeldig');
+      .toContain('Opslaan mislukt');
+    expect(wrapper.find('nldd-password-field').attributes('invalid')).toBeUndefined();
   });
 
   it('renders a list with one row per connected server', () => {

@@ -159,10 +159,6 @@ nldd-container > * {
   margin: 0;
 }
 
-.font-mono {
-  font-family: ui-monospace, monospace;
-}
-
 /* The item count after a section heading. NLDD has no counter component:
    nldd-badge fills a category colour and nldd-tag tints one, while this sits on
    the page background and reads as plain text. Three files carried it verbatim. */
