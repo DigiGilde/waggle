@@ -1,17 +1,35 @@
 <script setup lang="ts">
-import { watch } from 'vue';
+import { ref, toRef, watch } from 'vue';
 
 import type { Settings } from '../../types/api';
+import { useDelayedFlag } from '../../composables/useDelayedFlag';
 import { useTheme } from '../../stores/theme';
+import SaveStatus from './SaveStatus.vue';
 
 const props = defineProps<{
   value: Settings;
   onChange: (patch: Partial<Settings>) => void;
+  onRetry: () => void;
   pending: boolean;
+  paused: boolean;
   failed: boolean;
 }>();
 
 const { setTheme } = useTheme();
+
+// Most saves finish in a blink; announcing those only flashes.
+const showSaving = useDelayedFlag(toRef(props, 'pending'));
+
+// Which field the running save belongs to, so the notice can sit beside it.
+type FieldKey = 'sync' | 'theme' | 'links';
+const savingField = ref<FieldKey | null>(null);
+
+function busyOn(field: FieldKey) {
+  return showSaving.value && savingField.value === field;
+}
+function pausedOn(field: FieldKey) {
+  return props.paused && savingField.value === field;
+}
 
 // saveTheme applies the theme before the PUT resolves. props.value only advances
 // on a successful PUT, so it still holds the server-side theme after a failure.
@@ -33,11 +51,13 @@ function readEventValue(e: Event): string {
 }
 
 function saveInterval(e: Event) {
+  savingField.value = 'sync';
   props.onChange({ sync_interval_seconds: Number(readEventValue(e)) });
 }
 
 function saveTheme(e: Event) {
   const val = readEventValue(e) as Settings['theme'];
+  savingField.value = 'theme';
   props.onChange({ theme: val });
   setTheme(val);
 }
@@ -45,6 +65,7 @@ function saveTheme(e: Event) {
 function saveOpenLinksInDesktopApp(e: Event) {
   // nldd-radio-button-group fires change with detail: { checked, value }
   const val = readEventValue(e);
+  savingField.value = 'links';
   props.onChange({ open_links_in_desktop_app: val === 'app' });
 }
 </script>
@@ -74,6 +95,7 @@ function saveOpenLinksInDesktopApp(e: Event) {
             :checked="String(value.sync_interval_seconds) === o.value"
           />
         </nldd-radio-button-group>
+        <SaveStatus :busy="busyOn('sync')" :paused="pausedOn('sync')" />
       </nldd-form-field>
 
       <nldd-form-field label="Thema">
@@ -98,6 +120,7 @@ function saveOpenLinksInDesktopApp(e: Event) {
             :checked="value.theme === 'dark'"
           />
         </nldd-radio-button-group>
+        <SaveStatus :busy="busyOn('theme')" :paused="pausedOn('theme')" />
       </nldd-form-field>
     </div>
 
@@ -118,20 +141,25 @@ function saveOpenLinksInDesktopApp(e: Event) {
           :checked="value.open_links_in_desktop_app"
         />
       </nldd-radio-button-group>
+      <SaveStatus :busy="busyOn('links')" :paused="pausedOn('links')" />
       <nldd-form-field-help-text>Bij "desktop-app" openen team-, kanaal- en bericht-links direct in de Mattermost-app. Dit vereist een geinstalleerde desktop-app. Zonder app kunnen links niet worden geopend.</nldd-form-field-help-text>
     </nldd-form-field>
 
-    <div
-      role="status"
-      :class="$style.status"
-    >
-      <span v-if="pending">Opslaan...</span>
-    </div>
+    <!-- The button is the point: this panel saves on change, so re-picking the
+         same value fires nothing and there is otherwise no way to try again. -->
     <nldd-banner
       v-if="failed"
       variant="critical"
-      text="Opslaan mislukt. Probeer het opnieuw."
-    />
+      text="Opslaan mislukt"
+    >
+      <nldd-button
+        slot="actions"
+        variant="secondary"
+        text="Opnieuw proberen"
+        :disabled="pending"
+        @click="onRetry"
+      />
+    </nldd-banner>
   </div>
 </template>
 
@@ -149,18 +177,5 @@ function saveOpenLinksInDesktopApp(e: Event) {
   .fields {
     grid-template-columns: 1fr;
   }
-}
-
-.status {
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-}
-
-/* Stays mounted so the live region is in the accessibility tree before its text
- * arrives, but leaves the flex flow while empty. A zero-height flex child still
- * consumes the container's gap, which is 16px of dead space under the last
- * field. display:none would drop it from the tree and defeat the point. */
-.status:empty {
-  position: absolute;
 }
 </style>

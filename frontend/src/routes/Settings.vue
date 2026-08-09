@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { ref } from 'vue';
+
+import type { Settings } from '../types/api';
 import { usePutSettings, useSettings } from '../api/hooks';
 import AccountDeletePanel from '../components/settings/AccountDeletePanel.vue';
 import AccountPanel from '../components/settings/AccountPanel.vue';
@@ -10,7 +13,40 @@ import RetentionPanel from '../components/settings/RetentionPanel.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 
 const settings = useSettings();
-const putSettings = usePutSettings();
+
+/**
+ * One saver per panel. Both panels write to the same endpoint, but sharing a
+ * single mutation makes them share its state too: saving in Voorkeuren then
+ * showed "Opslaan..." under Automatisch opruimen as well, and a failure would
+ * have put the notice under both.
+ *
+ * The last patch is kept because these panels save on change - re-picking the
+ * same value fires no change event, so a failure would otherwise leave nothing
+ * to press.
+ */
+function useSettingsSaver() {
+  const mutation = usePutSettings();
+  const lastPatch = ref<Partial<Settings> | null>(null);
+
+  return {
+    save: (patch: Partial<Settings>) => {
+      lastPatch.value = patch;
+      mutation.mutate(patch);
+    },
+    retry: () => {
+      if (lastPatch.value) mutation.mutate(lastPatch.value);
+    },
+    pending: mutation.isPending,
+    // Offline, TanStack pauses the mutation instead of failing it: it never
+    // starts, so there is no error - only a wait that resolves itself when the
+    // connection returns. "Opslaan..." would be a lie there.
+    paused: mutation.isPaused,
+    failed: mutation.isError,
+  };
+}
+
+const voorkeuren = useSettingsSaver();
+const opruimen = useSettingsSaver();
 </script>
 
 <template>
@@ -28,9 +64,11 @@ const putSettings = usePutSettings();
           <PreferencesPanel
             v-if="settings.data.value"
             :value="settings.data.value"
-            :on-change="(patch) => putSettings.mutate(patch)"
-            :pending="putSettings.isPending.value"
-            :failed="putSettings.isError.value"
+            :on-change="voorkeuren.save"
+            :on-retry="voorkeuren.retry"
+            :pending="voorkeuren.pending.value"
+            :paused="voorkeuren.paused.value"
+            :failed="voorkeuren.failed.value"
           />
         </nldd-card>
       </nldd-simple-section>
@@ -65,8 +103,11 @@ const putSettings = usePutSettings();
           <RetentionPanel
             v-if="settings.data.value"
             :value="settings.data.value"
-            :on-change="(patch) => putSettings.mutate(patch)"
-            :pending="putSettings.isPending.value"
+            :on-change="opruimen.save"
+            :on-retry="opruimen.retry"
+            :pending="opruimen.pending.value"
+            :paused="opruimen.paused.value"
+            :failed="opruimen.failed.value"
           />
         </nldd-card>
       </nldd-simple-section>

@@ -10,12 +10,19 @@ const SETTINGS: Settings = {
   open_links_in_desktop_app: false,
 };
 
-function mountPanel(overrides: Partial<{ pending: boolean; failed: boolean }> = {}) {
+function mountPanel(
+  overrides: Partial<{ pending: boolean; paused: boolean; failed: boolean }> = {},
+) {
   const onChange = vi.fn();
+  const onRetry = vi.fn();
   const wrapper = mount(PreferencesPanel, {
-    props: { value: SETTINGS, onChange, pending: false, failed: false, ...overrides },
+    props: {
+      value: SETTINGS, onChange, onRetry,
+      pending: false, paused: false, failed: false,
+      ...overrides,
+    },
   });
-  return { wrapper, onChange };
+  return { wrapper, onChange, onRetry };
 }
 
 function dispatchThemeChange(wrapper: VueWrapper, theme: string) {
@@ -28,22 +35,72 @@ function dispatchThemeChange(wrapper: VueWrapper, theme: string) {
 }
 
 describe('PreferencesPanel', () => {
-  it('keeps the status region mounted so the live region exists before its text', () => {
+  it('keeps a live region per field, mounted before any text arrives', () => {
     const { wrapper } = mountPanel();
-    const status = wrapper.get('[role="status"]');
-    expect(status.text()).toBe('');
-    expect(status.text()).not.toContain('Opslaan...');
+    const regions = wrapper.findAll('[role="status"]');
+    expect(regions).toHaveLength(3);
+    regions.forEach((r) => expect(r.text()).toBe(''));
   });
 
-  it('announces a save in progress', () => {
-    const { wrapper } = mountPanel({ pending: true });
-    expect(wrapper.get('[role="status"]').text()).toContain('Opslaan...');
+  // A save that finishes in a blink should say nothing: the control has already
+  // moved, so the flash is noise.
+  it('stays quiet while a quick save is in flight', async () => {
+    vi.useFakeTimers();
+    const { wrapper } = mountPanel();
+    dispatchThemeChange(wrapper, 'dark');
+    await wrapper.setProps({ pending: true });
+    vi.advanceTimersByTime(600);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).not.toContain('Opslaan...');
+    vi.useRealTimers();
+  });
+
+  // The notice belongs beside the control you touched, not at the foot of the
+  // card where it could be about any of the three.
+  it('announces a slow save at the field being changed', async () => {
+    vi.useFakeTimers();
+    const { wrapper } = mountPanel();
+    dispatchThemeChange(wrapper, 'dark');
+    await wrapper.setProps({ pending: true });
+    vi.advanceTimersByTime(1000);
+    await wrapper.vm.$nextTick();
+
+    const regions = wrapper.findAll('[role="status"]');
+    const speaking = regions.flatMap((r, i) => (r.text() === '' ? [] : [i]));
+    // Second of the three fields, in source order: Sync-interval, Thema, links.
+    expect(speaking).toEqual([1]);
+    expect(regions[1].text()).toContain('Opslaan...');
+    vi.useRealTimers();
+  });
+
+  // Offline the mutation is paused, never started: "Opslaan..." would claim
+  // something that is not happening, and no error will ever arrive.
+  it('says it is waiting for a connection rather than saving', async () => {
+    const { wrapper } = mountPanel();
+    dispatchThemeChange(wrapper, 'dark');
+    await wrapper.setProps({ pending: true, paused: true });
+    expect(wrapper.text()).toContain('Wachten op verbinding');
+    expect(wrapper.text()).not.toContain('Opslaan...');
   });
 
   it('surfaces a failed save, which used to be silent', () => {
     const { wrapper } = mountPanel({ failed: true });
     expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
-      .toBe('Opslaan mislukt. Probeer het opnieuw.');
+      .toBe('Opslaan mislukt');
+  });
+
+  // Saving happens on change, so re-picking the same value fires nothing:
+  // without this button a failed save has no way back.
+  it('offers a retry that resends the failed save', async () => {
+    const { wrapper, onRetry } = mountPanel({ failed: true });
+
+    await wrapper.find('nldd-button[text="Opnieuw proberen"]').trigger('click');
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no retry to press while nothing has failed', () => {
+    const { wrapper } = mountPanel();
+    expect(wrapper.find('nldd-button[text="Opnieuw proberen"]').exists()).toBe(false);
   });
 
   it('shows no banner while nothing has failed', () => {

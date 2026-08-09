@@ -29,6 +29,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   matching the choice below them: every option is visible without opening
   anything.
 - "Sync-interval" is down to three steps: "1 minuut", "5 minuten" and "1 uur".
+- A failed save in Voorkeuren or Automatisch opruimen can be retried with
+  "Opnieuw proberen".
+- "Opslaan..." sits beside the setting you changed, and only appears when a save
+  takes longer than a second. Without a connection it says "Wachten op
+  verbinding...".
 
 ### Error messages in the composer and outbox are Dutch
 
