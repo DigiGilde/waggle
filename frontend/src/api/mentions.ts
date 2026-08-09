@@ -7,7 +7,6 @@ import {
 
 import type {
   Card,
-  MattermostSourceData,
   MentionCandidate,
   MentionCandidatesResponse,
   ResolveMentionsResponse,
@@ -113,9 +112,9 @@ export function prefetchMentionsForCards(qc: QueryClient, cards: Card[]): void {
   const byChannel = new Map<string, { cardId: string; names: Set<string> }>();
   for (const c of cards) {
     if (c.source !== 'mattermost') continue;
-    const sd = c.source_data as MattermostSourceData;
-    const channelId = sd?.channel_id;
-    if (!channelId || !sd?.message) continue;
+    const sd = c.source_data;
+    const channelId = sd.channel_id;
+    if (!channelId || !sd.message) continue;
     const names = extractMentionUsernames(sd.message);
     if (names.length === 0) continue;
     let g = byChannel.get(channelId);

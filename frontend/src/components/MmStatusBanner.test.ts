@@ -2,9 +2,9 @@ import { mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 
-import type { AccountStatus } from '../types/api';
+import type { AccountStatusResponse } from '../types/api';
 
-const accountsRef = ref<{ accounts: AccountStatus[] } | undefined>(undefined);
+const accountsRef = ref<{ accounts: AccountStatusResponse[] } | undefined>(undefined);
 const meRef = ref<
   { authenticated: boolean; dry_run?: boolean; terms_accepted?: boolean } | undefined
 >(undefined);
@@ -35,7 +35,7 @@ vi.mock('vue-router', async () => {
 
 import MmStatusBanner from './MmStatusBanner.vue';
 
-function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
+function mkAccount(overrides: Partial<AccountStatusResponse> = {}): AccountStatusResponse {
   return {
     id: 'acc-1',
     provider: 'mattermost',

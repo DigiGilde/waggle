@@ -2,7 +2,7 @@ import { computed, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
-import type { AccountStatus } from '../../types/api';
+import type { AccountStatusResponse } from '../../types/api';
 import AccountPanel from './AccountPanel.vue';
 
 // Mock the hooks module so we control mutation outcomes without a real
@@ -24,7 +24,7 @@ vi.mock('../../composables/useHint', () => ({
 import * as hooks from '../../api/hooks';
 import * as hintComposable from '../../composables/useHint';
 
-function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
+function mkAccount(overrides: Partial<AccountStatusResponse> = {}): AccountStatusResponse {
   return {
     id: 'acc-1',
     provider: 'mattermost',
@@ -39,7 +39,7 @@ function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
   };
 }
 
-function makeMattermostAccountsMock(accounts: AccountStatus[]) {
+function makeMattermostAccountsMock(accounts: AccountStatusResponse[]) {
   return {
     data: computed(() => ({ accounts })),
     isLoading: ref(false),

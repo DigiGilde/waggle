@@ -8,7 +8,7 @@ import {
   useTriggerAccountSync,
   useUpdateAccount,
 } from '../../api/hooks';
-import type { AccountStatus } from '../../types/api';
+import type { AccountStatusResponse } from '../../types/api';
 import { ApiError } from '../../api/client';
 import Hint from '../hints/Hint.vue';
 import { useHint } from '../../composables/useHint';
@@ -44,7 +44,7 @@ const syncAccount = useTriggerAccountSync();
 // Which row is mid-sync, so only its button shows the pending state.
 const syncingId = ref<string | null>(null);
 
-function onSyncNow(account: AccountStatus) {
+function onSyncNow(account: AccountStatusResponse) {
   syncingId.value = account.id;
   syncAccount.mutate(account.id, {
     onSettled: () => {
@@ -61,7 +61,7 @@ const tokenHintActive = computed(() => tokenHint.active.value && !hasAccounts.va
 
 // A connected server is the normal state and needs no badge. Only surface
 // something when there is a problem the user must act on.
-function serverWarning(account: AccountStatus): string | null {
+function serverWarning(account: AccountStatusResponse): string | null {
   if (account.status === 'expired') {
     return (
       account.status_detail ||
@@ -94,7 +94,7 @@ function openCreateForm() {
   resetMutationErrors();
 }
 
-function openEditForm(account: AccountStatus) {
+function openEditForm(account: AccountStatusResponse) {
   formMode.value = account.id;
   token.value = '';
   baseUrl.value = account.base_url;
@@ -187,9 +187,9 @@ function handleSubmit(e: Event) {
 // dialog instead. WCAG 2.1 4.1.2. NLDD's modal-dialog handles focus-trap
 // and initial-focus internally via its _manageFocus helper.
 const disconnectDialogRef = ref<NlddModalDialogElement | null>(null);
-const disconnectTarget = ref<AccountStatus | null>(null);
+const disconnectTarget = ref<AccountStatusResponse | null>(null);
 
-async function openDisconnectDialog(account: AccountStatus) {
+async function openDisconnectDialog(account: AccountStatusResponse) {
   disconnectTarget.value = account;
   const el = disconnectDialogRef.value;
   if (!el) return;

@@ -54,6 +54,18 @@ jobs:
         working-directory: backend
         run: uv sync
 
+      # The gen-types hook regenerates the API types, which needs both the app
+      # importable and the generator installed.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend deps (type generator)
+        working-directory: frontend
+        run: npm ci
+
       - name: Run pre-commit
         run: uvx pre-commit run --all-files --show-diff-on-failure
 
@@ -123,6 +135,34 @@ jobs:
 
       - name: ty (type-check production code)
         run: uv run ty check
+
+      # The generated frontend types are checked here, not in frontend-test:
+      # regenerating them needs the app importable, and that job has no Python.
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend deps (type generator)
+        working-directory: frontend
+        run: npm ci
+
+      - name: Generated API types match the backend schemas
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm run gen:types
+          # The verdict comes from `git status`, not from `git diff`: diff sees
+          # tracked paths only, so deleting the file from the index would make a
+          # regenerated copy look like no change at all.
+          if [ -n "$(git status --porcelain -- src/types/api.generated.ts)" ]; then
+            git diff -- src/types/api.generated.ts || true
+            git status --porcelain -- src/types/api.generated.ts
+            echo "::error::frontend/src/types/api.generated.ts is out of date."
+            echo "::error::Run 'just gen-types' (or 'cd frontend && npm run gen:types') and commit the result."
+            exit 1
+          fi
 
       - name: Pytest (Postgres, parallel) with 100% coverage gate
         # fail_under=100 lives in pyproject.toml [tool.coverage.report].

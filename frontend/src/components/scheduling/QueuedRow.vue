@@ -46,6 +46,7 @@ const STATE_LABEL: Record<
   ScheduledPostState,
   { text: string; color: 'neutral' | 'success' | 'warning' | 'critical' }
 > = {
+  draft: { text: 'Concept', color: 'neutral' },
   scheduled: { text: 'Ingepland', color: 'neutral' },
   sending: { text: 'Wordt verzonden', color: 'neutral' },
   sent: { text: 'Verzonden', color: 'success' },
@@ -87,7 +88,7 @@ const targetLabel = computed(() => {
 
 // Context for the original MM thread this reply targets.
 const mmData = computed<MattermostSourceData | null>(() =>
-  props.card?.source === 'mattermost' ? (props.card.source_data as MattermostSourceData) : null,
+  props.card?.source === 'mattermost' ? props.card.source_data : null,
 );
 
 const channelLabel = computed(() => formatChannelLabel(mmData.value));

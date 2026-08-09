@@ -499,11 +499,17 @@ async def list_all_scheduled(
 async def get_scheduled(
     session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID
 ) -> OutgoingPost | None:
-    """Fetch a scheduled post by id, scoped to user_id."""
+    """Fetch a scheduled post by id, scoped to user_id.
+
+    Drafts live in the same table and share the id space, so a draft id reaches
+    the scheduled-post routes; they are excluded here so cancel/patch/send-now
+    do not act on a row that has its own endpoints and no route to send to.
+    """
     result = await session.execute(
         select(OutgoingPost).where(
             OutgoingPost.id == op_id,
             OutgoingPost.user_id == user_id,
+            OutgoingPost.state != OutgoingState.DRAFT,
         )
     )
     return result.scalar_one_or_none()

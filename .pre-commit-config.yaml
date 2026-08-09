@@ -37,6 +37,15 @@ repos:
         language: system
         files: ^backend/waggle/.*\.py$
         pass_filenames: false
+      - id: gen-types
+        name: generated API types match the schemas
+        # Scoped to the whole package, not to schemas/ and api/. An enum lives
+        # in models/ and reaches the document through the schema that imports
+        # it, so a narrower pattern would be a hook that silently does not run.
+        entry: frontend/scripts/gen-types-hook.sh
+        language: system
+        files: ^backend/waggle/.*\.py$
+        pass_filenames: false
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.21.2

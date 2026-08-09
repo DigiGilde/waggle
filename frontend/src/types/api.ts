@@ -1,11 +1,79 @@
-export type CardTrack = 'inbox' | 'reading_list';
-export type CardSource = 'mattermost';
-export type CleanupStatus =
-  | 'not_applicable'
-  | 'pending'
-  | 'running'
-  | 'succeeded'
-  | 'failed';
+// Every shape the backend publishes lives in `api.generated.ts`, which is
+// derived from the Pydantic schemas and guarded by a CI gate. This file only
+// gives those shapes the names the app uses.
+
+import type {
+  CardList as CardListRead,
+  CardRead,
+  CardSource as CardSourceValues,
+  Target,
+} from './api.generated';
+
+export type {
+  AccountStatus,
+  AccountStatusResponse,
+  AccountsResponse,
+  CancellationReason,
+  CardSource,
+  CardTrack,
+  ChannelType,
+  DraftList,
+  MentionCandidate,
+  MentionCandidatesResponse,
+  MessageSentResponse,
+  ResolveMentionsResponse,
+  RetentionDays,
+  ScheduledPostList,
+  SyncStatusEntry,
+  Target,
+  TargetList,
+} from './api.generated';
+
+export type {
+  CardCleanupStatus as CleanupStatus,
+  DraftRead as Draft,
+  NewMessageDraftRead as NewMessageDraft,
+  OutgoingFileRef as OutgoingFile,
+  OutgoingState as ScheduledPostState,
+  ResolvedMention as ResolvedMentionUser,
+  ScheduledPostRead as ScheduledPost,
+  SettingsRead as Settings,
+} from './api.generated';
+
+// The backend types `Target.kind` inline, so the generated file has no separate
+// name for it.
+export type TargetKind = Target['kind'];
+
+// FastAPI describes `source_data` as an opaque JSON object. Narrowing it here
+// holds only while a card has one possible source; the check below fails the
+// build on the day that stops being true, because a second source means
+// `source_data` has a second shape and this has to become a discriminated union.
+type Assert<T extends true> = T;
+export type CardSourceIsStillSingular = Assert<
+  CardSourceValues extends 'mattermost' ? true : false
+>;
+
+// The overlay also assumes the backend still publishes source_data as an opaque
+// object. Omit would happily discard a real generated type and put the guess
+// below in its place, so the day it gets a model this fails instead.
+export type CardSourceDataIsStillOpaque = Assert<
+  Record<string, unknown> extends CardRead['source_data'] ? true : false
+>;
+
+// Pick, not a bare key, so renaming the field upstream breaks here instead of
+// leaving the overlay supplying something with nothing behind it.
+export type Card = Omit<CardRead, keyof Pick<CardRead, 'source_data'>> & {
+  source_data: MattermostSourceData;
+};
+
+export type CardList = Omit<CardListRead, keyof Pick<CardListRead, 'items'>> & { items: Card[] };
+
+// ---------- Shapes the backend does not publish -------------------------
+
+// These are Mattermost payloads: they travel inside `card.source_data` (a bare
+// JSON object to FastAPI) or come from proxy endpoints that return the upstream
+// body unmodelled. No generator can emit them, so they are maintained by hand
+// and can drift; change them together with the code that produces them.
 
 export interface MattermostAttachment {
   id: string;
@@ -37,6 +105,8 @@ export interface MattermostSourceData {
   // Number of replies in the thread. Absent for cards synced before the
   // thread-feature; treat as 0 in the UI.
   reply_count?: number;
+  // MM last-edit timestamp (ms), used to detect edits between sync cycles.
+  update_at_ms?: number;
   auto_done_reason?: 'externally_unsaved' | 'externally_deleted';
   attachments?: MattermostAttachment[];
 }
@@ -73,228 +143,10 @@ export interface ThreadMessage {
   reactions: ReactionGroup[];
 }
 
-export interface MentionCandidate {
-  id: string;
-  username: string;
-  display_name: string;
-  avatar_version: number;
-}
-
-export interface MentionCandidatesResponse {
-  users: MentionCandidate[];
-}
-
-export interface ResolvedMentionUser {
-  user_id: string;
-  username: string;
-  display_name: string;
-  avatar_version: number;
-  position: string;
-}
-
-export interface ResolveMentionsResponse {
-  // Keyed by lowercase username; absent = not a channel member -> stay literal.
-  users: Record<string, ResolvedMentionUser>;
-}
-
 export interface ThreadResponse {
   messages: ThreadMessage[];
   root_post_id: string;
   saved_post_id: string;
   // Current user's MM identity, for the optimistic "Jij" reactor entry.
   current_user?: Reactor;
-}
-
-export interface Card {
-  id: string;
-  account_id: string | null;
-  source: CardSource;
-  source_id: string;
-  track: CardTrack;
-  position: number;
-  // ISO timestamp set when the user starts working on a card (inbox only).
-  // Null = unstarted.
-  started_at: string | null;
-  // ISO timestamp set when the card is completed (done / read).
-  // Null = not completed.
-  completed_at: string | null;
-  bubble_up_at: string | null;
-  is_bubbled: boolean;
-  viewed_at: string | null;
-  cleanup_status: CleanupStatus;
-  cleanup_attempts: number;
-  cleanup_last_error: string | null;
-  cleanup_last_attempt_at: string | null;
-  // ISO timestamp when the cleanup tick-loop fires the MM unsave. Set to
-  // ~now+10s when the card transitions to done. Null otherwise.
-  cleanup_scheduled_at: string | null;
-  source_data: MattermostSourceData | Record<string, unknown>;
-  notes: string;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface CardList {
-  items: Card[];
-  total: number;
-  has_more: boolean;
-}
-
-export interface AccountStatus {
-  id: string;
-  provider: 'mattermost';
-  connected: boolean;
-  base_url: string;
-  // Server-computed: user label, or base_url host fallback. Always present.
-  label: string;
-  status: 'ok' | 'expired' | 'error' | null;
-  status_detail: string | null;
-  username: string | null;
-  last_verified_at: string | null;
-}
-
-export interface AccountsResponse {
-  accounts: AccountStatus[];
-}
-
-export type RetentionDays = 30 | 90 | 180 | 365;
-
-export interface Settings {
-  sync_interval_seconds: number;
-  theme: 'system' | 'light' | 'dark';
-  open_links_in_desktop_app: boolean;
-  hints_seen: string[];
-  // null means "do not clean up this category", not "unset".
-  retention_finished_posts_days: RetentionDays | null;
-  retention_completed_cards_days: RetentionDays | null;
-}
-
-export interface SyncStatusEntry {
-  provider: CardSource;
-  last_started_at: string | null;
-  last_finished_at: string | null;
-  last_status: 'success' | 'error' | null;
-  last_error: string | null;
-}
-
-export interface SyncStatus {
-  mattermost: SyncStatusEntry;
-}
-
-// ---------- Outgoing posts (drafts + scheduled) -------------------------
-
-export interface OutgoingFile {
-  ref: string;
-  name: string;
-  mime: string;
-  size: number;
-}
-
-export interface Draft {
-  id: string;
-  // null for the new-message draft; set for a reply draft on a card.
-  card_id: string | null;
-  content: string;
-  files: OutgoingFile[];
-  updated_at: string;
-  // Target of a new-message draft (all null for a reply draft).
-  channel_type?: string | null;
-  channel_display_name?: string | null;
-  team_display_name?: string | null;
-  dm_display_name?: string | null;
-}
-
-export interface DraftList {
-  items: Draft[];
-}
-
-export type ScheduledPostState =
-  | 'scheduled'
-  | 'sending'
-  | 'sent'
-  | 'cancelled'
-  | 'failed';
-
-export type CancellationReason =
-  | 'cancelled_by_user'
-  | 'thread_changed'
-  | 'token_expired'
-  | 'mm_failure'
-  | null;
-
-export interface ScheduledPost {
-  id: string;
-  // null for a new-message row (a new message composed outside a saved card).
-  card_id: string | null;
-  account_id: string | null;
-  // Denormalised target, present on new-message rows (and mirrored on card rows).
-  channel_id: string | null;
-  channel_type: string | null;
-  channel_display_name: string | null;
-  team_display_name: string | null;
-  state: ScheduledPostState;
-  content: string;
-  scheduled_at: string | null;
-  sequence: number;
-  abort_on_thread_change: boolean;
-  mark_card_done_on_send: boolean;
-  cancellation_reason: CancellationReason;
-  cancellation_detail: string | null;
-  files: OutgoingFile[];
-  sent_post_id: string | null;
-  sending_attempts: number;
-  last_error: string | null;
-  last_attempt_at: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface ScheduledPostList {
-  items: ScheduledPost[];
-}
-
-// ---------- New-message composer (new message) ----------
-
-// 'channel' = O/P, 'conversation' = existing D/G, 'person' = start a new DM.
-export type TargetKind = 'channel' | 'conversation' | 'person';
-
-// Whitelist mirror of the backend Target: plain-text names only, no avatar URL
-// (the frontend builds /api/mm/avatar/{mm_user_id}?v={avatar_version} itself).
-export interface Target {
-  kind: TargetKind;
-  display_name: string;
-  channel_id: string | null;
-  channel_type: string | null;
-  team_id: string | null;
-  team_display_name: string | null;
-  mm_user_id: string | null;
-  username: string | null;
-  avatar_version: number;
-  last_viewed_at: number;
-  last_post_at: number;
-}
-
-export interface TargetList {
-  items: Target[];
-}
-
-// The one new-message draft (singleton per user). Target is EITHER a channel
-// (channel_id + names), OR a person (dm_user_id + dm_display_name), OR neither.
-export interface NewMessageDraft {
-  id: string;
-  content: string;
-  files: OutgoingFile[];
-  account_id: string | null;
-  channel_id: string | null;
-  channel_type: string | null;
-  channel_display_name: string | null;
-  team_display_name: string | null;
-  dm_user_id: string | null;
-  dm_display_name: string | null;
-  updated_at: string;
-}
-
-export interface MessageSentResponse {
-  post_id: string;
-  channel_id: string;
 }

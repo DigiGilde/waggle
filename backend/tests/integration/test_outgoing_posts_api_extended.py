@@ -1305,3 +1305,54 @@ async def test_another_oserror_is_not_dressed_up_as_a_full_disk(
             "/api/outgoing-files",
             files={"file": ("x.bin", b"x" * 10, "application/octet-stream")},
         )
+
+
+# --- a draft id is not a scheduled post -------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_scheduled_routes_treat_a_draft_id_as_not_found(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    """A draft shares the outgoing_posts id space, and these routes must refuse it.
+
+    Before this, PATCH answered 200 with state='draft', rewrote the draft's
+    content and stamped a scheduled_at on a row nothing will ever send.
+    """
+    card = await _seed_card(session, user_id, sid="p-draft-id")
+    put = await logged_in_client.put(
+        f"/api/cards/{card.id}/draft", json={"content": "hallo", "file_refs": []}
+    )
+    assert put.status_code == 200
+    draft_id = put.json()["id"]
+
+    patch = await logged_in_client.patch(
+        f"/api/scheduled-posts/{draft_id}",
+        json={"content": "gepatcht", "scheduled_at": _future_iso()},
+    )
+    assert patch.status_code == 404
+
+    send_now = await logged_in_client.post(f"/api/scheduled-posts/{draft_id}/send-now")
+    assert send_now.status_code == 404
+
+    cancel = await logged_in_client.delete(f"/api/scheduled-posts/{draft_id}")
+    assert cancel.status_code == 404
+
+    row = (
+        await session.execute(select(OutgoingPost).where(OutgoingPost.id == uuid.UUID(draft_id)))
+    ).scalar_one()
+    assert row.state == OutgoingState.DRAFT
+    assert row.content == "hallo"
+    assert row.scheduled_at is None
+
+    # Without this, three 404s cannot tell a working guard from a route that
+    # answers 404 for everything.
+    created = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={"content": "wel gepland", "scheduled_at": _future_iso()},
+    )
+    assert created.status_code == 201
+    still_works = await logged_in_client.patch(
+        f"/api/scheduled-posts/{created.json()['id']}", json={"content": "aangepast"}
+    )
+    assert still_works.status_code == 200

@@ -1,4 +1,4 @@
-import type { Card, MattermostSourceData, ScheduledPost } from '../../types/api';
+import type { Card, ScheduledPost } from '../../types/api';
 import type { PatchCardArgs } from '../../api/hooks';
 import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { INBOX_SECTION_DEFAULTS } from '../../lib/inboxSections';
@@ -10,7 +10,7 @@ import { INBOX_SECTION_DEFAULTS } from '../../lib/inboxSections';
 export function cardMatchesQuery(card: Card, q: string): boolean {
   if (!q) return true;
   const needle = q.toLowerCase();
-  const sd = card.source_data as MattermostSourceData;
+  const sd = card.source_data;
   return [
     sd.message ?? '',
     sd.author_display_name ?? '',

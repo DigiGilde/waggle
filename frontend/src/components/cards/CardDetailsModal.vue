@@ -13,7 +13,7 @@ import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
-import type { Card, MattermostSourceData } from '../../types/api';
+import type { Card } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
@@ -46,7 +46,7 @@ const demoThread = computed(() => (demo.value ? buildOnboardingThread(new Date()
 // Escape and backdrop-click; its `close` event is wired to onClose.
 
 // --- Mattermost source data ---
-const sd = computed(() => props.card.source_data as MattermostSourceData);
+const sd = computed(() => props.card.source_data);
 const serverBadge = useAccountBadge(() => props.card);
 
 // The header is a breadcrumb, not a title, so the dialog needs a name of its own:

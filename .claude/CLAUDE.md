@@ -632,6 +632,14 @@ WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle \
   an import bundle, not bare `datetime`. `test_schema_datetime_fields.py` walks
   `waggle.schemas` and fails on a bare `datetime` annotation, so a new field
   that forgets this does not reach main.
+- **Frontend types come from the backend schema, not from a second
+  hand-written copy.** `frontend/src/types/api.generated.ts` is generated from
+  the OpenAPI document (`just gen-types`); `frontend/src/types/api.ts` is the
+  alias layer on top of it and the only file that imports from it directly.
+  The drift gate lives in the **backend** CI job (regenerate, then fail if
+  `git status` shows a diff) because the frontend job has no Python to build
+  the app with. See `docs/wdr/0004-generated-api-types.md` for the payloads no
+  generator can reach.
 
 ## DnD: position renumbering
 

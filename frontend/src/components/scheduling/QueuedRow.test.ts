@@ -68,6 +68,18 @@ describe('QueuedRow state tag (stateTag prop)', () => {
     expect(tag.attributes('color')).toBe('success');
   });
 
+  it('labels a draft row rather than rendering an empty tag', () => {
+    // Drafts and scheduled posts share one table and one id space, so 'draft'
+    // is part of the state union and the label map has to cover it.
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ state: 'draft' }), card: null, stateTag: true },
+    });
+    const tag = wrapper.find('nldd-tag');
+    expect(tag.exists()).toBe(true);
+    expect(tag.attributes('text')).toBe('Concept');
+    expect(tag.attributes('color')).toBe('neutral');
+  });
+
   it('shows no state tag when stateTag is false', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost({ state: 'failed' }), card: null, stateTag: false },

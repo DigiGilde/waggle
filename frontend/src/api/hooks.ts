@@ -8,12 +8,11 @@ import {
 
 import {
   type AccountsResponse,
-  type AccountStatus,
+  type AccountStatusResponse,
   type Card,
   type CardList,
   type CardTrack,
   type Settings,
-  type SyncStatus,
   type ThreadResponse,
 } from '../types/api';
 import { clearMentionCache } from '../lib/mentionCache';
@@ -25,7 +24,6 @@ export const qk = {
   readingList: ['reading-list'] as const,
   accounts: ['accounts'] as const,
   settings: ['settings'] as const,
-  syncStatus: ['sync', 'status'] as const,
   thread: (cardId: string) => ['thread', cardId] as const,
 };
 
@@ -320,7 +318,7 @@ export function useMattermostAccounts() {
   const accounts = useAccounts();
   return {
     ...accounts,
-    mattermostAccounts: computed<AccountStatus[]>(() =>
+    mattermostAccounts: computed<AccountStatusResponse[]>(() =>
       (accounts.data.value?.accounts ?? []).filter((a) => a.provider === 'mattermost'),
     ),
   };
@@ -330,7 +328,7 @@ export function useCreateAccount() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { token: string; base_url?: string; label?: string }) =>
-      api.post<AccountStatus>('/api/accounts', {
+      api.post<AccountStatusResponse>('/api/accounts', {
         token: args.token,
         base_url: args.base_url,
         label: args.label,
@@ -343,7 +341,7 @@ export function useUpdateAccount() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (args: { id: string; token?: string; base_url?: string; label?: string }) =>
-      api.put<AccountStatus>(`/api/accounts/${args.id}`, {
+      api.put<AccountStatusResponse>(`/api/accounts/${args.id}`, {
         token: args.token,
         base_url: args.base_url,
         label: args.label,
@@ -393,15 +391,6 @@ export function useMarkHintSeen() {
   });
 }
 
-export function useSyncStatus(): UseQueryReturnType<SyncStatus, Error> {
-  return useQuery({
-    queryKey: qk.syncStatus,
-    queryFn: () => api.get<SyncStatus>('/api/sync/status'),
-    refetchInterval: 30_000,
-    staleTime: 15_000,
-  });
-}
-
 export function useThread(cardId: string, enabled: boolean): UseQueryReturnType<ThreadResponse, Error> {
   // Thread endpoint is expensive (4 MM API calls). Within 5 min we reuse the
   // cache so reopening the modal is fast; gcTime: Infinity so data does not
@@ -421,7 +410,6 @@ export function useTriggerSync() {
     mutationFn: (provider: 'mattermost') =>
       api.post(`/api/sync/${provider}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.syncStatus });
       setTimeout(() => {
         qc.invalidateQueries({ queryKey: qk.cards });
       }, 2000);
@@ -437,7 +425,6 @@ export function useTriggerAccountSync() {
       // Refresh "Laatste sync" / status, and cards once the background
       // sync has had a moment to run.
       qc.invalidateQueries({ queryKey: qk.accounts });
-      qc.invalidateQueries({ queryKey: qk.syncStatus });
       setTimeout(() => {
         qc.invalidateQueries({ queryKey: qk.accounts });
         qc.invalidateQueries({ queryKey: qk.cards });

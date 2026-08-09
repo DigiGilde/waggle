@@ -37,6 +37,13 @@ coverage-backend:
 coverage-frontend:
     cd frontend && npm run test:coverage
 
+# --- Generated types ---
+# Regenerates frontend/src/types/api.generated.ts from the backend's OpenAPI
+# document. The recipe itself lives in frontend/package.json, so CI runs the
+# same one.
+gen-types:
+    cd frontend && npm run gen:types
+
 # --- Admin ---
 admin-generate-secrets:
     cd backend && uv run waggle generate-secrets

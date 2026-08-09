@@ -2,7 +2,7 @@ import { ref, computed } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import type { AccountStatus, Card, MattermostSourceData } from '../../types/api';
+import type { AccountStatusResponse, Card, MattermostSourceData } from '../../types/api';
 
 vi.mock('../../api/hooks', () => ({
   useCancelCleanup: vi.fn(),
@@ -91,7 +91,7 @@ function makeCard(sd: MattermostSourceData, accountId: string | null = 'acc-1'):
   };
 }
 
-function mkAccount(overrides: Partial<AccountStatus> = {}): AccountStatus {
+function mkAccount(overrides: Partial<AccountStatusResponse> = {}): AccountStatusResponse {
   return {
     id: 'acc-1',
     provider: 'mattermost',

@@ -39,8 +39,23 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The "…" in a source path and the button that adds a reaction now say what they
   do on hover and on focus; they were bare icons.
 
+### Fixed
+
+- The scheduled-post routes accepted a draft id and acted on it: editing one
+  through that route replaced the draft's text and stamped a send time onto a
+  row nothing ever sends, leaving the draft in a state you could not see or
+  undo. Those routes now answer "niet gevonden", as they already did for someone
+  else's message.
+
 ### Under the hood
 
+- The frontend's API types are generated from the backend's OpenAPI document
+  (`just gen-types`). CI regenerates them and fails when the committed file and
+  the Pydantic schemas disagree.
+- `useSyncStatus` had no callers and shadowed the backend's own `SyncStatus`
+  enum under the generated types; removed.
+- The frontend's hand-written `CancellationReason` was missing
+  `schedule_expired_during_import`, a value the backend actually sends.
 - Dialogs are now real browser dialogs. The shared modal shell is built on
   `nldd-window`, so the backdrop, the focus trap and focus restore come from the
   browser instead of from Waggle's own code. Everything that has to float above

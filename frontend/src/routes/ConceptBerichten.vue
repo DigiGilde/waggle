@@ -80,7 +80,7 @@ const rows = computed<DraftRow[]>(() =>
     .map((draft) => {
     const isNewMessage = draft.card_id === null;
     const card = draft.card_id ? cardsById.value.get(draft.card_id) ?? null : null;
-    const sd = card?.source === 'mattermost' ? (card.source_data as MattermostSourceData) : null;
+    const sd = card?.source === 'mattermost' ? card.source_data : null;
     return {
       draft,
       key: draft.id,

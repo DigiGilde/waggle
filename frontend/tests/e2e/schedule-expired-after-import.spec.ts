@@ -16,6 +16,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import type { ScheduledPostList } from '../../src/types/api';
 
 test('schedule-expired post becomes failed after import and API confirms cancellation_reason', async ({
   page,
@@ -128,15 +129,7 @@ test('schedule-expired post becomes failed after import and API confirms cancell
     const dbCardId = await findCardIdBySourceId(page.context().request, sourceId);
     const resp = await page.context().request.get('/api/scheduled-posts?state=failed');
     expect(resp.ok()).toBe(true);
-    const body = (await resp.json()) as {
-      items: Array<{
-        id: string;
-        card_id: string;
-        content: string;
-        state: string;
-        cancellation_reason: string | null;
-      }>;
-    };
+    const body = (await resp.json()) as ScheduledPostList;
     const imported = body.items.find((p) => p.card_id === dbCardId && p.content === postContent);
     expect(imported).toBeDefined();
     expect(imported?.state).toBe('failed');

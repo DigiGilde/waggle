@@ -31,7 +31,7 @@ export function useMmSourceMeta(
   schemeGetter: () => MmScheme,
 ): ComputedRef<MmSourceMeta> {
   return computed(() => {
-    const sd = cardGetter().source_data as MattermostSourceData;
+    const sd = cardGetter().source_data;
     const isDm = sd.channel_type === 'D';
     return {
       sd,
