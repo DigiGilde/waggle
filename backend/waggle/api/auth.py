@@ -39,6 +39,7 @@ from ..integrations.oidc import (
 )
 from ..models import OidcSession, User
 from ..models.audit_event import AuditEventType
+from ..schemas.auth import MeResponse
 from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
 
@@ -439,13 +440,13 @@ def _maybe_renew_session_cookie(
     )
 
 
-@router.get("/me")
+@router.get("/me", response_model_exclude_unset=True)
 async def me(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
     response: Response,
     session_cookie: Annotated[str | None, Cookie(alias="waggle_session")] = None,
-) -> dict:
+) -> MeResponse:
     """Return the current user's identity.
 
     We deliberately do not refresh the OIDC access token here. The session-
@@ -483,18 +484,19 @@ async def me(
             await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
         ).scalar_one_or_none()
         accepted_at = synth_user.terms_accepted_at if synth_user is not None else None
-        result: dict = {
-            "authenticated": True,
-            "terms_accepted": accepted_at is not None,
-            "terms_accepted_at": accepted_at.isoformat() if accepted_at is not None else None,
-        }
+        extra: dict[str, Any] = {}
         if synth_user is not None:
-            result["user_id"] = synth_user.id
-            result["email"] = synth_user.email
+            extra["user_id"] = synth_user.id
+            extra["email"] = synth_user.email
         if settings.dry_run:
-            result["dry_run"] = True
+            extra["dry_run"] = True
         _maybe_renew_session_cookie(response, settings, payload, signed_at)
-        return result
+        return MeResponse(
+            authenticated=True,
+            terms_accepted=accepted_at is not None,
+            terms_accepted_at=accepted_at.isoformat() if accepted_at is not None else None,
+            **extra,
+        )
 
     user_id = session_uuid(payload.get("user_id"))
     oidc_session_id = session_uuid(payload.get("oidc_session_id"))
@@ -518,19 +520,18 @@ async def me(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="session-user mismatch"
         )
 
-    result = {
-        "authenticated": True,
-        "user_id": user.id,
-        "email": user.email,
-        "terms_accepted": user.terms_accepted_at is not None,
-        "terms_accepted_at": (
+    extra = {"dry_run": True} if settings.dry_run else {}
+    _maybe_renew_session_cookie(response, settings, payload, signed_at)
+    return MeResponse(
+        authenticated=True,
+        user_id=user.id,
+        email=user.email,
+        terms_accepted=user.terms_accepted_at is not None,
+        terms_accepted_at=(
             user.terms_accepted_at.isoformat() if user.terms_accepted_at is not None else None
         ),
-    }
-    if settings.dry_run:
-        result["dry_run"] = True
-    _maybe_renew_session_cookie(response, settings, payload, signed_at)
-    return result
+        **extra,
+    )
 
 
 @dev_router.post("/login")

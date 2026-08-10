@@ -82,6 +82,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The thread endpoint, `/api/me/import` and `/api/config` now publish response
   models, so their shapes are generated instead of hand-written on the
   frontend.
+- `GET /api/auth/me` publishes a response model too, so the identity payload the
+  frontend reads on every page can no longer drift under it unnoticed.
 - A Mattermost post whose `metadata` is not an object no longer fails the
   thread request, a non-string user id no longer fails the response model, and
   a non-string `mime_type` no longer fails a sync. The two attachment parsers

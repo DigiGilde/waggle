@@ -20,6 +20,7 @@ export type {
   DevUser,
   DraftList,
   ImportResponse,
+  MeResponse,
   MentionCandidate,
   MentionCandidatesResponse,
   MessageSentResponse,
