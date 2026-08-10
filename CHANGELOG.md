@@ -84,7 +84,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   frontend.
 - A card's Mattermost payload (`source_data`) has a model too, with every field
   optional: older cards keep loading and a missing value is filled in on read
-  instead of failing the whole list.
+  instead of failing the whole list. An import bundle is now checked against it
+  as well, so a card whose payload holds the wrong type for a field is refused
+  at import instead of being stored and breaking the card list afterwards. A
+  bundle that merely lacks newer fields still imports.
 - A Mattermost post whose `metadata` is not an object no longer fails the
   thread request, a non-string user id no longer fails the response model, and
   a non-string `mime_type` no longer fails a sync. The two attachment parsers
