@@ -62,6 +62,15 @@ async def test_accept_terms_sets_accepted_at(
     body = r.json()
     assert body["terms_accepted"] is True
     assert body["user_id"] == str(oidc_user_no_terms.id)
+    # The response model drops whatever it does not declare, so pin the whole
+    # set: this payload is what the client reuses as its post-acceptance state.
+    assert set(body) == {
+        "authenticated",
+        "user_id",
+        "email",
+        "terms_accepted",
+        "terms_accepted_at",
+    }
 
     # Verify DB was updated and the response echoes its timestamp. Compare
     # instants, not strings: the response serialized the in-memory value, which

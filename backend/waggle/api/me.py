@@ -14,6 +14,7 @@ from ..auth import ExpiredSessionError, InvalidSessionError, session_uuid, verif
 from ..config import Settings, get_settings
 from ..models import OidcSession, User
 from ..models.audit_event import AuditEventType
+from ..schemas.auth import MeResponse
 from ..schemas.portable_data import ExportRequest, ExportResponse, ImportResponse
 from ..services import (
     account_service,
@@ -221,14 +222,14 @@ class AcceptTermsRequest(BaseModel):
     version: int = Field(ge=1, description="Terms version the user is accepting.")
 
 
-@router.post("/accept-terms")
+@router.post("/accept-terms", response_model_exclude_unset=True)
 async def accept_terms(
     request: Request,
     body: AcceptTermsRequest,
     user: Annotated[User, Depends(require_user_problem)],
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
-) -> dict:
+) -> MeResponse:
     """Accept the terms of service.
 
     Sets terms_accepted_at and terms_version on the user. Returns the updated
@@ -246,13 +247,13 @@ async def accept_terms(
     )
     await session.commit()
 
-    return {
-        "authenticated": True,
-        "user_id": user.id,
-        "email": user.email,
-        "terms_accepted": True,
-        "terms_accepted_at": accepted_at.isoformat(),
-    }
+    return MeResponse(
+        authenticated=True,
+        user_id=user.id,
+        email=user.email,
+        terms_accepted=True,
+        terms_accepted_at=accepted_at.isoformat(),
+    )
 
 
 # ---------------------------------------------------------------------------
