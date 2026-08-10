@@ -66,8 +66,10 @@ export function buildOnboardingThread(now: Date): ThreadMessage[] {
     author_id: 'waggle',
     author_username: 'waggle',
     author_display_name: 'Waggle',
+    author_avatar_version: 0,
     posted_at: ts,
     is_saved: false,
+    attachments: [],
     reactions: [],
   };
 

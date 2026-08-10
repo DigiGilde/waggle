@@ -35,7 +35,7 @@ describe('Login', () => {
   });
 
   it('renders primary login button', async () => {
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
     const btn = wrapper.find('nldd-button[variant="primary"]');
@@ -44,7 +44,7 @@ describe('Login', () => {
   });
 
   it('primary login button navigates to /api/auth/login', async () => {
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
     await wrapper.find('nldd-button[variant="primary"]').trigger('click');
@@ -52,14 +52,14 @@ describe('Login', () => {
   });
 
   it('dev button is absent when dev_login_available is false', async () => {
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
     expect(wrapper.find('nldd-button[variant="secondary"]').exists()).toBe(false);
   });
 
   it('dev button is present when dev_login_available is true', async () => {
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
     const devBtn = wrapper.find('nldd-button[variant="secondary"]');
@@ -75,7 +75,7 @@ describe('Login', () => {
   });
 
   it('clicking dev button POSTs and navigates to / on success', async () => {
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true, dev_users: [] });
     vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 200 }));
 
     const wrapper = mount(Login);
@@ -92,7 +92,7 @@ describe('Login', () => {
   });
 
   it('clicking dev button shows error on non-ok response', async () => {
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true, dev_users: [] });
     vi.spyOn(global, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
 
     const wrapper = mount(Login);
@@ -111,7 +111,7 @@ describe('Login', () => {
     // this (other tests run with DEV=true and would not catch it).
     vi.stubEnv('DEV', false);
     vi.stubEnv('VITE_DEV_LOGIN', '');
-    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true, dev_users: [] });
     vi.mocked(configApi.getClientConfig).mockClear();
 
     const wrapper = mount(Login);

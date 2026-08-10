@@ -184,6 +184,250 @@ async def test_thread_with_saved_that_is_not_root(
     assert [m["post_id"] for m in body["messages"]] == ["post-root", "post-reply-1"]
 
 
+async def test_thread_payload_key_sets_are_exact(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """Pin the wire shape: every level has a fixed key set, no conditional key."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="post-saved", account_id=acct.id)
+
+    thread = {
+        "order": ["post-saved", "post-reply"],
+        "posts": {
+            "post-saved": {
+                "id": "post-saved",
+                "user_id": "u-me",
+                "message": "root",
+                "create_at": 1_700_000_000_000,
+                "root_id": "",
+                "metadata": {
+                    "files": [
+                        {
+                            "id": "f1",
+                            "name": "a.png",
+                            "mime_type": "image/png",
+                            "size": 1234,
+                            "width": 100,
+                            "height": 50,
+                        },
+                    ],
+                    "reactions": [{"user_id": "u-me", "emoji_name": "tada"}],
+                },
+            },
+            "post-reply": {
+                "id": "post-reply",
+                "user_id": "u-other",
+                "message": "",
+                "create_at": 1_700_000_060_000,
+                "root_id": "post-saved",
+            },
+        },
+    }
+    users = [
+        {
+            "id": "u-me",
+            "username": "me",
+            "first_name": "Me",
+            "last_name": "",
+            "last_picture_update": 7,
+        },
+        {"id": "u-other", "username": "", "first_name": "", "last_name": ""},
+    ]
+    _patch_mm_client(monkeypatch, thread, users)
+
+    from waggle.integrations import mattermost as mm_module
+    from waggle.integrations.mattermost import MMUser
+
+    async def fake_verify_token(self) -> MMUser:
+        return MMUser(id="u-me", username="me", display_name="Me")
+
+    monkeypatch.setattr(mm_module.MattermostClient, "verify_token", fake_verify_token)
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+
+    assert set(body) == {"messages", "root_post_id", "saved_post_id", "current_user"}
+
+    message_keys = {
+        "post_id",
+        "author_id",
+        "author_username",
+        "author_display_name",
+        "author_avatar_version",
+        "message",
+        "posted_at",
+        "is_root",
+        "is_saved",
+        "attachments",
+        "reactions",
+    }
+    reactor_keys = {"user_id", "display_name", "username", "avatar_version", "mine"}
+    assert set(body["current_user"]) == reactor_keys
+    assert [set(m) for m in body["messages"]] == [message_keys, message_keys]
+
+    saved, reply = body["messages"]
+    assert [set(a) for a in saved["attachments"]] == [{"id", "name", "mime_type", "size", "kind"}]
+    assert [set(rx) for rx in saved["reactions"]] == [{"emoji", "count", "mine", "reactors"}]
+    assert [set(rt) for rt in saved["reactions"][0]["reactors"]] == [reactor_keys]
+    assert reply["attachments"] == []
+    assert reply["reactions"] == []
+    # Empty strings and zero are legitimate values, not absent keys.
+    assert reply["message"] == ""
+    assert reply["author_username"] == ""
+    assert reply["author_display_name"] == ""
+    assert reply["author_avatar_version"] == 0
+    assert saved["posted_at"] == "2023-11-14T22:13:20+00:00"
+
+
+async def test_thread_sorts_undated_posts_last_without_failing(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A missing, non-numeric or out-of-range create_at must not 500 or sort first."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="post-dated", account_id=acct.id)
+
+    thread = {
+        "order": ["post-dated"],
+        "posts": {
+            "post-missing": {"id": "post-missing", "user_id": "u", "root_id": "post-dated"},
+            # MM's create_at has no omitempty: an unset timestamp arrives as 0.
+            "post-zero": {
+                "id": "post-zero",
+                "user_id": "u",
+                "root_id": "post-dated",
+                "create_at": 0,
+            },
+            "post-text": {
+                "id": "post-text",
+                "user_id": "u",
+                "root_id": "post-dated",
+                "create_at": "1700000000000",
+            },
+            "post-huge": {
+                "id": "post-huge",
+                "user_id": "u",
+                "root_id": "post-dated",
+                "create_at": 10**30,
+            },
+            "post-dated": {
+                "id": "post-dated",
+                "user_id": "u",
+                "root_id": "",
+                "create_at": 1_700_000_000_000,
+            },
+        },
+    }
+    _patch_mm_client(monkeypatch, thread, [{"id": "u", "username": "u"}])
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [m["post_id"] for m in body["messages"]] == [
+        "post-dated",
+        "post-missing",
+        "post-zero",
+        "post-text",
+        "post-huge",
+    ]
+    assert body["messages"][1]["posted_at"] == "1970-01-01T00:00:00+00:00"
+
+
+async def test_thread_rejects_missing_post_id(logged_in_client, session, user_id) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
+    card.source_data = {**card.source_data, "post_id": ""}
+    await session.commit()
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "card missing post_id"
+
+
+async def test_thread_rejects_non_string_post_id(logged_in_client, session, user_id) -> None:
+    """An imported card can hold anything under post_id: a 400 that says so, not a 500."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
+    card.source_data = {**card.source_data, "post_id": 12345}
+    await session.commit()
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 400
+    assert r.json()["detail"] == "card post_id is not a string"
+
+
+async def test_thread_survives_non_string_text_fields(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A non-string where MM promises text degrades to "", it does not 500."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-1", account_id=acct.id)
+
+    thread = {
+        "order": ["p-1"],
+        "posts": {
+            "p-1": {
+                "id": "p-1",
+                "user_id": 42,
+                "message": 42,
+                "create_at": 1_700_000_000_000,
+                "root_id": "",
+                "metadata": {
+                    "files": [{"id": "f1", "name": 7, "mime_type": 7, "size": 1}],
+                    "reactions": [{"user_id": "u", "emoji_name": "tada"}],
+                },
+            },
+        },
+    }
+    _patch_mm_client(monkeypatch, thread, [{"id": "u", "username": 9}])
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200, r.text
+    msg = r.json()["messages"][0]
+    assert msg["author_id"] == ""
+    assert msg["message"] == ""
+    assert msg["attachments"][0] == {
+        "id": "f1",
+        "name": "",
+        "mime_type": "",
+        "size": 1,
+        "kind": "other",
+    }
+    assert msg["reactions"][0]["reactors"][0] == {
+        "user_id": "u",
+        "display_name": "",
+        "username": "",
+        "avatar_version": 0,
+        "mine": False,
+    }
+
+
+async def test_thread_root_ignores_non_string_order_entry(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """No post has an empty root_id and order[0] is not a string -> fall back to saved."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
+
+    thread = {
+        "order": [{"id": "p-saved"}],
+        "posts": {
+            "p-saved": {
+                "id": "p-saved",
+                "user_id": "u",
+                "message": "x",
+                "create_at": 1_700_000_000_000,
+                "root_id": "p-gone",
+            },
+        },
+    }
+    _patch_mm_client(monkeypatch, thread, [{"id": "u", "username": "u"}])
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200, r.text
+    assert r.json()["root_post_id"] == "p-saved"
+
+
 async def test_thread_rejects_non_mm_card(logged_in_client, session, user_id) -> None:
     # Defensive check: legacy DB rows with a source other than 'mattermost'
     # remain present but must not trigger a thread resolve.
@@ -303,3 +547,38 @@ async def test_thread_response_groups_reactions_and_marks_mine(
         "avatar_version": 3,
         "mine": True,
     }
+
+
+async def test_thread_uses_nickname_when_no_first_or_last_name(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A nickname-only author reads the same here as in the target picker."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="post-saved", account_id=acct.id)
+
+    thread = {
+        "order": ["post-saved"],
+        "posts": {
+            "post-saved": {
+                "id": "post-saved",
+                "user_id": "u-nick",
+                "message": "root",
+                "create_at": 1_700_000_000_000,
+                "root_id": "",
+            },
+        },
+    }
+    users = [
+        {
+            "id": "u-nick",
+            "username": "nick",
+            "first_name": "",
+            "last_name": "",
+            "nickname": "Nikkie",
+        },
+    ]
+    _patch_mm_client(monkeypatch, thread, users)
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200, r.text
+    assert r.json()["messages"][0]["author_display_name"] == "Nikkie"

@@ -14,11 +14,10 @@ import re
 import uuid
 from dataclasses import dataclass
 from time import monotonic
-from typing import Any
 
 from cachetools import TTLCache
 
-from ..integrations.mattermost import MattermostClient
+from ..integrations.mattermost import MattermostClient, user_avatar_version, user_display_name
 from ..models.outgoing_post import ChannelType
 from ..schemas.mm_targets import Target
 
@@ -58,16 +57,6 @@ def _dm_other(name: str, my_id: str) -> str | None:
         return None
     a, b = parts
     return b if a == my_id else a
-
-
-def _display_from_user(u: dict[str, Any]) -> tuple[str, int]:
-    first = (u.get("first_name") or "").strip()
-    last = (u.get("last_name") or "").strip()
-    nick = (u.get("nickname") or "").strip()
-    username = u.get("username") or ""
-    disp = f"{first} {last}".strip() or nick or username
-    lpu = u.get("last_picture_update")
-    return disp, (int(lpu) if isinstance(lpu, int) else 0)
 
 
 async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[Target]:
@@ -112,7 +101,8 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
         elif ctype == ChannelType.DIRECT:
             other = _dm_other(c.name, me.id)
             u = dm_users.get(other) if other else None
-            disp, ver = _display_from_user(u) if u else (c.display_name or "Direct bericht", 0)
+            disp = user_display_name(u) if u else (c.display_name or "Direct bericht")
+            ver = user_avatar_version(u)
             targets.append(
                 Target(
                     kind="conversation",

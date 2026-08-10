@@ -68,8 +68,24 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   undo. Those routes now answer "niet gevonden", as they already did for someone
   else's message.
 
+- A thread message whose Mattermost timestamp is missing or unreadable no longer
+  jumps to the top of the thread, and an unreadable one no longer fails the
+  whole request.
+
+- Someone who set only a nickname in Mattermost is now shown by that nickname
+  everywhere. The thread view used their bare username while the target picker
+  and @-mentions used the nickname. Cards already saved keep the name they were
+  stored with until the next sync refreshes them.
+
 ### Under the hood
 
+- The thread endpoint, `/api/me/import` and `/api/config` now publish response
+  models, so their shapes are generated instead of hand-written on the
+  frontend.
+- A Mattermost post whose `metadata` is not an object no longer fails the
+  thread request, a non-string user id no longer fails the response model, and
+  a non-string `mime_type` no longer fails a sync. The two attachment parsers
+  share the coercion helpers instead of each carrying their own.
 - The frontend's API types are generated from the backend's OpenAPI document
   (`just gen-types`). CI regenerates them and fails when the committed file and
   the Pydantic schemas disagree.

@@ -6,8 +6,8 @@ import {
   resetDevTerms,
   resetOnboardingHints,
   switchDevUser,
-  type DevUser,
 } from '../../api/config';
+import type { DevUser } from '../../types/api';
 
 const STORAGE_KEY = 'waggle.devUser';
 const devBuild = import.meta.env.DEV || import.meta.env.VITE_DEV_LOGIN === '1';

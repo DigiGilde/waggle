@@ -18,6 +18,7 @@ from typing import Any, cast
 
 import httpx
 
+from ..coercion import as_str
 from ..config import MAX_FILE_REFS
 
 
@@ -149,6 +150,26 @@ class MMUserAutocomplete:
     position: str = ""
 
 
+def user_display_name(user: dict[str, Any] | None) -> str:
+    """The name Mattermost itself shows for a user: full name, else nickname,
+    else username. A user with only a nickname must not fall through to the
+    bare username in one view and the nickname in another."""
+    if not user:
+        return ""
+    first = as_str(user.get("first_name")).strip()
+    last = as_str(user.get("last_name")).strip()
+    full = f"{first} {last}".strip()
+    return full or as_str(user.get("nickname")).strip() or as_str(user.get("username"))
+
+
+def user_avatar_version(user: dict[str, Any] | None) -> int:
+    """MM `last_picture_update` (ms epoch), used as the avatar cache-buster."""
+    if not user:
+        return 0
+    lpu = user.get("last_picture_update")
+    return int(lpu) if isinstance(lpu, int) else 0
+
+
 def _parse_mm_users(raw: object) -> list[MMUserAutocomplete]:
     """Parse a list of MM user dicts into MMUserAutocomplete, skipping
     malformed/idless entries. Shared by autocomplete_users (the `users`
@@ -165,18 +186,12 @@ def _parse_mm_users(raw: object) -> list[MMUserAutocomplete]:
         uid = u.get("id")
         if not isinstance(uid, str) or not uid:
             continue
-        first = (u.get("first_name") or "").strip()
-        last = (u.get("last_name") or "").strip()
-        nickname = (u.get("nickname") or "").strip()
-        username = u.get("username") or ""
-        display = f"{first} {last}".strip() or nickname or username
-        lpu = u.get("last_picture_update")
         out.append(
             MMUserAutocomplete(
                 id=uid,
-                username=username,
-                display_name=display,
-                last_picture_update=int(lpu) if isinstance(lpu, int) else 0,
+                username=as_str(u.get("username")),
+                display_name=user_display_name(u),
+                last_picture_update=user_avatar_version(u),
                 position=(u.get("position") or "").strip(),
             )
         )
@@ -227,10 +242,7 @@ class MattermostClient:
             return MMUser(
                 id=data["id"],
                 username=data.get("username", ""),
-                display_name=(
-                    f"{data.get('first_name', '')} {data.get('last_name', '')}".strip()
-                    or data.get("username", "")
-                ),
+                display_name=user_display_name(data),
             )
 
     async def get_client_config(self) -> MMServerLimits:
@@ -455,15 +467,11 @@ class MattermostClient:
             r = await client.get(f"/users/{user_id}")
             r.raise_for_status()
             d = r.json()
-            lpu = d.get("last_picture_update")
             user = MMUserShort(
                 id=d["id"],
                 username=d.get("username", ""),
-                display_name=(
-                    f"{d.get('first_name', '')} {d.get('last_name', '')}".strip()
-                    or d.get("username", "")
-                ),
-                last_picture_update=int(lpu) if isinstance(lpu, int) else 0,
+                display_name=user_display_name(d),
+                last_picture_update=user_avatar_version(d),
             )
         self._user_cache[user_id] = (user, now)
         return user
@@ -788,26 +796,19 @@ class MattermostClient:
         return f"{web_base}/pl/{post_id}"
 
 
-# MIME types we treat as "image" — shown inline in Waggle.
-# Do not include SVG: may contain embedded scripts and is rare as an MM attachment.
-IMAGE_MIME_TYPES: frozenset[str] = frozenset(
-    {
-        "image/png",
-        "image/jpeg",
-        "image/gif",
-        "image/webp",
-        "image/svg+xml",
-    }
-)
-
-
-def _classify_kind(mime: str) -> str:
-    """Derived `kind` field — drives UI rendering (image thumbnail / pdf-chip / generic)."""
+def classify_kind(mime: str) -> str:
+    """Derived `kind` field - drives UI rendering (image thumbnail / pdf-chip / generic)."""
     if mime == "application/pdf":
         return "pdf"
     if mime.startswith("image/"):
         return "image"
     return "other"
+
+
+def post_metadata(post: dict[str, Any]) -> dict[str, Any]:
+    """Return a post's `metadata` object, or `{}` when MM sent a non-object."""
+    meta = post.get("metadata")
+    return meta if isinstance(meta, dict) else {}
 
 
 def _extract_files(post: dict[str, Any]) -> list[MMFile]:
@@ -817,8 +818,7 @@ def _extract_files(post: dict[str, Any]) -> list[MMFile]:
     All attachments are included; `kind` is derived from the MIME type so the
     frontend renders images inline and shows PDFs/other files as links.
     """
-    meta = post.get("metadata") or {}
-    files = meta.get("files") or []
+    files = post_metadata(post).get("files") or []
     if not isinstance(files, list):
         return []
     out: list[MMFile] = []
@@ -828,16 +828,16 @@ def _extract_files(post: dict[str, Any]) -> list[MMFile]:
         fid = f.get("id")
         if not isinstance(fid, str) or not fid:
             continue
-        mime = f.get("mime_type") or ""
+        mime = as_str(f.get("mime_type"))
         out.append(
             MMFile(
                 id=fid,
-                name=f.get("name") or "",
+                name=as_str(f.get("name")),
                 mime_type=mime,
                 width=f.get("width") if isinstance(f.get("width"), int) else None,
                 height=f.get("height") if isinstance(f.get("height"), int) else None,
                 size=f.get("size") if isinstance(f.get("size"), int) else None,
-                kind=_classify_kind(mime),
+                kind=classify_kind(mime),
             )
         )
     return out

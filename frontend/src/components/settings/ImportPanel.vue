@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
-import { ApiError, importData, type ImportResponse } from '../../api/me';
+import { ApiError, importData } from '../../api/me';
+import type { ImportResponse } from '../../types/api';
 import { qk } from '../../api/hooks';
 
 // Map of internal setting keys to user-facing Dutch labels.

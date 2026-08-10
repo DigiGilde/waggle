@@ -1114,6 +1114,13 @@ export interface components {
          * @enum {string}
          */
         CardCleanupStatus: "not_applicable" | "pending" | "running" | "succeeded" | "failed";
+        /** CardCounts */
+        CardCounts: {
+            /** Added */
+            added: number;
+            /** Skipped Existing */
+            skipped_existing: number;
+        };
         /** CardList */
         CardList: {
             /** Has More */
@@ -1197,6 +1204,13 @@ export interface components {
          * @enum {string}
          */
         ChannelType: "O" | "P" | "D" | "G";
+        /** ConfigResponse */
+        ConfigResponse: {
+            /** Dev Login Available */
+            dev_login_available: boolean;
+            /** Dev Users */
+            dev_users: components["schemas"]["DevUser"][];
+        };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
             /**
@@ -1204,6 +1218,13 @@ export interface components {
              * @description Must match the user's email (case-insensitive).
              */
             confirmation: string;
+        };
+        /** DevUser */
+        DevUser: {
+            /** Key */
+            key: string;
+            /** Name */
+            name: string;
         };
         /** DraftList */
         DraftList: {
@@ -1271,6 +1292,26 @@ export interface components {
         HintSeenRequest: {
             /** Key */
             key: string;
+        };
+        /** ImportResponse */
+        ImportResponse: {
+            cards: components["schemas"]["CardCounts"];
+            drafts: components["schemas"]["OutgoingStateCounts"];
+            /** Dry Run */
+            dry_run: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "replace" | "merge";
+            /** Notes */
+            notes: number;
+            replaced_existing: components["schemas"]["ReplacedCounts"] | null;
+            scheduled: components["schemas"]["OutgoingStateCounts"];
+            /** Settings Applied */
+            settings_applied: string[];
+            /** Settings Diff */
+            settings_diff: components["schemas"]["SettingsDiffEntry"][];
         };
         /** MentionCandidate */
         MentionCandidate: {
@@ -1467,6 +1508,31 @@ export interface components {
          * @enum {string}
          */
         OutgoingState: "draft" | "scheduled" | "sending" | "sent" | "cancelled" | "failed";
+        /** OutgoingStateCounts */
+        OutgoingStateCounts: {
+            /** Added */
+            added: number;
+            /**
+             * Schedule Expired
+             * @default 0
+             */
+            schedule_expired: number;
+            /** Skipped Existing */
+            skipped_existing: number;
+        };
+        /** ReplacedCounts */
+        ReplacedCounts: {
+            /** Cards */
+            cards: number;
+            /** Drafts */
+            drafts: number;
+            /** Notes */
+            notes: number;
+            /** Scheduled */
+            scheduled: number;
+            /** Settings */
+            settings: number;
+        };
         /** ReplyRequest */
         ReplyRequest: {
             /** File Refs */
@@ -1612,6 +1678,15 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        /** SettingsDiffEntry */
+        SettingsDiffEntry: {
+            /** Current */
+            current: unknown;
+            /** In Bundle */
+            in_bundle: unknown;
+            /** Key */
+            key: string;
+        };
         /** SettingsPatch */
         SettingsPatch: {
             /** Open Links In Desktop App */
@@ -1705,6 +1780,96 @@ export interface components {
          * @enum {string}
          */
         Theme: "system" | "light" | "dark";
+        /**
+         * ThreadAttachment
+         * @description A file on a thread post.
+         *
+         *     Narrower than the attachments stored on a card: `width`/`height` live only
+         *     in `card.source_data`, and nothing reads them here.
+         */
+        ThreadAttachment: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "image" | "pdf" | "other";
+            /** Mime Type */
+            mime_type: string;
+            /** Name */
+            name: string;
+            /** Size */
+            size: number | null;
+        };
+        /** ThreadMessage */
+        ThreadMessage: {
+            /** Attachments */
+            attachments: components["schemas"]["ThreadAttachment"][];
+            /**
+             * Author Avatar Version
+             * @default 0
+             */
+            author_avatar_version: number;
+            /** Author Display Name */
+            author_display_name: string;
+            /** Author Id */
+            author_id: string;
+            /** Author Username */
+            author_username: string;
+            /** Is Root */
+            is_root: boolean;
+            /** Is Saved */
+            is_saved: boolean;
+            /** Message */
+            message: string;
+            /** Post Id */
+            post_id: string;
+            /** Posted At */
+            posted_at: string;
+            /** Reactions */
+            reactions: components["schemas"]["ThreadReactionGroup"][];
+        };
+        /** ThreadReactionGroup */
+        ThreadReactionGroup: {
+            /** Count */
+            count: number;
+            /** Emoji */
+            emoji: string;
+            /** Mine */
+            mine: boolean;
+            /** Reactors */
+            reactors: components["schemas"]["ThreadReactor"][];
+        };
+        /**
+         * ThreadReactor
+         * @description One user behind a reaction. Also used for the requesting user.
+         */
+        ThreadReactor: {
+            /**
+             * Avatar Version
+             * @default 0
+             */
+            avatar_version: number;
+            /** Display Name */
+            display_name: string;
+            /** Mine */
+            mine: boolean;
+            /** User Id */
+            user_id: string;
+            /** Username */
+            username: string;
+        };
+        /** ThreadResponse */
+        ThreadResponse: {
+            current_user: components["schemas"]["ThreadReactor"];
+            /** Messages */
+            messages: components["schemas"]["ThreadMessage"][];
+            /** Root Post Id */
+            root_post_id: string;
+            /** Saved Post Id */
+            saved_post_id: string;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1743,13 +1908,16 @@ export type BodyBackchannelLogoutApiAuthBackchannelLogoutPost = components['sche
 export type BodyUploadOutgoingFileApiOutgoingFilesPost = components['schemas']['Body_upload_outgoing_file_api_outgoing_files_post'];
 export type CancellationReason = components['schemas']['CancellationReason'];
 export type CardCleanupStatus = components['schemas']['CardCleanupStatus'];
+export type CardCounts = components['schemas']['CardCounts'];
 export type CardList = components['schemas']['CardList'];
 export type CardPatch = components['schemas']['CardPatch'];
 export type CardRead = components['schemas']['CardRead'];
 export type CardSource = components['schemas']['CardSource'];
 export type CardTrack = components['schemas']['CardTrack'];
 export type ChannelType = components['schemas']['ChannelType'];
+export type ConfigResponse = components['schemas']['ConfigResponse'];
 export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
+export type DevUser = components['schemas']['DevUser'];
 export type DraftList = components['schemas']['DraftList'];
 export type DraftRead = components['schemas']['DraftRead'];
 export type DraftWrite = components['schemas']['DraftWrite'];
@@ -1757,6 +1925,7 @@ export type ExportRequest = components['schemas']['ExportRequest'];
 export type ExportResponse = components['schemas']['ExportResponse'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HintSeenRequest = components['schemas']['HintSeenRequest'];
+export type ImportResponse = components['schemas']['ImportResponse'];
 export type MentionCandidate = components['schemas']['MentionCandidate'];
 export type MentionCandidatesResponse = components['schemas']['MentionCandidatesResponse'];
 export type MessageSentResponse = components['schemas']['MessageSentResponse'];
@@ -1768,6 +1937,8 @@ export type NotesUpdate = components['schemas']['NotesUpdate'];
 export type OutgoingFileRef = components['schemas']['OutgoingFileRef'];
 export type OutgoingFileUpload = components['schemas']['OutgoingFileUpload'];
 export type OutgoingState = components['schemas']['OutgoingState'];
+export type OutgoingStateCounts = components['schemas']['OutgoingStateCounts'];
+export type ReplacedCounts = components['schemas']['ReplacedCounts'];
 export type ReplyRequest = components['schemas']['ReplyRequest'];
 export type ReplyResponse = components['schemas']['ReplyResponse'];
 export type ResolveMentionsResponse = components['schemas']['ResolveMentionsResponse'];
@@ -1777,6 +1948,7 @@ export type ScheduledPostCreate = components['schemas']['ScheduledPostCreate'];
 export type ScheduledPostList = components['schemas']['ScheduledPostList'];
 export type ScheduledPostPatch = components['schemas']['ScheduledPostPatch'];
 export type ScheduledPostRead = components['schemas']['ScheduledPostRead'];
+export type SettingsDiffEntry = components['schemas']['SettingsDiffEntry'];
 export type SettingsPatch = components['schemas']['SettingsPatch'];
 export type SettingsRead = components['schemas']['SettingsRead'];
 export type SyncProvider = components['schemas']['SyncProvider'];
@@ -1786,6 +1958,11 @@ export type SyncStatusResponse = components['schemas']['SyncStatusResponse'];
 export type Target = components['schemas']['Target'];
 export type TargetList = components['schemas']['TargetList'];
 export type Theme = components['schemas']['Theme'];
+export type ThreadAttachment = components['schemas']['ThreadAttachment'];
+export type ThreadMessage = components['schemas']['ThreadMessage'];
+export type ThreadReactionGroup = components['schemas']['ThreadReactionGroup'];
+export type ThreadReactor = components['schemas']['ThreadReactor'];
+export type ThreadResponse = components['schemas']['ThreadResponse'];
 export type ValidationError = components['schemas']['ValidationError'];
 export type WipeDoneResponse = components['schemas']['WipeDoneResponse'];
 export type $defs = Record<string, never>;
@@ -2639,9 +2816,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ConfigResponse"];
                 };
             };
         };
@@ -2827,7 +3002,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3215,9 +3390,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ThreadResponse"];
                 };
             };
             /** @description Validation Error */

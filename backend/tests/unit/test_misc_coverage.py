@@ -8,7 +8,6 @@
 - waggle.services.account_service: every helper + sync-state functions
 - waggle.services.import_service: decryption_failed + decrypted_payload_invalid +
   merge-mode settings keys
-- waggle.schemas.portable_data._coerce_bundle: non-dict + missing-encrypted
 """
 
 from __future__ import annotations
@@ -24,7 +23,6 @@ from waggle.config import Settings
 from waggle.models import User
 from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow
-from waggle.schemas.portable_data import _coerce_bundle
 from waggle.security import validate_base_url_safe
 from waggle.services import account_service, crypto_bundle, settings_service
 
@@ -131,26 +129,6 @@ def test_bundle_decrypt_with_wrong_key_raises() -> None:
 
     with pytest.raises(InvalidTag):
         crypto_bundle.decrypt_bundle_payload(ct, nonce, key2)
-
-
-# ---------------------------------------------------------------------------
-# portable_data._coerce_bundle
-# ---------------------------------------------------------------------------
-
-
-def test_coerce_bundle_adds_encrypted_false_when_missing() -> None:
-    out = _coerce_bundle({"format_version": 1, "cards": []})
-    assert out["encrypted"] is False
-
-
-def test_coerce_bundle_keeps_existing_encrypted() -> None:
-    out = _coerce_bundle({"format_version": 1, "encrypted": True})
-    assert out["encrypted"] is True
-
-
-def test_coerce_bundle_passes_through_non_dict() -> None:
-    assert _coerce_bundle("not a dict") == "not a dict"
-    assert _coerce_bundle(None) is None
 
 
 # ---------------------------------------------------------------------------

@@ -8,7 +8,7 @@
   transform/stacking context.
 -->
 <script lang="ts">
-import type { MattermostAttachment } from '../../types/api';
+import type { CardAttachment } from '../../types/api';
 import type { LightboxImage } from '../../composables/useImageLightbox';
 
 export type { LightboxImage };
@@ -27,7 +27,7 @@ export const ATTACHMENT_ICON: Record<AttachmentKind, string> = {
   other: 'file',
 };
 
-export function attachmentKind(att: MattermostAttachment): AttachmentKind {
+export function attachmentKind(att: CardAttachment): AttachmentKind {
   const mime = (att.mime_type || '').toLowerCase();
   if (att.kind === 'image' || mime.startsWith('image/')) return 'image';
   if (mime.startsWith('video/')) return 'video';
@@ -47,7 +47,7 @@ import HtmlPreviewModal from './HtmlPreviewModal.vue';
 import PdfPreviewModal from './PdfPreviewModal.vue';
 
 const props = defineProps<{
-  attachments?: MattermostAttachment[];
+  attachments?: CardAttachment[];
   // Required by the /api/mm/file proxy for per-MM-server isolation; without
   // it the request 422s and the thumbnail/download is blank.
   accountId?: string | null;
@@ -98,11 +98,11 @@ const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
   pdf: 'PDF',
 };
 
-function fileTypeLabel(att: MattermostAttachment): string {
+function fileTypeLabel(att: CardAttachment): string {
   return TYPE_LABELS[attachmentKind(att)] ?? 'Bestand';
 }
 
-function downloadFile(att: MattermostAttachment) {
+function downloadFile(att: CardAttachment) {
   const a = document.createElement('a');
   a.href = fileUrl(att.id, { download: true });
   a.download = att.name || 'bijlage';
@@ -111,13 +111,13 @@ function downloadFile(att: MattermostAttachment) {
   a.remove();
 }
 
-type Viewer = { mode: 'video' | 'html' | 'pdf'; att: MattermostAttachment } | null;
+type Viewer = { mode: 'video' | 'html' | 'pdf'; att: CardAttachment } | null;
 const viewer = ref<Viewer>(null);
 function closeViewer() {
   viewer.value = null;
 }
 
-function onCardClick(att: MattermostAttachment) {
+function onCardClick(att: CardAttachment) {
   switch (attachmentKind(att)) {
     case 'video':
       viewer.value = { mode: 'video', att };
@@ -133,7 +133,7 @@ function onCardClick(att: MattermostAttachment) {
   }
 }
 
-function cardActionHint(att: MattermostAttachment): string {
+function cardActionHint(att: CardAttachment): string {
   const name = att.name || 'bijlage';
   switch (attachmentKind(att)) {
     case 'video':

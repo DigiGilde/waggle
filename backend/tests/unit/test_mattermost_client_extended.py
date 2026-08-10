@@ -13,7 +13,7 @@ Covers branches and helpers not exercised by test_mattermost_client.py:
 - upload_file (413 with non-JSON body, generic >=400)
 - create_post / add_reaction / remove_reaction (>=400 paths)
 - build_permalink (with/without team)
-- _classify_kind / _extract_files (image/pdf/other, malformed inputs)
+- classify_kind / _extract_files (image/pdf/other, malformed inputs)
 """
 
 from __future__ import annotations
@@ -22,13 +22,12 @@ import httpx
 import pytest
 
 from waggle.integrations.mattermost import (
-    IMAGE_MIME_TYPES,
     MattermostClient,
     MattermostError,
     MattermostTokenInvalidError,
     MMFile,
-    _classify_kind,
     _extract_files,
+    classify_kind,
 )
 
 
@@ -470,6 +469,28 @@ async def test_get_user_short_falls_back_to_username() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_user_short_prefers_a_nickname_over_the_username() -> None:
+    """This derivation is the one that gets persisted: sync_service stores it as
+    a card's author_display_name, so it has to agree with the thread view."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "u1",
+                "username": "nick",
+                "first_name": "",
+                "last_name": "",
+                "nickname": "Nikkie",
+            },
+        )
+
+    client = _make_client(handler)
+    user = await client.get_user_short("u1")
+    assert user.display_name == "Nikkie"
+
+
+@pytest.mark.asyncio
 async def test_get_user_short_refreshes_when_expired() -> None:
     calls = {"n": 0}
 
@@ -693,30 +714,24 @@ def test_build_permalink_when_base_url_has_no_api_suffix() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# _classify_kind / _extract_files
+# classify_kind / _extract_files
 # --------------------------------------------------------------------------- #
 
 
 def test_classify_kind_pdf() -> None:
-    assert _classify_kind("application/pdf") == "pdf"
+    assert classify_kind("application/pdf") == "pdf"
 
 
 def test_classify_kind_image() -> None:
-    assert _classify_kind("image/png") == "image"
+    assert classify_kind("image/png") == "image"
 
 
 def test_classify_kind_other() -> None:
-    assert _classify_kind("application/zip") == "other"
+    assert classify_kind("application/zip") == "other"
 
 
 def test_classify_kind_empty() -> None:
-    assert _classify_kind("") == "other"
-
-
-def test_image_mime_types_constants() -> None:
-    # Ensure the public set mirrors what _classify_kind would call "image".
-    assert "image/png" in IMAGE_MIME_TYPES
-    assert "image/svg+xml" in IMAGE_MIME_TYPES
+    assert classify_kind("") == "other"
 
 
 def test_extract_files_no_metadata() -> None:
@@ -778,6 +793,20 @@ def test_extract_files_handles_missing_mime_type() -> None:
     assert len(out) == 1
     assert out[0].mime_type == ""
     assert out[0].kind == "other"
+
+
+def test_extract_files_coerces_non_string_name_and_mime_type() -> None:
+    """classify_kind calls .startswith, so a non-string mime must not reach it."""
+    out = _extract_files({"metadata": {"files": [{"id": "f1", "name": 7, "mime_type": 42}]}})
+    assert len(out) == 1
+    assert out[0].name == ""
+    assert out[0].mime_type == ""
+    assert out[0].kind == "other"
+
+
+def test_extract_files_returns_empty_for_non_dict_metadata() -> None:
+    assert _extract_files({"metadata": ["nope"]}) == []
+    assert _extract_files({"metadata": "nope"}) == []
 
 
 # --------------------------------------------------------------------------- #

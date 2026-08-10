@@ -14,7 +14,7 @@ from ..auth import ExpiredSessionError, InvalidSessionError, session_uuid, verif
 from ..config import Settings, get_settings
 from ..models import OidcSession, User
 from ..models.audit_event import AuditEventType
-from ..schemas.portable_data import ExportRequest, ExportResponse
+from ..schemas.portable_data import ExportRequest, ExportResponse, ImportResponse
 from ..services import (
     account_service,
     audit_service,
@@ -185,7 +185,7 @@ async def import_data(
     user: Annotated[User, Depends(require_user_problem)],
     session: Annotated[AsyncSession, Depends(db_session)],
     dry_run: Annotated[bool, Query(alias="dryRun")] = False,
-):
+) -> ImportResponse:
     # Body-size guard: header first, then post-read final check.
     cl = request.headers.get("content-length")
     if cl is not None:
@@ -209,7 +209,7 @@ async def import_data(
     # commit, otherwise FastAPI's session.close() rolls everything back.
     if not dry_run:
         await session.commit()
-    return result.model_dump()
+    return result
 
 
 # ---------------------------------------------------------------------------

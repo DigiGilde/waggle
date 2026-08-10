@@ -14,30 +14,40 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..coercion import as_str
 from ..config import Settings
 from ..integrations import MattermostTokenInvalidError
-from ..integrations.mattermost import _classify_kind
+from ..integrations.mattermost import (
+    classify_kind,
+    post_metadata,
+    user_avatar_version,
+    user_display_name,
+)
 from ..models import Card, User
 from ..models.card import CardSource
+from ..schemas.mm_thread import ThreadResponse
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 
 router = APIRouter(prefix="/api/mm", tags=["mattermost"])
 
 
-def _author_display_name(user: dict[str, Any] | None) -> str:
-    if not user:
-        return ""
-    first = (user.get("first_name") or "").strip()
-    last = (user.get("last_name") or "").strip()
-    full = f"{first} {last}".strip()
-    return full or (user.get("username") or "")
+_EPOCH_ISO = datetime.fromtimestamp(0, tz=UTC).isoformat()
 
 
-def _avatar_version(user: dict[str, Any] | None) -> int:
-    if not user:
-        return 0
-    lpu = user.get("last_picture_update")
-    return lpu if isinstance(lpu, int) else 0
+def _posted_at(post: dict[str, Any]) -> tuple[str, int | None]:
+    """Return the ISO timestamp plus the raw ms, or None when MM gave none.
+
+    `create_at` has no `omitempty` in MM's Post, so an unset timestamp arrives
+    as 0 rather than as an absent key; 0 therefore means "unknown" here, not
+    1970. An unusable value must neither raise nor sort ahead of a real post.
+    """
+    raw = post.get("create_at")
+    if isinstance(raw, int | float) and raw > 0:
+        try:
+            return datetime.fromtimestamp(raw / 1000, tz=UTC).isoformat(), int(raw)
+        except (OverflowError, OSError, ValueError):
+            pass
+    return _EPOCH_ISO, None
 
 
 def _extract_reactions(
@@ -51,8 +61,7 @@ def _extract_reactions(
     user reacted with that emoji. `reactors` lists each reaction's user (name
     resolved via `users`) in MM order; the frontend puts "Jij" first.
     """
-    meta = post.get("metadata") or {}
-    raw = meta.get("reactions") or []
+    raw = post_metadata(post).get("reactions") or []
     if not isinstance(raw, list):
         return []
     umap = users or {}
@@ -69,9 +78,9 @@ def _extract_reactions(
         is_mine = bool(uid) and uid == my_id
         reactor = {
             "user_id": uid,
-            "display_name": _author_display_name(u),
-            "username": (u.get("username") if isinstance(u, dict) else "") or "",
-            "avatar_version": _avatar_version(u),
+            "display_name": user_display_name(u),
+            "username": as_str(u.get("username")) if isinstance(u, dict) else "",
+            "avatar_version": user_avatar_version(u),
             "mine": is_mine,
         }
         existing = groups.get(name)
@@ -87,8 +96,7 @@ def _extract_reactions(
 
 def _extract_attachments(post: dict[str, Any]) -> list[dict[str, Any]]:
     """Extract file attachments from post metadata."""
-    meta = post.get("metadata") or {}
-    files = meta.get("files") or []
+    files = post_metadata(post).get("files") or []
     if not isinstance(files, list):
         return []
     out: list[dict[str, Any]] = []
@@ -98,20 +106,20 @@ def _extract_attachments(post: dict[str, Any]) -> list[dict[str, Any]]:
         fid = f.get("id")
         if not isinstance(fid, str) or not fid:
             continue
-        mime = f.get("mime_type") or ""
+        mime = as_str(f.get("mime_type"))
         out.append(
             {
                 "id": fid,
-                "name": f.get("name") or "",
+                "name": as_str(f.get("name")),
                 "mime_type": mime,
                 "size": f.get("size") if isinstance(f.get("size"), int) else None,
-                "kind": _classify_kind(mime),
+                "kind": classify_kind(mime),
             }
         )
     return out
 
 
-@router.get("/thread/{card_id}")
+@router.get("/thread/{card_id}", response_model=ThreadResponse)
 async def mm_thread(
     card_id: uuid.UUID,
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -128,13 +136,18 @@ async def mm_thread(
     client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     sd = card.source_data or {}
+    # source_data is an unvalidated JSON blob: an imported card can carry
+    # anything under post_id, while everything below treats it as an MM id.
     saved_post_id = sd.get("post_id")
     if not saved_post_id:
         raise HTTPException(status_code=400, detail="card missing post_id")
+    if not isinstance(saved_post_id, str):
+        raise HTTPException(status_code=400, detail="card post_id is not a string")
 
     try:
         me = await client.verify_token()
-        my_id = me.id
+        # MMUser.id is whatever /users/me sent; the response model needs a str.
+        my_id = as_str(me.id)
     except MattermostTokenInvalidError:
         raise HTTPException(status_code=401, detail="mattermost token invalid") from None
     except Exception:  # noqa: BLE001 - non-fatal: thread view still renders without my_id
@@ -165,8 +178,7 @@ async def mm_thread(
         if not isinstance(p, dict):
             continue
         _add_uid(p.get("user_id"))
-        meta = p.get("metadata") or {}
-        for rx in meta.get("reactions") or []:
+        for rx in post_metadata(p).get("reactions") or []:
             if isinstance(rx, dict):
                 _add_uid(rx.get("user_id"))
     _add_uid(my_id)
@@ -188,39 +200,44 @@ async def mm_thread(
             break
     if root_post_id is None:
         order = thread.get("order") or []
-        root_post_id = order[0] if isinstance(order, list) and order else saved_post_id
+        first = order[0] if isinstance(order, list) and order else None
+        root_post_id = first if isinstance(first, str) else saved_post_id
 
-    messages: list[dict[str, Any]] = []
+    dated: list[tuple[int, int, dict[str, Any]]] = []
     for pid, p in posts_map.items():
         if not isinstance(p, dict):
             continue
         mm_user = users.get(p.get("user_id") or "", {})
-        create_ms = p.get("create_at") or 0
-        posted_iso = datetime.fromtimestamp(create_ms / 1000, tz=UTC).isoformat()
-        messages.append(
-            {
-                "post_id": pid,
-                "author_id": p.get("user_id") or "",
-                "author_username": (mm_user.get("username") if mm_user else "") or "",
-                "author_display_name": _author_display_name(mm_user),
-                "author_avatar_version": _avatar_version(mm_user),
-                "message": p.get("message") or "",
-                "posted_at": posted_iso,
-                "is_root": pid == root_post_id,
-                "is_saved": pid == saved_post_id,
-                "attachments": _extract_attachments(p),
-                "reactions": _extract_reactions(p, my_id, users),
-            }
+        posted_iso, create_ms = _posted_at(p)
+        dated.append(
+            (
+                1 if create_ms is None else 0,
+                create_ms or 0,
+                {
+                    "post_id": pid,
+                    "author_id": as_str(p.get("user_id")),
+                    "author_username": as_str(mm_user.get("username")) if mm_user else "",
+                    "author_display_name": user_display_name(mm_user),
+                    "author_avatar_version": user_avatar_version(mm_user),
+                    "message": as_str(p.get("message")),
+                    "posted_at": posted_iso,
+                    "is_root": pid == root_post_id,
+                    "is_saved": pid == saved_post_id,
+                    "attachments": _extract_attachments(p),
+                    "reactions": _extract_reactions(p, my_id, users),
+                },
+            )
         )
 
-    messages.sort(key=lambda m: m["posted_at"])
+    dated.sort(key=lambda t: (t[0], t[1]))
+    messages = [m for _, _, m in dated]
 
     me_user = users.get(my_id) if my_id else None
     current_user = {
         "user_id": my_id,
-        "display_name": _author_display_name(me_user),
-        "username": (me_user.get("username") if isinstance(me_user, dict) else "") or "",
-        "avatar_version": _avatar_version(me_user),
+        "display_name": user_display_name(me_user),
+        "username": as_str(me_user.get("username")) if isinstance(me_user, dict) else "",
+        "avatar_version": user_avatar_version(me_user),
         "mine": True,
     }
 

@@ -131,14 +131,6 @@ Bundle = Annotated[
 ]
 
 
-def _coerce_bundle(v: Any) -> Any:
-    """If the incoming dict has no `encrypted` field, default it to False so
-    the discriminated union resolves to PlainBundle."""
-    if isinstance(v, dict) and "encrypted" not in v:
-        v = dict(v, encrypted=False)
-    return v
-
-
 class ImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

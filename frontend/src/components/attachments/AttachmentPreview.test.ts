@@ -2,9 +2,9 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import AttachmentPreview, { MAX_VISIBLE_ATTACHMENTS, attachmentKind } from './AttachmentPreview.vue';
-import type { MattermostAttachment } from '../../types/api';
+import type { CardAttachment } from '../../types/api';
 
-function makeImages(n: number): MattermostAttachment[] {
+function makeImages(n: number): CardAttachment[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `img${i}`,
     name: `image-${i}.png`,
@@ -12,7 +12,7 @@ function makeImages(n: number): MattermostAttachment[] {
   }));
 }
 
-function makePdfs(n: number): MattermostAttachment[] {
+function makePdfs(n: number): CardAttachment[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `pdf${i}`,
     name: `doc-${i}.pdf`,

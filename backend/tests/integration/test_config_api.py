@@ -1,10 +1,12 @@
 """Tests for GET /api/config - pre-auth feature-flag endpoint."""
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 from waggle.config import get_settings
 from waggle.main import create_app
+from waggle.schemas.config import ConfigResponse
 
 
 async def test_config_dev_login_available_true(app_with_session):
@@ -53,3 +55,26 @@ async def test_config_only_get(client, method):
     """Non-GET verbs on /api/config return 405."""
     resp = await client.request(method, "/api/config")
     assert resp.status_code == 405
+
+
+async def test_response_model_drops_a_key_the_handler_adds():
+    """Pin the invariant in the module docstring: the ConfigResponse return
+    type must strip anything beyond the declared feature flags, even if a future
+    change to the handler starts returning more."""
+    app = FastAPI()
+
+    @app.get("/api/config")
+    async def leaky_config() -> ConfigResponse:
+        return {
+            "dev_login_available": True,
+            "dev_users": [],
+            "secret_token": "should-never-leave-the-server",
+        }
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
+        resp = await ac.get("/api/config")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "secret_token" not in body
+    assert body == {"dev_login_available": True, "dev_users": []}

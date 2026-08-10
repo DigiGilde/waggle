@@ -21,12 +21,20 @@ test('long root message keeps the thread scrollable and readable', async ({ page
       json: {
         root_post_id: postId,
         saved_post_id: postId,
+        current_user: {
+          user_id: 'u9',
+          username: 'e2e',
+          display_name: 'E2E Gebruiker',
+          avatar_version: 0,
+          mine: true,
+        },
         messages: [
           {
             post_id: postId,
             author_id: 'u1',
             author_username: 'longposter',
             author_display_name: 'Lange Poster',
+            author_avatar_version: 0,
             message: longRoot,
             posted_at: now,
             is_root: true,
@@ -39,6 +47,7 @@ test('long root message keeps the thread scrollable and readable', async ({ page
             author_id: 'u2',
             author_username: 'reageerder',
             author_display_name: 'Reageerder Een',
+            author_avatar_version: 0,
             message: 'Eerste reactie in de thread - moet leesbaar zijn.',
             posted_at: new Date(Date.now() + 60_000).toISOString(),
             is_root: false,
@@ -51,6 +60,7 @@ test('long root message keeps the thread scrollable and readable', async ({ page
             author_id: 'u3',
             author_username: 'reageerder2',
             author_display_name: 'Reageerder Twee',
+            author_avatar_version: 0,
             message: 'Tweede reactie in de thread - ook leesbaar.',
             posted_at: new Date(Date.now() + 120_000).toISOString(),
             is_root: false,

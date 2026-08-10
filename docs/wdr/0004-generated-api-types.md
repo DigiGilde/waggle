@@ -15,37 +15,90 @@ with). `api.ts` is now a thin alias layer: it renames generated schema types to
 the names the app uses, plus the handful of shapes the backend does not
 describe.
 
-A generator can only emit what the backend declares. Three kinds of payload
-still cross the wire without a schema, and stay hand-written and free to
-drift.
+A generator can only emit what the backend declares. This record tracks what
+still crosses the wire without a schema, and is corrected as later work
+measures it rather than guesses.
 
 ## Decision
 
 Keep a single list of what is untyped at the source, so a later pass knows
-where to start instead of rediscovering it:
+where to start instead of rediscovering it. Two items are resolved:
 
-- **The Mattermost thread payload.** `backend/waggle/api/mm_thread.py` returns
-  `dict[str, Any]` (see the handler around line 114). Five hand-written types
-  in `api.ts` describe it (`ThreadResponse`, `ThreadMessage`, `Reactor`,
-  `ReactionGroup`, `MattermostAttachment`), used across nine other files. Fix:
-  a Pydantic response model for the endpoint.
-- **`cards.source_data`.** Published as an opaque JSON object; `api.ts`
-  overlays it with `MattermostSourceData`, sound only while a card has one
-  possible source (`CardSourceIsStillSingular` fails the build the day that
-  stops being true). Fix: a discriminated-union response model once a second
-  source exists.
-- **Most of `frontend/src/api/me.ts` and both types in
-  `frontend/src/api/config.ts`.** Of `me.ts`, only `ExportRequest` and
-  `ExportResponse` have generated counterparts; `ImportRequest`,
-  `ImportResponse`, `SettingsDiffEntry` and `OutgoingStateCounts` do not.
-  `config.ts`'s `ClientConfig` and `DevUser` have no schema either. Fix: give
-  `/api/me/import` and `/api/config` typed Pydantic models.
+- **The Mattermost thread payload.** `backend/waggle/api/mm_thread.py` now
+  declares `ThreadResponse`. The merged `MattermostAttachment` type that used
+  to describe it is gone; `api.ts` aliases the generated `ThreadAttachment`
+  (`id`, `name`, `mime_type`, `size`, `kind`) for the thread view, and keeps a
+  separate hand-written `CardAttachment` for `source_data` (see below), which
+  also carries `width`/`height`.
+- **`/api/me/import` and `/api/config`.** Both now declare response models
+  (`ImportResponse`, `ConfigResponse`); `api.ts` aliases them instead of
+  hand-writing `ImportResponse`/`SettingsDiffEntry`/`OutgoingStateCounts`/
+  `ClientConfig`. The *request* side is not covered and cannot be:
+  `import_data` reads `await request.body()`, so FastAPI publishes no request
+  schema for it and there is no `ImportRequest` in `api.generated.ts`.
+  `ImportRequest` stays hand-written, in `frontend/src/api/me.ts`.
 
-Also recorded here because the comparison turned it up, not because it fits
-the list above: `sync_service.py` writes `width` and `height` on an
-attachment; `mm_thread.py`'s `_extract_attachments` does not. Two producers of
-the same shape disagree, so a thread-view attachment can be missing dimensions
-a card's own attachment has. Fix: extract both fields in `mm_thread.py` too.
+One item is corrected, not resolved:
+
+- **`cards.source_data` is not the next thing to type.** This record used to
+  nominate it, on the reasoning that only the single-source assumption stood
+  in the way. Measured instead: `author_avatar_version` was added after cards
+  already existed: `git log -L` on `_mm_card_source_data` in
+  `backend/waggle/services/sync_service.py` yields `a2f2690` and `72a135a`,
+  and the field is absent at `72a135a`, so rows synced before `a2f2690` lack
+  it. `reply_count` and
+  `update_at_ms` are *not* in that category - the same command shows both
+  present at `72a135a` - but they can still be missing, because the import
+  path writes `source_data` verbatim and a bundle may omit anything.
+  A response model requires the field. `CardRead.from_card` calls
+  `model_validate`, and `problems.py` registers a handler for
+  `RequestValidationError` (request bodies) but none for
+  `pydantic.ValidationError` (response models) - so the first old row hit by
+  `GET /api/cards` would 500 the whole response, not just that card.
+
+  Note the two failures need two models, not one. `GET /api/cards` goes
+  through `CardRead`; `POST /api/me/export` goes through `CardRecord` in
+  `schemas/portable_data.py`, which declares its own
+  `source_data: dict[str, Any]`. Typing only `CardRead` would leave export
+  returning 200 on the same row.
+
+  Separately, `import_service` writes `record.source_data` verbatim with a
+  `{}` default and no validation, so a bundle carrying
+  `{"message": 123, "junk": [1, 2]}` imports with 200 today and would 400 the
+  whole bundle under a model. And the model could not use `extra="forbid"`
+  either: the app writes `auto_done_reason` onto a card's own `source_data`
+  and pops it again elsewhere, so the honest schema is all-optional-with-
+  defaults - weaker than the hand-written `MattermostSourceData`, which
+  promises ten fields non-null.
+
+  The order that would make a model viable: count rows missing
+  `author_avatar_version`; backfill them; make the import path validate
+  incoming `source_data`. Only then does a response model add precision
+  instead of an outage.
+
+## Two attachment extractors, not one gap
+
+This record used to read: "`sync_service.py` writes `width` and `height` on
+an attachment; `mm_thread.py`'s `_extract_attachments` does not... fix:
+extract both fields in `mm_thread.py` too." Measured: nothing under
+`frontend/src` reads `width`/`height` from the thread payload, which is why
+the drift survived unnoticed - adding the two fields there would fix nothing
+a caller needs.
+
+The actual finding is bigger than two fields. `mattermost.py`'s
+`_extract_files` and `mm_thread.py`'s `_extract_attachments` are the same
+twelve-line loop over `metadata.files`, kept in sync by hand: one emits an
+`MMFile` dataclass, the other a dict. Hand-syncing failed once already:
+`_extract_attachments` grew a string coercion on `name`/`mime_type` while
+`_extract_files` still passed a raw `mime_type` to `_classify_kind`, which
+calls `.startswith` - a non-string one crashed the sync path. Both now share
+`_as_str` and `_post_metadata` from `mattermost.py`, which is the closest
+thing to a real fix short of one extractor. They also differ in freshness -
+`source_data.attachments` is a snapshot, refreshed only when a post's
+`update_at_ms` changes, while the thread endpoint parses live Mattermost data
+on every request. The same post can therefore show different attachment
+metadata on its card than in its own thread view. Neither extractor carries
+`extension`, `has_preview_image` or `delete_at` either.
 
 ## Known imprecision (accepted, not fixed here)
 
@@ -61,5 +114,7 @@ is.
 
 - A schema change now surfaces as a TypeScript compile error in `api.ts`
   instead of a silent runtime mismatch.
-- The four items above are the only places a backend change can still drift
-  under the client without CI noticing.
+- `cards.source_data` and the duplicated attachment loop are the only places
+  a backend change can still drift under the client without CI noticing.
+  `MattermostSourceData` and `CardAttachment` are hand-written on purpose, not
+  a gap to close on the next pass.

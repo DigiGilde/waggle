@@ -17,20 +17,28 @@ export type {
   CardSource,
   CardTrack,
   ChannelType,
+  DevUser,
   DraftList,
+  ImportResponse,
   MentionCandidate,
   MentionCandidatesResponse,
   MessageSentResponse,
+  OutgoingStateCounts,
   ResolveMentionsResponse,
   RetentionDays,
   ScheduledPostList,
+  SettingsDiffEntry,
   SyncStatusEntry,
   Target,
   TargetList,
+  ThreadAttachment,
+  ThreadMessage,
+  ThreadResponse,
 } from './api.generated';
 
 export type {
   CardCleanupStatus as CleanupStatus,
+  ConfigResponse as ClientConfig,
   DraftRead as Draft,
   NewMessageDraftRead as NewMessageDraft,
   OutgoingFileRef as OutgoingFile,
@@ -38,6 +46,8 @@ export type {
   ResolvedMention as ResolvedMentionUser,
   ScheduledPostRead as ScheduledPost,
   SettingsRead as Settings,
+  ThreadReactionGroup as ReactionGroup,
+  ThreadReactor as Reactor,
 } from './api.generated';
 
 // The backend types `Target.kind` inline, so the generated file has no separate
@@ -70,12 +80,19 @@ export type CardList = Omit<CardListRead, keyof Pick<CardListRead, 'items'>> & {
 
 // ---------- Shapes the backend does not publish -------------------------
 
-// These are Mattermost payloads: they travel inside `card.source_data` (a bare
-// JSON object to FastAPI) or come from proxy endpoints that return the upstream
-// body unmodelled. No generator can emit them, so they are maintained by hand
-// and can drift; change them together with the code that produces them.
+// What travels inside `card.source_data`, which FastAPI describes as a bare
+// JSON object. It stays hand-written on purpose: rows synced before a field
+// existed still carry the older shape, so a model would have to mark those
+// fields optional and would say less than this does. A `?` below is either a
+// version of the payload still in the database or a key an imported bundle
+// may omit; say which where it is not obvious. Change it together with the
+// sync code that writes it.
 
-export interface MattermostAttachment {
+// Wider than the generated `ThreadAttachment`: it carries the pixel dimensions
+// the thread payload leaves out. Every key has been written by sync since the
+// first commit; `kind`/`size` are optional because import copies
+// `source_data` verbatim, so a bundle can leave them out.
+export interface CardAttachment {
   id: string;
   name: string;
   mime_type: string;
@@ -108,45 +125,5 @@ export interface MattermostSourceData {
   // MM last-edit timestamp (ms), used to detect edits between sync cycles.
   update_at_ms?: number;
   auto_done_reason?: 'externally_unsaved' | 'externally_deleted';
-  attachments?: MattermostAttachment[];
-}
-
-export interface Reactor {
-  user_id: string;
-  display_name: string;
-  username: string;
-  avatar_version: number;
-  mine: boolean;
-}
-
-export interface ReactionGroup {
-  emoji: string;
-  count: number;
-  mine: boolean;
-  // Optional: optimistic updates and pre-reactors thread payloads omit it.
-  reactors?: Reactor[];
-}
-
-export interface ThreadMessage {
-  post_id: string;
-  author_id: string;
-  author_username: string;
-  author_display_name: string;
-  // MM avatar version (last_picture_update ms). Absent on threads fetched
-  // before this field existed; treat as no version.
-  author_avatar_version?: number;
-  message: string;
-  posted_at: string;
-  is_root: boolean;
-  is_saved: boolean;
-  attachments?: MattermostAttachment[];
-  reactions: ReactionGroup[];
-}
-
-export interface ThreadResponse {
-  messages: ThreadMessage[];
-  root_post_id: string;
-  saved_post_id: string;
-  // Current user's MM identity, for the optimistic "Jij" reactor entry.
-  current_user?: Reactor;
+  attachments?: CardAttachment[];
 }

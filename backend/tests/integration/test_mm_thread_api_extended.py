@@ -26,7 +26,12 @@ import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
-from waggle.api.mm_thread import _extract_attachments, _extract_reactions
+from waggle.api.mm_thread import (
+    _EPOCH_ISO,
+    _extract_attachments,
+    _extract_reactions,
+    _posted_at,
+)
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
 from waggle.integrations.mattermost import MattermostTokenInvalidError, MMUser
@@ -744,3 +749,117 @@ async def test_thread_root_fallback_to_saved_when_order_missing(
     r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
     assert r.status_code == 200
     assert r.json()["root_post_id"] == "p-saved"
+
+
+# ---------------------------------------------------------------------------
+# Non-dict metadata: `metadata` is a container like `files` and `reactions`,
+# and without the same guard `.get` on it raises AttributeError.
+# ---------------------------------------------------------------------------
+
+
+def test_extract_reactions_returns_empty_for_non_dict_metadata() -> None:
+    assert _extract_reactions({"metadata": ["nope"]}, my_id="me") == []
+    assert _extract_reactions({"metadata": "nope"}, my_id="me") == []
+
+
+def test_extract_attachments_returns_empty_for_non_dict_metadata() -> None:
+    assert _extract_attachments({"metadata": ["nope"]}) == []
+    assert _extract_attachments({"metadata": "nope"}) == []
+
+
+async def test_thread_survives_non_dict_metadata_on_a_post(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """The user-id collection loop reads metadata.reactions too."""
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
+
+    thread = {
+        "order": ["p-saved"],
+        "posts": {
+            "p-saved": {
+                "id": "p-saved",
+                "user_id": "u",
+                "message": "hi",
+                "create_at": 1_700_000_000_000,
+                "root_id": "",
+                "metadata": ["not-an-object"],
+            }
+        },
+    }
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
+        AsyncMock(return_value=MMUser(id="me", username="me", display_name="Me")),
+        raising=True,
+    )
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
+        AsyncMock(return_value=thread),
+        raising=True,
+    )
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
+        AsyncMock(return_value={}),
+        raising=True,
+    )
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200
+    msg = r.json()["messages"][0]
+    assert msg["reactions"] == []
+    assert msg["attachments"] == []
+
+
+# ---------------------------------------------------------------------------
+# my_id: MMUser.id is whatever /users/me sent, and the response model
+# requires a string.
+# ---------------------------------------------------------------------------
+
+
+async def test_thread_non_string_mm_user_id_becomes_empty_string(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, post_id="p-saved", account_id=acct.id)
+
+    thread = {
+        "order": ["p-saved"],
+        "posts": {
+            "p-saved": {
+                "id": "p-saved",
+                "user_id": "u",
+                "message": "hi",
+                "create_at": 1_700_000_000_000,
+                "root_id": "",
+            }
+        },
+    }
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.verify_token",
+        AsyncMock(return_value=MMUser(id=42, username="me", display_name="Me")),  # type: ignore[arg-type]
+        raising=True,
+    )
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.get_thread",
+        AsyncMock(return_value=thread),
+        raising=True,
+    )
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.get_users_by_ids",
+        AsyncMock(return_value={}),
+        raising=True,
+    )
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+    assert r.status_code == 200
+    assert r.json()["current_user"]["user_id"] == ""
+
+
+# ---------------------------------------------------------------------------
+# _posted_at: a negative create_at is truthy and in range, so without an
+# explicit > 0 it would sort ahead of every real post.
+# ---------------------------------------------------------------------------
+
+
+def test_posted_at_treats_negative_timestamp_as_unknown() -> None:
+    assert _posted_at({"create_at": -1}) == (_EPOCH_ISO, None)

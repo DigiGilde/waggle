@@ -4,6 +4,8 @@
  * field for callers to inspect (e.g. to choose which UI message to show).
  */
 
+import type { ImportResponse } from '../types/api';
+
 export interface ExportRequest {
   encrypt: boolean;
 }
@@ -20,36 +22,6 @@ export interface ImportRequest {
   bundle: Record<string, unknown>;
   recovery_key?: string;
   apply_settings?: string[];
-}
-
-export interface SettingsDiffEntry {
-  key: string;
-  current: unknown;
-  in_bundle: unknown;
-}
-
-export interface OutgoingStateCounts {
-  added: number;
-  skipped_existing: number;
-  schedule_expired: number;
-}
-
-export interface ImportResponse {
-  dry_run: boolean;
-  mode: 'merge' | 'replace';
-  cards: { added: number; skipped_existing: number };
-  drafts: OutgoingStateCounts;
-  scheduled: OutgoingStateCounts;
-  notes: number;
-  settings_diff: SettingsDiffEntry[];
-  settings_applied: string[];
-  replaced_existing: {
-    cards: number;
-    drafts: number;
-    scheduled: number;
-    notes: number;
-    settings: number;
-  } | null;
 }
 
 export interface ProblemDetail {

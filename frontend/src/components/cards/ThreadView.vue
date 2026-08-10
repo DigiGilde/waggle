@@ -11,7 +11,7 @@ import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import type { MmScheme } from '../../lib/mmLinks';
-import type { MattermostAttachment, ThreadMessage } from '../../types/api';
+import type { ThreadAttachment, ThreadMessage } from '../../types/api';
 import { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import MentionProfilePopover from './MentionProfilePopover.vue';
@@ -150,7 +150,7 @@ function formatPosted(postedAt: string): string {
               >
                 <!-- Images -->
                 <button
-                  v-for="att in (msg.attachments ?? []).filter((a: MattermostAttachment) => attachmentKind(a) === 'image')"
+                  v-for="att in (msg.attachments ?? []).filter((a: ThreadAttachment) => attachmentKind(a) === 'image')"
                   :key="att.id"
                   type="button"
                   :class="$style.thumbButton"
@@ -166,7 +166,7 @@ function formatPosted(postedAt: string): string {
                 </button>
                 <!-- Non-image files -->
                 <a
-                  v-for="att in (msg.attachments ?? []).filter((a: MattermostAttachment) => attachmentKind(a) !== 'image')"
+                  v-for="att in (msg.attachments ?? []).filter((a: ThreadAttachment) => attachmentKind(a) !== 'image')"
                   :key="att.id"
                   :href="`/api/mm/file/${att.id}?account_id=${accountId ?? ''}`"
                   target="_blank"

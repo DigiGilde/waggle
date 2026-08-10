@@ -8,7 +8,7 @@ describe('api/config', () => {
 
   it('returns dev_login_available=true when backend says so', async () => {
     vi.spyOn(global, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ dev_login_available: true }), {
+      new Response(JSON.stringify({ dev_login_available: true, dev_users: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
@@ -20,7 +20,7 @@ describe('api/config', () => {
 
   it('returns dev_login_available=false when backend says so', async () => {
     vi.spyOn(global, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ dev_login_available: false }), {
+      new Response(JSON.stringify({ dev_login_available: false, dev_users: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
@@ -32,7 +32,7 @@ describe('api/config', () => {
 
   it('calls /api/config with GET', async () => {
     const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ dev_login_available: false }), {
+      new Response(JSON.stringify({ dev_login_available: false, dev_users: [] }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       }),
