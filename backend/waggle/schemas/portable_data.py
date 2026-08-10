@@ -19,6 +19,7 @@ from ..models.card import CardSource, CardTrack
 from ..models.outgoing_post import ChannelType, OutgoingState
 from ..models.settings import Theme
 from ._types import UtcDatetime
+from .card import CardSourceData
 
 
 class CardRecord(BaseModel):
@@ -35,7 +36,10 @@ class CardRecord(BaseModel):
     position: int = Field(ge=0, le=2_000_000)
     bubble_up_at: UtcDatetime | None = None
     viewed_at: UtcDatetime | None = None
-    source_data: dict[str, Any] = Field(default_factory=dict)
+    # Same model as CardRead: export reads the same rows, and on the import
+    # side it stops a bundle writing a shape that CardRead would then have to
+    # serialise, turning a read-time 500 into a 400 on the bundle.
+    source_data: CardSourceData = Field(default_factory=CardSourceData)
     notes: str = ""
     created_at: UtcDatetime
     updated_at: UtcDatetime

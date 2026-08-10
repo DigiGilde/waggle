@@ -27,9 +27,10 @@ where to start instead of rediscovering it. Two items are resolved:
 - **The Mattermost thread payload.** `backend/waggle/api/mm_thread.py` now
   declares `ThreadResponse`. The merged `MattermostAttachment` type that used
   to describe it is gone; `api.ts` aliases the generated `ThreadAttachment`
-  (`id`, `name`, `mime_type`, `size`, `kind`) for the thread view, and keeps a
-  separate hand-written `CardAttachment` for `source_data` (see below), which
-  also carries `width`/`height`.
+  (`id`, `name`, `mime_type`, `size`, `kind`) for the thread view. A card's
+  attachments keep a separate type, `CardAttachment`, which also carries
+  `width`/`height`; it is generated too since `source_data` got a model (see
+  below).
 - **`/api/me/import` and `/api/config`.** Both now declare response models
   (`ImportResponse`, `ConfigResponse`); `api.ts` aliases them instead of
   hand-writing `ImportResponse`/`SettingsDiffEntry`/`OutgoingStateCounts`/
@@ -38,43 +39,45 @@ where to start instead of rediscovering it. Two items are resolved:
   schema for it and there is no `ImportRequest` in `api.generated.ts`.
   `ImportRequest` stays hand-written, in `frontend/src/api/me.ts`.
 
-One item is corrected, not resolved:
+A third item is now resolved too, in the one shape that survives old rows:
 
-- **`cards.source_data` is not the next thing to type.** This record used to
-  nominate it, on the reasoning that only the single-source assumption stood
-  in the way. Measured instead: `author_avatar_version` was added after cards
-  already existed: `git log -L` on `_mm_card_source_data` in
+- **`cards.source_data`.** This record twice said no: first because of the
+  single-source assumption, then because `author_avatar_version` was added
+  after cards already existed (`git log -L` on `_mm_card_source_data` in
   `backend/waggle/services/sync_service.py` yields `a2f2690` and `72a135a`,
-  and the field is absent at `72a135a`, so rows synced before `a2f2690` lack
-  it. `reply_count` and
-  `update_at_ms` are *not* in that category - the same command shows both
-  present at `72a135a` - but they can still be missing, because the import
-  path writes `source_data` verbatim and a bundle may omit anything.
-  A response model requires the field. `CardRead.from_card` calls
-  `model_validate`, and `problems.py` registers a handler for
-  `RequestValidationError` (request bodies) but none for
-  `pydantic.ValidationError` (response models) - so the first old row hit by
-  `GET /api/cards` would 500 the whole response, not just that card.
+  and the field is absent at `72a135a`). That second objection was about a
+  model with *required* fields. `CardRead.from_card` calls `model_validate`
+  inside a list comprehension and `problems.py` registers no handler for
+  `pydantic.ValidationError`, so one row missing one field would 500 the
+  whole of `GET /api/cards`, not just that card.
 
-  Note the two failures need two models, not one. `GET /api/cards` goes
-  through `CardRead`; `POST /api/me/export` goes through `CardRecord` in
-  `schemas/portable_data.py`, which declares its own
-  `source_data: dict[str, Any]`. Typing only `CardRead` would leave export
-  returning 200 on the same row.
+  `CardSourceData` and `CardAttachment` in `schemas/card.py` avoid that by
+  making **every field optional with a default, plus `extra="allow"`**. An
+  old row validates and is repaired on read: a missing `author_avatar_version`
+  becomes `0`, which is what the frontend already did with it. Because the
+  field is then always present, the generated TypeScript says `number` where
+  the hand-written type said `number | undefined` - more precise, not less.
+  `extra="forbid"` is impossible regardless: the app writes `auto_done_reason`
+  onto a card's own `source_data` and pops it again.
 
-  Separately, `import_service` writes `record.source_data` verbatim with a
-  `{}` default and no validation, so a bundle carrying
-  `{"message": 123, "junk": [1, 2]}` imports with 200 today and would 400 the
-  whole bundle under a model. And the model could not use `extra="forbid"`
-  either: the app writes `auto_done_reason` onto a card's own `source_data`
-  and pops it again elsewhere, so the honest schema is all-optional-with-
-  defaults - weaker than the hand-written `MattermostSourceData`, which
-  promises ten fields non-null.
+  `CardRecord` in `schemas/portable_data.py` gets the same model. Export reads
+  the same rows, so leaving it untyped would only have desynced the two; and
+  on the import side it is now the thing that stops a bundle writing a shape
+  `CardRead` would later have to serialise. That is a behaviour change:
+  a bundle carrying `{"message": 123}` used to import with 200 and now 400s,
+  which is the better of the two failures - the alternative is a row that
+  imports cleanly and then 500s the Focus view.
 
-  The order that would make a model viable: count rows missing
-  `author_avatar_version`; backfill them; make the import path validate
-  incoming `source_data`. Only then does a response model add precision
-  instead of an outage.
+  `tests/integration/test_card_source_data_legacy.py` builds every shape an
+  existing install can hold - the sync shape, the sync shape minus
+  `author_avatar_version`, the dev-seed shape, a DM without a team, a bare
+  `{}` and an auto-completed card - and asserts 200 from `GET /api/cards`,
+  `GET /api/cards/{id}` and `POST /api/me/export`.
+
+  Two fields stay `str` where the frontend narrows further:
+  `auto_done_reason` and an attachment's `kind`. A `Literal` there would turn
+  an unrecognised legacy or imported value back into the 500 this shape
+  exists to prevent.
 
 ## Two attachment extractors, not one gap
 
@@ -114,7 +117,7 @@ is.
 
 - A schema change now surfaces as a TypeScript compile error in `api.ts`
   instead of a silent runtime mismatch.
-- `cards.source_data` and the duplicated attachment loop are the only places
-  a backend change can still drift under the client without CI noticing.
-  `MattermostSourceData` and `CardAttachment` are hand-written on purpose, not
-  a gap to close on the next pass.
+- The duplicated attachment loop is the last place a backend change can drift
+  under the client without CI noticing. `api.ts` no longer hand-writes any
+  response shape: `MattermostSourceData` is now an alias of the generated
+  `CardSourceData`.

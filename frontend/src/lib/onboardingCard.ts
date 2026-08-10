@@ -42,10 +42,13 @@ export function buildOnboardingCard(now: Date): Card {
       channel_id: 'onboarding',
       channel_name: 'rondleiding',
       channel_display_name: 'Rondleiding',
+      channel_type: 'O',
       team_name: 'Waggle',
       permalink: '',
+      author_id: 'waggle',
       author_username: 'waggle',
       author_display_name: 'Waggle',
+      author_avatar_version: 0,
       message:
         'Dit is een voorbeeldbericht, alleen voor de rondleiding.\n\n'
         + 'Zo ziet een bericht eruit dat je in Mattermost hebt opgeslagen. '
@@ -55,6 +58,9 @@ export function buildOnboardingCard(now: Date): Card {
       posted_at: ts,
       thread_root_id: null,
       reply_count: 2,
+      update_at_ms: now.getTime(),
+      auto_done_reason: null,
+      attachments: [],
     },
   };
 }

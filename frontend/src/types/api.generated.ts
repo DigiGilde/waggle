@@ -1110,6 +1110,40 @@ export interface components {
          */
         CancellationReason: "cancelled_by_user" | "thread_changed" | "token_expired" | "mm_failure" | "schedule_expired_during_import";
         /**
+         * CardAttachment
+         * @description One file on the Mattermost post, as snapshotted into source_data.
+         */
+        CardAttachment: {
+            /** Height */
+            height?: number | null;
+            /**
+             * Id
+             * @default
+             */
+            id: string;
+            /**
+             * Kind
+             * @default other
+             */
+            kind: string;
+            /**
+             * Mime Type
+             * @default
+             */
+            mime_type: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Size */
+            size?: number | null;
+            /** Width */
+            width?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * CardCleanupStatus
          * @enum {string}
          */
@@ -1175,10 +1209,7 @@ export interface components {
             /** Position */
             position: number;
             source: components["schemas"]["CardSource"];
-            /** Source Data */
-            source_data: {
-                [key: string]: unknown;
-            };
+            source_data: components["schemas"]["CardSourceData"];
             /** Source Id */
             source_id: string;
             /** Started At */
@@ -1194,6 +1225,105 @@ export interface components {
          * @enum {string}
          */
         CardSource: "mattermost";
+        /**
+         * CardSourceData
+         * @description The Mattermost payload cached on a card.
+         *
+         *     Every field is optional with a default, and extras are kept. Rows synced
+         *     before a field existed, and bundles that omit one, must still read back:
+         *     a missing value is repaired to the default rather than rejected, because
+         *     CardRead validates inside a list comprehension with no ValidationError
+         *     handler behind it. extra="allow" is also required by auto_done_reason,
+         *     which sync writes and card_service pops.
+         */
+        CardSourceData: {
+            /**
+             * Attachments
+             * @default []
+             */
+            attachments: components["schemas"]["CardAttachment"][];
+            /**
+             * Author Avatar Version
+             * @default 0
+             */
+            author_avatar_version: number;
+            /**
+             * Author Display Name
+             * @default
+             */
+            author_display_name: string;
+            /**
+             * Author Id
+             * @default
+             */
+            author_id: string;
+            /**
+             * Author Username
+             * @default
+             */
+            author_username: string;
+            /** Auto Done Reason */
+            auto_done_reason?: string | null;
+            /**
+             * Channel Display Name
+             * @default
+             */
+            channel_display_name: string;
+            /**
+             * Channel Id
+             * @default
+             */
+            channel_id: string;
+            /**
+             * Channel Name
+             * @default
+             */
+            channel_name: string;
+            /**
+             * Channel Type
+             * @default
+             */
+            channel_type: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /**
+             * Permalink
+             * @default
+             */
+            permalink: string;
+            /**
+             * Post Id
+             * @default
+             */
+            post_id: string;
+            /**
+             * Posted At
+             * @default
+             */
+            posted_at: string;
+            /**
+             * Reply Count
+             * @default 0
+             */
+            reply_count: number;
+            /**
+             * Team Name
+             * @default
+             */
+            team_name: string;
+            /** Thread Root Id */
+            thread_root_id?: string | null;
+            /**
+             * Update At Ms
+             * @default 0
+             */
+            update_at_ms: number;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * CardTrack
          * @enum {string}
@@ -1907,12 +2037,14 @@ export type AddReactionResponse = components['schemas']['AddReactionResponse'];
 export type BodyBackchannelLogoutApiAuthBackchannelLogoutPost = components['schemas']['Body_backchannel_logout_api_auth_backchannel_logout_post'];
 export type BodyUploadOutgoingFileApiOutgoingFilesPost = components['schemas']['Body_upload_outgoing_file_api_outgoing_files_post'];
 export type CancellationReason = components['schemas']['CancellationReason'];
+export type CardAttachment = components['schemas']['CardAttachment'];
 export type CardCleanupStatus = components['schemas']['CardCleanupStatus'];
 export type CardCounts = components['schemas']['CardCounts'];
 export type CardList = components['schemas']['CardList'];
 export type CardPatch = components['schemas']['CardPatch'];
 export type CardRead = components['schemas']['CardRead'];
 export type CardSource = components['schemas']['CardSource'];
+export type CardSourceData = components['schemas']['CardSourceData'];
 export type CardTrack = components['schemas']['CardTrack'];
 export type ChannelType = components['schemas']['ChannelType'];
 export type ConfigResponse = components['schemas']['ConfigResponse'];

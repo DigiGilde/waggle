@@ -2,12 +2,71 @@
 
 import uuid
 from datetime import UTC, datetime
-from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from ..models.card import Card, CardCleanupStatus, CardSource, CardTrack
 from ._types import UtcDatetime
+
+
+class CardAttachment(BaseModel):
+    """One file on the Mattermost post, as snapshotted into source_data."""
+
+    model_config = ConfigDict(extra="allow")
+
+    id: str = ""
+    name: str = ""
+    mime_type: str = ""
+    width: int | None = None
+    height: int | None = None
+    size: int | None = None
+    # 'image' | 'pdf' | 'other', but left as str: an older row or an imported
+    # bundle may carry a value this build does not know, and rejecting it here
+    # would fail the whole response.
+    kind: str = "other"
+
+
+class CardSourceData(BaseModel):
+    """The Mattermost payload cached on a card.
+
+    Every field is optional with a default, and extras are kept. Rows synced
+    before a field existed, and bundles that omit one, must still read back:
+    a missing value is repaired to the default rather than rejected, because
+    CardRead validates inside a list comprehension with no ValidationError
+    handler behind it. extra="allow" is also required by auto_done_reason,
+    which sync writes and card_service pops.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    post_id: str = ""
+    channel_id: str = ""
+    channel_name: str = ""
+    channel_display_name: str = ""
+    channel_type: str = ""
+    # Empty for a DM or group channel that belongs to no team.
+    team_name: str = ""
+    permalink: str = ""
+    author_id: str = ""
+    author_username: str = ""
+    author_display_name: str = ""
+    # MM avatar version (last_picture_update ms), used as a `?v=` cache-bust.
+    # 0 means no version, which is what rows synced before this field carry.
+    author_avatar_version: int = 0
+    message: str = ""
+    # ISO 8601 as written by sync; kept as a string so an unparseable legacy
+    # value reads back unchanged instead of failing the response.
+    posted_at: str = ""
+    thread_root_id: str | None = None
+    reply_count: int = 0
+    update_at_ms: int = 0
+    # 'externally_unsaved' | 'externally_deleted' when sync auto-completed the
+    # card. str for the same reason as CardAttachment.kind.
+    auto_done_reason: str | None = None
+    # A literal default, not default_factory: only that puts `"default": []`
+    # in the schema, which is what makes the generated TypeScript treat the
+    # field as always present. Pydantic copies the default per instance.
+    attachments: list[CardAttachment] = []
 
 
 class CardRead(BaseModel):
@@ -28,7 +87,7 @@ class CardRead(BaseModel):
     cleanup_last_error: str | None
     cleanup_last_attempt_at: UtcDatetime | None
     cleanup_scheduled_at: UtcDatetime | None
-    source_data: dict[str, Any]
+    source_data: CardSourceData
     notes: str
     created_at: UtcDatetime
     updated_at: UtcDatetime

@@ -420,7 +420,7 @@ async def _insert_new_cards(
                 completed_at=record.completed_at,
                 bubble_up_at=record.bubble_up_at,
                 viewed_at=record.viewed_at,
-                source_data=record.source_data,
+                source_data=record.source_data.model_dump(),
                 notes=record.notes,
                 created_at=record.created_at,
                 updated_at=record.updated_at,
