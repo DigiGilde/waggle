@@ -12,6 +12,7 @@ import {
   type Card,
   type CardList,
   type CardTrack,
+  type MeResponse,
   type Settings,
   type ThreadResponse,
 } from '../types/api';
@@ -27,15 +28,7 @@ export const qk = {
   thread: (cardId: string) => ['thread', cardId] as const,
 };
 
-export interface MeResponse {
-  authenticated: boolean;
-  dry_run?: boolean;
-  user_id?: string;
-  email?: string;
-  terms_accepted?: boolean;
-  /** ISO timestamp of terms acceptance; null for accounts that predate it. */
-  terms_accepted_at?: string | null;
-}
+export type { MeResponse };
 
 export function useMe(): UseQueryReturnType<MeResponse, Error> {
   return useQuery({

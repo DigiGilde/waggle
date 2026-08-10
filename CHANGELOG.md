@@ -82,6 +82,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The thread endpoint, `/api/me/import` and `/api/config` now publish response
   models, so their shapes are generated instead of hand-written on the
   frontend.
+- `GET /api/auth/me` publishes a response model too, so the identity payload the
+  frontend reads on every page can no longer drift under it unnoticed.
 - A card's Mattermost payload (`source_data`) has a model too, with every field
   optional: older cards keep loading and a missing value is filled in on read
   instead of failing the whole list. An import bundle is now checked against it

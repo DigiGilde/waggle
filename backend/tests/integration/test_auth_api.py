@@ -189,3 +189,59 @@ async def test_me_with_oidc_cookie_no_terms_returns_null_timestamp(
     body = r.json()
     assert body["terms_accepted"] is False
     assert body["terms_accepted_at"] is None
+
+
+async def test_me_publishes_exactly_the_documented_keys(
+    app_with_session, oidc_user, oidc_session_for_user
+) -> None:
+    """MeResponse must neither drop a key nor add one.
+
+    A response model silently omits whatever it does not declare, and its
+    defaults would turn a conditionally-absent key into an explicit null.
+    """
+    from httpx import ASGITransport, AsyncClient
+
+    settings = get_settings()
+    cookie = sign_session(
+        settings.secret_key.get_secret_value(),
+        {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app_with_session),
+        base_url="http://testserver",
+        cookies={"waggle_session": cookie},
+    ) as c:
+        r = await c.get("/api/auth/me")
+    assert set(r.json()) == {
+        "authenticated",
+        "user_id",
+        "email",
+        "terms_accepted",
+        "terms_accepted_at",
+    }
+
+
+async def test_me_with_oidc_cookie_includes_dry_run_flag_when_set(
+    app_with_session, oidc_user, oidc_session_for_user, monkeypatch
+) -> None:
+    from httpx import ASGITransport, AsyncClient
+
+    monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        cookie = sign_session(
+            settings.secret_key.get_secret_value(),
+            {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
+        )
+        async with AsyncClient(
+            transport=ASGITransport(app=app_with_session),
+            base_url="http://testserver",
+            cookies={"waggle_session": cookie},
+        ) as c:
+            r = await c.get("/api/auth/me")
+        assert r.status_code == 200
+        assert r.json()["dry_run"] is True
+    finally:
+        monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
+        get_settings.cache_clear()

@@ -1443,6 +1443,30 @@ export interface components {
             /** Settings Diff */
             settings_diff: components["schemas"]["SettingsDiffEntry"][];
         };
+        /**
+         * MeResponse
+         * @description The current user's identity.
+         *
+         *     Everything below `terms_accepted` is conditional on session state: the
+         *     synthetic dev-session omits `user_id`/`email` when its User row is
+         *     missing, and `dry_run` is only present when dry-run is on. The handler
+         *     leaves those unset and the route serializes with `exclude_unset`, so an
+         *     absent field stays absent rather than becoming an explicit null.
+         */
+        MeResponse: {
+            /** Authenticated */
+            authenticated: boolean;
+            /** Dry Run */
+            dry_run?: boolean | null;
+            /** Email */
+            email?: string | null;
+            /** Terms Accepted */
+            terms_accepted: boolean;
+            /** Terms Accepted At */
+            terms_accepted_at?: string | null;
+            /** User Id */
+            user_id?: string | null;
+        };
         /** MentionCandidate */
         MentionCandidate: {
             /** Avatar Version */
@@ -2058,6 +2082,7 @@ export type ExportResponse = components['schemas']['ExportResponse'];
 export type HttpValidationError = components['schemas']['HTTPValidationError'];
 export type HintSeenRequest = components['schemas']['HintSeenRequest'];
 export type ImportResponse = components['schemas']['ImportResponse'];
+export type MeResponse = components['schemas']['MeResponse'];
 export type MentionCandidate = components['schemas']['MentionCandidate'];
 export type MentionCandidatesResponse = components['schemas']['MentionCandidatesResponse'];
 export type MessageSentResponse = components['schemas']['MessageSentResponse'];
@@ -2360,9 +2385,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MeResponse"];
                 };
             };
             /** @description Validation Error */
@@ -3064,9 +3087,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MeResponse"];
                 };
             };
             /** @description Validation Error */
