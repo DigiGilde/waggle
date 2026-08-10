@@ -56,6 +56,12 @@ const opruimen = useSettingsSaver();
     </template>
 
     <div :class="$style.body">
+      <div :class="$style.titleRow">
+        <nldd-title :size="3">
+          <h1>Instellingen</h1>
+        </nldd-title>
+      </div>
+
       <nldd-simple-section :class="$style.section" aria-labelledby="sec-prefs">
         <nldd-title slot="header" :size="4">
           <h2 id="sec-prefs">Voorkeuren</h2>
@@ -133,7 +139,19 @@ const opruimen = useSettingsSaver();
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+  /* nldd-simple-section switches its padding on this box's width, so the
+     titleRow below has to measure the same box, not the viewport. */
+  container-type: inline-size;
+}
 
+.titleRow {
+  /* nldd-simple-section pads with the page-sections gutter tokens; consume
+     the same tokens so the h1 aligns with the section headers below and
+     tracks NLDD updates. */
+  padding: var(--primitives-space-8) var(--semantics-page-sections-sm-margin-inline) 0;
+}
+@container (min-width: 641px) {
+  .titleRow { padding-inline: var(--semantics-page-sections-md-margin-inline); }
 }
 
 /* nldd-card delegates padding/layout to its slot content. Apply a uniform

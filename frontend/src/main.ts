@@ -22,20 +22,21 @@ import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
 import { api } from './api/client';
 import { clearMentionCache } from './lib/mentionCache';
+import { installDocumentTitle } from './lib/documentTitle';
 
 const routes: RouteRecordRaw[] = [
-  { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue') },
-  { path: '/account-verwijderd', name: 'account-deleted', component: () => import('./routes/AccountVerwijderd.vue') },
-  { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true } },
-  { path: '/', name: 'inbox', component: () => import('./routes/Inbox.vue'), meta: { requiresAuth: true } },
-  { path: '/leeslijst', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true } },
-  { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true } },
-  { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true } },
-  { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true } },
+  { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue'), meta: { title: 'Inloggen' } },
+  { path: '/account-verwijderd', name: 'account-deleted', component: () => import('./routes/AccountVerwijderd.vue'), meta: { title: 'Account verwijderd' } },
+  { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, title: 'Welkom' } },
+  { path: '/', name: 'inbox', component: () => import('./routes/Inbox.vue'), meta: { requiresAuth: true, title: 'Inbox' } },
+  { path: '/leeslijst', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Leeslijst' } },
+  { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
+  { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
+  { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true, title: 'Notities' } },
   // Legacy /bord URLs redirect to focus (route was removed).
   { path: '/bord', redirect: '/' },
-  { path: '/instellingen', name: 'settings', component: () => import('./routes/Settings.vue'), meta: { requiresAuth: true } },
-  { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true } },
+  { path: '/instellingen', name: 'settings', component: () => import('./routes/Settings.vue'), meta: { requiresAuth: true, title: 'Instellingen' } },
+  { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true, title: 'Voorwaarden' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
@@ -68,6 +69,8 @@ router.beforeEach(async (to) => {
     return { name: 'login' };
   }
 });
+
+installDocumentTitle(router);
 
 // Initialize theme (reads localStorage / system preference, applies dataset.theme)
 useTheme();

@@ -1,33 +1,165 @@
-import { mount } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { mount, RouterLinkStub } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 
+const { push } = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router');
   return {
     ...actual,
-    useRouter: () => ({ push: vi.fn() }),
+    useRouter: () => ({ push }),
   };
 });
 
+const { logoutMutate, openSearch, openComposer, openShortcutHelp } = vi.hoisted(() => ({
+  logoutMutate: vi.fn(),
+  openSearch: vi.fn(),
+  openComposer: vi.fn(),
+  openShortcutHelp: vi.fn(),
+}));
+
 vi.mock('../../api/hooks', () => ({
-  useLogout: () => ({ mutate: vi.fn() }),
+  useLogout: () => ({ mutate: logoutMutate }),
 }));
 
 vi.mock('../../stores/searchOverlay', () => ({
-  useSearchOverlay: () => ({ open: vi.fn(), isOpen: ref(false) }),
+  useSearchOverlay: () => ({ open: openSearch, isOpen: ref(false) }),
+}));
+
+vi.mock('../../stores/composer', () => ({
+  useComposer: () => ({ open: openComposer }),
+}));
+
+vi.mock('../../stores/shortcutHelp', () => ({
+  useShortcutHelp: () => ({ open: openShortcutHelp }),
 }));
 
 import TopNav from './TopNav.vue';
 
-describe('TopNav hint', () => {
-  it('wraps the menu trigger in an active Hint when hintActive', () => {
-    const wrapper = mount(TopNav, {
-      props: { showSearch: true, hintActive: true },
-      global: { stubs: { DevUserSwitcher: true } },
-    });
-    const hint = wrapper.findComponent({ name: 'Hint' });
-    expect(hint.exists()).toBe(true);
-    expect(hint.props('active')).toBe(true);
+function mountTopNav(props: { showSearch?: boolean } = {}) {
+  return mount(TopNav, {
+    props,
+    global: { stubs: { DevUserSwitcher: true, RouterLink: RouterLinkStub } },
+  });
+}
+
+describe('TopNav header', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('renders the wordmark as a home link named after the visible text', () => {
+    const wrapper = mountTopNav();
+    const brand = wrapper.findComponent(RouterLinkStub);
+    expect(brand.props('to')).toBe('/');
+    expect(brand.attributes('aria-label')).toBe('Waggle, naar de inbox');
+  });
+
+  it('renders a labeled Menu button without a disclosure chevron', () => {
+    const wrapper = mountTopNav();
+    const button = wrapper.find('nldd-button');
+    expect(button.attributes('text')).toBe('Menu');
+    expect(button.attributes('start-icon')).toBe('menu');
+    // A solid variant: floating over the page, it carries its own surface.
+    expect(button.attributes('variant')).toBe('neutral-base');
+    // No chevron: the expandable attribute must be absent entirely.
+    expect(button.attributes('expandable')).toBeUndefined();
+  });
+
+  it('slots the menu into the button popup with a group label for the overviews', () => {
+    const wrapper = mountTopNav({ showSearch: true });
+    const menu = wrapper.find('nldd-menu');
+    expect(menu.attributes('slot')).toBe('popup');
+    // bottom-end: the dropdown hangs off the button's right edge, so it
+    // unfolds inward instead of off the screen.
+    expect(menu.attributes('placement')).toBe('bottom-end');
+    const group = wrapper.find('nldd-menu-group');
+    expect(group.attributes('text')).toBe('Overzichten');
+    expect(group.findAll('nldd-menu-item').length).toBe(3);
+    expect(wrapper.find('nldd-menu-item[value="search"]').exists()).toBe(true);
+  });
+
+  it('omits the search item when showSearch is false', () => {
+    const wrapper = mountTopNav({ showSearch: false });
+    expect(wrapper.find('nldd-menu-item[value="search"]').exists()).toBe(false);
+  });
+
+  it('routes a plain click on a nav item through the SPA router', () => {
+    const wrapper = mountTopNav();
+    const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
+    expect(item.attributes('href')).toBe('/leeslijst');
+    // Dispatch on the item itself: it carries the listener (events do not
+    // reliably bubble through an nldd-* ancestor in happy-dom).
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    item.element.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(push).toHaveBeenCalledWith('/leeslijst');
+  });
+
+  it('leaves a cmd/ctrl-click to the native link (new tab)', () => {
+    const wrapper = mountTopNav();
+    const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
+    item.element.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('activates a nav item on Space, like the action rows', () => {
+    const wrapper = mountTopNav();
+    const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
+    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    item.element.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(push).toHaveBeenCalledWith('/leeslijst');
+  });
+
+  it('leaves any other key to the browser', () => {
+    const wrapper = mountTopNav();
+    const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
+    const event = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
+    item.element.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('TopNav menu actions', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  /** The select event bubbles from the item to the listener on nldd-menu; the
+   *  handler reads e.target to tell the items apart. */
+  function selectItem(value: string) {
+    const wrapper = mountTopNav({ showSearch: true });
+    wrapper
+      .find(`nldd-menu-item[value="${value}"]`)
+      .element.dispatchEvent(new CustomEvent('select', { bubbles: true }));
+  }
+
+  it('opens the composer', () => {
+    selectItem('compose');
+    expect(openComposer).toHaveBeenCalledOnce();
+  });
+
+  it('opens the search overlay', () => {
+    selectItem('search');
+    expect(openSearch).toHaveBeenCalledOnce();
+  });
+
+  it('opens the shortcut help', () => {
+    selectItem('sneltoetsen');
+    expect(openShortcutHelp).toHaveBeenCalledOnce();
+  });
+
+  it('logs out', () => {
+    selectItem('logout');
+    expect(logoutMutate).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a nav item to its link handler', () => {
+    selectItem('leeslijst');
+    expect(openComposer).not.toHaveBeenCalled();
+    expect(openSearch).not.toHaveBeenCalled();
+    expect(openShortcutHelp).not.toHaveBeenCalled();
+    expect(logoutMutate).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
   });
 });

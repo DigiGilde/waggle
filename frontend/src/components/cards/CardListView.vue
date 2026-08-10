@@ -209,7 +209,7 @@ function renderCard(sectionCards: Card[]) {
       :label="config.searchLabel"
     />
 
-    <div :class="$style.body" ref="bodyRef">
+    <div :class="['page-column', $style.body]" ref="bodyRef">
       <!-- Always-first: problems section -->
       <template v-for="sectionDef in config.sections" :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind">
         <template v-if="sectionDef.kind === 'problems'">
@@ -267,20 +267,17 @@ function renderCard(sectionCards: Card[]) {
 
 .body {
   flex: 1;
-  padding: var(--primitives-space-16) var(--primitives-space-24);
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin: 0 auto;
+  padding-block: var(--primitives-space-16);
   display: flex;
   flex-direction: column;
 }
 
-@media (max-width: 700px) {
-  .body { padding: var(--primitives-space-12); }
+@media (max-width: 640px) {
+  .body { padding-block: var(--primitives-space-12); }
 }
 
 @media (max-width: 480px) {
-  .body { padding: var(--primitives-space-8); }
+  .body { padding-block: var(--primitives-space-8); }
 }
 
 .empty {

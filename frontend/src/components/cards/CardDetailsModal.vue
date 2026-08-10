@@ -39,7 +39,7 @@ import MentionProfilePopover from './MentionProfilePopover.vue';
 const props = defineProps<{
   card: Card;
   onClose: () => void;
-  /** Steps 5-8 of the inbox tour live in here. Absent outside the tour. */
+  /** Steps 4-7 of the inbox tour live in here. Absent outside the tour. */
   tourStep?: number;
 }>();
 
@@ -429,7 +429,7 @@ watch(
         :class="$style.panelToggles"
       >
         <Hint
-          :active="tourStep === 5"
+          :active="tourStep === 4"
           text="Het gesprek eromheen"
           supporting-text="Wat er in het kanaal voor en na dit bericht staat, met de antwoorden erop dichtgeklapt. Vouw het hier uit."
           placement="auto"
@@ -471,7 +471,7 @@ watch(
           Antwoord in thread
         </h3>
         <Hint
-          :active="tourStep === 6"
+          :active="tourStep === 5"
           text="Antwoorden"
           :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht.\nOpmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
           placement="auto"
@@ -484,7 +484,7 @@ watch(
             :card-track="card.track"
             :account-id="card.account_id"
             :disabled="demo"
-            :hint-active="tourStep === 8"
+            :hint-active="tourStep === 7"
             hint-text="Nu of later versturen"
             :hint-supporting-text="`Verzend stuurt je antwoord meteen.\nVia het pijltje plan je het in voor later.`"
             @hint-close="emit('tourClose', $event)"
@@ -512,7 +512,7 @@ watch(
       <!-- inert sits inside the Hint: it applies to the flat tree, so wrapping the
              Hint would make its own callout unclickable too. -->
       <Hint
-        :active="tourStep === 7"
+        :active="tourStep === 6"
         text="Status en acties"
         :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien).\nEn je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
         placement="auto"

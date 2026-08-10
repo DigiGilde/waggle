@@ -52,18 +52,14 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
 ]);
 
 const tour = useHint('hint.inbox-tour.v1');
-// 1=menu, 2=section, 3=card actions, 4=open card, 5-8 inside the card modal.
-// 'menuWait' bridges step 1->2: opening the menu fires completed, but step 2 waits
-// for the menu to close so its coach-mark never lands behind the open menu.
-const LAST_STEP = 8;
+// 1=section, 2=card actions, 3=open card, 4-7 inside the card modal.
+const LAST_STEP = 7;
 const tourStep = ref(1);
-const menuWait = ref(false);
 
 const tourRunning = computed(() => tour.active.value && hasCards.value);
-const menuHintActive = computed(() => tourRunning.value && tourStep.value === 1 && !menuWait.value);
-const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 2);
-const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 3);
-const rowHintActive = computed(() => tourRunning.value && tourStep.value === 4);
+const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 1);
+const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 2);
+const rowHintActive = computed(() => tourRunning.value && tourStep.value === 3);
 
 // The tour points at a card of its own, so it never opens someone's real conversation
 // and "Doe nu" is never empty while it explains sections.
@@ -101,18 +97,8 @@ function endTour(scrollUp: boolean) {
 function advance() {
   if (tourStep.value >= LAST_STEP) return endTour(true);
   tourStep.value += 1;
-  // Step 5 lives inside the card, so open it on the tour's behalf.
-  if (tourStep.value === 5) openCard(ONBOARDING_CARD_ID);
-}
-
-function onMenuHintClose(reason: string) {
-  if (reason === 'ignored') return endTour(false);
-  if (reason === 'completed') { menuWait.value = true; return; } // wait for menuClosed
-  advance(); // dismissed (X) -> straight to step 2
-}
-
-function onMenuClosed() {
-  if (menuWait.value) { menuWait.value = false; advance(); }
+  // Step 4 lives inside the card, so open it on the tour's behalf.
+  if (tourStep.value === 4) openCard(ONBOARDING_CARD_ID);
 }
 
 function onStepClose(reason: string) {
@@ -124,16 +110,18 @@ function onStepClose(reason: string) {
 <template>
   <PageShell>
     <template #nav>
-      <TopNav
-        :show-search="!cards.isLoading.value && hasCards"
-        :hint-active="menuHintActive"
-        @hint-close="onMenuHintClose"
-        @menu-closed="onMenuClosed"
-      />
+      <TopNav :show-search="!cards.isLoading.value && hasCards" />
     </template>
+    <nldd-title :size="3" class="page-column">
+      <h1>Inbox</h1>
+    </nldd-title>
     <SkipTourButton v-if="tourRunning" @skip="endTour(false)" />
     <RetentionIntroBanner />
-    <div v-if="cards.isLoading.value" :class="$style.loading">Items laden...</div>
+    <nldd-activity-indicator
+      v-if="cards.isLoading.value"
+      show-text
+      text="Items laden"
+    />
     <EmptyState v-else-if="!hasCards && !mmConnected" />
     <CardListView
       v-else
@@ -159,11 +147,3 @@ function onStepClose(reason: string) {
     />
   </PageShell>
 </template>
-
-<style module>
-.loading {
-  padding: var(--primitives-space-32);
-  color: var(--semantics-content-secondary-color);
-  text-align: center;
-}
-</style>

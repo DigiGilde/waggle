@@ -40,8 +40,15 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
     <template #nav>
       <TopNav :show-search="true" />
     </template>
+    <nldd-title :size="3" class="page-column">
+      <h1>Leeslijst</h1>
+    </nldd-title>
     <RetentionIntroBanner />
-    <div v-if="isLoading" :class="$style.loading">Items laden...</div>
+    <nldd-activity-indicator
+      v-if="isLoading"
+      show-text
+      text="Items laden"
+    />
     <CardListView
       v-else
       :cards="data?.items ?? []"
@@ -56,11 +63,3 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
     />
   </PageShell>
 </template>
-
-<style module>
-.loading {
-  padding: var(--primitives-space-32);
-  color: var(--semantics-content-secondary-color);
-  text-align: center;
-}
-</style>

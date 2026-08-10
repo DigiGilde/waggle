@@ -1,253 +1,176 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
-import { useRouter } from 'vue-router';
 
-import { useLogout } from '../../api/hooks';
-import { OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
-import { useComposer } from '../../stores/composer';
-import { useSearchOverlay } from '../../stores/searchOverlay';
-import { useShortcutHelp } from '../../stores/shortcutHelp';
-import Hint from '../hints/Hint.vue';
+import AppMenu from './AppMenu.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 
 defineProps<{
   /** Whether to include the "Zoeken" item in the dropdown. Pages without
    *  searchable content (Settings) should pass `false`. */
   showSearch?: boolean;
-  /** When true, shows a coach-mark anchored to the menu trigger. */
-  hintActive?: boolean;
 }>();
 
-const emit = defineEmits<{
-  hintClose: [reason: string];
-  /** Fires when the dropdown closes. The inbox tour waits for this before
-   *  advancing to step 2, so its coach-mark never lands behind the open menu. */
-  menuClosed: [];
-}>();
+const headerRef = ref<HTMLElement | null>(null);
+const buttonRef = ref<HTMLElement | null>(null);
+/** Where the fixed Menu button sits: level with the header row for as long as
+ *  that row is on screen - which is what keeps it clear of the status banners
+ *  above it - and parked at the top once the row has scrolled away. */
+const menuTop = ref('');
+let frame = 0;
 
-const router = useRouter();
-const overlay = useSearchOverlay();
-const composer = useComposer();
-const shortcutHelp = useShortcutHelp();
-const logout = useLogout();
-
-const triggerRef = ref<HTMLButtonElement | null>(null);
-const menuRef = ref<(HTMLElement & {
-  anchorElement: Element | null;
-  showPopover: () => void;
-  hidePopover: () => void;
-}) | null>(null);
-const open = ref(false);
-
-function toggle() {
-  const menu = menuRef.value;
-  if (!menu || !triggerRef.value) return;
-  if (open.value) {
-    menu.hidePopover();
-  } else {
-    menu.anchorElement = triggerRef.value;
-    menu.showPopover();
-  }
+function placeMenuButton() {
+  frame = 0;
+  const row = headerRef.value?.getBoundingClientRect();
+  const button = buttonRef.value?.getBoundingClientRect();
+  if (!row || !button) return;
+  const level = row.top + (row.height - button.height) / 2;
+  menuTop.value = `${Math.max(16, Math.round(level))}px`;
 }
 
-function onMenuToggle(e: Event) {
-  const ev = e as ToggleEvent;
-  open.value = ev.newState === 'open';
-  if (ev.newState !== 'open') emit('menuClosed');
+function schedulePlacement() {
+  if (frame) return;
+  frame = requestAnimationFrame(placeMenuButton);
 }
 
-function onMenuSelect(e: Event) {
-  // nldd-menu-item's `select` event has no detail; identify the clicked
-  // item via e.target (composed=true re-targets to the host).
-  const target = e.target;
-  if (!(target instanceof HTMLElement)) return;
-  const value = target.getAttribute('value');
-  if (!value) return;
-  switch (value) {
-    case 'compose':
-      composer.open();
-      break;
-    case 'inbox':
-      router.push('/');
-      break;
-    case 'leeslijst':
-      router.push('/leeslijst');
-      break;
-    case 'concepten':
-      router.push('/concept-berichten');
-      break;
-    case 'uitgaande-post':
-      router.push('/uitgaande-post');
-      break;
-    case 'notities':
-      router.push('/notities');
-      break;
-    case 'instellingen':
-      router.push('/instellingen');
-      break;
-    case 'sneltoetsen':
-      shortcutHelp.open();
-      break;
-    case 'voorwaarden':
-      router.push('/voorwaarden');
-      break;
-    case 'search':
-      overlay.open();
-      break;
-    case 'logout':
-      // Navigation happens inside the mutation's onSettled — see useLogout.
-      logout.mutate();
-      break;
-  }
-}
+let bodyResize: ResizeObserver | null = null;
 
 onMounted(() => {
-  menuRef.value?.addEventListener('toggle', onMenuToggle);
+  placeMenuButton();
+  window.addEventListener('scroll', schedulePlacement, { passive: true });
+  // The row also moves without a scroll: a status banner arrives once its
+  // query resolves and pushes everything down. Watching the body catches
+  // that, and window resizes with it.
+  bodyResize = new ResizeObserver(schedulePlacement);
+  bodyResize.observe(document.body);
 });
+
 onBeforeUnmount(() => {
-  menuRef.value?.removeEventListener('toggle', onMenuToggle);
+  window.removeEventListener('scroll', schedulePlacement);
+  bodyResize?.disconnect();
+  if (frame) cancelAnimationFrame(frame);
 });
 </script>
 
 <template>
-  <header :class="$style.header">
-    <Hint
-      :active="!!hintActive"
-      text="Het menu en zoeken"
-      supporting-text="Inbox, leeslijst, instellingen en zoeken zitten hier - of druk op / om direct te zoeken."
-      placement="bottom"
-      @close="emit('hintClose', $event)"
+  <header
+    ref="headerRef"
+    :class="['page-column', $style.header]"
+    :style="{ '--menu-top': menuTop }"
+  >
+    <RouterLink
+      to="/"
+      :class="$style.brand"
+      aria-label="Waggle, naar de inbox"
     >
-      <button
-        ref="triggerRef"
-        type="button"
-        :class="$style.trigger"
-        :aria-expanded="open"
-        aria-haspopup="menu"
-        aria-label="Waggle-menu"
-        @click="toggle"
-      >
-        <span
-          :class="$style.logo"
-          aria-hidden="true"
-        >W</span>
-        <span
-          :class="$style.wordmark"
-          aria-hidden="true"
-        >aggle</span>
-        <nldd-icon
-          name="chevron-down"
-          :class="[$style.chevron, open ? $style.chevronOpen : '']"
-          size="16"
-          aria-hidden="true"
-        />
-      </button>
-    </Hint>
-    <nldd-menu
-      ref="menuRef"
-      placement="bottom"
-      width="220px"
-      @select="onMenuSelect"
+      <span :class="$style.logo" aria-hidden="true">W</span>
+      <span :class="$style.wordmark" aria-hidden="true">aggle</span>
+    </RouterLink>
+    <nldd-button
+      ref="buttonRef"
+      variant="neutral-base"
+      text="Menu"
+      start-icon="menu"
+      :class="$style.menuButton"
     >
-      <nldd-menu-item
-        value="compose"
-        text="Nieuw bericht"
-        icon="file-text-pencil"
-      />
-      <nldd-menu-divider />
-      <nldd-menu-item
-        value="inbox"
-        text="Inbox"
-        :icon="TRACK_ICON.inbox"
-      />
-      <nldd-menu-item
-        value="leeslijst"
-        text="Leeslijst"
-        :icon="TRACK_ICON.reading_list"
-      />
-      <nldd-menu-divider />
-      <nldd-menu-item value="concepten" text="Concepten" :icon="OVERVIEW_ICON.drafts" />
-      <nldd-menu-item value="uitgaande-post" text="Uitgaande post" :icon="OVERVIEW_ICON.outbox" />
-      <nldd-menu-item value="notities" text="Notities" :icon="OVERVIEW_ICON.notes" />
-      <nldd-menu-divider />
-      <nldd-menu-item
-        v-if="showSearch"
-        value="search"
-        text="Zoeken"
-        icon="magnifier"
-      />
-      <nldd-menu-divider v-if="showSearch" />
-      <nldd-menu-item value="instellingen" text="Instellingen" icon="gear" />
-      <nldd-menu-item value="sneltoetsen" text="Sneltoetsen" icon="question-mark-circle" />
-      <nldd-menu-item value="voorwaarden" text="Voorwaarden" :icon="OVERVIEW_ICON.terms" />
-      <nldd-menu-item value="logout" text="Uitloggen" icon="square-arrow-right-top" />
-    </nldd-menu>
-    <DevUserSwitcher />
+      <AppMenu slot="popup" :show-search="showSearch" />
+    </nldd-button>
   </header>
+
+  <DevUserSwitcher />
 </template>
 
 <style module>
 .header {
+  /* Part of the page, not a bar over it: no frame, no background, and it
+     scrolls away with everything else. The column itself comes from
+     .page-column, so the row shares its gutter with the page title below. */
   display: flex;
-  justify-content: center;
   align-items: center;
-  height: var(--topnav-height);
-  box-sizing: border-box;
-  padding: 0 var(--primitives-space-24);
-  background: var(--semantics-surfaces-base-background-color);
+  justify-content: space-between;
+  gap: var(--primitives-space-16);
+  padding-block: var(--primitives-space-16);
 }
 
-.trigger {
+.brand {
   display: inline-flex;
   align-items: center;
   /* W-block flows into "aggle" as one wordmark ([W]aggle). */
-  gap: 4px;
-  background: transparent;
-  border: 0;
+  gap: var(--primitives-space-4);
   padding: 4px;
   margin: -4px;
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-color);
-  font-family: inherit;
-}
-.trigger:hover .chevron {
-  color: var(--semantics-content-color);
+  text-decoration: none;
 }
 
 .logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* NLDD's own brand bar puts the mark at 40-48px and the wordmark at
-     18-22.78px, rising with the breakpoint. Ours is a compact square rather
-     than the Rijkslogo ribbon, so this follows the ratio and not the absolute
-     size: a 32px block against the lg wordmark. */
-  width: var(--primitives-space-32);
-  height: var(--primitives-space-32);
+  /* Block and letter step up together with the wordmark, so the mark keeps
+     its proportions at every breakpoint. */
+  width: var(--primitives-space-40);
+  height: var(--primitives-space-40);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--primitives-corner-radius-sm);
-  font-size: var(--primitives-font-size-200);
+  font-size: var(--primitives-font-size-300);
   font-weight: var(--primitives-font-weight-body-bold);
   line-height: 1;
   flex-shrink: 0;
 }
 
 .wordmark {
-  /* display-4-sm: what nldd-top-navigation-bar itself uses on desktop. */
-  font-size: var(--primitives-font-size-300);
-  font-weight: var(--primitives-font-weight-body-bold);
+  /* The page title's own scale (nldd-title size 3), on NLDD's breakpoints:
+     brand and title stay the same size at every width instead of drifting
+     apart above 1008px, where the title steps up and a fixed size would not. */
+  font: var(--primitives-font-display-3-sm);
   white-space: nowrap;
   letter-spacing: -0.01em;
 }
 
-.chevron {
-  color: var(--semantics-content-secondary-color);
-  transition: transform var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-  margin-left: 2px;
+.menuButton {
+  /* In the row on small screens: the wordmark's larger type carries its
+     baseline ~3px lower than the button label, so nudge them onto one line
+     (measured on the rendered glyph lines). A relative offset, not a margin:
+     a flex row centres the margin box, so a margin only shifts by half of
+     itself. Baseline alignment is no help either - nldd-button does not
+     expose the label's baseline to the row. */
+  position: relative;
+  top: 3px;
 }
-.chevronOpen {
-  transform: rotate(180deg);
-  color: var(--semantics-content-color);
+
+@media (min-width: 641px) {
+  .header {
+    /* The button leaves the flow, so the wordmark centres on its own. */
+    justify-content: center;
+  }
+
+  .wordmark {
+    font: var(--primitives-font-display-3-md);
+  }
+
+  .menuButton {
+    position: fixed;
+    top: var(--menu-top, var(--primitives-space-16));
+    right: var(--primitives-space-16);
+    z-index: 150;
+    /* Level 2, not the level-5 overlays shadow: it lifts the button off the
+       text passing underneath without competing with the menu it opens. */
+    box-shadow: var(--primitives-box-shadows-level-2);
+    border-radius: var(--semantics-surfaces-corner-radius);
+  }
+}
+
+@media (min-width: 1008px) {
+  .wordmark {
+    font: var(--primitives-font-display-3-lg);
+  }
+
+  .logo {
+    width: var(--primitives-space-48);
+    height: var(--primitives-space-48);
+    font-size: var(--primitives-font-size-500);
+  }
 }
 </style>

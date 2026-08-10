@@ -36,7 +36,7 @@ function enable() {
 </script>
 
 <template>
-  <div v-if="show" :class="$style.wrap">
+  <div v-if="show" :class="['page-column', $style.wrap]">
     <nldd-banner
       data-test="retention-intro"
       variant="accent"
@@ -63,20 +63,7 @@ function enable() {
 </template>
 
 <style module>
-/* Same measure construction as CardListView's .body, so the banner's edges
-   line up with the card column below it. */
 .wrap {
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin-inline: auto;
-  padding: var(--primitives-space-16) var(--primitives-space-24) var(--primitives-space-8);
-}
-
-@media (max-width: 700px) {
-  .wrap { padding-inline: var(--primitives-space-12); }
-}
-
-@media (max-width: 480px) {
-  .wrap { padding-inline: var(--primitives-space-8); }
+  padding-block: var(--primitives-space-16) var(--primitives-space-8);
 }
 </style>

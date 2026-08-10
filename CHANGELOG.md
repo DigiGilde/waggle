@@ -6,6 +6,23 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Menu and page titles
+
+- The menu now sits behind a labeled "Menu" button: fixed top right on a wide
+  screen, beside the wordmark on a phone.
+- Its navigation items are real links, so cmd/ctrl-click opens a page in a new
+  tab, and the overview pages sit under an "Overzichten" group label.
+- The wordmark is a plain link to the Inbox above the page - centred on a wide
+  screen, left on a narrow one - and it scrolls away with the content.
+- Inbox, Leeslijst and Instellingen have a visible page title, and the browser
+  tab follows the page ("Inbox - Waggle").
+- Every page shares one left edge: titles, search, cards and the settings
+  sections all follow the design system's page gutter.
+- The inbox tour lost its menu step; a button that says "Menu" needs no
+  coach-mark.
+- A card moved with the keyboard now scrolls fully back into view instead of
+  stopping half under the fold.
+
 ## [v2026.8.11]
 
 ### Channel context around a saved message

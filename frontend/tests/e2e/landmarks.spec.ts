@@ -6,15 +6,14 @@ import { login } from './fixtures/login';
  * content has to sit inside a landmark. Both fired app-wide before the skip
  * link went in.
  *
- * Scoped to these two rules on purpose. A full scan still reports
- * page-has-heading-one on Inbox, Leeslijst and Instellingen (no <h1>), which is
- * a heading-structure question of its own - widen `RULES` once that is settled.
+ * page-has-heading-one joined RULES when Inbox, Leeslijst and Instellingen
+ * got their visible page titles (2026-08-10); all nine routes carry one h1.
  *
  * axe is injected with addInitScript, not addScriptTag: the app's CSP is
  * script-src 'self' and blocks an injected inline <script> (see csp-strict.spec.ts).
  */
 
-const RULES = ['landmark-one-main', 'region'];
+const RULES = ['landmark-one-main', 'region', 'page-has-heading-one'];
 
 const ROUTES = [
   '/',

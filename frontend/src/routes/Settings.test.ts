@@ -94,4 +94,12 @@ describe('Settings', () => {
     wrapper.findComponent({ name: 'PreferencesPanel' }).props('onRetry')();
     expect(prefs.mutate).not.toHaveBeenCalled();
   });
+
+  it('renders the page title as the only h1', () => {
+    mockMutations(2);
+    const wrapper = mount(Settings);
+    const h1 = wrapper.findAll('h1');
+    expect(h1.length).toBe(1);
+    expect(h1[0].text()).toBe('Instellingen');
+  });
 });

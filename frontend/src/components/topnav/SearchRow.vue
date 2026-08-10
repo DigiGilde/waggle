@@ -38,7 +38,7 @@ function onKeyDown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div v-if="overlay.isOpen.value" :class="$style.row" role="search">
+  <div v-if="overlay.isOpen.value" :class="['page-column', $style.row]" role="search">
     <div :class="$style.field">
       <nldd-icon name="magnifier" :class="$style.icon" size="16" aria-hidden="true" />
       <input
@@ -69,10 +69,7 @@ function onKeyDown(e: KeyboardEvent) {
   position: sticky;
   top: var(--topnav-height);
   z-index: 2;
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--primitives-space-8) var(--primitives-space-24);
+  padding-block: var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
 }
 
@@ -139,7 +136,4 @@ function onKeyDown(e: KeyboardEvent) {
   color: var(--semantics-content-color);
 }
 
-@media (max-width: 700px) {
-  .row { padding: var(--primitives-space-8) var(--primitives-space-12); }
-}
 </style>

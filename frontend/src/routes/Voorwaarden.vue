@@ -19,8 +19,8 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
     <template #nav>
       <TopNav :show-search="false" />
     </template>
-    <div :class="$style.body">
-      <nldd-title :size="4">
+    <div :class="['page-column', $style.body]">
+      <nldd-title :size="3">
         <h1>Voorwaarden</h1>
       </nldd-title>
       <p :class="$style.intro">
@@ -42,10 +42,7 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
 
 <style module>
 .body {
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--primitives-space-24) var(--primitives-space-16);
+  padding-block: var(--primitives-space-8) var(--primitives-space-24);
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-16);

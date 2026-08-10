@@ -40,8 +40,7 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
 vi.mock('../components/topnav/TopNav.vue', () => ({
   default: {
     name: 'TopNav',
-    props: ['showSearch', 'hintActive'],
-    emits: ['hintClose', 'menuClosed'],
+    props: ['showSearch'],
     template: '<div />',
   },
 }));
@@ -132,18 +131,10 @@ describe('Inbox tour state-machine', () => {
     } as unknown as ReturnType<typeof selectedCardComposable.useSelectedCard>);
   });
 
-  it('walks all four steps: menu(close) -> section -> actions -> row -> done', async () => {
+  it('walks the steps: section -> actions -> row', async () => {
     const wrapper = mount(Inbox);
-    const topnav = wrapper.findComponent({ name: 'TopNav' });
-    expect(topnav.props('hintActive')).toBe(true);                 // step 1
-    topnav.vm.$emit('hintClose', 'completed');
-    await wrapper.vm.$nextTick();
     const list = wrapper.findComponent({ name: 'CardListView' });
-    // Menu opened (completed) but still open -> step 2 must NOT show yet.
-    expect(list.props('sectionHintActive')).toBe(false);
-    topnav.vm.$emit('menuClosed');
-    await wrapper.vm.$nextTick();
-    // Menu closed -> step 2 appears.
+    // The tour starts at the section step; there is no menu step anymore.
     expect(list.props('sectionHintActive')).toBe(true);            // step 2
     list.vm.$emit('sectionHintClose', 'dismissed');
     await wrapper.vm.$nextTick();
@@ -155,10 +146,17 @@ describe('Inbox tour state-machine', () => {
 
   it('ignored on any step skips the whole tour', async () => {
     const wrapper = mount(Inbox);
-    wrapper.findComponent({ name: 'TopNav' }).vm.$emit('hintClose', 'ignored');
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    list.vm.$emit('sectionHintClose', 'ignored');
     await wrapper.vm.$nextTick();
-    // dismiss() called; no step active
     expect(dismiss).toHaveBeenCalledOnce();
-    expect(wrapper.findComponent({ name: 'CardListView' }).props('sectionHintActive')).toBe(false);
+    expect(list.props('actionsHintActive')).toBe(false);
+  });
+
+  it('renders the page title as the only h1', () => {
+    const wrapper = mount(Inbox);
+    const h1 = wrapper.findAll('h1');
+    expect(h1.length).toBe(1);
+    expect(h1[0].text()).toBe('Inbox');
   });
 });

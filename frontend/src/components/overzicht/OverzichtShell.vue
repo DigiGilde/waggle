@@ -21,17 +21,16 @@ withDefaults(
 </script>
 
 <template>
-  <div :class="$style.body">
-    <nldd-title :size="4">
+  <div :class="['page-column', $style.body]">
+    <nldd-title :size="3">
       <h1>{{ title }}</h1>
     </nldd-title>
 
-    <p
+    <nldd-activity-indicator
       v-if="loading"
-      :class="$style.state"
-    >
-      Bezig met laden...
-    </p>
+      show-text
+      text="Bezig met laden"
+    />
 
     <nldd-banner
       v-else-if="error"
@@ -58,19 +57,10 @@ withDefaults(
 
 <style module>
 .body {
-  width: 100%;
-  max-width: var(--content-max-width);
-  margin: 0 auto;
-  padding: var(--primitives-space-24) var(--primitives-space-16);
+  padding-block: var(--primitives-space-8) var(--primitives-space-24);
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-16);
-}
-
-.state {
-  padding: var(--primitives-space-48);
-  color: var(--semantics-content-secondary-color);
-  text-align: center;
 }
 
 .emptyState {

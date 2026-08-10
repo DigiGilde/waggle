@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
-
 // Landing page after a successful self-service account deletion.
 // Backend redirects here via the Keycloak end-session post_logout_redirect_uri.
 // No auth-guard - the user has no Waggle session anymore by definition.
@@ -10,12 +8,6 @@ import { onMounted } from 'vue';
 // untouched. Keycloak end-session is also not claimed - whether the SSO
 // session actually tears down depends on the realm's logout-confirmation
 // settings, which we cannot guarantee for ZAD.
-
-// SPA-routes don't update document.title automatically; do it here so screen
-// readers announce the new page on arrival (WCAG 2.4.2).
-onMounted(() => {
-  document.title = 'Account verwijderd - Waggle';
-});
 
 const startLogin = () => {
   window.location.href = '/api/auth/login';

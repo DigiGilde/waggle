@@ -77,7 +77,9 @@ uv run python -m devtools.dev_seed
 ```
 
 The seed gives you three dev users: **Sam** (many cards, 2 servers), **Noor**
-(few), **Alex** (empty). Switch between them in the top right of the UI.
+(few), **Alex** (empty). Switch between them via the dev corner button in
+the bottom right of the UI (person-with-gear icon; it also holds
+"Onboarding opnieuw").
 
 ### 4. Build, then start
 

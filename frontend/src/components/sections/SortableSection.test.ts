@@ -189,32 +189,56 @@ describe('SortableSection', () => {
       expect(document.activeElement).toBe(wrapper.find('[data-sortable-id="a"]').element);
     });
 
-    it('scrolls the card into view after Alt+ArrowUp', async () => {
-      const { wrapper } = mountThree();
-      const cardB = wrapper.find('[data-sortable-id="b"]').element as HTMLElement;
-      const scrollSpy = vi.fn();
-      cardB.scrollIntoView = scrollSpy;
-      cardB.focus();
+    // happy-dom lays nothing out - every rect is zero - so each of these
+    // stands in a rect for the case it is about. The move measures a frame
+    // after the DOM settles, hence the extra wait.
+    function stubRect(el: HTMLElement, top: number, height: number) {
+      el.getBoundingClientRect = () =>
+        ({ top, bottom: top + height, height }) as DOMRect;
+    }
 
-      press(cardB, 'ArrowUp', true);
-      await wrapper.vm.$nextTick();
-      await wrapper.vm.$nextTick();
+    const afterMove = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
-    });
-
-    it('scrolls the card into view after Alt+ArrowDown', async () => {
+    it('scrolls a card hanging off the bottom back into view after an Alt-move', async () => {
       const { wrapper } = mountThree();
       const cardA = wrapper.find('[data-sortable-id="a"]').element as HTMLElement;
       const scrollSpy = vi.fn();
       cardA.scrollIntoView = scrollSpy;
+      stubRect(cardA, window.innerHeight - 40, 200);
       cardA.focus();
 
       press(cardA, 'ArrowDown', true);
-      await wrapper.vm.$nextTick();
-      await wrapper.vm.$nextTick();
+      await afterMove();
 
-      expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'end' });
+    });
+
+    it('scrolls a card pushed above the fold back into view after an Alt-move', async () => {
+      const { wrapper } = mountThree();
+      const cardB = wrapper.find('[data-sortable-id="b"]').element as HTMLElement;
+      const scrollSpy = vi.fn();
+      cardB.scrollIntoView = scrollSpy;
+      stubRect(cardB, -50, 200);
+      cardB.focus();
+
+      press(cardB, 'ArrowUp', true);
+      await afterMove();
+
+      expect(scrollSpy).toHaveBeenCalledWith({ block: 'start' });
+    });
+
+    it('leaves a card that is already fully in view where it is', async () => {
+      const { wrapper } = mountThree();
+      const cardB = wrapper.find('[data-sortable-id="b"]').element as HTMLElement;
+      const scrollSpy = vi.fn();
+      cardB.scrollIntoView = scrollSpy;
+      stubRect(cardB, 100, 200);
+      cardB.focus();
+
+      press(cardB, 'ArrowUp', true);
+      await afterMove();
+
+      expect(scrollSpy).not.toHaveBeenCalled();
     });
 
     it('restores focus with preventScroll so the focus call cannot also scroll the page', async () => {

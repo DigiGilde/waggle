@@ -13,14 +13,12 @@ const STORAGE_KEY = 'waggle.devUser';
 const devBuild = import.meta.env.DEV || import.meta.env.VITE_DEV_LOGIN === '1';
 
 const users = ref<DevUser[]>([]);
-const switching = ref(false);
-const resetting = ref(false);
+const busy = ref(false);
 const activeKey = ref<string>('');
 
-const currentLabel = computed(() => {
-  const match = users.value.find((u) => u.key === activeKey.value);
-  return match ? `dev: ${match.name}` : 'dev: gebruiker';
-});
+const currentName = computed(
+  () => users.value.find((u) => u.key === activeKey.value)?.name ?? 'gebruiker',
+);
 
 onMounted(async () => {
   if (!devBuild) return;
@@ -40,11 +38,9 @@ onMounted(async () => {
   }
 });
 
-async function onChange(e: Event) {
-  const select = e.target as HTMLSelectElement;
-  const key = select.value;
-  if (!key) return;
-  switching.value = true;
+async function selectUser(key: string) {
+  if (!key || key === activeKey.value || busy.value) return;
+  busy.value = true;
   try {
     await switchDevUser(key);
     try {
@@ -54,86 +50,76 @@ async function onChange(e: Event) {
     }
     window.location.reload();
   } catch {
-    switching.value = false;
-    select.value = '';
+    busy.value = false;
   }
 }
 
-async function onResetOnboarding() {
-  resetting.value = true;
+async function resetOnboarding() {
+  if (busy.value) return;
+  busy.value = true;
   try {
     await Promise.all([resetOnboardingHints(), resetDevTerms()]);
     window.location.reload();
   } catch {
-    resetting.value = false;
+    busy.value = false;
   }
+}
+
+function onMenuSelect(e: Event) {
+  // nldd-menu-item's `select` event has no detail; identify the clicked
+  // item via e.target (composed=true re-targets to the host).
+  const target = e.target;
+  if (!(target instanceof HTMLElement)) return;
+  const value = target.getAttribute('value');
+  if (!value) return;
+  if (value === 'reset') {
+    resetOnboarding();
+    return;
+  }
+  selectUser(value);
 }
 </script>
 
 <template>
   <div v-if="users.length" :class="$style.wrap">
-    <select
-      :class="$style.devSelect"
-      :disabled="switching"
-      aria-label="Wissel van dev-gebruiker"
-      @change="onChange"
+    <nldd-icon-button
+      icon="person-badge-gear"
+      :accessible-label="`Dev-menu (${currentName})`"
+      :disabled="busy || undefined"
     >
-      <option value="">{{ currentLabel }}</option>
-      <option v-for="u in users" :key="u.key" :value="u.key">{{ u.name }}</option>
-    </select>
-    <nldd-tooltip text="Wist je geziene onboarding-hints zodat ze opnieuw verschijnen">
-      <button
-        type="button"
-        :class="$style.devButton"
-        :disabled="resetting"
-        @click="onResetOnboarding"
+      <nldd-menu
+        slot="popup"
+        placement="top-end"
+        @select="onMenuSelect"
       >
-        Onboarding opnieuw
-      </button>
-    </nldd-tooltip>
+        <nldd-menu-group text="Dev-gebruiker">
+          <nldd-menu-item
+            v-for="u in users"
+            :key="u.key"
+            type="radio"
+            :value="u.key"
+            :text="u.name"
+            :selected="u.key === activeKey || undefined"
+          />
+        </nldd-menu-group>
+        <nldd-menu-divider />
+        <nldd-menu-item
+          value="reset"
+          text="Onboarding opnieuw"
+        />
+      </nldd-menu>
+    </nldd-icon-button>
   </div>
 </template>
 
 <style module>
 .wrap {
-  position: absolute;
-  right: var(--primitives-space-24);
-  top: 50%;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-}
-
-.devSelect {
-  width: auto;
-  font-family: inherit;
-  font-size: var(--primitives-font-size-80);
-  font-weight: var(--primitives-font-weight-body-medium);
-  color: var(--color-primary-fg);
-  background-color: var(--semantics-links-color);
-  border: 0;
-  border-radius: var(--primitives-corner-radius-xs);
-  padding: 4px var(--primitives-space-8);
-  cursor: pointer;
-}
-.devSelect:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
-.devButton {
-  font-family: inherit;
-  font-size: var(--primitives-font-size-80);
-  font-weight: var(--primitives-font-weight-body-medium);
-  color: var(--color-primary-fg);
-  background-color: var(--semantics-links-color);
-  border: 0;
-  border-radius: var(--primitives-corner-radius-xs);
-  padding: 4px var(--primitives-space-8);
-}
-.devButton:disabled {
-  opacity: 0.6;
-  cursor: progress;
+  /* Dev-only corner button: out of the header so it can never cover the
+     brand or menu on narrow screens. Shares the corner with the toast
+     stack (z-index 200); a toast briefly covering this button is fine. */
+  position: fixed;
+  right: var(--primitives-space-16);
+  bottom: var(--primitives-space-16);
+  z-index: 150;
 }
 </style>

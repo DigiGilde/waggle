@@ -165,7 +165,17 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
   await nextTick();
   const card = containerRef.value?.querySelector<HTMLElement>(`[data-sortable-id="${CSS.escape(id)}"]`);
   if (!card) return;
-  card.scrollIntoView({ block: 'nearest' });
+  // `nearest` alone is not enough: it does nothing at all once any part of the
+  // card is on screen, so a card hanging half off the bottom stays there.
+  // Align the clipped edge instead, and leave a fully visible card alone.
+  // Measured a frame later: right after nextTick the moved row has not been
+  // laid out yet, and a stale box reads as "already visible".
+  requestAnimationFrame(() => {
+    if (!card.isConnected) return;
+    const box = card.getBoundingClientRect();
+    if (box.top < 0) card.scrollIntoView({ block: 'start' });
+    else if (box.bottom > window.innerHeight) card.scrollIntoView({ block: 'end' });
+  });
 
   // Only reclaim focus if it was actually lost - never steal it from
   // something the move itself triggered (e.g. a modal).
@@ -284,6 +294,13 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-8);
+}
+
+/* Keyboard moves scroll a card back into view; land it a little inside the
+   edge rather than flush against it, and clear of the floating Menu button
+   at the top. */
+.list > li {
+  scroll-margin-block: var(--primitives-space-64) var(--primitives-space-16);
 }
 
 /* No text-selection of cards under an active drag. */
