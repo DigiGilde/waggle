@@ -387,17 +387,23 @@ export function useMarkHintSeen() {
   });
 }
 
-export function useThread(cardId: string, enabled: boolean): UseQueryReturnType<ThreadResponse, Error> {
+// cardId/enabled are getters, not plain values: the card-details modal keeps
+// the same component instance while stepping with j/k, so a captured-once id
+// would keep fetching the previous card's thread.
+export function useThread(
+  cardId: () => string,
+  enabled: () => boolean,
+): UseQueryReturnType<ThreadResponse, Error> {
   // Thread endpoint is expensive (4 MM API calls). Within 5 min we reuse the
   // cache so reopening the modal is fast; gcTime: Infinity so data does not
   // disappear while the app is open.
-  return useQuery({
-    queryKey: qk.thread(cardId),
-    queryFn: () => api.get<ThreadResponse>(`/api/mm/thread/${cardId}`),
-    enabled,
+  return useQuery(() => ({
+    queryKey: qk.thread(cardId()),
+    queryFn: () => api.get<ThreadResponse>(`/api/mm/thread/${cardId()}`),
+    enabled: enabled(),
     staleTime: 5 * 60_000,
     gcTime: Infinity,
-  });
+  }));
 }
 
 type ContextPageParam = { dir: 'initial' } | { dir: 'before' | 'after'; cursor: string };

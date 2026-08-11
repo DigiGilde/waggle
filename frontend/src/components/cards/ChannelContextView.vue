@@ -99,7 +99,7 @@ const {
   isError: threadIsError,
   isPaused: threadIsPaused,
   refetch: refetchThread,
-} = useThread(props.cardId, wantsThread);
+} = useThread(() => props.cardId, () => wantsThread);
 const thread = computed(() => (wantsThread ? (threadData.value ?? null) : null));
 // In thread mode the thread is the whole panel, so its failure is the panel's.
 const threadFailed = computed(() => !threadMode.value && wantsThread && threadIsError.value);

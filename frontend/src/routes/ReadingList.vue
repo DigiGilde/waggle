@@ -52,6 +52,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
       v-if="selected"
       :card="selected"
       @close="closeCard"
+      @step="openCard"
     />
   </PageShell>
 </template>

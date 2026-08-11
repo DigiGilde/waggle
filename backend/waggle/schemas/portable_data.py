@@ -51,6 +51,9 @@ class SettingsRecord(BaseModel):
     sync_interval_seconds: int = Field(ge=60, le=3600)
     theme: Theme
     open_links_in_desktop_app: bool
+    # Default True matches the column default, so a bundle exported before this
+    # field existed imports as "shortcuts on" rather than silently off.
+    shortcuts_enabled: bool = True
 
 
 class OutgoingPostRecord(BaseModel):

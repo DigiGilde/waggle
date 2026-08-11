@@ -104,6 +104,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
         sync_interval_seconds=settings_row.sync_interval_seconds,
         theme=settings_row.theme,
         open_links_in_desktop_app=settings_row.open_links_in_desktop_app,
+        shortcuts_enabled=settings_row.shortcuts_enabled,
     )
 
     return PlainBundle(

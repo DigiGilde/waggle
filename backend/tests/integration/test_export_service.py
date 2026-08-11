@@ -84,6 +84,7 @@ async def test_build_bundle_settings_reflects_current_values(session, user_id) -
             sync_interval_seconds=600,
             theme="dark",
             open_links_in_desktop_app=True,
+            shortcuts_enabled=False,
         )
     )
     await session.commit()
@@ -92,6 +93,7 @@ async def test_build_bundle_settings_reflects_current_values(session, user_id) -
     assert bundle.data.settings.sync_interval_seconds == 600
     assert bundle.data.settings.theme == "dark"
     assert bundle.data.settings.open_links_in_desktop_app is True
+    assert bundle.data.settings.shortcuts_enabled is False
 
 
 async def test_build_bundle_exported_at_is_recent_utc(session, user_id) -> None:

@@ -155,6 +155,7 @@ function onStepClose(reason: string) {
       :tour-step="tourRunning ? tourStep : undefined"
       @close="closeCard"
       @tour-close="onStepClose"
+      @step="openCard"
     />
   </PageShell>
 </template>

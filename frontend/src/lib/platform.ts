@@ -19,6 +19,11 @@ export function modifierKey(): '⌘' | 'Ctrl' {
   return isMacPlatform() ? '⌘' : 'Ctrl';
 }
 
+/** Option on Apple platforms, Alt on Windows and Linux. */
+export function altKey(): '⌥' | 'Alt' {
+  return isMacPlatform() ? '⌥' : 'Alt';
+}
+
 /**
  * Touch as the primary input, so naming a key combination would be advice the
  * user cannot act on. Same media query nldd-tooltip uses to suppress itself,

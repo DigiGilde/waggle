@@ -1,0 +1,231 @@
+// Central shortcut registry: single source of truth for both the document-level
+// keydown dispatcher and the `?` help dialog (ShortcutHelp.vue), so a binding
+// and its documentation cannot drift apart - same philosophy as cardIcons.ts.
+//
+// Deliberately NOT routed through here: structural, focus-bound navigation
+// (arrows/Home/End/Tab/Enter in useCardKeyboardNav, Alt+arrow reordering in
+// SortableSection, autocomplete and popover keys). Those satisfy WCAG 2.1.4 via
+// the focus exemption and stay where they are; they appear here as helpOnly
+// rows.
+import type { Router } from 'vue-router';
+
+import { runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack } from './cardActionBridge';
+import { isEditableTarget } from './editableTarget';
+import { altKey, modifierKey } from './platform';
+import { undoLatest } from './statusToast';
+import { focusFirstCardColdStart } from '../composables/useCardKeyboardNav';
+import { useBoolLocalStorage } from '../composables/useBoolLocalStorage';
+import { useComposer } from '../stores/composer';
+import { isOverlayOpen } from '../stores/overlayHost';
+import { useSearchOverlay } from '../stores/searchOverlay';
+import { useShortcutHelp } from '../stores/shortcutHelp';
+
+export type ShortcutGroup = 'algemeen' | 'navigatie' | 'lijst' | 'kaart' | 'editor';
+
+export interface ShortcutContext {
+  router: Router;
+}
+
+export interface ShortcutDef {
+  /** `event.key` values that trigger this entry; for helpOnly rows: display strings. */
+  keys: string[];
+  /**
+   * For a row with more than one way to press it, where each way is itself a
+   * combo: e.g. Alt+ArrowUp or Alt+K. Keys within a group join with the row's
+   * own `relation` separator ("+" for a combo); groups join with "of", the
+   * same word used for a plain alias. Takes over rendering from `keys` when
+   * set - `keys` still needs a value for the type, but is unused.
+   */
+  keyGroups?: string[][];
+  /** Two-step chord: press the prefix first, then one of `keys`. */
+  chord?: 'g';
+  /**
+   * How multiple `keys` relate, for the help dialog to render. 'alias' =
+   * either key does it (j/arrow, k/arrow, Home/End); 'combo' = press
+   * together (Cmd+Enter, Alt+ArrowUp). Irrelevant when `keys` has one entry;
+   * a chord's own prefix->key relation is sequential and shown via `chord`.
+   * Also the separator used within each group when `keyGroups` is set.
+   */
+  relation?: 'alias' | 'combo';
+  label: string;
+  group: ShortcutGroup;
+  /** Documented in the help dialog only; the binding lives elsewhere. */
+  helpOnly?: boolean;
+  /** Return false when the shortcut does not apply here (event not consumed). */
+  run?: (ctx: ShortcutContext) => boolean | void;
+}
+
+// WCAG 2.1.4 kill switch for character-key shortcuts. Persisted locally so a
+// reload never flashes the shortcuts back on for someone who turned them off;
+// App.vue syncs it from the backend setting once that resolves (source of truth).
+const [shortcutsEnabled] = useBoolLocalStorage('waggle-shortcuts-enabled', true);
+export { shortcutsEnabled };
+
+export function setShortcutsEnabled(v: boolean): void {
+  shortcutsEnabled.value = v;
+}
+
+export const CHORD_TIMEOUT_MS = 1500;
+
+// A bare ASCII letter/digit or '/' or '?' - what the character-key dispatcher
+// matches on `event.key`. Named keys ('Enter', 'Home') and symbols outside
+// this set ('↓', '⌘') are never gated by shortcutsEnabled.
+const PLAIN_KEY_RE = /^[a-z0-9/?]$/i;
+
+/**
+ * True when a row only works through the character-key dispatcher, so
+ * shortcutsEnabled=false kills it entirely: a chord (its prefix is always a
+ * letter), or every one of its `keys` a bare letter/digit with no structural
+ * or modifier alternative. A combo or keyGroups row always carries a modifier
+ * key, and an alias row is alive as long as one of its keys is a named key
+ * (e.g. '↓' aliasing 'j') - the row still works, just not via that alias.
+ */
+export function isLetterGated(s: ShortcutDef): boolean {
+  if (s.chord) return true;
+  if (s.keyGroups || s.relation === 'combo') return false;
+  return s.keys.length > 0 && s.keys.every((k) => PLAIN_KEY_RE.test(k));
+}
+
+function goTo(name: string) {
+  return (ctx: ShortcutContext) => {
+    void ctx.router.push({ name });
+  };
+}
+
+/** Open the focused card's own "Open in Mattermost" link (see CardRow.vue). */
+function openFocusedCardInMattermost(): boolean | void {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) return false;
+  const card = active.closest('[data-card-id]');
+  const href = card?.querySelector('[data-mm-open]')?.getAttribute('href');
+  if (!href) return false;
+  if (href.startsWith('mattermost:')) window.location.assign(href);
+  else window.open(href, '_blank', 'noopener,noreferrer');
+}
+
+export const SHORTCUTS: ShortcutDef[] = [
+  // -- algemeen --------------------------------------------------------------
+  { keys: ['/'], label: 'Zoeken', group: 'algemeen', run: () => { useSearchOverlay().open(); } },
+  { keys: ['c'], label: 'Nieuw bericht opstellen', group: 'algemeen', run: () => { useComposer().open(); } },
+  { keys: ['?'], label: 'Deze sneltoetsen tonen', group: 'algemeen', run: () => { useShortcutHelp().open(); } },
+  { keys: ['z'], label: 'Laatste statuswijziging ongedaan maken', group: 'algemeen', run: () => undoLatest() },
+  { keys: ['Esc'], label: 'Sluiten', group: 'algemeen', helpOnly: true },
+  // -- navigatie (g-chords) --------------------------------------------------
+  { keys: ['i'], chord: 'g', label: 'Naar Inbox', group: 'navigatie', run: goTo('inbox') },
+  { keys: ['l'], chord: 'g', label: 'Naar Leeslijst', group: 'navigatie', run: goTo('reading-list') },
+  { keys: ['c'], chord: 'g', label: 'Naar Concepten', group: 'navigatie', run: goTo('drafts') },
+  { keys: ['u'], chord: 'g', label: 'Naar Uitgaande post', group: 'navigatie', run: goTo('outbox') },
+  { keys: ['n'], chord: 'g', label: 'Naar Notities', group: 'navigatie', run: goTo('notes') },
+  { keys: ['s'], chord: 'g', label: 'Naar Instellingen', group: 'navigatie', run: goTo('settings') },
+  // -- kaartenlijst ----------------------------------------------------------
+  { keys: ['m'], label: 'Openen in Mattermost', group: 'lijst', run: openFocusedCardInMattermost },
+  { keys: ['v'], label: 'Voltooien / als gelezen markeren', group: 'lijst', run: () => runAction('v') },
+  { keys: ['d'], label: 'Naar doe nu / nog te lezen', group: 'lijst', run: () => runAction('d') },
+  { keys: ['l'], label: 'Naar backlog', group: 'lijst', run: () => runAction('l') },
+  { keys: ['b'], label: 'Bubble up plannen', group: 'lijst', run: () => runOpenBubblePopover() },
+  { keys: ['w'], label: 'Verplaats naar andere lijst', group: 'lijst', run: () => runSwitchTrack() },
+  { keys: ['r'], label: 'Beantwoorden', group: 'lijst', run: () => runOpenForReply() },
+  { keys: ['↓', 'j'], relation: 'alias', label: 'Volgende kaart', group: 'lijst', helpOnly: true },
+  { keys: ['↑', 'k'], relation: 'alias', label: 'Vorige kaart', group: 'lijst', helpOnly: true },
+  { keys: ['Home', 'End'], relation: 'alias', label: 'Eerste/laatste kaart van de sectie', group: 'lijst', helpOnly: true },
+  { keys: ['Enter'], label: 'Kaart openen', group: 'lijst', helpOnly: true },
+  {
+    keys: [],
+    keyGroups: [[altKey(), '↑'], [altKey(), 'k']],
+    relation: 'combo',
+    label: 'Kaart omhoog verplaatsen',
+    group: 'lijst',
+    helpOnly: true,
+  },
+  {
+    keys: [],
+    keyGroups: [[altKey(), '↓'], [altKey(), 'j']],
+    relation: 'combo',
+    label: 'Kaart omlaag verplaatsen',
+    group: 'lijst',
+    helpOnly: true,
+  },
+  // -- geopende kaart ---------------------------------------------------------
+  // Bound in CardDetailsModal.vue, not through the runtime dispatcher below (it
+  // refuses while the modal is open) - these rows are helpOnly documentation of
+  // that component's own listener.
+  { keys: ['j'], label: 'Volgende kaart (blijft open)', group: 'kaart', helpOnly: true },
+  { keys: ['k'], label: 'Vorige kaart (blijft open)', group: 'kaart', helpOnly: true },
+  { keys: ['v'], label: 'Voltooien / als gelezen markeren, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { keys: ['l'], label: 'Naar backlog, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { keys: ['w'], label: 'Verplaats naar andere lijst, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { keys: ['d'], label: 'Naar doe nu / nog te lezen (blijft op deze kaart)', group: 'kaart', helpOnly: true },
+  { keys: ['b'], label: 'Bubble up plannen, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { keys: ['r'], label: 'Cursor in antwoordveld zetten', group: 'kaart', helpOnly: true },
+  // -- opstellen en bewerken -------------------------------------------------
+  { keys: [modifierKey(), 'Enter'], relation: 'combo', label: 'Bericht verzenden', group: 'editor', helpOnly: true },
+  {
+    keys: [modifierKey(), 'Shift', 'Enter'],
+    relation: 'combo',
+    label: 'Bericht inplannen',
+    group: 'editor',
+    helpOnly: true,
+  },
+  { keys: [modifierKey(), 'K'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
+];
+
+// j/k cold-start: focuses the first card when nothing inside the list has
+// focus yet. Not in SHORTCUTS - the helpOnly j/k rows above already document
+// list navigation, and this is only the entry point into it, not a new
+// binding. Returns false (via focusFirstCardColdStart) when a card already
+// has focus, leaving that keydown to the container's own listener.
+const COLD_START: ShortcutDef[] = [
+  { keys: ['j'], label: '', group: 'lijst', run: focusFirstCardColdStart },
+  { keys: ['k'], label: '', group: 'lijst', run: focusFirstCardColdStart },
+];
+
+const runtime = [...SHORTCUTS.filter((s) => !s.helpOnly && s.run), ...COLD_START];
+
+/**
+ * One document-level keydown handler for every character-key shortcut.
+ * Guards, in order: modifiers, editable target (shadow-DOM-safe), open modal,
+ * the shortcuts_enabled setting, then chord state, then plain keys.
+ */
+export function createShortcutDispatcher(ctx: ShortcutContext): (e: KeyboardEvent) => void {
+  let chordPending = false;
+  let chordTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function clearChord() {
+    chordPending = false;
+    if (chordTimer !== undefined) clearTimeout(chordTimer);
+  }
+
+  return (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isEditableTarget(e)) {
+      clearChord();
+      return;
+    }
+    if (isOverlayOpen()) {
+      clearChord();
+      return;
+    }
+    if (!shortcutsEnabled.value) return;
+
+    if (chordPending) {
+      clearChord();
+      const def = runtime.find((s) => s.chord === 'g' && s.keys.includes(e.key));
+      // An unknown second key cancels the chord AND swallows nothing else:
+      // "g then c" must never fall through to plain "c" (compose).
+      if (def && def.run!(ctx) !== false) e.preventDefault();
+      return;
+    }
+
+    if (e.key === 'g') {
+      chordPending = true;
+      chordTimer = setTimeout(() => {
+        chordPending = false;
+      }, CHORD_TIMEOUT_MS);
+      e.preventDefault();
+      return;
+    }
+
+    const def = runtime.find((s) => !s.chord && s.keys.includes(e.key));
+    if (def && def.run!(ctx) !== false) e.preventDefault();
+  };
+}

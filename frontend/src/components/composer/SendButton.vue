@@ -46,6 +46,14 @@ function onChevronClick() {
   showMenu.value = !showMenu.value;
 }
 
+// Ctrl/Cmd+Shift+Enter in the editor (MessageEditor's `schedule` emit) opens
+// the same popover the chevron does, under the same guard.
+function openSchedule() {
+  if (props.disabled || props.scheduleDisabledReason) return;
+  showMenu.value = true;
+}
+defineExpose({ openSchedule });
+
 function handleSchedule(args: {
   iso: string;
   abortOnThreadChange: boolean;

@@ -64,6 +64,11 @@ class SettingsRow(Base):
     open_links_in_desktop_app: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="0"
     )
+    # WCAG 2.1.4: single-character shortcuts can be switched off; structural
+    # keys (arrows, Tab, Esc) are not gated by this.
+    shortcuts_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="1"
+    )
     # Reassign a new list to mutate: SQLAlchemy does not track in-place changes to
     # a JSON column, so .append() is silently lost.
     hints_seen: Mapped[list[str]] = mapped_column(

@@ -28,22 +28,33 @@ function writePref(cardId: string, value: boolean): void {
  * Notes are hidden unless the card already has note content; once the user
  * toggles the section, the choice is stored in LocalStorage and overrides the
  * default the next time the modal opens for that card.
+ *
+ * Getters, not plain values: the modal keeps the same component instance
+ * while stepping through a section with j/k, so a captured-once cardId would
+ * keep reading/writing the previous card's preference.
  */
 export function useCardSectionVisibility(
-  cardId: string,
-  hasNotes: boolean,
+  cardId: () => string,
+  hasNotes: () => boolean,
 ): {
   showNotes: Ref<boolean>;
   toggleNotes: () => void;
 } {
-  const showNotes = ref(readPref(cardId) ?? hasNotes);
+  let activeId = cardId();
+  const showNotes = ref(readPref(activeId) ?? hasNotes());
 
-  watch(showNotes, (v) => writePref(cardId, v));
+  // Re-reading the (possibly absent) stored preference on a card change is not
+  // a user choice, so it must not persist - only toggleNotes below writes.
+  watch(cardId, (id) => {
+    activeId = id;
+    showNotes.value = readPref(id) ?? hasNotes();
+  });
 
   return {
     showNotes,
     toggleNotes: () => {
       showNotes.value = !showNotes.value;
+      writePref(activeId, showNotes.value);
     },
   };
 }

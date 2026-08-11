@@ -116,6 +116,29 @@ describe('Toast', () => {
     expect(onDismiss).not.toHaveBeenCalled();
   });
 
+  it('restarts the countdown animation when the toast is replaced (same id, single slot)', async () => {
+    const wrapper = mount(Toast, {
+      props: {
+        toast: { id: 'status-undo', message: 'Naar doe nu', durationMs: 5000 },
+        onDismiss: vi.fn(),
+      },
+    });
+
+    const fill = wrapper.find('[class*="countdownFill"]').element as HTMLElement;
+    // The restart forces a reflow (read offsetWidth between animation:none
+    // and animation:'') - that read is the proof the shrink keyframe
+    // actually restarts rather than continuing wherever it was.
+    const offsetWidthSpy = vi.spyOn(fill, 'offsetWidth', 'get').mockReturnValue(0);
+
+    await wrapper.setProps({
+      toast: { id: 'status-undo', message: 'Naar leeslijst', durationMs: 5000 },
+    });
+
+    // Same DOM node - proves the single-slot toast wasn't remounted, only updated.
+    expect(wrapper.find('[class*="countdownFill"]').element).toBe(fill);
+    expect(offsetWidthSpy).toHaveBeenCalled();
+  });
+
   it('clicking action cancels the auto-dismiss timer', async () => {
     const onAction = vi.fn();
     const onDismiss = vi.fn();

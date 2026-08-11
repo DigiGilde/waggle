@@ -60,7 +60,14 @@ function onDocPointer(e: Event) {
   showLevels.value = false;
 }
 function onDocKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') showLevels.value = false;
+  if (e.key !== 'Escape' || !showLevels.value) return;
+  // Consume the keypress entirely: preventDefault stops the browser's native
+  // "Esc closes the topmost <dialog>" default action (this menu usually lives
+  // inside CardDetailsModal), stopPropagation stops it reaching ancestor
+  // listeners (e.g. the modal's own Escape handler).
+  e.preventDefault();
+  e.stopPropagation();
+  showLevels.value = false;
 }
 
 function addListeners() {

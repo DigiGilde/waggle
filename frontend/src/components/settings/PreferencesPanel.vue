@@ -3,6 +3,7 @@ import { ref, toRef, watch } from 'vue';
 
 import type { Settings } from '../../types/api';
 import { useDelayedFlag } from '../../composables/useDelayedFlag';
+import { setShortcutsEnabled } from '../../lib/shortcuts';
 import { useTheme } from '../../stores/theme';
 import SaveStatus from './SaveStatus.vue';
 
@@ -21,7 +22,7 @@ const { setTheme } = useTheme();
 const showSaving = useDelayedFlag(toRef(props, 'pending'));
 
 // Which field the running save belongs to, so the notice can sit beside it.
-type FieldKey = 'sync' | 'theme' | 'links';
+type FieldKey = 'sync' | 'theme' | 'links' | 'shortcuts';
 const savingField = ref<FieldKey | null>(null);
 
 function busyOn(field: FieldKey) {
@@ -31,10 +32,13 @@ function pausedOn(field: FieldKey) {
   return props.paused && savingField.value === field;
 }
 
-// saveTheme applies the theme before the PUT resolves. props.value only advances
-// on a successful PUT, so it still holds the server-side theme after a failure.
+// saveTheme/saveShortcutsEnabled apply before the PUT resolves. props.value only
+// advances on a successful PUT, so it still holds the server-side value after a failure.
 watch(() => props.failed, (failed) => {
-  if (failed) setTheme(props.value.theme);
+  if (failed) {
+    setTheme(props.value.theme);
+    setShortcutsEnabled(props.value.shortcuts_enabled);
+  }
 });
 
 const INTERVAL_OPTIONS = [
@@ -67,6 +71,14 @@ function saveOpenLinksInDesktopApp(e: Event) {
   const val = readEventValue(e);
   savingField.value = 'links';
   props.onChange({ open_links_in_desktop_app: val === 'app' });
+}
+
+function saveShortcutsEnabled(e: Event) {
+  const ce = e as CustomEvent<{ checked: boolean }>;
+  const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? true;
+  savingField.value = 'shortcuts';
+  props.onChange({ shortcuts_enabled: checked });
+  setShortcutsEnabled(checked);
 }
 </script>
 
@@ -143,6 +155,18 @@ function saveOpenLinksInDesktopApp(e: Event) {
       </nldd-radio-button-group>
       <SaveStatus :busy="busyOn('links')" :paused="pausedOn('links')" />
       <nldd-form-field-help-text>Bij "desktop-app" openen team-, kanaal- en bericht-links direct in de Mattermost-app. Dit vereist een geinstalleerde desktop-app. Zonder app kunnen links niet worden geopend.</nldd-form-field-help-text>
+    </nldd-form-field>
+
+    <!-- No label on the form-field: nldd-checkbox-field renders its own. -->
+    <nldd-form-field>
+      <nldd-checkbox-field
+        :key="`shortcuts-${value.shortcuts_enabled}`"
+        label="Sneltoetsen met lettertoetsen"
+        :checked="value.shortcuts_enabled || undefined"
+        @change="saveShortcutsEnabled"
+      />
+      <SaveStatus :busy="busyOn('shortcuts')" :paused="pausedOn('shortcuts')" />
+      <nldd-form-field-help-text>Losse letters zoals j, k en g-combinaties. Pijltjes, Tab, Enter en Esc werken altijd. Het overzicht staat onder Sneltoetsen in het menu.</nldd-form-field-help-text>
     </nldd-form-field>
 
     <!-- The button is the point: this panel saves on change, so re-picking the

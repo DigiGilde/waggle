@@ -360,11 +360,6 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
   color: var(--semantics-links-color);
 }
 
-.openBtn:focus-visible {
-  outline: 2px solid var(--semantics-links-color);
-  outline-offset: 2px;
-}
-
 .openFallback {
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);

@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import type { Card } from '../../types/api';
+import type { CardActionKeySpec } from '../../lib/cardActionBridge';
+import { registerCardActionRunner, unregisterCardActionRunner } from '../../lib/cardActionBridge';
+import { requestReplyFocus } from '../../stores/replyFocus';
 import { STAGE_ICON } from '../../lib/cardIcons';
 import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
 } from '../../api/hooks';
 import { renderSafeMarkdown } from '../../lib/markdown';
+import { showStatusToast } from '../../lib/statusToast';
 import { useAccountBadge } from '../../composables/useAccountBadge';
+import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
@@ -157,6 +162,174 @@ function buildCtx(): CardRowActionCtx {
 }
 
 // ---------------------------------------------------------------------------
+// Keyboard action bridge (cardActionBridge.ts): while this row holds focus
+// it is the one card a letter shortcut like `v` can act on.
+// ---------------------------------------------------------------------------
+
+interface CardActionSnapshot {
+  started_at: string | null;
+  completed_at: string | null;
+  bubble_up_at: string | null;
+  viewed_at: string | null;
+}
+
+// Every status change gets a 5s undo toast (statusToast.ts) so 'z' always has
+// something to undo. 'complete' and unread-to-read 'toggle-read' already
+// schedule one via cleanupToast (cardListConfig.ts); a second here would
+// overwrite it - there is only one status-toast slot. `before` snapshots the
+// fields BEFORE `action.run()` mutates them, so undo restores exact values.
+function showCardActionToast(actionKey: string, wasRead: boolean, before: CardActionSnapshot): void {
+  const id = props.card.id;
+  const restore = (fields: Partial<CardActionSnapshot>) => patch.mutate({ id, ...fields });
+  switch (actionKey) {
+    case 'complete':
+      return;
+    case 'toggle-read':
+      if (!wasRead) return; // unread -> read: cleanupToast already showed one
+      showStatusToast({ message: 'Naar nog te lezen', undo: () => restore({ completed_at: before.completed_at }) });
+      return;
+    case 'to-doe-nu':
+      showStatusToast({
+        message: 'Naar doe nu',
+        undo: () => restore({
+          started_at: before.started_at,
+          completed_at: before.completed_at,
+          bubble_up_at: before.bubble_up_at,
+        }),
+      });
+      return;
+    case 'pop-bubble':
+      showStatusToast({ message: 'Naar nog te lezen', undo: () => restore({ bubble_up_at: before.bubble_up_at }) });
+      return;
+    case 'to-backlog-new':
+      // mark-viewed has no reverse endpoint, but the patch endpoint's
+      // viewed_at is tri-state: an explicit null resets the card to Nieuw
+      // (see CardPatch in the backend schema).
+      showStatusToast({ message: 'Naar backlog', undo: () => restore({ viewed_at: before.viewed_at }) });
+      return;
+    case 'to-backlog-other':
+      showStatusToast({
+        message: 'Naar backlog',
+        undo: () => restore({
+          started_at: before.started_at,
+          completed_at: before.completed_at,
+          bubble_up_at: before.bubble_up_at,
+        }),
+      });
+      return;
+  }
+}
+
+function runCardAction(actionKeys: readonly CardActionKeySpec[]): boolean {
+  // The demo card's actions are `inert` in the template (see isDemo below);
+  // match that here so a shortcut can't do what a click can't.
+  if (isDemo.value) return false;
+  const ctx = buildCtx();
+  const action = props.config.quickActions.find((a) => {
+    const spec = actionKeys.find((s) => s.key === a.key);
+    return spec && a.show(ctx) && (!spec.guard || spec.guard(ctx.buckets));
+  });
+  if (!action || action.disabled(ctx)) return false;
+  const before: CardActionSnapshot = {
+    started_at: props.card.started_at,
+    completed_at: props.card.completed_at,
+    bubble_up_at: props.card.bubble_up_at,
+    viewed_at: props.card.viewed_at,
+  };
+  const wasRead = ctx.buckets.isRead;
+  action.run(ctx);
+  showCardActionToast(action.key, wasRead, before);
+  // The action usually moves this card out of the section it's in.
+  focusAdjacentCard(props.card.id);
+  return true;
+}
+
+// 'b': opens the same popover the card's own "Bubble up..." button opens.
+// BubbleMenuButton.open() never touches focus, and TimePresetPicker's
+// useFocusTrap snapshots document.activeElement on mount - the row, since
+// this runs from its keydown handler - so Escape returns focus to the row,
+// not to the never-focused trigger button.
+const bubbleMenuRef = ref<InstanceType<typeof BubbleMenuButton> | null>(null);
+
+function openBubblePopover(): boolean {
+  if (isDemo.value) return false;
+  if (!bubbleMenuRef.value) return false;
+  bubbleMenuRef.value.open();
+  // No mutation, no toast, no focus advance: the popover owns the
+  // interaction from here (see cardActionBridge.ts).
+  return true;
+}
+
+interface TrackSnapshot {
+  track: Card['track'];
+  started_at: string | null;
+  completed_at: string | null;
+}
+
+// 'w': follows CardActions.vue's moveToReadingList/returnToInbox (the modal's
+// track-switch button), not config.quickActions - it is deliberately always
+// available, unlike the inbox's "Naar leeslijst" quick action (isNew only).
+function switchTrack(): boolean {
+  if (isDemo.value) return false;
+  const before: TrackSnapshot = {
+    track: props.card.track,
+    started_at: props.card.started_at,
+    completed_at: props.card.completed_at,
+  };
+  const toReadingList = before.track !== 'reading_list';
+  if (toReadingList) {
+    patch.mutate({
+      id: props.card.id, track: 'reading_list', completed_at: null, started_at: null,
+    });
+  } else {
+    patch.mutate({ id: props.card.id, track: 'inbox', completed_at: null });
+  }
+  showStatusToast({
+    message: toReadingList ? 'Naar leeslijst' : 'Naar inbox',
+    undo: () => patch.mutate({
+      id: props.card.id,
+      track: before.track,
+      started_at: before.started_at,
+      completed_at: before.completed_at,
+    }),
+  });
+  // The card leaves this list entirely - same "next in the pre-mutation
+  // group" focus advance as the other action keys.
+  focusAdjacentCard(props.card.id);
+  return true;
+}
+
+// 'r': opens the card's own detail modal, cursor already in the reply field.
+// CardDetailsModal only renders ReplyComposer for card.source === 'mattermost',
+// hence "not consumed" for other sources. No toast, no focus advance:
+// nothing has changed about the card.
+function openForReply(): boolean {
+  if (isDemo.value) return false;
+  if (props.card.source !== 'mattermost') return false;
+  requestReplyFocus(props.card.id);
+  handleActivate();
+  return true;
+}
+
+const cardActionRunner = { run: runCardAction, openBubblePopover, switchTrack, openForReply };
+
+function onCardFocusIn() {
+  registerCardActionRunner(cardActionRunner);
+}
+
+function onCardFocusOut(e: FocusEvent) {
+  const root = e.currentTarget;
+  // Focus moving between two focusable elements within the same card must
+  // not unregister it - only losing focus to somewhere else does.
+  if (root instanceof HTMLElement && e.relatedTarget instanceof Node && root.contains(e.relatedTarget)) {
+    return;
+  }
+  unregisterCardActionRunner(cardActionRunner);
+}
+
+onUnmounted(() => unregisterCardActionRunner(cardActionRunner));
+
+// ---------------------------------------------------------------------------
 // Interaction handlers
 // ---------------------------------------------------------------------------
 
@@ -270,6 +443,8 @@ const isDimmed = computed(() => {
     :aria-setsize="setSize"
     @click="handleRowClick"
     @keydown="onRowKey"
+    @focusin="onCardFocusIn"
+    @focusout="onCardFocusOut"
   >
     <!-- ------------------------------------------------------------------ -->
     <!-- INBOX VARIANT                                                        -->
@@ -318,9 +493,10 @@ const isDimmed = computed(() => {
               @click.stop="action.run(buildCtx())"
             />
           </template>
-          <BubbleMenuButton :card="card" variant="icon" />
+          <BubbleMenuButton ref="bubbleMenuRef" :card="card" variant="icon" />
           <nldd-icon-button
             v-if="meta.href"
+            data-mm-open
             size="xs"
             variant="neutral-transparent"
             icon="square-arrow-right-top"
@@ -433,9 +609,10 @@ const isDimmed = computed(() => {
               @click.stop="action.run(buildCtx())"
             />
           </template>
-          <BubbleMenuButton :card="card" variant="icon" />
+          <BubbleMenuButton ref="bubbleMenuRef" :card="card" variant="icon" />
           <nldd-icon-button
             v-if="meta.href"
+            data-mm-open
             size="xs"
             variant="neutral-transparent"
             icon="square-arrow-right-top"

@@ -73,9 +73,9 @@ vi.mock('../../api/hooks', async (importOriginal) => ({
     };
     return { ...stub, fetchPreviousPage, fetchNextPage, refetch };
   },
-  useThread: (cardId: string, enabled: boolean) => {
+  useThread: (cardId: () => string, enabled: () => boolean) => {
     useThreadSpy(cardId, enabled);
-    threadStub = { data: ref(t.data ?? undefined), isError: ref(enabled && t.isError) };
+    threadStub = { data: ref(t.data ?? undefined), isError: ref(enabled() && t.isError) };
     return {
       ...threadStub,
       isLoading: ref(enabled && t.isLoading),
@@ -208,6 +208,14 @@ function driftAnchor(w: ReturnType<typeof mountView>, from: number, to: number):
   fetchPreviousPage.mockImplementation(async () => {
     top = to;
   });
+}
+
+/** useThread takes getters; assert the values they resolve to, not the functions. */
+function expectUseThreadCalledWith(cardId: string, enabled: boolean): void {
+  expect(useThreadSpy).toHaveBeenCalledTimes(1);
+  const [cardIdGetter, enabledGetter] = useThreadSpy.mock.calls[0];
+  expect(cardIdGetter()).toBe(cardId);
+  expect(enabledGetter()).toBe(enabled);
 }
 
 beforeEach(() => {
@@ -538,7 +546,7 @@ describe('ChannelContextView', () => {
     const w = mountView();
     expect(w.findAll('li')).toHaveLength(2);
     expect(w.text()).not.toContain('antwoord');
-    expect(useThreadSpy).toHaveBeenCalledWith('card-1', false);
+    expectUseThreadCalledWith('card-1', false);
   });
 
   it('keeps the window on screen when the thread fails, and says so', () => {
@@ -602,7 +610,7 @@ describe('ChannelContextView', () => {
     expect(w.text()).not.toContain('antwoord erop');
     expect(w.text()).not.toContain('Geen omliggende berichten gevonden');
     expect(contextEnabledSpy).toHaveBeenCalledWith(false);
-    expect(useThreadSpy).toHaveBeenCalledWith('card-1', false);
+    expectUseThreadCalledWith('card-1', false);
 
     await buttonWith(w, '1 antwoord')!.trigger('click');
     expect(w.text()).toContain('antwoord erop');
@@ -617,7 +625,7 @@ describe('ChannelContextView', () => {
       const w = mountView(new QueryClient(), undefined, { mode: 'thread' });
 
       expect(contextEnabledSpy).toHaveBeenCalledWith(false);
-      expect(useThreadSpy).toHaveBeenCalledWith('card-1', true);
+      expectUseThreadCalledWith('card-1', true);
       // The window's own messages are not on screen, and neither is its chrome.
       expect(w.text()).not.toContain('zal ik ze intrekken?');
       expect(buttonWith(w, 'eerdere')).toBeUndefined();

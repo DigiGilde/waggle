@@ -18,6 +18,11 @@
   ancestor (notably NLDD card's inner shadow-DOM clip). It is position:fixed and
   anchored to the triggerRef's getBoundingClientRect (viewport coords); no scroll
   offset is added, so it stays anchored even when the page is scrolled.
+
+  aria-modal="true" on the root (same idiom as ImageLightbox) is what makes
+  isOverlayOpen() see this popover: its DOM-query fallback keys off that
+  attribute, so document-level shortcuts stop firing the moment this opens,
+  same as behind a real modal.
 -->
 <script setup lang="ts">
 import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
@@ -264,6 +269,7 @@ onBeforeUnmount(() => {
       ref="rootRef"
       :class="$style.menu"
       role="dialog"
+      aria-modal="true"
       aria-label="Plannen"
       tabindex="-1"
       @click.stop

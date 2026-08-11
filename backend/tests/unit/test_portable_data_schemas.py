@@ -130,6 +130,21 @@ def test_settings_record_rejects_invalid_theme() -> None:
         SettingsRecord.model_validate(s)
 
 
+def test_settings_record_defaults_shortcuts_enabled_when_missing() -> None:
+    """A bundle exported before shortcuts_enabled existed has no such key."""
+    s = _make_settings_dict()
+    assert "shortcuts_enabled" not in s
+    record = SettingsRecord.model_validate(s)
+    assert record.shortcuts_enabled is True
+
+
+def test_settings_record_reads_explicit_shortcuts_enabled() -> None:
+    s = _make_settings_dict()
+    s["shortcuts_enabled"] = False
+    record = SettingsRecord.model_validate(s)
+    assert record.shortcuts_enabled is False
+
+
 def _make_outgoing_post_dict(**overrides):
     base = {
         "id": str(uuid.uuid4()),

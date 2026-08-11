@@ -59,18 +59,18 @@ repos:
     hooks:
       - id: gitleaks
 
-  # Frontend eslint still carries pre-existing issues; run it by hand with
-  # `pre-commit run --hook-stage manual eslint`. tsc is green, but it stays
-  # manual too so pre-commit remains fast; CI runs it through `npm run build`.
+  # eslint runs here rather than in the frontend-test job, so a lint error is
+  # caught before the commit instead of two CI minutes later. It fails on
+  # errors only; the warning backlog does not block. tsc stays manual to keep
+  # this fast - CI covers it through `npm run build`.
   - repo: local
     hooks:
       - id: eslint
         name: eslint
         entry: bash -c 'cd frontend && npx eslint .'
         language: system
-        files: ^frontend/src/.*\.(ts|tsx)$
+        files: ^frontend/(src|tests)/.*\.(ts|tsx|vue)$
         pass_filenames: false
-        stages: [manual]
       - id: tsc
         name: tsc
         entry: bash -c 'cd frontend && npx tsc -b'

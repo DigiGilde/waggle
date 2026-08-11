@@ -8,10 +8,11 @@
   plus the track-switch button at the end.
 -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
 import { scheduleCleanupToast } from '../../lib/cleanupToast';
+import { showStatusToast } from '../../lib/statusToast';
 import { OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import type { Card } from '../../types/api';
 import BubbleMenuButton from './BubbleMenuButton.vue';
@@ -54,7 +55,7 @@ const activeReadingStage = computed<ReadingStage>(() => {
   return 'ongelezen';
 });
 
-function completeWithCleanup() {
+function performComplete() {
   const wasNotDone = !isCompleted.value;
   patch.mutate({ id: props.card.id, completed_at: new Date().toISOString() });
   if (wasNotDone && props.card.source === 'mattermost') {
@@ -64,6 +65,10 @@ function completeWithCleanup() {
       cancel: (id) => cancelCleanup.mutateAsync(id),
     });
   }
+}
+
+function completeWithCleanup() {
+  performComplete();
   props.onCompleted?.();
 }
 
@@ -110,6 +115,156 @@ function moveToReadingList() {
 function returnToInbox() {
   patch.mutate({ id: props.card.id, track: 'inbox', completed_at: null });
 }
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcuts (CardDetailsModal's v/l/d/w/b keys). Each wraps the same
+// mutation as the matching button, plus a 5s undo toast. run* returns false -
+// and does nothing - when that button would be disabled (same rule as
+// cardActionBridge). Deliberately no patch.isPending check: a key during an
+// in-flight mutation behaves like the fast double-click the buttons already
+// allow (their :disabled="patch.isPending..." only blocks the mouse).
+// ---------------------------------------------------------------------------
+
+interface StatusSnapshot {
+  id: string;
+  started_at: string | null;
+  completed_at: string | null;
+  bubble_up_at: string | null;
+  viewed_at: string | null;
+}
+
+// CardActions is not keyed on card.id (CardDetailsModal reuses it across a
+// j/k step), so props.card can point at a different card by the time undo
+// runs. The snapshot freezes the id the action actually applied to.
+function snapshotStatus(): StatusSnapshot {
+  return {
+    id: props.card.id,
+    started_at: props.card.started_at,
+    completed_at: props.card.completed_at,
+    bubble_up_at: props.card.bubble_up_at,
+    viewed_at: props.card.viewed_at,
+  };
+}
+
+function restoreStatus(id: string, fields: Partial<Omit<StatusSnapshot, 'id'>>) {
+  patch.mutate({ id, ...fields });
+}
+
+// 'v': one-way complete, same mutation as the Voltooid/Gelezen button minus
+// its onCompleted call - the modal decides what "done" means for a keyboard
+// press (advance, or close on the last card) instead of always closing.
+function runComplete(): boolean {
+  if (isCompleted.value) return false;
+  performComplete();
+  return true;
+}
+
+// 'l': inbox only, mirrors the Backlog button's own disabled state.
+function runBacklog(): boolean {
+  if (isReadingList.value || activeStage.value === 'backlog') return false;
+  const before = snapshotStatus();
+  setStage('backlog');
+  showStatusToast({
+    message: 'Naar backlog',
+    undo: () => restoreStatus(before.id, {
+      started_at: before.started_at,
+      completed_at: before.completed_at,
+      bubble_up_at: before.bubble_up_at,
+    }),
+  });
+  return true;
+}
+
+// 'd': inbox cards go to "Doe nu". Reading-list cards have no "Doe nu"
+// button - mirror the "Ongelezen" button instead (same as the list's own
+// 'd', which pops a read reading-list card back to unread).
+function runDoeNu(): boolean {
+  if (isReadingList.value) {
+    if (activeReadingStage.value === 'ongelezen') return false;
+    const before = snapshotStatus();
+    setReadingStage('ongelezen');
+    showStatusToast({
+      message: 'Naar nog te lezen',
+      undo: () => restoreStatus(before.id, { completed_at: before.completed_at }),
+    });
+    return true;
+  }
+  if (activeStage.value === 'doe-nu') return false;
+  const before = snapshotStatus();
+  setStage('doe-nu');
+  showStatusToast({
+    message: 'Naar doe nu',
+    undo: () => restoreStatus(before.id, {
+      started_at: before.started_at,
+      completed_at: before.completed_at,
+      bubble_up_at: before.bubble_up_at,
+    }),
+  });
+  return true;
+}
+
+// 'w': always available, same as the track-switch button.
+function runSwitchTrack(): boolean {
+  const before = {
+    id: props.card.id,
+    track: props.card.track,
+    started_at: props.card.started_at,
+    completed_at: props.card.completed_at,
+  };
+  const toReadingList = !isReadingList.value;
+  if (toReadingList) moveToReadingList();
+  else returnToInbox();
+  showStatusToast({
+    message: toReadingList ? 'Naar leeslijst' : 'Naar inbox',
+    undo: () => patch.mutate({
+      id: before.id, track: before.track, started_at: before.started_at, completed_at: before.completed_at,
+    }),
+  });
+  return true;
+}
+
+// 'b': opens the same popover the Bubble up... button opens. Never mutates by
+// itself - the popover owns the interaction - so the callback runs only on
+// BubbleMenuButton's 'confirmed', never on 'cancelled' (Escape / outside click).
+const bubbleRef = ref<InstanceType<typeof BubbleMenuButton> | null>(null);
+let pendingBubbleConfirm: (() => void) | null = null;
+let pendingBubbleBefore: string | null | undefined;
+let pendingBubbleCardId: string | undefined;
+
+function runOpenBubble(onConfirmed: () => void): boolean {
+  if (!bubbleRef.value) return false;
+  pendingBubbleBefore = props.card.bubble_up_at;
+  pendingBubbleCardId = props.card.id;
+  pendingBubbleConfirm = onConfirmed;
+  bubbleRef.value.open();
+  return true;
+}
+
+// Fires for both a mouse click and the 'b' keyboard flow; only the latter set
+// pendingBubbleBefore, so a plain mouse click shows no toast.
+function onBubbleConfirmed(iso: string | null) {
+  const onConfirmed = pendingBubbleConfirm;
+  const before = pendingBubbleBefore;
+  const cardId = pendingBubbleCardId;
+  pendingBubbleConfirm = null;
+  pendingBubbleBefore = undefined;
+  pendingBubbleCardId = undefined;
+  if (before !== undefined && cardId !== undefined) {
+    showStatusToast({
+      message: iso ? 'Bubble up ingepland' : (isReadingList.value ? 'Naar nog te lezen' : 'Naar backlog'),
+      undo: () => restoreStatus(cardId, { bubble_up_at: before }),
+    });
+  }
+  onConfirmed?.();
+}
+
+function onBubbleCancelled() {
+  pendingBubbleConfirm = null;
+  pendingBubbleBefore = undefined;
+  pendingBubbleCardId = undefined;
+}
+
+defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble });
 </script>
 
 <template>
@@ -145,7 +300,13 @@ function returnToInbox() {
           <nldd-icon :name="STAGE_ICON.backlog" size="16" aria-hidden="true" />
           Backlog
         </button>
-        <BubbleMenuButton :card="card" variant="full" />
+        <BubbleMenuButton
+          ref="bubbleRef"
+          :card="card"
+          variant="full"
+          @confirmed="onBubbleConfirmed"
+          @cancelled="onBubbleCancelled"
+        />
         <button
           type="button"
           :class="[$style.btn, activeStage === 'voltooid' ? $style.btnActive : '']"
@@ -171,7 +332,13 @@ function returnToInbox() {
           <nldd-icon :name="STAGE_ICON.ongelezen" size="16" aria-hidden="true" />
           Ongelezen
         </button>
-        <BubbleMenuButton :card="card" variant="full" />
+        <BubbleMenuButton
+          ref="bubbleRef"
+          :card="card"
+          variant="full"
+          @confirmed="onBubbleConfirmed"
+          @cancelled="onBubbleCancelled"
+        />
         <button
           type="button"
           :class="[$style.btn, activeReadingStage === 'gelezen' ? $style.btnActive : '']"

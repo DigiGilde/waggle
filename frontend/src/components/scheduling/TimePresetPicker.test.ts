@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TimePresetPicker from './TimePresetPicker.vue';
 import type { TimePreset } from '../../lib/scheduledTime';
+import { isOverlayOpen } from '../../stores/overlayHost';
 
 const presets: TimePreset[] = [
   { key: 'a', label: 'Preset A', iso: '2026-05-01T09:00:00.000Z' },
@@ -395,6 +396,22 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
     document.body.removeChild(triggerEl);
     Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+  });
+
+  // Pins the fix for the 'b' shortcut hazard: opening this popover from a
+  // card row moves focus outside the row's DOM, so isOverlayOpen()'s stack
+  // does not see it - but aria-modal="true" on the root feeds its DOM-query
+  // fallback, so document-level shortcuts (including a second 'b'/'v'/'c')
+  // stay blocked for as long as the popover is mounted.
+  it('counts as an open overlay via aria-modal, blocking document-level shortcuts while open', async () => {
+    expect(isOverlayOpen()).toBe(false);
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    const root = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(root.getAttribute('aria-modal')).toBe('true');
+    expect(isOverlayOpen()).toBe(true);
+
+    wrapper.unmount();
+    expect(isOverlayOpen()).toBe(false);
   });
 
   it('Escape inside the date input goes back to presets without closing the menu', async () => {

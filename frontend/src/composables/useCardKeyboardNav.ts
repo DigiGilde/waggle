@@ -1,6 +1,7 @@
 import { onMounted, onUnmounted, type Ref } from 'vue';
 
 import { isEditableTarget } from '../lib/editableTarget';
+import { shortcutsEnabled } from '../lib/shortcuts';
 
 // Selector for all "really" interactive elements within a card.
 // tabindex=-1 is intentionally excluded (not in Tab order). Disabled inputs
@@ -30,7 +31,80 @@ function findAncestorCard(target: EventTarget | null, cardSelector: string): HTM
   return target.closest<HTMLElement>(cardSelector);
 }
 
-function getFocusableWithin(card: HTMLElement): HTMLElement[] {
+// The one currently-mounted card list, so the document-level j/k cold-start
+// entry point (lib/shortcuts.ts) can reach it. Only one CardListView is ever
+// mounted at a time.
+let activeNav: {
+  containerRef: Ref<HTMLElement | null>;
+  getGroups: () => CardNavGroup[];
+  cardAttr: string;
+} | null = null;
+
+/**
+ * Cold-start entry point for j/k, called from the document-wide shortcut
+ * dispatcher when no card has focus yet (the container's own listener never
+ * sees such a keydown, since it isn't inside the container). Returns false -
+ * "not applicable" - when a card already has focus, so the container's
+ * listener keeps owning normal navigation.
+ */
+export function focusFirstCardColdStart(): boolean {
+  if (!activeNav) return false;
+  const container = activeNav.containerRef.value;
+  if (!container) return false;
+  const cardSelector = `[${activeNav.cardAttr}]`;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && container.contains(active) && findAncestorCard(active, cardSelector)) {
+    return false;
+  }
+  const firstGroup = activeNav.getGroups().find((g) => g.cardIds.length > 0);
+  if (!firstGroup) return false;
+  const targetEl = container.querySelector<HTMLElement>(
+    `[${activeNav.cardAttr}="${CSS.escape(firstGroup.cardIds[0])}"]`,
+  );
+  if (!targetEl) return false;
+  const focusables = getFocusableWithin(targetEl);
+  (focusables[0] ?? targetEl).focus();
+  return true;
+}
+
+/**
+ * Focus the card next to `cardId` in its group, or the previous one when it
+ * was last - for a caller whose action just removed the card from the
+ * section (cardActionBridge's `v`). No-op without a next candidate (a lone
+ * remaining card, or no active card list), so it never throws.
+ */
+export function focusAdjacentCard(cardId: string): void {
+  if (!activeNav) return;
+  const container = activeNav.containerRef.value;
+  if (!container) return;
+  const group = activeNav.getGroups().find((g) => g.cardIds.includes(cardId));
+  if (!group) return;
+  const idx = group.cardIds.indexOf(cardId);
+  const targetId = group.cardIds[idx + 1] ?? group.cardIds[idx - 1];
+  if (!targetId) return;
+  const targetEl = container.querySelector<HTMLElement>(
+    `[${activeNav.cardAttr}="${CSS.escape(targetId)}"]`,
+  );
+  if (!targetEl) return;
+  const focusables = getFocusableWithin(targetEl);
+  (focusables[0] ?? targetEl).focus();
+}
+
+/**
+ * Id of the card next to `cardId` within its own group, or null at the
+ * group's edge (no wrap) or without an active card list. Read-only - unlike
+ * focusAdjacentCard it never touches DOM focus, for callers like the card
+ * modal that only need the id to ask the route for a different card.
+ */
+export function getAdjacentCardInGroup(cardId: string, delta: 1 | -1): string | null {
+  if (!activeNav) return null;
+  const group = activeNav.getGroups().find((g) => g.cardIds.includes(cardId));
+  if (!group) return null;
+  return group.cardIds[group.cardIds.indexOf(cardId) + delta] ?? null;
+}
+
+/** Exported so SortableSection can find the same focus target after an Alt+move. */
+export function getFocusableWithin(card: HTMLElement): HTMLElement[] {
   // The card itself is tabbable (tabIndex=0), put it first.
   const self = card.matches(FOCUSABLE_SELECTOR) ? [card] : [];
   const inner = Array.from(card.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
@@ -58,15 +132,18 @@ export interface UseCardKeyboardNavOptions {
 
 /**
  * Keyboard navigation between cards:
- * - ArrowUp/ArrowDown: previous/next card within the SAME group.
- *   No wrap, no cross-group. At the edge: do nothing.
+ * - ArrowUp/ArrowDown (and j/k): previous/next card, flowing into the
+ *   adjacent open section at a group's edge. No-op at the absolute edge.
  * - Home/End: first/last card within the SAME group. No-op at the edge.
  * - Tab: after the last focusable inside a card -> first focusable of the next
  *   card (across group boundaries). Shift+Tab the other direction.
  *
- * Implemented via a capture-phase listener on the container so we can step in
- * before @dnd-kit. @dnd-kit's KeyboardSensor only activates after Space/Enter -
- * while no drag is active it does not touch arrows, so there is no conflict.
+ * Implemented via a capture-phase listener on the container, which runs
+ * before the section's own bubble-phase move handler (SortableSection.vue).
+ * `Alt`+arrow is that handler's move gesture, so this listener leaves it
+ * alone (see the altKey check below) rather than moving focus. `Shift`+arrow
+ * is reserved for the future "extend selection" gesture (#175): it stays a
+ * no-op here too, rather than falling back to a plain-arrow move.
  */
 export function useCardKeyboardNav({
   containerRef,
@@ -115,24 +192,32 @@ export function useCardKeyboardNav({
     }
     if (groupIdx < 0) return;
 
-    // --- Arrow nav within group ---
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const delta = e.key === 'ArrowDown' ? 1 : -1;
+    // --- Arrow nav (with j/k aliases) ---
+    // j/k are character keys, so they respect the shortcuts_enabled setting
+    // and never fire with a modifier held; the arrows are exempt (WCAG 2.1.4)
+    // except for Alt (SortableSection's move gesture) and Shift (reserved for
+    // the future "extend selection" gesture), neither of which is ours.
+    const letterOk =
+      shortcutsEnabled.value && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+    const isNext = (e.key === 'ArrowDown' && !e.altKey && !e.shiftKey) || (e.key === 'j' && letterOk);
+    const isPrev = (e.key === 'ArrowUp' && !e.altKey && !e.shiftKey) || (e.key === 'k' && letterOk);
+    if (isNext || isPrev) {
+      const delta = isNext ? 1 : -1;
       const group = groups[groupIdx];
       const targetIdx = cardIdx + delta;
-      if (targetIdx < 0 || targetIdx >= group.cardIds.length) {
-        // No wrap, no cross-group.
-        return;
-      }
-      const targetId = group.cardIds[targetIdx];
+      // Group edge: flow into the adjacent open section - down lands on its
+      // first card, up on its last. At the absolute edge: leave to browser.
+      const targetId =
+        targetIdx >= 0 && targetIdx < group.cardIds.length
+          ? group.cardIds[targetIdx]
+          : getAdjacentGroupCard(groups, groupIdx, delta, isNext ? 'first' : 'last');
+      if (!targetId) return;
       const targetEl = findCardElement(container, targetId);
       if (!targetEl) return;
       e.preventDefault();
       e.stopPropagation();
-      // targetEl is the wrapper with [data-card-id]. On the board it is
-      // not focusable itself (the article-child is); on the reading list
-      // it is (li with tabindex=0). Focus the first focusable WITHIN
-      // (including targetEl itself if it matches).
+      // targetEl is the wrapper with [data-card-id]. Focus the first focusable
+      // WITHIN (including targetEl itself if it matches).
       const focusables = getFocusableWithin(targetEl);
       (focusables[0] ?? targetEl).focus();
       return;
@@ -169,7 +254,7 @@ export function useCardKeyboardNav({
 
       if (!e.shiftKey && activeIdx === focusables.length - 1) {
         // Last focusable in card -> first card of the NEXT group.
-        const next = getFirstCardInAdjacentGroup(groups, groupIdx, +1);
+        const next = getAdjacentGroupCard(groups, groupIdx, +1, 'first');
         if (!next) return; // let Tab continue naturally (to header outside board).
         const nextEl = findCardElement(container, next);
         if (!nextEl) return;
@@ -182,7 +267,7 @@ export function useCardKeyboardNav({
       if (e.shiftKey && activeIdx === 0) {
         // First focusable -> first card of the previous group. Within the
         // same section you go back via arrows.
-        const prev = getFirstCardInAdjacentGroup(groups, groupIdx, -1);
+        const prev = getAdjacentGroupCard(groups, groupIdx, -1, 'first');
         if (!prev) return;
         const prevEl = findCardElement(container, prev);
         if (!prevEl) return;
@@ -196,9 +281,8 @@ export function useCardKeyboardNav({
     }
 
     // --- Enter on the card element itself -> open-modal ---
-    // Required because @dnd-kit/sortable also installs an onKeyDown via
-    // spread-listeners on the same element, which would interpret Enter as
-    // drag-start. We intercept it in capture phase.
+    // Required because SortableSection's own keydown handling listens on the
+    // same tree; we intercept Enter in capture phase.
     if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const active = document.activeElement;
       if (!(active instanceof HTMLElement)) return;
@@ -226,38 +310,41 @@ export function useCardKeyboardNav({
   // even if Vue has already nulled containerRef.value by then.
   let attachedContainer: HTMLElement | null = null;
 
+  const nav = { containerRef, getGroups: () => getGroupsLatest(), cardAttr };
+
   onMounted(() => {
     attachedContainer = containerRef.value;
-    // Capture phase so we run before @dnd-kit/sortable's own listeners
-    // (which are on the card elements themselves via spread-listeners).
+    // Capture phase so we run before the bubble-phase move handler on the
+    // section list (SortableSection.vue owns Alt+arrow).
     attachedContainer?.addEventListener('keydown', onKeyDown, true);
+    activeNav = nav;
   });
 
   onUnmounted(() => {
     attachedContainer?.removeEventListener('keydown', onKeyDown, true);
     attachedContainer = null;
+    if (activeNav === nav) activeNav = null;
   });
 
   return { updateGetGroups };
 }
 
 /**
- * Find the first card of the next non-empty group in the given direction.
- * Tab is always cross-group (within-group you use the arrows).
- * delta=1: search right/down (next column/section). Return first card.
- * delta=-1: search left/up. Also return the first card (we land at the top
- *   of the previous column and work back via arrows).
+ * Find a card in the nearest non-empty group in the given direction.
+ * `position` picks which end: Tab always lands on 'first'; arrow-up flow
+ * wants 'last' so k/ArrowUp walk the previous section bottom-up.
  */
-function getFirstCardInAdjacentGroup(
+function getAdjacentGroupCard(
   groups: CardNavGroup[],
   groupIdx: number,
   delta: 1 | -1,
+  position: 'first' | 'last',
 ): string | null {
   let gi = groupIdx + delta;
   while (gi >= 0 && gi < groups.length) {
     const g = groups[gi];
     if (g.cardIds.length > 0) {
-      return g.cardIds[0];
+      return position === 'first' ? g.cardIds[0] : g.cardIds[g.cardIds.length - 1];
     }
     gi += delta;
   }

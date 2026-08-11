@@ -13,6 +13,7 @@ import {
   useMarkHintSeen,
   usePatchCard,
   useRemoveReaction,
+  useThread,
   useUpdateNotes,
 } from './hooks';
 
@@ -479,5 +480,55 @@ describe('reaction mutations - invalidation scope', () => {
     const invalidatedKeys = invalidateSpy.mock.calls.map((c) => c[0]?.queryKey);
     expect(invalidatedKeys).toContainEqual(qk.thread('c1'));
     expect(invalidatedKeys).not.toContainEqual(qk.context('c1'));
+  });
+});
+
+describe('useThread - reactive cardId', () => {
+  // CardDetailsModal keeps the same instance while stepping through a section
+  // with j/k, so useThread must refetch when its cardId getter starts returning
+  // a different id rather than staying pinned to the first one.
+  let qc: QueryClient;
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('refetches the thread when the cardId getter starts returning a new id', async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ messages: [], current_user: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const cardId = ref('card-A');
+    const { data } = withQueryClient(() => useThread(() => cardId.value, () => true), qc);
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/mm/thread/card-A'),
+      expect.anything(),
+    );
+    void data;
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ messages: [], current_user: null }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    cardId.value = 'card-B';
+    await flushPromises();
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/mm/thread/card-B'),
+      expect.anything(),
+    );
   });
 });

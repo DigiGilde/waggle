@@ -4,9 +4,10 @@
 
 import { ApiError } from '../api/client';
 import { toastBus } from '../components/toast';
+import { showStatusToast, STATUS_UNDO_WINDOW_MS } from './statusToast';
 import type { Card } from '../types/api';
 
-export const CLEANUP_UNDO_WINDOW_MS = 10_000;
+export const CLEANUP_UNDO_WINDOW_MS = STATUS_UNDO_WINDOW_MS;
 
 interface ScheduleArgs {
   card: Card;
@@ -16,11 +17,9 @@ interface ScheduleArgs {
 
 export function scheduleCleanupToast({ card, message, cancel }: ScheduleArgs): void {
   if (card.source !== 'mattermost') return;
-  toastBus.add({
+  showStatusToast({
     message,
-    actionLabel: 'Ongedaan maken',
-    durationMs: CLEANUP_UNDO_WINDOW_MS,
-    onAction: () => {
+    undo: () => {
       cancel(card.id).catch((err) => {
         // 410 = window expired between toast-render and click. Surface a
         // short follow-up toast so the user understands why nothing changed.

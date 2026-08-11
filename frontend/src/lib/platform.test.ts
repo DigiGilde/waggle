@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { isMacPlatform, modifierKey, pointerIsCoarse, shortcutHint } from './platform';
+import { altKey, isMacPlatform, modifierKey, pointerIsCoarse, shortcutHint } from './platform';
 
 /** navigator.platform is read-only, so redefine it per case. */
 function setPlatform(platform: string, userAgent = '') {
@@ -41,6 +41,20 @@ describe('modifierKey', () => {
   it('falls back to the user agent when platform is empty', () => {
     setPlatform('', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)');
     expect(isMacPlatform()).toBe(true);
+  });
+});
+
+describe('altKey', () => {
+  it('names Option on macOS', () => {
+    setPlatform('MacIntel');
+    expect(altKey()).toBe('⌥');
+  });
+
+  it('names Alt on Windows and Linux', () => {
+    setPlatform('Win32');
+    expect(altKey()).toBe('Alt');
+    setPlatform('Linux x86_64');
+    expect(altKey()).toBe('Alt');
   });
 });
 

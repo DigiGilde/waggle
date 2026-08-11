@@ -1,8 +1,15 @@
-import { ref, computed } from 'vue';
+import { ref, computed, defineComponent, h } from 'vue';
 import { mount } from '@vue/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import type { AccountStatusResponse, Card, MattermostSourceData } from '../../types/api';
+import {
+  _resetCardActionBridgeForTests, runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack,
+} from '../../lib/cardActionBridge';
+import { _resetStatusToastForTests, undoLatest } from '../../lib/statusToast';
+import { _resetToastsForTests, useToastList } from '../toast';
+import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
+import { _resetReplyFocusForTests, consumeReplyFocus } from '../../stores/replyFocus';
 
 vi.mock('../../api/hooks', () => ({
   useCancelCleanup: vi.fn(),
@@ -19,8 +26,12 @@ vi.mock('../../api/mentions', () => ({
   useResolvedMentions: () => ({ data: { value: {} } }),
 }));
 
+// Shared spy so tests can assert CardRow's 'b' handler calls the exposed
+// open() - real focus-transfer behavior is covered separately, against the
+// real component, in BubbleMenuButton.test.ts.
+const { bubbleMenuOpen } = vi.hoisted(() => ({ bubbleMenuOpen: vi.fn() }));
 vi.mock('./BubbleMenuButton.vue', () => ({
-  default: { name: 'BubbleMenuButton', template: '<div />' },
+  default: { name: 'BubbleMenuButton', template: '<div />', methods: { open: bubbleMenuOpen } },
 }));
 vi.mock('./MmSourceBreadcrumb.vue', () => ({
   default: { name: 'MmSourceBreadcrumb', template: '<div />' },
@@ -48,7 +59,9 @@ vi.mock('../../composables/useImageLightbox', () => ({
 
 import * as hooks from '../../api/hooks';
 import CardRow from './CardRow.vue';
-import { inboxCardRowConfig, notesCardRowConfig, readingListCardRowConfig } from './cardListConfig';
+import {
+  inboxCardRowConfig, notesCardRowConfig, readingListCardRowConfig, type CardRowConfig,
+} from './cardListConfig';
 
 function makeSourceData(overrides: Partial<MattermostSourceData> = {}): MattermostSourceData {
   return {
@@ -376,5 +389,658 @@ describe('CardRow note block (config.showNotes)', () => {
       props: { card, config: inboxCardRowConfig, onOpen: () => {} },
     });
     expect(wrapper.text()).not.toContain('Even nakijken morgen');
+  });
+});
+
+describe('CardRow keyboard action bridge (cardActionBridge)', () => {
+  let patchMutate: ReturnType<typeof vi.fn>;
+  let markViewedMutate: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    patchMutate = vi.fn();
+    markViewedMutate = vi.fn();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: patchMutate,
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: markViewedMutate,
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  afterEach(() => {
+    _resetCardActionBridgeForTests();
+    _resetStatusToastForTests();
+    _resetToastsForTests();
+    _resetReplyFocusForTests();
+    document.body.innerHTML = '';
+  });
+
+  function cardWithId(id: string, overrides: Partial<Card> = {}): Card {
+    return { ...makeCard(makeSourceData()), id, ...overrides };
+  }
+
+  function mountFocused(card: Card, config: CardRowConfig, onOpen: () => void = () => {}) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const wrapper = mount(CardRow, {
+      props: { card, config, onOpen },
+      attachTo: container,
+    });
+    const el = wrapper.find(`[data-card-id="${card.id}"]`).element as HTMLElement;
+    el.focus();
+    return { wrapper, el };
+  }
+
+  it('"v" runs the same mutation the Voltooi button runs, and shows the undo toast', async () => {
+    const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('v')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'inbox-1', completed_at: expect.any(String) }),
+    );
+
+    await vi.waitFor(() => {
+      const toasts = useToastList().value;
+      expect(toasts.some((t) => t.message === 'Voltooid' && t.actionLabel === 'Ongedaan maken')).toBe(true);
+    });
+  });
+
+  it('does nothing, and does not consume the key, when the action is not shown on this card', () => {
+    // completed_at already set: the inbox 'complete' quick action's show() is false here.
+    const card = cardWithId('inbox-done', { completed_at: '2026-04-27T00:00:00Z' });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('v')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('a row that is mounted but never focused does not act on "v"', () => {
+    const card = cardWithId('never-focused', { completed_at: null });
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    mount(CardRow, {
+      props: { card, config: inboxCardRowConfig, onOpen: () => {} },
+      attachTo: container,
+    });
+    // Deliberately not focused: mounting alone must not register a runner.
+
+    expect(runAction('v')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('stops acting once focus leaves the card (focusout to nothing, like a blur to body)', () => {
+    const card = cardWithId('blur-me', { completed_at: null });
+    const { el } = mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('v')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'blur-me' }));
+    patchMutate.mockClear();
+
+    // relatedTarget: null is what the browser sends when focus leaves to
+    // nowhere in particular (e.g. document.body), the same shape onCardFocusOut
+    // must treat as "left the card".
+    el.dispatchEvent(new FocusEvent('focusout', { bubbles: true, relatedTarget: null }));
+
+    expect(runAction('v')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('only the focused card acts, not the other rendered card', () => {
+    const cardA = cardWithId('row-a', { completed_at: null });
+    const cardB = cardWithId('row-b', { completed_at: null });
+
+    mountFocused(cardA, inboxCardRowConfig);
+    const { el: elB } = mountFocused(cardB, inboxCardRowConfig);
+    // Focusing B registers it as the active runner; A is no longer focused.
+    elB.focus();
+
+    expect(runAction('v')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'row-b' }));
+    expect(patchMutate).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'row-a' }));
+  });
+
+  it('after the focused row unmounts, "v" does nothing rather than acting on a stale row', () => {
+    const card = cardWithId('doomed', { completed_at: null });
+    const { wrapper } = mountFocused(card, inboxCardRowConfig);
+
+    wrapper.unmount();
+
+    expect(runAction('v')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"v" toggles read on a focused reading-list card via toggle-read', () => {
+    const card = cardWithId('rl-1', { completed_at: null });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('v')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'rl-1', completed_at: expect.any(String) }),
+    );
+  });
+
+  it('"v" does nothing, and does not consume the key, on an already-read reading-list card', () => {
+    // 'v' names a destination (afgehandeld), not a toggle - the way back is 'd'.
+    const card = cardWithId('rl-read', { completed_at: '2026-04-27T00:00:00Z' });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('v')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"d" runs to-doe-nu on a new inbox card', () => {
+    const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'inbox-new', started_at: expect.any(String), completed_at: null }),
+    );
+  });
+
+  it('"d" does nothing on an inbox card already in Doe nu', () => {
+    const card = cardWithId('inbox-doe-nu', { started_at: '2026-04-27T00:00:00Z', completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('d')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"d" pops the bubble on a bubbled reading-list card', () => {
+    const card = cardWithId('rl-bubbled', { is_bubbled: true, completed_at: null });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-bubbled', bubble_up_at: null });
+  });
+
+  it('"d" makes a read reading-list card unread again', () => {
+    const card = cardWithId('rl-read', { completed_at: '2026-04-27T00:00:00Z', is_bubbled: false });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'rl-read', completed_at: null }),
+    );
+  });
+
+  it('"d" does nothing on a reading-list card already in Nog te lezen', () => {
+    const card = cardWithId('rl-unread', { completed_at: null, is_bubbled: false });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('d')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"l" runs to-backlog-new on a new inbox card', () => {
+    const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('l')).toBe(true);
+    expect(markViewedMutate).toHaveBeenCalledWith('inbox-new');
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"l" runs to-backlog-other on a Doe-nu inbox card', () => {
+    const card = cardWithId('inbox-doe-nu', { started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('l')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-doe-nu', started_at: null, completed_at: null, bubble_up_at: null,
+    });
+  });
+
+  it('"l" does nothing on an inbox card already in Backlog', () => {
+    const card = cardWithId('inbox-backlog', { started_at: null, viewed_at: '2026-04-27T00:00:00Z', completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('l')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+    expect(markViewedMutate).not.toHaveBeenCalled();
+  });
+
+  it('"l" does nothing in the reading list, on any card, and does not consume the key', () => {
+    const unread = cardWithId('rl-unread', { completed_at: null, is_bubbled: false });
+    mountFocused(unread, readingListCardRowConfig);
+
+    expect(runAction('l')).toBe(false);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"b" opens the card\'s bubble-up popover and does not mutate', () => {
+    const card = cardWithId('inbox-1', { completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runOpenBubblePopover()).toBe(true);
+    expect(bubbleMenuOpen).toHaveBeenCalledOnce();
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"b" with no card focused is a no-op that consumes nothing', () => {
+    expect(runOpenBubblePopover()).toBe(false);
+    expect(bubbleMenuOpen).not.toHaveBeenCalled();
+  });
+
+  it('"w" moves an inbox card to the reading list, resetting started_at/completed_at', () => {
+    const card = cardWithId('inbox-1', {
+      track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+    });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runSwitchTrack()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-1', track: 'reading_list', completed_at: null, started_at: null,
+    });
+  });
+
+  it('"w" moves a reading-list card back to the inbox, resetting completed_at only', () => {
+    const card = cardWithId('rl-1', {
+      track: 'reading_list', started_at: null, completed_at: '2026-04-27T00:00:00Z',
+    });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runSwitchTrack()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-1', track: 'inbox', completed_at: null });
+  });
+
+  it('"w" works on an inbox card even when the "Naar leeslijst" quick action is not shown (not Nieuw)', () => {
+    // to-reading-list.show() is isNew only; this card is Doe nu.
+    const card = cardWithId('inbox-doe-nu', {
+      track: 'inbox', started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null,
+    });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runSwitchTrack()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-doe-nu', track: 'reading_list', completed_at: null, started_at: null,
+    });
+  });
+
+  it('"r" opens the card, requests reply focus for it, and does not mutate', () => {
+    const card = cardWithId('inbox-1', { completed_at: null });
+    const onOpen = vi.fn();
+    mountFocused(card, inboxCardRowConfig, onOpen);
+
+    expect(runOpenForReply()).toBe(true);
+    expect(onOpen).toHaveBeenCalledOnce();
+    // consumeReplyFocus clears the request, so a true result here proves 'r'
+    // set it for exactly this card id.
+    expect(consumeReplyFocus('inbox-1')).toBe(true);
+    expect(patchMutate).not.toHaveBeenCalled();
+  });
+
+  it('"r" works in the reading list too, independent of config.quickActions', () => {
+    const card = cardWithId('rl-1', { track: 'reading_list' });
+    const onOpen = vi.fn();
+    mountFocused(card, readingListCardRowConfig, onOpen);
+
+    expect(runOpenForReply()).toBe(true);
+    expect(onOpen).toHaveBeenCalledOnce();
+  });
+
+  it('"r" with no card focused is a no-op that consumes nothing', () => {
+    const onOpen = vi.fn();
+    expect(runOpenForReply()).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it('"r" does nothing on a card whose source is not Mattermost - no reply field exists there', () => {
+    // CardDetailsModal only renders ReplyComposer for card.source === 'mattermost'.
+    // CardSource is a single-value union today (see CardSourceIsStillSingular in
+    // types/api.ts), so this branch is currently unreachable in the app, but the
+    // guard stays for the day a second source returns.
+    const card = cardWithId('inbox-1', { source: 'github' as Card['source'] });
+    const onOpen = vi.fn();
+    mountFocused(card, inboxCardRowConfig, onOpen);
+
+    expect(runOpenForReply()).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
+describe('CardRow keyboard action bridge - undo toast', () => {
+  let patchMutate: ReturnType<typeof vi.fn>;
+  let markViewedMutate: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    patchMutate = vi.fn();
+    markViewedMutate = vi.fn();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: patchMutate,
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: markViewedMutate,
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  afterEach(() => {
+    _resetCardActionBridgeForTests();
+    _resetStatusToastForTests();
+    _resetToastsForTests();
+    document.body.innerHTML = '';
+  });
+
+  function cardWithId(id: string, overrides: Partial<Card> = {}): Card {
+    return { ...makeCard(makeSourceData()), id, ...overrides };
+  }
+
+  function mountFocused(card: Card, config: CardRowConfig) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const wrapper = mount(CardRow, {
+      props: { card, config, onOpen: () => {} },
+      attachTo: container,
+    });
+    const el = wrapper.find(`[data-card-id="${card.id}"]`).element as HTMLElement;
+    el.focus();
+    return { wrapper, el };
+  }
+
+  it('"d" to-doe-nu shows a "Naar doe nu" toast whose undo restores the prior stage', () => {
+    const card = cardWithId('inbox-new', {
+      started_at: null, viewed_at: null, completed_at: null, bubble_up_at: null,
+    });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar doe nu', actionLabel: 'Ongedaan maken' });
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-new', started_at: null, completed_at: null, bubble_up_at: null,
+    });
+  });
+
+  it('"d" pop-bubble shows a "Naar nog te lezen" toast whose undo restores the bubble', () => {
+    const card = cardWithId('rl-bubbled', { is_bubbled: true, completed_at: null, bubble_up_at: '2026-01-01T00:00:00Z' });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-bubbled', bubble_up_at: '2026-01-01T00:00:00Z' });
+  });
+
+  it('"d" toggle-read (read -> unread) shows a "Naar nog te lezen" toast whose undo restores completed_at', () => {
+    const card = cardWithId('rl-read', { completed_at: '2026-04-27T00:00:00Z', is_bubbled: false });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-read', completed_at: '2026-04-27T00:00:00Z' });
+  });
+
+  it('"l" to-backlog-new shows a "Naar backlog" toast whose undo clears viewed_at back through the patch endpoint', () => {
+    const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('l')).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
+
+    expect(undoLatest()).toBe(true);
+    // mark-viewed has no reverse endpoint; the undo goes through patch's
+    // tri-state viewed_at instead (explicit null resets the card to Nieuw).
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'inbox-new', viewed_at: null });
+  });
+
+  it('"l" to-backlog-other shows a "Naar backlog" toast whose undo restores the prior stage', () => {
+    const card = cardWithId('inbox-doe-nu', {
+      started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null,
+    });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('l')).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-doe-nu', started_at: '2026-04-27T00:00:00Z', completed_at: null, bubble_up_at: null,
+    });
+  });
+
+  it('"v" (complete) does not get a second toast on top of its own - the message stays "Voltooid"', async () => {
+    const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runAction('v')).toBe(true);
+    await vi.waitFor(() => {
+      const toasts = useToastList().value;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0].message).toBe('Voltooid');
+    });
+  });
+
+  it('"v" (toggle-read, unread -> read) does not get a second toast - the message stays "Markeer als gelezen"', async () => {
+    const card = cardWithId('rl-1', { completed_at: null, source: 'mattermost' });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('v')).toBe(true);
+    await vi.waitFor(() => {
+      const toasts = useToastList().value;
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0].message).toBe('Markeer als gelezen');
+    });
+  });
+
+  // A reading-list card can be both bubbled and read at once: toggle-read's
+  // show() is unconditional, so the button is offered even on a bubbled
+  // card, and clicking it sets completed_at without touching bubble_up_at.
+  it('"b" shows no toast - the popover owns the interaction, nothing has changed yet', () => {
+    const card = cardWithId('inbox-1', { completed_at: null });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runOpenBubblePopover()).toBe(true);
+    expect(useToastList().value).toHaveLength(0);
+  });
+
+  it('"w" shows a "Naar leeslijst" toast whose undo restores track/started_at/completed_at', () => {
+    const card = cardWithId('inbox-1', {
+      track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+    });
+    mountFocused(card, inboxCardRowConfig);
+
+    expect(runSwitchTrack()).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar leeslijst', actionLabel: 'Ongedaan maken' });
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'inbox-1', track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+    });
+  });
+
+  it('"w" shows a "Naar inbox" toast whose undo restores the reading-list track', () => {
+    const card = cardWithId('rl-1', {
+      track: 'reading_list', started_at: null, completed_at: '2026-04-27T00:00:00Z',
+    });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runSwitchTrack()).toBe(true);
+    const toasts = useToastList().value;
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0]).toMatchObject({ message: 'Naar inbox', actionLabel: 'Ongedaan maken' });
+
+    patchMutate.mockClear();
+    expect(undoLatest()).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({
+      id: 'rl-1', track: 'reading_list', started_at: null, completed_at: '2026-04-27T00:00:00Z',
+    });
+  });
+
+  it('"d" on a card that is both bubbled and read pops the bubble, matching the pop-bubble button', () => {
+    const card = cardWithId('rl-bubbled-read', {
+      is_bubbled: true, completed_at: '2026-04-27T00:00:00Z', bubble_up_at: '2026-01-01T00:00:00Z',
+    });
+    mountFocused(card, readingListCardRowConfig);
+
+    expect(runAction('d')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-bubbled-read', bubble_up_at: null });
+    const toasts = useToastList().value;
+    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen' });
+  });
+});
+
+describe('CardRow keyboard action bridge - focus advance', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn().mockResolvedValue(undefined),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  afterEach(() => {
+    _resetCardActionBridgeForTests();
+    _resetStatusToastForTests();
+    _resetToastsForTests();
+    document.body.innerHTML = '';
+  });
+
+  function mountGroup(cards: Card[], config: CardRowConfig) {
+    const Host = defineComponent({
+      setup() {
+        const container = ref<HTMLElement | null>(null);
+        useCardKeyboardNav({ containerRef: container, getGroups: () => [{ cardIds: cards.map((c) => c.id) }] });
+        return () => h(
+          'div',
+          { ref: container },
+          cards.map((c) => h(CardRow, { key: c.id, card: c, config, onOpen: () => {} })),
+        );
+      },
+    });
+    return mount(Host, { attachTo: document.body });
+  }
+
+  function elFor(id: string): HTMLElement {
+    const el = document.querySelector<HTMLElement>(`[data-card-id="${id}"]`);
+    if (!el) throw new Error(`card ${id} not found`);
+    return el;
+  }
+
+  it('after "v" on the middle of three cards, focus lands on what is now the next card', () => {
+    const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, completed_at: null }));
+    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    elFor('b').focus();
+
+    runAction('v');
+
+    expect(document.activeElement).toBe(elFor('c'));
+    wrapper.unmount();
+  });
+
+  it('after "v" on the last of three cards, focus lands on the previous one', () => {
+    const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, completed_at: null }));
+    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    elFor('c').focus();
+
+    runAction('v');
+
+    expect(document.activeElement).toBe(elFor('b'));
+    wrapper.unmount();
+  });
+
+  it('with one card left, "v" does not throw and leaves focus where it can', () => {
+    const cards = [{ ...makeCard(makeSourceData()), id: 'only', completed_at: null }];
+    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    elFor('only').focus();
+
+    expect(() => runAction('v')).not.toThrow();
+
+    wrapper.unmount();
+  });
+
+  it('after "w" on the middle of three cards, focus lands on what is now the next card', () => {
+    const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, track: 'inbox' as const, completed_at: null }));
+    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    elFor('b').focus();
+
+    runSwitchTrack();
+
+    expect(document.activeElement).toBe(elFor('c'));
+    wrapper.unmount();
+  });
+
+  it('"b" does not advance focus - the popover owns the interaction', () => {
+    const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, completed_at: null }));
+    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    elFor('b').focus();
+
+    runOpenBubblePopover();
+
+    expect(document.activeElement).toBe(elFor('b'));
+    wrapper.unmount();
   });
 });

@@ -54,6 +54,7 @@ const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 const targetPickerRef = ref<{ focus: () => void } | null>(null);
+const sendButtonRef = ref<{ openSchedule: () => void } | null>(null);
 
 const composer = useComposer();
 const qc = useQueryClient();
@@ -518,6 +519,12 @@ function handleSend() {
   close();
 }
 
+// Ctrl/Cmd+Shift+Enter (MessageEditor's `schedule` emit): same wiring as
+// ReplyComposer, which carries the rationale.
+function openScheduleFromShortcut(): void {
+  sendButtonRef.value?.openSchedule();
+}
+
 function handleSchedule(args: { iso: string }) {
   if (!canSend.value || createScheduled.isPending.value || !accountId.value || !target.value) {
     return;
@@ -634,6 +641,7 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
             placeholder="Schrijf je bericht..."
             @change="content = $event"
             @submit="handleSend"
+            @schedule="openScheduleFromShortcut"
             @attach="handleFilePick"
           >
             <template #between>
@@ -667,6 +675,7 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
             </template>
             <template #actions>
               <SendButton
+                ref="sendButtonRef"
                 :on-send="handleSend"
                 :on-schedule="handleSchedule"
                 :disabled="!canSend || createScheduled.isPending.value"

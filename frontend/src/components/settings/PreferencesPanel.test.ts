@@ -1,6 +1,7 @@
 import { mount, type VueWrapper } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { setShortcutsEnabled, shortcutsEnabled } from '../../lib/shortcuts';
 import type { Settings } from '../../types/api';
 import PreferencesPanel from './PreferencesPanel.vue';
 
@@ -8,6 +9,7 @@ const SETTINGS: Settings = {
   theme: 'system',
   sync_interval_seconds: 300,
   open_links_in_desktop_app: false,
+  shortcuts_enabled: true,
 };
 
 function mountPanel(
@@ -35,10 +37,13 @@ function dispatchThemeChange(wrapper: VueWrapper, theme: string) {
 }
 
 describe('PreferencesPanel', () => {
+  afterEach(() => setShortcutsEnabled(true));
+
   it('keeps a live region per field, mounted before any text arrives', () => {
     const { wrapper } = mountPanel();
     const regions = wrapper.findAll('[role="status"]');
-    expect(regions).toHaveLength(3);
+    // One per field: Sync-interval, Thema, links, Sneltoetsen.
+    expect(regions).toHaveLength(4);
     regions.forEach((r) => expect(r.text()).toBe(''));
   });
 
@@ -163,5 +168,36 @@ describe('PreferencesPanel', () => {
   it('carries the link hint as help text rather than a sighted-only label', () => {
     const { wrapper } = mountPanel();
     expect(wrapper.get('nldd-form-field-help-text').text()).toContain('desktop-app');
+  });
+
+  it('saves shortcuts_enabled=false when the checkbox is unchecked', async () => {
+    const { wrapper, onChange } = mountPanel();
+    const box = wrapper.find('nldd-checkbox-field[label="Sneltoetsen met lettertoetsen"]');
+    expect(box.exists()).toBe(true);
+
+    // NLDD elements are stubs in vitest: dispatch the CustomEvent at the host
+    // carrying the handler (events do not reliably bubble through nldd-*).
+    box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+
+    expect(onChange).toHaveBeenCalledWith({ shortcuts_enabled: false });
+  });
+
+  it('applies the shortcuts setting immediately, ahead of the PUT', () => {
+    const { wrapper } = mountPanel();
+    const box = wrapper.find('nldd-checkbox-field[label="Sneltoetsen met lettertoetsen"]');
+    box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+    expect(shortcutsEnabled.value).toBe(false);
+  });
+
+  it('reverts the applied shortcuts setting to the server value when a save fails', async () => {
+    const { wrapper } = mountPanel();
+    const box = wrapper.find('nldd-checkbox-field[label="Sneltoetsen met lettertoetsen"]');
+    box.element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+    expect(shortcutsEnabled.value).toBe(false);
+
+    // SETTINGS.shortcuts_enabled (true) never advanced, since props.value only
+    // moves on a successful PUT - so the revert lands back on true.
+    await wrapper.setProps({ failed: true });
+    expect(shortcutsEnabled.value).toBe(true);
   });
 });

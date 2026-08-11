@@ -21,6 +21,7 @@ def _to_read(row: SettingsRow) -> SettingsRead:
         sync_interval_seconds=row.sync_interval_seconds,
         theme=row.theme,
         open_links_in_desktop_app=row.open_links_in_desktop_app,
+        shortcuts_enabled=row.shortcuts_enabled,
         hints_seen=row.hints_seen,
         retention_finished_posts_days=cast(RetentionDays | None, row.retention_finished_posts_days),
         retention_completed_cards_days=cast(
@@ -98,6 +99,7 @@ async def update_settings(
         body.sync_interval_seconds,
         body.theme,
         body.open_links_in_desktop_app,
+        body.shortcuts_enabled,
         retention_finished_posts_days=(
             body.retention_finished_posts_days
             if "retention_finished_posts_days" in supplied

@@ -104,18 +104,9 @@ export interface DragState {
   pointerId: number;
 }
 
-// Keyboard grab state for SortableSection.
-export interface KeyboardGrabState {
-  activeId: string;
-  // A snapshot of the order when grab started, for Esc-cancel restoration.
-  originalOrder: string[];
-  currentOrder: string[];
-}
-
 /**
  * Coordinate-level drag context for a single SortableSection.
  * Tracks pointer position, determines active/over IDs, fires callbacks.
- * Also handles keyboard-initiated grab mode (Space/Enter + arrows + drop/cancel).
  */
 export function useSectionDnd(options: {
   getOrder: () => string[];
@@ -129,10 +120,6 @@ export function useSectionDnd(options: {
 }) {
   const drag = ref<DragState | null>(null);
   const activeId = computed(() => drag.value?.activeId ?? null);
-
-  // Keyboard grab mode (separate from pointer drag).
-  const keyGrab = ref<KeyboardGrabState | null>(null);
-  const keyGrabbedId = computed(() => keyGrab.value?.activeId ?? null);
 
   function getElementId(el: Element | null): string | null {
     if (!el) return null;
@@ -275,95 +262,25 @@ export function useSectionDnd(options: {
   }
 
   /**
-   * Handle keyboard events on a sortable list item (identified by data-sortable-id).
-   * Call this from the @keydown handler on each list item element.
-   *
-   * Space: enter grab mode (if not grabbed) or drop (if grabbed).
-   * Note: Enter is intentionally NOT a grab-key here because cards in
-   * Focus / ReadingList use Enter to open the CardDetailsModal. Use Space
-   * for keyboard reorder, Enter for activate.
-   * ArrowUp/ArrowDown: move up/down in grab mode.
-   * Escape: cancel and restore original order.
+   * Move one item a single step. Stateless on purpose: a mode flag could
+   * outlive the card it belongs to. Returns false when the move is
+   * impossible, so the caller can leave the event to the browser.
    */
-  function onKeyDown(e: KeyboardEvent, itemId: string): void {
-    if (options.disabled?.value) return;
-
-    const { key } = e;
-    const isGrabKey = key === ' ';
-    const isMoveKey = key === 'ArrowUp' || key === 'ArrowDown';
-    const isCancelKey = key === 'Escape';
-
-    if (!isGrabKey && !isMoveKey && !isCancelKey) return;
-
-    // Prevent default scroll / form-submit behavior for all handled keys.
-    e.preventDefault();
-    e.stopPropagation();
-
-    if (isCancelKey) {
-      if (!keyGrab.value) return;
-      // Restore original order.
-      const orig = keyGrab.value.originalOrder;
-      keyGrab.value = null;
-      options.onOrderChange(orig);
-      announce('Verplaatsing geannuleerd');
-      return;
-    }
-
-    if (isGrabKey && !keyGrab.value) {
-      // Enter grab mode.
-      const order = options.getOrder();
-      keyGrab.value = {
-        activeId: itemId,
-        originalOrder: [...order],
-        currentOrder: [...order],
-      };
-      const pos = order.indexOf(itemId) + 1;
-      announce(
-        `Kaart opgepakt, gebruik pijltjestoetsen om te verplaatsen, Space om los te laten, Esc om te annuleren. Huidige positie: ${pos} van ${order.length}`,
-      );
-      return;
-    }
-
-    if (isGrabKey && keyGrab.value && keyGrab.value.activeId === itemId) {
-      // Drop at current position - fire reorder callback with new position.
-      const { currentOrder, originalOrder } = keyGrab.value;
-      const fromOrigIdx = originalOrder.indexOf(itemId);
-      const toIdx = currentOrder.indexOf(itemId);
-      // Keyboard-grab uses the card directly above (or below if at top) as
-      // the over-target; we landed at toIdx so we always sit AFTER that
-      // neighbor in the result.
-      const overId = toIdx > 0 ? currentOrder[toIdx - 1] : (currentOrder[1] ?? itemId);
-      const dropPosition: 'before' | 'after' = toIdx > 0 ? 'after' : 'before';
-      keyGrab.value = null;
-
-      if (fromOrigIdx !== toIdx) {
-        options.onOrderChange(currentOrder);
-        options.onReorder({ activeId: itemId, overId, dropPosition });
-      }
-      const finalPos = toIdx + 1;
-      announce(`Kaart geplaatst op positie ${finalPos} van ${currentOrder.length}`);
-      return;
-    }
-
-    if (isMoveKey && keyGrab.value && keyGrab.value.activeId === itemId) {
-      const order = keyGrab.value.currentOrder;
-      const idx = order.indexOf(itemId);
-      const delta = key === 'ArrowDown' ? 1 : -1;
-      const newIdx = idx + delta;
-      if (newIdx < 0 || newIdx >= order.length) return;
-
-      // Swap in the current order.
-      const next = [...order];
-      next.splice(idx, 1);
-      next.splice(newIdx, 0, itemId);
-      keyGrab.value = { ...keyGrab.value, currentOrder: next };
-      options.onOrderChange(next);
-      announce(`Verplaatst naar positie ${newIdx + 1} van ${next.length}`);
-    }
+  function moveItem(id: string, delta: -1 | 1): boolean {
+    const order = options.getOrder();
+    const from = order.indexOf(id);
+    if (from < 0) return false;
+    const to = from + delta;
+    if (to < 0 || to >= order.length) return false;
+    const next = [...order];
+    next.splice(from, 1);
+    next.splice(to, 0, id);
+    options.onOrderChange(next);
+    return true;
   }
 
   const overId = computed(() => drag.value?.overId ?? null);
   const dropPosition = computed<'before' | 'after' | null>(() => drag.value?.dropPosition ?? null);
 
-  return { drag, activeId, overId, dropPosition, onPointerDown, cancel, keyGrab, keyGrabbedId, onKeyDown };
+  return { drag, activeId, overId, dropPosition, onPointerDown, cancel, moveItem };
 }

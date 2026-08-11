@@ -28,8 +28,10 @@ const toasts = ref<ToastSpec[]>([]);
 function addToastImpl(spec: Omit<ToastSpec, 'id'> & { id?: string }): string {
   const id = spec.id ?? genId();
   const toast: ToastSpec = { ...spec, id };
-  // Newest first - container renders in DOM order (top of stack).
-  toasts.value = [toast, ...toasts.value];
+  // Newest first - container renders in DOM order (top of stack). A
+  // caller-supplied id replaces any existing toast with that id rather than
+  // stacking a second one.
+  toasts.value = [toast, ...toasts.value.filter((t) => t.id !== id)];
   return id;
 }
 

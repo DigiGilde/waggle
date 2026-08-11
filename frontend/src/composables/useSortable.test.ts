@@ -18,6 +18,42 @@ describe('useSectionDnd', () => {
     expect('activeId' in dnd).toBe(true);
     expect('onPointerDown' in dnd).toBe(true);
   });
+
+  describe('moveItem', () => {
+    it('shifts an item one position and reports success', () => {
+      const order = ['a', 'b', 'c'];
+      const seen: string[][] = [];
+      const dnd = useSectionDnd({
+        getOrder: () => order,
+        onReorder: () => {},
+        onOrderChange: (next) => seen.push(next),
+      });
+
+      expect(dnd.moveItem('a', 1)).toBe(true);
+      expect(seen.at(-1)).toEqual(['b', 'a', 'c']);
+    });
+
+    it('refuses to move past either edge', () => {
+      const dnd = useSectionDnd({
+        getOrder: () => ['a', 'b'],
+        onReorder: () => {},
+        onOrderChange: () => {},
+      });
+
+      expect(dnd.moveItem('a', -1)).toBe(false);
+      expect(dnd.moveItem('b', 1)).toBe(false);
+    });
+
+    it('reports failure for an id not in the order', () => {
+      const dnd = useSectionDnd({
+        getOrder: () => ['a', 'b'],
+        onReorder: () => {},
+        onOrderChange: () => {},
+      });
+
+      expect(dnd.moveItem('missing', 1)).toBe(false);
+    });
+  });
 });
 
 describe('useSortable composable', () => {

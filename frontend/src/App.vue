@@ -4,9 +4,8 @@ import { onMounted, onUnmounted, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useSettings, qk } from './api/hooks';
 import { useTheme } from './stores/theme';
-import { useGlobalSearchShortcut } from './composables/useGlobalSearchShortcut';
-import { useComposeShortcut } from './composables/useComposeShortcut';
-import { useShortcutHelpShortcut } from './composables/useShortcutHelpShortcut';
+import { useGlobalShortcuts } from './composables/useGlobalShortcuts';
+import { setShortcutsEnabled } from './lib/shortcuts';
 import { useComposer } from './stores/composer';
 import BackendStatusBanner from './components/BackendStatusBanner.vue';
 import ComposeOverlay from './components/composer/ComposeOverlay.vue';
@@ -19,20 +18,23 @@ const settings = useSettings();
 const { setTheme, initialize } = useTheme();
 initialize();
 
-useGlobalSearchShortcut();
+useGlobalShortcuts();
 
-// New-message composer: app-global overlay + its keyboard shortcut.
+// New-message composer: app-global overlay.
 const { isOpen: composerOpen, close: closeComposer } = useComposer();
-useComposeShortcut();
-
-// `?` opens the keyboard-shortcut help.
-useShortcutHelpShortcut();
 
 watch(
   () => settings.data.value?.theme,
   (theme) => {
     if (theme) setTheme(theme);
   },
+);
+
+// WCAG 2.1.4: mirror the backend setting into the shortcut dispatcher.
+watch(
+  () => settings.data.value?.shortcuts_enabled,
+  (enabled) => setShortcutsEnabled(enabled ?? true),
+  { immediate: true },
 );
 
 // Periodically invalidate /me so the backend can refresh Keycloak
@@ -61,7 +63,7 @@ onUnmounted(() => {
   />
   <ShortcutHelp />
   <ToastContainer />
-  <!-- aria-live region for DnD announcements (keyboard grab mode). -->
+  <!-- aria-live region for DnD announcements (card move, drag drop). -->
   <div
     id="waggle-live"
     aria-live="polite"

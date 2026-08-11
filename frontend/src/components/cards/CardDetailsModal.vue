@@ -3,17 +3,24 @@
   channel-context and thread toggles, attachment viewer, notes editor and card actions.
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import { useSettings, useThread, useUpdateNotes } from '../../api/hooks';
 import { useAccountBadge } from '../../composables/useAccountBadge';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
+import { getAdjacentCardInGroup } from '../../composables/useCardKeyboardNav';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
+import { announce } from '../../composables/useSortable';
 import { PANEL_ICON } from '../../lib/cardIcons';
+import { isEditableTarget } from '../../lib/editableTarget';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
+import { shortcutsEnabled } from '../../lib/shortcuts';
+import { undoLatest } from '../../lib/statusToast';
+import { consumeReplyFocus } from '../../stores/replyFocus';
+import { isNestedOverlayOpen } from '../../stores/overlayHost';
 import type { Card } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
@@ -36,7 +43,94 @@ const props = defineProps<{
   tourStep?: number;
 }>();
 
-const emit = defineEmits<{ tourClose: [reason: string] }>();
+const emit = defineEmits<{ tourClose: [reason: string]; step: [id: string] }>();
+
+// j/k step to the next/previous card in the section; v/l/w/d/b act on this
+// card via CardActions' own mutations (see its "Keyboard shortcuts" block);
+// z undoes the last status toast; r focuses the reply field. None of this
+// goes through the shortcuts registry: the document dispatcher refuses while
+// an overlay is open (shortcuts.ts), so the modal owns these itself - same
+// guards minus that check. Arrows stay free for thread scrolling.
+const HANDLED_KEYS = new Set(['j', 'k', 'z', 'r', 'v', 'l', 'w', 'd', 'b']);
+
+// v/l/w/b leave this card's section, so "done" means move on - to the next
+// card in the pre-mutation group, or close if this was the last one. d stays
+// on purpose (see onStepKeydown below); z stays too, there's nothing to move
+// on from.
+function advanceOrClose(nextId: string | null) {
+  if (nextId) emit('step', nextId);
+  else props.onClose();
+}
+
+function onStepKeydown(e: KeyboardEvent) {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  if (!HANDLED_KEYS.has(e.key)) return;
+  if (isEditableTarget(e)) return;
+  if (!shortcutsEnabled.value) return;
+  // The image lightbox (or a time-picker) can render above this modal without
+  // closing it; acting on the card underneath would be invisible and wrong.
+  if (isNestedOverlayOpen()) return;
+
+  if (e.key === 'j' || e.key === 'k') {
+    const nextId = getAdjacentCardInGroup(props.card.id, e.key === 'j' ? 1 : -1);
+    if (!nextId) return;
+    e.preventDefault();
+    emit('step', nextId);
+    return;
+  }
+
+  // Undo works from inside the open card too: the document-level 'z'
+  // (shortcuts.ts) refuses to fire while this modal is open.
+  if (e.key === 'z') {
+    if (!undoLatest()) return;
+    e.preventDefault();
+    return;
+  }
+
+  // The card is already open, so no requestReplyFocus()/consumeReplyFocus()
+  // round-trip (that machinery is for 'r' opening a card from the list) -
+  // just call the composer's own focus(), which already tolerates its Tiptap
+  // editor not existing yet (see MessageEditor.vue). Absent entirely for
+  // non-Mattermost cards (ReplyComposer is v-if'd), hence the guard.
+  if (e.key === 'r') {
+    if (!replyComposerRef.value) return;
+    e.preventDefault();
+    replyComposerRef.value.focus();
+    return;
+  }
+
+  // The demo card's actions are `inert` in the template - match that here so
+  // a shortcut can't do what a click can't.
+  if (demo.value) return;
+
+  // Computed BEFORE the mutation: once the card leaves the group (v/l/w/b),
+  // it is no longer findable as "adjacent" to itself.
+  const nextId = getAdjacentCardInGroup(props.card.id, 1);
+
+  if (e.key === 'v') {
+    if (cardActionsRef.value?.runComplete()) { e.preventDefault(); advanceOrClose(nextId); }
+    return;
+  }
+  if (e.key === 'l') {
+    if (cardActionsRef.value?.runBacklog()) { e.preventDefault(); advanceOrClose(nextId); }
+    return;
+  }
+  if (e.key === 'w') {
+    if (cardActionsRef.value?.runSwitchTrack()) { e.preventDefault(); advanceOrClose(nextId); }
+    return;
+  }
+  if (e.key === 'd') {
+    if (cardActionsRef.value?.runDoeNu()) e.preventDefault();
+    return;
+  }
+  if (e.key === 'b') {
+    if (cardActionsRef.value?.runOpenBubble(() => advanceOrClose(nextId))) e.preventDefault();
+    return;
+  }
+}
+
+onMounted(() => document.addEventListener('keydown', onStepKeydown, true));
+onUnmounted(() => document.removeEventListener('keydown', onStepKeydown, true));
 
 // The onboarding card is no real Mattermost post: no channel to fetch, nothing it
 // could send. Its controls stay visible but inert, so the tour can point at them.
@@ -56,6 +150,19 @@ const dialogLabel = computed(() => {
   const channel = sd.value?.channel_display_name || sd.value?.channel_name;
   return channel ? `Kaartdetails: ${channel}` : 'Kaartdetails';
 });
+
+// A step (j/k, or v/l/w/b advancing) swaps the whole dialog in place - only
+// the aria-label changes, and a label change on an open dialog is not
+// announced. Say who and where explicitly. Skips the initial open (dialogLabel
+// covers that) and a step refused at a group edge (card.id never changes then).
+watch(
+  () => props.card.id,
+  () => {
+    const author = sd.value?.author_display_name;
+    const channel = sd.value?.channel_display_name || sd.value?.channel_name;
+    announce(author && channel ? `Kaart van ${author} in ${channel}` : dialogLabel.value);
+  },
+);
 
 const settings = useSettings();
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
@@ -120,7 +227,7 @@ const contextToggleLabel = computed(() =>
 );
 
 // Fetch thread eagerly so saved-post reactions are visible without opening the thread-view.
-const { data: threadData } = useThread(props.card.id, !demo.value);
+const { data: threadData } = useThread(() => props.card.id, () => !demo.value);
 const savedPostReactions = computed(
   () => threadData.value?.messages.find((m) => m.is_saved)?.reactions ?? [],
 );
@@ -135,28 +242,63 @@ const fileAttachments = computed(() => attachments.value.filter((a) => attachmen
 const { isOpen: lightboxOpen, currentImage, openImage, close: closeLightbox } = useImageLightbox();
 
 // --- Notes ---
+// cardId comes from NotesEditor's own (frozen-on-unmount) prop, not a live
+// props.card.id read, which would retarget a save still in flight when the
+// user steps to another card - see NotesEditor's :key="card.id" below.
 const updateNotes = useUpdateNotes();
-function saveNotes(md: string) {
-  updateNotes.mutate({ id: props.card.id, notes: md });
+function saveNotes(cardId: string, md: string) {
+  updateNotes.mutate({ id: cardId, notes: md });
 }
 
 // --- Section visibility (notes editor) ---
 // Notes default to hidden unless the card already has content. User choice is
 // persisted per card in LocalStorage.
 const { showNotes, toggleNotes } = useCardSectionVisibility(
-  props.card.id,
-  Boolean(props.card.notes && props.card.notes.trim()),
+  () => props.card.id,
+  () => Boolean(props.card.notes && props.card.notes.trim()),
+);
+
+// 'r' (CardRow.vue): the shortcut sets a pending focus request before opening
+// this modal. Honor it on Modal's `open`, not in onMounted: nldd-window's
+// `_manageFocus()` steals focus to the dialog itself (nothing here carries
+// `autofocus`) and dispatches `open` only afterwards, so `open` is the first
+// moment a focus() call cannot be undone by nldd-window. ReplyComposer's
+// focus() still has to tolerate its Tiptap editor not existing yet - see
+// MessageEditor.vue.
+const replyComposerRef = ref<{ focus: () => void } | null>(null);
+function onModalOpen() {
+  if (consumeReplyFocus(props.card.id)) replyComposerRef.value?.focus();
+}
+
+// Stepping (j/k) reuses this component instance rather than remounting the
+// dialog, so it must reset what a fresh mount would otherwise reset for free:
+// the thread stays collapsed for the new card (also drops ThreadView, which
+// would otherwise keep showing the previous card's thread), and the reading
+// position goes back to the top.
+const modalRef = ref<InstanceType<typeof Modal> | null>(null);
+const cardActionsRef = ref<InstanceType<typeof CardActions> | null>(null);
+watch(
+  () => props.card.id,
+  () => {
+    threadOpen.value = false;
+    modalRef.value?.scrollToTop();
+    // Anchored to a message DOM node the content swap just detached, and it
+    // would otherwise keep showing the previous card's user.
+    closeMentionPopover();
+  },
 );
 </script>
 
 <template>
   <Modal
+    ref="modalRef"
     size="lg"
     labelledby="modal-title"
     :accessible-label="dialogLabel"
     :class="$style.cardModal"
     :style="{ '--modal-body-padding': '0' }"
     @close="onClose"
+    @open="onModalOpen"
   >
     <template #header>
       <h2
@@ -336,6 +478,8 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
           @close="emit('tourClose', $event)"
         >
           <ReplyComposer
+            :key="card.id"
+            ref="replyComposerRef"
             :card-id="card.id"
             :card-track="card.track"
             :account-id="card.account_id"
@@ -357,6 +501,8 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
           Mijn notities
         </h3>
         <NotesEditor
+          :key="card.id"
+          :card-id="card.id"
           :value="card.notes ?? ''"
           :on-save="saveNotes"
           :error="updateNotes.error.value ? (updateNotes.error.value as Error).message : null"
@@ -374,6 +520,7 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
       >
         <div :inert="demo">
           <CardActions
+            ref="cardActionsRef"
             :card="card"
             :show-notes="showNotes"
             :on-toggle-notes="toggleNotes"

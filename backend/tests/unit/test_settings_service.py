@@ -49,3 +49,24 @@ async def test_retention_hint_key_is_known(session, user_id) -> None:
     row = await settings_service.mark_hint_seen(session, user_id, "hint.retention.v1")
 
     assert "hint.retention.v1" in row.hints_seen
+
+
+async def test_new_settings_row_has_shortcuts_enabled(session, user_id) -> None:
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.shortcuts_enabled is True
+
+
+async def test_update_settings_can_disable_shortcuts(session, user_id) -> None:
+    await settings_service.update_settings(session, user_id, shortcuts_enabled=False)
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.shortcuts_enabled is False
+
+
+async def test_update_settings_leaves_shortcuts_untouched_when_not_passed(session, user_id) -> None:
+    await settings_service.update_settings(session, user_id, shortcuts_enabled=False)
+    await settings_service.update_settings(session, user_id, theme="dark")
+    row = await settings_service.get_settings_row(session, user_id)
+
+    assert row.shortcuts_enabled is False

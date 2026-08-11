@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
+import { setShortcutsEnabled } from '../../lib/shortcuts';
 
 // Mock delayedSend to avoid transitive import of Toast.tsx (still React).
 // Auto-fires the fire() callback immediately so tests don't need fake timers.
@@ -27,12 +28,21 @@ vi.mock('../../lib/delayedSend', () => ({
 // mention extension is wired without booting ProseMirror.
 let capturedExtraExtensions: unknown[] = [];
 
+// Fake Tiptap editor + onReady (same shape MessageEditor.test.ts uses), so
+// MessageEditor's own focus() - editor.value?.chain().focus().run() - has
+// something to call through to for the 'exposes focus()' test below.
+const fakeChain = { focus: () => fakeChain, insertContent: () => fakeChain, run: () => {} };
+const fakeEditor = { chain: () => fakeChain, on: () => {}, off: () => {}, isActive: () => false };
+
 // Mock MarkdownEditor as a plain <textarea> so tests can drive onChange
 // without ProseMirror/jsdom integration quirks.
 vi.mock('./MarkdownEditor.vue', () => ({
   default: defineComponent({
     name: 'MarkdownEditor',
-    props: ['value', 'onChange', 'onKeyDown', 'placeholder', 'readOnly', 'extraExtensions'],
+    props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly', 'extraExtensions'],
+    mounted() {
+      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
+    },
     setup(props) {
       capturedExtraExtensions = props.extraExtensions ?? [];
       return () =>
@@ -50,6 +60,13 @@ vi.mock('./MarkdownEditor.vue', () => ({
         });
     },
   }),
+}));
+
+// Real FormatToolbar expects a real Tiptap Editor (activeFormatKeys(),
+// getAttributes(), ...); the fake editor above only carries what
+// MessageEditor.focus() needs. Stub it out - no test here interacts with it.
+vi.mock('./FormatToolbar.vue', () => ({
+  default: defineComponent({ name: 'FormatToolbar', setup: () => () => null }),
 }));
 
 // Mock ScheduledStrip - not relevant for these tests
@@ -154,6 +171,7 @@ describe('ReplyComposer', () => {
     vi.useRealTimers();
     _resetDelayedDiscardForTests();
     _resetToastsForTests();
+    setShortcutsEnabled(true);
   });
 
   it('wires the mention-suggest extension into MarkdownEditor', () => {
@@ -166,6 +184,22 @@ describe('ReplyComposer', () => {
     expect(capturedExtraExtensions.length).toBe(1);
     const ext = capturedExtraExtensions[0] as { name?: string };
     expect(ext.name).toBe('mentionSuggest');
+  });
+
+  it('exposes focus(), delegating to the real MessageEditor\'s own focus()', () => {
+    // MessageEditor itself is not mocked here (only its MarkdownEditor child
+    // is), so calling through actually reaches the Tiptap chain, proving the
+    // one-line delegation (editorRef.value?.focus()) is wired up. Real Tiptap
+    // focus mechanics (does it land on the actual ProseMirror element, not a
+    // host) are covered separately in MessageEditor.focus.integration.test.ts.
+    const chainFocusSpy = vi.spyOn(fakeChain, 'focus');
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+    (wrapper.vm as unknown as { focus: () => void }).focus();
+    expect(chainFocusSpy).toHaveBeenCalledOnce();
   });
 
   it('renders with a disabled Send button when empty', () => {
@@ -194,6 +228,64 @@ describe('ReplyComposer', () => {
     await typeIntoEditor(wrapper, 'hallo');
     const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
     expect(sendBtn?.attributes('disabled')).toBeUndefined();
+  });
+
+  it('Ctrl/Cmd+Shift+Enter opens the schedule popover from inside the editor', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+    await typeIntoEditor(wrapper, 'hallo');
+
+    await wrapper.find('[data-testid="mock-editor"]').trigger('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+    const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
+      b.attributes('aria-label') ?? '',
+    ));
+    expect(chevron?.attributes('aria-expanded')).toBe('true');
+  });
+
+  it('the schedule combination still works while the letter-shortcut setting is off', async () => {
+    setShortcutsEnabled(false);
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+    await typeIntoEditor(wrapper, 'hallo');
+
+    await wrapper.find('[data-testid="mock-editor"]').trigger('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+    const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
+      b.attributes('aria-label') ?? '',
+    ));
+    expect(chevron?.attributes('aria-expanded')).toBe('true');
+  });
+
+  it('Ctrl/Cmd+Enter still sends, even with the schedule combination also wired', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { cardId: 'c-1' },
+      global: { plugins },
+    });
+    await typeIntoEditor(wrapper, 'hallo');
+
+    await wrapper.find('[data-testid="mock-editor"]').trigger('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+    });
+    await flushPromises();
+
+    expect(replyMutateAsync).toHaveBeenCalledOnce();
   });
 
   it('shows read-preview after successful send', async () => {

@@ -16,7 +16,12 @@ import EmojiPicker from '../composer/EmojiPicker.vue';
 
 const props = defineProps<{
   value: string;
-  onSave: (markdown: string) => void;
+  /** Identifies which card a save belongs to. Read from this component's own
+   * (frozen-once-unmounted) prop rather than a live parent read, so a save
+   * still in flight when the card changes lands on the card it was typed
+   * for - see CardDetailsModal's :key="card.id" on this component. */
+  cardId: string;
+  onSave: (cardId: string, markdown: string) => void;
   /** Error message from the last failed save. null/undefined = no problem. */
   error?: string | null;
 }>();
@@ -71,7 +76,7 @@ const editor = useEditor({
   onCreate: ({ editor: e }) => {
     const md = getMarkdown(e as unknown as VueEditor);
     lastEmitted.value = md;
-    props.onSave(md);
+    props.onSave(props.cardId, md);
   },
   onUpdate: ({ editor: e }) => {
     const md = getMarkdown(e as unknown as VueEditor);
@@ -79,7 +84,8 @@ const editor = useEditor({
     lastEmitted.value = md;
     if (pendingSave.value !== null) clearTimeout(pendingSave.value);
     pendingSave.value = setTimeout(() => {
-      props.onSave(md);
+      pendingSave.value = null;
+      props.onSave(props.cardId, md);
     }, DEBOUNCE_MS);
   },
 });
@@ -96,9 +102,21 @@ watch(
 );
 
 onUnmounted(() => {
-  if (pendingSave.value !== null) clearTimeout(pendingSave.value);
+  if (pendingSave.value !== null) {
+    // The debounce timer dies with this instance (e.g. CardDetailsModal
+    // stepping to another card within the 500ms window) - flush now rather
+    // than losing what the user typed. props.cardId is this instance's own,
+    // frozen at whatever card it was mounted for.
+    clearTimeout(pendingSave.value);
+    props.onSave(props.cardId, lastEmitted.value);
+  }
   editor.value?.destroy();
 });
+
+// Test-only access to drive real ProseMirror transactions (see
+// NotesEditor.stepping.test.ts) - editor.commands.setContent(..., true)
+// exercises the same onUpdate path a real keystroke does.
+defineExpose({ editor });
 </script>
 
 <template>

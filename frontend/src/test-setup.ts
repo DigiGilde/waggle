@@ -19,6 +19,7 @@ const NLDD_TAGS = [
   'nldd-page', 'nldd-page-sections', 'nldd-card', 'nldd-container', 'nldd-box',
   'nldd-list', 'nldd-list-item', 'nldd-cells', 'nldd-menu', 'nldd-tooltip',
   'nldd-icon', 'nldd-title', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',
+  'nldd-keyboard-shortcut',
   'nldd-avatar',
   'nldd-banner', 'nldd-form-field-help-text', 'nldd-form-field-error-text', 'nldd-activity-indicator',
   'nldd-skip-link',
@@ -55,14 +56,17 @@ if (!customElements.get('nldd-popover')) {
 
 // nldd-window wraps a native <dialog> in its shadow root. happy-dom implements
 // HTMLDialogElement but fires neither `cancel` nor `close` on Escape, so the
-// real element cannot drive a test. The stub keeps the one contract Modal.vue
-// relies on: hide() closes and emits `close`. Escape, the backdrop click and
-// top-layer stacking are verified in Playwright and in the preview.
+// real element cannot drive a test. The stub keeps the contract Modal.vue
+// relies on: show() emits `open` (after the real component's own
+// showModal()+_manageFocus() would have run - see Modal.vue's onWindowOpen),
+// hide() closes and emits `close`. Escape, the backdrop click and top-layer
+// stacking are verified in Playwright and in the preview.
 if (!customElements.get('nldd-window')) {
   customElements.define('nldd-window', class extends HTMLElement {
     open = false;
     show() {
       this.open = true;
+      this.dispatchEvent(new CustomEvent('open', { bubbles: true, composed: true }));
     }
     hide() {
       if (!this.open) return;

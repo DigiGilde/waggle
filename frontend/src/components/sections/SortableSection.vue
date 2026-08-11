@@ -1,12 +1,16 @@
 <script setup lang="ts">
-import { computed, ref, watch, type VNodeChild } from 'vue';
+import { computed, nextTick, onUnmounted, ref, watch, type VNodeChild } from 'vue';
 
 // Stable identity: an inline `:is="() => renderItem()"` remounts every
 // card on each drag move, and iOS Safari then loses scroll position.
 const ItemSlot = (p: { node: unknown }) => p.node as VNodeChild;
 
-import { useSectionDnd } from '../../composables/useSortable';
+import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
+import { announce, useSectionDnd } from '../../composables/useSortable';
+import { shortcutsEnabled } from '../../lib/shortcuts';
 import Hint from '../hints/Hint.vue';
+
+const REORDER_DEBOUNCE_MS = 500;
 
 export interface SortableSectionProps {
   sectionId: string;
@@ -55,15 +59,6 @@ function sameOrder(a: string[], b: string[]): boolean {
   return true;
 }
 
-watch(
-  () => props.cardIds,
-  (next) => {
-    if (sameOrder(next, lastWritten)) return;
-    order.value = [...next];
-    lastWritten = [...next];
-  },
-);
-
 const containerRef = ref<HTMLElement | null>(null);
 
 const dnd = useSectionDnd({
@@ -77,19 +72,107 @@ const dnd = useSectionDnd({
   },
 });
 
+watch(
+  () => props.cardIds,
+  (next) => {
+    if (sameOrder(next, lastWritten)) return;
+    order.value = [...next];
+    lastWritten = [...next];
+  },
+);
+
 function handlePointerDown(e: PointerEvent): void {
   if (!props.sortable || !containerRef.value) return;
   dnd.onPointerDown(e, containerRef.value);
 }
 
+// Debounced commit: a burst of moves updates the local order immediately
+// (for responsiveness) but only PATCHes once, 500ms after the last move.
+let pendingCommit: { activeId: string } | null = null;
+let commitTimer: ReturnType<typeof setTimeout> | null = null;
+
+function commitPendingMove(): void {
+  if (commitTimer !== null) {
+    clearTimeout(commitTimer);
+    commitTimer = null;
+  }
+  if (!pendingCommit) return;
+  const { activeId } = pendingCommit;
+  pendingCommit = null;
+  const current = order.value;
+  const idx = current.indexOf(activeId);
+  if (idx < 0) return;
+  // Same neighbour convention as a pointer drop: sit AFTER the card above,
+  // or BEFORE the card below when landed at index 0.
+  const overId = idx > 0 ? current[idx - 1] : (current[1] ?? activeId);
+  const dropPosition: 'before' | 'after' = idx > 0 ? 'after' : 'before';
+  props.onReorder?.({ activeId, overId, dropPosition });
+}
+
+function scheduleCommit(activeId: string): void {
+  // A different card's pending commit must not be dropped by overwriting
+  // the single slot below - flush it first, then start a fresh debounce.
+  if (pendingCommit && pendingCommit.activeId !== activeId) {
+    commitPendingMove();
+  }
+  pendingCommit = { activeId };
+  if (commitTimer !== null) clearTimeout(commitTimer);
+  commitTimer = setTimeout(commitPendingMove, REORDER_DEBOUNCE_MS);
+}
+
+onUnmounted(() => {
+  // A route change mid-burst must not lose the move: flush instead of drop.
+  commitPendingMove();
+});
+
 function handleKeyDown(e: KeyboardEvent): void {
   if (!props.sortable) return;
-  // Find which item the keydown originates from.
+
+  const isArrowMove = (e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.altKey;
+  // Option composes a character on macOS (Alt+J -> '∆'), so event.key alone
+  // never matches there; event.code reports the physical key regardless of
+  // what Option composes, so check both.
+  const isUpLetter = e.key === 'k' || e.key === 'K' || e.code === 'KeyK';
+  const isDownLetter = e.key === 'j' || e.key === 'J' || e.code === 'KeyJ';
+  const isLetterMove = e.altKey && shortcutsEnabled.value && (isUpLetter || isDownLetter);
+  if (!isArrowMove && !isLetterMove) return;
+
   const target = e.target as Element | null;
   const item = target?.closest('[data-sortable-id]');
   const id = item?.getAttribute('data-sortable-id');
   if (!id) return;
-  dnd.onKeyDown(e, id);
+
+  const delta: -1 | 1 = e.key === 'ArrowUp' || isUpLetter ? -1 : 1;
+  const focusedBeforeMove = target instanceof HTMLElement && document.activeElement === target ? target : null;
+  if (!dnd.moveItem(id, delta)) return;
+
+  e.preventDefault();
+  e.stopPropagation();
+  const pos = order.value.indexOf(id) + 1;
+  announce(`Verplaatst naar positie ${pos} van ${order.value.length}`);
+  scheduleCommit(id);
+
+  void keepCardInViewAfterMove(id, focusedBeforeMove);
+}
+
+// Vue's keyed-list patch moves one adjacent node with insertBefore; moving up
+// relocates the focused node itself, and Chrome blurs a node on DOM move
+// (moving down relocates the OTHER node, so focus survives there by luck).
+// Re-focus explicitly so both directions behave the same, and scroll
+// explicitly too - it must not depend on focus() happening to trigger it,
+// or the direction that keeps focus never scrolls at all.
+async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElement | null): Promise<void> {
+  await nextTick();
+  const card = containerRef.value?.querySelector<HTMLElement>(`[data-sortable-id="${CSS.escape(id)}"]`);
+  if (!card) return;
+  card.scrollIntoView({ block: 'nearest' });
+
+  // Only reclaim focus if it was actually lost - never steal it from
+  // something the move itself triggered (e.g. a modal).
+  if (!previouslyFocused || document.activeElement !== document.body) return;
+  const focusables = getFocusableWithin(card);
+  const target = focusables.includes(previouslyFocused) ? previouslyFocused : (focusables[0] ?? card);
+  target.focus({ preventScroll: true });
 }
 </script>
 
@@ -136,7 +219,6 @@ function handleKeyDown(e: KeyboardEvent): void {
         :data-sortable-id="id"
         :data-card-id="id"
         :class="[
-          dnd.keyGrabbedId.value === id ? $style.keyGrabbed : '',
           dnd.overId.value === id && dnd.activeId.value !== id && dnd.dropPosition.value === 'before'
             ? $style.dropBefore
             : '',
@@ -227,15 +309,6 @@ function handleKeyDown(e: KeyboardEvent): void {
   transform: scale(1.02);
   box-shadow: var(--semantics-overlays-box-shadow);
   cursor: grabbing;
-}
-
-/* Visual indicator when a card is in keyboard-grab mode. */
-.keyGrabbed {
-  outline: 2px dashed var(--semantics-links-color);
-  outline-offset: 2px;
-  border-radius: var(--primitives-corner-radius-sm);
-  transform: scale(1.01);
-  transition: transform var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
 
 /* Drop position indicator: solid line above or below the target item. */

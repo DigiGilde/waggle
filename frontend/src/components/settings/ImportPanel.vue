@@ -11,6 +11,7 @@ const SETTING_LABELS: Record<string, string> = {
   sync_interval_seconds: 'Sync-interval',
   theme: 'Thema',
   open_links_in_desktop_app: 'Open links in desktop-app',
+  shortcuts_enabled: 'Sneltoetsen',
 };
 
 function settingLabel(key: string): string {

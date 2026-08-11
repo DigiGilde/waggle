@@ -253,6 +253,11 @@ async def compute_diff(
             current_settings.open_links_in_desktop_app,
             bundle_settings.open_links_in_desktop_app,
         ),
+        (
+            "shortcuts_enabled",
+            current_settings.shortcuts_enabled,
+            bundle_settings.shortcuts_enabled,
+        ),
     ]
     for key, current, in_bundle in pairs:
         if current != in_bundle:
@@ -687,6 +692,7 @@ async def _apply_replace_settings(
     row.sync_interval_seconds = settings.sync_interval_seconds
     row.theme = Theme(settings.theme)
     row.open_links_in_desktop_app = settings.open_links_in_desktop_app
+    row.shortcuts_enabled = settings.shortcuts_enabled
 
 
 async def _apply_settings_partial(
@@ -703,6 +709,8 @@ async def _apply_settings_partial(
         row.theme = Theme(settings.theme)
     if "open_links_in_desktop_app" in keys:
         row.open_links_in_desktop_app = settings.open_links_in_desktop_app
+    if "shortcuts_enabled" in keys:
+        row.shortcuts_enabled = settings.shortcuts_enabled
 
 
 def _audit_detail(diff: ImportResponse, mode: str) -> dict:

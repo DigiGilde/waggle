@@ -32,6 +32,7 @@ def _bundle(
     cards: list[dict] | None = None,
     theme: str = "dark",
     outgoing_posts: list[dict] | None = None,
+    shortcuts_enabled: bool = True,
 ) -> PlainBundle:
     return PlainBundle(
         format_version=1,
@@ -42,6 +43,7 @@ def _bundle(
                 sync_interval_seconds=600,
                 theme=theme,
                 open_links_in_desktop_app=False,
+                shortcuts_enabled=shortcuts_enabled,
             ),
             outgoing_posts=[OutgoingPostRecord.model_validate(p) for p in (outgoing_posts or [])],
         ),
@@ -229,6 +231,25 @@ async def test_apply_settings_filters_to_listed_keys(session, user_id) -> None:
     assert settings.open_links_in_desktop_app is True  # NOT applied
 
 
+async def test_apply_settings_filters_to_shortcuts_enabled(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id, theme="system", shortcuts_enabled=True))
+    await session.commit()
+
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(_bundle(theme="dark", shortcuts_enabled=False).model_dump_json()),
+            "apply_settings": ["shortcuts_enabled"],
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    settings = (await session.execute(select(SettingsRow))).scalar_one()
+    assert settings.shortcuts_enabled is False  # applied
+    assert settings.theme == "system"  # NOT applied
+
+
 async def test_apply_settings_empty_keeps_current(session, user_id) -> None:
     session.add(
         SettingsRow(
@@ -270,7 +291,7 @@ async def test_replace_resets_settings_to_bundle_full_values(session, user_id) -
     body = json.dumps(
         {
             "mode": "replace",
-            "bundle": json.loads(_bundle(theme="dark").model_dump_json()),
+            "bundle": json.loads(_bundle(theme="dark", shortcuts_enabled=False).model_dump_json()),
         }
     ).encode()
 
@@ -280,6 +301,57 @@ async def test_replace_resets_settings_to_bundle_full_values(session, user_id) -
     assert settings.theme == "dark"
     assert settings.sync_interval_seconds == 600
     assert settings.open_links_in_desktop_app is False
+    assert settings.shortcuts_enabled is False
+
+
+async def test_shortcuts_enabled_round_trips_through_export_and_import(session, user_id) -> None:
+    """A user who switched shortcuts off keeps that on import elsewhere."""
+    from waggle.models import User
+    from waggle.models.base import utcnow
+    from waggle.services.export_service import build_export_bundle
+
+    session.add(SettingsRow(user_id=user_id, shortcuts_enabled=False))
+    await session.commit()
+
+    bundle = await build_export_bundle(session, user_id)
+    assert bundle.data.settings.shortcuts_enabled is False
+
+    # A different user, standing in for "elsewhere": import must not depend on
+    # any state left over from the exporting user.
+    other = User(
+        oidc_sub="other-test",
+        email="other@example.com",
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    session.add(other)
+    await session.flush()
+    session.add(SettingsRow(user_id=other.id))
+    await session.commit()
+
+    body = json.dumps({"mode": "replace", "bundle": json.loads(bundle.model_dump_json())}).encode()
+    await perform_import(session, body, user_id=other.id, dry_run=False)
+
+    settings = (
+        await session.execute(select(SettingsRow).where(SettingsRow.user_id == other.id))
+    ).scalar_one()
+    assert settings.shortcuts_enabled is False
+
+
+async def test_bundle_without_shortcuts_enabled_key_imports_to_default(session, user_id) -> None:
+    """A bundle exported before this field existed has no `shortcuts_enabled`
+    key at all; importing it must not fail and must land on the default (on)."""
+    session.add(SettingsRow(user_id=user_id, shortcuts_enabled=False))
+    await session.commit()
+
+    bundle_dict = json.loads(_bundle(theme="dark").model_dump_json())
+    del bundle_dict["data"]["settings"]["shortcuts_enabled"]
+
+    body = json.dumps({"mode": "replace", "bundle": bundle_dict}).encode()
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    settings = (await session.execute(select(SettingsRow))).scalar_one()
+    assert settings.shortcuts_enabled is True
 
 
 async def test_atomic_rollback_on_db_error_writes_no_card_no_audit(session, user_id) -> None:

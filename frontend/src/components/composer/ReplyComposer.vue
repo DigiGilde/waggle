@@ -73,6 +73,7 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 
 // A ref to the shared editor so a vanished chip button can hand focus back.
 const editorRef = ref<{ focus: () => void } | null>(null);
+const sendButtonRef = ref<{ openSchedule: () => void } | null>(null);
 
 const { mutateAsync } = useCreateReply();
 const createScheduled = useCreateScheduled();
@@ -363,6 +364,18 @@ function onPaste(e: ClipboardEvent): void {
 // Drag-and-drop via the shared composable (one implementation for both
 // composers). Destructured so `isDraggingFile` unwraps in the template.
 const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToCap);
+
+// 'r' (see CardDetailsModal): put the cursor in the reply field. Delegates to
+// MessageEditor's own focus(), the same one the chip-removal fallback above uses.
+defineExpose({ focus: () => editorRef.value?.focus() });
+
+// Ctrl/Cmd+Shift+Enter (MessageEditor's `schedule` emit): open the same
+// popover the chevron does. Not gated by shortcutsEnabled - it's a modifier
+// combo, not a letter shortcut - and works while typing, unlike the letters
+// CardDetailsModal owns.
+function openScheduleFromShortcut(): void {
+  sendButtonRef.value?.openSchedule();
+}
 </script>
 
 <template>
@@ -418,6 +431,7 @@ const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToC
       placeholder="Reageer op dit bericht..."
       @change="handleTextChange"
       @submit="handleSend"
+      @schedule="openScheduleFromShortcut"
       @attach="handleFilePick"
     >
       <template #above>
@@ -462,6 +476,7 @@ const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToC
           @close="emit('hintClose', $event)"
         >
           <SendButton
+            ref="sendButtonRef"
             :on-send="handleSend"
             :on-schedule="handleSchedule"
             :disabled="!canSend || isSending || createScheduled.isPending.value"

@@ -96,6 +96,26 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   and @-mentions used the nickname. Cards already saved keep the name they were
   stored with until the next sync refreshes them.
 
+### Keyboard shortcuts
+
+- Move between screens with `g` then i/l/c/u/n/s (Inbox, Leeslijst, Concepten,
+  Uitgaande post, Notities, Instellingen), and through a card list with `j`/`k`
+  or the arrows.
+- Act on the focused card: `v` voltooien of als gelezen markeren, `d` naar doe
+  nu, `l` naar backlog, `b` bubble up, `w` naar de andere lijst, `r`
+  beantwoorden, `m` openen in Mattermost.
+- Every status change can be undone for five seconds, with `z` or the button on
+  the notice.
+- Reorder a card with `Alt`/`Option` and an arrow key: the keyboard route to
+  what dragging does.
+- Inside an open card, `j`/`k` step to the next and previous one without
+  closing it, and the status keys move on by themselves, so a section can be
+  handled without going back to the list.
+- `Cmd`/`Ctrl`+`Shift`+`Enter` opens the schedule popover from a composer,
+  beside send.
+- `?` lists every key. "Sneltoetsen met lettertoetsen" in Instellingen switches
+  the letter keys off; arrows, Tab, Enter and Esc keep working.
+
 ### Under the hood
 
 - A rate-limited response now carries `Retry-After` and `X-RateLimit-*`, so a

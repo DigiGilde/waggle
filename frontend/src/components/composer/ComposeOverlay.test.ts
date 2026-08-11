@@ -52,17 +52,20 @@ vi.mock('../../lib/delayedDiscard', () => ({
   DISCARD_UNDO_WINDOW_MS: 10_000,
 }));
 
-// MarkdownEditor -> plain textarea driving onChange.
+// MarkdownEditor -> plain textarea driving onChange. onKeyDown is wired through
+// so real MessageEditor's own keydown handling (Ctrl+Enter, Ctrl+Shift+Enter,
+// Ctrl+K) can be exercised without booting Tiptap.
 vi.mock('./MarkdownEditor.vue', () => ({
   default: defineComponent({
     name: 'MarkdownEditor',
-    props: ['value', 'onChange', 'onReady', 'placeholder', 'tasks'],
+    props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'tasks'],
     setup(props) {
       return () =>
         h('textarea', {
           'data-testid': 'editor',
           value: props.value,
           onInput: (e: Event) => props.onChange?.((e.target as HTMLTextAreaElement).value),
+          onKeydown: (e: KeyboardEvent) => props.onKeyDown?.(e),
         });
     },
   }),
@@ -98,12 +101,16 @@ vi.mock('./TargetPicker.vue', () => ({
 }));
 
 // SendButton -> two plain buttons so tests can hit onSend/onSchedule directly
-// (the real chevron routes through SchedulePopover).
+// (the real chevron routes through SchedulePopover). openSchedule is exposed
+// (a spy) so the Ctrl/Cmd+Shift+Enter wiring in ComposeOverlay can be proven
+// without the real SchedulePopover/TimePresetPicker.
+const openScheduleSpy = vi.fn();
 vi.mock('./SendButton.vue', () => ({
   default: defineComponent({
     name: 'SendButton',
     props: ['onSend', 'onSchedule', 'disabled', 'scheduleDisabledReason', 'isSending', 'newMessage'],
-    setup(props) {
+    setup(props, { expose }) {
+      expose({ openSchedule: openScheduleSpy });
       return () => [
         h(
           'button',
@@ -405,6 +412,22 @@ describe('ComposeOverlay', () => {
       .map((c) => c[1] as { idempotency_key?: string })[2];
     expect(third.idempotency_key).toEqual(expect.any(String));
     expect(third.idempotency_key).not.toBe(bodies[0].idempotency_key);
+  });
+
+  it('Ctrl/Cmd+Shift+Enter opens the schedule popover, same wiring as ReplyComposer', async () => {
+    // SendButton is mocked here (real SchedulePopover/TimePresetPicker is
+    // covered elsewhere); this proves MessageEditor's `schedule` emit reaches
+    // SendButton's exposed openSchedule(), the same wiring ReplyComposer uses.
+    const wrapper = mountOverlay();
+    await composeMessage(wrapper);
+
+    await wrapper.get('[data-testid="editor"]').trigger('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+
+    expect(openScheduleSpy).toHaveBeenCalledOnce();
   });
 
   it('disables send until a target and body are present', async () => {

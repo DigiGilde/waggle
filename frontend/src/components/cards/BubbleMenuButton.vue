@@ -29,6 +29,11 @@ const patch = usePatchCard();
 const showMenu = ref(false);
 const triggerRef = ref<HTMLElement | null>(null);
 
+// 'confirmed' vs 'cancelled' lets a keyboard caller (CardActions' 'b' key)
+// tell "a time was actually set" apart from "the user backed out" - see
+// TimePresetPicker's own select/close split, which these mirror.
+const emit = defineEmits<{ confirmed: [iso: string | null]; cancelled: [] }>();
+
 // Date.now() intentional: determines whether the bubble time is still in the future
 const isBubbled = computed(() =>
   !!(props.card.bubble_up_at && new Date(props.card.bubble_up_at).getTime() > Date.now())
@@ -37,11 +42,28 @@ const isBubbled = computed(() =>
 function bubbleTo(iso: string) {
   patch.mutate({ id: props.card.id, bubble_up_at: iso });
   showMenu.value = false;
+  emit('confirmed', iso);
 }
 
 function clearBubble() {
   patch.mutate({ id: props.card.id, bubble_up_at: null });
   showMenu.value = false;
+  emit('confirmed', null);
+}
+
+function onPopoverClose() {
+  showMenu.value = false;
+  emit('cancelled');
+}
+
+// The trigger button closes the popover itself (TimePresetPicker's own
+// outside-click check deliberately excludes the trigger, so it never sees
+// this click) - route it through the same cancelled path as every other
+// dismissal, or a keyboard caller's confirm callback stays armed forever.
+function toggleMenu() {
+  const wasOpen = showMenu.value;
+  showMenu.value = !wasOpen;
+  if (wasOpen) emit('cancelled');
 }
 
 const label = computed(() =>
@@ -63,6 +85,19 @@ const clearAction = computed(() =>
     ? { label: 'Pop!', onClick: clearBubble }
     : undefined
 );
+
+// Seam for the 'b' shortcut (CardRow.vue): opens the popover without a click,
+// so useFocusTrap's mount-time snapshot captures whatever already has focus
+// (the card row) rather than this button, which is never itself focused.
+// Only this path scrolls the trigger into view - a mouse click already has
+// it under the cursor. scrollIntoView is synchronous (no smooth-scroll CSS
+// here), so by the time TimePresetPicker mounts and reads the trigger's rect
+// the scroll has already landed.
+function open() {
+  triggerRef.value?.scrollIntoView({ block: 'nearest' });
+  showMenu.value = true;
+}
+defineExpose({ open });
 </script>
 
 <template>
@@ -80,7 +115,7 @@ const clearAction = computed(() =>
         aria-haspopup="dialog"
         :aria-expanded="showMenu"
         :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
-        @click.stop="showMenu = !showMenu"
+        @click.stop="toggleMenu"
       >
         <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" />
         <span v-if="label">{{ label }}</span>
@@ -94,7 +129,7 @@ const clearAction = computed(() =>
       :clear-action="clearAction"
       :trigger-ref="triggerRef"
       @select="bubbleTo"
-      @close="showMenu = false"
+      @close="onPopoverClose"
     />
   </div>
 </template>

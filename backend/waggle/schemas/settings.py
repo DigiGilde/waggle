@@ -9,6 +9,7 @@ class SettingsRead(BaseModel):
     sync_interval_seconds: int
     theme: Theme
     open_links_in_desktop_app: bool
+    shortcuts_enabled: bool
     hints_seen: list[str]
     retention_finished_posts_days: RetentionDays | None
     retention_completed_cards_days: RetentionDays | None
@@ -18,6 +19,7 @@ class SettingsPatch(BaseModel):
     sync_interval_seconds: int | None = Field(default=None, ge=60, le=3600)
     theme: Theme | None = None
     open_links_in_desktop_app: bool | None = None
+    shortcuts_enabled: bool | None = None
     # None is "switch off", so "not supplied" is read from model_fields_set
     # in the route rather than from the value.
     retention_finished_posts_days: RetentionDays | None = None

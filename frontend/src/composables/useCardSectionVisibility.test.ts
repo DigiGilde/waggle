@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defineComponent, nextTick } from 'vue';
+import { defineComponent, nextTick, ref } from 'vue';
 
 import { useCardSectionVisibility } from './useCardSectionVisibility';
 
@@ -8,13 +8,30 @@ function mountHook(cardId: string, hasNotes: boolean) {
   let result: ReturnType<typeof useCardSectionVisibility> | undefined;
   const Comp = defineComponent({
     setup() {
-      result = useCardSectionVisibility(cardId, hasNotes);
+      result = useCardSectionVisibility(() => cardId, () => hasNotes);
       return {};
     },
     template: '<div />',
   });
   const wrapper = mount(Comp);
   return { wrapper, getResult: () => result! };
+}
+
+// For the reactive-cardId tests: cardId/hasNotes are refs the test can move,
+// same shape as CardDetailsModal reusing the same instance across a j/k step.
+function mountReactiveHook(initialId: string, initialHasNotes: boolean) {
+  const cardId = ref(initialId);
+  const hasNotes = ref(initialHasNotes);
+  let result: ReturnType<typeof useCardSectionVisibility> | undefined;
+  const Comp = defineComponent({
+    setup() {
+      result = useCardSectionVisibility(() => cardId.value, () => hasNotes.value);
+      return {};
+    },
+    template: '<div />',
+  });
+  mount(Comp);
+  return { cardId, hasNotes, getResult: () => result! };
 }
 
 describe('useCardSectionVisibility', () => {
@@ -74,5 +91,53 @@ describe('useCardSectionVisibility', () => {
     window.localStorage.setItem('waggle:card:c1:notes-visible', 'garbage');
     const { getResult } = mountHook('c1', true);
     expect(getResult().showNotes.value).toBe(true);
+  });
+
+  // Stepping (j/k) reuses the same modal instance instead of remounting it,
+  // so showNotes must follow a cardId that changes underneath it.
+  describe('reactive cardId (stepping between cards)', () => {
+    it('re-derives showNotes for the new card on step', async () => {
+      window.localStorage.setItem('waggle:card:card-B:notes-visible', '1');
+      const { cardId, hasNotes, getResult } = mountReactiveHook('card-A', false);
+      expect(getResult().showNotes.value).toBe(false);
+
+      cardId.value = 'card-B';
+      hasNotes.value = false;
+      await nextTick();
+      expect(getResult().showNotes.value).toBe(true);
+    });
+
+    it('does not persist the card-change reset as an explicit preference', async () => {
+      const { cardId, hasNotes, getResult } = mountReactiveHook('card-A', false);
+      cardId.value = 'card-B';
+      hasNotes.value = true;
+      await nextTick();
+      expect(getResult().showNotes.value).toBe(true);
+      // No stored pref for card-B - the true above came from hasNotes, not
+      // from a toggle, and must not have been written to LocalStorage.
+      expect(window.localStorage.getItem('waggle:card:card-B:notes-visible')).toBeNull();
+    });
+
+    it('toggling after a step writes to the NEW card, not the old one', async () => {
+      const { cardId, getResult } = mountReactiveHook('card-A', false);
+      cardId.value = 'card-B';
+      await nextTick();
+      getResult().toggleNotes();
+      await nextTick();
+      expect(window.localStorage.getItem('waggle:card:card-A:notes-visible')).toBeNull();
+      expect(window.localStorage.getItem('waggle:card:card-B:notes-visible')).toBe('1');
+    });
+
+    it('stepping back to card A still shows its own earlier toggle', async () => {
+      const { cardId, getResult } = mountReactiveHook('card-A', false);
+      getResult().toggleNotes(); // card-A -> shown
+      await nextTick();
+      cardId.value = 'card-B';
+      await nextTick();
+      expect(getResult().showNotes.value).toBe(false);
+      cardId.value = 'card-A';
+      await nextTick();
+      expect(getResult().showNotes.value).toBe(true);
+    });
   });
 });

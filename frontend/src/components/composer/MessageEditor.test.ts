@@ -65,6 +65,17 @@ describe('MessageEditor', () => {
     expect(w.emitted('submit')).toHaveLength(1);
   });
 
+  it('emits schedule on Ctrl/Cmd+Shift+Enter, not submit', async () => {
+    const w = mount(MessageEditor, { props: { value: 'x' } });
+    await w.get('[data-testid="editor"]').trigger('keydown', {
+      key: 'Enter',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(w.emitted('schedule')).toHaveLength(1);
+    expect(w.emitted('submit')).toBeUndefined();
+  });
+
   it('opens the link bar on Ctrl/Cmd+K', async () => {
     const w = mount(MessageEditor, { props: { value: '' } });
     expect(w.find('[data-testid="linkbar"]').exists()).toBe(false);

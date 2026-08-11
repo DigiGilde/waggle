@@ -2366,6 +2366,8 @@ export interface components {
             open_links_in_desktop_app?: boolean | null;
             retention_completed_cards_days?: components["schemas"]["RetentionDays"] | null;
             retention_finished_posts_days?: components["schemas"]["RetentionDays"] | null;
+            /** Shortcuts Enabled */
+            shortcuts_enabled?: boolean | null;
             /** Sync Interval Seconds */
             sync_interval_seconds?: number | null;
             theme?: components["schemas"]["Theme"] | null;
@@ -2378,6 +2380,8 @@ export interface components {
             open_links_in_desktop_app: boolean;
             retention_completed_cards_days: components["schemas"]["RetentionDays"] | null;
             retention_finished_posts_days: components["schemas"]["RetentionDays"] | null;
+            /** Shortcuts Enabled */
+            shortcuts_enabled: boolean;
             /** Sync Interval Seconds */
             sync_interval_seconds: number;
             theme: components["schemas"]["Theme"];

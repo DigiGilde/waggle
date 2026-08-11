@@ -54,12 +54,20 @@ const props = withDefaults(
     closeLabel: 'Sluiten',
   },
 );
-const emit = defineEmits<{ close: [] }>();
+// `open` lets a consumer act *after* nldd-window's own initial-focus
+// management (`_manageFocus()` at the end of `show()`) without racing it -
+// see CardDetailsModal's reply-focus handler.
+const emit = defineEmits<{ close: []; open: [] }>();
 
 type WindowEl = HTMLElement & { show?: () => void; hide?: () => void; updateComplete?: Promise<unknown> };
 
 const windowRef = ref<WindowEl | null>(null);
+const bodyRef = ref<HTMLElement | null>(null);
 useScrollLock();
+
+// For a consumer that swaps content in place without closing the dialog
+// (e.g. stepping to another card): reset the scroll state this shell owns.
+defineExpose({ scrollToTop: () => bodyRef.value?.scrollTo({ top: 0 }) });
 
 // The built-in title needs an id for aria-labelledby; use the caller's if given,
 // else a generated one. A custom #header supplies its own heading.
@@ -102,6 +110,16 @@ function onWindowClose(e: Event) {
   if (unmounting || e.target !== windowRef.value) return;
   emit('close');
 }
+
+// Same bubbling caveat as `close`: only the window's own `open` counts.
+// nldd-window dispatches this AFTER showModal() and _manageFocus() have run
+// (see window.js), so a listener here always fires after any focus nldd-window
+// sets on its own. It does NOT guarantee a consumer's own async work has
+// settled yet - see MessageEditor.vue's `focus()`.
+function onWindowOpen(e: Event) {
+  if (e.target !== windowRef.value) return;
+  emit('open');
+}
 </script>
 
 <template>
@@ -110,6 +128,7 @@ function onWindowClose(e: Event) {
     :accessible-label="accessibleName"
     :width="width"
     @close="onWindowClose"
+    @open="onWindowOpen"
   >
     <header
       v-if="title || $slots.header"
@@ -139,7 +158,10 @@ function onWindowClose(e: Event) {
       />
     </header>
 
-    <div :class="$style.body">
+    <div
+      ref="bodyRef"
+      :class="$style.body"
+    >
       <slot />
     </div>
 

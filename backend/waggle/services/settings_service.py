@@ -43,6 +43,7 @@ async def update_settings(
     sync_interval_seconds: int | None = None,
     theme: Theme | None = None,
     open_links_in_desktop_app: bool | None = None,
+    shortcuts_enabled: bool | None = None,
     retention_finished_posts_days: int | _Keep | None = KEEP,
     retention_completed_cards_days: int | _Keep | None = KEEP,
 ) -> SettingsRow:
@@ -53,6 +54,8 @@ async def update_settings(
         row.theme = Theme(theme)
     if open_links_in_desktop_app is not None:
         row.open_links_in_desktop_app = open_links_in_desktop_app
+    if shortcuts_enabled is not None:
+        row.shortcuts_enabled = shortcuts_enabled
     if not isinstance(retention_finished_posts_days, _Keep):
         row.retention_finished_posts_days = retention_finished_posts_days
     if not isinstance(retention_completed_cards_days, _Keep):

@@ -105,4 +105,161 @@ describe('BubbleMenuButton', () => {
 
     wrapper.unmount();
   });
+
+  // Seam for the 'b' shortcut (CardRow.vue): open() is called while the card
+  // row - not this button - has focus, so useFocusTrap's mount-time snapshot
+  // must capture the row, not the never-focused trigger, and restore focus
+  // there on close.
+  it('exposed open() moves focus into the dialog and Escape returns it to whatever had focus before', async () => {
+    const cardRowStandIn = document.createElement('button');
+    cardRowStandIn.textContent = 'card row';
+    document.body.appendChild(cardRowStandIn);
+    cardRowStandIn.focus();
+    expect(document.activeElement).toBe(cardRowStandIn);
+
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon' },
+      attachTo: document.body,
+      ...makeWrapper(),
+    });
+
+    // Programmatic open, not a click on the trigger.
+    (wrapper.vm as unknown as { open: () => void }).open();
+    await wrapper.vm.$nextTick();
+
+    const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).toBeTruthy();
+    expect(document.activeElement).toBe(dialog);
+
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await wrapper.vm.$nextTick();
+
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(cardRowStandIn);
+
+    wrapper.unmount();
+    document.body.removeChild(cardRowStandIn);
+  });
+
+  // The popover positions itself from the trigger's rect, so a trigger
+  // scrolled out of view leaves the popover invisible until the user scrolls
+  // manually (the reported bug). open() is keyboard-only (mouse clicks go
+  // through toggleMenu below), so only it may scroll the page.
+  it('exposed open() scrolls the trigger into view; a mouse click does not', async () => {
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'full' },
+      attachTo: document.body,
+      ...makeWrapper(),
+    });
+
+    (wrapper.vm as unknown as { open: () => void }).open();
+    await wrapper.vm.$nextTick();
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+
+    scrollSpy.mockClear();
+    await wrapper.find('button').trigger('click'); // closes the just-opened menu
+    await wrapper.find('button').trigger('click'); // reopens via a mouse click
+    expect(scrollSpy).not.toHaveBeenCalled();
+
+    wrapper.unmount();
+  });
+
+  // A keyboard caller (CardActions' 'b' key) tells "a time was set" apart
+  // from "the user backed out" via these two emits - every path that ends
+  // the popover interaction has to map to exactly one of them, or a stale
+  // confirm callback stays armed.
+  describe('confirmed/cancelled emits', () => {
+    it('emits confirmed when a preset is picked', async () => {
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card: mockCard, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      await wrapper.find('button').trigger('click');
+
+      const preset = document.querySelector('[data-menu-item]') as HTMLElement;
+      expect(preset).toBeTruthy();
+      preset.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted('confirmed')).toHaveLength(1);
+      expect(wrapper.emitted('cancelled')).toBeUndefined();
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+      wrapper.unmount();
+    });
+
+    it('emits confirmed(null) when Pop! clears the bubble', async () => {
+      const bubbledCard = { ...mockCard, bubble_up_at: new Date(Date.now() + 86_400_000).toISOString() };
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card: bubbledCard, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      await wrapper.find('button').trigger('click');
+
+      const popBtn = Array.from(document.querySelectorAll('[data-menu-item]'))
+        .find((el) => el.textContent?.includes('Pop!')) as HTMLElement;
+      expect(popBtn).toBeTruthy();
+      popBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted('confirmed')).toEqual([[null]]);
+
+      wrapper.unmount();
+    });
+
+    it('emits cancelled when the trigger button closes the popover', async () => {
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card: mockCard, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      const trigger = wrapper.find('button');
+      await trigger.trigger('click');
+      await trigger.trigger('click');
+
+      expect(wrapper.emitted('cancelled')).toHaveLength(1);
+      expect(wrapper.emitted('confirmed')).toBeUndefined();
+
+      wrapper.unmount();
+    });
+
+    it('emits cancelled on Escape', async () => {
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card: mockCard, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      await wrapper.find('button').trigger('click');
+
+      const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
+      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted('cancelled')).toHaveLength(1);
+
+      wrapper.unmount();
+    });
+
+    it('emits cancelled on outside-click', async () => {
+      const outside = document.createElement('button');
+      document.body.appendChild(outside);
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card: mockCard, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      await wrapper.find('button').trigger('click');
+
+      outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.emitted('cancelled')).toHaveLength(1);
+
+      wrapper.unmount();
+      outside.remove();
+    });
+  });
 });

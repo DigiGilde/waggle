@@ -3,32 +3,37 @@
   listing the app-global shortcuts and the message-editor shortcuts.
 -->
 <script setup lang="ts">
-import { modifierKey } from '../lib/platform';
+import { isLetterGated, shortcutsEnabled, SHORTCUTS, type ShortcutDef, type ShortcutGroup } from '../lib/shortcuts';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 import Modal from './Modal.vue';
 
 const { isOpen, close } = useShortcutHelp();
 
-// Show the real modifier for this platform, not a "Ctrl/Cmd" catch-all: the app
-// knows which OS the user is on.
-const mod = modifierKey();
+// Render order and headings; 'algemeen' opens the dialog without a heading.
+const GROUPS: { key: ShortcutGroup; heading: string | null }[] = [
+  { key: 'algemeen', heading: null },
+  { key: 'navigatie', heading: 'Navigatie' },
+  { key: 'lijst', heading: 'Kaartenlijst' },
+  { key: 'kaart', heading: 'Geopende kaart' },
+  { key: 'editor', heading: 'Nieuwe berichten en antwoorden' },
+];
 
-interface Shortcut {
-  keys: string[];
-  label: string;
+function rowsFor(group: ShortcutGroup): ShortcutDef[] {
+  return SHORTCUTS.filter((s) => s.group === group);
 }
 
-const GENERAL: Shortcut[] = [
-  { keys: ['/'], label: 'Zoeken' },
-  { keys: ['c'], label: 'Nieuw bericht opstellen' },
-  { keys: ['?'], label: 'Deze sneltoetsen tonen' },
-  { keys: ['Esc'], label: 'Sluiten' },
-];
+function isDead(s: ShortcutDef): boolean {
+  return !shortcutsEnabled.value && isLetterGated(s);
+}
 
-const EDITOR: Shortcut[] = [
-  { keys: [mod, 'Enter'], label: 'Bericht verzenden' },
-  { keys: [mod, 'K'], label: 'Link invoegen' },
-];
+// Groups of keys to render after a chord prefix (if any): each inner array is
+// one combo, joined with '+' by nldd-keyboard-shortcut itself; groups join
+// with "of" ("either combo does it" - same word a plain alias uses).
+function keyGroupsFor(s: ShortcutDef): string[][] {
+  if (s.keyGroups) return s.keyGroups;
+  if (s.relation === 'alias') return s.keys.map((k) => [k]);
+  return [s.keys];
+}
 </script>
 
 <template>
@@ -39,43 +44,73 @@ const EDITOR: Shortcut[] = [
     size="sm"
     @close="close"
   >
+    <nldd-banner
+      v-if="!shortcutsEnabled"
+      variant="accent"
+      size="sm"
+      text="Sneltoetsen met lettertoetsen staan uit. Zet ze aan bij Instellingen > Voorkeuren."
+      :class="$style.notice"
+    />
     <!-- One grid for both groups so every label lines up on the same axis: the
          key column is sized once, to the widest key combo across all rows. -->
     <div :class="$style.grid">
       <template
-        v-for="s in GENERAL"
-        :key="s.label"
+        v-for="g in GROUPS"
+        :key="g.key"
       >
-        <span :class="$style.keys">
-          <kbd
-            v-for="k in s.keys"
-            :key="k"
-            :class="$style.kbd"
-          >{{ k }}</kbd>
-        </span>
-        <span :class="$style.label">{{ s.label }}</span>
-      </template>
-
-      <h3 :class="$style.heading">Nieuwe berichten en antwoorden</h3>
-
-      <template
-        v-for="s in EDITOR"
-        :key="s.label"
-      >
-        <span :class="$style.keys">
-          <kbd
-            v-for="k in s.keys"
-            :key="k"
-            :class="$style.kbd"
-          >{{ k }}</kbd>
-        </span>
-        <span :class="$style.label">{{ s.label }}</span>
+        <h3
+          v-if="g.heading"
+          :class="$style.heading"
+        >{{ g.heading }}</h3>
+        <template
+          v-for="s in rowsFor(g.key)"
+          :key="s.label"
+        >
+          <span :class="[$style.keys, isDead(s) && $style.dead]">
+            <template v-if="s.chord">
+              <nldd-keyboard-shortcut
+                :keys="s.chord"
+                size="sm"
+                always-visible
+              />
+              <span
+                :class="$style.sep"
+                aria-hidden="true"
+              >daarna</span>
+            </template>
+            <template
+              v-for="(grp, gi) in keyGroupsFor(s)"
+              :key="gi"
+            >
+              <span
+                v-if="gi > 0"
+                :class="$style.sep"
+                aria-hidden="true"
+              >of</span>
+              <nldd-keyboard-shortcut
+                :keys="grp.join('+')"
+                size="sm"
+                always-visible
+              />
+            </template>
+          </span>
+          <span :class="[$style.label, isDead(s) && $style.dead]">
+            {{ s.label }}<span
+              v-if="isDead(s)"
+              :class="$style.deadTag"
+            > (uit)</span>
+          </span>
+        </template>
       </template>
     </div>
   </Modal>
 </template>
 
 <style module>
+.notice {
+  margin-bottom: var(--primitives-space-16);
+}
+
 .grid {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -89,25 +124,23 @@ const EDITOR: Shortcut[] = [
   gap: var(--primitives-space-4);
 }
 
-.kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 1.75rem;
-  height: 1.75rem;
-  box-sizing: border-box;
-  padding: 0 var(--primitives-space-8);
-  font-family: var(--font-mono);
+.sep {
+  color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
-  line-height: 1;
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
 }
 
 .label {
   color: var(--semantics-content-color);
+}
+
+/* Dimmed AND labelled with "(uit)" text - never color alone (WCAG 1.4.1). */
+.dead {
+  opacity: 0.5;
+}
+
+.deadTag {
+  color: var(--semantics-content-secondary-color);
+  font-size: var(--primitives-font-size-80);
 }
 
 .heading {

@@ -236,9 +236,6 @@ jobs:
           path: frontend/coverage/
           if-no-files-found: warn
 
-      - name: ESLint
-        run: npm run lint
-
   e2e:
     runs-on: ubuntu-latest
     defaults:

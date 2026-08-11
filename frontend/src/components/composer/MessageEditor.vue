@@ -7,10 +7,12 @@
   Layout: editor on top, a `#between` slot (attachment chips, live regions), then
   a footer row with the toolbar on the left and an `#actions` slot (the send
   button) on the right. Ctrl/Cmd+K opens the link bar; Ctrl/Cmd+Enter emits
-  `submit`; the paperclip emits `attach` so the caller drives its own file input.
+  `submit`; Ctrl/Cmd+Shift+Enter emits `schedule` (opens the send button's
+  schedule popover); the paperclip emits `attach` so the caller drives its own
+  file input.
 -->
 <script setup lang="ts">
-import { shallowRef } from 'vue';
+import { shallowRef, watch } from 'vue';
 import type { Editor } from '@tiptap/core';
 
 import MarkdownEditor from './MarkdownEditor.vue';
@@ -40,7 +42,7 @@ const props = withDefaults(
   }>(),
   { disabled: false, tasks: false, mentionFetch: null, accountId: null, minHeight: '3rem' },
 );
-const emit = defineEmits<{ change: [md: string]; submit: []; attach: [] }>();
+const emit = defineEmits<{ change: [md: string]; submit: []; attach: []; schedule: [] }>();
 
 // shallowRef: keep the Tiptap editor out of Vue's deep reactivity (proxying it
 // breaks ProseMirror transactions). Captured once the editor is ready.
@@ -77,6 +79,13 @@ function onKeyDown(e: KeyboardEvent): void {
     openLinkBar();
     return;
   }
+  // Checked before the plain Cmd/Ctrl+Enter below, since Shift is also held
+  // here and would otherwise fall through to it as well.
+  if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'Enter') {
+    e.preventDefault();
+    emit('schedule');
+    return;
+  }
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault();
     emit('submit');
@@ -86,7 +95,19 @@ function onKeyDown(e: KeyboardEvent): void {
 // Return focus to the editor (e.g. after a chip's remove button was clicked and
 // the button that had focus vanished).
 function focus(): void {
-  editor.value?.chain().focus().run();
+  if (editor.value) {
+    editor.value.chain().focus().run();
+    return;
+  }
+  // useEditor() creates the Tiptap instance in its own onMounted, which can
+  // still be pending here: Modal's `open` event (CardDetailsModal's
+  // 'r'-triggered focus call) fires ms BEFORE this editor's onCreate. Wait
+  // for the editor once rather than guessing a delay.
+  const stop = watch(editor, (e) => {
+    if (!e) return;
+    stop();
+    e.chain().focus().run();
+  });
 }
 
 // The whole box behaves like one input: a click on its padding lands in the

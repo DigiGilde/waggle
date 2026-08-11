@@ -38,15 +38,29 @@ function handleDismiss() {
 // CSS variable drives the countdown-bar animation duration.
 // Set via setProperty to comply with strict CSP (style-src 'none').
 const toastRef = useTemplateRef<HTMLDivElement>('toastRef');
+const countdownRef = useTemplateRef<HTMLDivElement>('countdownRef');
 
 watchEffect(() => {
+  // Reading props.toast (not just its fields) ties this to the same
+  // dependency the id-reuse case relies on: a status toast keeps its id, so
+  // a replacement is a new object for the same slot, not a new mount.
+  const current = props.toast;
   const el = toastRef.value;
-  if (!el) return;
-  const ms = props.toast.durationMs;
-  if (ms && ms > 0) {
-    el.style.setProperty('--toast-duration', `${ms}ms`);
-  } else {
-    el.style.removeProperty('--toast-duration');
+  if (el) {
+    if (current.durationMs && current.durationMs > 0) {
+      el.style.setProperty('--toast-duration', `${current.durationMs}ms`);
+    } else {
+      el.style.removeProperty('--toast-duration');
+    }
+  }
+  const fill = countdownRef.value;
+  if (fill) {
+    // The countdown bar reuses this DOM node across replacements (fixed
+    // toast id), so the shrink keyframe animation needs an explicit restart
+    // or it stays wherever it was mid-flight.
+    fill.style.animation = 'none';
+    void fill.offsetWidth;
+    fill.style.animation = '';
   }
 });
 
@@ -97,7 +111,7 @@ const variantIcon = computed<string | null>(() =>
       </div>
     </div>
     <div v-if="toast.durationMs && toast.durationMs > 0" :class="$style.countdown" aria-hidden="true">
-      <div :class="$style.countdownFill" />
+      <div ref="countdownRef" :class="$style.countdownFill" />
     </div>
   </div>
 </template>
