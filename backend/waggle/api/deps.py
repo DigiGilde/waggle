@@ -169,11 +169,19 @@ async def get_mm_client_for_card(
     settings: Settings,
     user_id: uuid.UUID,
     account_id: uuid.UUID | None,
+    *,
+    saved_message: str | None = None,
+    saved_root_id: str | None = None,
 ) -> MattermostClient:
     """Resolve the MM client for the server a card/post belongs to.
 
     Looks the account up by id (scoped to the owning user). Raises 404 if
     the card has no account, the account is gone, or its token is not ok.
+
+    `saved_message` and `saved_root_id` are read by the dev mock only: they let
+    it shape the anchor post after the card, text and root-or-reply alike. The
+    real client ignores both and keeps fetching from Mattermost, which is
+    fresher than the card's copy.
     """
     if not account_id:
         raise HTTPException(status_code=404, detail="mattermost not linked")
@@ -189,7 +197,7 @@ async def get_mm_client_for_card(
         # composer is testable. Off by default (and in tests), never in production.
         from ..integrations.mattermost_dev import DevMockMattermostClient
 
-        return DevMockMattermostClient()
+        return DevMockMattermostClient(saved_message=saved_message, saved_root_id=saved_root_id)
     return build_mm_client(account, settings)
 
 

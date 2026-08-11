@@ -1,4 +1,8 @@
-"""Schemas for the Mattermost thread endpoint.
+"""Schemas for the Mattermost thread and channel-context endpoints.
+
+Both return the same `ThreadMessage`, because one frontend component renders
+both; the message models keep their thread names as the single home for that
+payload.
 
 Everything here is a whitelist over Mattermost's own objects: only these fields
 leave the backend, never a raw MM post, file or user. Mattermost's OpenAPI
@@ -72,4 +76,19 @@ class ThreadResponse(BaseModel):
     messages: list[ThreadMessage]
     root_post_id: str
     saved_post_id: str
+    current_user: ThreadReactor
+
+
+class ChannelContextResponse(BaseModel):
+    """A window of channel messages around a saved post."""
+
+    messages: list[ThreadMessage]
+    saved_post_id: str
+    # null means "this call did not query that direction", which a cursor call
+    # always is on one side. `false` would read as "nothing there".
+    has_more_before: bool | None
+    has_more_after: bool | None
+    # null on an empty window; otherwise the cursors for the next call.
+    oldest_post_id: str | None
+    newest_post_id: str | None
     current_user: ThreadReactor

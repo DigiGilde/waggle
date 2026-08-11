@@ -3,11 +3,15 @@
 Fetches the full thread around a saved Mattermost post and returns the
 messages sorted chronologically. Used by the frontend to render the card
 in its full context, with a marker on the post that was originally saved.
+
+Also owns the shaping of a Mattermost post into a `ThreadMessage`, which the
+channel-context endpoint reuses so one frontend component renders both.
 """
 
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -119,6 +123,77 @@ def _extract_attachments(post: dict[str, Any]) -> list[dict[str, Any]]:
     return out
 
 
+def collect_user_ids(posts: Iterable[dict[str, Any]], extra: str = "") -> list[str]:
+    """Authors plus reactors across `posts`, de-duplicated, order preserved."""
+    seen: set[str] = set()
+    out: list[str] = []
+
+    def add(uid: Any) -> None:
+        if isinstance(uid, str) and uid and uid not in seen:
+            seen.add(uid)
+            out.append(uid)
+
+    for p in posts:
+        add(p.get("user_id"))
+        for rx in post_metadata(p).get("reactions") or []:
+            if isinstance(rx, dict):
+                add(rx.get("user_id"))
+    add(extra)
+    return out
+
+
+def shape_messages(
+    posts: Iterable[tuple[str, dict[str, Any]]],
+    *,
+    users: dict[str, dict[str, Any]],
+    my_id: str,
+    root_post_id: str | None,
+    saved_post_id: str,
+) -> list[dict[str, Any]]:
+    """Shape `(post_id, post)` pairs into `ThreadMessage` payloads, oldest first.
+
+    A post Mattermost gave no usable `create_at` sorts behind every dated one.
+    """
+    dated: list[tuple[int, int, dict[str, Any]]] = []
+    for pid, p in posts:
+        mm_user = users.get(p.get("user_id") or "", {})
+        posted_iso, create_ms = _posted_at(p)
+        dated.append(
+            (
+                1 if create_ms is None else 0,
+                create_ms or 0,
+                {
+                    "post_id": pid,
+                    "author_id": as_str(p.get("user_id")),
+                    "author_username": as_str(mm_user.get("username")) if mm_user else "",
+                    "author_display_name": user_display_name(mm_user),
+                    "author_avatar_version": user_avatar_version(mm_user),
+                    "message": as_str(p.get("message")),
+                    "posted_at": posted_iso,
+                    "is_root": pid == root_post_id,
+                    "is_saved": pid == saved_post_id,
+                    "attachments": _extract_attachments(p),
+                    "reactions": _extract_reactions(p, my_id, users),
+                },
+            )
+        )
+
+    dated.sort(key=lambda t: (t[0], t[1]))
+    return [m for _, _, m in dated]
+
+
+def current_user_payload(users: dict[str, dict[str, Any]], my_id: str) -> dict[str, Any]:
+    """The requesting user as a reactor, for the frontend's optimistic entry."""
+    me_user = users.get(my_id) if my_id else None
+    return {
+        "user_id": my_id,
+        "display_name": user_display_name(me_user),
+        "username": as_str(me_user.get("username")) if isinstance(me_user, dict) else "",
+        "avatar_version": user_avatar_version(me_user),
+        "mine": True,
+    }
+
+
 @router.get("/thread/{card_id}", response_model=ThreadResponse)
 async def mm_thread(
     card_id: uuid.UUID,
@@ -133,9 +208,16 @@ async def mm_thread(
     if card.source != CardSource.MATTERMOST:
         raise HTTPException(status_code=400, detail="card is not a mattermost post")
 
-    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
-
     sd = card.source_data or {}
+    client = await get_mm_client_for_card(
+        session,
+        settings,
+        user.id,
+        card.account_id,
+        saved_message=sd.get("message"),
+        saved_root_id=sd.get("thread_root_id"),
+    )
+
     # source_data is an unvalidated JSON blob: an imported card can carry
     # anything under post_id, while everything below treats it as an MM id.
     saved_post_id = sd.get("post_id")
@@ -165,36 +247,18 @@ async def mm_thread(
     posts_map = thread.get("posts") or {}
     if not isinstance(posts_map, dict):
         posts_map = {}
-
-    user_ids: list[str] = []
-    seen_users: set[str] = set()
-
-    def _add_uid(uid: Any) -> None:
-        if isinstance(uid, str) and uid and uid not in seen_users:
-            seen_users.add(uid)
-            user_ids.append(uid)
-
-    for p in posts_map.values():
-        if not isinstance(p, dict):
-            continue
-        _add_uid(p.get("user_id"))
-        for rx in post_metadata(p).get("reactions") or []:
-            if isinstance(rx, dict):
-                _add_uid(rx.get("user_id"))
-    _add_uid(my_id)
+    posts = [(pid, p) for pid, p in posts_map.items() if isinstance(p, dict)]
 
     try:
-        users = await client.get_users_by_ids(user_ids)
+        users = await client.get_users_by_ids(collect_user_ids((p for _, p in posts), my_id))
     except MattermostTokenInvalidError:
         raise HTTPException(status_code=401, detail="mattermost token invalid") from None
     except Exception:  # noqa: BLE001 - fallback to empty user map keeps thread rendering
-        # Fallback: empty user map — messages show only user_id as "author".
+        # Fallback: empty user map, messages show only user_id as "author".
         users = {}
 
     root_post_id: str | None = None
-    for pid, p in posts_map.items():
-        if not isinstance(p, dict):
-            continue
+    for pid, p in posts:
         if not p.get("root_id"):
             root_post_id = pid
             break
@@ -203,47 +267,15 @@ async def mm_thread(
         first = order[0] if isinstance(order, list) and order else None
         root_post_id = first if isinstance(first, str) else saved_post_id
 
-    dated: list[tuple[int, int, dict[str, Any]]] = []
-    for pid, p in posts_map.items():
-        if not isinstance(p, dict):
-            continue
-        mm_user = users.get(p.get("user_id") or "", {})
-        posted_iso, create_ms = _posted_at(p)
-        dated.append(
-            (
-                1 if create_ms is None else 0,
-                create_ms or 0,
-                {
-                    "post_id": pid,
-                    "author_id": as_str(p.get("user_id")),
-                    "author_username": as_str(mm_user.get("username")) if mm_user else "",
-                    "author_display_name": user_display_name(mm_user),
-                    "author_avatar_version": user_avatar_version(mm_user),
-                    "message": as_str(p.get("message")),
-                    "posted_at": posted_iso,
-                    "is_root": pid == root_post_id,
-                    "is_saved": pid == saved_post_id,
-                    "attachments": _extract_attachments(p),
-                    "reactions": _extract_reactions(p, my_id, users),
-                },
-            )
-        )
-
-    dated.sort(key=lambda t: (t[0], t[1]))
-    messages = [m for _, _, m in dated]
-
-    me_user = users.get(my_id) if my_id else None
-    current_user = {
-        "user_id": my_id,
-        "display_name": user_display_name(me_user),
-        "username": as_str(me_user.get("username")) if isinstance(me_user, dict) else "",
-        "avatar_version": user_avatar_version(me_user),
-        "mine": True,
-    }
-
     return {
-        "messages": messages,
+        "messages": shape_messages(
+            posts,
+            users=users,
+            my_id=my_id,
+            root_post_id=root_post_id,
+            saved_post_id=saved_post_id,
+        ),
         "root_post_id": root_post_id,
         "saved_post_id": saved_post_id,
-        "current_user": current_user,
+        "current_user": current_user_payload(users, my_id),
     }

@@ -326,6 +326,45 @@ async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
     assert isinstance(client, DevMockMattermostClient)
 
 
+async def test_saved_message_reaches_the_dev_mock_and_is_inert_for_a_real_client(
+    session,
+) -> None:
+    """The card's own text is handed to the mock's anchor; with the flag off the
+    same argument changes nothing - the real client still fetches from MM."""
+    from waggle.crypto import encrypt_token
+    from waggle.integrations.mattermost_dev import DevMockMattermostClient
+
+    user = User(oidc_sub="kc-mm-saved", email="m5b@example.com")
+    session.add(user)
+    await session.flush()
+
+    real = get_settings()
+    secret = real.secret_key.get_secret_value()
+    acct = ConnectedAccount(
+        user_id=user.id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
+        token_encrypted=encrypt_token("plaintext-mm-token", secret),
+        meta={},
+        status="ok",
+    )
+    session.add(acct)
+    await session.flush()
+
+    mocked = real.model_copy(update={"dev_mm_mock": True})
+    client = await get_mm_client_for_card(
+        session, mocked, user.id, acct.id, saved_message="het echte kaartbericht"
+    )
+    assert isinstance(client, DevMockMattermostClient)
+    assert (await client.get_post("p-saved"))["message"] == "het echte kaartbericht"
+
+    plain = await get_mm_client_for_card(
+        session, real, user.id, acct.id, saved_message="het echte kaartbericht"
+    )
+    assert not isinstance(plain, DevMockMattermostClient)
+    assert plain.base_url == "https://chat.example.com/api/v4"
+
+
 async def test_build_mm_client_500_when_base_url_unsafe_ssrf(session) -> None:
     """A base_url that fails SSRF validation -> 500 without leaking the URL.
 

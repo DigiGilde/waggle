@@ -1,8 +1,15 @@
 """A fake MattermostClient for local dev, so the composer works without a real
-Mattermost server. Returns a small fixed set of channels + people and pretends
-every send/upload succeeds. Only ever used when WAGGLE_DEV_MM_MOCK=1 (gated in
+Mattermost server. Returns a small fixed set of channels + people, a synthetic
+channel timeline behind the context window, a separate synthetic thread behind
+the thread view, and pretends every send/upload succeeds. The saved post carries
+the card's own text (`saved_message`) so the anchor reads as the message the
+tester clicked. Only ever used when WAGGLE_DEV_MM_MOCK=1 (gated in
 deps.get_mm_client_for_card and scheduled_runner) - never in production,
 mirroring the dev-login and dev-seed boundary.
+
+`CONTEXT_VARIANTS` lets one card ask for a specific thread shape: dev-seed names
+a shape in the saved post id, the mock reads it back out. That is the whole
+contract between the two, and dev-seed builds its cards from the same table.
 """
 
 from __future__ import annotations
@@ -41,6 +48,167 @@ _PEOPLE = [
     MMUserAutocomplete(id=_mmid("devalex"), username="alex", display_name="Alex de Vries"),
 ]
 _PEOPLE_BY_ID = {p.id: p for p in _PEOPLE}
+# The dev user resolves like anyone else, so a reaction of his own reads as a
+# name in the reactor list instead of a bare id.
+_KNOWN_USERS: dict[str, MMUser | MMUserAutocomplete] = {_ME.id: _ME, **_PEOPLE_BY_ID}
+# _ME first, so every reacted-to post has one reaction the tester owns.
+_REACTORS = [_ME.id, *_PEOPLE_BY_ID]
+
+# A synthetic channel timeline for the context window and the thread view. The
+# saved post of a card is an arbitrary id (dev-seed writes its own), so it does
+# not sit in this list: it occupies _ANCHOR_INDEX, which is never generated.
+_TIMELINE_LEN = 13
+_ANCHOR_INDEX = 6
+_TIMELINE_BASE_MS = 1_750_000_000_000
+_TIMELINE_STEP_MS = 60_000
+
+# The channel post a reply card's thread hangs off. Inside the first window, so
+# the nested timeline shows the thread at its root rather than at the anchor.
+_THREAD_ROOT_INDEX = 5
+_THREAD_ROOT_MESSAGE = "Dev-mock threadstart: wie pakt dit op?"
+
+# Attachments and reactions sit on fixed slots rather than on the anchor: the
+# question they answer is how these render *inside* a panel - beside a channel
+# post, nested under a root, hidden behind the collapse row - which the card's
+# own attachments cannot show. File ids carry the devtools.fake_files prefixes,
+# so a fake-mm on the account's base_url serves real bytes for them.
+_IMAGE_FILE = {"name": "schema.png", "mime_type": "image/png", "size": 12345}
+_PDF_FILE = {"name": "notitie.pdf", "mime_type": "application/pdf", "size": 4096}
+
+_TIMELINE_FILES: dict[int, dict[str, Any]] = {
+    3: {"id": "devimgkanaal03", **_IMAGE_FILE},
+    8: {"id": "devpdfkanaal08", **_PDF_FILE},
+}
+_TIMELINE_REACTIONS: dict[int, tuple[str, ...]] = {
+    3: ("heart",),
+    # The root of a reply card's thread: reactions that stay on screen while the
+    # replies beside them are folded away.
+    _THREAD_ROOT_INDEX: ("thumbsup", "tada", "eyes"),
+}
+
+# Both slots are folded away unless the saved message is one of them, so these
+# are the reactions and files that only a collapse row reveals.
+_THREAD_FILES: dict[int, dict[str, Any]] = {
+    2: {"id": "devimgthread02", **_IMAGE_FILE},
+    3: {"id": "devpdfthread03", **_PDF_FILE},
+}
+_THREAD_REACTIONS: dict[int, tuple[str, ...]] = {2: ("rocket", "eyes"), 3: ("white_check_mark",)}
+
+
+def _timeline_post_id(index: int) -> str:
+    return _mmid(f"devctx{index}")
+
+
+def _metadata(
+    post_id: str, create_at: int, file: dict[str, Any] | None, emojis: tuple[str, ...]
+) -> dict[str, Any]:
+    """MM's post `metadata`, carrying whatever this slot was given."""
+    md: dict[str, Any] = {}
+    if file is not None:
+        md["files"] = [file]
+    if emojis:
+        md["reactions"] = [
+            {
+                "user_id": _REACTORS[i % len(_REACTORS)],
+                "post_id": post_id,
+                "emoji_name": name,
+                "create_at": create_at + i,
+            }
+            for i, name in enumerate(emojis)
+        ]
+    return md
+
+
+def _timeline_index(post_id: str) -> int:
+    """Where `post_id` sits on the timeline; the anchor slot for a foreign id."""
+    for i in range(_TIMELINE_LEN):
+        if _timeline_post_id(i) == post_id:
+            return i
+    return _ANCHOR_INDEX
+
+
+def _timeline_post(index: int, channel_id: str) -> dict[str, Any]:
+    message = (
+        _THREAD_ROOT_MESSAGE if index == _THREAD_ROOT_INDEX else f"Dev-mock kanaalbericht {index}"
+    )
+    post_id = _timeline_post_id(index)
+    create_at = _TIMELINE_BASE_MS + index * _TIMELINE_STEP_MS
+    return {
+        "id": post_id,
+        "channel_id": channel_id,
+        "user_id": _PEOPLE[index % len(_PEOPLE)].id,
+        "message": message,
+        "create_at": create_at,
+        "root_id": "",
+        "metadata": _metadata(
+            post_id, create_at, _TIMELINE_FILES.get(index), _TIMELINE_REACTIONS.get(index, ())
+        ),
+    }
+
+
+# A synthetic thread long enough to overflow the modal's scrollport. A reply
+# card gets the requested post mid-thread (5 before, 5 after) - a real GET
+# /posts/{id}/thread returns the whole thread regardless of which post you ask
+# for - and a root card gets it at the head, where its own card says it sits.
+_THREAD_SIZE = 11
+_THREAD_ANCHOR_POS = 5
+_THREAD_BASE_MS = 1_750_100_000_000
+_THREAD_STEP_MS = 45_000
+
+
+def _thread_slot_id(pos: int) -> str:
+    return _mmid(f"devthread{pos}")
+
+
+def _thread_slot_message(pos: int, anchor_pos: int, saved_message: str | None) -> str:
+    if pos == anchor_pos and saved_message:
+        return saved_message
+    return f"Dev-mock threadbericht {pos}"
+
+
+def _post_list(posts: list[dict[str, Any]]) -> dict[str, Any]:
+    """A PostList in MM's own shape: `order` names the window, `posts` keys it."""
+    return {"order": [p["id"] for p in posts], "posts": {p["id"]: p for p in posts}}
+
+
+# The thread shapes a tester has to be able to reach, as (replies, saved_pos):
+# how many replies the thread has, and which of them is the saved post - 0 for a
+# card saved on the root itself. Every shape the channel window can draw is one
+# entry here, and dev-seed builds one card per entry.
+CONTEXT_VARIANTS: dict[str, tuple[int, int]] = {
+    "root-many": (10, 0),
+    "reply-many": (10, 5),
+    "root-one": (1, 0),
+    "reply-only": (1, 1),
+    "no-thread": (0, 0),
+}
+
+VARIANT_POST_ID_PREFIX = "dev-variant-"
+
+
+def variant_card_fields(slug: str) -> dict[str, Any]:
+    """The `source_data` keys that make a card ask for `slug`'s thread shape.
+
+    dev-seed writes these verbatim, so the card and the thread the mock serves
+    for it are two readings of one table rather than two guesses.
+    """
+    replies, saved_pos = CONTEXT_VARIANTS[slug]
+    return {
+        "post_id": VARIANT_POST_ID_PREFIX + slug,
+        # A saved reply hangs off the channel post the mock roots its thread on.
+        "thread_root_id": _timeline_post_id(_THREAD_ROOT_INDEX) if saved_pos else None,
+        # MM counts replies on the root; a saved reply carries the card's own
+        # count, which stays 0 (see dev-seed's other reply card).
+        "reply_count": 0 if saved_pos else replies,
+    }
+
+
+def _variant_slug(post_id: str) -> str | None:
+    if not post_id.startswith(VARIANT_POST_ID_PREFIX):
+        return None
+    slug = post_id[len(VARIANT_POST_ID_PREFIX) :]
+    return slug if slug in CONTEXT_VARIANTS else None
+
 
 _CHANNELS = [
     MMChannelBrief(
@@ -79,10 +247,16 @@ _CHANNELS = [
 
 
 class DevMockMattermostClient(MattermostClient):
-    """Duck-compatible with MattermostClient but never touches the network."""
+    """Duck-compatible with MattermostClient. Only the methods overridden below
+    are in-memory; anything else still inherits the real HTTP call and fails
+    against the unroutable dev-mock host."""
 
-    def __init__(self) -> None:
+    def __init__(self, saved_message: str | None = None, saved_root_id: str | None = None) -> None:
         super().__init__("http://dev-mock.invalid/api/v4", "dev-mock-token")
+        # The card's own text for the post it was saved from; everything around
+        # it stays synthetic. saved_root_id tells a reply card from a root one.
+        self._saved_message = saved_message
+        self._saved_root_id = saved_root_id
 
     async def verify_token(self) -> MMUser:
         return _ME
@@ -121,7 +295,7 @@ class DevMockMattermostClient(MattermostClient):
         return True
 
     async def get_user_short(self, user_id: str, ttl: float = 3600.0) -> MMUserShort:
-        p = _PEOPLE_BY_ID.get(user_id)
+        p = _KNOWN_USERS.get(user_id)
         if p is not None:
             return MMUserShort(id=p.id, username=p.username, display_name=p.display_name)
         return MMUserShort(id=user_id, username=user_id, display_name=user_id)
@@ -132,7 +306,7 @@ class DevMockMattermostClient(MattermostClient):
         # the un-overridden base method and hit the (unroutable) dev-mock host.
         out: dict[str, dict[str, Any]] = {}
         for uid in user_ids:
-            p = _PEOPLE_BY_ID.get(uid)
+            p = _KNOWN_USERS.get(uid)
             if p is None:
                 continue
             first, _, last = p.display_name.partition(" ")
@@ -145,6 +319,78 @@ class DevMockMattermostClient(MattermostClient):
                 "last_picture_update": 0,
             }
         return out
+
+    def _anchor_post(self, post_id: str) -> dict[str, Any]:
+        # A card's saved post id comes from dev-seed or an import, so it is not on
+        # the timeline; it gets the anchor slot and keeps its own id.
+        post = {**_timeline_post(_timeline_index(post_id), _CHANNELS[0].id), "id": post_id}
+        if self._saved_message:
+            post["message"] = self._saved_message
+        return post
+
+    async def get_post(self, post_id: str) -> dict[str, Any]:
+        return self._anchor_post(post_id)
+
+    async def get_channel_posts(
+        self,
+        channel_id: str,
+        *,
+        before: str | None = None,
+        after: str | None = None,
+        per_page: int = 5,
+    ) -> dict[str, Any]:
+        if before:
+            start = _timeline_index(before)
+            indexes = range(start - 1, max(start - 1 - per_page, -1), -1)
+        elif after:
+            start = _timeline_index(after)
+            indexes = range(min(start + per_page, _TIMELINE_LEN - 1), start, -1)
+        else:
+            indexes = range(_TIMELINE_LEN - 1, max(_TIMELINE_LEN - 1 - per_page, -1), -1)
+        return _post_list([_timeline_post(i, channel_id) for i in indexes])
+
+    def _thread_shape(self, post_id: str) -> tuple[int, int]:
+        """How many replies this card's thread has, and where its saved post
+        sits among them. A variant card names its shape in its post id; any
+        other card keeps the long thread, rooted where saved_root_id says."""
+        slug = _variant_slug(post_id)
+        if slug is not None:
+            return CONTEXT_VARIANTS[slug]
+        return _THREAD_SIZE - 1, _THREAD_ANCHOR_POS if self._saved_root_id else 0
+
+    async def get_thread(self, post_id: str) -> dict[str, Any]:
+        """The thread the requested post belongs to.
+
+        A reply card hangs under a channel post, so the nested timeline can show
+        the thread where it really starts; a root card is its own root. Replies
+        get thread wording, or the two views would be indistinguishable.
+        """
+        reply_count, anchor_pos = self._thread_shape(post_id)
+        if anchor_pos:
+            root = _timeline_post(_THREAD_ROOT_INDEX, _CHANNELS[0].id)
+        else:
+            root = self._anchor_post(post_id)
+        replies = []
+        for pos in range(1, reply_count + 1):
+            slot_id = post_id if pos == anchor_pos else _thread_slot_id(pos)
+            create_at = _THREAD_BASE_MS + pos * _THREAD_STEP_MS
+            replies.append(
+                {
+                    "id": slot_id,
+                    "channel_id": _CHANNELS[0].id,
+                    "user_id": _PEOPLE[pos % len(_PEOPLE)].id,
+                    "message": _thread_slot_message(pos, anchor_pos, self._saved_message),
+                    "create_at": create_at,
+                    "root_id": root["id"],
+                    "metadata": _metadata(
+                        slot_id,
+                        create_at,
+                        _THREAD_FILES.get(pos),
+                        _THREAD_REACTIONS.get(pos, ()),
+                    ),
+                }
+            )
+        return _post_list([root, *replies])
 
     async def create_direct_channel(self, my_user_id: str, other_user_id: str) -> MMChannel:
         return MMChannel(

@@ -549,6 +549,26 @@ async def test_thread_response_groups_reactions_and_marks_mine(
     }
 
 
+async def test_dev_mock_anchor_reads_as_the_card_own_message(
+    logged_in_client, app_with_session, session, user_id
+) -> None:
+    """Under the mock the saved post carries the card's own text; the replies
+    around it stay the mock's own."""
+    from waggle.api.deps import settings_dep
+
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_mm_card(session, user_id, account_id=acct.id)
+    mocked = get_settings().model_copy(update={"dev_mm_mock": True})
+    app_with_session.dependency_overrides[settings_dep] = lambda: mocked
+
+    r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
+
+    assert r.status_code == 200, r.text
+    messages = r.json()["messages"]
+    assert [m["message"] for m in messages if m["is_saved"]] == ["root message"]
+    assert all("Dev-mock" in m["message"] for m in messages if not m["is_saved"])
+
+
 async def test_thread_uses_nickname_when_no_first_or_last_name(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:

@@ -2,16 +2,35 @@
 
 The mock is real, shipped code (guarded only by WAGGLE_DEV_MM_MOCK), so the 100%
 backend coverage gate requires exercising every overridden method and both arcs of
-its two conditionals (search_people's substring filter, get_user_short's
-known/unknown split). It is a pure in-memory object: no DB, no network, no
-dependency_overrides needed.
+its conditionals (search_people's substring filter, get_user_short's known/unknown
+split, the anchor's card-message substitution). It is a pure in-memory object: no
+DB, no network, no dependency_overrides needed.
 """
 
 from __future__ import annotations
 
 import re
+from typing import Any
 
-from waggle.integrations.mattermost_dev import _ME, _PEOPLE, DevMockMattermostClient
+import pytest
+
+from waggle.integrations.mattermost_dev import (
+    _ANCHOR_INDEX,
+    _CHANNELS,
+    _ME,
+    _PEOPLE,
+    _THREAD_ROOT_INDEX,
+    _TIMELINE_LEN,
+    CONTEXT_VARIANTS,
+    VARIANT_POST_ID_PREFIX,
+    DevMockMattermostClient,
+    _timeline_post_id,
+    variant_card_fields,
+)
+
+# A card's saved post id comes from dev-seed or an import, so it is never one of
+# the timeline's own ids - that is the case the mock has to survive.
+_FOREIGN_ANCHOR = "dev-seed-post-0042"
 
 # Mattermost ids are 26-char lowercase alphanumerics; submit-time validation
 # (mm_targets_service) enforces it, so the mock's ids must match or a schedule /
@@ -22,7 +41,12 @@ _SAM, _NOOR = _PEOPLE[0], _PEOPLE[1]
 
 
 def _client() -> DevMockMattermostClient:
+    """A root card: its saved post has no thread root of its own."""
     return DevMockMattermostClient()
+
+
+def _reply_client(saved_message: str | None = None) -> DevMockMattermostClient:
+    return DevMockMattermostClient(saved_message, saved_root_id="somerootidxxxxxxxxxxxxxxxx")
 
 
 def test_base_url_is_the_invalid_dev_host() -> None:
@@ -123,6 +147,331 @@ async def test_get_users_by_ids_resolves_known_and_skips_unknown() -> None:
 
 async def test_get_users_by_ids_empty_input() -> None:
     assert await _client().get_users_by_ids([]) == {}
+
+
+async def test_every_timeline_post_id_is_a_valid_mm_id() -> None:
+    assert all(_MM_ID.match(_timeline_post_id(i)) for i in range(_TIMELINE_LEN))
+
+
+async def test_get_post_gives_a_foreign_anchor_id_the_anchor_slot() -> None:
+    post = await _client().get_post(_FOREIGN_ANCHOR)
+    assert post["id"] == _FOREIGN_ANCHOR
+    assert post["user_id"] in {p.id for p in _PEOPLE}
+    # Falsy root_id: _resolve_thread_root reads it to tell a root from a reply.
+    assert post["root_id"] == ""
+
+
+async def test_get_post_returns_a_timeline_post_under_its_own_id() -> None:
+    client = _client()
+    page = await client.get_channel_posts("chan", before=_FOREIGN_ANCHOR)
+    pid = page["order"][0]
+    post = await client.get_post(pid)
+    assert post["id"] == pid
+    assert post["message"] == page["posts"][pid]["message"]
+
+
+async def test_channel_posts_frame_the_anchor_newest_first_without_repeating_it() -> None:
+    client = _client()
+    before = await client.get_channel_posts("chan", before=_FOREIGN_ANCHOR, per_page=5)
+    after = await client.get_channel_posts("chan", after=_FOREIGN_ANCHOR, per_page=5)
+
+    assert len(before["order"]) == 5
+    assert len(after["order"]) == 5
+    assert set(before["order"]).isdisjoint(after["order"])
+    assert _FOREIGN_ANCHOR not in before["posts"]
+    assert _FOREIGN_ANCHOR not in after["posts"]
+    assert all(p["channel_id"] == "chan" for p in before["posts"].values())
+
+    times = [before["posts"][pid]["create_at"] for pid in before["order"]]
+    assert times == sorted(times, reverse=True)
+    assert max(times) < min(after["posts"][pid]["create_at"] for pid in after["order"])
+
+
+async def test_paging_both_ways_terminates_at_the_channel_edges() -> None:
+    """The window has to run out, or the load-more button never disappears."""
+    client = _client()
+
+    async def walk(direction: str) -> int:
+        cursor, total = _FOREIGN_ANCHOR, 0
+        for _ in range(_TIMELINE_LEN):
+            page = await client.get_channel_posts("chan", **{direction: cursor}, per_page=5)
+            if not page["order"]:
+                return total
+            total += len(page["order"])
+            # `order` is newest first: page back from its oldest, forward from its newest.
+            cursor = page["order"][-1] if direction == "before" else page["order"][0]
+        raise AssertionError(f"paging {direction} never ran out")
+
+    assert await walk("before") == _ANCHOR_INDEX
+    assert await walk("after") == _TIMELINE_LEN - 1 - _ANCHOR_INDEX
+
+
+async def test_channel_posts_without_a_cursor_returns_the_newest_page() -> None:
+    page = await _client().get_channel_posts("chan", per_page=3)
+    assert len(page["order"]) == 3
+    assert page["posts"][page["order"][0]]["create_at"] == max(
+        p["create_at"] for p in page["posts"].values()
+    )
+
+
+async def test_get_post_gives_the_anchor_the_card_message_when_one_is_passed() -> None:
+    post = await DevMockMattermostClient("het echte kaartbericht").get_post(_FOREIGN_ANCHOR)
+    assert post["message"] == "het echte kaartbericht"
+    assert post["id"] == _FOREIGN_ANCHOR
+
+
+async def test_get_post_keeps_its_own_wording_for_an_empty_card_message() -> None:
+    post = await DevMockMattermostClient("").get_post(_FOREIGN_ANCHOR)
+    assert post["message"] == (await _client().get_post(_FOREIGN_ANCHOR))["message"]
+
+
+async def test_get_thread_gives_the_anchor_the_card_message_and_leaves_the_rest_synthetic() -> None:
+    thread = await _reply_client("het echte kaartbericht").get_thread(_FOREIGN_ANCHOR)
+    others = [pid for pid in thread["order"] if pid != _FOREIGN_ANCHOR]
+
+    assert thread["posts"][_FOREIGN_ANCHOR]["message"] == "het echte kaartbericht"
+    assert all("Dev-mock" in thread["posts"][pid]["message"] for pid in others)
+
+
+async def test_a_reply_cards_thread_hangs_off_a_channel_post_with_the_anchor_mid_thread() -> None:
+    # The nested timeline needs a root the channel window also carries, or the
+    # thread can only be shown at the anchor's own slot.
+    thread = await _reply_client().get_thread(_FOREIGN_ANCHOR)
+    order = thread["order"]
+
+    assert len(order) == 11
+    assert order[0] == _timeline_post_id(_THREAD_ROOT_INDEX)
+    assert order.index(_FOREIGN_ANCHOR) == 5
+
+
+async def test_a_root_cards_thread_starts_at_the_saved_post_itself() -> None:
+    thread = await _client().get_thread(_FOREIGN_ANCHOR)
+    order = thread["order"]
+
+    assert len(order) == 11
+    assert order[0] == _FOREIGN_ANCHOR
+    assert order.count(_FOREIGN_ANCHOR) == 1
+
+
+async def test_a_root_cards_thread_root_is_the_post_the_window_appends() -> None:
+    """Both copies of the anchor must agree, or the nested view shows two texts."""
+    client = DevMockMattermostClient("het echte kaartbericht")
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    assert thread["posts"][_FOREIGN_ANCHOR] == await client.get_post(_FOREIGN_ANCHOR)
+
+
+async def test_get_thread_root_is_empty_and_every_reply_points_at_it() -> None:
+    for client in (_client(), _reply_client()):
+        thread = await client.get_thread(_FOREIGN_ANCHOR)
+        order = thread["order"]
+        root_id = order[0]
+
+        assert thread["posts"][root_id]["root_id"] == ""
+        assert all(thread["posts"][pid]["root_id"] == root_id for pid in order[1:])
+        assert all(_MM_ID.match(pid) for pid in order if pid != _FOREIGN_ANCHOR)
+
+        times = [thread["posts"][pid]["create_at"] for pid in order]
+        assert times == sorted(times)
+
+
+async def test_thread_replies_are_worded_apart_from_the_channel_timeline() -> None:
+    """Both views render the same way; identical text makes them one view."""
+    client = _reply_client()
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    root_id = thread["order"][0]
+    window = await client.get_channel_posts("chan", per_page=5)
+
+    timeline_texts = {p["message"] for p in window["posts"].values()}
+    reply_texts = {p["message"] for pid, p in thread["posts"].items() if pid != root_id}
+    assert timeline_texts.isdisjoint(reply_texts)
+    assert "thread" in thread["posts"][root_id]["message"]
+
+
+async def test_the_shared_root_reads_the_same_in_both_views() -> None:
+    client = _reply_client()
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    root_id = thread["order"][0]
+    window = await client.get_channel_posts(_CHANNELS[0].id, before=_FOREIGN_ANCHOR, per_page=5)
+
+    assert root_id in window["posts"]
+    assert window["posts"][root_id] == thread["posts"][root_id]
+
+
+async def test_get_thread_is_stable_across_calls() -> None:
+    # _detect_thread_change diffs a live thread against a stored baseline; a
+    # mock that answered differently each time would report phantom replies.
+    client = _client()
+    assert await client.get_thread(_FOREIGN_ANCHOR) == await client.get_thread(_FOREIGN_ANCHOR)
+
+
+# --- Channel-context variants -------------------------------------------------
+#
+# dev-seed builds one card per CONTEXT_VARIANTS entry and names the case in the
+# card's own text. A shape that does not match its slug therefore ships a card
+# whose label lies, which is worse than no test data at all.
+
+
+def _variant_client(slug: str) -> tuple[DevMockMattermostClient, str]:
+    fields = variant_card_fields(slug)
+    client = DevMockMattermostClient(f"kaart-{slug}", fields["thread_root_id"])
+    return client, str(fields["post_id"])
+
+
+@pytest.mark.parametrize("slug", list(CONTEXT_VARIANTS))
+async def test_every_variant_serves_the_thread_shape_it_names(slug: str) -> None:
+    replies, saved_pos = CONTEXT_VARIANTS[slug]
+    client, post_id = _variant_client(slug)
+    order = (await client.get_thread(post_id))["order"]
+
+    assert len(order) == replies + 1
+    assert order.index(post_id) == saved_pos
+
+
+@pytest.mark.parametrize("slug", list(CONTEXT_VARIANTS))
+async def test_variant_card_fields_agree_with_the_thread_the_mock_serves(slug: str) -> None:
+    replies, saved_pos = CONTEXT_VARIANTS[slug]
+    fields = variant_card_fields(slug)
+    client, post_id = _variant_client(slug)
+    thread = await client.get_thread(post_id)
+    root_id = thread["order"][0]
+
+    # A saved reply must declare a root, or the card renders as a root card.
+    assert fields["thread_root_id"] == (root_id if saved_pos else None)
+    # reply_count drives the card's "toon de thread" button for a root card.
+    assert fields["reply_count"] == (0 if saved_pos else replies)
+
+
+@pytest.mark.parametrize("slug", ["reply-many", "reply-only"])
+async def test_a_saved_reply_roots_its_thread_on_a_post_the_window_carries(slug: str) -> None:
+    client, post_id = _variant_client(slug)
+    thread = await client.get_thread(post_id)
+    window = await client.get_channel_posts(_CHANNELS[0].id, before=post_id, per_page=5)
+
+    assert thread["order"][0] == _timeline_post_id(_THREAD_ROOT_INDEX)
+    assert thread["order"][0] in window["posts"]
+
+
+@pytest.mark.parametrize("slug", ["root-many", "root-one"])
+async def test_a_saved_root_is_its_own_thread_root(slug: str) -> None:
+    client, post_id = _variant_client(slug)
+    thread = await client.get_thread(post_id)
+
+    assert thread["order"][0] == post_id
+    assert thread["posts"][post_id]["message"] == f"kaart-{slug}"
+
+
+async def test_the_no_thread_variant_is_a_single_post() -> None:
+    """The window falls back to a flat channel only when there is no reply at all."""
+    client, post_id = _variant_client("no-thread")
+    thread = await client.get_thread(post_id)
+
+    assert thread["order"] == [post_id]
+    assert thread["posts"][post_id]["root_id"] == ""
+
+
+async def test_an_unrecognised_variant_slug_keeps_the_default_long_thread() -> None:
+    client = DevMockMattermostClient()
+    thread = await client.get_thread(VARIANT_POST_ID_PREFIX + "nonsense")
+    assert len(thread["order"]) == 11
+
+
+def _files(post: dict[str, Any]) -> list[dict[str, Any]]:
+    return post.get("metadata", {}).get("files", [])
+
+
+def _reactions(post: dict[str, Any]) -> list[dict[str, Any]]:
+    return post.get("metadata", {}).get("reactions", [])
+
+
+async def test_the_channel_window_carries_an_image_and_a_non_image_file() -> None:
+    client = _client()
+    before = await client.get_channel_posts("chan", before=_FOREIGN_ANCHOR, per_page=5)
+    after = await client.get_channel_posts("chan", after=_FOREIGN_ANCHOR, per_page=5)
+    mimes = {
+        f["mime_type"]
+        for page in (before, after)
+        for post in page["posts"].values()
+        for f in _files(post)
+    }
+
+    assert "image/png" in mimes
+    assert mimes - {"image/png"}
+
+
+async def test_every_attachment_id_is_one_the_file_proxy_and_fake_mm_accept() -> None:
+    """`/api/mm/file/{id}` rejects a non-alphanumeric id, and fake-mm picks the
+    fixture by prefix - either miss renders as a broken attachment."""
+    client = _reply_client()
+    window = await client.get_channel_posts("chan", per_page=_TIMELINE_LEN)
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    ids = [
+        f["id"]
+        for source in (window["posts"], thread["posts"])
+        for post in source.values()
+        for f in _files(post)
+    ]
+
+    assert ids
+    assert all(fid.isalnum() and len(fid) <= 32 for fid in ids), ids
+    assert all(fid.startswith(("devimg", "devpdf", "devhtml")) for fid in ids), ids
+
+
+async def test_a_post_without_extras_carries_empty_metadata() -> None:
+    post = await _client().get_post(_FOREIGN_ANCHOR)
+    assert post["metadata"] == {}
+
+
+async def test_the_thread_root_of_a_reply_card_carries_several_reactions() -> None:
+    client, post_id = _variant_client("reply-many")
+    thread = await client.get_thread(post_id)
+    root = thread["posts"][thread["order"][0]]
+
+    assert len({r["emoji_name"] for r in _reactions(root)}) >= 3
+
+
+async def test_a_folded_reply_carries_a_reaction_and_an_attachment() -> None:
+    """The folded rows are the ones a tester only sees after opening the collapse
+    row; without extras there the fold has nothing to reveal."""
+    client, post_id = _variant_client("root-many")
+    thread = await client.get_thread(post_id)
+    folded = [thread["posts"][pid] for pid in thread["order"][1:] if pid != post_id]
+
+    assert any(_reactions(p) for p in folded)
+    assert any(_files(p) for p in folded)
+
+
+async def test_every_reaction_names_a_post_and_a_user_the_mock_resolves() -> None:
+    client = _reply_client()
+    window = await client.get_channel_posts("chan", per_page=_TIMELINE_LEN)
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    reacted = [
+        (pid, rx)
+        for source in (window["posts"], thread["posts"])
+        for pid, post in source.items()
+        for rx in _reactions(post)
+    ]
+    users = await client.get_users_by_ids([rx["user_id"] for _, rx in reacted])
+
+    assert reacted
+    # A reactor the user map misses renders as a nameless entry in the bar.
+    assert all(rx["user_id"] in users for _, rx in reacted)
+    assert all(rx["post_id"] == pid for pid, rx in reacted)
+
+
+async def test_at_least_one_reaction_is_the_dev_users_own() -> None:
+    """`mine` styling and the "Jij" reactor entry need a reaction of my own."""
+    thread = await _reply_client().get_thread(_FOREIGN_ANCHOR)
+    owners = {rx["user_id"] for p in thread["posts"].values() for rx in _reactions(p)}
+    assert _ME.id in owners
+
+
+async def test_the_dev_user_resolves_like_anyone_else() -> None:
+    client = _client()
+    users = await client.get_users_by_ids([_ME.id])
+    short = await client.get_user_short(_ME.id)
+
+    assert users[_ME.id]["username"] == "me"
+    assert short.display_name == _ME.display_name
 
 
 async def test_create_direct_channel_returns_a_valid_dm_channel() -> None:

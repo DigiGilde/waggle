@@ -634,6 +634,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/context/{card_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Mm Context */
+        get: operations["mm_context_api_mm_context__card_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/emoji/name/{emoji_name}": {
         parameters: {
             query?: never;
@@ -1329,6 +1346,25 @@ export interface components {
          * @enum {string}
          */
         CardTrack: "inbox" | "reading_list";
+        /**
+         * ChannelContextResponse
+         * @description A window of channel messages around a saved post.
+         */
+        ChannelContextResponse: {
+            current_user: components["schemas"]["ThreadReactor"];
+            /** Has More After */
+            has_more_after: boolean | null;
+            /** Has More Before */
+            has_more_before: boolean | null;
+            /** Messages */
+            messages: components["schemas"]["ThreadMessage"][];
+            /** Newest Post Id */
+            newest_post_id: string | null;
+            /** Oldest Post Id */
+            oldest_post_id: string | null;
+            /** Saved Post Id */
+            saved_post_id: string;
+        };
         /**
          * ChannelType
          * @enum {string}
@@ -2070,6 +2106,7 @@ export type CardRead = components['schemas']['CardRead'];
 export type CardSource = components['schemas']['CardSource'];
 export type CardSourceData = components['schemas']['CardSourceData'];
 export type CardTrack = components['schemas']['CardTrack'];
+export type ChannelContextResponse = components['schemas']['ChannelContextResponse'];
 export type ChannelType = components['schemas']['ChannelType'];
 export type ConfigResponse = components['schemas']['ConfigResponse'];
 export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
@@ -3297,6 +3334,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolveMentionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mm_context_api_mm_context__card_id__get: {
+        parameters: {
+            query?: {
+                before_id?: string | null;
+                after_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                card_id: string;
+            };
+            cookie?: {
+                waggle_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelContextResponse"];
                 };
             };
             /** @description Validation Error */

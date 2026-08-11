@@ -25,6 +25,7 @@ from .api import (
     mentions,
     mm_avatar,
     mm_compose,
+    mm_context,
     mm_thread,
     outgoing_posts,
     reactions,
@@ -205,6 +206,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     app.include_router(mm_avatar.router)
     app.include_router(mm_compose.router)
     app.include_router(mm_thread.router)
+    app.include_router(mm_context.router)
     app.include_router(mentions.router)
     app.include_router(reactions.router)
     app.include_router(outgoing_posts.router)
