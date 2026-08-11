@@ -60,6 +60,25 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The "…" in a source path and the button that adds a reaction now say what they
   do on hover and on focus; they were bare icons.
 
+### Channel context around a saved message
+
+- A saved message now offers "Toon eerdere en latere berichten", directly above
+  "Antwoord in thread": the messages around it in the channel, five per click in
+  either direction.
+- In that view a thread stays folded: you see the saved message, its root above
+  it when the saved message is a reply, and one row - "12 antwoorden", "11
+  andere antwoorden" - that opens the rest in place. A saved reply now appears
+  under its root instead of loose in the timeline.
+- Beside it sits "Toon de thread": the same thread without the channel around
+  it. One of the two panels is open at a time.
+- A thread is drawn as one block, with a single line beside it from the root
+  down, instead of a bar per reply.
+- Opening either panel lands on the saved message, centred in the card window.
+- The saved message is marked by its outline alone; the extra "bewaard" tag is
+  gone.
+- Reactions now work on any message in a card's channel, not only within its
+  thread.
+
 ### Fixed
 
 - The scheduled-post routes accepted a draft id and acted on it: editing one
@@ -79,9 +98,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
-- The thread endpoint, `/api/me/import` and `/api/config` now publish response
-  models, so their shapes are generated instead of hand-written on the
-  frontend.
+- The thread and channel-context endpoints, `/api/me/import` and `/api/config`
+  now publish response models, so their shapes are generated instead of
+  hand-written on the frontend.
 - `GET /api/auth/me` publishes a response model too, so the identity payload the
   frontend reads on every page can no longer drift under it unnoticed.
 - A card's Mattermost payload (`source_data`) has a model too, with every field

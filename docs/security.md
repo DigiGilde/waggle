@@ -308,6 +308,37 @@ are collected across all users.
 
 Source: `backend/waggle/services/cleanup_runner.py:run_orphan_file_sweep_once`.
 
+## Mattermost data that passes through the backend
+
+Waggle only stores what you save yourself. Two panels additionally fetch messages
+that never reach the database, both available on any Mattermost card:
+
+- The thread panel fetches the whole thread around a saved message.
+- The channel panel fetches a window of roughly five messages before and after a
+  saved message, and about five more per click in either direction. The card's
+  own thread is folded inside that window and unfolds on request.
+
+Both are pass-through: fetched on request, rendered, not stored. The channel
+window only leaves on a button press. The thread is fetched for every card you
+open, because the saved message shows its reactions before either panel is.
+
+The channel endpoint is the only Mattermost read endpoint carrying a rate limit,
+at 60 per minute per user. Its siblings do not, because they make one request per
+card you open, where this one paginates on click and has no ceiling of its own. A
+window request fans out to five Mattermost calls, so the limit is a brake on a
+runaway loop rather than a quota: it sits far enough above deliberate clicking
+that paging back through a channel cannot reach it.
+
+Placing a reaction is allowed on any message in the card's channel, not only
+within its thread, because a context message has to be reactable too. That takes
+the reach from "messages in threads of your cards" to "messages in channels where
+you have a card". Your own token can already reach those messages through
+Mattermost itself; the difference only counts for a hijacked session, which the
+session cookie, the Origin check and the same rate limit stand against.
+
+Source: `backend/waggle/api/mm_context.py`, `backend/waggle/api/mm_thread.py` and
+`_assert_post_in_card_channel` in `backend/waggle/api/reactions.py`.
+
 ## Retention periods (data minimisation)
 
 Two columns on `settings` decide what disappears automatically:
