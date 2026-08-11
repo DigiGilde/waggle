@@ -26,7 +26,16 @@ still open with the Digi Gilde team, are in
 CalVer `YYYY.M.D`, PEP 440 compatible, derived by hatch-vcs from the git tag.
 Tag format: `vYYYY.M.D` (the `v` prefix is stripped). The version sits in the
 image metadata (`importlib.metadata.version("waggle")`, also visible in
-`/openapi.json`).
+`/api/openapi.json`).
+
+### API reference
+
+The reference is at `/api/docs`, the document itself at `/api/openapi.json`.
+Both under `/api`, because that is the only path the ingress sends to the
+backend (WDR-0002). The page loads its script from `/redoc.standalone.js`,
+shipped by the frontend container: without a frontend component (a backend
+running on its own, without `WAGGLE_STATIC_DIR`) the page stays blank. There is
+no Swagger UI.
 
 ### CI workflows (`.forgejo/workflows/`)
 

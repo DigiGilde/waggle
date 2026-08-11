@@ -56,8 +56,12 @@ from .deps import (
     require_user,
     settings_dep,
 )
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(tags=["outgoing-posts"])
+# No default tag: this module holds four groups (drafts, scheduled posts,
+# messages, attachments) and a route-level tag is added to the router's
+# rather than replacing it. Every route below says which group it is in.
+router = APIRouter()
 
 # Also used by the app-level ENOSPC handler in main.py: a full disk can hit during
 # multipart parsing, before this router's own guard runs.
@@ -168,7 +172,7 @@ async def _ensure_card(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.
 # ---------- Drafts ----------------------------------------------------------
 
 
-@router.get("/api/cards/{card_id}/draft")
+@router.get("/cards/{card_id}/draft", tags=["drafts"])
 async def get_draft(
     card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
@@ -188,7 +192,7 @@ async def get_draft(
     return _serialize_draft(op)
 
 
-@router.put("/api/cards/{card_id}/draft")
+@router.put("/cards/{card_id}/draft", tags=["drafts"], responses=RATE_LIMITED)
 @limiter.limit("60/minute")
 async def put_draft(
     request: Request,
@@ -197,6 +201,16 @@ async def put_draft(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> DraftRead:
+    """Save the reply you are typing on a card. Creates or replaces it.
+
+    One draft per card, so this is an upsert: send the whole body every time.
+    `file_refs` are refs from `POST /api/outgoing-files`, and a ref that is not
+    yours or no longer exists is 400. Nothing here reaches Mattermost - send it
+    with `POST /api/cards/{card_id}/reply` or queue it with
+    `POST /api/cards/{card_id}/scheduled-posts`.
+
+    404 when the card is not yours. Rate limit: 60/minute.
+    """
     await _ensure_card(session, user.id, card_id)
     try:
         op = await ops.upsert_draft(session, user.id, card_id, body.content, body.file_refs)
@@ -209,18 +223,24 @@ async def put_draft(
     return _serialize_draft(op)
 
 
-@router.delete("/api/cards/{card_id}/draft", status_code=204)
+@router.delete("/cards/{card_id}/draft", status_code=204, tags=["drafts"])
 async def delete_draft(
     card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
+    """Throw away this card's draft. 204, no body.
+
+    Idempotent: 204 whether or not there was a draft. Files the draft was
+    holding are released with it, unless a scheduled post still refers to them.
+    404 when the card is not yours.
+    """
     await _ensure_card(session, user.id, card_id)
     await ops.delete_draft(session, user.id, card_id)
     await session.commit()
 
 
-@router.get("/api/drafts")
+@router.get("/drafts", tags=["drafts"])
 async def list_drafts(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -235,8 +255,10 @@ async def list_drafts(
 
 
 @router.post(
-    "/api/cards/{card_id}/scheduled-posts",
+    "/cards/{card_id}/scheduled-posts",
     status_code=201,
+    tags=["scheduled-posts"],
+    responses=RATE_LIMITED,
 )
 @limiter.limit("30/hour")
 async def create_scheduled_post(
@@ -246,6 +268,21 @@ async def create_scheduled_post(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> ScheduledPostRead:
+    """Queue a reply in this card's thread for later.
+
+    `scheduled_at` has to be in the future. Either `content` or one file ref is
+    required; `sequence` orders several posts queued for the same moment.
+    `mark_card_done_on_send` completes the card once it goes out. With
+    `abort_on_thread_change` the thread is snapshotted now and the send is
+    abandoned if the conversation moved on in the meantime - best effort, since
+    a snapshot that fails leaves the post scheduled without that guard.
+
+    Nothing is sent here. A background runner picks the row up at its time;
+    watch its `state` (`pending`, `sent`, `failed`, `cancelled`).
+
+    400 on a time in the past, an empty message or a ref that is not yours;
+    404 when the card is not yours. Rate limit: 30/hour.
+    """
     if not body.content.strip() and not body.file_refs:
         raise HTTPException(
             status_code=400, detail="Geef een tekst op of voeg ten minste één bijlage toe."
@@ -386,7 +423,7 @@ async def _resolve_target_or_http(
         raise _http_from_mm_error(exc) from exc
 
 
-@router.get("/api/new-message-draft/{draft_id}")
+@router.get("/new-message-draft/{draft_id}", tags=["drafts"])
 async def get_new_message_draft(
     draft_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
@@ -399,7 +436,12 @@ async def get_new_message_draft(
     return _serialize_new_message_draft(op)
 
 
-@router.post("/api/new-message-draft", status_code=201)
+@router.post(
+    "/new-message-draft",
+    status_code=201,
+    tags=["drafts"],
+    responses=RATE_LIMITED,
+)
 @limiter.limit("60/minute")
 async def create_new_message_draft(
     request: Request,
@@ -407,6 +449,17 @@ async def create_new_message_draft(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> NewMessageDraftRead:
+    """Start a standalone draft: a message with no card behind it.
+
+    Everything is optional at this point, because the composer saves as you
+    type. A target may be named already - `account_id` plus either `channel_id`
+    or `dm_user_id`, with the display names to show alongside them - but it is
+    only validated when you actually send or schedule the message.
+
+    Answers 201 with the draft, including the id the update and delete routes
+    need. 400 for an `account_id` that is not yours or a ref that does not
+    exist. Rate limit: 60/minute.
+    """
     await _verify_account_owned(session, user.id, body.account_id)
     try:
         op = await ops.create_new_message_draft(
@@ -430,7 +483,11 @@ async def create_new_message_draft(
     return _serialize_new_message_draft(op)
 
 
-@router.put("/api/new-message-draft/{draft_id}")
+@router.put(
+    "/new-message-draft/{draft_id}",
+    tags=["drafts"],
+    responses=RATE_LIMITED,
+)
 @limiter.limit("60/minute")
 async def update_new_message_draft(
     request: Request,
@@ -439,6 +496,13 @@ async def update_new_message_draft(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> NewMessageDraftRead:
+    """Replace a standalone draft. Send the whole body, not a patch.
+
+    This is what the composer calls while you type, so expect to call it often;
+    fields left out are cleared, not kept. 404 when the draft is gone (deleted,
+    sent or scheduled), 400 for an `account_id` that is not yours or a ref that
+    does not exist. Rate limit: 60/minute.
+    """
     await _verify_account_owned(session, user.id, body.account_id)
     try:
         op = await ops.update_new_message_draft(
@@ -465,12 +529,18 @@ async def update_new_message_draft(
     return _serialize_new_message_draft(op)
 
 
-@router.delete("/api/new-message-draft/{draft_id}", status_code=204)
+@router.delete("/new-message-draft/{draft_id}", status_code=204, tags=["drafts"])
 async def delete_new_message_draft(
     draft_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
+    """Throw away a standalone draft. 204, no body.
+
+    Idempotent: 204 for an id that is already gone or was never yours. Sending
+    or scheduling the draft consumes it, so a client that does either does not
+    need to call this.
+    """
     await ops.delete_new_message_draft_by_id(session, user.id, draft_id)
     await session.commit()
 
@@ -504,7 +574,12 @@ async def _validate_and_resolve(
     return client, target
 
 
-@router.post("/api/scheduled-posts", status_code=201)
+@router.post(
+    "/scheduled-posts",
+    status_code=201,
+    tags=["scheduled-posts"],
+    responses=RATE_LIMITED,
+)
 @limiter.limit("30/hour")
 async def create_new_message_scheduled_post(
     request: Request,
@@ -513,6 +588,20 @@ async def create_new_message_scheduled_post(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ScheduledPostRead:
+    """Queue a standalone message - one with no card behind it - for later.
+
+    Name exactly one target: `channel_id` or `dm_user_id`, both against
+    `account_id`. The target is resolved and checked against Mattermost now, so
+    a channel you cannot post in fails here rather than at send time; a person
+    is turned into a real conversation id. `scheduled_at` has to be in the
+    future, and either `content` or one file ref is required.
+
+    Deleting the draft this came from is the client's job.
+
+    400 on a bad target, an empty message, a time in the past or a ref that is
+    not yours; 401 when the linked token no longer works; 403 until the terms
+    are accepted; 502 when Mattermost cannot be reached. Rate limit: 30/hour.
+    """
     _client, target = await _validate_and_resolve(body, user, session, settings)
     try:
         op = await ops.create_scheduled_new_message(
@@ -540,7 +629,7 @@ async def create_new_message_scheduled_post(
     return _serialize_scheduled(op)
 
 
-@router.post("/api/messages", status_code=201)
+@router.post("/messages", status_code=201, tags=["messages"], responses=RATE_LIMITED)
 @limiter.limit("30/minute")
 async def create_message(
     request: Request,
@@ -549,6 +638,23 @@ async def create_message(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> MessageSentResponse:
+    """Send a message to a channel or a person, right now.
+
+    The standalone counterpart of a reply: no card, no thread. Name exactly one
+    target, `channel_id` or `dm_user_id`, both against `account_id`; a person is
+    resolved to a real conversation, creating it if this is the first message.
+    `file_refs` come from `POST /api/outgoing-files` and are uploaded as part of
+    the send. `pending_post_id` is handed to Mattermost as its dedupe key, so a
+    retry inside its window does not post twice.
+
+    Answers the new post's id and the channel it landed in.
+
+    400 on a bad target, an empty message or a ref that is not yours; 401 when
+    the linked token no longer works; 403 until the terms are accepted; 413 and
+    the other Mattermost refusals come back as themselves; 502 for anything
+    else upstream; 503 while the server runs with `WAGGLE_DRY_RUN=1`.
+    Rate limit: 30/minute.
+    """
     if get_settings().dry_run:
         raise HTTPException(
             status_code=503,
@@ -652,7 +758,7 @@ async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | 
     }
 
 
-@router.get("/api/scheduled-posts")
+@router.get("/scheduled-posts", tags=["scheduled-posts"])
 async def list_scheduled_posts(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -660,17 +766,31 @@ async def list_scheduled_posts(
         str | None, Query(pattern=r"^(pending|cancelled|failed|sent|everything|all)$")
     ] = None,
 ) -> ScheduledPostList:
+    """The outbox: scheduled posts and what became of them.
+
+    Without `state`, or with `all`, you get everything still in flight or gone
+    wrong - queued, sending, cancelled and failed - but not what went out.
+    `state` otherwise picks one of `pending`, `sent`, `failed` or `cancelled`,
+    and `everything` gets the lot, sent included.
+
+    Drafts are never in here; they are under **drafts**.
+    """
     rows = await ops.list_all_scheduled(session, user.id, state_filter=state)
     return ScheduledPostList(items=[_serialize_scheduled(r) for r in rows])
 
 
-@router.get("/api/cards/{card_id}/scheduled-posts")
+@router.get("/cards/{card_id}/scheduled-posts", tags=["scheduled-posts"])
 async def list_scheduled_for_card(
     card_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
     include_terminal: Annotated[bool, Query()] = False,
 ) -> ScheduledPostList:
+    """The scheduled posts belonging to one card.
+
+    Pending ones only, unless `include_terminal=true` adds the sent, failed and
+    cancelled rows. 404 when the card is not yours.
+    """
     await _ensure_card(session, user.id, card_id)
     rows = await ops.list_scheduled_for_card(
         session, user.id, card_id, include_terminal=include_terminal
@@ -678,12 +798,18 @@ async def list_scheduled_for_card(
     return ScheduledPostList(items=[_serialize_scheduled(r) for r in rows])
 
 
-@router.delete("/api/scheduled-posts/{op_id}", status_code=204)
+@router.delete("/scheduled-posts/{op_id}", status_code=204, tags=["scheduled-posts"])
 async def cancel_scheduled_post(
     op_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> None:
+    """Cancel a queued post. 204, no body.
+
+    Only while it is still waiting: once the runner has locked the row to send
+    it, this is 410 and the post goes out anyway. 404 when the post is not
+    yours or never existed.
+    """
     try:
         await ops.cancel_scheduled(session, user.id, op_id)
     except ops.ScheduledPostNotFoundError as exc:
@@ -697,13 +823,22 @@ async def cancel_scheduled_post(
     await session.commit()
 
 
-@router.patch("/api/scheduled-posts/{op_id}")
+@router.patch("/scheduled-posts/{op_id}", tags=["scheduled-posts"])
 async def patch_scheduled_post(
     op_id: uuid.UUID,
     body: ScheduledPostPatch,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> ScheduledPostRead:
+    """Change a queued post: its text, its time, its files, its order.
+
+    Fields left out keep their value. A new `scheduled_at` still has to be in
+    the future. Same window as cancelling: 410 once the runner has taken the
+    row, whether it is sending or already sent.
+
+    400 on a time in the past or a ref that is not yours, 404 when the post is
+    not yours.
+    """
     try:
         op = await ops.patch_scheduled(
             session,
@@ -735,12 +870,18 @@ async def patch_scheduled_post(
     return _serialize_scheduled(op)
 
 
-@router.post("/api/scheduled-posts/{op_id}/send-now")
+@router.post("/scheduled-posts/{op_id}/send-now", tags=["scheduled-posts"])
 async def send_scheduled_now(
     op_id: uuid.UUID,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> ScheduledPostRead:
+    """Stop waiting and send this queued post at the next tick.
+
+    Moves `scheduled_at` to now; the background runner does the sending, so the
+    response says `pending`, not `sent`. Poll the row to see where it ended up.
+    410 when the runner already has it, 404 when the post is not yours.
+    """
     try:
         op = await ops.schedule_now(session, user.id, op_id)
     except ops.ScheduledPostNotFoundError as exc:
@@ -756,11 +897,18 @@ async def send_scheduled_now(
     return _serialize_scheduled(op)
 
 
-@router.post("/api/scheduled-posts/wipe-done")
+@router.post("/scheduled-posts/wipe-done", tags=["scheduled-posts"])
 async def wipe_done(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> WipeDoneResponse:
+    """Clear the finished rows out of the outbox.
+
+    Deletes every sent, failed and cancelled post this account has, and
+    releases the files none of them still needs - a file also hanging on a
+    draft or a queued post stays. Pending posts and drafts are left alone.
+    Answers how many rows went.
+    """
     deleted = await ops.wipe_done(session, user.id)
     await session.commit()
     return WipeDoneResponse(deleted=deleted)
@@ -769,7 +917,12 @@ async def wipe_done(
 # ---------- Outgoing-file uploads -------------------------------------------
 
 
-@router.post("/api/outgoing-files", status_code=201)
+@router.post(
+    "/outgoing-files",
+    status_code=201,
+    tags=["attachments"],
+    responses=RATE_LIMITED,
+)
 @limiter.limit("30/minute")
 async def upload_outgoing_file(
     request: Request,
@@ -784,6 +937,8 @@ async def upload_outgoing_file(
     does. This is the one upload route: the reply path used to push straight to
     Mattermost and hand back an MM file_id, which is a different currency and the
     reason attachments could not be scheduled.
+
+    Rate limit: 30/minute.
     """
     max_bytes = await _max_file_bytes_for(session, user.id)
     settings = get_settings()
@@ -845,7 +1000,7 @@ async def upload_outgoing_file(
     return OutgoingFileUpload(ref=stored.ref, name=stored.name, mime=stored.mime, size=stored.size)
 
 
-@router.delete("/api/outgoing-files/{ref}", status_code=204)
+@router.delete("/outgoing-files/{ref}", status_code=204, tags=["attachments"])
 async def delete_outgoing_file(
     ref: str,
     user: Annotated[User, Depends(require_user)],

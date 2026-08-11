@@ -23,8 +23,9 @@ from .auth import limiter
 # account (scoped to the owner, status='ok') and 404s otherwise, which is the
 # owner check the composer needs before any target lookup.
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(prefix="/api/mm", tags=["mattermost"])
+router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 _QUERY_PATTERN = re.compile(r"^[\w.\-+@ ]*$")
 _MAX_QUERY_LEN = 64
@@ -33,7 +34,7 @@ _TEAM_ID_PATTERN = re.compile(r"^[a-z0-9]{26}$")
 _MAX_TEAM_IDS = 10
 
 
-@router.get("/targets", response_model=TargetList)
+@router.get("/targets", response_model=TargetList, responses=RATE_LIMITED)
 @limiter.limit("60/minute")
 async def mm_targets(
     request: Request,
@@ -43,6 +44,18 @@ async def mm_targets(
     settings: Annotated[Settings, Depends(settings_dep)],
     refresh: Annotated[int, Query(ge=0, le=1)] = 0,
 ) -> TargetList:
+    """Everywhere you can send a message on one linked server.
+
+    Channels you are a member of and conversations you already have, as a flat
+    list of targets with the display names to show for them. Cached per
+    account; `refresh=1` goes back to Mattermost for a fresh list, which is
+    what to do after joining a channel.
+
+    People you have never spoken to are not in here - search for them with
+    `GET /api/mm/people`. 401 when the linked token no longer works, 404 when
+    the account is not yours, 502 when Mattermost cannot be reached.
+    Rate limit: 60/minute.
+    """
     # Owner check first: a wrong-owner or unlinked account 404s here, before any
     # cache read, so a cache hit never bypasses authorization.
     client = await get_mm_client_for_card(session, settings, user.id, account_id)
@@ -59,7 +72,7 @@ async def mm_targets(
     return TargetList(items=targets)
 
 
-@router.get("/people", response_model=TargetList)
+@router.get("/people", response_model=TargetList, responses=RATE_LIMITED)
 @limiter.limit("20/minute")
 async def mm_people(
     request: Request,
@@ -70,6 +83,20 @@ async def mm_people(
     q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
     team_ids: Annotated[str, Query(max_length=512)] = "",
 ) -> TargetList:
+    """Search a linked server for people to start a conversation with.
+
+    For the ones `GET /api/mm/targets` does not have, because you have never
+    messaged them. `q` needs at least two characters - a server rule, not a
+    debounce, so a shorter query is 400 and no call is made upstream - and may
+    hold letters, digits, `.`, `-`, `+`, `@` and spaces, so a full name works.
+    `team_ids` is an optional comma-separated list narrowing the search, at
+    most ten.
+
+    Answers the same target shape as `/api/mm/targets`, ready to be used as
+    `dm_user_id`. 400 on a query that is too short or out of charset, 401 when
+    the linked token no longer works, 404 when the account is not yours, 502
+    when Mattermost cannot be reached. Rate limit: 20/minute.
+    """
     q = q.strip()
     if not _QUERY_PATTERN.match(q):
         raise HTTPException(status_code=400, detail="invalid query")

@@ -10,10 +10,10 @@ from ..schemas.settings import HintSeenRequest, RetentionDays, SettingsPatch, Se
 from ..services import settings_service
 from .deps import db_session, require_user
 
-router = APIRouter(prefix="/api/settings", tags=["settings"])
+router = APIRouter(prefix="/settings", tags=["settings"])
 
 # Only mounted when WAGGLE_DEV_SYNTHETIC_AUTH=1 (see create_app).
-dev_router = APIRouter(prefix="/api/settings", tags=["dev"], include_in_schema=False)
+dev_router = APIRouter(prefix="/settings", tags=["dev"], include_in_schema=False)
 
 
 def _to_read(row: SettingsRow) -> SettingsRead:
@@ -34,6 +34,11 @@ async def read_settings(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> SettingsRead:
+    """Every preference this account has, defaults filled in.
+
+    The row is created on first read, so this never 404s and never answers an
+    empty body.
+    """
     row = await settings_service.get_settings_row(session, user.id)
     await session.commit()
     return _to_read(row)
@@ -45,6 +50,11 @@ async def mark_hint_seen(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> SettingsRead:
+    """Record that a one-time hint has been shown, so it is not shown again.
+
+    `key` has to be one of the hints the server knows about; anything else is
+    422. Idempotent. Returns the whole settings row, seen hints included.
+    """
     if body.key not in settings_service.KNOWN_HINT_KEYS:
         raise HTTPException(status_code=422, detail="Unknown hint key")
     row = await settings_service.mark_hint_seen(session, user.id, body.key)
@@ -69,6 +79,15 @@ async def update_settings(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> SettingsRead:
+    """Change preferences. A field left out of the body keeps its value.
+
+    `sync_interval_seconds`, `theme` and `open_links_in_desktop_app` are plain
+    values. The two retention fields take a number of days, or null for "never
+    clean up"; sending either of them also marks the retention hint as seen,
+    because choosing not to clean up is an answer too.
+
+    Returns the whole settings row, not just what changed.
+    """
     supplied = body.model_fields_set
     retention_supplied = bool(
         {"retention_finished_posts_days", "retention_completed_cards_days"} & supplied

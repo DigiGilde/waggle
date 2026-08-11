@@ -32,7 +32,7 @@ from ..models.card import CardSource
 from ..schemas.mm_thread import ThreadResponse
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 
-router = APIRouter(prefix="/api/mm", tags=["mattermost"])
+router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 
 _EPOCH_ISO = datetime.fromtimestamp(0, tz=UTC).isoformat()
@@ -201,6 +201,20 @@ async def mm_thread(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> dict[str, Any]:
+    """The whole Mattermost thread a card was saved from, oldest post first.
+
+    Every post in the thread with its author, its attachments and its reactions
+    grouped by emoji, plus `root_post_id`, `saved_post_id` (the post that became
+    this card) and who the caller is on that server, so a client can tell its
+    own reactions apart. Fetched live with the stored token, so it reflects
+    Mattermost rather than the card's snapshot.
+
+    Author lookup and identity are best-effort: if either fails the thread
+    still comes back, with empty names. 400 for a card that is not from
+    Mattermost or carries no usable post id, 401 when the linked token no
+    longer works, 404 when the card is not yours, 502 when Mattermost cannot be
+    reached.
+    """
     # Load card; only MM cards have a thread. Verify ownership before use.
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:

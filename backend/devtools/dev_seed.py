@@ -493,7 +493,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     n += 1
 
     # Add attachments (html / image / pdf cycling) to a few inbox cards - where
-    # the focus view renders them inline - plus a few reading-list cards.
+    # the inbox renders them inline - plus a few reading-list cards.
     _attach_cycle = [_HTML_ATTACHMENT, _IMAGE_ATTACHMENT, _PDF_ATTACHMENT]
     _attach_targets = [c for c in cards if c.track == "inbox"][:6]
     _attach_targets += [c for c in cards if c.track == "reading_list"][:3]

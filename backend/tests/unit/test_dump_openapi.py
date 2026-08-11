@@ -1,6 +1,7 @@
 """Tests for devtools.dump_openapi: sorted rendering and output targets."""
 
 import json
+import os
 
 from devtools import dump_openapi
 from waggle.config import get_settings
@@ -44,6 +45,9 @@ def test_build_document_returns_the_app_schema(monkeypatch):
     get_settings.cache_clear()
 
     assert document["openapi"].startswith("3.")
-    # A dev-gated path, not a route that is mounted under every setting: this is
-    # what makes the pin in _ENV testable at all.
-    assert "/api/config" in document["paths"]
+    assert "/api/cards" in document["paths"]
+    # The pin won over the caller's value. Not observable in the document itself:
+    # every route the dev-auth flag mounts is now out of the schema, /api/config
+    # included, so the environment build_document ran under is what is left to
+    # assert on.
+    assert os.environ["WAGGLE_DEV_SYNTHETIC_AUTH"] == "1"

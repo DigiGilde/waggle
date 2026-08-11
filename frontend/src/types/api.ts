@@ -19,7 +19,6 @@ export type {
   CardTrack,
   ChannelContextResponse,
   ChannelType,
-  DevUser,
   DraftList,
   ImportResponse,
   MeResponse,
@@ -42,7 +41,6 @@ export type {
 export type {
   CardCleanupStatus as CleanupStatus,
   CardSourceData as MattermostSourceData,
-  ConfigResponse as ClientConfig,
   DraftRead as Draft,
   NewMessageDraftRead as NewMessageDraft,
   OutgoingFileRef as OutgoingFile,
@@ -50,6 +48,8 @@ export type {
   ResolvedMention as ResolvedMentionUser,
   ScheduledPostRead as ScheduledPost,
   SettingsRead as Settings,
+  ConfigResponse as ClientConfig,
+  DevUser,
   ThreadReactionGroup as ReactionGroup,
   ThreadReactor as Reactor,
 } from './api.generated';

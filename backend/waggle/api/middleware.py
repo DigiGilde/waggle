@@ -8,6 +8,8 @@ import structlog
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 
+from ..config import API_URL_PREFIX
+
 logger = logging.getLogger(__name__)
 
 
@@ -41,7 +43,7 @@ MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 # Paths that are exempt from Origin-based CSRF validation because they are
 # server-to-server endpoints (Keycloak calls these directly, no browser Origin).
-CSRF_EXEMPT_PATHS = {"/api/auth/backchannel-logout"}
+CSRF_EXEMPT_PATHS = {f"{API_URL_PREFIX}/auth/backchannel-logout"}
 
 CSP = (
     "default-src 'self'; "
@@ -68,7 +70,7 @@ def make_origin_middleware(allowed_origins: list[str], *, is_production: bool = 
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         is_mutating_api = request.method in MUTATING_METHODS and request.url.path.startswith(
-            "/api/"
+            f"{API_URL_PREFIX}/"
         )
         # Defense-in-depth: Sec-Fetch-Site is set by modern browsers and NOT
         # spoofable from JavaScript (browser-controlled). Reject mutating

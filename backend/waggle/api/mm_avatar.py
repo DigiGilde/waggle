@@ -22,7 +22,7 @@ from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from .deps import db_session, require_user, settings_dep
 
-router = APIRouter(prefix="/api/mm", tags=["mattermost"])
+router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 _AVATAR_CACHE_SECONDS = 86400
 # MM file ids are immutable, so a 24h cache never serves stale content.
@@ -174,6 +174,19 @@ async def mm_avatar(
     settings: Annotated[Settings, Depends(settings_dep)],
     v: Annotated[str | None, Query()] = None,
 ) -> Response:
+    """A Mattermost user's avatar image, fetched with the stored token.
+
+    `account_id` says which linked server to ask. `v` is a cache-buster only -
+    pass the `avatar_version` that came with the user and the browser will
+    refetch when the picture changes; it is never forwarded upstream.
+
+    Answers the image bytes with a private one-day cache, or a transparent
+    1x1 PNG with a one-minute cache when the user has no usable picture, so a
+    client never has to handle a 404 for a missing avatar.
+
+    400 on a malformed id, 401 when the linked token no longer works, 404 when
+    Mattermost does not know the user.
+    """
     # Restrict user_id to alphanumerics to prevent URL injection upstream.
     if not user_id.isalnum() or len(user_id) > 32:
         raise HTTPException(status_code=400, detail="invalid user_id")
@@ -228,6 +241,21 @@ async def mm_file(
     disposition: Annotated[str | None, Query(max_length=16)] = None,
     preview: Annotated[str | None, Query(max_length=16)] = None,
 ) -> Response:
+    """The bytes of a file attached to a Mattermost post.
+
+    Proxied with the stored token for `account_id`, so a client never handles
+    it. `Range` is passed upstream, which is what lets a browser scrub through
+    a video without pulling the whole file.
+
+    Images, video and audio come back inline; everything else is marked as a
+    download. `disposition=attachment` forces the download for an inline type
+    too. `preview=html` is the one way to get an HTML attachment rendered
+    rather than downloaded, and it comes back under a locked-down CSP meant for
+    a sandboxed iframe.
+
+    400 on a malformed id, 401 when the linked token no longer works, 404 when
+    the file is gone.
+    """
     # MM file_ids are alphanumeric 26-char strings; strict filtering blocks
     # URL injection / path traversal in the upstream call.
     if not file_id.isalnum() or len(file_id) > 32:
@@ -305,6 +333,12 @@ async def mm_file_named(
     disposition: Annotated[str | None, Query(max_length=16)] = None,
     preview: Annotated[str | None, Query(max_length=16)] = None,
 ) -> Response:
+    """The same bytes as `GET /api/mm/file/{file_id}`, with a filename on the URL.
+
+    `display_name` is cosmetic and is not sent upstream: it is there because
+    the browser's built-in PDF viewer titles the tab after the last path
+    segment and ignores Content-Disposition. Same parameters, same answers.
+    """
     # Same bytes as /file/{file_id}; the trailing display_name is cosmetic - it
     # is the last URL path segment, which the browser's built-in PDF viewer uses
     # as its title (it ignores Content-Disposition there). Not used upstream.
@@ -328,6 +362,17 @@ async def mm_custom_emoji(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> Response:
+    """The image for a custom emoji, by name, from the server `account_id` names.
+
+    Two hops upstream, because Mattermost has no fetch-image-by-name route: the
+    name is resolved to an id, then the image is fetched. Standard unicode
+    emoji are not here - only the ones an admin uploaded.
+
+    Answers a transparent 1x1 PNG rather than an error when the emoji resolves
+    to something that is not an image. 400 on a name outside Mattermost's
+    charset, 401 when the linked token no longer works, 404 when no such emoji
+    exists.
+    """
     # Strict name charset: matches Mattermost IsValidEmojiName and blocks any
     # path/URL injection into the upstream request.
     if not _EMOJI_NAME_RE.fullmatch(emoji_name):

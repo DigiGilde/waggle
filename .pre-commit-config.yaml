@@ -5,17 +5,24 @@ repos:
       - id: check-yaml
         args: [--allow-multiple-documents]
       - id: check-json
-        # TypeScript-tsconfigs staan JSON-with-comments toe; niet strict valideren.
+        # TypeScript tsconfigs allow JSON-with-comments; do not validate them strictly.
         exclude: ^frontend/tsconfig.*\.json$
       - id: check-toml
+      # The vendored ReDoc bundle is a third-party artefact (890 kB) that has to
+      # stay byte for byte identical to upstream; see frontend/README.md. Its
+      # contents are pinned by src/lib/redocBundle.test.ts.
       - id: end-of-file-fixer
+        exclude: ^frontend/public/redoc\.standalone\.js(\.LICENSE\.txt)?$
       - id: trailing-whitespace
+        exclude: ^frontend/public/redoc\.standalone\.js(\.LICENSE\.txt)?$
       - id: check-merge-conflict
       - id: check-case-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
+        exclude: ^frontend/public/redoc\.standalone\.js$
       - id: detect-private-key
       - id: mixed-line-ending
+        exclude: ^frontend/public/redoc\.standalone\.js(\.LICENSE\.txt)?$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.8.6
@@ -31,7 +38,7 @@ repos:
       - id: ty
         name: ty (Astral type-checker, backend production code)
         # tests/ is intentionally excluded via [tool.ty.src].include in
-        # backend/pyproject.toml — tests pass None deliberately and access
+        # backend/pyproject.toml - tests pass None deliberately and access
         # post-assert nullable values, both of which read as type errors.
         entry: bash -c 'cd backend && uv run ty check'
         language: system
@@ -52,10 +59,9 @@ repos:
     hooks:
       - id: gitleaks
 
-  # Frontend eslint staat nog op pre-existing issues — draai handmatig met
-  # `pre-commit run --hook-stage manual eslint`. tsc is wel groen, maar we
-  # laten 'm ook manual zodat pre-commit snel blijft; CI draait hem via
-  # `npm run build`.
+  # Frontend eslint still carries pre-existing issues; run it by hand with
+  # `pre-commit run --hook-stage manual eslint`. tsc is green, but it stays
+  # manual too so pre-commit remains fast; CI runs it through `npm run build`.
   - repo: local
     hooks:
       - id: eslint

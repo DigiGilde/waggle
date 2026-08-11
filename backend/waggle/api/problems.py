@@ -17,9 +17,12 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from ..config import API_URL_PREFIX
 from ..units import mb
 
 PROBLEM_BASE = "/problems"
+
+_ME_PREFIX = f"{API_URL_PREFIX}/me/"
 
 
 class Problem(HTTPException):
@@ -72,7 +75,7 @@ def register_problem_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation_error(request: Request, exc: RequestValidationError):
-        if request.url.path.startswith("/api/me/"):
+        if request.url.path.startswith(_ME_PREFIX):
             return JSONResponse(
                 status_code=422,
                 content={

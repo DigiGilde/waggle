@@ -15,10 +15,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..sync_runner import get_task_statuses
 from .deps import db_session
 
-router = APIRouter(prefix="/api", tags=["health"])
+router = APIRouter()
 
 
-@router.get("/health")
+# Absent from the OpenAPI document: this is the load balancer's endpoint, not
+# an API client's. Nothing it reports means anything to a caller holding a
+# session, and a probe that answers 503 on purpose reads as a broken operation.
+@router.get("/health", include_in_schema=False)
 async def health(
     response: Response,
     session: Annotated[AsyncSession, Depends(db_session)],

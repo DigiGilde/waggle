@@ -18,8 +18,9 @@ from ..models import Card, User
 from ..models.card import CardSource
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(prefix="/api/cards", tags=["reactions"])
+router = APIRouter(prefix="/cards", tags=["messages"])
 
 # MM emoji-name charset: alphanumeric + `_`, `+`, `-`. Enforced both on the
 # POST body and the DELETE path segment to prevent path-traversal via the
@@ -66,6 +67,7 @@ async def _load_mm_card_or_404(
     "/{card_id}/reactions/{post_id}",
     response_model=AddReactionResponse,
     status_code=201,
+    responses=RATE_LIMITED,
 )
 @limiter.limit("60/minute")
 async def add_reaction(
@@ -77,6 +79,20 @@ async def add_reaction(
     waggle_user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> AddReactionResponse:
+    """React to a post in this card's thread with an emoji.
+
+    `emoji` is a Mattermost emoji name, not a character: `+1`, not the symbol.
+    `post_id` has to be part of this card's thread, which is checked against
+    Mattermost first, so an id from anywhere else answers 403. The reaction is
+    recorded as your own Mattermost user.
+
+    The response only confirms the write arrived; it carries no count. Re-read
+    `GET /api/mm/thread/{card_id}` for the new totals.
+
+    400 for a card that is not from Mattermost, 401 when the linked token no
+    longer works, 404 when the card is not yours, 503 while the server runs
+    with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+    """
     if get_settings().dry_run:
         raise HTTPException(
             status_code=503,
@@ -101,7 +117,11 @@ async def add_reaction(
     return AddReactionResponse(emoji=payload.emoji)
 
 
-@router.delete("/{card_id}/reactions/{post_id}/{emoji}", status_code=204)
+@router.delete(
+    "/{card_id}/reactions/{post_id}/{emoji}",
+    status_code=204,
+    responses=RATE_LIMITED,
+)
 @limiter.limit("60/minute")
 async def remove_reaction(
     request: Request,
@@ -112,6 +132,14 @@ async def remove_reaction(
     waggle_user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> None:
+    """Take back one of your own reactions. 204, no body.
+
+    Same thread check as adding one: a post outside this card's thread is 403.
+    Mattermost only ever removes a reaction of the calling user, so this cannot
+    clear somebody else's. `emoji` is the Mattermost emoji name.
+
+    Rate limit: 60/minute; 503 while the server runs with `WAGGLE_DRY_RUN=1`.
+    """
     if get_settings().dry_run:
         raise HTTPException(
             status_code=503,

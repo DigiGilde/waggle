@@ -98,6 +98,18 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- The API reference now lives at `/api/docs`, where a deployment can actually
+  reach it, renders without a CDN, and describes all 60 operations in eleven
+  groups aimed at someone writing a client.
+- The `/api` prefix is written once, in `API_URL_PREFIX`, and applied by one
+  parent router instead of by each of sixteen. A route mounted outside it
+  fails a test rather than only failing on a deployment.
+- `/api/health` is no longer in the OpenAPI document: it belongs to the load
+  balancer, not to a client.
+- All 22 rate-limited operations now declare their 429, with the body a refused
+  request actually gets, and all of them name their budget in the description
+  instead of six of them doing so. A test reads the limits back out of the
+  limiter, so the next one cannot arrive undocumented.
 - The thread and channel-context endpoints, `/api/me/import` and `/api/config`
   now publish response models, so their shapes are generated instead of
   hand-written on the frontend.

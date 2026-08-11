@@ -23,8 +23,9 @@ from ..schemas.mm_thread import ChannelContextResponse
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 from .mm_thread import collect_user_ids, current_user_payload, shape_messages
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(prefix="/api/mm", tags=["mattermost"])
+router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 
 def _ordered_posts(page: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
@@ -45,7 +46,11 @@ def _ordered_posts(page: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     return out
 
 
-@router.get("/context/{card_id}", response_model=ChannelContextResponse)
+@router.get(
+    "/context/{card_id}",
+    response_model=ChannelContextResponse,
+    responses=RATE_LIMITED,
+)
 @limiter.limit("60/minute")
 async def mm_context(
     request: Request,
@@ -57,6 +62,21 @@ async def mm_context(
     after_id: Annotated[str | None, Query(max_length=64)] = None,
     limit: Annotated[int, Query(ge=1, le=20)] = 5,
 ) -> dict[str, Any]:
+    """The messages around the post a card was saved from, oldest first.
+
+    A window into the card's channel rather than its thread: `limit` messages
+    before `before_id` or after `after_id`, defaulting to the ones straight
+    around the saved post. Pass one of the two, never both. Page by handing
+    back the id at the edge of what you already have. Shaped exactly like the
+    thread endpoint, so a client can render both with one code path.
+
+    Fetched live with the stored token, so it reflects Mattermost rather than
+    the card's snapshot, and it shows only what that account may see. 400 for a
+    card that is not from Mattermost, carries no usable post id, or asks for
+    both directions at once; 401 when the linked token no longer works; 404
+    when the card is not yours; 502 when Mattermost cannot be reached.
+
+    Rate limit: 60/minute."""
     if before_id and after_id:
         raise HTTPException(status_code=400, detail="pass before_id or after_id, not both")
 

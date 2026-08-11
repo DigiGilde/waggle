@@ -29,7 +29,7 @@ from ..auth import (
     verify_session,
     verify_session_with_iat,
 )
-from ..config import Settings, get_settings, synthetic_sub_for
+from ..config import API_URL_PREFIX, Settings, get_settings, synthetic_sub_for
 from ..integrations.oidc import (
     get_jwks,
     get_oauth,
@@ -42,13 +42,14 @@ from ..models.audit_event import AuditEventType
 from ..schemas.auth import MeResponse
 from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(prefix="/api/auth", tags=["auth"])
+router = APIRouter(prefix="/auth", tags=["auth"])
 
 # Only mounted when WAGGLE_DEV_SYNTHETIC_AUTH=1 (see create_app). Not registering
 # them keeps the passwordless routes out of the schema and off the URL space
 # entirely, rather than answering 404 from inside the handler.
-dev_router = APIRouter(prefix="/api/auth", tags=["dev"], include_in_schema=False)
+dev_router = APIRouter(prefix="/auth", tags=["dev"], include_in_schema=False)
 
 
 def _user_or_ip_key(request: Request) -> str:
@@ -155,9 +156,16 @@ async def login(
     request: Request,
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> Response:
-    """Redirect the browser to Keycloak for OIDC authentication.
+    """Start the login flow. Point a browser at this; a client cannot drive it.
 
-    Returns 501 when OIDC is not configured (oidc_issuer is empty).
+    Answers 302 to the identity provider, having stored a PKCE verifier, a
+    state and a nonce in a short-lived `waggle_oidc_state` cookie. The provider
+    sends the browser back to `GET /api/auth/callback`, and that is where the
+    session cookie is set. Fetching this URL programmatically yields a redirect
+    you cannot complete: the exchange only works if one browser keeps the state
+    cookie for the whole round trip.
+
+    501 when this instance has no OIDC issuer configured.
     """
     oauth = get_oauth(settings)
     if oauth is None or not settings.oidc_issuer:
@@ -166,7 +174,7 @@ async def login(
             detail="OIDC is not configured on this instance",
         )
     public_host = get_public_host(request, settings)
-    redirect_uri = f"{public_host}/api/auth/callback"
+    redirect_uri = f"{public_host}{API_URL_PREFIX}/auth/callback"
 
     extra_kwargs: dict[str, str] = {}
     nonce = secrets.token_urlsafe(32)
@@ -180,7 +188,7 @@ async def login(
     )
 
 
-@router.get("/callback")
+@router.get("/callback", responses=RATE_LIMITED)
 @limiter.limit(
     "10/minute",
     exempt_when=lambda: get_settings().environment != "production",
@@ -191,13 +199,22 @@ async def callback(
     settings: Annotated[Settings, Depends(settings_dep)],
     response: Response,
 ) -> Response:
-    """Exchange the authorization code for tokens and establish a session.
+    """Finish the login flow. The identity provider redirects a browser here.
 
-    authlib validates state, PKCE, and nonce internally during
-    authorize_access_token. Validates id_token claims via validate_id_token.
-    Creates/updates the User and OidcSession, then sets the session cookie.
+    Not callable: the authorization code arrives with a state that is only
+    valid against the `waggle_oidc_state` cookie set by `GET /api/auth/login`,
+    in the same browser, and it is single-use. State, PKCE and nonce are
+    checked, then the id_token's claims on top of that.
 
-    Redirects to /welkom for new users (terms not yet accepted) or / otherwise.
+    On success the user and the OIDC session are created or updated, the signed
+    `waggle_session` cookie is set, and the browser is sent to `/welkom` when
+    the terms are not yet accepted or to `/` otherwise. That cookie is what a
+    client needs: read it out of the browser once and send it with every
+    request.
+
+    400 on a failed code exchange or a missing id_token, 401 when the id_token
+    does not validate, 501 without OIDC configured, 503 when the provider's
+    JWKS cannot be reached. Rate limit: 10/minute per IP, production only.
     """
     oauth = get_oauth(settings)
     if oauth is None:
@@ -334,7 +351,7 @@ async def logout(
     return {"logout_url": keycloak_end_session_url}
 
 
-@router.post("/backchannel-logout")
+@router.post("/backchannel-logout", responses=RATE_LIMITED)
 @limiter.limit(
     "60/minute",
     exempt_when=lambda: get_settings().environment != "production",
@@ -345,16 +362,21 @@ async def backchannel_logout(
     settings: Annotated[Settings, Depends(settings_dep)],
     logout_token: Annotated[str, Form()],
 ) -> Response:
-    """Handle OIDC Back-Channel Logout requests from Keycloak.
+    """OIDC back-channel logout. The identity provider calls this, not a client.
 
-    Keycloak calls this endpoint (POST, form-encoded) when a session is
-    terminated server-side (admin logout, password change, session timeout).
-    We validate the logout_token JWT and delete the matching OidcSession row
-    immediately, without waiting for the user's next /me poll.
+    Listed here so that anyone debugging single-sign-out can see it exists. You
+    cannot call it: the form field `logout_token` is a JWT minted and signed by
+    the identity provider, checked here against its JWKS, and refused on a
+    replayed `jti`, a missing `events` claim, a present `nonce` or an `iat`
+    older than two minutes.
 
-    This endpoint is exempt from Origin-based CSRF validation (see middleware.py)
-    because it is a server-to-server call from Keycloak - no browser Origin header.
+    A valid token deletes the matching session immediately, so the browser's
+    next `GET /api/auth/me` answers 401 without waiting for anything to expire.
+    Server-to-server, so it is the one mutating route exempt from the Origin
+    check (see middleware.py). 400 on a token that does not hold up, 200 once
+    it does, whether or not it matched a session.
 
+    Rate limit: 60/minute, production only.
     Spec: https://openid.net/specs/openid-connect-backchannel-1_0.html
     """
     # Fetch JWKS - needed for signature validation.

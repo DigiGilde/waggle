@@ -14,7 +14,7 @@ from ..schemas._types import UtcDatetime
 from ..services import account_service
 from .deps import db_session, require_user
 
-router = APIRouter(prefix="/api/sync", tags=["sync"])
+router = APIRouter(prefix="/sync", tags=["sync"])
 
 
 class SyncStatusEntry(BaseModel):
@@ -51,6 +51,13 @@ async def sync_status(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> SyncStatusResponse:
+    """When the last completed Mattermost sync ran, and how it ended.
+
+    The most recent *finished* run only: when it started and finished, whether
+    it succeeded, and the error it left behind. All null before the first run
+    completes. A sync that is in flight does not show up here, so poll until
+    `last_finished_at` moves.
+    """
     mm_log = await _latest_log(session, user.id, SyncProvider.MATTERMOST)
     return SyncStatusResponse(
         mattermost=SyncStatusEntry(
@@ -69,6 +76,12 @@ async def trigger_sync(
     background: BackgroundTasks,
     user: Annotated[User, Depends(require_user)],
 ) -> dict:
+    """Queue a sync of every linked server for this account.
+
+    Answers as soon as the work is queued, not when it is done: the sync itself
+    runs in the background, so watch `/api/sync/status` for the outcome.
+    `provider` has to be `mattermost`; anything else is 400.
+    """
     if provider != SyncProvider.MATTERMOST:
         raise HTTPException(status_code=400, detail="unknown provider")
     # Import here to avoid circular imports.
@@ -85,7 +98,11 @@ async def trigger_account_sync_endpoint(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> dict:
-    """Sync one connected server now (the per-row button)."""
+    """Queue a sync of one linked server, rather than all of them.
+
+    Same contract as `POST /api/sync/{provider}`: queued, not done. 404 when
+    the server is not yours.
+    """
     account = await account_service.get_account_by_id(session, user.id, account_id)
     if account is None:
         raise HTTPException(status_code=404, detail="account not found")

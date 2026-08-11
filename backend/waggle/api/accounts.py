@@ -29,7 +29,7 @@ from .deps import _ip_hash, db_session, require_user, settings_dep
 
 logger = structlog.get_logger(__name__)
 
-router = APIRouter(prefix="/api/accounts", tags=["accounts"])
+router = APIRouter(prefix="/accounts", tags=["linked-servers"])
 
 
 def _to_status(account: ConnectedAccount) -> AccountStatusResponse:
@@ -104,6 +104,12 @@ async def list_accounts(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> AccountsResponse:
+    """Every Mattermost server this account is linked to.
+
+    One entry per server: its label, its connection status, and the Mattermost
+    username the stored token belongs to. The token itself never leaves the
+    server.
+    """
     accounts = await account_service.get_all_accounts(session, user.id)
     mm = [a for a in accounts if a.provider == AccountProvider.MATTERMOST]
     return AccountsResponse(accounts=[_to_status(a) for a in mm])
@@ -117,6 +123,21 @@ async def create_account(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> AccountStatusResponse:
+    """Link a Mattermost server by handing over a token for it.
+
+    The token is checked against `base_url` before anything is stored: Waggle
+    calls Mattermost as you, keeps the identity it gets back, and asks the
+    server what upload limits it enforces. It is then encrypted at rest and is
+    never handed back. Leave `base_url` out to use the instance's default
+    server.
+
+    Either kind of token works: a personal access token, which a Mattermost
+    admin has to enable, or the `MMAUTHTOKEN` session cookie, which always
+    works but dies when you log out of Mattermost.
+
+    409 when that server is already linked, 422 on a token the server rejects,
+    502 when the server cannot be reached at all.
+    """
     secret = settings.secret_key.get_secret_value()
     base_url = body.base_url or normalize_mm_base_url(settings.mattermost_base_url)
 
@@ -161,6 +182,15 @@ async def update_account(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> AccountStatusResponse:
+    """Replace a linked server's token, rename it, or both.
+
+    A new `token` is verified before it replaces the old one, exactly as at
+    link time, and may come with a new `base_url` for a server that moved.
+    A `label` on its own only renames.
+
+    400 when the body asks for neither, 404 when the server is not yours,
+    and 409/422/502 for the same reasons as linking.
+    """
     if body.token is None and body.label is None:
         raise HTTPException(status_code=400, detail="nothing to update")
 
@@ -208,6 +238,12 @@ async def delete_account(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> dict:
+    """Unlink a server. Its cards stay; its token and cached channel list go.
+
+    Attachments parked for that server are deleted from disk once the row is
+    gone. Answers `{"deleted": false}` rather than 404 when there was nothing
+    to unlink.
+    """
     deleted, refs_to_purge = await account_service.delete_account_by_id(
         session, user.id, account_id
     )

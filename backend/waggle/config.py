@@ -210,6 +210,16 @@ def get_settings() -> Settings:
 MAX_FILE_REFS = 10
 
 
+# The path every route of this API lives under. A deployment routes exactly
+# this prefix to the backend and everything else to the frontend (WDR-0002), so
+# a route mounted outside it is unreachable there while working fine on a
+# laptop; tests/unit/test_api_prefix.py fails on any route that does not start
+# with it. A module constant, NOT a Settings field: the ingress and the
+# frontend hardcode the same path, and an env var would give three places that
+# can disagree with no way to notice.
+API_URL_PREFIX = "/api"
+
+
 # Synthetic dev-user identifiers used while the app still runs the legacy
 # password flow alongside the multi-tenant data model. Not env-overrideable:
 # this is an internal placeholder, not a deployment knob. Will be removed

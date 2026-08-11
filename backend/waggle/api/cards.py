@@ -38,8 +38,14 @@ from .deps import (
     require_user,
     settings_dep,
 )
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(prefix="/api/cards", tags=["cards"])
+router = APIRouter(prefix="/cards", tags=["cards"])
+
+# Replying posts to Mattermost, so it reads under "messages" next to the
+# other sends. A second router because a route-level tag is added to the
+# router's, never replaces it.
+reply_router = APIRouter(prefix="/cards", tags=["messages"])
 
 
 class ReplyRequest(BaseModel):
@@ -76,8 +82,20 @@ async def list_cards(
         ),
     ] = None,
 ) -> CardList:
-    """List cards. If `has_notes=true`, `stage` is ignored and every card
-    with a note is returned regardless of track or completion state."""
+    """The inbox: cards on the `inbox` track, ordered by `position`.
+
+    Without `stage` that is every unfinished card plus the fifty most recently
+    completed ones. `stage` narrows to one column: `nieuw` (not looked at yet),
+    `backlog` (seen, not started), `doe-nu` (started, not finished) or
+    `voltooid` (finished, newest first). `limit` and `offset` page the result;
+    `total` is the unpaged count and `has_more` says whether more remain.
+
+    `has_notes=true` asks a different question and ignores `stage`: every card
+    carrying a note, on any track and in any state.
+
+    Reading-list cards are not in here - see `GET /api/cards/reading-list`.
+    403 until the terms of service are accepted.
+    """
     items, total, has_more = await card_service.list_cards(
         session, user.id, stage_filter, limit, offset, has_notes=has_notes
     )
@@ -95,7 +113,12 @@ async def list_reading_list(
     session: Annotated[AsyncSession, Depends(db_session)],
     read: Annotated[Literal["all", "read", "unread"], Query()] = "all",
 ) -> CardList:
-    """Return reading-list cards (track='reading_list'), optionally filtered."""
+    """The reading list: cards on the `reading_list` track, in one page.
+
+    `read` filters on whether the card has been read: `all` (default), `read`
+    or `unread`. No paging - `total` is the length of `items` and `has_more` is
+    always false.
+    """
     items = await card_service.list_reading_list(session, user.id, read)
     now = datetime.now(UTC)
     return CardList(
@@ -135,6 +158,21 @@ async def patch_card(
     # model_fields_set contains all fields explicitly present in the request
     # (including fields explicitly set to None) — required to distinguish
     # "clear field" from "field unchanged".
+    """Move a card, or set one of its timestamps.
+
+    A field left out of the body is unchanged; a field sent as null is cleared.
+    That distinction is the whole point of this route: `completed_at: null`
+    reopens a card, while omitting it leaves it finished.
+
+    `track` moves the card between the inbox and the reading list, and
+    `position` orders it within its column. Positions are integers spaced 100
+    apart; to drop a card between two others send the midpoint, and the server
+    renumbers the column when the gaps run out.
+
+    `started_at`, `completed_at` and `viewed_at` are the stage the card shows
+    as; `bubble_up_at` is a moment in the future at which it resurfaces.
+    404 when the card is not yours. Returns the card as it now stands.
+    """
     started_at_set = "started_at" in body.model_fields_set
     completed_at_set = "completed_at" in body.model_fields_set
     bubble_up_set = "bubble_up_at" in body.model_fields_set
@@ -171,6 +209,11 @@ async def mark_viewed(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
+    """Mark a card as seen, which moves it out of Nieuw.
+
+    Idempotent in effect: it stamps `viewed_at` with now. `PATCH /api/cards/{card_id}`
+    with `viewed_at: null` puts it back. 404 when the card is not yours.
+    """
     card = await card_service.mark_viewed(session, user.id, card_id)
     if card is None:
         raise HTTPException(
@@ -187,6 +230,12 @@ async def update_notes(
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
 ) -> CardRead:
+    """Replace a card's notes. Send `""` to clear them.
+
+    Notes are free text, at most 50 000 characters, and they are yours alone:
+    nothing is written back to Mattermost. This is a full replacement, not a
+    patch. 404 when the card is not yours.
+    """
     card = await card_service.update_notes(session, user.id, card_id, body.notes)
     if card is None:
         raise HTTPException(
@@ -212,7 +261,7 @@ async def retry_cleanup(
     return CardRead.from_card(card)
 
 
-@router.post("/{card_id}/cancel-cleanup")
+@router.post("/{card_id}/cancel-cleanup", responses=RATE_LIMITED)
 @limiter.limit("60/minute")
 async def cancel_cleanup(
     request: Request,
@@ -224,7 +273,7 @@ async def cancel_cleanup(
 
     410 Gone if the window has expired (tick-loop already started or
     finished). 404 if the card doesn't exist. 200 with the restored card
-    body otherwise.
+    body otherwise. Rate limit: 60/minute.
     """
     result = await card_service.cancel_cleanup(session, user.id, card_id)
     if result is None:
@@ -260,7 +309,7 @@ async def _resolve_thread_root(card: Card, mm: MattermostClient, session: AsyncS
     return root_id
 
 
-@router.post("/{card_id}/reply", status_code=201)
+@reply_router.post("/{card_id}/reply", status_code=201, responses=RATE_LIMITED)
 @limiter.limit("30/minute")
 async def create_reply(
     request: Request,
@@ -270,6 +319,22 @@ async def create_reply(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ReplyResponse:
+    """Post a reply in this card's Mattermost thread, right now.
+
+    Sent under your own Mattermost token, into the channel the card came from,
+    threaded under the card's root post. `file_refs` are refs from
+    `POST /api/outgoing-files`, not Mattermost file ids; they are uploaded as
+    part of the send and released afterwards. An `idempotency_key` (8 to 64
+    url-safe characters) is passed to Mattermost as the pending-post id, so a
+    retry inside its dedupe window does not post twice.
+
+    Answers the new post's id and the moment it was created, in milliseconds.
+
+    400 for a card that is not from Mattermost, a ref that is not yours, or
+    bytes that have gone from disk; 401 when the linked token no longer works;
+    404 when the card is not yours; 409 when the card records no channel;
+    503 while the server runs with `WAGGLE_DRY_RUN=1`. Rate limit: 30/minute.
+    """
     if get_settings().dry_run:
         raise HTTPException(
             status_code=503,

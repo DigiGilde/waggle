@@ -5,7 +5,9 @@ import globals from 'globals';
 import { globalIgnores } from 'eslint/config';
 
 export default [
-  globalIgnores(['dist', 'tests/**/*.mjs']),
+  // public/redoc.standalone.js is a vendored third-party build artifact that
+  // has to stay byte-for-byte upstream; see frontend/README.md.
+  globalIgnores(['dist', 'tests/**/*.mjs', 'public/redoc.standalone.js']),
   js.configs.recommended,
   ...tseslint.configs.recommended,
   ...vue.configs['flat/recommended'],

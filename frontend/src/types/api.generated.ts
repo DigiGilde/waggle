@@ -18,10 +18,33 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Accounts */
+        /**
+         * List Accounts
+         * @description Every Mattermost server this account is linked to.
+         *
+         *     One entry per server: its label, its connection status, and the Mattermost
+         *     username the stored token belongs to. The token itself never leaves the
+         *     server.
+         */
         get: operations["list_accounts_api_accounts_get"];
         put?: never;
-        /** Create Account */
+        /**
+         * Create Account
+         * @description Link a Mattermost server by handing over a token for it.
+         *
+         *     The token is checked against `base_url` before anything is stored: Waggle
+         *     calls Mattermost as you, keeps the identity it gets back, and asks the
+         *     server what upload limits it enforces. It is then encrypted at rest and is
+         *     never handed back. Leave `base_url` out to use the instance's default
+         *     server.
+         *
+         *     Either kind of token works: a personal access token, which a Mattermost
+         *     admin has to enable, or the `MMAUTHTOKEN` session cookie, which always
+         *     works but dies when you log out of Mattermost.
+         *
+         *     409 when that server is already linked, 422 on a token the server rejects,
+         *     502 when the server cannot be reached at all.
+         */
         post: operations["create_account_api_accounts_post"];
         delete?: never;
         options?: never;
@@ -37,10 +60,27 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update Account */
+        /**
+         * Update Account
+         * @description Replace a linked server's token, rename it, or both.
+         *
+         *     A new `token` is verified before it replaces the old one, exactly as at
+         *     link time, and may come with a new `base_url` for a server that moved.
+         *     A `label` on its own only renames.
+         *
+         *     400 when the body asks for neither, 404 when the server is not yours,
+         *     and 409/422/502 for the same reasons as linking.
+         */
         put: operations["update_account_api_accounts__account_id__put"];
         post?: never;
-        /** Delete Account */
+        /**
+         * Delete Account
+         * @description Unlink a server. Its cards stay; its token and cached channel list go.
+         *
+         *     Attachments parked for that server are deleted from disk once the row is
+         *     gone. Answers `{"deleted": false}` rather than 404 when there was nothing
+         *     to unlink.
+         */
         delete: operations["delete_account_api_accounts__account_id__delete"];
         options?: never;
         head?: never;
@@ -58,16 +98,21 @@ export interface paths {
         put?: never;
         /**
          * Backchannel Logout
-         * @description Handle OIDC Back-Channel Logout requests from Keycloak.
+         * @description OIDC back-channel logout. The identity provider calls this, not a client.
          *
-         *     Keycloak calls this endpoint (POST, form-encoded) when a session is
-         *     terminated server-side (admin logout, password change, session timeout).
-         *     We validate the logout_token JWT and delete the matching OidcSession row
-         *     immediately, without waiting for the user's next /me poll.
+         *     Listed here so that anyone debugging single-sign-out can see it exists. You
+         *     cannot call it: the form field `logout_token` is a JWT minted and signed by
+         *     the identity provider, checked here against its JWKS, and refused on a
+         *     replayed `jti`, a missing `events` claim, a present `nonce` or an `iat`
+         *     older than two minutes.
          *
-         *     This endpoint is exempt from Origin-based CSRF validation (see middleware.py)
-         *     because it is a server-to-server call from Keycloak - no browser Origin header.
+         *     A valid token deletes the matching session immediately, so the browser's
+         *     next `GET /api/auth/me` answers 401 without waiting for anything to expire.
+         *     Server-to-server, so it is the one mutating route exempt from the Origin
+         *     check (see middleware.py). 400 on a token that does not hold up, 200 once
+         *     it does, whether or not it matched a session.
          *
+         *     Rate limit: 60/minute, production only.
          *     Spec: https://openid.net/specs/openid-connect-backchannel-1_0.html
          */
         post: operations["backchannel_logout_api_auth_backchannel_logout_post"];
@@ -86,13 +131,22 @@ export interface paths {
         };
         /**
          * Callback
-         * @description Exchange the authorization code for tokens and establish a session.
+         * @description Finish the login flow. The identity provider redirects a browser here.
          *
-         *     authlib validates state, PKCE, and nonce internally during
-         *     authorize_access_token. Validates id_token claims via validate_id_token.
-         *     Creates/updates the User and OidcSession, then sets the session cookie.
+         *     Not callable: the authorization code arrives with a state that is only
+         *     valid against the `waggle_oidc_state` cookie set by `GET /api/auth/login`,
+         *     in the same browser, and it is single-use. State, PKCE and nonce are
+         *     checked, then the id_token's claims on top of that.
          *
-         *     Redirects to /welkom for new users (terms not yet accepted) or / otherwise.
+         *     On success the user and the OIDC session are created or updated, the signed
+         *     `waggle_session` cookie is set, and the browser is sent to `/welkom` when
+         *     the terms are not yet accepted or to `/` otherwise. That cookie is what a
+         *     client needs: read it out of the browser once and send it with every
+         *     request.
+         *
+         *     400 on a failed code exchange or a missing id_token, 401 when the id_token
+         *     does not validate, 501 without OIDC configured, 503 when the provider's
+         *     JWKS cannot be reached. Rate limit: 10/minute per IP, production only.
          */
         get: operations["callback_api_auth_callback_get"];
         put?: never;
@@ -112,9 +166,16 @@ export interface paths {
         };
         /**
          * Login
-         * @description Redirect the browser to Keycloak for OIDC authentication.
+         * @description Start the login flow. Point a browser at this; a client cannot drive it.
          *
-         *     Returns 501 when OIDC is not configured (oidc_issuer is empty).
+         *     Answers 302 to the identity provider, having stored a PKCE verifier, a
+         *     state and a nonce in a short-lived `waggle_oidc_state` cookie. The provider
+         *     sends the browser back to `GET /api/auth/callback`, and that is where the
+         *     session cookie is set. Fetching this URL programmatically yields a redirect
+         *     you cannot complete: the exchange only works if one browser keeps the state
+         *     cookie for the whole round trip.
+         *
+         *     501 when this instance has no OIDC issuer configured.
          */
         get: operations["login_api_auth_login_get"];
         put?: never;
@@ -187,8 +248,19 @@ export interface paths {
         };
         /**
          * List Cards
-         * @description List cards. If `has_notes=true`, `stage` is ignored and every card
-         *     with a note is returned regardless of track or completion state.
+         * @description The inbox: cards on the `inbox` track, ordered by `position`.
+         *
+         *     Without `stage` that is every unfinished card plus the fifty most recently
+         *     completed ones. `stage` narrows to one column: `nieuw` (not looked at yet),
+         *     `backlog` (seen, not started), `doe-nu` (started, not finished) or
+         *     `voltooid` (finished, newest first). `limit` and `offset` page the result;
+         *     `total` is the unpaged count and `has_more` says whether more remain.
+         *
+         *     `has_notes=true` asks a different question and ignores `stage`: every card
+         *     carrying a note, on any track and in any state.
+         *
+         *     Reading-list cards are not in here - see `GET /api/cards/reading-list`.
+         *     403 until the terms of service are accepted.
          */
         get: operations["list_cards_api_cards_get"];
         put?: never;
@@ -208,7 +280,11 @@ export interface paths {
         };
         /**
          * List Reading List
-         * @description Return reading-list cards (track='reading_list'), optionally filtered.
+         * @description The reading list: cards on the `reading_list` track, in one page.
+         *
+         *     `read` filters on whether the card has been read: `all` (default), `read`
+         *     or `unread`. No paging - `total` is the length of `items` and `has_more` is
+         *     always false.
          */
         get: operations["list_reading_list_api_cards_reading_list_get"];
         put?: never;
@@ -240,7 +316,23 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
-        /** Patch Card */
+        /**
+         * Patch Card
+         * @description Move a card, or set one of its timestamps.
+         *
+         *     A field left out of the body is unchanged; a field sent as null is cleared.
+         *     That distinction is the whole point of this route: `completed_at: null`
+         *     reopens a card, while omitting it leaves it finished.
+         *
+         *     `track` moves the card between the inbox and the reading list, and
+         *     `position` orders it within its column. Positions are integers spaced 100
+         *     apart; to drop a card between two others send the midpoint, and the server
+         *     renumbers the column when the gaps run out.
+         *
+         *     `started_at`, `completed_at` and `viewed_at` are the stage the card shows
+         *     as; `bubble_up_at` is a moment in the future at which it resurfaces.
+         *     404 when the card is not yours. Returns the card as it now stands.
+         */
         patch: operations["patch_card_api_cards__card_id__patch"];
         trace?: never;
     };
@@ -259,7 +351,7 @@ export interface paths {
          *
          *     410 Gone if the window has expired (tick-loop already started or
          *     finished). 404 if the card doesn't exist. 200 with the restored card
-         *     body otherwise.
+         *     body otherwise. Rate limit: 60/minute.
          */
         post: operations["cancel_cleanup_api_cards__card_id__cancel_cleanup_post"];
         delete?: never;
@@ -285,10 +377,28 @@ export interface paths {
          *     belongs to a different user" so we don't leak existence).
          */
         get: operations["get_draft_api_cards__card_id__draft_get"];
-        /** Put Draft */
+        /**
+         * Put Draft
+         * @description Save the reply you are typing on a card. Creates or replaces it.
+         *
+         *     One draft per card, so this is an upsert: send the whole body every time.
+         *     `file_refs` are refs from `POST /api/outgoing-files`, and a ref that is not
+         *     yours or no longer exists is 400. Nothing here reaches Mattermost - send it
+         *     with `POST /api/cards/{card_id}/reply` or queue it with
+         *     `POST /api/cards/{card_id}/scheduled-posts`.
+         *
+         *     404 when the card is not yours. Rate limit: 60/minute.
+         */
         put: operations["put_draft_api_cards__card_id__draft_put"];
         post?: never;
-        /** Delete Draft */
+        /**
+         * Delete Draft
+         * @description Throw away this card's draft. 204, no body.
+         *
+         *     Idempotent: 204 whether or not there was a draft. Files the draft was
+         *     holding are released with it, unless a scheduled post still refers to them.
+         *     404 when the card is not yours.
+         */
         delete: operations["delete_draft_api_cards__card_id__draft_delete"];
         options?: never;
         head?: never;
@@ -304,7 +414,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark Viewed */
+        /**
+         * Mark Viewed
+         * @description Mark a card as seen, which moves it out of Nieuw.
+         *
+         *     Idempotent in effect: it stamps `viewed_at` with now. `PATCH /api/cards/{card_id}`
+         *     with `viewed_at: null` puts it back. 404 when the card is not yours.
+         */
         post: operations["mark_viewed_api_cards__card_id__mark_viewed_post"];
         delete?: never;
         options?: never;
@@ -320,7 +436,14 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update Notes */
+        /**
+         * Update Notes
+         * @description Replace a card's notes. Send `""` to clear them.
+         *
+         *     Notes are free text, at most 50 000 characters, and they are yours alone:
+         *     nothing is written back to Mattermost. This is a full replacement, not a
+         *     patch. 404 when the card is not yours.
+         */
         put: operations["update_notes_api_cards__card_id__notes_put"];
         post?: never;
         delete?: never;
@@ -338,7 +461,22 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add Reaction */
+        /**
+         * Add Reaction
+         * @description React to a post in this card's thread with an emoji.
+         *
+         *     `emoji` is a Mattermost emoji name, not a character: `+1`, not the symbol.
+         *     `post_id` has to be part of this card's thread, which is checked against
+         *     Mattermost first, so an id from anywhere else answers 403. The reaction is
+         *     recorded as your own Mattermost user.
+         *
+         *     The response only confirms the write arrived; it carries no count. Re-read
+         *     `GET /api/mm/thread/{card_id}` for the new totals.
+         *
+         *     400 for a card that is not from Mattermost, 401 when the linked token no
+         *     longer works, 404 when the card is not yours, 503 while the server runs
+         *     with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+         */
         post: operations["add_reaction_api_cards__card_id__reactions__post_id__post"];
         delete?: never;
         options?: never;
@@ -356,7 +494,16 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove Reaction */
+        /**
+         * Remove Reaction
+         * @description Take back one of your own reactions. 204, no body.
+         *
+         *     Same thread check as adding one: a post outside this card's thread is 403.
+         *     Mattermost only ever removes a reaction of the calling user, so this cannot
+         *     clear somebody else's. `emoji` is the Mattermost emoji name.
+         *
+         *     Rate limit: 60/minute; 503 while the server runs with `WAGGLE_DRY_RUN=1`.
+         */
         delete: operations["remove_reaction_api_cards__card_id__reactions__post_id___emoji__delete"];
         options?: never;
         head?: never;
@@ -372,7 +519,24 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Reply */
+        /**
+         * Create Reply
+         * @description Post a reply in this card's Mattermost thread, right now.
+         *
+         *     Sent under your own Mattermost token, into the channel the card came from,
+         *     threaded under the card's root post. `file_refs` are refs from
+         *     `POST /api/outgoing-files`, not Mattermost file ids; they are uploaded as
+         *     part of the send and released afterwards. An `idempotency_key` (8 to 64
+         *     url-safe characters) is passed to Mattermost as the pending-post id, so a
+         *     retry inside its dedupe window does not post twice.
+         *
+         *     Answers the new post's id and the moment it was created, in milliseconds.
+         *
+         *     400 for a card that is not from Mattermost, a ref that is not yours, or
+         *     bytes that have gone from disk; 401 when the linked token no longer works;
+         *     404 when the card is not yours; 409 when the card records no channel;
+         *     503 while the server runs with `WAGGLE_DRY_RUN=1`. Rate limit: 30/minute.
+         */
         post: operations["create_reply_api_cards__card_id__reply_post"];
         delete?: never;
         options?: never;
@@ -407,10 +571,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Scheduled For Card */
+        /**
+         * List Scheduled For Card
+         * @description The scheduled posts belonging to one card.
+         *
+         *     Pending ones only, unless `include_terminal=true` adds the sent, failed and
+         *     cancelled rows. 404 when the card is not yours.
+         */
         get: operations["list_scheduled_for_card_api_cards__card_id__scheduled_posts_get"];
         put?: never;
-        /** Create Scheduled Post */
+        /**
+         * Create Scheduled Post
+         * @description Queue a reply in this card's thread for later.
+         *
+         *     `scheduled_at` has to be in the future. Either `content` or one file ref is
+         *     required; `sequence` orders several posts queued for the same moment.
+         *     `mark_card_done_on_send` completes the card once it goes out. With
+         *     `abort_on_thread_change` the thread is snapshotted now and the send is
+         *     abandoned if the conversation moved on in the meantime - best effort, since
+         *     a snapshot that fails leaves the post scheduled without that guard.
+         *
+         *     Nothing is sent here. A background runner picks the row up at its time;
+         *     watch its `state` (`pending`, `sent`, `failed`, `cancelled`).
+         *
+         *     400 on a time in the past, an empty message or a ref that is not yours;
+         *     404 when the card is not yours. Rate limit: 30/hour.
+         */
         post: operations["create_scheduled_post_api_cards__card_id__scheduled_posts_post"];
         delete?: never;
         options?: never;
@@ -425,7 +611,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Config */
+        /**
+         * Get Config
+         * @description Whether this deployment offers the development login, and to whom.
+         *
+         *     Present only when synthetic auth is on. A production deployment does not
+         *     mount this router at all, so a client that gets a 404 here is talking to
+         *     one, and should go through the OIDC flow instead.
+         *
+         *     Unauthenticated on purpose: the pre-login page needs it before a session
+         *     exists. It carries nothing but inert feature flags.
+         */
         get: operations["get_config_api_config_get"];
         put?: never;
         post?: never;
@@ -456,23 +652,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/health": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Health */
-        get: operations["health_api_health_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/me": {
         parameters: {
             query?: never;
@@ -485,13 +664,19 @@ export interface paths {
         post?: never;
         /**
          * Delete Account
-         * @description Delete the current user and all per-user data.
+         * @description Delete this account and everything belonging to it. Not reversible.
          *
-         *     Validates that ``confirmation`` matches the user's email (case-
-         *     insensitive). Builds the Keycloak end-session URL before the cascade
-         *     wipes the OIDC session, so the frontend can redirect there to also
-         *     terminate the SSO session. Storage cleanup runs after the DB commit;
-         *     failures there are logged but never block the response.
+         *     `confirmation` has to be the account's own email address, case-insensitive,
+         *     or the answer is 400. Cards, settings, drafts, scheduled posts, linked
+         *     servers and parked files all go; export first if you want to keep any of
+         *     it.
+         *
+         *     Answers `logout_url`: the identity provider's end-session URL, built before
+         *     the cascade removes the OIDC session, so the caller can finish signing out
+         *     there too. Mirrors `POST /api/auth/logout`.
+         *
+         *     Rate limit: 3/hour, production only. Errors are problem+json, except the
+         *     429, which is the plain rate-limit body.
          */
         delete: operations["delete_account_api_me_delete"];
         options?: never;
@@ -510,10 +695,14 @@ export interface paths {
         put?: never;
         /**
          * Accept Terms
-         * @description Accept the terms of service.
+         * @description Accept the terms of service, which several other routes require.
          *
-         *     Sets terms_accepted_at and terms_version on the user. Returns the updated
-         *     /me payload so the frontend can immediately show the post-acceptance state.
+         *     Until this is done, `GET /api/cards`, `POST /api/messages` and
+         *     `POST /api/scheduled-posts` answer 403 with
+         *     `type: .../terms-not-accepted`. Records the version
+         *     accepted and the moment, and returns the same payload as
+         *     `GET /api/auth/me` so a caller can see the new state without a second
+         *     request.
          */
         post: operations["accept_terms_api_me_accept_terms_post"];
         delete?: never;
@@ -531,7 +720,21 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Export Data */
+        /**
+         * Export Data
+         * @description Everything this account holds, as one JSON bundle.
+         *
+         *     Cards, notes, settings, drafts and scheduled posts. Never a Mattermost
+         *     token: a bundle restored elsewhere has to be relinked.
+         *
+         *     With `encrypt: true` the payload is AES-256-GCM and the response carries
+         *     the `recovery_key` that opens it. That key is generated here and stored
+         *     nowhere, so losing it loses the bundle. `POST /api/me/import` takes the
+         *     result back.
+         *
+         *     Rate limit: 5/hour, production only. Errors are problem+json, except the
+         *     429, which is the plain rate-limit body.
+         */
         post: operations["export_data_api_me_export_post"];
         delete?: never;
         options?: never;
@@ -548,7 +751,20 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import Data */
+        /**
+         * Import Data
+         * @description Load an export bundle back in.
+         *
+         *     The body is `{"mode": "replace"|"merge", "bundle": {...}}`, plus
+         *     `recovery_key` for an encrypted bundle and `apply_settings` to name the
+         *     settings that may be overwritten. `?dryRun=true` reports what would change
+         *     and writes nothing - worth doing first, since the response is the same
+         *     shape either way.
+         *
+         *     413 above the body-size limit. Rate limit: 10/hour, production only.
+         *     Errors are problem+json, except the 429, which is the plain rate-limit
+         *     body.
+         */
         post: operations["import_data_api_me_import_post"];
         delete?: never;
         options?: never;
@@ -565,7 +781,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create Message */
+        /**
+         * Create Message
+         * @description Send a message to a channel or a person, right now.
+         *
+         *     The standalone counterpart of a reply: no card, no thread. Name exactly one
+         *     target, `channel_id` or `dm_user_id`, both against `account_id`; a person is
+         *     resolved to a real conversation, creating it if this is the first message.
+         *     `file_refs` come from `POST /api/outgoing-files` and are uploaded as part of
+         *     the send. `pending_post_id` is handed to Mattermost as its dedupe key, so a
+         *     retry inside its window does not post twice.
+         *
+         *     Answers the new post's id and the channel it landed in.
+         *
+         *     400 on a bad target, an empty message or a ref that is not yours; 401 when
+         *     the linked token no longer works; 403 until the terms are accepted; 413 and
+         *     the other Mattermost refusals come back as themselves; 502 for anything
+         *     else upstream; 503 while the server runs with `WAGGLE_DRY_RUN=1`.
+         *     Rate limit: 30/minute.
+         */
         post: operations["create_message_api_messages_post"];
         delete?: never;
         options?: never;
@@ -580,7 +814,21 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm Avatar */
+        /**
+         * Mm Avatar
+         * @description A Mattermost user's avatar image, fetched with the stored token.
+         *
+         *     `account_id` says which linked server to ask. `v` is a cache-buster only -
+         *     pass the `avatar_version` that came with the user and the browser will
+         *     refetch when the picture changes; it is never forwarded upstream.
+         *
+         *     Answers the image bytes with a private one-day cache, or a transparent
+         *     1x1 PNG with a one-minute cache when the user has no usable picture, so a
+         *     client never has to handle a 404 for a missing avatar.
+         *
+         *     400 on a malformed id, 401 when the linked token no longer works, 404 when
+         *     Mattermost does not know the user.
+         */
         get: operations["mm_avatar_api_mm_avatar__user_id__get"];
         put?: never;
         post?: never;
@@ -600,6 +848,8 @@ export interface paths {
         /**
          * Mention Candidates
          * @description Mention autocomplete scoped to a saved card's channel.
+         *
+         *     Rate limit: 60/minute.
          */
         get: operations["mention_candidates_api_mm_cards__card_id__mention_candidates_get"];
         put?: never;
@@ -623,7 +873,7 @@ export interface paths {
          *     channel-member display-names. Channel-scoped on the saved card's own
          *     channel (same privacy stance as mention-candidates). Best-effort: bad or
          *     special tokens are dropped, unknown / non-member names are simply absent
-         *     so the frontend keeps the literal `@username`.
+         *     so the frontend keeps the literal `@username`. Rate limit: 60/minute.
          */
         get: operations["resolve_mentions_api_mm_cards__card_id__resolve_mentions_get"];
         put?: never;
@@ -641,7 +891,24 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm Context */
+        /**
+         * Mm Context
+         * @description The messages around the post a card was saved from, oldest first.
+         *
+         *     A window into the card's channel rather than its thread: `limit` messages
+         *     before `before_id` or after `after_id`, defaulting to the ones straight
+         *     around the saved post. Pass one of the two, never both. Page by handing
+         *     back the id at the edge of what you already have. Shaped exactly like the
+         *     thread endpoint, so a client can render both with one code path.
+         *
+         *     Fetched live with the stored token, so it reflects Mattermost rather than
+         *     the card's snapshot, and it shows only what that account may see. 400 for a
+         *     card that is not from Mattermost, carries no usable post id, or asks for
+         *     both directions at once; 401 when the linked token no longer works; 404
+         *     when the card is not yours; 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
         get: operations["mm_context_api_mm_context__card_id__get"];
         put?: never;
         post?: never;
@@ -658,7 +925,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm Custom Emoji */
+        /**
+         * Mm Custom Emoji
+         * @description The image for a custom emoji, by name, from the server `account_id` names.
+         *
+         *     Two hops upstream, because Mattermost has no fetch-image-by-name route: the
+         *     name is resolved to an id, then the image is fetched. Standard unicode
+         *     emoji are not here - only the ones an admin uploaded.
+         *
+         *     Answers a transparent 1x1 PNG rather than an error when the emoji resolves
+         *     to something that is not an image. 400 on a name outside Mattermost's
+         *     charset, 401 when the linked token no longer works, 404 when no such emoji
+         *     exists.
+         */
         get: operations["mm_custom_emoji_api_mm_emoji_name__emoji_name__get"];
         put?: never;
         post?: never;
@@ -675,7 +954,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm File */
+        /**
+         * Mm File
+         * @description The bytes of a file attached to a Mattermost post.
+         *
+         *     Proxied with the stored token for `account_id`, so a client never handles
+         *     it. `Range` is passed upstream, which is what lets a browser scrub through
+         *     a video without pulling the whole file.
+         *
+         *     Images, video and audio come back inline; everything else is marked as a
+         *     download. `disposition=attachment` forces the download for an inline type
+         *     too. `preview=html` is the one way to get an HTML attachment rendered
+         *     rather than downloaded, and it comes back under a locked-down CSP meant for
+         *     a sandboxed iframe.
+         *
+         *     400 on a malformed id, 401 when the linked token no longer works, 404 when
+         *     the file is gone.
+         */
         get: operations["mm_file_api_mm_file__file_id__get"];
         put?: never;
         post?: never;
@@ -692,7 +987,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm File Named */
+        /**
+         * Mm File Named
+         * @description The same bytes as `GET /api/mm/file/{file_id}`, with a filename on the URL.
+         *
+         *     `display_name` is cosmetic and is not sent upstream: it is there because
+         *     the browser's built-in PDF viewer titles the tab after the last path
+         *     segment and ignores Content-Disposition. Same parameters, same answers.
+         */
         get: operations["mm_file_named_api_mm_file__file_id___display_name__get"];
         put?: never;
         post?: never;
@@ -713,7 +1015,7 @@ export interface paths {
          * Channel Mention Candidates
          * @description Mention autocomplete for the new-message composer, scoped to the chosen
          *     target channel. No saved card to scope on: the caller's own token resolves
-         *     the members, so MM enforces channel visibility.
+         *     the members, so MM enforces channel visibility. Rate limit: 60/minute.
          */
         get: operations["channel_mention_candidates_api_mm_mention_candidates_get"];
         put?: never;
@@ -731,7 +1033,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm People */
+        /**
+         * Mm People
+         * @description Search a linked server for people to start a conversation with.
+         *
+         *     For the ones `GET /api/mm/targets` does not have, because you have never
+         *     messaged them. `q` needs at least two characters - a server rule, not a
+         *     debounce, so a shorter query is 400 and no call is made upstream - and may
+         *     hold letters, digits, `.`, `-`, `+`, `@` and spaces, so a full name works.
+         *     `team_ids` is an optional comma-separated list narrowing the search, at
+         *     most ten.
+         *
+         *     Answers the same target shape as `/api/mm/targets`, ready to be used as
+         *     `dm_user_id`. 400 on a query that is too short or out of charset, 401 when
+         *     the linked token no longer works, 404 when the account is not yours, 502
+         *     when Mattermost cannot be reached. Rate limit: 20/minute.
+         */
         get: operations["mm_people_api_mm_people_get"];
         put?: never;
         post?: never;
@@ -748,7 +1065,20 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm Targets */
+        /**
+         * Mm Targets
+         * @description Everywhere you can send a message on one linked server.
+         *
+         *     Channels you are a member of and conversations you already have, as a flat
+         *     list of targets with the display names to show for them. Cached per
+         *     account; `refresh=1` goes back to Mattermost for a fresh list, which is
+         *     what to do after joining a channel.
+         *
+         *     People you have never spoken to are not in here - search for them with
+         *     `GET /api/mm/people`. 401 when the linked token no longer works, 404 when
+         *     the account is not yours, 502 when Mattermost cannot be reached.
+         *     Rate limit: 60/minute.
+         */
         get: operations["mm_targets_api_mm_targets_get"];
         put?: never;
         post?: never;
@@ -765,7 +1095,22 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Mm Thread */
+        /**
+         * Mm Thread
+         * @description The whole Mattermost thread a card was saved from, oldest post first.
+         *
+         *     Every post in the thread with its author, its attachments and its reactions
+         *     grouped by emoji, plus `root_post_id`, `saved_post_id` (the post that became
+         *     this card) and who the caller is on that server, so a client can tell its
+         *     own reactions apart. Fetched live with the stored token, so it reflects
+         *     Mattermost rather than the card's snapshot.
+         *
+         *     Author lookup and identity are best-effort: if either fails the thread
+         *     still comes back, with empty names. 400 for a card that is not from
+         *     Mattermost or carries no usable post id, 401 when the linked token no
+         *     longer works, 404 when the card is not yours, 502 when Mattermost cannot be
+         *     reached.
+         */
         get: operations["mm_thread_api_mm_thread__card_id__get"];
         put?: never;
         post?: never;
@@ -784,7 +1129,19 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Create New Message Draft */
+        /**
+         * Create New Message Draft
+         * @description Start a standalone draft: a message with no card behind it.
+         *
+         *     Everything is optional at this point, because the composer saves as you
+         *     type. A target may be named already - `account_id` plus either `channel_id`
+         *     or `dm_user_id`, with the display names to show alongside them - but it is
+         *     only validated when you actually send or schedule the message.
+         *
+         *     Answers 201 with the draft, including the id the update and delete routes
+         *     need. 400 for an `account_id` that is not yours or a ref that does not
+         *     exist. Rate limit: 60/minute.
+         */
         post: operations["create_new_message_draft_api_new_message_draft_post"];
         delete?: never;
         options?: never;
@@ -804,10 +1161,25 @@ export interface paths {
          * @description A specific new-message draft. 404 if it no longer exists (deleted or sent).
          */
         get: operations["get_new_message_draft_api_new_message_draft__draft_id__get"];
-        /** Update New Message Draft */
+        /**
+         * Update New Message Draft
+         * @description Replace a standalone draft. Send the whole body, not a patch.
+         *
+         *     This is what the composer calls while you type, so expect to call it often;
+         *     fields left out are cleared, not kept. 404 when the draft is gone (deleted,
+         *     sent or scheduled), 400 for an `account_id` that is not yours or a ref that
+         *     does not exist. Rate limit: 60/minute.
+         */
         put: operations["update_new_message_draft_api_new_message_draft__draft_id__put"];
         post?: never;
-        /** Delete New Message Draft */
+        /**
+         * Delete New Message Draft
+         * @description Throw away a standalone draft. 204, no body.
+         *
+         *     Idempotent: 204 for an id that is already gone or was never yours. Sending
+         *     or scheduling the draft consumes it, so a client that does either does not
+         *     need to call this.
+         */
         delete: operations["delete_new_message_draft_api_new_message_draft__draft_id__delete"];
         options?: never;
         head?: never;
@@ -832,6 +1204,8 @@ export interface paths {
          *     does. This is the one upload route: the reply path used to push straight to
          *     Mattermost and hand back an MM file_id, which is a different currency and the
          *     reason attachments could not be scheduled.
+         *
+         *     Rate limit: 30/minute.
          */
         post: operations["upload_outgoing_file_api_outgoing_files_post"];
         delete?: never;
@@ -875,10 +1249,35 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Scheduled Posts */
+        /**
+         * List Scheduled Posts
+         * @description The outbox: scheduled posts and what became of them.
+         *
+         *     Without `state`, or with `all`, you get everything still in flight or gone
+         *     wrong - queued, sending, cancelled and failed - but not what went out.
+         *     `state` otherwise picks one of `pending`, `sent`, `failed` or `cancelled`,
+         *     and `everything` gets the lot, sent included.
+         *
+         *     Drafts are never in here; they are under **drafts**.
+         */
         get: operations["list_scheduled_posts_api_scheduled_posts_get"];
         put?: never;
-        /** Create New Message Scheduled Post */
+        /**
+         * Create New Message Scheduled Post
+         * @description Queue a standalone message - one with no card behind it - for later.
+         *
+         *     Name exactly one target: `channel_id` or `dm_user_id`, both against
+         *     `account_id`. The target is resolved and checked against Mattermost now, so
+         *     a channel you cannot post in fails here rather than at send time; a person
+         *     is turned into a real conversation id. `scheduled_at` has to be in the
+         *     future, and either `content` or one file ref is required.
+         *
+         *     Deleting the draft this came from is the client's job.
+         *
+         *     400 on a bad target, an empty message, a time in the past or a ref that is
+         *     not yours; 401 when the linked token no longer works; 403 until the terms
+         *     are accepted; 502 when Mattermost cannot be reached. Rate limit: 30/hour.
+         */
         post: operations["create_new_message_scheduled_post_api_scheduled_posts_post"];
         delete?: never;
         options?: never;
@@ -895,7 +1294,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Wipe Done */
+        /**
+         * Wipe Done
+         * @description Clear the finished rows out of the outbox.
+         *
+         *     Deletes every sent, failed and cancelled post this account has, and
+         *     releases the files none of them still needs - a file also hanging on a
+         *     draft or a queued post stays. Pending posts and drafts are left alone.
+         *     Answers how many rows went.
+         */
         post: operations["wipe_done_api_scheduled_posts_wipe_done_post"];
         delete?: never;
         options?: never;
@@ -913,11 +1320,28 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Cancel Scheduled Post */
+        /**
+         * Cancel Scheduled Post
+         * @description Cancel a queued post. 204, no body.
+         *
+         *     Only while it is still waiting: once the runner has locked the row to send
+         *     it, this is 410 and the post goes out anyway. 404 when the post is not
+         *     yours or never existed.
+         */
         delete: operations["cancel_scheduled_post_api_scheduled_posts__op_id__delete"];
         options?: never;
         head?: never;
-        /** Patch Scheduled Post */
+        /**
+         * Patch Scheduled Post
+         * @description Change a queued post: its text, its time, its files, its order.
+         *
+         *     Fields left out keep their value. A new `scheduled_at` still has to be in
+         *     the future. Same window as cancelling: 410 once the runner has taken the
+         *     row, whether it is sending or already sent.
+         *
+         *     400 on a time in the past or a ref that is not yours, 404 when the post is
+         *     not yours.
+         */
         patch: operations["patch_scheduled_post_api_scheduled_posts__op_id__patch"];
         trace?: never;
     };
@@ -930,7 +1354,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send Scheduled Now */
+        /**
+         * Send Scheduled Now
+         * @description Stop waiting and send this queued post at the next tick.
+         *
+         *     Moves `scheduled_at` to now; the background runner does the sending, so the
+         *     response says `pending`, not `sent`. Poll the row to see where it ended up.
+         *     410 when the runner already has it, 404 when the post is not yours.
+         */
         post: operations["send_scheduled_now_api_scheduled_posts__op_id__send_now_post"];
         delete?: never;
         options?: never;
@@ -945,9 +1376,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read Settings */
+        /**
+         * Read Settings
+         * @description Every preference this account has, defaults filled in.
+         *
+         *     The row is created on first read, so this never 404s and never answers an
+         *     empty body.
+         */
         get: operations["read_settings_api_settings_get"];
-        /** Update Settings */
+        /**
+         * Update Settings
+         * @description Change preferences. A field left out of the body keeps its value.
+         *
+         *     `sync_interval_seconds`, `theme` and `open_links_in_desktop_app` are plain
+         *     values. The two retention fields take a number of days, or null for "never
+         *     clean up"; sending either of them also marks the retention hint as seen,
+         *     because choosing not to clean up is an answer too.
+         *
+         *     Returns the whole settings row, not just what changed.
+         */
         put: operations["update_settings_api_settings_put"];
         post?: never;
         delete?: never;
@@ -965,7 +1412,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Mark Hint Seen */
+        /**
+         * Mark Hint Seen
+         * @description Record that a one-time hint has been shown, so it is not shown again.
+         *
+         *     `key` has to be one of the hints the server knows about; anything else is
+         *     422. Idempotent. Returns the whole settings row, seen hints included.
+         */
         post: operations["mark_hint_seen_api_settings_hints_seen_post"];
         delete?: never;
         options?: never;
@@ -984,7 +1437,10 @@ export interface paths {
         put?: never;
         /**
          * Trigger Account Sync Endpoint
-         * @description Sync one connected server now (the per-row button).
+         * @description Queue a sync of one linked server, rather than all of them.
+         *
+         *     Same contract as `POST /api/sync/{provider}`: queued, not done. 404 when
+         *     the server is not yours.
          */
         post: operations["trigger_account_sync_endpoint_api_sync_account__account_id__post"];
         delete?: never;
@@ -1000,7 +1456,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Sync Status */
+        /**
+         * Sync Status
+         * @description When the last completed Mattermost sync ran, and how it ended.
+         *
+         *     The most recent *finished* run only: when it started and finished, whether
+         *     it succeeded, and the error it left behind. All null before the first run
+         *     completes. A sync that is in flight does not show up here, so poll until
+         *     `last_finished_at` moves.
+         */
         get: operations["sync_status_api_sync_status_get"];
         put?: never;
         post?: never;
@@ -1019,7 +1483,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Trigger Sync */
+        /**
+         * Trigger Sync
+         * @description Queue a sync of every linked server for this account.
+         *
+         *     Answers as soon as the work is queued, not when it is done: the sync itself
+         *     runs in the background, so watch `/api/sync/status` for the outcome.
+         *     `provider` has to be `mattermost`; anything else is 400.
+         */
         post: operations["trigger_sync_api_sync__provider__post"];
         delete?: never;
         options?: never;
@@ -1710,6 +2181,18 @@ export interface components {
             /** Skipped Existing */
             skipped_existing: number;
         };
+        /**
+         * RateLimitExceededResponse
+         * @description Body of a 429, as slowapi writes it.
+         */
+        RateLimitExceededResponse: {
+            /**
+             * Error
+             * @description The limit that was hit, in `limits` notation.
+             * @example Rate limit exceeded: 60 per 1 minute
+             */
+            error: string;
+        };
         /** ReplacedCounts */
         ReplacedCounts: {
             /** Cards */
@@ -2132,6 +2615,7 @@ export type OutgoingFileRef = components['schemas']['OutgoingFileRef'];
 export type OutgoingFileUpload = components['schemas']['OutgoingFileUpload'];
 export type OutgoingState = components['schemas']['OutgoingState'];
 export type OutgoingStateCounts = components['schemas']['OutgoingStateCounts'];
+export type RateLimitExceededResponse = components['schemas']['RateLimitExceededResponse'];
 export type ReplacedCounts = components['schemas']['ReplacedCounts'];
 export type ReplyRequest = components['schemas']['ReplyRequest'];
 export type ReplyResponse = components['schemas']['ReplyResponse'];
@@ -2330,6 +2814,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     callback_api_auth_callback_get: {
@@ -2348,6 +2841,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -2607,6 +3109,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     get_draft_api_cards__card_id__draft_get: {
@@ -2675,6 +3186,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -2816,6 +3336,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     remove_reaction_api_cards__card_id__reactions__post_id___emoji__delete: {
@@ -2847,6 +3376,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -2884,6 +3422,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -2991,6 +3538,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     get_config_api_config_get: {
@@ -3044,28 +3600,6 @@ export interface operations {
             };
         };
     };
-    health_api_health_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-        };
-    };
     delete_account_api_me_delete: {
         parameters: {
             query?: never;
@@ -3099,6 +3633,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3171,6 +3714,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     import_data_api_me_import_post: {
@@ -3202,6 +3754,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3237,6 +3798,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3310,6 +3880,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     resolve_mentions_api_mm_cards__card_id__resolve_mentions_get: {
@@ -3343,6 +3922,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3380,6 +3968,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3527,6 +4124,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     mm_people_api_mm_people_get: {
@@ -3562,6 +4168,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     mm_targets_api_mm_targets_get: {
@@ -3594,6 +4209,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3662,6 +4286,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3734,6 +4367,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
         };
     };
     delete_new_message_draft_api_new_message_draft__draft_id__delete: {
@@ -3798,6 +4440,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -3897,6 +4548,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. No `Retry-After` header is sent: the window named in the body (for example `60 per 1 minute`) is what a client should wait out before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

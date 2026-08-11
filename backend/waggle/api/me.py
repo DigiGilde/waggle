@@ -28,10 +28,11 @@ from ..services.outgoing_files import delete_ref
 from .auth import build_keycloak_end_session_url, get_public_host, limiter
 from .deps import _ip_hash, db_session, settings_dep
 from .problems import Problem, authentication_required, payload_too_large
+from .rate_limits import RATE_LIMITED
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/api/me", tags=["me"])
+router = APIRouter(prefix="/me", tags=["account"])
 
 MAX_IMPORT_BYTES = 50 * 1024 * 1024  # 50 MB
 
@@ -107,7 +108,7 @@ async def require_user_problem(
     return user
 
 
-@router.post("/export")
+@router.post("/export", responses=RATE_LIMITED)
 @limiter.limit(
     "5/hour",
     exempt_when=lambda: get_settings().environment != "production",
@@ -120,6 +121,19 @@ async def export_data(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ExportResponse:
+    """Everything this account holds, as one JSON bundle.
+
+    Cards, notes, settings, drafts and scheduled posts. Never a Mattermost
+    token: a bundle restored elsewhere has to be relinked.
+
+    With `encrypt: true` the payload is AES-256-GCM and the response carries
+    the `recovery_key` that opens it. That key is generated here and stored
+    nowhere, so losing it loses the bundle. `POST /api/me/import` takes the
+    result back.
+
+    Rate limit: 5/hour, production only. Errors are problem+json, except the
+    429, which is the plain rate-limit body.
+    """
     bundle_model = await export_service.build_export_bundle(session, user.id)
 
     today = datetime.now(UTC).strftime("%Y-%m-%d")
@@ -175,7 +189,7 @@ async def export_data(
     )
 
 
-@router.post("/import")
+@router.post("/import", responses=RATE_LIMITED)
 @limiter.limit(
     "10/hour",
     exempt_when=lambda: get_settings().environment != "production",
@@ -187,6 +201,18 @@ async def import_data(
     session: Annotated[AsyncSession, Depends(db_session)],
     dry_run: Annotated[bool, Query(alias="dryRun")] = False,
 ) -> ImportResponse:
+    """Load an export bundle back in.
+
+    The body is `{"mode": "replace"|"merge", "bundle": {...}}`, plus
+    `recovery_key` for an encrypted bundle and `apply_settings` to name the
+    settings that may be overwritten. `?dryRun=true` reports what would change
+    and writes nothing - worth doing first, since the response is the same
+    shape either way.
+
+    413 above the body-size limit. Rate limit: 10/hour, production only.
+    Errors are problem+json, except the 429, which is the plain rate-limit
+    body.
+    """
     # Body-size guard: header first, then post-read final check.
     cl = request.headers.get("content-length")
     if cl is not None:
@@ -230,10 +256,14 @@ async def accept_terms(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> MeResponse:
-    """Accept the terms of service.
+    """Accept the terms of service, which several other routes require.
 
-    Sets terms_accepted_at and terms_version on the user. Returns the updated
-    /me payload so the frontend can immediately show the post-acceptance state.
+    Until this is done, `GET /api/cards`, `POST /api/messages` and
+    `POST /api/scheduled-posts` answer 403 with
+    `type: .../terms-not-accepted`. Records the version
+    accepted and the moment, and returns the same payload as
+    `GET /api/auth/me` so a caller can see the new state without a second
+    request.
     """
     accepted_at = datetime.now(UTC)
     user.terms_accepted_at = accepted_at
@@ -292,7 +322,7 @@ class DeleteAccountRequest(BaseModel):
     )
 
 
-@router.delete("")
+@router.delete("", responses=RATE_LIMITED)
 @limiter.limit(
     "3/hour",
     exempt_when=lambda: get_settings().environment != "production",
@@ -306,13 +336,19 @@ async def delete_account(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> dict:
-    """Delete the current user and all per-user data.
+    """Delete this account and everything belonging to it. Not reversible.
 
-    Validates that ``confirmation`` matches the user's email (case-
-    insensitive). Builds the Keycloak end-session URL before the cascade
-    wipes the OIDC session, so the frontend can redirect there to also
-    terminate the SSO session. Storage cleanup runs after the DB commit;
-    failures there are logged but never block the response.
+    `confirmation` has to be the account's own email address, case-insensitive,
+    or the answer is 400. Cards, settings, drafts, scheduled posts, linked
+    servers and parked files all go; export first if you want to keep any of
+    it.
+
+    Answers `logout_url`: the identity provider's end-session URL, built before
+    the cascade removes the OIDC session, so the caller can finish signing out
+    there too. Mirrors `POST /api/auth/logout`.
+
+    Rate limit: 3/hour, production only. Errors are problem+json, except the
+    429, which is the plain rate-limit body.
     """
     if body.confirmation.strip().lower() != user.email.lower():
         raise Problem(

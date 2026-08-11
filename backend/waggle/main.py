@@ -7,7 +7,7 @@ from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 import structlog
-from fastapi import FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -32,8 +32,9 @@ from .api import (
     settings_api,
     sync,
 )
+from .api.docs import API_DESCRIPTION, OPENAPI_TAGS, OPENAPI_URL, register_docs
 from .api.middleware import make_origin_middleware, make_request_context_middleware
-from .config import get_settings
+from .config import API_URL_PREFIX, get_settings
 from .logging_config import configure_logging
 from .sync_runner import lifespan
 
@@ -96,9 +97,20 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
 
     app = FastAPI(
         title="Waggle",
+        description=API_DESCRIPTION,
         version=_resolve_version(),
         lifespan=lifespan if enable_lifespan else None,
+        openapi_tags=OPENAPI_TAGS,
+        # No Swagger UI at all: its page needs an inline bootstrap script, which
+        # `script-src 'self'` blocks, and its one advantage over ReDoc is a "Try
+        # it out" button that needs a browser session cookie. FastAPI's own
+        # ReDoc is off because register_docs mounts ours instead, on a path
+        # under API_URL_PREFIX and with a CSP its search worker survives (docs.py).
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=OPENAPI_URL,
     )
+    register_docs(app)
 
     # Rate-limit handler. slowapi types its handler for its specific exception
     # class; starlette's stub demands the generic (Request, Exception) shape.
@@ -184,33 +196,37 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             status_code=301,
         )
 
-    # API routers.
-    app.include_router(health.router)
+    # API routers. This parent is the only place the prefix is applied; each
+    # router below knows its own path from the prefix onwards and nothing else.
+    api = APIRouter(prefix=API_URL_PREFIX)
+    api.include_router(health.router)
     # /api/config exists only to drive the dev-login button. It is mounted
     # only when synthetic-auth is enabled, so in production the endpoint is
     # absent (404) rather than a permanent unauthenticated surface returning
     # an invariant false - mirroring how POST /api/auth/login is invisible in
     # prod. The frontend fail-closes on the 404.
     if settings.dev_synthetic_auth:
-        app.include_router(config.router)
-    app.include_router(auth.router)
+        api.include_router(config.router)
+    api.include_router(auth.router)
     # Dev-only routes (passwordless login, user switch, onboarding reset). They exist
     # only when the flag is on, which production cannot set - create_app vetoes it.
     if settings.dev_synthetic_auth:
-        app.include_router(auth.dev_router)
-        app.include_router(settings_api.dev_router)
-    app.include_router(cards.router)
-    app.include_router(accounts.router)
-    app.include_router(settings_api.router)
-    app.include_router(sync.router)
-    app.include_router(mm_avatar.router)
-    app.include_router(mm_compose.router)
-    app.include_router(mm_thread.router)
-    app.include_router(mm_context.router)
-    app.include_router(mentions.router)
-    app.include_router(reactions.router)
-    app.include_router(outgoing_posts.router)
-    app.include_router(me.router)
+        api.include_router(auth.dev_router)
+        api.include_router(settings_api.dev_router)
+    api.include_router(cards.router)
+    api.include_router(cards.reply_router)
+    api.include_router(accounts.router)
+    api.include_router(settings_api.router)
+    api.include_router(sync.router)
+    api.include_router(mm_avatar.router)
+    api.include_router(mm_compose.router)
+    api.include_router(mm_thread.router)
+    api.include_router(mm_context.router)
+    api.include_router(mentions.router)
+    api.include_router(reactions.router)
+    api.include_router(outgoing_posts.router)
+    api.include_router(me.router)
+    app.include_router(api)
 
     # Static frontend — only if WAGGLE_STATIC_DIR is set and exists.
     static_dir_path = os.environ.get(STATIC_DIR_ENV)
@@ -229,7 +245,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             @app.get("/{full_path:path}", include_in_schema=False)
             async def spa_fallback(full_path: str, request: Request):
                 # Do not match API paths (already routed above); everything else → index.
-                if full_path.startswith("api/"):
+                if request.url.path.startswith(f"{API_URL_PREFIX}/"):
                     return JSONResponse(status_code=404, content={"error": "not found"})
                 # Path traversal: resolve + check that target stays within static_root.
                 try:

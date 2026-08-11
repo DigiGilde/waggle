@@ -13,11 +13,20 @@ from ..config import Settings, synthetic_user_directory
 from ..schemas.config import ConfigResponse
 from .deps import settings_dep
 
-router = APIRouter(prefix="/api", tags=["config"])
+router = APIRouter(tags=["auth"])
 
 
 @router.get("/config")
 async def get_config(settings: Annotated[Settings, Depends(settings_dep)]) -> ConfigResponse:
+    """Whether this deployment offers the development login, and to whom.
+
+    Present only when synthetic auth is on. A production deployment does not
+    mount this router at all, so a client that gets a 404 here is talking to
+    one, and should go through the OIDC flow instead.
+
+    Unauthenticated on purpose: the pre-login page needs it before a session
+    exists. It carries nothing but inert feature flags.
+    """
     # Invariant: this endpoint is unauthenticated (the pre-login page needs it)
     # so it must never expose anything beyond inert frontend feature flags.
     # No secrets, version, environment string or user data - an unauthenticated

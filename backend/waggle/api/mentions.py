@@ -20,8 +20,9 @@ from ..models import Card, User
 from ..models.card import CardSource
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
+from .rate_limits import RATE_LIMITED
 
-router = APIRouter(prefix="/api/mm", tags=["mattermost"])
+router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 # Allowed query charset: word chars, the punctuation MM usernames /
 # display-names can contain, plus space so a full-name search ("anne schuth")
@@ -114,6 +115,7 @@ async def _mention_candidates(
 @router.get(
     "/cards/{card_id}/mention-candidates",
     response_model=MentionCandidatesResponse,
+    responses=RATE_LIMITED,
 )
 @limiter.limit("60/minute")
 async def mention_candidates(
@@ -124,7 +126,9 @@ async def mention_candidates(
     settings: Annotated[Settings, Depends(settings_dep)],
     q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
 ) -> MentionCandidatesResponse:
-    """Mention autocomplete scoped to a saved card's channel."""
+    """Mention autocomplete scoped to a saved card's channel.
+
+    Rate limit: 60/minute."""
     if not _QUERY_PATTERN.match(q):
         raise HTTPException(status_code=400, detail="invalid query")
     card, channel_id = await _require_mm_card_channel(session, card_id, user)
@@ -132,7 +136,11 @@ async def mention_candidates(
     return await _mention_candidates(client, channel_id, q)
 
 
-@router.get("/mention-candidates", response_model=MentionCandidatesResponse)
+@router.get(
+    "/mention-candidates",
+    response_model=MentionCandidatesResponse,
+    responses=RATE_LIMITED,
+)
 @limiter.limit("60/minute")
 async def channel_mention_candidates(
     request: Request,
@@ -145,7 +153,7 @@ async def channel_mention_candidates(
 ) -> MentionCandidatesResponse:
     """Mention autocomplete for the new-message composer, scoped to the chosen
     target channel. No saved card to scope on: the caller's own token resolves
-    the members, so MM enforces channel visibility."""
+    the members, so MM enforces channel visibility. Rate limit: 60/minute."""
     if not _QUERY_PATTERN.match(q):
         raise HTTPException(status_code=400, detail="invalid query")
     client = await get_mm_client_for_card(session, settings, user.id, account_id)
@@ -155,6 +163,7 @@ async def channel_mention_candidates(
 @router.get(
     "/cards/{card_id}/resolve-mentions",
     response_model=ResolveMentionsResponse,
+    responses=RATE_LIMITED,
 )
 @limiter.limit("60/minute")
 async def resolve_mentions(
@@ -169,7 +178,7 @@ async def resolve_mentions(
     channel-member display-names. Channel-scoped on the saved card's own
     channel (same privacy stance as mention-candidates). Best-effort: bad or
     special tokens are dropped, unknown / non-member names are simply absent
-    so the frontend keeps the literal `@username`."""
+    so the frontend keeps the literal `@username`. Rate limit: 60/minute."""
     card, channel_id = await _require_mm_card_channel(session, card_id, user)
     client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
