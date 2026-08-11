@@ -336,6 +336,54 @@ class MattermostClient:
                 return {"order": [], "posts": {}}
             return data
 
+    async def get_post(self, post_id: str) -> dict[str, Any]:
+        """Fetch a single post as the raw MM dict, or `{}` when it is gone.
+
+        Carries `metadata.reactions` / `metadata.files` like the thread fetch.
+        """
+        async with self._client() as client:
+            r = await client.get(f"/posts/{post_id}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 404:
+                return {}
+            r.raise_for_status()
+            data = r.json() or {}
+            return data if isinstance(data, dict) else {}
+
+    async def get_channel_posts(
+        self,
+        channel_id: str,
+        *,
+        before: str | None = None,
+        after: str | None = None,
+        per_page: int = 5,
+    ) -> dict[str, Any]:
+        """Fetch a page of channel posts around `before`/`after`, exclusive.
+
+        `collapsedThreads` keeps thread replies out of the window and
+        `skipFetchThreads` keeps their siblings out of the `posts` map; without
+        both, a five-post window can return entire neighbouring threads.
+        """
+        params: dict[str, str] = {
+            "per_page": str(per_page),
+            "collapsedThreads": "true",
+            "skipFetchThreads": "true",
+        }
+        if before:
+            params["before"] = before
+        if after:
+            params["after"] = after
+        async with self._client() as client:
+            r = await client.get(f"/channels/{channel_id}/posts", params=params)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
+            data = r.json()
+            if not isinstance(data, dict):
+                return {"order": [], "posts": {}}
+            return data
+
     async def get_users_by_ids(self, user_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Bulk-fetch user info for `user_ids` via POST /users/ids.
 
