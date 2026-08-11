@@ -46,6 +46,13 @@ export const OVERVIEW_ICON = {
   terms: 'file-text-badge-check-mark',
 } as const;
 
+/** The two panels a card can expand over its message: the channel around it
+ *  (which carries the thread nested in it), and that thread on its own. */
+export const PANEL_ICON = {
+  context: 'rectangle-stack-text',
+  thread: 'message-rectangle-text',
+} as const;
+
 /** Sections on the Uitgaande-post overview. 'verzonden' is history and gets
  *  the archive box, like voltooid/gelezen. */
 export const OUTBOX_SECTION_ICON = {

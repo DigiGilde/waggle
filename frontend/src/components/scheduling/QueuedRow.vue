@@ -101,10 +101,10 @@ const author = computed(() =>
     : null,
 );
 
-// Original MM message rendered through the same markdown pipeline as
-// CardView and ThreadView (emoji shortcodes -> unicode, links opened in
-// a new tab, content sanitized). The slice keeps DOMPurify's parse-cost
-// bounded; visual truncation to 2 lines lives in CSS.
+// Original MM message rendered through the same markdown pipeline as the cards
+// and the message list (emoji shortcodes -> unicode, links opened in a new tab,
+// content sanitized). The slice keeps DOMPurify's parse-cost bounded; visual
+// truncation to 2 lines lives in CSS.
 const originalHtml = computed(() =>
   mmData.value?.message
     ? renderSafeMarkdown(mmData.value.message.slice(0, 500), undefined, props.card?.account_id)

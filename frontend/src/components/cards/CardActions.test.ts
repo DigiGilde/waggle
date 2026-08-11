@@ -75,3 +75,14 @@ describe('CardActions onCompleted', () => {
     expect(onCompleted).not.toHaveBeenCalled();
   });
 });
+
+describe('CardActions channel-context toggle', () => {
+  // The toggle lives in CardDetailsModal now, directly above "Antwoord in
+  // thread" - this guards against it drifting back into the action row.
+  it('is never rendered here', () => {
+    const { w } = mountActions(mkCard());
+    expect(w.findAll('button').map((b) => b.text())).not.toContain(
+      'Toon eerdere en latere berichten',
+    );
+  });
+});

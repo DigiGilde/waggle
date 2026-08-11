@@ -1,6 +1,6 @@
 <!--
   Card detail modal. Opens over the focus or reading-list view with full MM post content,
-  thread toggle, attachment viewer, notes editor and card actions.
+  channel-context and thread toggles, attachment viewer, notes editor and card actions.
 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue';
@@ -11,6 +11,7 @@ import { useCardSectionVisibility } from '../../composables/useCardSectionVisibi
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
+import { PANEL_ICON } from '../../lib/cardIcons';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import type { Card } from '../../types/api';
@@ -23,9 +24,9 @@ import NotesEditor from './NotesEditor.vue';
 import ReactionBar from '../composer/ReactionBar.vue';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import CardActions from './CardActions.vue';
-import ThreadView from './ThreadView.vue';
+import ChannelContextView from './ChannelContextView.vue';
 import Hint from '../hints/Hint.vue';
-import { buildOnboardingThread, isOnboardingCard } from '../../lib/onboardingCard';
+import { buildOnboardingTimeline, isOnboardingCard } from '../../lib/onboardingCard';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 
 const props = defineProps<{
@@ -37,10 +38,10 @@ const props = defineProps<{
 
 const emit = defineEmits<{ tourClose: [reason: string] }>();
 
-// The onboarding card is no real Mattermost post: no thread to fetch, nothing it
+// The onboarding card is no real Mattermost post: no channel to fetch, nothing it
 // could send. Its controls stay visible but inert, so the tour can point at them.
 const demo = computed(() => isOnboardingCard(props.card));
-const demoThread = computed(() => (demo.value ? buildOnboardingThread(new Date()) : undefined));
+const demoTimeline = computed(() => (demo.value ? buildOnboardingTimeline(new Date()) : undefined));
 
 // The shared Modal (Modal.vue) owns the overlay, focus trap, scroll-lock,
 // Escape and backdrop-click; its `close` event is wired to onClose.
@@ -87,21 +88,36 @@ const formattedDate = computed(() =>
   }),
 );
 
-// --- Thread toggle ---
+// --- Panel toggles ---
+// Two readings of the same messages: the channel around the post, which folds
+// the thread down to what places the saved message, and the thread on its own.
 const replyCount = computed(() => sd.value.reply_count ?? 0);
 const isReply = computed(() => Boolean(sd.value.thread_root_id));
 const hasReplies = computed(() => replyCount.value > 0);
-const threadAvailable = computed(() => isReply.value || hasReplies.value);
+const threadAvailable = computed(() => !demo.value && (isReply.value || hasReplies.value));
+const contextAvailable = computed(() => demo.value || Boolean(sd.value.channel_id));
 const threadOpen = ref(false);
+const contextOpen = ref(false);
 
-const toggleLabel = computed(() => {
-  if (threadOpen.value) return 'Verberg thread';
-  if (isReply.value) return 'Dit bericht hoort bij een thread. Toon alle berichten';
-  if (hasReplies.value) {
-    return `Op dit bericht volgden ${replyCount.value} ${replyCount.value === 1 ? 'reactie' : 'reacties'}. Toon de hele thread`;
-  }
-  return 'Toon thread in context';
-});
+// One panel at a time: both render the saved message, so together they would
+// show it twice.
+function toggleThread() {
+  threadOpen.value = !threadOpen.value;
+  if (threadOpen.value) contextOpen.value = false;
+}
+
+function toggleContext() {
+  contextOpen.value = !contextOpen.value;
+  if (contextOpen.value) threadOpen.value = false;
+}
+
+const threadToggleLabel = computed(() =>
+  threadOpen.value ? 'Verberg de thread' : 'Toon de thread',
+);
+
+const contextToggleLabel = computed(() =>
+  contextOpen.value ? 'Verberg eerdere en latere berichten' : 'Toon eerdere en latere berichten',
+);
 
 // Fetch thread eagerly so saved-post reactions are visible without opening the thread-view.
 const { data: threadData } = useThread(props.card.id, !demo.value);
@@ -184,31 +200,22 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
         <span :class="$style.muted">{{ formattedDate }}</span>
       </div>
 
-      <Hint
-        :active="tourStep === 5"
-        text="De hele thread"
-        supporting-text="Zat er een gesprek achter dit bericht? Vouw het hier uit."
-        placement="auto"
-        @close="emit('tourClose', $event)"
-      >
-        <button
-          v-if="threadAvailable"
-          type="button"
-          :class="$style.threadToggle"
-          :aria-expanded="threadOpen"
-          @click="threadOpen = !threadOpen"
-        >
-          <nldd-icon
-            name="message-rectangle-text"
-            size="16"
-          /> {{ toggleLabel }}
-        </button>
-      </Hint>
+      <!-- Surrounding channel messages, with this card's thread folded in place -->
+      <ChannelContextView
+        v-if="contextOpen"
+        :card-id="card.id"
+        :account-id="card.account_id"
+        :channel-id="sd.channel_id"
+        :permalink="sd.permalink"
+        :scheme="scheme"
+        :has-thread="threadAvailable"
+        :demo="demoTimeline"
+      />
 
-      <!-- Thread view when expanded -->
-      <ThreadView
+      <!-- The thread on its own, without the channel around it -->
+      <ChannelContextView
         v-if="threadOpen"
-        :messages="demoThread"
+        mode="thread"
         :card-id="card.id"
         :account-id="card.account_id"
         :channel-id="sd.channel_id"
@@ -216,8 +223,8 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
         :scheme="scheme"
       />
 
-      <!-- Message + attachments when not showing thread -->
-      <template v-else>
+      <!-- Message + attachments when neither panel is open -->
+      <template v-if="!contextOpen && !threadOpen">
         <div
           :ref="bindMentions"
           :class="[$style.message, 'wg-prose']"
@@ -272,6 +279,46 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
         :alt="currentImage.alt"
         :on-close="closeLightbox"
       />
+
+      <!-- Panel toggles: a row of controls on the message above, sitting
+           directly above the reply composer they lead into. -->
+      <div
+        v-if="contextAvailable || threadAvailable"
+        :class="$style.panelToggles"
+      >
+        <Hint
+          :active="tourStep === 5"
+          text="Het gesprek eromheen"
+          supporting-text="Wat er in het kanaal voor en na dit bericht staat, met de antwoorden erop dichtgeklapt. Vouw het hier uit."
+          placement="auto"
+          @close="emit('tourClose', $event)"
+        >
+          <button
+            v-if="contextAvailable"
+            type="button"
+            :class="$style.panelToggle"
+            :aria-expanded="contextOpen"
+            @click="toggleContext"
+          >
+            <nldd-icon
+              :name="PANEL_ICON.context"
+              size="16"
+            /> {{ contextToggleLabel }}
+          </button>
+        </Hint>
+        <button
+          v-if="threadAvailable"
+          type="button"
+          :class="$style.panelToggle"
+          :aria-expanded="threadOpen"
+          @click="toggleThread"
+        >
+          <nldd-icon
+            :name="PANEL_ICON.thread"
+            size="16"
+          /> {{ threadToggleLabel }}
+        </button>
+      </div>
 
       <!-- Reply composer (Mattermost cards only) -->
       <section
@@ -416,7 +463,15 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 }
 
 
-.threadToggle {
+/* The body is a flex column, so a bare button would stretch across it. */
+.panelToggles {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--primitives-space-8);
+}
+
+.panelToggle {
   display: inline-flex;
   align-items: center;
   gap: var(--primitives-space-8);
@@ -425,12 +480,10 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-sm);
   color: var(--semantics-links-color);
-  font-family: inherit;
   cursor: pointer;
-  align-self: flex-start;
   text-align: left;
 }
-.threadToggle:hover {
+.panelToggle:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   border-color: var(--semantics-links-color);
 }

@@ -4,8 +4,8 @@
   Status row mirrors the precedence used by partitionInboxSections() so the
   active button matches the section the card visually lives in. Inbox cards
   get Doe nu / Nieuw / Backlog / Bubble-up / Voltooid; reading-list cards
-  get Ongelezen / Bubble-up / Gelezen. Action row holds the notes toggle plus
-  the track-switch button at the end.
+  get Ongelezen / Bubble-up / Gelezen. Action row holds the notes toggle
+  plus the track-switch button at the end.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';

@@ -6,7 +6,14 @@ import { describe, expect, it } from 'vitest';
 
 import { ATTACHMENT_ICON } from '../components/attachments/AttachmentPreview.vue';
 
-import { ACTION_ICON, OUTBOX_SECTION_ICON, OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from './cardIcons';
+import {
+  ACTION_ICON,
+  OUTBOX_SECTION_ICON,
+  OVERVIEW_ICON,
+  PANEL_ICON,
+  STAGE_ICON,
+  TRACK_ICON,
+} from './cardIcons';
 
 /**
  * `<nldd-icon>` resolves a name through the registry or the alias table and
@@ -82,6 +89,7 @@ describe('icon names resolve in the NLDD registry', () => {
     ['ACTION_ICON', ACTION_ICON],
     ['OVERVIEW_ICON', OVERVIEW_ICON],
     ['OUTBOX_SECTION_ICON', OUTBOX_SECTION_ICON],
+    ['PANEL_ICON', PANEL_ICON],
     ['ATTACHMENT_ICON', ATTACHMENT_ICON],
   ])('%s maps every concept to a real icon', (label, map) => {
     const dead = Object.entries(map).filter(([, name]) => !known.has(name));

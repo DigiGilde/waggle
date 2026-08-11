@@ -1,4 +1,11 @@
+import type { NestableThread } from './nestedTimeline';
 import type { Card, ThreadMessage } from '../types/api';
+
+/** What the tour hands the channel view instead of the two endpoints it cannot call. */
+export interface OnboardingTimeline {
+  channel: ThreadMessage[];
+  thread: NestableThread;
+}
 
 /** Recognisable everywhere, and impossible to confuse with a real card id. */
 export const ONBOARDING_CARD_ID = 'onboarding-demo';
@@ -65,41 +72,74 @@ export function buildOnboardingCard(now: Date): Card {
   };
 }
 
-/** The thread behind the onboarding card. Read-only, so it never touches the API. */
-export function buildOnboardingThread(now: Date): ThreadMessage[] {
-  const ts = now.toISOString();
-  const base = {
+/**
+ * The channel around the onboarding card: a message before it, the card's own
+ * message with a thread of two replies on it, and a message after. Read-only,
+ * so it never touches the API; the view folds and nests it like a real window,
+ * which is what the tour is pointing at.
+ */
+export function buildOnboardingTimeline(now: Date): OnboardingTimeline {
+  const at = (minutes: number) => new Date(now.getTime() + minutes * 60_000).toISOString();
+  const waggle = {
     author_id: 'waggle',
     author_username: 'waggle',
     author_display_name: 'Waggle',
     author_avatar_version: 0,
-    posted_at: ts,
+    is_root: true,
     is_saved: false,
     attachments: [],
     reactions: [],
   };
+  const collega = {
+    ...waggle,
+    author_id: 'collega',
+    author_username: 'collega',
+    author_display_name: 'Collega',
+  };
 
-  return [
-    {
-      ...base,
-      post_id: `${ONBOARDING_CARD_ID}-root`,
-      message: 'Dit is een voorbeeldbericht, alleen voor de rondleiding.',
-      is_root: true,
-      is_saved: true,
+  const root: ThreadMessage = {
+    ...waggle,
+    post_id: `${ONBOARDING_CARD_ID}-root`,
+    message: 'Dit is een voorbeeldbericht, alleen voor de rondleiding.',
+    posted_at: at(0),
+    is_saved: true,
+  };
+
+  return {
+    channel: [
+      {
+        ...collega,
+        post_id: `${ONBOARDING_CARD_ID}-before`,
+        message: 'Dit stond vlak voor het bewaarde bericht in het kanaal.',
+        posted_at: at(-4),
+      },
+      root,
+      {
+        ...collega,
+        post_id: `${ONBOARDING_CARD_ID}-after`,
+        message: 'En dit is er daarna in het kanaal gezegd.',
+        posted_at: at(5),
+      },
+    ],
+    thread: {
+      root_post_id: root.post_id,
+      messages: [
+        root,
+        {
+          ...collega,
+          post_id: `${ONBOARDING_CARD_ID}-1`,
+          message: 'Zo ziet een antwoord in de thread eruit.',
+          posted_at: at(1),
+          is_root: false,
+        },
+        {
+          ...waggle,
+          post_id: `${ONBOARDING_CARD_ID}-2`,
+          message: 'Je leest het hele gesprek hier, zonder Mattermost te openen.',
+          posted_at: at(2),
+          is_root: false,
+        },
+      ],
     },
-    {
-      ...base,
-      post_id: `${ONBOARDING_CARD_ID}-1`,
-      author_display_name: 'Collega',
-      author_username: 'collega',
-      message: 'Zo ziet een antwoord in de thread eruit.',
-      is_root: false,
-    },
-    {
-      ...base,
-      post_id: `${ONBOARDING_CARD_ID}-2`,
-      message: 'Je leest het hele gesprek hier, zonder Mattermost te openen.',
-      is_root: false,
-    },
-  ];
+  };
 }
