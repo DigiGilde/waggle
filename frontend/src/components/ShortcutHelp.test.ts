@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import ShortcutHelp from './ShortcutHelp.vue';
 import { altKey, modifierKey } from '../lib/platform';
-import { isLetterGated, setShortcutsEnabled, SHORTCUTS } from '../lib/shortcuts';
+import {
+  isGroupDead, isRowDead, keyGroupsFor, setShortcutsEnabled, SHORTCUTS,
+} from '../lib/shortcuts';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 
 beforeEach(() => {
@@ -162,24 +164,6 @@ describe('ShortcutHelp', () => {
     wrapper.unmount();
   });
 
-  // Whole-registry sweep: every letter/chord row gets the "(uit)" tag, every
-  // structural or modifier row stays as-is. isLetterGated is the same function
-  // the component uses, so this checks the component follows its own rule
-  // rather than re-encoding a second list of "which keys" here.
-  it('tags every letter-gated row with "(uit)" when off, and no other row', () => {
-    setShortcutsEnabled(false);
-    useShortcutHelp().open();
-    const wrapper = mount(ShortcutHelp, { attachTo: document.body });
-
-    for (const s of SHORTCUTS) {
-      const expectedText = isLetterGated(s) ? `${s.label} (uit)` : s.label;
-      const labelSpan = wrapper.findAll('span').find((sp) => sp.text() === expectedText);
-      expect(labelSpan, `row for "${s.label}" (expected text: "${expectedText}")`).toBeTruthy();
-    }
-
-    wrapper.unmount();
-  });
-
   // The tag text is the WCAG 1.4.1 signal (screen readers get it too); this
   // checks a visual cue rides along rather than color doing all the work.
   it('marks a dead row with a css class beyond the (uit) text, not colour alone', () => {
@@ -208,5 +192,117 @@ describe('ShortcutHelp', () => {
     }
 
     wrapper.unmount();
+  });
+
+  // A row can mix a live key with a dead one (arrow/j alias, Alt+arrow/Alt+k
+  // card move): the row itself still works, so its label must stay alive,
+  // while only the dead key's own badge gets dimmed + tagged.
+  it('dims only the dead half of a mixed alias or keyGroups row, not the label', () => {
+    setShortcutsEnabled(false);
+    useShortcutHelp().open();
+    const wrapper = mount(ShortcutHelp, { attachTo: document.body });
+
+    // Label stays alive: pressing the row is still possible via the arrow.
+    const label = wrapper.findAll('span').find((s) => s.text() === 'Volgende kaart');
+    expect(label, 'label for "Volgende kaart" should not carry (uit)').toBeTruthy();
+
+    // Only the 'j' badge is marked dead, not '↓'.
+    const badges = wrapper.findAll('nldd-keyboard-shortcut');
+    const arrowBadge = badges.find((b) => b.attributes('keys') === '↓');
+    const jBadge = badges.find((b) => b.attributes('keys') === 'j');
+    expect(arrowBadge!.classes()).toEqual([]);
+    expect(jBadge!.classes().length).toBeGreaterThan(0);
+
+    // Same asymmetry for the Alt+arrow / Alt+letter card-move row: Alt+arrow
+    // stays alive (SortableSection never gates it), Alt+k is gated.
+    const altArrowBadge = badges.find((b) => b.attributes('keys') === `${altKey()}+↑`);
+    const altKBadge = badges.find((b) => b.attributes('keys') === `${altKey()}+k`);
+    expect(altArrowBadge!.classes()).toEqual([]);
+    expect(altKBadge!.classes().length).toBeGreaterThan(0);
+
+    wrapper.unmount();
+  });
+
+  // Cmd/Ctrl+k is never gated anywhere (see MessageEditor's metaKey/ctrlKey
+  // check) even though 'k' alone is a plain letter - the asymmetry the row-
+  // level classification used to get wrong.
+  it('keeps a Cmd/Ctrl combo fully alive even when its letter is gated on its own', () => {
+    setShortcutsEnabled(false);
+    useShortcutHelp().open();
+    const wrapper = mount(ShortcutHelp, { attachTo: document.body });
+
+    const label = wrapper.findAll('span').find((s) => s.text() === 'Link invoegen');
+    expect(label).toBeTruthy();
+    const badge = wrapper.findAll('nldd-keyboard-shortcut').find((b) => b.attributes('keys') === `${modifierKey()}+k`);
+    expect(badge!.classes()).toEqual([]);
+
+    wrapper.unmount();
+  });
+
+  // Table-driven pin: every SHORTCUTS row, by label, with its expected
+  // row-level and per-key-group dead/alive marking when the setting is off.
+  // A new or changed row must get a conscious entry here rather than silently
+  // inheriting whatever the classifier happens to compute.
+  interface Expectation {
+    label: string;
+    /** Whole row dead: no way of pressing it still works. */
+    rowDead: boolean;
+    /** Indices into keyGroupsFor(row) that are individually dead (only meaningful when !rowDead). */
+    deadGroups: number[];
+  }
+
+  const EXPECTATIONS: Expectation[] = [
+    { label: 'Zoeken', rowDead: true, deadGroups: [] },
+    { label: 'Nieuw bericht opstellen', rowDead: true, deadGroups: [] },
+    { label: 'Deze sneltoetsen tonen', rowDead: true, deadGroups: [] },
+    { label: 'Laatste statuswijziging ongedaan maken', rowDead: true, deadGroups: [] },
+    { label: 'Sluiten', rowDead: false, deadGroups: [] },
+    { label: 'Naar Inbox', rowDead: true, deadGroups: [] },
+    { label: 'Naar Leeslijst', rowDead: true, deadGroups: [] },
+    { label: 'Naar Concepten', rowDead: true, deadGroups: [] },
+    { label: 'Naar Uitgaande post', rowDead: true, deadGroups: [] },
+    { label: 'Naar Notities', rowDead: true, deadGroups: [] },
+    { label: 'Naar Instellingen', rowDead: true, deadGroups: [] },
+    { label: 'Openen in Mattermost', rowDead: true, deadGroups: [] },
+    { label: 'Voltooien / als gelezen markeren', rowDead: true, deadGroups: [] },
+    { label: 'Naar doe nu / nog te lezen', rowDead: true, deadGroups: [] },
+    { label: 'Naar backlog', rowDead: true, deadGroups: [] },
+    { label: 'Bubble up plannen', rowDead: true, deadGroups: [] },
+    { label: 'Verplaats naar andere lijst', rowDead: true, deadGroups: [] },
+    { label: 'Beantwoorden', rowDead: true, deadGroups: [] },
+    { label: 'Volgende kaart', rowDead: false, deadGroups: [1] }, // ↓ alive, j dead
+    { label: 'Vorige kaart', rowDead: false, deadGroups: [1] }, // ↑ alive, k dead
+    { label: 'Eerste/laatste kaart van de sectie', rowDead: false, deadGroups: [] },
+    { label: 'Kaart openen', rowDead: false, deadGroups: [] },
+    { label: 'Kaart omhoog verplaatsen', rowDead: false, deadGroups: [1] }, // Alt+↑ alive, Alt+k dead
+    { label: 'Kaart omlaag verplaatsen', rowDead: false, deadGroups: [1] }, // Alt+↓ alive, Alt+j dead
+    { label: 'Volgende kaart (blijft open)', rowDead: true, deadGroups: [] },
+    { label: 'Vorige kaart (blijft open)', rowDead: true, deadGroups: [] },
+    { label: 'Voltooien / als gelezen markeren, dan volgende kaart', rowDead: true, deadGroups: [] },
+    { label: 'Naar backlog, dan volgende kaart', rowDead: true, deadGroups: [] },
+    { label: 'Verplaats naar andere lijst, dan volgende kaart', rowDead: true, deadGroups: [] },
+    { label: 'Naar doe nu / nog te lezen (blijft op deze kaart)', rowDead: true, deadGroups: [] },
+    { label: 'Bubble up plannen, dan volgende kaart', rowDead: true, deadGroups: [] },
+    { label: 'Cursor in antwoordveld zetten', rowDead: true, deadGroups: [] },
+    { label: 'Bericht verzenden', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+Enter
+    { label: 'Bericht inplannen', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+Shift+Enter
+    { label: 'Link invoegen', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+k
+  ];
+
+  it('classifies every SHORTCUTS row exactly as expected when shortcuts are off', () => {
+    // Coverage: a row added to or removed from SHORTCUTS without a matching
+    // table update fails here first, before any behavioural assertion.
+    expect(EXPECTATIONS.map((e) => e.label).sort()).toEqual(SHORTCUTS.map((s) => s.label).sort());
+
+    for (const exp of EXPECTATIONS) {
+      const row = SHORTCUTS.find((s) => s.label === exp.label)!;
+      expect(isRowDead(row), `row-level: ${exp.label}`).toBe(exp.rowDead);
+
+      const groups = keyGroupsFor(row);
+      groups.forEach((grp, i) => {
+        const expectedDead = exp.rowDead || exp.deadGroups.includes(i);
+        expect(isGroupDead(grp), `group ${i} of "${exp.label}": ${grp.join('+')}`).toBe(expectedDead);
+      });
+    }
   });
 });

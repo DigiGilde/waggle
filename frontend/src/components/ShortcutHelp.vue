@@ -3,7 +3,9 @@
   listing the app-global shortcuts and the message-editor shortcuts.
 -->
 <script setup lang="ts">
-import { isLetterGated, shortcutsEnabled, SHORTCUTS, type ShortcutDef, type ShortcutGroup } from '../lib/shortcuts';
+import {
+  isGroupDead, isRowDead, keyGroupsFor, shortcutsEnabled, SHORTCUTS, type ShortcutDef, type ShortcutGroup,
+} from '../lib/shortcuts';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 import Modal from './Modal.vue';
 
@@ -22,17 +24,15 @@ function rowsFor(group: ShortcutGroup): ShortcutDef[] {
   return SHORTCUTS.filter((s) => s.group === group);
 }
 
-function isDead(s: ShortcutDef): boolean {
-  return !shortcutsEnabled.value && isLetterGated(s);
+// Row-level: dims the label too, only when NO way of pressing it still works.
+function rowDead(s: ShortcutDef): boolean {
+  return !shortcutsEnabled.value && isRowDead(s);
 }
 
-// Groups of keys to render after a chord prefix (if any): each inner array is
-// one combo, joined with '+' by nldd-keyboard-shortcut itself; groups join
-// with "of" ("either combo does it" - same word a plain alias uses).
-function keyGroupsFor(s: ShortcutDef): string[][] {
-  if (s.keyGroups) return s.keyGroups;
-  if (s.relation === 'alias') return s.keys.map((k) => [k]);
-  return [s.keys];
+// Group-level: a single key group (e.g. the 'k' half of '↓'/'k' alias) can be
+// dead while its row stays alive through another group.
+function groupDead(group: string[]): boolean {
+  return !shortcutsEnabled.value && isGroupDead(group);
 }
 </script>
 
@@ -58,15 +58,18 @@ function keyGroupsFor(s: ShortcutDef): string[][] {
         v-for="g in GROUPS"
         :key="g.key"
       >
-        <h3
+        <nldd-title
           v-if="g.heading"
+          :size="5"
           :class="$style.heading"
-        >{{ g.heading }}</h3>
+        >
+          <h3>{{ g.heading }}</h3>
+        </nldd-title>
         <template
           v-for="s in rowsFor(g.key)"
           :key="s.label"
         >
-          <span :class="[$style.keys, isDead(s) && $style.dead]">
+          <span :class="[$style.keys, rowDead(s) && $style.dead]">
             <template v-if="s.chord">
               <nldd-keyboard-shortcut
                 :keys="s.chord"
@@ -91,12 +94,17 @@ function keyGroupsFor(s: ShortcutDef): string[][] {
                 :keys="grp.join('+')"
                 size="sm"
                 always-visible
+                :class="!rowDead(s) && groupDead(grp) && $style.dead"
               />
+              <span
+                v-if="!rowDead(s) && groupDead(grp)"
+                :class="$style.deadTag"
+              > (uit)</span>
             </template>
           </span>
-          <span :class="[$style.label, isDead(s) && $style.dead]">
+          <span :class="rowDead(s) && $style.dead">
             {{ s.label }}<span
-              v-if="isDead(s)"
+              v-if="rowDead(s)"
               :class="$style.deadTag"
             > (uit)</span>
           </span>
@@ -129,10 +137,6 @@ function keyGroupsFor(s: ShortcutDef): string[][] {
   font-size: var(--primitives-font-size-80);
 }
 
-.label {
-  color: var(--semantics-content-color);
-}
-
 /* Dimmed AND labelled with "(uit)" text - never color alone (WCAG 1.4.1). */
 .dead {
   opacity: 0.5;
@@ -146,8 +150,5 @@ function keyGroupsFor(s: ShortcutDef): string[][] {
 .heading {
   grid-column: 1 / -1;
   margin: var(--primitives-space-12) 0 0;
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-80);
-  font-weight: var(--primitives-font-weight-body-medium);
 }
 </style>

@@ -73,17 +73,38 @@ export const CHORD_TIMEOUT_MS = 1500;
 const PLAIN_KEY_RE = /^[a-z0-9/?]$/i;
 
 /**
- * True when a row only works through the character-key dispatcher, so
- * shortcutsEnabled=false kills it entirely: a chord (its prefix is always a
- * letter), or every one of its `keys` a bare letter/digit with no structural
- * or modifier alternative. A combo or keyGroups row always carries a modifier
- * key, and an alias row is alive as long as one of its keys is a named key
- * (e.g. '↓' aliasing 'j') - the row still works, just not via that alias.
+ * Groups of keys to render/evaluate together: each inner array is one way to
+ * press the row, multiple groups mean "either works" (alias or keyGroups). A
+ * plain or combo row is a single group of its own `keys`.
  */
-export function isLetterGated(s: ShortcutDef): boolean {
+export function keyGroupsFor(s: ShortcutDef): string[][] {
+  if (s.keyGroups) return s.keyGroups;
+  if (s.relation === 'alias') return s.keys.map((k) => [k]);
+  return [s.keys];
+}
+
+/**
+ * True when this specific way of pressing the row only works through the
+ * character-key dispatcher: a plain letter/digit/punctuation key with no
+ * Cmd/Ctrl riding along. Alt/Option does not count as a live modifier here -
+ * SortableSection gates Alt+letter but not Alt+arrow (see its `isLetterMove`
+ * vs `isArrowMove`), so '↑' stays alive even inside an Alt+↑ group while 'k'
+ * does not inside Alt+k.
+ */
+export function isGroupDead(group: string[]): boolean {
+  if (group.includes(modifierKey())) return false;
+  return group.some((k) => PLAIN_KEY_RE.test(k));
+}
+
+/**
+ * True when every way of pressing this row is dead: a chord (needs the
+ * dispatcher just to start), or a row whose groups are all letter-gated. A
+ * row with a live alternative (e.g. '↓' aliasing 'j') stays alive as a row -
+ * only its dead group gets marked in the help dialog.
+ */
+export function isRowDead(s: ShortcutDef): boolean {
   if (s.chord) return true;
-  if (s.keyGroups || s.relation === 'combo') return false;
-  return s.keys.length > 0 && s.keys.every((k) => PLAIN_KEY_RE.test(k));
+  return keyGroupsFor(s).every(isGroupDead);
 }
 
 function goTo(name: string) {
@@ -166,7 +187,7 @@ export const SHORTCUTS: ShortcutDef[] = [
     group: 'editor',
     helpOnly: true,
   },
-  { keys: [modifierKey(), 'K'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
+  { keys: [modifierKey(), 'k'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
 ];
 
 // j/k cold-start: focuses the first card when nothing inside the list has
