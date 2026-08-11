@@ -22,6 +22,7 @@ from sqlalchemy.future import select
 from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_settings
 from waggle.crypto import encrypt_token
 from waggle.db import session_scope
+from waggle.integrations.mattermost_dev import CONTEXT_VARIANTS, variant_card_fields
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
 from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow
@@ -188,6 +189,58 @@ _HTML_ATTACHMENT = {
     "kind": "other",
 }
 
+# One card per thread shape the dev mock can serve, so every reading of the
+# channel window can be opened by hand. Slug -> (title, body); the slugs are
+# CONTEXT_VARIANTS' own, and the counts in the body come from that same table,
+# so a card cannot name a case the panel does not draw. The title is the first
+# line of the message, which is what the card list shows.
+_VARIANT_CARDS: dict[str, tuple[str, str]] = {
+    "root-many": (
+        "Variant 1 - bewaard bericht is de start van een thread",
+        "In het kanaalvenster staat dit bericht op zijn eigen plek in het kanaal,"
+        " omkaderd, met daaronder een rij '{folded} antwoorden'. Die rij klapt de"
+        " antwoorden ingesprongen open en weer dicht.",
+    ),
+    "reply-many": (
+        "Variant 2 - bewaard bericht is een antwoord tussen meer antwoorden",
+        "Het kanaalvenster toont eerst de threadstart, daaronder dit antwoord"
+        " (ingesprongen en omkaderd), en dan een rij '{folded} andere antwoorden'"
+        " voor de rest van de thread.",
+    ),
+    "root-one": (
+        "Variant 3 - bewaard bericht is de start van een thread met een enkel antwoord",
+        "Hetzelfde als variant 1, maar met een thread van precies een antwoord:"
+        " de rij eronder staat in het enkelvoud, '{folded} antwoord'.",
+    ),
+    "reply-only": (
+        "Variant 4 - bewaard bericht is het enige antwoord in de thread",
+        "Er valt niets weg te klappen, dus er is geen rij: de threadstart en dit"
+        " antwoord staan allebei in beeld, meer is de thread niet.",
+    ),
+    "no-thread": (
+        "Variant 5 - bewaard bericht heeft geen thread",
+        "Een gewoon kanaalvenster: geen groep, geen inspringing en geen rij. De"
+        " knop 'Toon de thread' ontbreekt hier, want er is niets om te tonen.",
+    ),
+}
+
+
+def _variant_message(slug: str) -> str:
+    title, body = _VARIANT_CARDS[slug]
+    replies, saved_pos = CONTEXT_VARIANTS[slug]
+    folded = replies - (1 if saved_pos else 0)
+    where = (
+        "op de omliggende kanaalberichten en op twee antwoorden achter de rij"
+        if replies >= 3
+        else "op de omliggende kanaalberichten"
+    )
+    return (
+        f"**{title}**\n\n"
+        f"{body.format(folded=folded)}\n\n"
+        f"Bijlagen en reacties staan {where}."
+    )
+
+
 # Server root for the seeded MM account. Points at a local fake-mm so seeded
 # attachments (and avatars) resolve in a preview. Requires the backend to run
 # with WAGGLE_DEV_ALLOW_INSECURE_BASE_URL=1 (create_app fail-fasts on that in
@@ -291,7 +344,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         cards.append(card)
         n += 1
 
-    # Inbox cards: ~8 new, ~7 doe-nu, ~7 backlog, ~6 voltooid, ~4 bubble-up = 32 total
+    # Inbox cards: ~8 new, ~7 doe-nu, ~7 backlog, ~6 voltooid, ~4 bubble-up,
+    # + 1 thread-reply below = 33 total
     for new_i in range(8):
         ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
         author = _AUTHORS[n % len(_AUTHORS)]
@@ -402,6 +456,42 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         cards.append(card)
         n += 1
 
+    # One reply-in-thread card: every other seeded card has thread_root_id=None
+    # (see _mm_source_data), so this is the only one that exercises
+    # CardDetailsModal's isReply branch. reply_count stays 0 on purpose - a
+    # reply with replies of its own would read as another root-with-replies
+    # card, which already exists above. Low position sorts it first in
+    # "Nieuw" (that section keeps input/position order, ascending).
+    ch, ch_disp = _CHANNELS[0]
+    author = _AUTHORS[0]
+    sd = _mm_source_data(
+        n,
+        ch,
+        ch_disp,
+        author,
+        "Dit bericht is een antwoord in een thread - voor het testen van de"
+        " centrering in de threadweergave.",
+    )
+    sd["thread_root_id"] = _post_id(9000)
+    sd["reply_count"] = 0
+    reply_card = Card(
+        id=uuid.uuid4(),
+        user_id=uid,
+        source="mattermost",
+        source_id=f"dev-seed-{n}",
+        track="inbox",
+        position=50,
+        started_at=None,
+        completed_at=None,
+        viewed_at=None,
+        bubble_up_at=None,
+        created_at=now - timedelta(minutes=30),
+        updated_at=now - timedelta(minutes=30),
+        source_data=sd,
+    )
+    cards.append(reply_card)
+    n += 1
+
     # Add attachments (html / image / pdf cycling) to a few inbox cards - where
     # the focus view renders them inline - plus a few reading-list cards.
     _attach_cycle = [_HTML_ATTACHMENT, _IMAGE_ATTACHMENT, _PDF_ATTACHMENT]
@@ -433,6 +523,35 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     ]
     for card, note in _notes:
         card.notes = note
+
+    # The channel-context variants, appended after the index-based picks above so
+    # they shift nothing. Positions well under the reply card's 50 keep the set
+    # together at the top of "Nieuw".
+    for var_i, slug in enumerate(_VARIANT_CARDS):
+        ch, ch_disp = _CHANNELS[0]
+        author = _AUTHORS[var_i % len(_AUTHORS)]
+        sd = _mm_source_data(n, ch, ch_disp, author, _variant_message(slug))
+        fields = variant_card_fields(slug)
+        sd.update(fields)
+        sd["permalink"] = f"https://chat.localhost/dev-team/pl/{fields['post_id']}"
+        cards.append(
+            Card(
+                id=uuid.uuid4(),
+                user_id=uid,
+                source="mattermost",
+                source_id=f"dev-seed-{n}",
+                track=CardTrack.INBOX,
+                position=(var_i + 1) * 5,
+                started_at=None,
+                completed_at=None,
+                viewed_at=None,
+                bubble_up_at=None,
+                created_at=now - timedelta(minutes=25 - var_i),
+                updated_at=now - timedelta(minutes=25 - var_i),
+                source_data=sd,
+            )
+        )
+        n += 1
 
     # ConnectedAccount must exist before cards so each card can carry its
     # account_id (sync/cleanup/avatar all resolve the server via that FK).

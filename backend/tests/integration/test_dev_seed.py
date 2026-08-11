@@ -4,6 +4,11 @@ import pytest
 
 from devtools.dev_seed import _assert_safe_target, _seed_into
 from waggle.config import DEV_SYNTHETIC_OIDC_SUB
+from waggle.integrations.mattermost_dev import (
+    CONTEXT_VARIANTS,
+    VARIANT_POST_ID_PREFIX,
+    DevMockMattermostClient,
+)
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.base import utcnow
 from waggle.models.outgoing_post import OutgoingState
@@ -105,6 +110,78 @@ async def test_seed_into_happy_path(session):
     assert OutgoingState.SENDING in states
     assert OutgoingState.FAILED in states
     assert OutgoingState.CANCELLED in states
+
+
+async def _primary_cards(session) -> list[Card]:
+    from sqlalchemy.future import select
+
+    user = (
+        await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
+    ).scalar_one()
+    return list(
+        (await session.execute(select(Card).where(Card.user_id == user.id))).scalars().all()
+    )
+
+
+def _variant_cards(cards: list[Card]) -> dict[str, Card]:
+    out = {}
+    for c in cards:
+        pid = str(c.source_data.get("post_id", ""))
+        if pid.startswith(VARIANT_POST_ID_PREFIX):
+            out[pid[len(VARIANT_POST_ID_PREFIX) :]] = c
+    return out
+
+
+async def test_seed_into_adds_reply_cards_for_the_is_reply_branch(session):
+    """CardDetailsModal's isReply branch needs cards with thread_root_id set:
+    one plain reply for the thread-centring case, plus the channel-context
+    variants that are saved on a reply. Every other card leaves it None."""
+    await _seed_into(session)
+    cards = await _primary_cards(session)
+
+    replies = [c for c in cards if c.source_data.get("thread_root_id")]
+    variants = _variant_cards(cards)
+    plain = [c for c in replies if c not in variants.values()]
+
+    assert len(plain) == 1
+    assert plain[0].track == "inbox"
+    assert plain[0].source_data["reply_count"] == 0
+    assert "thread" in plain[0].source_data["message"].lower()
+    assert {slug for slug, c in variants.items() if c in replies} == {
+        slug for slug, (_, saved_pos) in CONTEXT_VARIANTS.items() if saved_pos
+    }
+
+
+async def test_seed_into_adds_one_card_per_channel_context_variant(session):
+    await _seed_into(session)
+    variants = _variant_cards(await _primary_cards(session))
+
+    assert set(variants) == set(CONTEXT_VARIANTS)
+    assert all(c.track == "inbox" for c in variants.values())
+    # contextAvailable is Boolean(channel_id): without one there is no panel to try.
+    assert all(c.source_data["channel_id"] for c in variants.values())
+
+
+@pytest.mark.parametrize("slug", list(CONTEXT_VARIANTS))
+async def test_a_variant_cards_text_names_the_thread_the_mock_serves(session, slug):
+    """The card labels its own case, so a count in the text that the panel does
+    not draw is worse than no test data: the tester trusts the label."""
+    await _seed_into(session)
+    card = _variant_cards(await _primary_cards(session))[slug]
+    sd = card.source_data
+
+    client = DevMockMattermostClient(sd["message"], sd.get("thread_root_id"))
+    thread = await client.get_thread(sd["post_id"])
+    replies = [pid for pid in thread["order"] if pid != thread["order"][0]]
+    folded = len([pid for pid in replies if pid != sd["post_id"]])
+
+    assert sd["message"].startswith("**Variant ")
+    if folded:
+        noun = "antwoord" if folded == 1 else "antwoorden"
+        assert f"{folded} " in sd["message"]
+        assert noun in sd["message"]
+    else:
+        assert "geen rij" in sd["message"] or "geen thread" in sd["message"]
 
 
 async def test_seed_into_idempotent(session):
