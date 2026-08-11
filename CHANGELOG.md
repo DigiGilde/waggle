@@ -98,6 +98,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- A rate-limited response now carries `Retry-After` and `X-RateLimit-*`, so a
+  client can wait the right number of seconds instead of parsing the window out
+  of the error text, and can slow down before it is refused at all.
 - The API reference now lives at `/api/docs`, where a deployment can actually
   reach it, renders without a CDN, and describes all 60 operations in eleven
   groups aimed at someone writing a client.

@@ -1,6 +1,8 @@
 """Middleware: Origin validation for mutating verbs + security headers."""
 
 import logging
+import math
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 
@@ -37,6 +39,46 @@ def make_request_context_middleware():
             structlog.contextvars.clear_contextvars()
 
     return request_context_middleware
+
+
+def make_rate_limit_headers_middleware(limiter):
+    """Publish the caller's remaining budget on every rate-limited response.
+
+    `Retry-After` turns a 429 into something a client can act on without
+    parsing the prose in the body, and `X-RateLimit-Remaining` lets it slow
+    down before being refused at all.
+
+    Written here rather than switched on in slowapi (`headers_enabled=True`)
+    because slowapi injects from inside the `@limiter.limit` wrapper, where the
+    handler's return value is still a model, not a Response. It then reaches for
+    a `response: Response` parameter on the handler and raises when there is
+    none - so that flag would 500 every limited route that returns a model, and
+    silently oblige the next one to add a parameter it has no other use for.
+    A middleware sees the finished Response, and both paths pass through it:
+    exception handlers run further in, so the 429 comes back out through here.
+    """
+
+    async def rate_limit_headers_middleware(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        # Set by slowapi's check, before it raises - so it is present on a
+        # refusal too. Absent entirely on a route that carries no limit.
+        current_limit = getattr(request.state, "view_rate_limit", None)
+        if current_limit is None:
+            return response
+        item, keys = current_limit
+        reset_at, remaining = limiter.limiter.get_window_stats(item, *keys)
+        response.headers["X-RateLimit-Limit"] = str(item.amount)
+        response.headers["X-RateLimit-Remaining"] = str(remaining)
+        response.headers["X-RateLimit-Reset"] = str(int(reset_at))
+        if response.status_code == 429:
+            # Rounded up: truncating 0.4s left to "0" invites an immediate
+            # retry that is refused again.
+            response.headers["Retry-After"] = str(max(0, math.ceil(reset_at - time.time())))
+        return response
+
+    return rate_limit_headers_middleware
 
 
 MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}

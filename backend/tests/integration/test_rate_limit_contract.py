@@ -131,6 +131,8 @@ async def test_refused_request_matches_the_declaration(logged_in_client) -> None
     assert refused is not None, "the 60/minute limit did not fire"
     assert refused.headers["content-type"] == "application/json"
     assert refused.json() == {"error": "Rate limit exceeded: 60 per 1 minute"}
-    # Declared as absent. A slowapi upgrade that starts sending one should
-    # update the description here rather than pass unnoticed.
-    assert "retry-after" not in refused.headers
+    # The headers the 429 declares are the headers it sends. What they mean and
+    # where they come from is test_rate_limit_headers.py's subject.
+    declared = RATE_LIMITED[429]["headers"]
+    for name in declared:
+        assert name.lower() in refused.headers, dict(refused.headers)

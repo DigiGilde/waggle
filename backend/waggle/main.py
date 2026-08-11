@@ -33,7 +33,11 @@ from .api import (
     sync,
 )
 from .api.docs import API_DESCRIPTION, OPENAPI_TAGS, OPENAPI_URL, register_docs
-from .api.middleware import make_origin_middleware, make_request_context_middleware
+from .api.middleware import (
+    make_origin_middleware,
+    make_rate_limit_headers_middleware,
+    make_request_context_middleware,
+)
 from .config import API_URL_PREFIX, get_settings
 from .logging_config import configure_logging
 from .sync_runner import lifespan
@@ -180,6 +184,10 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             settings.allowed_origins_list,
             is_production=settings.environment == "production",
         ),
+    )
+
+    app.add_middleware(
+        BaseHTTPMiddleware, dispatch=make_rate_limit_headers_middleware(auth.limiter)
     )
 
     # Added last = outermost: the request_id is bound before any other
