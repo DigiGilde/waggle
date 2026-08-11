@@ -17,6 +17,7 @@ export type {
   CardAttachment,
   CardSource,
   CardTrack,
+  ChannelContextResponse,
   ChannelType,
   DevUser,
   DraftList,

@@ -1,5 +1,6 @@
-import { computed } from 'vue';
+import { computed, type Ref } from 'vue';
 import {
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -12,6 +13,7 @@ import {
   type Card,
   type CardList,
   type CardTrack,
+  type ChannelContextResponse,
   type MeResponse,
   type Settings,
   type ThreadResponse,
@@ -26,6 +28,7 @@ export const qk = {
   accounts: ['accounts'] as const,
   settings: ['settings'] as const,
   thread: (cardId: string) => ['thread', cardId] as const,
+  context: (cardId: string) => ['mm-context', cardId] as const,
 };
 
 export type { MeResponse };
@@ -397,6 +400,37 @@ export function useThread(cardId: string, enabled: boolean): UseQueryReturnType<
   });
 }
 
+type ContextPageParam = { dir: 'initial' } | { dir: 'before' | 'after'; cursor: string };
+
+function contextUrl(cardId: string, param: ContextPageParam): string {
+  if (param.dir === 'initial') return `/api/mm/context/${cardId}`;
+  return `/api/mm/context/${cardId}?${param.dir}_id=${encodeURIComponent(param.cursor)}`;
+}
+
+export function useChannelContext(cardId: string, enabled: Ref<boolean>) {
+  return useInfiniteQuery({
+    queryKey: qk.context(cardId),
+    initialPageParam: { dir: 'initial' } as ContextPageParam,
+    queryFn: ({ pageParam }) =>
+      api.get<ChannelContextResponse>(contextUrl(cardId, pageParam)),
+    getPreviousPageParam: (first: ChannelContextResponse): ContextPageParam | undefined =>
+      first.has_more_before && first.oldest_post_id
+        ? { dir: 'before', cursor: first.oldest_post_id }
+        : undefined,
+    getNextPageParam: (last: ChannelContextResponse): ContextPageParam | undefined =>
+      last.has_more_after && last.newest_post_id
+        ? { dir: 'after', cursor: last.newest_post_id }
+        : undefined,
+    enabled,
+    // Never refetch on its own: a full refetch replays the chain forward from
+    // pages[0], and a before-page cannot name its forward cursor, so every page
+    // after it is dropped. See the truncation test in hooks.test.ts.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    gcTime: Infinity,
+  });
+}
+
 export function useTriggerSync() {
   const qc = useQueryClient();
   return useMutation({
@@ -494,6 +528,9 @@ export function useAddReaction() {
       }
       return r.json();
     },
+    // Thread only, never qk.context: a thread is one page, so refetching it is
+    // safe, while replaying the context chain drops every page after a
+    // before-page.
     onSettled: (_d, _e, input) => {
       qc.invalidateQueries({ queryKey: qk.thread(input.cardId) });
     },
@@ -513,6 +550,7 @@ export function useRemoveReaction() {
         throw new Error(body?.detail ?? `HTTP ${r.status}`);
       }
     },
+    // Thread only, never qk.context - see useAddReaction.
     onSettled: (_d, _e, input) => {
       qc.invalidateQueries({ queryKey: qk.thread(input.cardId) });
     },

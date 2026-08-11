@@ -1,0 +1,84 @@
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import { mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+
+import MessageItem from './MessageItem.vue';
+import type { ThreadMessage } from '../../types/api';
+
+function msg(over: Partial<ThreadMessage> = {}): ThreadMessage {
+  return {
+    post_id: 'p-1',
+    author_id: 'u-1',
+    author_username: 'noor',
+    author_display_name: 'Noor Visser',
+    message: 'hallo **wereld**',
+    posted_at: '2026-07-14T08:06:00+00:00',
+    is_root: false,
+    is_saved: false,
+    attachments: [],
+    reactions: [],
+    ...over,
+  };
+}
+
+function mountItem(over: Partial<ThreadMessage> = {}, indented = false) {
+  return mount(MessageItem, {
+    props: {
+      msg: msg(over),
+      cardId: 'card-1',
+      accountId: 'acct-1',
+      mentions: {},
+      currentUser: null,
+      indented,
+    },
+    global: {
+      // MessageItem always renders ReactionBar, whose mutations call
+      // useQueryClient() at setup time.
+      plugins: [VueQueryPlugin],
+    },
+  });
+}
+
+describe('MessageItem', () => {
+  it('renders the author and the markdown body', () => {
+    const w = mountItem();
+    expect(w.text()).toContain('Noor Visser');
+    expect(w.html()).toContain('<strong>wereld</strong>');
+  });
+
+  it('marks the saved message so consumers can scroll to it', () => {
+    expect(mountItem({ is_saved: true }).attributes('data-saved')).toBe('true');
+    expect(mountItem({ is_saved: false }).attributes('data-saved')).toBeUndefined();
+  });
+
+  it('falls back to the username when there is no display name', () => {
+    expect(mountItem({ author_display_name: '' }).text()).toContain('noor');
+  });
+
+  it('renders a file chip for a non-image attachment', () => {
+    const w = mountItem({
+      attachments: [
+        { id: 'f-1', name: 'notulen.pdf', mime_type: 'application/pdf' },
+      ],
+    });
+    expect(w.text()).toContain('notulen.pdf');
+  });
+
+  it('emits openImage with the file URL and name when a thumbnail is clicked', async () => {
+    const w = mountItem({
+      attachments: [{ id: 'f-1', name: 'plaatje.png', mime_type: 'image/png' }],
+    });
+    await w.find('[aria-label="Afbeelding plaatje.png vergroten"]').trigger('click');
+    expect(w.emitted('openImage')?.[0]).toEqual([
+      '/api/mm/file/f-1?account_id=acct-1',
+      'plaatje.png',
+    ]);
+  });
+
+  it('applies the reply-indent class only when indented', () => {
+    const plain = mountItem();
+    const indented = mountItem({}, true);
+    const extra = indented.classes().filter((c) => !plain.classes().includes(c));
+    expect(extra).toHaveLength(1);
+  });
+});

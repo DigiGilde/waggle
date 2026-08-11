@@ -1,11 +1,20 @@
-import { defineComponent, h } from 'vue';
+import { defineComponent, h, ref } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, api } from './client';
-import type { Card, CardList, Settings } from '../types/api';
-import { qk, useCancelCleanup, useMarkHintSeen, usePatchCard, useUpdateNotes } from './hooks';
+import type { Card, CardList, ChannelContextResponse, Settings } from '../types/api';
+import {
+  qk,
+  useAddReaction,
+  useCancelCleanup,
+  useChannelContext,
+  useMarkHintSeen,
+  usePatchCard,
+  useRemoveReaction,
+  useUpdateNotes,
+} from './hooks';
 
 function makeCard(overrides: Partial<Card> = {}): Card {
   return {
@@ -343,5 +352,132 @@ describe('useMarkHintSeen - optimistic update', () => {
     expect(qc.getQueryData<Settings>(qk.settings)?.hints_seen).toContain('hint.token.v1');
     await flushPromises();
     expect(api.post).toHaveBeenCalledWith('/api/settings/hints-seen', { key: 'hint.token.v1' });
+  });
+});
+
+function makeContextPage(
+  ids: string[],
+  overrides: Partial<ChannelContextResponse> = {},
+): ChannelContextResponse {
+  return {
+    messages: ids.map((id) => ({
+      post_id: id,
+      author_id: 'u1',
+      author_username: 'sam',
+      author_display_name: 'Sam',
+      message: id,
+      posted_at: '2026-08-07T12:00:00Z',
+      is_root: false,
+      is_saved: id === 'm5',
+      reactions: [],
+    })),
+    saved_post_id: 'm5',
+    has_more_before: null,
+    has_more_after: null,
+    oldest_post_id: ids[0] ?? null,
+    newest_post_id: ids[ids.length - 1] ?? null,
+    ...overrides,
+  };
+}
+
+describe('useChannelContext - a full refetch truncates the page chain', () => {
+  let qc: QueryClient;
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // This is why useChannelContext sets staleTime: Infinity and
+  // refetchOnWindowFocus: false, and why the reaction mutations must not
+  // invalidate qk.context. TanStack refetches an infinite query by replaying
+  // the chain forward from pages[0]; after "load older", pages[0] is a
+  // before-page whose has_more_after is null (the backend reports only the
+  // direction it queried), so the replay stops and every later page - including
+  // the one holding the saved post - is dropped.
+  it('drops every page after a before-page, saved post included', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(new Response(
+        JSON.stringify(
+          url.includes('before_id=m3')
+            ? makeContextPage(['m1', 'm2'], { has_more_before: false })
+            : makeContextPage(['m3', 'm5', 'm7'], {
+                has_more_before: true,
+                has_more_after: false,
+              }),
+        ),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )),
+    );
+
+    const q = withQueryClient(() => useChannelContext('card-1', ref(true)), qc);
+    await flushPromises();
+
+    const pageIds = () =>
+      q.data.value?.pages.map((p) => p.messages.map((m) => m.post_id));
+
+    expect(pageIds()).toEqual([['m3', 'm5', 'm7']]);
+
+    await q.fetchPreviousPage();
+    await flushPromises();
+    expect(pageIds()).toEqual([['m1', 'm2'], ['m3', 'm5', 'm7']]);
+
+    await q.refetch();
+    await flushPromises();
+    expect(pageIds()).toEqual([['m1', 'm2']]);
+    expect(pageIds()?.flat()).not.toContain('m5');
+
+    // The before-page really was requested via the before_id cursor.
+    expect(fetchMock.mock.calls.map((c) => c[0])).toContain(
+      '/api/mm/context/card-1?before_id=m3',
+    );
+  });
+});
+
+describe('reaction mutations - invalidation scope', () => {
+  let qc: QueryClient;
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // Guard for the truncation above: invalidating qk.context would refetch the
+  // context query and collapse it to a single before-page. isStaleByTime()
+  // returns true on isInvalidated before it ever consults staleTime, so
+  // staleTime: Infinity does not cover this on its own.
+  it.each([
+    ['useAddReaction', useAddReaction],
+    ['useRemoveReaction', useRemoveReaction],
+  ])('%s invalidates the thread key but not the context key', async (_name, hook) => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({}), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }));
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    const result = withQueryClient(() => hook(), qc);
+    await result.mutateAsync({ cardId: 'c1', postId: 'p1', emoji: 'tada' });
+    await flushPromises();
+
+    const invalidatedKeys = invalidateSpy.mock.calls.map((c) => c[0]?.queryKey);
+    expect(invalidatedKeys).toContainEqual(qk.thread('c1'));
+    expect(invalidatedKeys).not.toContainEqual(qk.context('c1'));
   });
 });
