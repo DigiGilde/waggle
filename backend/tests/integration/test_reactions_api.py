@@ -43,14 +43,8 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     return acct
 
 
-def _mock_thread(post_ids: list[str]):
-    return {
-        "order": post_ids,
-        "posts": {
-            pid: {"id": pid, "root_id": post_ids[0] if pid != post_ids[0] else ""}
-            for pid in post_ids
-        },
-    }
+def _mock_post(channel_id: str = "chan-1"):
+    return {"id": "p-2", "channel_id": channel_id, "user_id": "u-a", "message": "x"}
 
 
 @pytest.mark.asyncio
@@ -61,8 +55,8 @@ async def test_add_reaction_happy_path(
     card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.reactions.MattermostClient.get_thread",
-        AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-1")),
         raising=True,
     )
     monkeypatch.setattr(
@@ -86,24 +80,87 @@ async def test_add_reaction_happy_path(
 
 
 @pytest.mark.asyncio
-async def test_add_reaction_on_post_outside_thread_returns_403(
-    logged_in_client: AsyncClient,
-    session,
-    user_id,
-    monkeypatch,
+async def test_add_reaction_on_post_in_another_channel_returns_403(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.reactions.MattermostClient.get_thread",
-        AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-elsewhere")),
         raising=True,
     )
 
     r = await logged_in_client.post(
-        f"/api/cards/{card.id}/reactions/p-elsewhere",
-        json={"emoji": "thumbsup"},
+        f"/api/cards/{card.id}/reactions/p-2", json={"emoji": "thumbsup"}
     )
+
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_remove_reaction_on_post_in_another_channel_returns_403(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
+    monkeypatch.setattr(
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-elsewhere")),
+        raising=True,
+    )
+
+    r = await logged_in_client.delete(f"/api/cards/{card.id}/reactions/p-2/thumbsup")
+
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_add_reaction_when_card_has_no_channel_id_returns_403(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    card = Card(
+        user_id=user_id,
+        account_id=acct.id,
+        source="mattermost",
+        source_id="p-1",
+        track="inbox",
+        position=100,
+        source_data={},
+    )
+    session.add(card)
+    await session.commit()
+    await session.refresh(card)
+    monkeypatch.setattr(
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-1")),
+        raising=True,
+    )
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reactions/p-2", json={"emoji": "thumbsup"}
+    )
+
+    assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_add_reaction_on_deleted_post_returns_403(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
+    monkeypatch.setattr(
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value={}),
+        raising=True,
+    )
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reactions/p-2", json={"emoji": "thumbsup"}
+    )
+
     assert r.status_code == 403
 
 
@@ -112,8 +169,8 @@ async def test_remove_reaction(logged_in_client: AsyncClient, session, user_id, 
     acct = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
-        "waggle.api.reactions.MattermostClient.get_thread",
-        AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-1")),
         raising=True,
     )
     monkeypatch.setattr(

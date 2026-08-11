@@ -53,14 +53,8 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     return acct
 
 
-def _mock_thread(post_ids: list[str]) -> dict:
-    return {
-        "order": post_ids,
-        "posts": {
-            pid: {"id": pid, "root_id": post_ids[0] if pid != post_ids[0] else ""}
-            for pid in post_ids
-        },
-    }
+def _mock_post(channel_id: str = "chan-1") -> dict:
+    return {"id": "p-2", "channel_id": channel_id, "user_id": "u-a", "message": "x"}
 
 
 # ---------------------------------------------------------------------------
@@ -165,8 +159,8 @@ async def test_add_reaction_wraps_token_invalid_in_401(
     card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.reactions.MattermostClient.get_thread",
-        AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-1")),
         raising=True,
     )
     monkeypatch.setattr(
@@ -195,8 +189,8 @@ async def test_remove_reaction_wraps_token_invalid_in_401(
     card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
-        "waggle.api.reactions.MattermostClient.get_thread",
-        AsyncMock(return_value=_mock_thread(["p-1", "p-2"])),
+        "waggle.api.reactions.MattermostClient.get_post",
+        AsyncMock(return_value=_mock_post("chan-1")),
         raising=True,
     )
     monkeypatch.setattr(

@@ -1,4 +1,4 @@
-"""Reactions-endpoints: add/remove emoji reactions on Mattermost posts in card threads."""
+"""Reactions-endpoints: add/remove emoji reactions on Mattermost posts in a card's channel."""
 
 from __future__ import annotations
 
@@ -35,14 +35,19 @@ class AddReactionResponse(BaseModel):
     emoji: str
 
 
-async def _assert_post_in_card_thread(
-    mm: MattermostClient, card_source_id: str, post_id: str
-) -> None:
-    """Fetch the thread and verify post_id is a member. Raise 403 otherwise."""
-    thread = await mm.get_thread(card_source_id)
-    order: list[str] = thread.get("order") or []
-    if post_id not in order:
-        raise HTTPException(status_code=403, detail="post is not part of this card's thread")
+async def _assert_post_in_card_channel(mm: MattermostClient, card: Card, post_id: str) -> None:
+    """Verify post_id lives in the card's channel. Raise 403 otherwise.
+
+    Channel scope rather than thread scope: the context view renders posts
+    around the saved one, and a thread never crosses channels, so this covers
+    both cases with one lookup.
+    """
+    channel_id = (card.source_data or {}).get("channel_id")
+    if not channel_id:
+        raise HTTPException(status_code=403, detail="card has no channel")
+    post = await mm.get_post(post_id)
+    if not post or post.get("channel_id") != channel_id:
+        raise HTTPException(status_code=403, detail="post is not in this card's channel")
 
 
 async def _load_mm_card_or_404(
@@ -82,7 +87,7 @@ async def add_reaction(
         )
     card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
     mm = await get_mm_client_for_card(session, settings, waggle_user.id, card.account_id)
-    await _assert_post_in_card_thread(mm, card.source_id, post_id)
+    await _assert_post_in_card_channel(mm, card, post_id)
     user = await mm.verify_token()
 
     try:
@@ -117,7 +122,7 @@ async def remove_reaction(
         )
     card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
     mm = await get_mm_client_for_card(session, settings, waggle_user.id, card.account_id)
-    await _assert_post_in_card_thread(mm, card.source_id, post_id)
+    await _assert_post_in_card_channel(mm, card, post_id)
     user = await mm.verify_token()
 
     try:

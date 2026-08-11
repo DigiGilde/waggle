@@ -4,7 +4,7 @@ Covers: api/accounts (existing-account branch, unknown provider, verify-token
 generic exception, delete unknown provider), api/mm_thread (defensive type
 guards, error paths), api/mm_avatar (token-invalid, 404, non-image content,
 file proxy with custom filename + non-inline mime), api/reactions (dry-run
-503, post-not-in-thread 403, MM token invalid path), api/me leftover branch,
+503, post-outside-channel 403, MM token invalid path), api/me leftover branch,
 api/auth final line, main.py SPA fallback, db.py engine memoization.
 """
 
@@ -830,7 +830,7 @@ def test_sanitize_filename_strips_path_traversal_chars() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Reactions API: dry-run + post-not-in-thread + token-invalid
+# Reactions API: dry-run + post-outside-channel + token-invalid
 # ---------------------------------------------------------------------------
 
 
@@ -897,7 +897,7 @@ async def test_remove_reaction_blocks_in_dry_run_mode(
         get_settings.cache_clear()
 
 
-async def test_add_reaction_rejects_post_not_in_thread(
+async def test_add_reaction_rejects_post_in_different_channel(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
     from waggle.integrations import mattermost as mm
@@ -910,15 +910,15 @@ async def test_add_reaction_rejects_post_not_in_thread(
         source_id="root-1",
         track="inbox",
         position=100,
-        source_data={"post_id": "root-1"},
+        source_data={"channel_id": "chan-1"},
     )
     session.add(card)
     await session.commit()
 
-    async def fake_get_thread(self, post_id):
-        return {"order": ["root-1"]}  # the requested 'evil' is NOT in thread
+    async def fake_get_post(self, post_id):
+        return {"id": "evil", "channel_id": "chan-elsewhere"}
 
-    monkeypatch.setattr(mm.MattermostClient, "get_thread", fake_get_thread)
+    monkeypatch.setattr(mm.MattermostClient, "get_post", fake_get_post)
     r = await logged_in_client.post(
         f"/api/cards/{card.id}/reactions/evil",
         json={"emoji": "tada"},
@@ -940,13 +940,13 @@ async def test_add_reaction_token_invalid_returns_401(
         source_id="root-1",
         track="inbox",
         position=100,
-        source_data={"post_id": "root-1"},
+        source_data={"channel_id": "chan-1"},
     )
     session.add(card)
     await session.commit()
 
-    async def fake_get_thread(self, post_id):
-        return {"order": ["root-1"]}
+    async def fake_get_post(self, post_id):
+        return {"id": "root-1", "channel_id": "chan-1"}
 
     async def fake_verify(self):
         return MMUser(id="me", username="me", display_name="Me")
@@ -954,7 +954,7 @@ async def test_add_reaction_token_invalid_returns_401(
     async def bad_add(self, *, user_id, post_id, emoji_name):
         raise MattermostTokenInvalidError("expired")
 
-    monkeypatch.setattr(mm.MattermostClient, "get_thread", fake_get_thread)
+    monkeypatch.setattr(mm.MattermostClient, "get_post", fake_get_post)
     monkeypatch.setattr(mm.MattermostClient, "verify_token", fake_verify)
     monkeypatch.setattr(mm.MattermostClient, "add_reaction", bad_add)
     r = await logged_in_client.post(
@@ -978,13 +978,13 @@ async def test_remove_reaction_token_invalid_returns_401(
         source_id="root-1",
         track="inbox",
         position=100,
-        source_data={"post_id": "root-1"},
+        source_data={"channel_id": "chan-1"},
     )
     session.add(card)
     await session.commit()
 
-    async def fake_get_thread(self, post_id):
-        return {"order": ["root-1"]}
+    async def fake_get_post(self, post_id):
+        return {"id": "root-1", "channel_id": "chan-1"}
 
     async def fake_verify(self):
         return MMUser(id="me", username="me", display_name="Me")
@@ -992,7 +992,7 @@ async def test_remove_reaction_token_invalid_returns_401(
     async def bad_remove(self, *, user_id, post_id, emoji_name):
         raise MattermostTokenInvalidError("expired")
 
-    monkeypatch.setattr(mm.MattermostClient, "get_thread", fake_get_thread)
+    monkeypatch.setattr(mm.MattermostClient, "get_post", fake_get_post)
     monkeypatch.setattr(mm.MattermostClient, "verify_token", fake_verify)
     monkeypatch.setattr(mm.MattermostClient, "remove_reaction", bad_remove)
     r = await logged_in_client.delete(f"/api/cards/{card.id}/reactions/root-1/tada")
