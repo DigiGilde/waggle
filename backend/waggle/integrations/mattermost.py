@@ -331,7 +331,7 @@ class MattermostClient:
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             r.raise_for_status()
-            data = r.json() or {}
+            data = r.json()
             if not isinstance(data, dict):
                 return {"order": [], "posts": {}}
             return data
@@ -348,7 +348,7 @@ class MattermostClient:
             if r.status_code == 404:
                 return {}
             r.raise_for_status()
-            data = r.json() or {}
+            data = r.json()
             return data if isinstance(data, dict) else {}
 
     async def get_channel_posts(

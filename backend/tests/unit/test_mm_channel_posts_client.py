@@ -83,6 +83,14 @@ async def test_get_post_returns_empty_dict_on_404():
 
 
 @pytest.mark.asyncio
+async def test_get_post_returns_empty_dict_on_non_dict_body():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[])
+
+    assert await _client(handler).get_post("p1") == {}
+
+
+@pytest.mark.asyncio
 async def test_get_post_raises_on_401():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={})

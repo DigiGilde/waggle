@@ -269,6 +269,16 @@ async def test_get_thread_returns_empty_skeleton_for_non_dict() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_thread_returns_empty_skeleton_for_empty_list_body() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[])
+
+    client = _make_client(handler)
+    data = await client.get_thread("p1")
+    assert data == {"order": [], "posts": {}}
+
+
+@pytest.mark.asyncio
 async def test_get_thread_raises_on_401() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={})

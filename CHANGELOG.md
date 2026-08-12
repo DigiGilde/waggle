@@ -29,6 +29,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   dozen moves into the same spot. Positions were only ever redistributed when a
   card changed list, so the gaps ran out and never grew back.
 
+### Under the hood
+
+- The Mattermost client now handles an unexpected response body the same way in
+  `get_thread`, `get_post` and `get_channel_posts`. The first two coerced before
+  they checked, which made the empty-thread branch unreachable.
+
 ## [v2026.8.11]
 
 ### Channel context around a saved message
