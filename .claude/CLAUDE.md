@@ -297,6 +297,12 @@ Two things the skill does not cover, because they are about our code:
   line on `body` is load-bearing for exactly the same reason the `font` line is
   (see "Two rules that look deletable and are not").
 
+  **A dialog is the one exception.** `nldd-window` and `nldd-modal-dialog` hold
+  a native `<dialog>`, whose UA `color: CanvasText` beats the inherited token,
+  so `nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it - a
+  third load-bearing rule that reads like the dead CSS above. The font is
+  unaffected. Both are asserted in `document-typography.spec.ts`.
+
   Reach for `--semantics-content-secondary-color` only for text that labels other
   text: timestamps, counts, channel and author names, file sub-labels. Not for a
   sentence the user reads. A greyed-out warning is the bug this rule exists to

@@ -125,9 +125,6 @@ function fileUrl(id: string): string {
   border-radius: var(--primitives-corner-radius-sm);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid transparent;
-  /* Not inherited here: nldd-window's shadow root is a real <dialog>, so the UA's
-     color: CanvasText cuts the document colour off above this row. */
-  color: var(--semantics-content-color);
 }
 
 .messageSaved {

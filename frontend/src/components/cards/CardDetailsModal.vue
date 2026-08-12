@@ -646,7 +646,6 @@ watch(
   /* Reading measure: prose stops at NLDD's 720px even when the card is wider. */
   max-width: var(--reading-measure);
   line-height: var(--primitives-line-height-snug);
-  color: var(--semantics-content-color);
   word-wrap: break-word;
   /* List-card reading column: content width minus card chrome, so the message wraps like the list. */
   max-width: calc(var(--content-max-width) - 2 * var(--primitives-space-40));

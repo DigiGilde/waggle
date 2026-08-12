@@ -29,6 +29,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   dozen moves into the same spot. Positions were only ever redistributed when a
   card changed list, so the gaps ran out and never grew back.
 
+### Fixed
+
+- Text in a dialog is the content colour again instead of pure black or white.
+  A native `<dialog>` carries the UA's `color: CanvasText`, which cut the
+  document colour off above every overlay.
+
 ### Under the hood
 
 - The Mattermost client now handles an unexpected response body the same way in

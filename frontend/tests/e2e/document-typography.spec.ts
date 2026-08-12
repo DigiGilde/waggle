@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/stack';
+import { login } from './fixtures/login';
 
 /**
  * The document font comes from one `body` rule in base.css, fed by a chain of
@@ -55,5 +56,29 @@ test.describe('Document typography', () => {
     // Positive control: without this the assertion above would also pass on a
     // page that loaded no stylesheets at all.
     expect(families.join(' ')).toContain('JetBrains Mono');
+  });
+
+  test('text inside a dialog keeps the content colour and the document font', async ({ page }) => {
+    await login(page);
+    await page.keyboard.press('?');
+
+    const label = page.getByText('Laatste statuswijziging ongedaan maken');
+    await expect(label).toBeVisible();
+
+    const [inDialog, onBody] = await Promise.all([
+      label.evaluate((el) => {
+        const style = getComputedStyle(el);
+        return { color: style.color, fontFamily: style.fontFamily, fontSize: style.fontSize };
+      }),
+      page.evaluate(() => {
+        const style = getComputedStyle(document.body);
+        return { color: style.color, fontFamily: style.fontFamily, fontSize: style.fontSize };
+      }),
+    ]);
+
+    // The UA declares `color: CanvasText` on a dialog, which beat the inherited
+    // token and put every overlay on pure black/white.
+    expect(inDialog).toEqual(onBody);
+    expect(inDialog.color).not.toBe('rgb(0, 0, 0)');
   });
 });

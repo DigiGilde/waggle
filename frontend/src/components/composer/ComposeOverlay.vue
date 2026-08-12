@@ -710,7 +710,6 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
 }
 
 .fieldLabel {
-  color: var(--semantics-content-color);
   font-weight: var(--primitives-font-weight-body-medium);
 }
 

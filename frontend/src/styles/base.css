@@ -10,6 +10,15 @@ body {
 }
 
 
+/* Both hold a native <dialog> in their shadow root, and slotted content inherits
+   through it. The UA gives that dialog `color: CanvasText`, which beats the
+   inherited colour above - without this, dialog text is pure black or white. */
+nldd-window > *,
+nldd-modal-dialog > * {
+  color: var(--semantics-content-color);
+}
+
+
 #root {
   display: flex;
   flex-direction: column;
