@@ -166,8 +166,8 @@ jobs:
 
       - name: Pytest (Postgres, parallel) with 100% coverage gate
         # fail_under=100 lives in pyproject.toml [tool.coverage.report].
-        # Each xdist worker owns a test_gwN schema (tests/conftest.py), so
-        # parallel runs do not see each other's tables.
+        # Each checkout-and-xdist-worker pair owns its own schema
+        # (tests/conftest.py), so parallel runs do not see each other's tables.
         #
         # `auto` reads the host's core count, not the job slot's, and the runner
         # shares that host between concurrent jobs.

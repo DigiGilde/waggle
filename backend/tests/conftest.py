@@ -3,11 +3,14 @@
 import asyncio
 import base64
 import contextlib
+import hashlib
 import os
+import re
 import secrets
 import tempfile
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -19,15 +22,30 @@ os.environ.setdefault(
     "WAGGLE_SECRET_KEY",
     base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("="),
 )
-# Tests run on Postgres only. A schema per xdist worker keeps parallel runs
-# isolated and puts both the request-path engine and Alembic on a non-public
-# search_path, which is what a deployment setting DATABASE_SCHEMA gets.
+# Tests run on Postgres only. A schema per checkout per xdist worker keeps
+# parallel runs isolated and puts both the request-path engine and Alembic on a
+# non-public search_path, which is what a deployment setting DATABASE_SCHEMA gets.
 _DEFAULT_TEST_DSN = "postgresql+asyncpg://waggle:waggle@localhost:5432/waggle"
 os.environ.setdefault("WAGGLE_DATABASE_URL", _DEFAULT_TEST_DSN)
 
 
+def schema_name_for(root: Path, worker: str) -> str:
+    """Schema name for a checkout at `root` running under xdist `worker`.
+
+    The path digest is what keeps two worktrees apart: they share the default
+    DSN and often the same directory name, and the session fixture ends in
+    DROP SCHEMA CASCADE.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "_", root.name.lower()).strip("_")[:20]
+    digest = hashlib.sha256(str(root).encode()).hexdigest()[:8]
+    return f"test_{slug}_{digest}_{worker}" if slug else f"test_{digest}_{worker}"
+
+
+_CHECKOUT_ROOT = Path(__file__).resolve().parents[2]
+
+
 def test_schema_name() -> str:
-    return f"test_{os.environ.get('PYTEST_XDIST_WORKER', 'gw0')}"
+    return schema_name_for(_CHECKOUT_ROOT, os.environ.get("PYTEST_XDIST_WORKER", "gw0"))
 
 
 os.environ["DATABASE_SCHEMA"] = test_schema_name()

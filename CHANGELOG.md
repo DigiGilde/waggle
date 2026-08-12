@@ -43,6 +43,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - CI downloads the pinned uv and trivy binaries with `--fail` and three retries.
   Without `--fail` an HTTP error was written to the tarball and reported as a
   checksum mismatch, so a rate-limited download looked like a tampered binary.
+- The test schema is now keyed on the checkout as well as the xdist worker, so
+  two worktrees running the suite against the same database no longer drop each
+  other's tables mid-run.
 
 ## [v2026.8.11]
 
