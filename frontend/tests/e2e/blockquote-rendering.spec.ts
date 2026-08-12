@@ -114,14 +114,17 @@ test('blockquote in card body and notes renders with left border', async ({ page
     // user has to reveal it via the action button in CardActions.
     await dialog.getByRole('button', { name: /toon mijn notities/i }).click();
     const notesSection = dialog.locator('section').filter({ hasText: 'Mijn notities' });
-    // Tiptap is a contenteditable; click its ProseMirror root then type.
-    const notesArea = notesSection.locator('.ProseMirror').first();
+    // The editor is a source editor, so a quote is a decorated line and not a
+    // <blockquote>; the bar is a pseudo-element in the line's left margin (see
+    // nldd/quoteBar.ts). Locators pierce the shadow root on their own.
+    const notesArea = notesSection.locator('waggle-text-editor .cm-content');
     await notesArea.click();
     await page.keyboard.type('> notitie quote');
-    const noteQuote = notesArea.locator('blockquote').first();
+    const noteQuote = notesSection.locator('waggle-text-editor .cm-line.cm-wg-quote').first();
     await expect(noteQuote).toBeVisible();
+    await expect(noteQuote).toHaveText(/notitie quote/);
     const noteBorder = await noteQuote.evaluate(
-      (el) => window.getComputedStyle(el).borderLeftWidth,
+      (el) => window.getComputedStyle(el, '::before').borderLeftWidth,
     );
     expect(noteBorder).not.toBe('0px');
   } finally {

@@ -344,7 +344,8 @@ frontend/src/
 │   ├── MmStatusBanner.vue   # App-wide token-status warning on Focus + ReadingList
 │   ├── cards/               # Card rendering, modal, thread view, helpers
 │   ├── attachments/         # AttachmentPreview, DraftBadge
-│   ├── composer/            # MarkdownEditor, ReplyComposer, EmojiPicker, ReactionBar
+│   ├── composer/            # MessageEditor, ReplyComposer, EmojiPicker, ReactionBar
+│   │   └── nldd/            # The nldd-text-editor subclass + its CodeMirror extensions
 │   ├── focus/               # Focus-view-specific parts
 │   ├── scheduling/          # SchedulePopover, QueuedSection, ScheduledStripModal
 │   ├── sections/            # SortableSection, ProblemsSection
@@ -704,6 +705,26 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   handler instead, and say in a comment why. Suspect this first when a test
   passes on re-run - a cold cache makes it far more likely, so
   `rm -rf node_modules/.vite` between runs is the way to reproduce.
+- **A misspelled prop *name* is silent; a wrong prop *value* is not.** Measured:
+  `rows="5"` where a number is wanted is `TS2322`, while `:notes-mark="true"` on
+  a component that declares `notesMarks` produces no diagnostic at all. The
+  difference is `strictTemplates`, which is off - and turning it on yields 142
+  errors today, nearly all `data-testid`, `slot`, `on*` and `id` rejected by
+  NLDD's generated Vue types, so it is a project, not a flag. Until then: a
+  *required* prop is checked (omitting it is `TS2345`), so make a prop required
+  when forgetting it is the failure you fear. Bundling two props that are only
+  useful together into one object gets you the same protection for the pair -
+  a missing key in an object literal is `TS2741`.
+- **`aria-*` never binds to a prop under vue-tsc.** It is in the compiler's
+  `htmlAttributes` list, so it is emitted raw and absorbed by the trailing index
+  signature. At runtime Vue still camelizes it onto the prop, so `aria-label`
+  *works* - it just type-checks identically whether you pass it or not, which is
+  how the reply composer shipped with no accessible name. Name such a prop after
+  the component's own attribute (`accessibleLabel`) instead.
+- **Vue's dev warnings do not surface in this vitest setup.** A probe component
+  mounted with a required prop missing prints no "Missing required prop". A
+  green run is therefore no evidence that props are being passed correctly;
+  `npm run typecheck` is.
 - **Props vs attributes on an `nldd-*` element**: Vue sets a *property* when the
   custom element defines one and falls back to `setAttribute` when it does not.
   The stubs in `src/test-setup.ts` are bare `HTMLElement`s, so a binding that
@@ -724,16 +745,16 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   chained locator: `page.locator('#id').locator('input').fill('...')`. The
   internal native `<input>` receives the input event; NLDD re-emits the value to
   the Vue handler.
-- **A Tiptap editor passed through Vue props = `toRaw()`**: an `Editor` that goes
-  into a child component as a prop (or via reactive state) gets proxied by Vue;
-  ProseMirror commands on it throw `RangeError: Applying a mismatched
-  transaction` (the proxy creates new identities for state objects). Keep it in a
-  `shallowRef` and `toRaw(props.editor)` before every `.chain()`/`.isActive`/
-  `.on()` call. See `FormatToolbar.vue` / `LinkBar.vue`.
-- **Tiptap input rules in Vitest**: `editor.commands.insertContent('...')` does
-  not fire input rules. Simulate real typing per character via
-  `view.someProp('handleTextInput', fn => fn(view, from, to, ch, deflt))` (see
-  `kaomoji.integration.test.ts` / `markdownLink.test.ts`).
+- **The editor element does not boot in happy-dom**: `<waggle-text-editor>` is a
+  custom element and needs `attachInternals`, which happy-dom lacks. Importing it
+  also re-registers the `nldd-*` tags `test-setup.ts` stubs, so a component test
+  that reaches it fails on `the name "nldd-icon" has already been used`. Mock
+  `nldd/NlddMarkdownEditor.vue` as a `<textarea>` (see `MessageEditor.test.ts`)
+  and test the editor logic against a bare CodeMirror `EditorState`/`EditorView`,
+  which happy-dom does run (`hideMarkers.test.ts`, `linkCommands.test.ts`).
+- **Keep the element in a `shallowRef`**: it is a web component, not reactive
+  data, and a Vue proxy around it hands CodeMirror new identities for its own
+  state objects.
 - **Restarting the preview backend**: the `:8090` preview runs without
   `--reload`. On backend code changes, kill and restart it explicitly, or you
   will get `{"error":"not found"}` on new endpoints.

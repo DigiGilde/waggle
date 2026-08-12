@@ -1,63 +1,95 @@
 <!--
-  The shared composer editor: MarkdownEditor + the formatting toolbar, link bar,
+  The shared composer editor: NlddMarkdownEditor + the formatting toolbar, link bar,
   emoji picker and (optionally) @-mention autocomplete, wired once so the reply
   composer and the new-message composer stay in step. Mentions are scoped by the
-  caller through `mentionFetch` (a card's channel, or the chosen target channel).
+  caller through `mentions` (a card's channel, or the chosen target channel).
 
-  Layout: editor on top, a `#between` slot (attachment chips, live regions), then
-  a footer row with the toolbar on the left and an `#actions` slot (the send
-  button) on the right. Ctrl/Cmd+K opens the link bar; Ctrl/Cmd+Enter emits
-  `submit`; Ctrl/Cmd+Shift+Enter emits `schedule` (opens the send button's
-  schedule popover); the paperclip emits `attach` so the caller drives its own
-  file input.
+  Ctrl/Cmd+K opens the link bar; Ctrl/Cmd+Enter emits `submit`;
+  Ctrl/Cmd+Shift+Enter emits `schedule` (opens the send button's schedule
+  popover); the paperclip runs `onAttach`, so the caller drives its own file input.
 -->
 <script setup lang="ts">
-import { shallowRef, watch } from 'vue';
-import type { Editor } from '@tiptap/core';
+import { nextTick, shallowRef, watch } from 'vue';
+import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 
-import MarkdownEditor from './MarkdownEditor.vue';
+import type { MentionSource } from '../../types/api';
+import NlddMarkdownEditor from './nldd/NlddMarkdownEditor.vue';
 import FormatToolbar from './FormatToolbar.vue';
 import LinkBar from './LinkBar.vue';
 import EmojiPicker from './EmojiPicker.vue';
-import { MentionSuggest, type MentionFetcher } from './extensions/mentionSuggest';
+import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
 
 const props = withDefaults(
   defineProps<{
     value: string;
+    /**
+     * Accessible name for the typing surface. Deliberately not `ariaLabel`:
+     * vue-tsc treats `aria-*` as a plain HTML attribute and never binds it to a
+     * prop, so an `ariaLabel` prop type-checks at every call site whether or not
+     * it is passed, and arrives as undefined.
+     */
+    accessibleLabel: string;
     placeholder?: string;
     disabled?: boolean;
-    /** Interactive task-lists + the todo toolbar button. */
-    tasks?: boolean;
-    /** @-mention candidate source; omit to disable mentions for this editor. */
-    mentionFetch?: MentionFetcher | null;
-    /** MM account, threaded to the mention autocomplete for candidate avatars. */
-    accountId?: string | null;
-    ariaLabel?: string;
+    /** Handles the paperclip; omit it and there is no attachment button. */
+    onAttach?: (() => void) | null;
     /**
-     * Minimum height of the typing surface, as a CSS length. The box grows with
-     * it and the toolbar stays right below the text; putting the height on the
-     * box instead leaves the slack under the toolbar.
+     * Enable `<u>` and `<mark>` and their toolbar buttons. Notes only: MM
+     * renders neither, so a message using them would change on send.
      */
-    minHeight?: string;
+    notesMarks?: boolean;
+    /** @-mention candidates; omit to disable mentions for this editor. */
+    mentions?: MentionSource | null;
+    /**
+     * Minimum visible lines, forwarded to the element's own `rows`. A height on
+     * the box instead leaves the slack under the toolbar.
+     */
+    rows?: number;
   }>(),
-  { disabled: false, tasks: false, mentionFetch: null, accountId: null, minHeight: '3rem' },
+  {
+    disabled: false,
+    onAttach: null,
+    notesMarks: false,
+    mentions: null,
+    rows: 2,
+  },
 );
-const emit = defineEmits<{ change: [md: string]; submit: []; attach: []; schedule: [] }>();
+const emit = defineEmits<{ change: [md: string]; submit: []; schedule: [] }>();
 
-// shallowRef: keep the Tiptap editor out of Vue's deep reactivity (proxying it
-// breaks ProseMirror transactions). Captured once the editor is ready.
-const editor = shallowRef<Editor | null>(null);
+// shallowRef: the element is a web component, not reactive data.
+const nlddEl = shallowRef<WaggleTextEditor | null>(null);
+const toolbarRef = shallowRef<HTMLElement | null>(null);
+const emojiPopEl = shallowRef<HTMLElement | null>(null);
+const boxRef = shallowRef<HTMLElement | null>(null);
+
 const linkBarOpen = shallowRef(false);
 const emojiPickerOpen = shallowRef(false);
 
-// Built once: the fetcher is a stable closure that reads the current scope at
-// call time, so a changing target channel needs no editor rebuild.
-const mentionExtensions = props.mentionFetch
-  ? [MentionSuggest.configure({ fetch: props.mentionFetch, accountId: props.accountId })]
-  : [];
+/** Anchors the picker to the emoji button; `flip` and `shift` keep it on screen in a short window. */
+watch(emojiPickerOpen, async (open) => {
+  if (!open) return;
+  await nextTick();
+  const button = toolbarRef.value?.querySelector<HTMLElement>('[data-testid="fmt-emoji"]');
+  const pop = emojiPopEl.value;
+  if (!button || !pop) return;
+  const stop = autoUpdate(button, pop, () => {
+    void computePosition(button, pop, {
+      strategy: 'fixed',
+      placement: 'top-end',
+      middleware: [offset(4), flip(), shift({ padding: 8 })],
+    }).then(({ x, y }) => {
+      pop.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+    });
+  });
+  const done = watch(emojiPickerOpen, (still) => {
+    if (still) return;
+    stop();
+    done();
+  });
+});
 
-function handleEditorReady(e: Editor): void {
-  editor.value = e;
+function handleReady(el: WaggleTextEditor): void {
+  nlddEl.value = el;
 }
 function openLinkBar(): void {
   if (props.disabled) return;
@@ -68,8 +100,28 @@ function openEmojiPicker(): void {
   emojiPickerOpen.value = !emojiPickerOpen.value;
 }
 function insertEmoji(emoji: { name: string; unicode: string }): void {
-  editor.value?.chain().focus().insertContent(emoji.unicode).run();
+  nlddEl.value?.insertAtCursor(emoji.unicode);
   emojiPickerOpen.value = false;
+}
+
+/** Both popovers take focus (URL field, emoji search); hand it back or it lands on <body> (WCAG 2.4.3). */
+function closePopover(which: 'link' | 'emoji'): void {
+  if (which === 'link') linkBarOpen.value = false;
+  else emojiPickerOpen.value = false;
+  focus();
+}
+
+/**
+ * Escape hands focus to the first toolbar button. Not a blur: focus has to land
+ * somewhere a keyboard user can carry on from, and the toolbar is the nearest
+ * thing that belongs to this composer. Returns false when the toolbar is not
+ * there yet, so the dialog still gets its Escape.
+ */
+function releaseFocus(): boolean {
+  const first = toolbarRef.value?.querySelector<HTMLElement>('[data-testid="fmt-heading"]');
+  if (!first) return false;
+  first.focus();
+  return true;
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -95,71 +147,95 @@ function onKeyDown(e: KeyboardEvent): void {
 // Return focus to the editor (e.g. after a chip's remove button was clicked and
 // the button that had focus vanished).
 function focus(): void {
-  if (editor.value) {
-    editor.value.chain().focus().run();
+  if (nlddEl.value) {
+    nlddEl.value.focus();
+    // Focus alone does not move the page. On a long card `r` put the caret in a
+    // composer 800px below the fold, so the reply looked like it had not
+    // opened. CodeMirror scrolls its own inner scroller, not the dialog's.
+    boxRef.value?.scrollIntoView({ block: 'nearest' });
     return;
   }
-  // useEditor() creates the Tiptap instance in its own onMounted, which can
-  // still be pending here: Modal's `open` event (CardDetailsModal's
-  // 'r'-triggered focus call) fires ms BEFORE this editor's onCreate. Wait
-  // for the editor once rather than guessing a delay.
-  const stop = watch(editor, (e) => {
-    if (!e) return;
+  // The element reports itself through `onReady`, which can still be pending
+  // here: Modal's `open` event (CardDetailsModal's 'r'-triggered focus call)
+  // fires before the custom element has mounted its view. Wait for it once
+  // rather than guessing a delay.
+  const stop = watch(nlddEl, (el) => {
+    if (!el) return;
     stop();
-    e.chain().focus().run();
+    el.focus();
+    boxRef.value?.scrollIntoView({ block: 'nearest' });
   });
 }
 
-// The whole box behaves like one input: a click on its padding lands in the
-// editor. Clicks on a real control inside it are left alone.
+// The whole box behaves like one input: a click on its *padding* lands in the
+// editor, on the line nearest the point clicked. `focusFromPoint` is what NLDD
+// ships for this - a plain focus() restores the previous caret, so a click below
+// the last line would drop you back where you were.
+//
+// The composedPath check is load-bearing: a click inside the editor is
+// retargeted at the shadow boundary, so `e.target` is the host, which is not
+// `[contenteditable]` and sails past the selector below. Forwarding those
+// collapsed the selection on the second click of a double-click.
 function handleBoxClick(e: MouseEvent): void {
+  const el = nlddEl.value;
+  if (el && e.composedPath().includes(el)) return;
   const t = e.target as HTMLElement | null;
   if (!t || t.closest('button, a, input, textarea, [contenteditable], nldd-button, nldd-icon-button')) return;
-  focus();
+  el?.focusFromPoint(e.clientX, e.clientY);
 }
 defineExpose({ focus });
 </script>
 
 <template>
   <div
+    ref="boxRef"
     :class="[$style.editor, 'field-box']"
-    :style="{ '--editor-min-height': minHeight }"
     @click="handleBoxClick"
   >
     <slot name="above" />
-    <MarkdownEditor
-      :value="value"
-      :on-change="(md: string) => emit('change', md)"
-      :placeholder="placeholder"
-      :read-only="disabled"
-      :tasks="tasks"
-      :aria-label="ariaLabel"
-      :extra-extensions="mentionExtensions"
-      :on-ready="handleEditorReady"
-      :on-key-down="onKeyDown"
-    />
+    <div :class="$style.editorScroll">
+      <NlddMarkdownEditor
+        :value="value"
+        :on-change="(md: string) => emit('change', md)"
+        :placeholder="placeholder"
+        :read-only="disabled"
+        :accessible-label="accessibleLabel"
+        :mentions="mentions"
+        :notes-marks="notesMarks"
+        :rows="rows"
+        :on-ready="handleReady"
+        :on-escape="releaseFocus"
+        :on-key-down="onKeyDown"
+      />
+    </div>
     <LinkBar
       v-if="linkBarOpen"
-      :editor="editor"
-      @close="linkBarOpen = false"
+      :editor="nlddEl"
+      @close="closePopover('link')"
     />
-    <div :class="$style.emojiAnchor">
+    <div
+      v-if="emojiPickerOpen"
+      ref="emojiPopEl"
+      :class="$style.emojiPop"
+    >
       <EmojiPicker
-        v-if="emojiPickerOpen"
         @select="insertEmoji"
-        @close="emojiPickerOpen = false"
+        @close="closePopover('emoji')"
       />
     </div>
 
     <slot name="between" />
 
     <div :class="[$style.footer, 'composer-footer']">
-      <div :class="$style.footerLeft">
+      <div
+        ref="toolbarRef"
+        :class="[$style.footerLeft, 'composer-toolbar-slot']"
+      >
         <FormatToolbar
-          :editor="editor"
-          :show-todo="tasks"
+          :editor="nlddEl"
+          :on-attach="onAttach"
+          :notes-marks="notesMarks"
           @open-link="openLinkBar"
-          @attach="emit('attach')"
           @open-emoji="openEmojiPicker"
         />
       </div>
@@ -170,8 +246,7 @@ defineExpose({ focus });
 
 <style module>
 /* The composer owns its own frame: border, radius and focus glow come from the
-   shared `.field-box`, the padding from here. Consumers used to declare this
-   themselves, which is how the three composers drifted apart. */
+   shared `.field-box`, the padding from here. */
 .editor {
   display: flex;
   flex-direction: column;
@@ -179,69 +254,33 @@ defineExpose({ focus });
   padding: var(--primitives-space-4);
 }
 
-.editor :global(.ProseMirror) {
-  outline: none;
-  min-height: var(--editor-min-height, 3rem);
+/* The text scrolls, the toolbar does not, so the toolbar and the send button
+   stay next to the text instead of being pushed away by it.
+
+   Two limits, whichever is smaller. `lh` is the editor's own line, the unit
+   NLDD sizes the floor in (`rows * 1lh`), so the ceiling tracks the text and
+   lands on a line boundary instead of clipping one. `dvh` because a line count
+   alone is not enough: nldd-window is content-sized up to `100dvh - inset`, and
+   measured at 560px tall a 14-line cap put the toolbar 168px below the fold in
+   the new-message window. */
+.editorScroll {
+  max-height: min(20lh, 45dvh);
+  overflow-y: auto;
 }
 
-.editor :global(.ProseMirror):focus,
-.editor :global(.ProseMirror):focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.editor :global(.ProseMirror p.is-editor-empty:first-child::before) {
-  color: var(--semantics-content-secondary-color);
-  content: attr(data-placeholder);
-  float: left;
-  height: 0;
-  pointer-events: none;
-}
-
-.editor :global(ul[data-type="taskList"]) {
-  list-style: none;
-  padding-left: 0;
-  margin: 0 0 var(--primitives-space-8) 0;
-}
-.editor :global(ul[data-type="taskList"] li) {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--primitives-space-8);
-  margin: 0 0 var(--primitives-space-4) 0;
-}
-.editor :global(ul[data-type="taskList"] li > label) {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  margin-top: 3px;
-}
-.editor :global(ul[data-type="taskList"] li > label > input[type="checkbox"]) {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--semantics-links-color);
-  cursor: pointer;
-}
-.editor :global(ul[data-type="taskList"] li > div) {
-  flex: 1;
-  min-width: 0;
-}
-.editor :global(ul[data-type="taskList"] li > div > p) { margin: 0; }
-.editor :global(ul[data-type="taskList"] li[data-checked="true"] > div) {
-  color: var(--semantics-content-secondary-color);
-  text-decoration: line-through;
-}
-
-/* Anchor so the emoji picker pops up above the toolbar instead of pushing the
-   layout. The picker root (EmojiPicker's own absolute element) is the direct
-   child div. */
-.emojiAnchor {
-  position: relative;
-}
-.emojiAnchor > div {
-  position: absolute;
-  bottom: calc(100% + var(--primitives-space-4));
+/* Placed against the emoji button by floating-ui; see the watcher on
+   `emojiPickerOpen`. */
+.emojiPop {
+  position: fixed;
+  top: 0;
   left: 0;
-  top: auto;
+  z-index: 1000;
+}
+/* The picker's own root is `position: absolute`, for a consumer that wraps it
+   in a relative anchor (ReactionBar does). Left alone it takes itself out of
+   flow, this wrapper measures 0x0, and floating-ui places an empty box. */
+.emojiPop > div {
+  position: static;
 }
 
 /* Metrics come from the shared `.composer-footer`; this adds only the layout. */

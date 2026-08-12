@@ -22,8 +22,8 @@ import { formatRelative } from '../lib/timeFormat';
 import { useComposer } from '../stores/composer';
 import type { Card, Draft, MattermostSourceData } from '../types/api';
 
-// See Inbox.vue: modal is async-loaded so Tiptap/ProseMirror stay out
-// of the eagerly-loaded shared chunk.
+// See Inbox.vue: modal is async-loaded so CodeMirror stays out of the
+// eagerly-loaded shared chunk.
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );

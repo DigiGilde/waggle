@@ -1,56 +1,56 @@
 <!--
   Composer formatting toolbar, built on NLDD primitives (nldd-icon-button,
-  nldd-menu). Editor-mutating logic lives in composerCommands.ts so it stays
-  unit-testable; this component is the (web-component) UI, verified via e2e.
+  nldd-menu). The button set is data in composerCommands.ts; the commands
+  themselves live on the editor element (WaggleTextEditor.runFormat).
 
-  Layout: [Paragraaf/Kop ▾] | [vet cursief] [strike code | lijsten citaat
-  codeblok] | [link bijlage emoji]. On narrow widths the middle group collapses
-  into a "..." (Meer) menu via a container query - the inline buttons hide and
-  the menu (same actions, reactive active-state) appears.
+  Layout: [Paragraaf/Kop ▾] | [vet cursief strike code] | [lijsten takenlijst
+  in/uitspringen | citaat codeblok] | [link bijlage emoji]. On narrow widths the groups collapse one at
+  a time into a "..." (Meer) menu via a container query.
 
-  Link/bijlage/emoji emit to the parent. Underline is omitted (no MM support).
+  Link and emoji emit to the parent; the paperclip calls `onAttach`, whose
+  presence is also what renders it. Underline and highlight appear only with
+  `notesMarks` - Mattermost renders neither.
 -->
 <script setup lang="ts">
-import type { Editor } from '@tiptap/core';
-import { computed, onBeforeUnmount, ref, toRaw, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import {
+  FORMAT_ITEMS,
   HEADING_LEVELS,
+  INSERT_ITEMS,
   OVERFLOW_FORMAT_ITEMS,
   PRIMARY_FORMAT_ITEMS,
-  activeFormatKeys,
-  activeHeadingLevel,
-  runFormat,
-  setBlockLevel,
   type BlockLevel,
 } from './composerCommands';
+import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
+
+/** FORMAT_ITEMS keys -> the keys the editor reports in its state.active. */
+const STATE_KEY: Record<string, string> = {
+  bold: 'bold',
+  italic: 'italic',
+  strike: 'strikethrough',
+  code: 'inlineCode',
+  bulletList: 'bulletList',
+  orderedList: 'orderedList',
+  blockquote: 'quote',
+  codeBlock: 'codeBlock',
+};
 
 const props = withDefaults(
   defineProps<{
-    editor: Editor | null;
-    /** Show the insert group (link/bijlage/emoji). Off for a bare editor. */
-    showInsert?: boolean;
-    /** Include the bijlage (attachment) button in the insert group. Composer
-     * uploads to Mattermost; notes have no upload target, so they opt out. */
-    showAttach?: boolean;
-    /** Show the takenlijst (task-list) toggle. On for notes (tasks enabled). */
-    showTodo?: boolean;
-    /** Show the underline mark toggle (notes-only). */
-    showUnderline?: boolean;
-    /** Show the highlight mark toggle (notes-only). */
-    showHighlight?: boolean;
+    editor: WaggleTextEditor | null;
+    /** Handles the paperclip, and decides whether there is one: notes have no upload target and pass nothing. */
+    onAttach?: (() => void) | null;
+    /** Underline and highlight; the same flag the editor's `notesMarks` compartment reads. */
+    notesMarks?: boolean;
   }>(),
   {
-    showInsert: true,
-    showAttach: true,
-    showTodo: false,
-    showUnderline: false,
-    showHighlight: false,
+    onAttach: null,
+    notesMarks: false,
   },
 );
 const emit = defineEmits<{
   (e: 'open-link'): void;
-  (e: 'attach'): void;
   (e: 'open-emoji'): void;
 }>();
 
@@ -64,62 +64,79 @@ const BLOCK_LIST_KEYS = new Set(['bulletList', 'orderedList']);
 const OVERFLOW_LIST_BLOCKS = OVERFLOW_BLOCKS.filter((i) => BLOCK_LIST_KEYS.has(i.key));
 const OVERFLOW_OTHER_BLOCKS = OVERFLOW_BLOCKS.filter((i) => !BLOCK_LIST_KEYS.has(i.key));
 
-// Insert actions (open a popover / file picker) rather than editor toggles.
-// They sit inline on wide screens and collapse into the "Meer" menu on narrow.
-const INSERT_ITEMS = [
-  { key: 'link', icon: 'link', label: 'Link', accessible: 'Link toevoegen' },
-  { key: 'attach', icon: 'paperclip', label: 'Bijlage', accessible: 'Bijlage toevoegen' },
-  { key: 'emoji', icon: 'face-smiling', label: 'Emoji', accessible: 'Emoji toevoegen' },
-] as const;
 const INSERT_KEYS = new Set<string>(['link', 'attach', 'emoji']);
 
 const insertItems = computed(() =>
-  props.showAttach ? INSERT_ITEMS : INSERT_ITEMS.filter((i) => i.key !== 'attach'),
+  props.onAttach ? INSERT_ITEMS : INSERT_ITEMS.filter((i) => i.key !== 'attach'),
 );
 
 function onInsert(key: string): void {
   if (key === 'link') emit('open-link');
-  else if (key === 'attach') emit('attach');
+  else if (key === 'attach') props.onAttach?.();
   else if (key === 'emoji') emit('open-emoji');
 }
 
-// A Tiptap editor received through reactive props gets proxied; issuing
-// commands on the proxy throws "mismatched transaction". Always unwrap first.
-function raw(): Editor | null {
-  return props.editor ? toRaw(props.editor) : null;
-}
-
-// isActive() is not reactive; recompute on every transaction into refs the
-// template tracks.
+// Active state is not reactive; recompute on every change
+// into refs the template tracks.
 const activeMarks = ref<Set<string>>(new Set());
 const headingLevel = ref<BlockLevel>(0);
 const todoActive = ref(false);
 const underlineActive = ref(false);
 const highlightActive = ref(false);
+const canIndent = ref(false);
+const canOutdent = ref(false);
 function recompute() {
-  const e = raw();
-  activeMarks.value = e ? activeFormatKeys(e) : new Set();
-  headingLevel.value = e ? activeHeadingLevel(e) : 0;
-  todoActive.value = e ? e.isActive('taskList') : false;
-  underlineActive.value = e ? e.isActive('underline') : false;
-  highlightActive.value = e ? e.isActive('highlight') : false;
+  const e = props.editor;
+  if (!e) {
+    activeMarks.value = new Set();
+    headingLevel.value = 0;
+    todoActive.value = underlineActive.value = highlightActive.value = false;
+    canIndent.value = canOutdent.value = false;
+    return;
+  }
+  const active = e.getState().active as unknown as Record<string, boolean | number>;
+  activeMarks.value = new Set(
+    FORMAT_ITEMS.map((i) => i.key).filter((key) => active[STATE_KEY[key]]),
+  );
+  headingLevel.value = (active.heading ?? 0) as BlockLevel;
+  todoActive.value = e.isTaskLine();
+  // A task line is a bullet list in markdown, so the editor reports both. Two
+  // lit buttons would read as two constructs on one line.
+  if (todoActive.value) activeMarks.value.delete('bulletList');
+  underlineActive.value = e.isUnderlineActive();
+  highlightActive.value = e.isHighlightActive();
+  const state = e.getState();
+  canIndent.value = state.canIndent;
+  canOutdent.value = state.canOutdent;
 }
 
 function toggleTodo(): void {
-  raw()?.chain().focus().toggleTaskList().run();
+  props.editor?.toggleTaskLine();
+}
+function indent(): void {
+  props.editor?.indent();
+}
+function outdent(): void {
+  props.editor?.outdent();
 }
 function toggleUnderline(): void {
-  raw()?.chain().focus().toggleUnderline().run();
+  props.editor?.toggleUnderline();
 }
 function toggleHighlight(): void {
-  raw()?.chain().focus().toggleHighlight().run();
+  props.editor?.toggleHighlight();
 }
 
+let unsubscribe: (() => void) | null = null;
 watch(
   () => props.editor,
-  (e, prev) => {
-    if (prev) toRaw(prev).off('transaction', recompute);
-    if (e) toRaw(e).on('transaction', recompute);
+  (e) => {
+    unsubscribe?.();
+    if (e) {
+      e.addEventListener('nldd-text-editor-state', recompute);
+      unsubscribe = () => e.removeEventListener('nldd-text-editor-state', recompute);
+    } else {
+      unsubscribe = null;
+    }
     recompute();
   },
   { immediate: true },
@@ -134,8 +151,7 @@ function variantFor(key: string) {
 }
 
 function onFormat(key: string): void {
-  const e = raw();
-  if (e) runFormat(e, key);
+  props.editor?.runFormat(key);
 }
 
 // Both menus sit in their button's `popup` slot, so opening, anchoring,
@@ -146,8 +162,7 @@ function onFormat(key: string): void {
 function onHeadingSelect(e: Event): void {
   const value = (e.target as HTMLElement | null)?.getAttribute('value');
   if (value === null || value === undefined) return;
-  const editor = raw();
-  if (editor) setBlockLevel(editor, Number(value) as BlockLevel);
+  props.editor?.setHeading(Number(value) as BlockLevel);
 }
 
 function onMoreSelect(e: Event): void {
@@ -167,19 +182,17 @@ function onMoreSelect(e: Event): void {
 }
 
 onBeforeUnmount(() => {
-  raw()?.off('transaction', recompute);
+  unsubscribe?.();
 });
 </script>
 
 <template>
   <div
-    :class="[$style.toolbar, showInsert ? '' : $style.noInsert]"
+    :class="$style.toolbar"
     role="toolbar"
     aria-label="Opmaak"
   >
-    <!-- Paragraaf / Kop dropdown. The menu sits in the button's `popup` slot,
-         which anchors it, toggles it and keeps aria-haspopup/aria-expanded in
-         sync; `expandable` supplies the chevron. -->
+    <!-- Paragraaf / Kop dropdown. `expandable` supplies the chevron. -->
     <nldd-button
       variant="neutral-transparent"
       size="sm"
@@ -238,7 +251,7 @@ onBeforeUnmount(() => {
          the inline-mark block with vet/cursief, so no leading divider here. -->
     <span :class="$style.iMarks">
       <nldd-icon-button
-        v-if="showUnderline"
+        v-if="notesMarks"
         icon="underlined"
         text="Onderstrepen"
         accessible-label="Onderstrepen"
@@ -261,7 +274,7 @@ onBeforeUnmount(() => {
         @click="onFormat(item.key)"
       />
       <nldd-icon-button
-        v-if="showHighlight"
+        v-if="notesMarks"
         icon="highlighter"
         text="Markeren"
         accessible-label="Markeren"
@@ -292,7 +305,6 @@ onBeforeUnmount(() => {
         @click="onFormat(item.key)"
       />
       <nldd-icon-button
-        v-if="showTodo"
         icon="check-list"
         text="Takenlijst"
         accessible-label="Takenlijst"
@@ -301,6 +313,28 @@ onBeforeUnmount(() => {
         data-testid="fmt-todo"
         :disabled="!editor"
         @click="toggleTodo"
+      />
+      <!-- Disabled where the element says nesting is impossible - the first
+           item of a list cannot nest, and a plain line has nothing to nest. -->
+      <nldd-icon-button
+        icon="indent-increase"
+        text="Inspringen"
+        accessible-label="Lijstitem laten inspringen"
+        size="sm"
+        variant="neutral-transparent"
+        data-testid="fmt-indent"
+        :disabled="!editor || !canIndent"
+        @click="indent"
+      />
+      <nldd-icon-button
+        icon="indent-decrease"
+        text="Uitspringen"
+        accessible-label="Lijstitem laten uitspringen"
+        size="sm"
+        variant="neutral-transparent"
+        data-testid="fmt-outdent"
+        :disabled="!editor || !canOutdent"
+        @click="outdent"
       />
       <span
         :class="$style.divider"
@@ -321,10 +355,7 @@ onBeforeUnmount(() => {
     </span>
 
     <!-- Inline group: insert actions (link, bijlage, emoji). Collapses first. -->
-    <span
-      v-if="showInsert"
-      :class="$style.iInsert"
-    >
+    <span :class="$style.iInsert">
       <span
         :class="$style.divider"
         aria-hidden="true"
@@ -363,7 +394,7 @@ onBeforeUnmount(() => {
           @select="onMoreSelect"
         >
           <nldd-menu-item
-            v-if="showUnderline"
+            v-if="notesMarks"
             :class="$style.mMarks"
             value="underline"
             text="Onderstrepen"
@@ -378,7 +409,7 @@ onBeforeUnmount(() => {
             :icon="item.icon"
           />
           <nldd-menu-item
-            v-if="showHighlight"
+            v-if="notesMarks"
             :class="$style.mMarks"
             value="highlight"
             text="Markeren"
@@ -394,7 +425,6 @@ onBeforeUnmount(() => {
             :icon="item.icon"
           />
           <nldd-menu-item
-            v-if="showTodo"
             :class="$style.mBlock"
             value="todo"
             text="Takenlijst"
@@ -408,17 +438,15 @@ onBeforeUnmount(() => {
             :text="item.label"
             :icon="item.icon"
           />
-          <template v-if="showInsert">
-            <nldd-menu-divider :class="$style.dInsert" />
-            <nldd-menu-item
-              v-for="item in insertItems"
-              :key="item.key"
-              :class="$style.mInsert"
-              :value="item.key"
-              :text="item.label"
-              :icon="item.icon"
-            />
-          </template>
+          <nldd-menu-divider :class="$style.dInsert" />
+          <nldd-menu-item
+            v-for="item in insertItems"
+            :key="item.key"
+            :class="$style.mInsert"
+            :value="item.key"
+            :text="item.label"
+            :icon="item.icon"
+          />
         </nldd-menu>
       </nldd-icon-button>
     </span>
@@ -441,11 +469,9 @@ onBeforeUnmount(() => {
   background: var(--semantics-dividers-color);
 }
 
-/* Progressive overflow (container = composer footer, see ReplyComposer). As the
-   composer narrows, groups move into the "Meer" menu one at a time: insert
-   first, then block, then the extra marks. Each inline group and its matching
-   menu items flip at the same breakpoint, so an item is never in both places.
-   The menu dividers appear only when both adjacent groups are present. */
+/* Progressive overflow. As the toolbar narrows, each inline group and its
+   matching menu items flip at the same breakpoint, so an item is never in both
+   places. The menu dividers appear only when both adjacent groups are present. */
 .iMarks,
 .iBlock,
 .iInsert { display: contents; }
@@ -456,30 +482,27 @@ onBeforeUnmount(() => {
 .dBlock,
 .dInsert { display: none; }
 
-/* Step 1: insert group -> menu (composer only; notes have no insert group, so
-   their "..." button appears one step later, at the block breakpoint). */
-@container composer (max-width: 720px) {
+/* The widths below are the space the toolbar itself has (container =
+   .composer-toolbar-slot in base.css), not the footer's: the send button is
+   already subtracted. */
+
+/* Step 1: insert group -> menu */
+@container composer (max-width: 576px) {
   .iInsert { display: none; }
   .mInsert { display: block; }
-  .toolbar:not(.noInsert) .moreWrap { display: inline-flex; align-items: center; }
+  .moreWrap { display: inline-flex; align-items: center; }
 }
 /* Step 2: + block group -> menu */
-@container composer (max-width: 600px) {
+@container composer (max-width: 456px) {
   .iBlock { display: none; }
   .mBlock,
   .dInsert { display: block; }
   .moreWrap { display: inline-flex; align-items: center; }
 }
 /* Step 3: + extra marks -> menu (only Paragraaf, vet, cursief stay inline) */
-@container composer (max-width: 480px) {
+@container composer (max-width: 336px) {
   .iMarks { display: none; }
   .mMarks,
   .dBlock { display: block; }
 }
-
-/* Menu items keep NLDD's own body-md. This used to remap
-   --primitives-font-body-md-regular-tight to pull the list down to the
-   composer's 16px; the composer is on the 18px base now, so the remap would
-   only reintroduce a mismatch - and redefining an NLDD primitive is exactly
-   what the design system asks you not to do. */
 </style>

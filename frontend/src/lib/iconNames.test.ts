@@ -7,6 +7,12 @@ import { describe, expect, it } from 'vitest';
 import { ATTACHMENT_ICON } from '../components/attachments/AttachmentPreview.vue';
 
 import {
+  FORMAT_ITEMS,
+  HEADING_LEVELS,
+  INSERT_ITEMS,
+} from '../components/composer/composerCommands';
+
+import {
   ACTION_ICON,
   OUTBOX_SECTION_ICON,
   OVERVIEW_ICON,
@@ -14,6 +20,21 @@ import {
   STAGE_ICON,
   TRACK_ICON,
 } from './cardIcons';
+
+/** The toolbar names its icons in object literals and one template expression,
+ *  none of which the template scan below can see. */
+const TOOLBAR_ICONS = {
+  ...Object.fromEntries(FORMAT_ITEMS.map((i) => [i.key, i.icon])),
+  ...Object.fromEntries(INSERT_ITEMS.map((i) => [i.key, i.icon])),
+  ...Object.fromEntries(HEADING_LEVELS.map((l) => [`kop-${l}`, `heading-${l}`])),
+  todo: 'check-list',
+  indent: 'indent-increase',
+  outdent: 'indent-decrease',
+  underline: 'underlined',
+  highlight: 'highlighter',
+  paragraph: 'paragraph-sign',
+  more: 'ellipsis',
+};
 
 /**
  * `<nldd-icon>` resolves a name through the registry or the alias table and
@@ -91,6 +112,7 @@ describe('icon names resolve in the NLDD registry', () => {
     ['OUTBOX_SECTION_ICON', OUTBOX_SECTION_ICON],
     ['PANEL_ICON', PANEL_ICON],
     ['ATTACHMENT_ICON', ATTACHMENT_ICON],
+    ['TOOLBAR_ICONS', TOOLBAR_ICONS],
   ])('%s maps every concept to a real icon', (label, map) => {
     const dead = Object.entries(map).filter(([, name]) => !known.has(name));
     expect(dead, `${label} has names NLDD does not know`).toEqual([]);

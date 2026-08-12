@@ -1,37 +1,26 @@
-import type { Editor } from '@tiptap/core';
-import type { EditorState } from '@tiptap/pm/state';
-
-// Editor-mutating toolbar actions, kept out of the Vue component so they stay
-// unit-testable against a real editor (the NLDD web-components the toolbar
-// renders do not boot in happy-dom). The link + attachment buttons are NOT here:
-// they emit to the parent rather than mutating the editor.
+// The toolbar's button set, as data. The command each key runs lives on the
+// editor element (WaggleTextEditor.runFormat).
 
 export interface FormatItem {
-  /** stable key (data-testid, active-set membership) */
+  /** stable key (data-testid, active-set membership, the command to run) */
   key: string;
   /** NLDD icon name (aliases resolve, e.g. code/blockquote). */
   icon: string;
   /** Dutch accessible label / tooltip */
   label: string;
-  /** mark/node name for isActive() */
-  active: string;
-  /** true for the first item of the block-format group (divider goes before it) */
-  groupStart?: boolean;
-  /** Collapses into the "..." overflow menu on narrow widths (vs. always-inline
-   * essentials like bold/italic). */
+  /** Collapses into the "..." overflow menu on narrow widths. */
   overflow?: boolean;
-  run: (editor: Editor) => void;
 }
 
 export const FORMAT_ITEMS: FormatItem[] = [
-  { key: 'bold', icon: 'bold', label: 'Vet', active: 'bold', run: (e) => e.chain().focus().toggleBold().run() },
-  { key: 'italic', icon: 'italic', label: 'Cursief', active: 'italic', run: (e) => e.chain().focus().toggleItalic().run() },
-  { key: 'strike', icon: 'strikethrough', label: 'Doorhalen', active: 'strike', overflow: true, run: (e) => e.chain().focus().toggleStrike().run() },
-  { key: 'code', icon: 'code', label: 'Code', active: 'code', overflow: true, run: (e) => e.chain().focus().toggleCode().run() },
-  { key: 'bulletList', icon: 'bullet-list', label: 'Opsomming', active: 'bulletList', groupStart: true, overflow: true, run: (e) => e.chain().focus().toggleBulletList().run() },
-  { key: 'orderedList', icon: 'numbered-list', label: 'Genummerde lijst', active: 'orderedList', overflow: true, run: (e) => e.chain().focus().toggleOrderedList().run() },
-  { key: 'blockquote', icon: 'blockquote', label: 'Citaat', active: 'blockquote', overflow: true, run: (e) => e.chain().focus().toggleBlockquote().run() },
-  { key: 'codeBlock', icon: 'code-block', label: 'Codeblok', active: 'codeBlock', overflow: true, run: (e) => e.chain().focus().toggleCodeBlock().run() },
+  { key: 'bold', icon: 'bold', label: 'Vet' },
+  { key: 'italic', icon: 'italic', label: 'Cursief' },
+  { key: 'strike', icon: 'strikethrough', label: 'Doorhalen', overflow: true },
+  { key: 'code', icon: 'code', label: 'Code', overflow: true },
+  { key: 'bulletList', icon: 'bullet-list', label: 'Opsomming', overflow: true },
+  { key: 'orderedList', icon: 'numbered-list', label: 'Genummerde lijst', overflow: true },
+  { key: 'blockquote', icon: 'blockquote', label: 'Citaat', overflow: true },
+  { key: 'codeBlock', icon: 'code-block', label: 'Codeblok', overflow: true },
 ];
 
 /** Items that stay inline at every width (bold/italic). */
@@ -39,32 +28,23 @@ export const PRIMARY_FORMAT_ITEMS = FORMAT_ITEMS.filter((i) => !i.overflow);
 /** Items that collapse into the overflow menu on narrow widths. */
 export const OVERFLOW_FORMAT_ITEMS = FORMAT_ITEMS.filter((i) => i.overflow);
 
-export function runFormat(editor: Editor, key: string): void {
-  FORMAT_ITEMS.find((i) => i.key === key)?.run(editor);
-}
+/**
+ * Minimum lines for a composer that opens as its own workspace (new message,
+ * notes) rather than growing inline under a thread.
+ */
+export const COMPOSER_WORKSPACE_ROWS = 5;
 
-export function activeFormatKeys(editor: Editor): Set<string> {
-  const set = new Set<string>();
-  for (const item of FORMAT_ITEMS) {
-    if (editor.isActive(item.active)) set.add(item.key);
-  }
-  return set;
-}
+/** The insert group: actions that open something rather than toggle a format. */
+export const INSERT_ITEMS = [
+  { key: 'link', icon: 'link', label: 'Link', accessible: 'Link toevoegen' },
+  { key: 'attach', icon: 'paperclip', label: 'Bijlage', accessible: 'Bijlage toevoegen' },
+  { key: 'emoji', icon: 'face-smiling', label: 'Emoji', accessible: 'Emoji toevoegen' },
+] as const;
 
 export const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 export type HeadingLevel = (typeof HEADING_LEVELS)[number];
 /** 0 = paragraph, 1-6 = heading level. */
 export type BlockLevel = 0 | HeadingLevel;
-
-export function setBlockLevel(editor: Editor, level: BlockLevel): void {
-  if (level === 0) {
-    editor.chain().focus().setParagraph().run();
-  } else {
-    editor.chain().focus().toggleHeading({ level }).run();
-  }
-}
-
-// --- Link helpers ---
 
 const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const MAILTO_TEL = /^(mailto|tel):/i;
@@ -81,29 +61,4 @@ export function normalizeLinkHref(input: string): string {
   if (HAS_SCHEME.test(url) || MAILTO_TEL.test(url)) return url;
   if (EMAIL.test(url)) return `mailto:${url}`;
   return `https://${url}`;
-}
-
-/**
- * The non-whitespace range around the cursor (the "word"), or null when the
- * cursor sits in whitespace. Lets a link with no selection attach to the word
- * the caret is in instead of inserting a bare URL.
- */
-export function wordRangeAt(state: EditorState): { from: number; to: number } | null {
-  const { $from } = state.selection;
-  const text = $from.parent.textContent;
-  const offset = $from.parentOffset;
-  let start = offset;
-  let end = offset;
-  while (start > 0 && /\S/.test(text[start - 1])) start--;
-  while (end < text.length && /\S/.test(text[end])) end++;
-  if (start === end) return null;
-  const base = $from.pos - offset;
-  return { from: base + start, to: base + end };
-}
-
-export function activeHeadingLevel(editor: Editor): BlockLevel {
-  // getAttributes is reliable where isActive('heading', {level}) is flaky under
-  // a full-document selection; returns {} (no level) for a paragraph.
-  const level = editor.getAttributes('heading').level as number | undefined;
-  return (HEADING_LEVELS as readonly number[]).includes(level ?? 0) ? (level as BlockLevel) : 0;
 }

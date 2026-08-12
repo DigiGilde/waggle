@@ -1,25 +1,25 @@
-// Stepping between cards inside the open modal (j/k) keys NotesEditor by
-// card.id, same as ReplyComposer. This file proves two things:
-//
-// 1. A save still pending (debounced, not yet fired) for card A must not
-//    land on card B once the user has already stepped there.
-// 2. That pending save must not simply be dropped either - it has to flush
-//    against the card it was actually typed for (A), on unmount.
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 
-import NotesEditor from './NotesEditor.vue';
+// Same mock seam as NotesEditor.test.ts: typing is a `change` emit.
+vi.mock('../composer/MessageEditor.vue', () => ({
+  default: defineComponent({
+    name: 'MessageEditor',
+    props: ['value', 'placeholder', 'accessibleLabel', 'notesMarks', 'rows'],
+    emits: ['change', 'submit'],
+    setup(props, { emit }) {
+      return () =>
+        h('textarea', {
+          'data-testid': 'editor',
+          value: props.value,
+          onInput: (e: Event) => emit('change', (e.target as HTMLTextAreaElement).value),
+        });
+    },
+  }),
+}));
 
-vi.mock('../composer/FormatToolbar.vue', () => ({
-  default: defineComponent({ name: 'FormatToolbar', setup: () => () => null }),
-}));
-vi.mock('../composer/LinkBar.vue', () => ({
-  default: defineComponent({ name: 'LinkBar', setup: () => () => null }),
-}));
-vi.mock('../composer/EmojiPicker.vue', () => ({
-  default: defineComponent({ name: 'EmojiPicker', setup: () => () => null }),
-}));
+import NotesEditor from './NotesEditor.vue';
 
 type SaveCall = [cardId: string, markdown: string];
 
@@ -46,24 +46,22 @@ function mountHost(saves: SaveCall[]) {
   return { wrapper, cardId };
 }
 
-async function waitForTiptap() {
-  await new Promise((resolve) => setTimeout(resolve, 200));
+async function type(wrapper: ReturnType<typeof mount>, text: string) {
+  const field = wrapper.get('[data-testid="editor"]');
+  (field.element as HTMLTextAreaElement).value = text;
+  await field.trigger('input');
 }
 
 describe('NotesEditor stepping (keyed remount on card change)', () => {
   it("does not let card A's pending save land on card B", async () => {
     const saves: SaveCall[] = [];
     const { wrapper, cardId } = mountHost(saves);
-    await waitForTiptap();
 
-    const notesEditor = wrapper.findComponent(NotesEditor);
-    notesEditor.vm.editor?.commands.setContent('typed on A', { emitUpdate: true });
-    await wrapper.vm.$nextTick();
+    await type(wrapper, 'typed on A');
 
     // Step to B well within the 500ms debounce window.
     cardId.value = 'card-B';
     await wrapper.vm.$nextTick();
-    await waitForTiptap();
 
     const wrongTarget = saves.find(([id, md]) => id === 'card-B' && md.includes('typed on A'));
     expect(wrongTarget).toBeUndefined();
@@ -72,11 +70,8 @@ describe('NotesEditor stepping (keyed remount on card change)', () => {
   it("flushes card A's pending save against A instead of dropping it", async () => {
     const saves: SaveCall[] = [];
     const { wrapper, cardId } = mountHost(saves);
-    await waitForTiptap();
 
-    const notesEditor = wrapper.findComponent(NotesEditor);
-    notesEditor.vm.editor?.commands.setContent('typed on A', { emitUpdate: true });
-    await wrapper.vm.$nextTick();
+    await type(wrapper, 'typed on A');
 
     cardId.value = 'card-B';
     await wrapper.vm.$nextTick();

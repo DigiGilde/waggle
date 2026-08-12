@@ -24,27 +24,30 @@ vi.mock('../../lib/delayedSend', () => ({
   SEND_UNDO_WINDOW_MS: 10_000,
 }));
 
-// Captured extraExtensions passed to MarkdownEditor so we can assert the
-// mention extension is wired without booting ProseMirror.
-let capturedExtraExtensions: unknown[] = [];
+// The mention source MessageEditor hands the editor, captured so the wiring can
+// be asserted without booting the custom element.
+let capturedMentions: { fetch?: unknown; accountId?: unknown } | null = null;
 
-// Fake Tiptap editor + onReady (same shape MessageEditor.test.ts uses), so
-// MessageEditor's own focus() - editor.value?.chain().focus().run() - has
-// something to call through to for the 'exposes focus()' test below.
-const fakeChain = { focus: () => fakeChain, insertContent: () => fakeChain, run: () => {} };
-const fakeEditor = { chain: () => fakeChain, on: () => {}, off: () => {}, isActive: () => false };
+// A stand-in for the editor element, reported through onReady the way the real
+// wrapper does, so MessageEditor's focus() has something to call through to for
+// the 'exposes focus()' test below.
+const fakeEditor = { focus: () => {}, insertAtCursor: () => {} };
 
-// Mock MarkdownEditor as a plain <textarea> so tests can drive onChange
-// without ProseMirror/jsdom integration quirks.
-vi.mock('./MarkdownEditor.vue', () => ({
+// The editor -> a plain <textarea> driving onChange. Mocked at this level
+// because <waggle-text-editor> needs `attachInternals`, which happy-dom lacks,
+// and its import would re-register the NLDD tags the setup file stubs.
+vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
   default: defineComponent({
-    name: 'MarkdownEditor',
-    props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly', 'extraExtensions'],
+    name: 'NlddMarkdownEditor',
+    props: [
+      'value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
+      'accessibleLabel', 'mentions', 'notesMarks', 'rows',
+    ],
     mounted() {
       (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
     },
     setup(props) {
-      capturedExtraExtensions = props.extraExtensions ?? [];
+      capturedMentions = (props.mentions as typeof capturedMentions) ?? null;
       return () =>
         h('textarea', {
           'data-testid': 'mock-editor',
@@ -174,25 +177,25 @@ describe('ReplyComposer', () => {
     setShortcutsEnabled(true);
   });
 
-  it('wires the mention-suggest extension into MarkdownEditor', () => {
-    capturedExtraExtensions = [];
+  // The fetcher and the account travel together: the avatar proxy 422s without
+  // the account, which would silently degrade every row to initials.
+  it('gives the editor a mention source carrying both the fetcher and the account', () => {
+    capturedMentions = null;
     const { plugins } = createWrapper();
     mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { cardId: 'c-1', accountId: 'acc-1' },
       global: { plugins },
     });
-    expect(capturedExtraExtensions.length).toBe(1);
-    const ext = capturedExtraExtensions[0] as { name?: string };
-    expect(ext.name).toBe('mentionSuggest');
+    expect(typeof capturedMentions?.fetch).toBe('function');
+    expect(capturedMentions?.accountId).toBe('acc-1');
   });
 
   it('exposes focus(), delegating to the real MessageEditor\'s own focus()', () => {
-    // MessageEditor itself is not mocked here (only its MarkdownEditor child
-    // is), so calling through actually reaches the Tiptap chain, proving the
-    // one-line delegation (editorRef.value?.focus()) is wired up. Real Tiptap
-    // focus mechanics (does it land on the actual ProseMirror element, not a
-    // host) are covered separately in MessageEditor.focus.integration.test.ts.
-    const chainFocusSpy = vi.spyOn(fakeChain, 'focus');
+    // MessageEditor itself is not mocked here (only its editor child is), so
+    // calling through actually reaches the element, proving the one-line
+    // delegation (editorRef.value?.focus()) is wired up. Whether focus then
+    // lands on the editable rather than the host is the element's business.
+    const chainFocusSpy = vi.spyOn(fakeEditor, 'focus');
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
       props: { cardId: 'c-1' },

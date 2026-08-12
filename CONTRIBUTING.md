@@ -102,3 +102,6 @@ By contributing to this project you agree to our
       commit. `_ensure_schema()` applies `upgrade head` on the next start.
 - [ ] `CHANGELOG.md` updated under `## [Unreleased]`. Releases derive their
       notes from that section and fail on a missing or empty one.
+- [ ] A decision that is expensive to reverse gets a record in
+      [`docs/wdr/`](docs/wdr/README.md) rather than a comment. That README has
+      the format and the list of decisions still owed one.

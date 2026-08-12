@@ -6,6 +6,38 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### The composer edits markdown as text
+
+- Reply, new message and notes run on the design system's editor instead of
+  Tiptap. You edit the markdown itself: the syntax shows on the line you are on
+  and is hidden elsewhere, the ``` of a code block included.
+- Tab nests a list item and indents inside a code block, Shift+Tab reverses it,
+  and Escape leaves the field before a second Escape closes the window.
+- A long message keeps the toolbar and the send button in view: the typing
+  surface grows to twenty lines, then scrolls.
+- The link bar lost its "Openen" button - the editor shows one beside the link
+  the cursor is in.
+- Fixed: the reply box had no accessible name; clicking empty space did not move
+  the caret and a double-click did not select a word; list markers were dimmed;
+  Cmd/Ctrl+] turned a message into code after two presses; dropping a text file
+  pasted its contents alongside attaching it; pasting a screenshot over selected
+  text deleted the text; `:` and `@` offered completions inside code; the emoji
+  list and picker opened off screen on a scrolled page; Escape from the link
+  bar's buttons closed the whole card; and the new-message window accepted
+  typing while a message was being scheduled.
+- Fixed in the toolbar: a line marker (list, numbered list, task, quote, heading,
+  code block) did nothing on an empty line, could not be switched to another
+  type, and left the cursor in front of itself; turning off a task line left a
+  bullet behind; a task line lit the list button as well; and `r` focused the
+  reply field without scrolling it into view.
+
+### Under the hood
+
+- The composer has 21 props instead of 27, and the formatting toolbar gets its
+  own tests.
+- The app loads 39% less JavaScript (919 kB gzip to 556 kB), because the design
+  system is imported per component instead of as one chunk; see WDR-0005.
+
 ### Menu and page titles
 
 - The menu now sits behind a labeled "Menu" button: fixed top right on a wide

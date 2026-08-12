@@ -2,98 +2,61 @@
   Inline link editor for the composer. Opened by the toolbar link button or
   Ctrl/Cmd+K. Reads any link under the selection to prefill/edit, applies a link
   to the selection on confirm, or inserts the URL as its own link text when
-  nothing is selected. Replaces a window.prompt with an in-place URL field.
+  nothing is selected.
+
+  There is no "open" button: the editor itself renders one next to a link the
+  caret is in (`a.cm-link-badge`, target=_blank rel=noopener), with a label that
+  names the destination.
 -->
 <script setup lang="ts">
-import type { Editor } from '@tiptap/core';
-import { onMounted, ref, toRaw } from 'vue';
+import { onMounted, ref } from 'vue';
 
-import { normalizeLinkHref, wordRangeAt } from './composerCommands';
-import { openUrlInNewTab } from './extensions/markdownLink';
+import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
 
-const props = defineProps<{ editor: Editor | null }>();
+const props = defineProps<{ editor: WaggleTextEditor | null }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
-
-function raw(): Editor | null {
-  return props.editor ? toRaw(props.editor) : null;
-}
 
 const url = ref('');
 const isEditing = ref(false);
 const inputRef = ref<HTMLInputElement | null>(null);
 
 onMounted(() => {
-  const editor = raw();
-  if (editor) {
-    const href = editor.getAttributes('link').href as string | undefined;
-    if (href) {
-      url.value = href;
-      isEditing.value = true;
-    }
+  const existing = props.editor?.linkAtCaret();
+  if (existing) {
+    url.value = existing.href;
+    isEditing.value = true;
   }
   inputRef.value?.focus();
 });
 
+/**
+ * The editor decides between the four cases (retarget a link, wrap a selection,
+ * link the word at the caret, insert empty brackets); an empty value removes an
+ * existing link. See nldd/linkCommands.ts.
+ */
 function apply(): void {
-  const editor = raw();
-  if (!editor) {
-    emit('close');
-    return;
-  }
-  const text = url.value.trim();
-  const href = normalizeLinkHref(text);
-  if (!href) {
-    // Cleared the field: drop an existing link, otherwise just close.
-    if (isEditing.value) editor.chain().focus().extendMarkRange('link').unsetLink().run();
-    emit('close');
-    return;
-  }
-  if (editor.state.selection.empty && !editor.isActive('link')) {
-    const word = wordRangeAt(editor.state);
-    if (word) {
-      // Cursor inside a word -> link that whole word.
-      editor.chain().focus().setTextSelection(word).setLink({ href }).run();
-    } else {
-      // Cursor in empty space -> insert the typed value as the visible, linked
-      // text (setLink on an empty selection only sets a stored mark).
-      editor
-        .chain()
-        .focus()
-        .insertContent({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] })
-        .run();
-    }
-  } else {
-    editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
-  }
+  props.editor?.applyLink(url.value);
   emit('close');
 }
 
 function remove(): void {
-  raw()?.chain().focus().extendMarkRange('link').unsetLink().run();
+  props.editor?.removeLink();
   emit('close');
 }
 
-// Open the current URL (http(s) in a new tab, mailto via the OS handler).
-function openLink(): void {
-  const href = normalizeLinkHref(url.value);
-  if (/^https?:\/\//i.test(href)) {
-    openUrlInNewTab(href);
-  } else if (/^mailto:/i.test(href)) {
-    window.open(href, '_blank', 'noopener,noreferrer');
-  }
+/** On the bar, not the field: from the buttons Escape closed the whole card. */
+function onEscape(e: KeyboardEvent): void {
+  e.preventDefault();
+  e.stopPropagation();
+  emit('close');
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape') {
-    // Stop the modal from also catching Escape and closing the whole card.
-    e.preventDefault();
-    e.stopPropagation();
-    emit('close');
-  } else if (e.key === 'Enter') {
-    e.preventDefault();
-    e.stopPropagation();
-    apply();
-  }
+  if (e.key !== 'Enter') return;
+  // Only from the field: on a button Enter belongs to that button.
+  e.preventDefault();
+  e.stopPropagation();
+  apply();
 }
 </script>
 
@@ -102,13 +65,11 @@ function onKeydown(e: KeyboardEvent): void {
     :class="$style.bar"
     role="group"
     aria-label="Link toevoegen"
+    @keydown.escape="onEscape"
   >
     <!-- type=text (not url) so a bare domain or e-mail submits; the scheme is
-         added by normalizeLinkHref. -->
-    <!-- type=text (not url) so a bare domain or e-mail submits; the scheme is
-         added by normalizeLinkHref. autocomplete=off keeps the browser's own
-         autofill away (password-manager popups need per-manager attrs, left out
-         on purpose). -->
+         added by normalizeLinkHref. autocomplete=off keeps browser autofill
+         away. -->
     <input
       ref="inputRef"
       v-model="url"
@@ -125,14 +86,6 @@ function onKeydown(e: KeyboardEvent): void {
       size="sm"
       data-testid="linkbar-apply"
       @click="apply"
-    />
-    <nldd-button
-      v-if="isEditing"
-      text="Openen"
-      variant="secondary"
-      size="sm"
-      data-testid="linkbar-open"
-      @click="openLink"
     />
     <nldd-button
       v-if="isEditing"
@@ -160,24 +113,32 @@ function onKeydown(e: KeyboardEvent): void {
   padding: var(--primitives-space-4) var(--primitives-space-8);
 }
 
-/* Chrome copied from nldd-text-field, since the input itself stays native:
-   it is wired to Tiptap through a raw editor reference. Border, radius and
-   focus ring come from the same tokens the component uses, so it does not read
-   as a stranger next to the nldd-buttons beside it. */
-.input {
+/* Chrome copied from nldd-text-field; the input stays native so it can be
+   focused and read directly.
+
+   `.bar .input`, not `.input`: base.css styles every native `input[type=text]`
+   and that selector (0,1,1) outranks a bare class (0,1,0), which is why the
+   padding declared here used to be dropped on the floor.
+
+   The height token is the one `nldd-button size="sm"` uses, so the two match by
+   construction. `height`, not `min-height`, and no block padding: the border
+   token is 2px, so line-height plus the sm block padding plus the border comes
+   to 34 and would push past the 32px floor. */
+.bar .input {
   flex: 1;
   min-width: 0;
-  font-family: inherit;
-  font-size: var(--primitives-font-size-90);
+  box-sizing: border-box;
+  height: var(--semantics-controls-sm-min-size);
+  font: var(--primitives-font-body-sm-regular-flat);
   color: var(--semantics-content-color);
   background: var(--semantics-surfaces-base-background-color);
   border: var(--semantics-input-fields-border);
   border-radius: var(--semantics-controls-sm-corner-radius);
-  padding: 0.25rem 0.5rem;
+  padding: 0 var(--semantics-controls-sm-inline-padding);
   outline: none;
 }
 
-.input:focus-visible {
+.bar .input:focus-visible {
   outline: var(--semantics-focus-ring-outline);
   outline-offset: var(--semantics-focus-ring-outline-offset);
 }

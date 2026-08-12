@@ -6,6 +6,7 @@ import type {
   CardList as CardListRead,
   CardRead,
   CardSource as CardSourceValues,
+  MentionCandidate,
   Target,
 } from './api.generated';
 
@@ -70,3 +71,16 @@ export type CardSourceIsStillSingular = Assert<
 export type Card = CardRead;
 
 export type CardList = CardListRead;
+
+/** Resolves @-mention candidates for a query, scoped to a channel by the caller. */
+export type MentionFetcher = (query: string) => Promise<MentionCandidate[]>;
+
+/**
+ * Everything an editor needs to offer @-mentions. One value, not two props: the
+ * avatar proxy needs `accountId` and answers 422 without it, so a fetcher on its
+ * own silently degrades every row to initials.
+ */
+export interface MentionSource {
+  fetch: MentionFetcher;
+  accountId: string | null;
+}

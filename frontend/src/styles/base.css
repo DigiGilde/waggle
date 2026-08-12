@@ -52,22 +52,25 @@ nldd-modal-dialog > * {
    for all three composers, or they drift - notes carried only the top padding
    and its toolbar sat on the border. */
 .composer-footer {
-  /* Query container for the toolbar's responsive overflow (FormatToolbar). */
+  padding: var(--primitives-space-4) var(--primitives-space-8) var(--primitives-space-4) 0;
+}
+
+/* Query container for the toolbar's responsive overflow (FormatToolbar).
+   It sits on the toolbar's own slot, not on the footer: the footer also holds
+   the send button, so measuring it told the toolbar it had ~144px more room
+   than it does, and there was a band of widths where the buttons fit "in
+   theory" and wrapped to a second row in practice. `flex: 1` makes this element
+   exactly the space the toolbar has, with or without a send button next to it
+   (the notes editor has none). */
+.composer-toolbar-slot {
   container: composer / inline-size;
-  padding: var(--primitives-space-4) var(--primitives-space-8) var(--primitives-space-8) 0;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .field-box:focus-within {
   border-color: var(--semantics-links-color);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--semantics-links-color) 20%, transparent);
-}
-
-/* Room for a composer that opens as its own workspace (new message, notes)
-   instead of growing inline under a thread. It belongs on the typing surface,
-   never on the box: nothing in the box grows, so slack there lands as dead space
-   below the toolbar. */
-:root {
-  --composer-workspace-min-height: 120px;
 }
 
 /* WAI-aria pattern: visible-to-screenreaders, off-screen for sighted users.

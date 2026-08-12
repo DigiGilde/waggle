@@ -15,6 +15,27 @@ import { defineComponent, h, ref } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
 
+// The editor -> a bare textarea. Mocked for the same reason the other composer
+// suites do it: <waggle-text-editor> needs `attachInternals`, which happy-dom
+// lacks, and importing it re-registers the `nldd-*` tags test-setup stubs.
+vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
+  default: defineComponent({
+    name: 'NlddMarkdownEditor',
+    props: [
+      'value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
+      'accessibleLabel', 'mentions', 'notesMarks', 'rows',
+    ],
+    setup(props) {
+      return () =>
+        h('textarea', {
+          'data-testid': 'mock-editor',
+          value: props.value,
+          onInput: (e: Event) => props.onChange?.((e.target as HTMLTextAreaElement).value),
+        });
+    },
+  }),
+}));
+
 interface PendingSend {
   fire: () => Promise<unknown>;
   onCancel?: () => void;

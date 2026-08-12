@@ -188,6 +188,10 @@ export const SHORTCUTS: ShortcutDef[] = [
     helpOnly: true,
   },
   { keys: [modifierKey(), 'k'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
+  // Tab is left out on purpose: nesting a list item with it is what every
+  // editor does; Escape is listed because it is the only way out where Tab
+  // indents.
+  { keys: ['Esc'], label: 'Tekstveld verlaten', group: 'editor', helpOnly: true },
 ];
 
 // j/k cold-start: focuses the first card when nothing inside the list has

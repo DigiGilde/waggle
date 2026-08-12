@@ -25,8 +25,8 @@ const FOCUSABLE_SELECTOR = [
  * Tabbables in tree order, descending into open shadow roots. A web component
  * (e.g. `<nldd-button>`) carries no host tabindex - its focusable `<button>`
  * lives in the shadow root - so a light-DOM `querySelectorAll` misses it and the
- * trap leaks to the background (WCAG 2.4.3). The Tiptap editor is caught via the
- * `[contenteditable]` clause. Shadow children render inside the host, so they are
+ * trap leaks to the background (WCAG 2.4.3). The markdown editor is caught via
+ * the `[contenteditable]` clause. Shadow children render inside the host, so they are
  * visited before the host's light children to keep tab order.
  *
  * Known limit: a host that projects light focusables through a `<slot>` placed

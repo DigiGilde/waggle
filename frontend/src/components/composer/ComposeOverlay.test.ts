@@ -52,13 +52,16 @@ vi.mock('../../lib/delayedDiscard', () => ({
   DISCARD_UNDO_WINDOW_MS: 10_000,
 }));
 
-// MarkdownEditor -> plain textarea driving onChange. onKeyDown is wired through
-// so real MessageEditor's own keydown handling (Ctrl+Enter, Ctrl+Shift+Enter,
-// Ctrl+K) can be exercised without booting Tiptap.
-vi.mock('./MarkdownEditor.vue', () => ({
+// The editor -> a plain textarea driving onChange. Mocked here because
+// <waggle-text-editor> needs `attachInternals` (absent in happy-dom) and its
+// import would re-register the NLDD tags the setup file stubs. onKeyDown is
+// wired through so the real MessageEditor's own keydown handling (Ctrl+Enter,
+// Ctrl+Shift+Enter, Ctrl+K) can be exercised.
+vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
   default: defineComponent({
-    name: 'MarkdownEditor',
-    props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'tasks'],
+    name: 'NlddMarkdownEditor',
+    props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
+      'accessibleLabel', 'mentions', 'notesMarks', 'rows'],
     setup(props) {
       return () =>
         h('textarea', {

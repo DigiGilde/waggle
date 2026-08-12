@@ -254,7 +254,7 @@ describe('useUpdateNotes - targeted cache write', () => {
 
   // Regression test: invalidateQueries(qk.cards) used to trigger a refetch
   // that fed the new value back through MarkdownEditor -> setContent, which
-  // reset the Tiptap selection and made the cursor jump mid-typing while
+  // reset the editor selection and made the cursor jump mid-typing while
   // autosave fired. The hook must NOT invalidate the cards/reading-list
   // queries; instead it should patch the matching card directly.
   it('updates only the matching card in qk.cards without invalidating the query', async () => {

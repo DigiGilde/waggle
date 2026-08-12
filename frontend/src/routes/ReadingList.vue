@@ -11,8 +11,8 @@ import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import { readingListCardListConfig } from '../components/cards/cardListConfig';
 
-// See Inbox.vue: modal is async-loaded so Tiptap/ProseMirror stay out
-// of the eagerly-loaded shared chunk.
+// See Inbox.vue: modal is async-loaded so CodeMirror stays out of the
+// eagerly-loaded shared chunk.
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );

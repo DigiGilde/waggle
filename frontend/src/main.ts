@@ -2,8 +2,44 @@ import { createApp } from 'vue';
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 
-// NLDD design-system (npm: @nldd/design-system): register <nldd-*> custom elements + load global styles/fonts/tokens
-import '@nldd/design-system';
+// NLDD design-system (npm: @nldd/design-system): register <nldd-*> custom elements + load global styles/fonts/tokens.
+// A la carte, not the `@nldd/design-system` barrel: the barrel is one pre-bundled chunk of every component, and a
+// per-component module loaded next to it re-registers the same tag (`NotSupportedError`). One subpath per used
+// component; a subpath can define several tags (./menu -> nldd-menu, -item, -divider). nlddImports.test.ts guards it.
+import '@nldd/design-system/activity-indicator';
+import '@nldd/design-system/avatar';
+import '@nldd/design-system/banner';
+import '@nldd/design-system/box';
+import '@nldd/design-system/button';
+import '@nldd/design-system/button-group';
+import '@nldd/design-system/card';
+import '@nldd/design-system/checkbox-field';
+import '@nldd/design-system/container';
+import '@nldd/design-system/date-field';
+import '@nldd/design-system/date-picker';
+import '@nldd/design-system/dropdown';
+import '@nldd/design-system/form-field';
+import '@nldd/design-system/icon';
+import '@nldd/design-system/icon-button';
+import '@nldd/design-system/inline-dialog';
+import '@nldd/design-system/just-in-time-education';
+import '@nldd/design-system/keyboard-shortcut';
+import '@nldd/design-system/menu';
+import '@nldd/design-system/modal-dialog';
+import '@nldd/design-system/page';
+import '@nldd/design-system/password-field';
+import '@nldd/design-system/popover';
+import '@nldd/design-system/radio-button-field';
+import '@nldd/design-system/radio-button-group';
+import '@nldd/design-system/simple-section';
+import '@nldd/design-system/skip-link';
+import '@nldd/design-system/spacer';
+import '@nldd/design-system/tag';
+import '@nldd/design-system/text-field';
+import '@nldd/design-system/time-field';
+import '@nldd/design-system/title';
+import '@nldd/design-system/tooltip';
+import '@nldd/design-system/window';
 import '@nldd/design-system/styles';
 
 // Local Waggle styles (reset + design tokens + base layout)
@@ -11,11 +47,7 @@ import './styles/reset.css';
 import './styles/tokens.css';
 import './styles/base.css';
 // Shared styling for rendered Mattermost markdown (v-html output, so global).
-import './styles/prose.css';
-// ProseMirror defaults - extracted at build time from @tiptap/core by
-// tiptapProseMirrorCssPlugin in vite.config.ts. We disable Tiptap's runtime
-// style-injection (injectCSS: false) to keep CSP strict.
-import 'virtual:tiptap-prosemirror.css';
+import './styles/rendered-markdown.css';
 
 import App from './App.vue';
 import { useTheme } from './stores/theme';

@@ -40,8 +40,9 @@ import {
   unlockPendingDraft,
 } from '../../lib/pendingDrafts';
 import { useComposer } from '../../stores/composer';
-import type { MentionCandidate, NewMessageDraft, Target } from '../../types/api';
+import type { MentionCandidate, MentionSource, NewMessageDraft, Target } from '../../types/api';
 import { toastBus } from '../toast';
+import { COMPOSER_WORKSPACE_ROWS } from './composerCommands';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
@@ -104,6 +105,12 @@ async function mentionFetch(q: string): Promise<MentionCandidate[]> {
     retry: false,
   });
 }
+
+// Mentions are scoped to the chosen target channel.
+const mentions = computed<MentionSource>(() => ({
+  fetch: mentionFetch,
+  accountId: accountId.value,
+}));
 
 const draftByIdQuery = useNewMessageDraftById(currentDraftId);
 const createDraft = useCreateNewMessageDraft();
@@ -633,16 +640,15 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
           <span :class="$style.fieldLabel">Bericht</span>
           <MessageEditor
             :value="content"
-            :tasks="true"
-            min-height="var(--composer-workspace-min-height)"
-            :account-id="accountId"
-            :mention-fetch="mentionFetch"
-            aria-label="Bericht"
+            :rows="COMPOSER_WORKSPACE_ROWS"
+            :disabled="createScheduled.isPending.value"
+            :mentions="mentions"
+            accessible-label="Bericht"
             placeholder="Schrijf je bericht..."
             @change="content = $event"
             @submit="handleSend"
+            :on-attach="handleFilePick"
             @schedule="openScheduleFromShortcut"
-            @attach="handleFilePick"
           >
             <template #between>
               <input

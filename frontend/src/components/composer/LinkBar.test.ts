@@ -1,112 +1,127 @@
-import { Editor } from '@tiptap/core';
+import { markdown } from '@codemirror/lang-markdown';
+import { EditorState } from '@codemirror/state';
+import { EditorView } from '@codemirror/view';
+import { GFM } from '@lezer/markdown';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import { buildExtensions } from './tiptap-extensions';
 import LinkBar from './LinkBar.vue';
+import { applyLink, linkAt, removeLink } from './nldd/linkCommands';
+import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
 
-function makeEditor(content = 'klik hier'): Editor {
-  const el = document.createElement('div');
-  document.body.appendChild(el);
-  return new Editor({
-    element: el,
-    extensions: buildExtensions({ tasks: false, emoji: false }),
-    content,
+/**
+ * A real CodeMirror view behind the three methods LinkBar calls. The custom
+ * element itself cannot boot here (it needs `attachInternals`, which happy-dom
+ * does not have), but the commands are the production ones, so the assertions
+ * below are on the markdown the user would actually end up with.
+ */
+function makeEditor(doc = 'klik hier', anchor = 0, head = doc.length) {
+  const view = new EditorView({
+    state: EditorState.create({
+      doc,
+      selection: { anchor, head },
+      extensions: [markdown({ extensions: GFM })],
+    }),
   });
-}
-
-function getMarkdown(editor: Editor): string {
-  return (editor.storage as unknown as { markdown: { getMarkdown: () => string } })
-    .markdown.getMarkdown();
+  const editor = {
+    linkAtCaret: () => linkAt(view.state),
+    applyLink: (input: string) => applyLink(view, input),
+    removeLink: () => removeLink(view),
+  } as unknown as WaggleTextEditor;
+  return { editor, text: () => view.state.doc.toString(), destroy: () => view.destroy() };
 }
 
 describe('LinkBar', () => {
   it('wraps the selected text in a link on confirm', async () => {
-    const editor = makeEditor('klik hier');
-    editor.commands.selectAll();
+    const { editor, text, destroy } = makeEditor('klik hier');
     const wrapper = mount(LinkBar, { props: { editor } });
 
     await wrapper.find('input').setValue('https://example.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
-    expect(getMarkdown(editor)).toBe('[klik hier](https://example.com)');
+    expect(text()).toBe('[klik hier](https://example.com)');
     expect(wrapper.emitted('close')).toBeTruthy();
-    editor.destroy();
+    destroy();
   });
 
   it('prefills the URL when the cursor is on an existing link', async () => {
-    const editor = makeEditor('[docs](https://old.example.com)');
-    editor.commands.selectAll();
+    const { editor, destroy } = makeEditor('[docs](https://old.example.com)', 3, 3);
     const wrapper = mount(LinkBar, { props: { editor } });
     await wrapper.vm.$nextTick();
 
-    expect((wrapper.find('input').element as HTMLInputElement).value).toBe('https://old.example.com');
-    editor.destroy();
+    expect((wrapper.find('input').element as HTMLInputElement).value)
+      .toBe('https://old.example.com');
+    destroy();
+  });
+
+  it('retargets an existing link instead of nesting one', async () => {
+    const { editor, text, destroy } = makeEditor('[docs](https://old.example.com)', 3, 3);
+    const wrapper = mount(LinkBar, { props: { editor } });
+
+    await wrapper.find('input').setValue('https://new.example.com');
+    await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
+
+    expect(text()).toBe('[docs](https://new.example.com)');
+    destroy();
   });
 
   it('removes the link when Verwijderen is clicked', async () => {
-    const editor = makeEditor('[docs](https://old.example.com)');
-    editor.commands.selectAll();
+    const { editor, text, destroy } = makeEditor('[docs](https://old.example.com)', 3, 3);
     const wrapper = mount(LinkBar, { props: { editor } });
     await wrapper.vm.$nextTick();
 
     await wrapper.find('[data-testid="linkbar-remove"]').trigger('click');
 
-    expect(getMarkdown(editor)).not.toContain('https://old.example.com');
-    expect(getMarkdown(editor)).toContain('docs');
-    editor.destroy();
+    expect(text()).toBe('docs');
+    destroy();
   });
 
-  it('inserts a scheme-normalised link when nothing is selected', async () => {
-    const editor = makeEditor('');
+  it('leaves empty brackets ready for the link text when there is nothing to wrap', async () => {
+    const { editor, text, destroy } = makeEditor('');
     const wrapper = mount(LinkBar, { props: { editor } });
 
     await wrapper.find('input').setValue('google.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
-    expect(getMarkdown(editor)).toBe('[google.com](https://google.com)');
-    editor.destroy();
+    expect(text()).toBe('[](https://google.com)');
+    destroy();
   });
 
   it('makes a bare e-mail address a mailto: link', async () => {
-    const editor = makeEditor('');
+    const { editor, text, destroy } = makeEditor('mail mij');
     const wrapper = mount(LinkBar, { props: { editor } });
 
     await wrapper.find('input').setValue('sam@example.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
-    expect(getMarkdown(editor)).toBe('[sam@example.com](mailto:sam@example.com)');
-    editor.destroy();
+    expect(text()).toBe('[mail mij](mailto:sam@example.com)');
+    destroy();
   });
 
   it('links the word under the cursor when there is no selection', async () => {
-    const editor = makeEditor('zie google hier');
-    // place caret inside "google" (no selection)
-    editor.commands.setTextSelection(6);
+    const { editor, text, destroy } = makeEditor('zie google hier', 6, 6);
     const wrapper = mount(LinkBar, { props: { editor } });
 
     await wrapper.find('input').setValue('google.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
-    expect(getMarkdown(editor)).toBe('zie [google](https://google.com) hier');
-    editor.destroy();
+    expect(text()).toBe('zie [google](https://google.com) hier');
+    destroy();
   });
 
   it('emits close on Escape without mutating content', async () => {
-    const editor = makeEditor('klik hier');
-    editor.commands.selectAll();
+    const { editor, text, destroy } = makeEditor('klik hier');
     const wrapper = mount(LinkBar, { props: { editor } });
 
     await wrapper.find('input').trigger('keydown', { key: 'Escape' });
 
     expect(wrapper.emitted('close')).toBeTruthy();
-    expect(getMarkdown(editor)).toBe('klik hier');
-    editor.destroy();
+    expect(text()).toBe('klik hier');
+    destroy();
   });
 
   it('stops Escape from bubbling (would otherwise close the card modal)', async () => {
-    const editor = makeEditor('klik hier');
-    editor.commands.selectAll();
+    const { editor, destroy } = makeEditor('klik hier');
     const parent = document.createElement('div');
     document.body.appendChild(parent);
     let bubbled = false;
@@ -117,6 +132,6 @@ describe('LinkBar', () => {
 
     expect(bubbled).toBe(false);
     expect(wrapper.emitted('close')).toBeTruthy();
-    editor.destroy();
+    destroy();
   });
 });

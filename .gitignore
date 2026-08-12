@@ -81,3 +81,6 @@ test-env-*/
 /mobile-audit/
 /snap*.md
 HANDOVER*.md
+
+# Spike / scratch work for an evaluation (see artifacts/). Never committed.
+frontend/spike/

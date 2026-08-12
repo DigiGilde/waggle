@@ -1,15 +1,7 @@
 /**
- * Most-recently-used emoji tracker. Persists to localStorage so the dropdown
- * can surface a user's preferred emoji at the top - both on the bare `:`
- * trigger and within filtered search results.
- *
- * Design notes:
- * - MRU (no frequency weighting). Simpler, predictable; matches Slack/Discord
- *   "frequently used" behaviour for low-volume users.
- * - localStorage-only. Single-user app, no server-side state needed. Loss on
- *   browser-clear is acceptable (user re-trains within a few uses).
- * - Stored as JSON array of shortcodes (most-recent-first), capped at
- *   MAX_RECENTS to keep storage bounded.
+ * Most-recently-used emoji, persisted to localStorage so the dropdown can put
+ * the user's own emoji on top of both the bare `:` trigger and a filtered
+ * search.
  */
 
 const STORAGE_KEY = 'waggle:emoji-recents';
@@ -38,7 +30,6 @@ export function addRecent(shortcode: string): void {
     const trimmed = filtered.slice(0, MAX_RECENTS);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
   } catch {
-    // Storage quota, private-mode quirks, etc. - silent fallback: the
-    // feature degrades gracefully (no recents at next load).
+    // Best-effort: a full or blocked localStorage just loses the recents.
   }
 }

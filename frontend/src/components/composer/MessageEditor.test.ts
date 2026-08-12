@@ -2,15 +2,18 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 
-const fakeChain = { focus: () => fakeChain, insertContent: () => fakeChain, run: () => {} };
-const fakeEditor = { chain: () => fakeChain };
+const fakeEditor = { insertAtCursor: vi.fn(), focus: vi.fn() };
 
-// MarkdownEditor -> a textarea that fires onReady/onChange/onKeyDown so we can
-// drive the editor contract without booting Tiptap.
-vi.mock('./MarkdownEditor.vue', () => ({
+// NlddMarkdownEditor -> a textarea that fires onReady/onChange/onKeyDown, so the
+// wiring can be driven without booting the custom element (it needs
+// attachInternals, which happy-dom does not have).
+vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
   default: defineComponent({
-    name: 'MarkdownEditor',
-    props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'tasks', 'readOnly', 'ariaLabel', 'extraExtensions'],
+    name: 'NlddMarkdownEditor',
+    props: [
+      'value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
+      'accessibleLabel', 'mentions', 'notesMarks', 'rows',
+    ],
     mounted() {
       (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
     },
@@ -19,7 +22,8 @@ vi.mock('./MarkdownEditor.vue', () => ({
         h('textarea', {
           'data-testid': 'editor',
           value: props.value,
-          'data-extensions': String((props.extraExtensions as unknown[])?.length ?? 0),
+          'data-mentions': props.mentions ? 'on' : 'off',
+          'data-notes-marks': props.notesMarks ? 'on' : 'off',
           onInput: (e: Event) => props.onChange?.((e.target as HTMLTextAreaElement).value),
           onKeydown: (e: KeyboardEvent) => props.onKeyDown?.(e),
         });
@@ -27,16 +31,18 @@ vi.mock('./MarkdownEditor.vue', () => ({
   }),
 }));
 
-// FormatToolbar -> buttons that emit the three toolbar events.
 vi.mock('./FormatToolbar.vue', () => ({
   default: defineComponent({
     name: 'FormatToolbar',
-    props: ['editor', 'showTodo'],
-    emits: ['open-link', 'attach', 'open-emoji'],
-    setup(_props, { emit }) {
+    props: ['editor', 'onAttach', 'notesMarks'],
+    emits: ['open-link', 'open-emoji'],
+    setup(props, { emit }) {
+      // No handler, no paperclip - the rule the real toolbar applies.
       return () =>
         h('div', [
-          h('button', { 'data-testid': 'tb-attach', onClick: () => emit('attach') }, 'attach'),
+          props.onAttach
+            ? h('button', { 'data-testid': 'tb-attach', onClick: () => (props.onAttach as () => void)() }, 'attach')
+            : null,
           h('button', { 'data-testid': 'tb-emoji', onClick: () => emit('open-emoji') }, 'emoji'),
         ]);
     },
@@ -54,13 +60,13 @@ import MessageEditor from './MessageEditor.vue';
 
 describe('MessageEditor', () => {
   it('emits change when the editor content changes', async () => {
-    const w = mount(MessageEditor, { props: { value: '' } });
+    const w = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
     await w.get('[data-testid="editor"]').setValue('hallo');
     expect(w.emitted('change')?.at(-1)).toEqual(['hallo']);
   });
 
   it('emits submit on Ctrl/Cmd+Enter', async () => {
-    const w = mount(MessageEditor, { props: { value: 'x' } });
+    const w = mount(MessageEditor, { props: { value: 'x', accessibleLabel: 'X' } });
     await w.get('[data-testid="editor"]').trigger('keydown', { key: 'Enter', ctrlKey: true });
     expect(w.emitted('submit')).toHaveLength(1);
   });
@@ -77,45 +83,72 @@ describe('MessageEditor', () => {
   });
 
   it('opens the link bar on Ctrl/Cmd+K', async () => {
-    const w = mount(MessageEditor, { props: { value: '' } });
+    const w = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
     expect(w.find('[data-testid="linkbar"]').exists()).toBe(false);
     await w.get('[data-testid="editor"]').trigger('keydown', { key: 'k', ctrlKey: true });
     expect(w.find('[data-testid="linkbar"]').exists()).toBe(true);
   });
 
-  it('emits attach when the toolbar paperclip fires', async () => {
-    const w = mount(MessageEditor, { props: { value: '' } });
+  it('shows the paperclip only when an attach handler is given, and calls it', async () => {
+    const bare = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    expect(bare.find('[data-testid="tb-attach"]').exists()).toBe(false);
+
+    const onAttach = vi.fn();
+    const w = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X', onAttach } });
     await w.get('[data-testid="tb-attach"]').trigger('click');
-    expect(w.emitted('attach')).toHaveLength(1);
+    expect(onAttach).toHaveBeenCalledTimes(1);
   });
 
   it('does not open popups while disabled', async () => {
-    const w = mount(MessageEditor, { props: { value: '', disabled: true } });
+    const w = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X', disabled: true } });
     await w.get('[data-testid="editor"]').trigger('keydown', { key: 'k', ctrlKey: true });
     expect(w.find('[data-testid="linkbar"]').exists()).toBe(false);
   });
 
-  it('wires a mention extension only when a fetcher is given', () => {
-    const without = mount(MessageEditor, { props: { value: '' } });
-    expect(without.get('[data-testid="editor"]').attributes('data-extensions')).toBe('0');
-    const withFetch = mount(MessageEditor, {
-      props: { value: '', mentionFetch: () => Promise.resolve([]) },
+  it('enables mentions only when a source is given', () => {
+    const without = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    expect(without.get('[data-testid="editor"]').attributes('data-mentions')).toBe('off');
+    const withSource = mount(MessageEditor, {
+      props: {
+        value: '',
+        accessibleLabel: 'X',
+        mentions: { fetch: () => Promise.resolve([]), accountId: 'acc-1' },
+      },
     });
-    expect(withFetch.get('[data-testid="editor"]').attributes('data-extensions')).toBe('1');
+    expect(withSource.get('[data-testid="editor"]').attributes('data-mentions')).toBe('on');
   });
 
-  // The height is a CSS contract: the prop lands on the box as a custom
-  // property that only the .ProseMirror rule reads. No layout in happy-dom, so
-  // this guards the wiring, not the rendered height.
-  it('passes minHeight to the typing surface as a custom property', () => {
-    const dflt = mount(MessageEditor, { props: { value: '' } });
-    expect(dflt.element.getAttribute('style')).toContain('--editor-min-height: 3rem');
-    const roomy = mount(MessageEditor, { props: { value: '', minHeight: '120px' } });
-    expect(roomy.element.getAttribute('style')).toContain('--editor-min-height: 120px');
+  it('turns the notes-only marks on for both the editor and the toolbar', () => {
+    const off = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    expect(off.get('[data-testid="editor"]').attributes('data-notes-marks')).toBe('off');
+    expect(off.findComponent({ name: 'FormatToolbar' }).props('notesMarks')).toBe(false);
+
+    const notes = mount(MessageEditor, {
+      props: { value: '', accessibleLabel: 'X', notesMarks: true },
+    });
+    expect(notes.get('[data-testid="editor"]').attributes('data-notes-marks')).toBe('on');
+    expect(notes.findComponent({ name: 'FormatToolbar' }).props('notesMarks')).toBe(true);
+  });
+
+  it('inserts a picked emoji at the caret', async () => {
+    fakeEditor.insertAtCursor.mockClear();
+    const w = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    await w.get('[data-testid="tb-emoji"]').trigger('click');
+    expect(w.find('[data-testid="emoji"]').exists()).toBe(true);
+    w.findComponent({ name: 'EmojiPicker' }).vm.$emit('select', { name: 'zap', unicode: '⚡' });
+    expect(fakeEditor.insertAtCursor).toHaveBeenCalledWith('⚡');
+  });
+
+  // The element sizes its typing surface from `rows`, not from CSS on the box.
+  it('passes rows through to the editor', () => {
+    const dflt = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    expect(dflt.findComponent({ name: 'NlddMarkdownEditor' }).props('rows')).toBe(2);
+    const roomy = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X', rows: 5 } });
+    expect(roomy.findComponent({ name: 'NlddMarkdownEditor' }).props('rows')).toBe(5);
   });
 
   it('exposes focus()', () => {
-    const w = mount(MessageEditor, { props: { value: '' } });
+    const w = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
     expect(typeof (w.vm as unknown as { focus: () => void }).focus).toBe('function');
     (w.vm as unknown as { focus: () => void }).focus();
   });

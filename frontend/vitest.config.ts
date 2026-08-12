@@ -7,7 +7,7 @@ export default defineConfig({
     vue({
       template: {
         compilerOptions: {
-          isCustomElement: (tag) => tag.startsWith('nldd-'),
+          isCustomElement: (tag) => tag.startsWith('nldd-') || tag === 'waggle-text-editor',
         },
       },
     }),

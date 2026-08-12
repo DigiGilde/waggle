@@ -31,6 +31,9 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0001](0001-oauth-client-authentication.md) | `client_secret_basic` instead of `private_key_jwt` | Accepted | 2026-05-11 |
 | [0002](0002-path-based-ingress.md) | Path-based ingress instead of a frontend proxy | Accepted | 2026-05-11 |
 | [0003](0003-documentation-language.md) | Documentation in English, interface in Dutch | Accepted | 2026-08-07 |
+| [0004](0004-generated-api-types.md) | Generated API types, and what still isn't typed | Accepted | 2026-08-09 |
+| [0005](0005-nldd-a-la-carte-imports.md) | NLDD imported per component, not through the barrel | Accepted | 2026-08-09 |
+| [0006](0006-nldd-text-editor-engine.md) | The composer edits markdown source, on nldd-text-editor | Accepted | 2026-08-10 |
 
 ## Candidates not yet written
 

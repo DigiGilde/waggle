@@ -266,7 +266,7 @@ export function useUpdateNotes() {
     // Use setQueryData (not invalidateQueries) so saving notes does not
     // trigger a refetch. A refetch flows the new value through
     // MarkdownEditor's watch -> editor.commands.setContent, which
-    // resets the Tiptap selection and makes the cursor jump mid-typing.
+    // resets the editor selection and makes the cursor jump mid-typing.
     onSuccess: (updated) => {
       const applyNotes = (list: CardList | undefined): CardList | undefined => {
         if (!list) return list;

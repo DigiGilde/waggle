@@ -15,9 +15,9 @@ import SkipTourButton from '../components/hints/SkipTourButton.vue';
 import { inboxCardListConfig } from '../components/cards/cardListConfig';
 import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
 
-// Lazy-load the modal: defers Tiptap, ProseMirror, and the rest of the
-// composer stack until the user actually opens a card. Trims about half
-// of the initial-paint JS for both Inbox and ReadingList routes.
+// Lazy-load the modal: defers CodeMirror and the rest of the composer stack
+// until the user actually opens a card. Trims about half of the
+// initial-paint JS for both Inbox and ReadingList routes.
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );

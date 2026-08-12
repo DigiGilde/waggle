@@ -8,4 +8,3 @@ interface ImportMetaEnv {
 
 declare module '@nldd/design-system/styles';
 declare module '@nldd/design-system/styles/tokens';
-declare module 'virtual:tiptap-prosemirror.css';

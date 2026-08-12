@@ -287,6 +287,7 @@ describe('ShortcutHelp', () => {
     { label: 'Bericht verzenden', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+Enter
     { label: 'Bericht inplannen', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+Shift+Enter
     { label: 'Link invoegen', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+k
+    { label: 'Tekstveld verlaten', rowDead: false, deadGroups: [] }, // Esc
   ];
 
   it('classifies every SHORTCUTS row exactly as expected when shortcuts are off', () => {

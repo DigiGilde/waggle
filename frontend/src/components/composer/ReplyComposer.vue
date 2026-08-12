@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { useCreateReply } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
-import type { MentionCandidate, MentionCandidatesResponse } from '../../types/api';
+import type { MentionCandidate, MentionCandidatesResponse, MentionSource } from '../../types/api';
 import {
   cancelDelayedDiscard,
   discardKeyFor,
@@ -96,6 +96,12 @@ async function fetchMentionCandidates(query: string): Promise<MentionCandidate[]
   });
   return res.users;
 }
+
+// Mentions are scoped to the card's own channel.
+const mentions = computed<MentionSource>(() => ({
+  fetch: fetchMentionCandidates,
+  accountId: props.accountId ?? null,
+}));
 // Declared before draftSync: its seed watcher is immediate, so the callbacks
 // below can run during setup.
 const discardKey = discardKeyFor({ id: props.cardId, card_id: props.cardId });
@@ -425,14 +431,13 @@ function openScheduleFromShortcut(): void {
       ref="editorRef"
       :value="draft.text.value"
       :disabled="isSending || disabled"
-      :tasks="true"
-      :account-id="accountId"
-      :mention-fetch="fetchMentionCandidates"
+      :mentions="mentions"
+      accessible-label="Antwoord"
       placeholder="Reageer op dit bericht..."
       @change="handleTextChange"
       @submit="handleSend"
+      :on-attach="handleFilePick"
       @schedule="openScheduleFromShortcut"
-      @attach="handleFilePick"
     >
       <template #above>
         <AttachmentDropOverlay v-if="isDraggingFile" />
@@ -512,11 +517,6 @@ function openScheduleFromShortcut(): void {
   position: relative;
   display: flex;
   flex-direction: column;
-}
-
-.wrapper[data-state='sending'] :global(.ProseMirror) {
-  opacity: 0.5;
-  pointer-events: none;
 }
 
 .attachments {

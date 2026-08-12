@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import type { Plugin } from 'vite';
@@ -21,48 +20,6 @@ import vue from '@vitejs/plugin-vue';
  *      lets it be applied. Variable-font, so a single file covers all
  *      regular weights.
  */
-/**
- * Expose Tiptap's ProseMirror default styles as a virtual CSS module so we
- * can ship them statically. Tiptap normally injects them at runtime via
- * `<style data-tiptap-style>`, which strict CSP (`style-src 'self'`) blocks.
- *
- * We pass `injectCSS: false` to `useEditor()` and `import 'virtual:tiptap-prosemirror.css'`
- * in main.ts; this plugin extracts the CSS template-literal from the installed
- * @tiptap/core bundle at build time and serves it via the import.
- *
- * Following a Tiptap upgrade the bundle structure could change (e.g. the
- * template-literal is renamed or split). In that case this plugin throws at
- * build time with a clear error - the fix is to inspect
- * `node_modules/@tiptap/core/dist/index.js` and adjust the regex.
- */
-function tiptapProseMirrorCssPlugin(): Plugin {
-  const VIRTUAL_ID = 'virtual:tiptap-prosemirror.css';
-  const RESOLVED_ID = `\0${VIRTUAL_ID}`;
-  return {
-    name: 'waggle-tiptap-prosemirror-css',
-    resolveId(id) {
-      if (id === VIRTUAL_ID) return RESOLVED_ID;
-      return undefined;
-    },
-    load(id) {
-      if (id !== RESOLVED_ID) return undefined;
-      const tiptapBundle = path.resolve(
-        __dirname,
-        'node_modules/@tiptap/core/dist/index.js',
-      );
-      const source = readFileSync(tiptapBundle, 'utf8');
-      const match = source.match(/var style\s*=\s*`([\s\S]*?)`;/);
-      if (!match) {
-        throw new Error(
-          "tiptapProseMirrorCssPlugin: could not find 'var style = `...`;' in @tiptap/core/dist/index.js. " +
-            'Tiptap may have changed how it ships default styles. Inspect the bundle and update the regex.',
-        );
-      }
-      return match[1];
-    },
-  };
-}
-
 /**
  * Font handling for the NLDD stylesheet, applied to the emitted bundle.
  *
@@ -144,11 +101,12 @@ export default defineConfig({
           // Treat <nldd-*> as native custom elements (Lit web-components from
           // @nldd/design-system). Without this, Vue tries to resolve them as Vue
           // components and may swallow attribute bindings.
-          isCustomElement: (tag) => tag.startsWith('nldd-'),
+          // `waggle-text-editor` is our own subclass of nldd-text-editor; Vue
+          // warns on every mount if it is not declared a custom element too.
+          isCustomElement: (tag) => tag.startsWith('nldd-') || tag === 'waggle-text-editor',
         },
       },
     }),
-    tiptapProseMirrorCssPlugin(),
     fontTuningPlugin(),
   ],
   resolve: {

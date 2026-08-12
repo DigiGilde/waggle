@@ -1,9 +1,11 @@
 // Wiring test for the 'r' shortcut's second half: CardDetailsModal consumes
 // the pending reply-focus request on mount and calls the real focus() it
-// exposes on ReplyComposer. The real Tiptap focus mechanics (does focus()
-// land on the actual ProseMirror element, not a wrapper) are covered by
-// MessageEditor.focus.integration.test.ts and ReplyComposer's own
-// 'exposes focus()' test - this file only proves CardDetailsModal calls it
+// exposes on ReplyComposer. Whether focus then lands on the editable rather
+// than on a wrapper cannot be tested here - the editor element does not boot
+// in happy-dom - so that half lives in tests/e2e/shortcuts.spec.ts ("r opens
+// the card ready to reply, with real keyboard focus in the editor"), with
+// ReplyComposer's own 'exposes focus()' covering the delegation. This file
+// only proves CardDetailsModal calls it
 // at the right time, for the right card.
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
