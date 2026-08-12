@@ -130,7 +130,7 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           f="trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz"
-          curl -sSL -o "$tmp/$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_BIN_VERSION}/$f"
+          curl -fsSL --retry 3 --retry-all-errors -o "$tmp/$f" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_BIN_VERSION}/$f"
           echo "${TRIVY_BIN_SHA256}  $tmp/$f" | sha256sum -c -
           tar xzf "$tmp/$f" -C /usr/local/bin trivy
           rm -rf "$tmp"
