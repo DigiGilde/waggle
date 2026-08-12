@@ -23,6 +23,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - A card moved with the keyboard now scrolls fully back into view instead of
   stopping half under the fold.
 
+### Card order
+
+- Moving a card within its own list no longer drifts a slot off after half a
+  dozen moves into the same spot. Positions were only ever redistributed when a
+  card changed list, so the gaps ran out and never grew back.
+
 ## [v2026.8.11]
 
 ### Channel context around a saved message

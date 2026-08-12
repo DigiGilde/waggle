@@ -197,7 +197,10 @@ async def patch_card(
             status_code=status.HTTP_404_NOT_FOUND, detail="Deze kaart is niet gevonden."
         )
     await session.commit()
-    if body.track is not None:
+    # A reorder patch carries only `position`, so the track comes from the
+    # stored card. renumber_column_if_needed decides for itself whether the
+    # column needs redistributing.
+    if body.track is not None or body.position is not None:
         await card_service.renumber_column_if_needed(session, user.id, card.track)
         await session.commit()
     return CardRead.from_card(card)

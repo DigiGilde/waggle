@@ -59,11 +59,10 @@ export function computeReorderPosition(args: {
 
   let nextPos = Math.floor((lower + upper) / 2);
   if (nextPos === lower || nextPos === upper) {
-    // Positions too dense to insert cleanly; pick a value that still sorts
-    // to the right side, but can land the card one slot past the intended
-    // spot. Nothing renumbers within a track today - renumber_column_if_needed
-    // only runs on a track change (backend/waggle/api/cards.py), and a plain
-    // reorder PATCH never sends one.
+    // No integer fits between the neighbours; pick a value that still sorts
+    // to the right side, at the cost of landing one slot past the intended
+    // spot. Reachable only on a stale list: the server renumbers the column
+    // after every position patch, and the last gap a midpoint can split is 3.
     nextPos = dropPosition === 'after' ? lower - 1 : upper + 1;
   }
   return nextPos;

@@ -116,6 +116,42 @@ async def test_patch_track_change_triggers_renumber(
     assert r.json()["track"] == "reading_list"
 
 
+async def test_patch_position_triggers_renumber(
+    session, user_id, logged_in_client: AsyncClient
+) -> None:
+    """A reorder patch sends only `position`, and must still renumber.
+
+    Reorders take the midpoint between two neighbours, so the gap halves on
+    every move. Without this the column keeps its gap of 1 and every later
+    move into that slot lands one card too far.
+    """
+    a = await _seed_mm_card(session, user_id, source_id="p-1", track="inbox", position=100)
+    b = await _seed_mm_card(session, user_id, source_id="p-2", track="inbox", position=300)
+    await _seed_mm_card(session, user_id, source_id="p-3", track="reading_list", position=100)
+    await _seed_mm_card(session, user_id, source_id="p-4", track="reading_list", position=101)
+
+    r = await logged_in_client.patch(f"/api/cards/{b.id}", json={"position": 101})
+    assert r.status_code == 200
+
+    rows = list(
+        (
+            await session.execute(
+                select(Card).where(Card.user_id == user_id).order_by(Card.track, Card.position)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_source = {c.source_id: c.position for c in rows}
+    assert by_source["p-1"] == 100
+    assert by_source["p-2"] == 200
+    # The card's own track is renumbered, not some other column: the patch body
+    # carries no track, so it has to come from the stored card.
+    assert by_source["p-3"] == 100
+    assert by_source["p-4"] == 101
+    assert a.track == "inbox"
+
+
 # ---------------------------------------------------------------------------
 # POST /api/cards/{id}/mark-viewed - 404 path
 # ---------------------------------------------------------------------------
