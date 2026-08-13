@@ -1,4 +1,4 @@
-"""Unit tests for the dev Mattermost mock (waggle.integrations.mattermost_dev).
+"""Unit tests for the dev Mattermost mock (devtools.mattermost_dev).
 
 The mock is real, shipped code (guarded only by WAGGLE_DEV_MM_MOCK), so the 100%
 backend coverage gate requires exercising every overridden method and both arcs of
@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from waggle.integrations.mattermost_dev import (
+from devtools.mattermost_dev import (
     _ANCHOR_INDEX,
     _CHANNELS,
     _ME,
@@ -501,7 +501,7 @@ async def test_upload_file_pretends_to_park_the_bytes() -> None:
 
 
 async def test_the_window_gives_some_neighbours_a_reply_count() -> None:
-    from waggle.integrations.mattermost_dev import _TIMELINE_REPLIES
+    from devtools.mattermost_dev import _TIMELINE_REPLIES
 
     client = _client()
     page = await client.get_channel_posts(_CHANNELS[0].id, per_page=20)
@@ -512,7 +512,7 @@ async def test_the_window_gives_some_neighbours_a_reply_count() -> None:
 
 
 async def test_a_neighbour_root_serves_its_own_small_thread() -> None:
-    from waggle.integrations.mattermost_dev import _TIMELINE_REPLIES
+    from devtools.mattermost_dev import _TIMELINE_REPLIES
 
     index, replies = next(iter(_TIMELINE_REPLIES.items()))
     root_id = _timeline_post_id(index)

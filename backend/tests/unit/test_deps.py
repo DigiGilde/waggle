@@ -302,8 +302,8 @@ async def test_get_mm_client_returns_client_on_happy_path(session) -> None:
 async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
     """With dev_mm_mock on, a valid account resolves to the in-memory mock
     instead of a real client - the preview path, off by default and in tests."""
+    from devtools.mattermost_dev import DevMockMattermostClient
     from waggle.crypto import encrypt_token
-    from waggle.integrations.mattermost_dev import DevMockMattermostClient
 
     user = User(oidc_sub="kc-mm-mock", email="m5@example.com")
     session.add(user)
@@ -331,8 +331,8 @@ async def test_saved_message_reaches_the_dev_mock_and_is_inert_for_a_real_client
 ) -> None:
     """The card's own text is handed to the mock's anchor; with the flag off the
     same argument changes nothing - the real client still fetches from MM."""
+    from devtools.mattermost_dev import DevMockMattermostClient
     from waggle.crypto import encrypt_token
-    from waggle.integrations.mattermost_dev import DevMockMattermostClient
 
     user = User(oidc_sub="kc-mm-saved", email="m5b@example.com")
     session.add(user)

@@ -201,7 +201,8 @@ async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostC
     if account is None or account.status != AccountStatus.OK:
         return None
     if get_settings().dev_mm_mock:
-        from ..integrations.mattermost_dev import DevMockMattermostClient
+        # From `devtools`, which the image does not copy; see deps.get_mm_client_for_card.
+        from devtools.mattermost_dev import DevMockMattermostClient
 
         return DevMockMattermostClient()
     base_url = mm_api_base_url(account.base_url) if account.base_url else ""

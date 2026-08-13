@@ -19,14 +19,14 @@ from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
-from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_settings
-from waggle.crypto import encrypt_token
-from waggle.db import session_scope
-from waggle.integrations.mattermost_dev import (
+from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
     TIMELINE_CHANNEL_ID,
     variant_card_fields,
 )
+from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_settings
+from waggle.crypto import encrypt_token
+from waggle.db import session_scope
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
 from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow

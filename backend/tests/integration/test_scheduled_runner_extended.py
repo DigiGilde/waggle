@@ -294,8 +294,8 @@ async def test_build_mm_client_returns_dev_mock_when_flag_on(
 ) -> None:
     """With dev_mm_mock on, a runner row resolves to the in-memory mock so
     scheduled sends work in the preview without a real Mattermost."""
+    from devtools.mattermost_dev import DevMockMattermostClient
     from waggle.config import get_settings
-    from waggle.integrations.mattermost_dev import DevMockMattermostClient
     from waggle.services import scheduled_runner as sr
 
     mock_settings = get_settings().model_copy(update={"dev_mm_mock": True})

@@ -1,9 +1,11 @@
 """The shipped package must build an app without `devtools` on the path.
 
 containers/backend/Containerfile copies `backend/waggle` and `backend/alembic`
-and nothing else, so `devtools` does not exist in the production image. Only
-create_app's synthetic-auth block imports it, and production cannot enter that
-block. These tests simulate the image by making the import fail.
+and nothing else, so `devtools` does not exist in the production image. Two
+places import it - create_app's synthetic-auth block and the Mattermost-mock
+branch in deps/scheduled_runner - and production can enter neither, because
+create_app vetoes both flags. These tests simulate the image by making the
+import fail.
 """
 
 import sys
@@ -72,3 +74,31 @@ async def test_synthetic_auth_needs_devtools(monkeypatch, without_devtools):
             create_app(enable_lifespan=False)
     finally:
         get_settings.cache_clear()
+
+
+async def test_mm_mock_needs_devtools(session, without_devtools):
+    """The same inverse for the mock, the second consumer of devtools: with the
+    flag on and the package absent, resolving a client raises instead of quietly
+    handing back a real Mattermost client."""
+    from waggle.api.deps import get_mm_client_for_card
+    from waggle.crypto import encrypt_token
+    from waggle.models import ConnectedAccount, User
+
+    user = User(oidc_sub="kc-no-devtools", email="nodev@example.com")
+    session.add(user)
+    await session.flush()
+
+    s = get_settings().model_copy(update={"dev_mm_mock": True})
+    acct = ConnectedAccount(
+        user_id=user.id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
+        token_encrypted=encrypt_token("plaintext-mm-token", s.secret_key.get_secret_value()),
+        meta={},
+        status="ok",
+    )
+    session.add(acct)
+    await session.flush()
+
+    with pytest.raises(ModuleNotFoundError, match="devtools"):
+        await get_mm_client_for_card(session, s, user.id, acct.id)

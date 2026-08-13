@@ -195,7 +195,9 @@ async def get_mm_client_for_card(
     if settings.dev_mm_mock:
         # Preview has no real Mattermost; serve fake channels/people/sends so the
         # composer is testable. Off by default (and in tests), never in production.
-        from ..integrations.mattermost_dev import DevMockMattermostClient
+        # The mock comes from `devtools`, which the container image does not copy,
+        # and the flag guarding it is one production cannot set.
+        from devtools.mattermost_dev import DevMockMattermostClient
 
         return DevMockMattermostClient(saved_message=saved_message, saved_root_id=saved_root_id)
     return build_mm_client(account, settings)

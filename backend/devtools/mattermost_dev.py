@@ -7,6 +7,10 @@ tester clicked. Only ever used when WAGGLE_DEV_MM_MOCK=1 (gated in
 deps.get_mm_client_for_card and scheduled_runner) - never in production,
 mirroring the dev-login and dev-seed boundary.
 
+Lives outside the `waggle` package, which the container image does not copy, so
+a production image carries no fake Mattermost at all. `create_app` already
+vetoes the flag in production; this is the second, independent layer.
+
 `CONTEXT_VARIANTS` lets one card ask for a specific thread shape: dev-seed names
 a shape in the saved post id, the mock reads it back out. That is the whole
 contract between the two, and dev-seed builds its cards from the same table.
@@ -18,7 +22,7 @@ import time
 import uuid
 from typing import Any
 
-from .mattermost import (
+from waggle.integrations.mattermost import (
     MattermostClient,
     MMChannel,
     MMChannelBrief,

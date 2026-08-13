@@ -3,12 +3,12 @@
 import pytest
 
 from devtools.dev_seed import _assert_safe_target, _seed_into
-from waggle.config import DEV_SYNTHETIC_OIDC_SUB
-from waggle.integrations.mattermost_dev import (
+from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
     VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
 )
+from waggle.config import DEV_SYNTHETIC_OIDC_SUB
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
 from waggle.models.base import utcnow
 from waggle.models.outgoing_post import OutgoingState
