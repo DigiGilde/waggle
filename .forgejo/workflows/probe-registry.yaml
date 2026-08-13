@@ -2,14 +2,25 @@
 # status is, so each probe is its own matrix leg exiting 0/1 - the status list
 # then renders a matrix instead of a single bit. Delete once fs-scan is fixed.
 #
-# Every leg was self-tested green inside this same image locally, so a red leg
-# here is a real CI-environment difference and not a broken probe.
+# Round 1 (8 legs, all green) excluded the network: dns, https-control,
+# ghcr-token, ghcr-manifest, mirror-manifest, trivy-db, checks-bundle and a
+# real clone + secret scan.
+# Round 2 (5 legs, all green) ran the verbatim fs-scan command and could not
+# reproduce the failure at all - so the command is not the cause, the job
+# wrapper is. Round 2 fired on push; fs-scan fires on pull_request.
+#
+# Round 3 therefore copies fs-scan's *steps* rather than its command, and runs
+# on both events so the status list shows "(push)" beside "(pull_request)".
+# checkout-only carries no trivy at all: if it goes red, the scan was never
+# reached and every artifact theory was aimed at the wrong step.
 
 name: probe-registry
 
 on:
   push:
     branches: [trivy-artifact-source-order]
+  pull_request:
+    branches: [main]
   workflow_dispatch: {}
 
 jobs:
@@ -29,97 +40,30 @@ jobs:
       fail-fast: false
       matrix:
         probe:
-          # Round 1 (all green) excluded the network: dns, https-control,
-          # ghcr-token, ghcr-manifest, mirror-manifest, trivy-db,
-          # checks-bundle, scan-no-artifacts.
-          # Round 2 splits "trivy errored" from "trivy found something".
-          - scan-verbatim
-          - scan-exit0
-          - scan-vuln
-          - scan-secret
-          - scan-misconfig
+          - checkout-only
+          - checkout-no-fetch
+          - exact-copy
     env:
       FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
       FORGEJO_REPOSITORY: ${{ forgejo.repository }}
       FORGEJO_SHA: ${{ forgejo.sha }}
       PROBE: ${{ matrix.probe }}
     steps:
-      - name: Probe
+      - name: Checkout (verbatim from fs-scan, minus the fetch for one leg)
         run: |
           set -eu
-          # Round 2 legs share the real checkout, then vary one thing each.
-          case "$PROBE" in
-            scan-*)
-              git config --global --add safe.directory "$PWD"
-              git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
-              git checkout -q "${FORGEJO_SHA}"
-              ;;
-          esac
-
-          case "$PROBE" in
-            scan-verbatim)
-              # Must go RED: proves the probe reproduces fs-scan at all.
-              trivy fs . --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
-                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
-              ;;
-            scan-exit0)
-              # Green here + red above = a finding. Red here = a trivy error.
-              trivy fs . --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
-                --exit-code 0 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
-              ;;
-            scan-vuln)
-              trivy fs . --scanners vuln --severity HIGH,CRITICAL \
-                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
-              ;;
-            scan-secret)
-              trivy fs . --scanners secret --severity HIGH,CRITICAL \
-                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
-              ;;
-            scan-misconfig)
-              trivy fs . --scanners misconfig --severity HIGH,CRITICAL \
-                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
-              ;;
-            dns)
-              getent hosts ghcr.io
-              getent hosts mirror.gcr.io
-              ;;
-            https-control)
-              # Plain public HTTPS from inside the container, no registry involved.
-              wget -q -O /dev/null https://deb.debian.org/
-              ;;
-            ghcr-token)
-              wget -q -O /dev/null "https://ghcr.io/token?service=ghcr.io&scope=repository:aquasecurity/trivy-db:pull"
-              ;;
-            ghcr-manifest)
-              # trivy-db is a single OCI manifest; an image-index Accept 404s.
-              t="$(wget -q -O - "https://ghcr.io/token?service=ghcr.io&scope=repository:aquasecurity/trivy-db:pull" \
-                | sed 's/.*"token":"\([^"]*\)".*/\1/')"
-              wget -q -O /dev/null \
-                --header="Authorization: Bearer $t" \
-                --header="Accept: application/vnd.oci.image.manifest.v1+json" \
-                https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2
-              ;;
-            mirror-manifest)
-              # /v2/ root is 401 even when the mirror works; use a real manifest.
-              wget -q -O /dev/null https://mirror.gcr.io/v2/aquasec/trivy-db/manifests/2
-              ;;
-            trivy-db)
-              mkdir -p /tmp/probe
-              cd /tmp/probe
-              trivy fs . --download-db-only --no-progress
-              ;;
-            checks-bundle)
-              mkdir -p /tmp/mc
-              cd /tmp/mc
-              printf 'FROM alpine:3.20\nUSER root\n' > Containerfile
-              trivy fs . --scanners misconfig --no-progress --exit-code 0
-              ;;
-            scan-no-artifacts)
-              # The real checkout and tree, but a scanner that needs no OCI artifact.
-              git config --global --add safe.directory "$PWD"
-              git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
-              git checkout -q "${FORGEJO_SHA}"
-              trivy fs . --scanners secret --exit-code 0 --no-progress \
-                --skip-dirs node_modules,.venv
-              ;;
-          esac
+          git config --global --add safe.directory "$PWD"
+          git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
+          if [ "$PROBE" != "checkout-no-fetch" ]; then
+            git fetch --tags --force origin
+          fi
+          git checkout -q "${FORGEJO_SHA}"
+      - name: Trivy filesystem scan (verbatim from fs-scan)
+        if: ${{ matrix.probe != 'checkout-only' }}
+        run: |
+          trivy fs . \
+            --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --skip-dirs node_modules,.venv
