@@ -110,8 +110,12 @@ jobs:
           git checkout -q "${FORGEJO_SHA}"
       - name: Trivy filesystem scan
         # vuln + secret + misconfig; misconfig false positives use scoped #trivy:ignore.
+        # Artifact sources are spelled out: trivy defaults to mirror.gcr.io first
+        # for both, and that mirror serves intermittent BLOB_UNKNOWN.
         run: |
           trivy fs . \
+            --db-repository ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2 \
+            --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 \
             --scanners vuln,secret,misconfig \
             --severity HIGH,CRITICAL \
             --exit-code 1 \

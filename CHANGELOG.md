@@ -40,6 +40,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The Mattermost client now handles an unexpected response body the same way in
   `get_thread`, `get_post` and `get_channel_posts`. The first two coerced before
   they checked, which made the empty-thread branch unreachable.
+- The trivy filesystem scan asks ghcr for its vulnerability database and checks
+  bundle before the gcr mirror. Trivy prefers the mirror, which started serving
+  `BLOB_UNKNOWN` and left that job as the only red one on every branch.
 - CI downloads the pinned uv and trivy binaries with `--fail` and three retries.
   Without `--fail` an HTTP error was written to the tarball and reported as a
   checksum mismatch, so a rate-limited download looked like a tampered binary.
