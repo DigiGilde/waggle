@@ -14,12 +14,6 @@ on:
     - cron: '0 4 * * 0'  # Sunday 04:00 UTC
   workflow_dispatch: {}
 
-env:
-  # renovate: datasource=github-releases depName=aquasecurity/trivy
-  TRIVY_BIN_VERSION: 0.73.0
-  # sha256 of trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz; refresh on bump (fails closed).
-  TRIVY_BIN_SHA256: 2edd39da482bb4e9831962487b68f68e3928ec3137794757f54d00383d79547b
-
 jobs:
   python-sca:
     name: Python SCA (pip-audit)
@@ -110,12 +104,8 @@ jobs:
           git checkout -q "${FORGEJO_SHA}"
       - name: Trivy filesystem scan
         # vuln + secret + misconfig; misconfig false positives use scoped #trivy:ignore.
-        # Artifact sources are spelled out: trivy defaults to mirror.gcr.io first
-        # for both, and that mirror serves intermittent BLOB_UNKNOWN.
         run: |
           trivy fs . \
-            --db-repository ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2 \
-            --checks-bundle-repository ghcr.io/aquasecurity/trivy-checks:2 \
             --scanners vuln,secret,misconfig \
             --severity HIGH,CRITICAL \
             --exit-code 1 \
@@ -127,6 +117,13 @@ jobs:
     runs-on: ubuntu-latest
     # Node job (upload-artifact needs Node; trivy's alpine image lacks it).
     # trivy from a pinned binary (sha256), like uv in ci.yml. Replaces syft.
+    # These stay job-scoped: at workflow level they reach fs-scan's container
+    # too, where a TRIVY_-prefixed name is trivy's own config namespace.
+    env:
+      # renovate: datasource=github-releases depName=aquasecurity/trivy
+      TRIVY_BIN_VERSION: 0.73.0
+      # sha256 of trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz; refresh on bump (fails closed).
+      TRIVY_BIN_SHA256: 2edd39da482bb4e9831962487b68f68e3928ec3137794757f54d00383d79547b
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install trivy (pinned binary, sha256-verified)
