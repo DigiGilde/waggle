@@ -127,6 +127,9 @@ watch(
 // events from inside our callout retarget to the host, nested and slotted ones don't.
 function onClose(e: Event) {
   if (e.target !== e.currentTarget) return;
+  // A closed callout also fires this, and a card list mounts one hint per row:
+  // one click produced dozens of these and a tour consumer counted every one.
+  if (!props.active) return;
   const reason = (e as CustomEvent<{ reason?: string }>).detail?.reason ?? 'dismissed';
   emit('close', reason);
 }

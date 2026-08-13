@@ -181,10 +181,18 @@ test.describe('ImageLightbox carousel flow', () => {
     await page.route('**/api/accounts', (route) =>
       route.fulfill({ contentType: 'application/json', body: FAKE_ACCOUNTS }),
     );
+    // hints_seen is not decoration: without it every hint reads as unseen, so the
+    // onboarding tour runs through this whole file - a coach-mark that competes
+    // for the focus these tests assert on, and a demo card in the list.
     await page.route('**/api/settings', (route) =>
       route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ sync_interval_seconds: 600, theme: 'dark', open_links_in_desktop_app: false }),
+        body: JSON.stringify({
+          sync_interval_seconds: 600,
+          theme: 'dark',
+          open_links_in_desktop_app: false,
+          hints_seen: ['hint.token.v1', 'hint.retention.v1', 'hint.inbox-tour.v1'],
+        }),
       }),
     );
     // Mint a dev-session cookie via the API helper; Phase 3 removed the

@@ -15,6 +15,7 @@ vi.mock('../api/hooks', () => ({
   useCards: vi.fn(),
   useReadingList: vi.fn(),
   useAccounts: vi.fn(),
+  useMe: vi.fn(),
 }));
 
 vi.mock('../api/mentions', () => ({
@@ -57,7 +58,12 @@ vi.mock('../components/cards/CardListView.vue', () => ({
 // CardDetailsModal is async (defineAsyncComponent), but since selected=null
 // the v-if is false so it is never mounted. Mock so dynamic import doesn't fail.
 vi.mock('../components/cards/CardDetailsModal.vue', () => ({
-  default: { name: 'CardDetailsModal', props: ['card'], emits: ['close'], template: '<div />' },
+  default: {
+    name: 'CardDetailsModal',
+    props: ['card', 'tourStep'],
+    emits: ['close'],
+    template: '<div />',
+  },
 }));
 
 vi.mock('../components/cards/cardListConfig', () => ({
@@ -98,9 +104,17 @@ function makeCard(overrides: Partial<Card> = {}): Card {
 
 describe('Inbox tour state-machine', () => {
   const dismiss = vi.fn();
+  const openCard = vi.fn();
+  let selectedCard: ReturnType<typeof ref<Card | null>>;
+  let accountsPending: ReturnType<typeof ref<boolean>>;
+  let mePending: ReturnType<typeof ref<boolean>>;
 
   beforeEach(() => {
     dismiss.mockClear();
+    openCard.mockClear();
+    selectedCard = ref<Card | null>(null);
+    accountsPending = ref(false);
+    mePending = ref(false);
 
     vi.mocked(hooks.useCards).mockReturnValue({
       data: ref({ items: [makeCard()], total: 1, has_more: false }),
@@ -116,7 +130,14 @@ describe('Inbox tour state-machine', () => {
     vi.mocked(hooks.useAccounts).mockReturnValue({
       data: ref({ accounts: [] }),
       isLoading: ref(false),
+      isPending: accountsPending,
     } as unknown as ReturnType<typeof hooks.useAccounts>);
+
+    vi.mocked(hooks.useMe).mockReturnValue({
+      data: ref({ authenticated: true }),
+      isLoading: ref(false),
+      isPending: mePending,
+    } as unknown as ReturnType<typeof hooks.useMe>);
 
     vi.mocked(hintComposable.useHint).mockReturnValue({
       active: computed(() => true),
@@ -125,8 +146,8 @@ describe('Inbox tour state-machine', () => {
 
     vi.mocked(selectedCardComposable.useSelectedCard).mockReturnValue({
       selectedId: ref(null),
-      selected: computed(() => null),
-      open: vi.fn(),
+      selected: selectedCard,
+      open: openCard,
       close: vi.fn(),
     } as unknown as ReturnType<typeof selectedCardComposable.useSelectedCard>);
   });
@@ -144,13 +165,82 @@ describe('Inbox tour state-machine', () => {
     expect(list.props('rowHintActive')).toBe(true);                // step 4
   });
 
-  it('ignored on any step skips the whole tour', async () => {
+  // 'ignored' is what NLDD reports for a click beside the callout: it neither
+  // ends the tour nor moves it on, it puts the same step back on screen.
+  it('a click beside the callout keeps the tour on its step', async () => {
     const wrapper = mount(Inbox);
     const list = wrapper.findComponent({ name: 'CardListView' });
     list.vm.$emit('sectionHintClose', 'ignored');
     await wrapper.vm.$nextTick();
-    expect(dismiss).toHaveBeenCalledOnce();
+    // One tick down, so NLDD sees the callout go away and come back.
+    expect(list.props('sectionHintActive')).toBe(false);
+    await wrapper.vm.$nextTick();
+    expect(list.props('sectionHintActive')).toBe(true);
     expect(list.props('actionsHintActive')).toBe(false);
+    expect(dismiss).not.toHaveBeenCalled();
+  });
+
+  // A hint outside a running tour still emits nldd-close; acting on it would
+  // eventually reach step 4 and open the demo card over the user's own work.
+  it('ignores a close when no tour is running', async () => {
+    vi.mocked(hintComposable.useHint).mockReturnValue({
+      active: computed(() => false),
+      dismiss,
+    });
+    const wrapper = mount(Inbox);
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    for (let i = 0; i < 4; i++) {
+      list.vm.$emit('rowHintClose', 'dismissed');
+      await wrapper.vm.$nextTick();
+    }
+    expect(openCard).not.toHaveBeenCalled();
+    expect(list.props('cards')).toHaveLength(1);
+  });
+
+  // Steps 4-7 only render inside the card, so a card opened by the user on a list
+  // step left the tour invisible with the skip button still floating.
+  it('follows the user into a card and back out', async () => {
+    const wrapper = mount(Inbox);
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    expect(list.props('sectionHintActive')).toBe(true);
+
+    // Opening a card moves the tour to the in-card steps, so no list hint is up.
+    selectedCard.value = makeCard({ id: 'mine' });
+    await wrapper.vm.$nextTick();
+    expect(list.props('sectionHintActive')).toBe(false);
+    expect(list.props('actionsHintActive')).toBe(false);
+    expect(list.props('rowHintActive')).toBe(false);
+
+    // Closing it puts the tour back on the step that invites you in.
+    selectedCard.value = null;
+    await wrapper.vm.$nextTick();
+    expect(list.props('rowHintActive')).toBe(true);
+  });
+
+  it('the skip button ends the tour', async () => {
+    const wrapper = mount(Inbox);
+    wrapper.findComponent({ name: 'SkipTourButton' }).vm.$emit('skip');
+    await wrapper.vm.$nextTick();
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
+
+  // The banners App.vue puts above the router view would otherwise mount under
+  // an already-open coach-mark and shove it down the page.
+  it.each([
+    ['accounts', () => accountsPending],
+    ['me', () => mePending],
+  ])('holds the tour while the %s query is still pending', async (_name, pending) => {
+    pending().value = true;
+    const wrapper = mount(Inbox);
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    expect(list.props('sectionHintActive')).toBe(false);
+    // The demo card stays out of the list too, so nothing reshuffles on start.
+    expect(list.props('cards')).toHaveLength(1);
+
+    pending().value = false;
+    await wrapper.vm.$nextTick();
+    expect(list.props('sectionHintActive')).toBe(true);
+    expect(list.props('cards')).toHaveLength(2);
   });
 
   it('renders the page title as the only h1', () => {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
-import { useAccounts, useCards, useReadingList } from '../api/hooks';
+import { useAccounts, useCards, useMe, useReadingList } from '../api/hooks';
 import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { useHint } from '../composables/useHint';
@@ -28,6 +28,7 @@ const cards = useCards();
 // failed posts that originate from a reading-list card.
 const readingList = useReadingList();
 const accounts = useAccounts();
+const me = useMe();
 
 // Warm the @-mention cache per channel as soon as the list arrives, so
 // rows paint already-resolved (no per-card delay/reflow).
@@ -56,10 +57,23 @@ const tour = useHint('hint.inbox-tour.v1');
 const LAST_STEP = 7;
 const tourStep = ref(1);
 
-const tourRunning = computed(() => tour.active.value && hasCards.value);
-const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 1);
-const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 2);
-const rowHintActive = computed(() => tourRunning.value && tourStep.value === 3);
+// A coach-mark is anchored to a live element, so anything that mounts above it
+// afterwards drags the open bubble down with it. The banners App.vue renders
+// above the router view hang off /me and /accounts, so hold the tour until both
+// have settled; the retention banner lands with the settings query that
+// `tour.active` already waits for.
+const layersSettled = computed(() => !me.isPending.value && !accounts.isPending.value);
+
+const tourRunning = computed(
+  () => tour.active.value && hasCards.value && layersSettled.value,
+);
+// NLDD closes a callout on any click beside it, so the step needs a way back on
+// screen without moving the tour along.
+const stepShown = ref(true);
+const stepVisible = computed(() => tourRunning.value && stepShown.value);
+const sectionHintActive = computed(() => stepVisible.value && tourStep.value === 1);
+const actionsHintActive = computed(() => stepVisible.value && tourStep.value === 2);
+const rowHintActive = computed(() => stepVisible.value && tourStep.value === 3);
 
 // The tour points at a card of its own, so it never opens someone's real conversation
 // and "Doe nu" is never empty while it explains sections.
@@ -80,9 +94,20 @@ const completedTotal = computed(() => {
   return list.total - activeLoaded;
 });
 
+// Steps 4-7 live inside the card, 1-3 in the list, so the tour has to follow the
+// user across that line: open a card of your own on step 2 and there is nothing
+// left to see, while the skip button says a tour is still running.
+let ending = false;
+watch(selected, (card) => {
+  if (!tourRunning.value || ending) return;
+  if (card && tourStep.value < 4) tourStep.value = 4;
+  else if (!card && tourStep.value >= 4) tourStep.value = 3;
+});
+
 // Completing scrolls you back to the top; skipping leaves the page where it is.
 // Either way the demo card and its modal go away.
 function endTour(scrollUp: boolean) {
+  ending = true;
   if (selected.value) closeCard();
   tour.dismiss();
   if (!scrollUp) return;
@@ -101,8 +126,21 @@ function advance() {
   if (tourStep.value === 4) openCard(ONBOARDING_CARD_ID);
 }
 
+// NLDD reports a click beside the callout as 'ignored'. That used to end the tour
+// for good - the hint marked seen, the demo card gone with it - on a click that
+// carries no such intent. Stepping the tour along instead is just as wrong the
+// other way: any stray click walks it forward, and step 4 opens the card over
+// whatever the user was doing. So put the same step back and leave the counter
+// alone; "Rondleiding overslaan" is the deliberate way out.
 function onStepClose(reason: string) {
-  if (reason === 'ignored') return endTour(false);
+  if (!tourRunning.value) return;
+  if (reason === 'ignored') {
+    stepShown.value = false;
+    nextTick(() => {
+      stepShown.value = true;
+    });
+    return;
+  }
   advance();
 }
 </script>
@@ -140,7 +178,7 @@ function onStepClose(reason: string) {
     <CardDetailsModal
       v-if="selected"
       :card="selected"
-      :tour-step="tourRunning ? tourStep : undefined"
+      :tour-step="stepVisible ? tourStep : undefined"
       @close="closeCard"
       @tour-close="onStepClose"
       @step="openCard"

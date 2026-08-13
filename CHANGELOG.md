@@ -20,6 +20,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   sections all follow the design system's page gutter.
 - The inbox tour lost its menu step; a button that says "Menu" needs no
   coach-mark.
+- The inbox tour no longer jumps while the banners load, ends on a click beside
+  it, races through steps, or hides its card steps under the modal.
 - A card moved with the keyboard now scrolls fully back into view instead of
   stopping half under the fold.
 

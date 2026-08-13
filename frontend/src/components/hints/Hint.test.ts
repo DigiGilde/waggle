@@ -28,6 +28,22 @@ describe('Hint', () => {
     expect(wrapper.emitted('close')?.[0]).toEqual(['dismissed']);
   });
 
+  // A card list mounts one hint per row, all inactive but for the tour's current
+  // one. They fire nldd-close too, and a tour that counted those raced through
+  // its steps on a single click - opening a card and dismissing itself on the way.
+  it('stays quiet when it is not the active coach-mark', async () => {
+    const wrapper = mount(Hint, {
+      props: { active: false, text: 'Titel' },
+      slots: { default: '<button>Knop</button>' },
+    });
+    const host = wrapper.find('nldd-just-in-time-education').element;
+    host.dispatchEvent(
+      new CustomEvent('nldd-close', { detail: { reason: 'dismissed' }, bubbles: true }),
+    );
+    await wrapper.vm.$nextTick();
+    expect(wrapper.emitted('close')).toBeUndefined();
+  });
+
   // The inbox tour nests coach-marks (section > row > card actions) and nldd-close
   // bubbles, so an ancestor must not treat a descendant's close as its own.
   it('ignores a bubbled nldd-close from a nested coach-mark', async () => {

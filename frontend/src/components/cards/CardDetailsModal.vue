@@ -266,7 +266,17 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 // focus() still has to tolerate its Tiptap editor not existing yet - see
 // MessageEditor.vue.
 const replyComposerRef = ref<{ focus: () => void } | null>(null);
+
+// A coach-mark and this dialog both live in the top layer, where the element
+// promoted last paints on top. A tour step lit before showModal() therefore ends
+// up *under* the modal - present, visible, and invisible - until something
+// re-promotes it, which is why one Tab used to reveal it. `open` fires after
+// showModal(), so that is when the in-card steps may light up.
+const dialogOpen = ref(false);
+const tourStepInDialog = computed(() => (dialogOpen.value ? props.tourStep : undefined));
+
 function onModalOpen() {
+  dialogOpen.value = true;
   if (consumeReplyFocus(props.card.id)) replyComposerRef.value?.focus();
 }
 
@@ -429,7 +439,7 @@ watch(
         :class="$style.panelToggles"
       >
         <Hint
-          :active="tourStep === 4"
+          :active="tourStepInDialog === 4"
           text="Het gesprek eromheen"
           supporting-text="Wat er in het kanaal voor en na dit bericht staat, met de antwoorden erop dichtgeklapt. Vouw het hier uit."
           placement="auto"
@@ -471,7 +481,7 @@ watch(
           Antwoord in thread
         </h3>
         <Hint
-          :active="tourStep === 5"
+          :active="tourStepInDialog === 5"
           text="Antwoorden"
           :supporting-text="`Je reageert hier, en het antwoord komt gewoon in Mattermost terecht.\nOpmaak, bijlagen en emoji kan via de balk. Markdown wordt ook ondersteund.`"
           placement="auto"
@@ -484,7 +494,7 @@ watch(
             :card-track="card.track"
             :account-id="card.account_id"
             :disabled="demo"
-            :hint-active="tourStep === 7"
+            :hint-active="tourStepInDialog === 7"
             hint-text="Nu of later versturen"
             :hint-supporting-text="`Verzend stuurt je antwoord meteen.\nVia het pijltje plan je het in voor later.`"
             @hint-close="emit('tourClose', $event)"
@@ -512,7 +522,7 @@ watch(
       <!-- inert sits inside the Hint: it applies to the flat tree, so wrapping the
              Hint would make its own callout unclickable too. -->
       <Hint
-        :active="tourStep === 6"
+        :active="tourStepInDialog === 6"
         text="Status en acties"
         :supporting-text="`Hier bepaal je wat er met dit bericht gebeurt: nu doen, later, of er niks meer mee doen (voltooien).\nEn je kunt er notities bij zetten of het naar je leeslijst verplaatsen.`"
         placement="auto"
