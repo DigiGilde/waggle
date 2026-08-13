@@ -19,7 +19,6 @@ from .api import (
     accounts,
     auth,
     cards,
-    config,
     health,
     me,
     mentions,
@@ -38,7 +37,7 @@ from .api.middleware import (
     make_rate_limit_headers_middleware,
     make_request_context_middleware,
 )
-from .config import API_URL_PREFIX, get_settings
+from .config import API_URL_PREFIX, get_settings, register_dev_personas
 from .logging_config import configure_logging
 from .sync_runner import lifespan
 
@@ -213,8 +212,16 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     # absent (404) rather than a permanent unauthenticated surface returning
     # an invariant false - mirroring how POST /api/auth/login is invisible in
     # prod. The frontend fail-closes on the 404.
+    #
+    # The route and the switcher personas both come from `devtools`, which the
+    # container image does not copy. This is the only place the shipped package
+    # names that module, and the flag guarding it is one production cannot set.
     if settings.dev_synthetic_auth:
-        api.include_router(config.router)
+        from devtools import config_api
+        from devtools.synthetic_users import DEV_SYNTHETIC_USERS
+
+        register_dev_personas(DEV_SYNTHETIC_USERS)
+        api.include_router(config_api.router)
     api.include_router(auth.router)
     # Dev-only routes (passwordless login, user switch, onboarding reset). They exist
     # only when the flag is on, which production cannot set - create_app vetoes it.

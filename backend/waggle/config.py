@@ -227,32 +227,16 @@ API_URL_PREFIX = "/api"
 DEV_SYNTHETIC_OIDC_SUB = "dev-synthetic"
 DEV_SYNTHETIC_EMAIL = "dev@waggle.local"
 
-# Dev-only persona registry for the synthetic-auth user-switcher. The first
-# entry IS the legacy primary synthetic user (so {"sub": "waggle-user"} cookies
-# and existing e2e/integration tests resolve to it unchanged). The extra
-# personas only ever resolve when WAGGLE_DEV_SYNTHETIC_AUTH=1 - which the
-# Settings validator already forbids in production - and the picker is gated
-# to a fixed allowlist, so this can never name an arbitrary real user.
-DEV_SYNTHETIC_USERS: list[dict[str, str]] = [
-    {
-        "key": "sam",
-        "oidc_sub": DEV_SYNTHETIC_OIDC_SUB,
-        "email": DEV_SYNTHETIC_EMAIL,
-        "name": "Sam (veel kaarten)",
-    },
-    {
-        "key": "noor",
-        "oidc_sub": "dev-synthetic-noor",
-        "email": "noor@waggle.local",
-        "name": "Noor (weinig kaarten)",
-    },
-    {
-        "key": "alex",
-        "oidc_sub": "dev-synthetic-alex",
-        "email": "alex@waggle.local",
-        "name": "Alex (leeg)",
-    },
-]
+# The extra switcher personas live in `devtools.synthetic_users`, outside the
+# shipped package. `create_app` hands them over here when synthetic auth is on,
+# and nothing registers them otherwise: the production image does not carry that
+# module at all. An empty registry means "primary user only", which is the same
+# answer an unknown persona gets.
+_dev_personas: list[dict[str, str]] = []
+
+
+def register_dev_personas(personas: list[dict[str, str]]) -> None:
+    _dev_personas[:] = personas
 
 
 def synthetic_sub_for(payload: dict) -> str:
@@ -263,18 +247,13 @@ def synthetic_sub_for(payload: dict) -> str:
     anyone, it just lands on the default dev-user.
     """
     wanted = payload.get("dev_user")
-    if any(u["oidc_sub"] == wanted for u in DEV_SYNTHETIC_USERS):
+    if any(u["oidc_sub"] == wanted for u in _dev_personas):
         return str(wanted)
     return DEV_SYNTHETIC_OIDC_SUB
 
 
 def synthetic_user_by_key(key: str) -> dict[str, str] | None:
-    for u in DEV_SYNTHETIC_USERS:
+    for u in _dev_personas:
         if u["key"] == key:
             return u
     return None
-
-
-def synthetic_user_directory() -> list[dict[str, str]]:
-    """Public-safe persona list for the dev /api/config response."""
-    return [{"key": u["key"], "name": u["name"]} for u in DEV_SYNTHETIC_USERS]

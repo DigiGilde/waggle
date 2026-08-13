@@ -1,19 +1,35 @@
 """Config endpoint - pre-auth dev-login feature flag.
 
-This router is mounted only when synthetic-auth is enabled (see
-create_app); in production the endpoint is absent (404). It exists solely
-to tell the pre-login page whether to render the dev-login button.
+Lives outside the `waggle` package on purpose: the route exists only to drive
+the dev-login button, so it must not ship in the production container image.
+`create_app` mounts it only when synthetic-auth is enabled; in production the
+endpoint is absent (404).
+
+The response model is the enforcement side of the invariant in the handler
+docstring: the endpoint is unauthenticated, so `ConfigResponse` must drop
+anything the handler accidentally adds beyond these inert feature flags.
 """
 
 from typing import Annotated
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel
 
-from ..config import Settings, synthetic_user_directory
-from ..schemas.config import ConfigResponse
-from .deps import settings_dep
+from devtools.synthetic_users import synthetic_user_directory
+from waggle.api.deps import settings_dep
+from waggle.config import Settings
 
 router = APIRouter(tags=["auth"])
+
+
+class DevUser(BaseModel):
+    key: str
+    name: str
+
+
+class ConfigResponse(BaseModel):
+    dev_login_available: bool
+    dev_users: list[DevUser]
 
 
 @router.get("/config")

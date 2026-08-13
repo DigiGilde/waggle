@@ -46,6 +46,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The test schema is now keyed on the checkout as well as the xdist worker, so
   two worktrees running the suite against the same database no longer drop each
   other's tables mid-run.
+- The synthetic dev users, their persona names and the `/api/config` route that
+  serves them moved to `backend/devtools/`, which the container image does not
+  copy. `create_app` registers them behind the dev-auth flag, so the shipped
+  package no longer carries dev-only personas or schemas.
 
 ## [v2026.8.11]
 

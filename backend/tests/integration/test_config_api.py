@@ -4,9 +4,9 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
+from devtools.config_api import ConfigResponse
 from waggle.config import get_settings
 from waggle.main import create_app
-from waggle.schemas.config import ConfigResponse
 
 
 async def test_config_dev_login_available_true(app_with_session):
