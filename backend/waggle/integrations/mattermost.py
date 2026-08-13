@@ -72,9 +72,9 @@ class MMPost:
     create_at_ms: int
     root_id: str | None
     files: list[MMFile] = field(default_factory=list)
-    # Number of replies in the thread this post is the root of. MM populates
-    # this only for root-posts; replies themselves have reply_count = 0. Used
-    # in the UI to decide whether to show a "show thread" button.
+    # Number of replies in the thread this post is the root of. Root-only in
+    # the collapsed-threads window; GET /posts/{id} fills it on a reply too,
+    # counting that reply's whole thread.
     reply_count: int = 0
     # Last edit timestamp (ms) from MM. Used by sync to detect message edits
     # for already-imported cards. 0 = never edited or missing from the payload.

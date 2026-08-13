@@ -25,6 +25,7 @@ function message(over: Record<string, unknown>) {
     posted_at: '2026-07-14T08:00:00+00:00',
     is_root: false,
     is_saved: false,
+    reply_count: 0,
     attachments: [],
     reactions: [],
     ...over,

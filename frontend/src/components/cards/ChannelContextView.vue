@@ -16,17 +16,19 @@
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
-import { qk, useChannelContext, useThread } from '../../api/hooks';
+import { qk, useChannelContext, usePostThreads, useThread } from '../../api/hooks';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import type { MmScheme } from '../../lib/mmLinks';
 import {
+  isThreadGroup,
   nestThreadInChannel,
   threadTimeline,
   timelineRows,
   type NestableThread,
   type NestedTimeline,
+  type TimelineGroup,
 } from '../../lib/nestedTimeline';
 import { centerInScrollport, scrollParent } from '../../lib/scrollport';
 import type { ThreadMessage } from '../../types/api';
@@ -78,7 +80,9 @@ const {
 // key would cancel the window the channel panel is already fetching.
 const queryClient = useQueryClient();
 onUnmounted(() => {
-  if (enabled.value) queryClient.removeQueries({ queryKey: qk.context(props.cardId) });
+  if (!enabled.value) return;
+  queryClient.removeQueries({ queryKey: qk.context(props.cardId) });
+  queryClient.removeQueries({ queryKey: qk.postThreads(props.cardId) });
 });
 
 const messages = computed<ThreadMessage[]>(() => {
@@ -106,15 +110,71 @@ const threadFailed = computed(() => !threadMode.value && wantsThread && threadIs
 const waitingForThread = computed(
   () => wantsThread && !threadData.value && !threadIsError.value,
 );
-// Shut until asked: the window is there for the channel, and the thread is one
-// click away in either panel.
-const expanded = ref(false);
+// Shut until asked, per root: the window is there for the channel, and a
+// thread is one click away.
+const expandedIds = ref<ReadonlySet<string>>(new Set());
+// The demo card has no thread query, so its own root can only come from the
+// demo data; without it the tour would fetch the demo root as a foreign thread.
+const ownRootId = computed(
+  () => (props.demo?.thread.root_post_id ?? thread.value?.root_post_id) ?? null,
+);
+// The card's own thread comes from its own query; only the others are fetched here.
+const openedForeign = computed(() =>
+  [...expandedIds.value].filter((id) => id !== ownRootId.value),
+);
+const opened = usePostThreads(() => props.cardId, () => openedForeign.value);
+
+// The modal keeps this instance while j/k steps to the next card.
+watch(
+  () => props.cardId,
+  (_id, previous) => {
+    expandedIds.value = new Set();
+    if (enabled.value) queryClient.removeQueries({ queryKey: qk.postThreads(previous) });
+  },
+);
+
 const timeline = computed<NestedTimeline>(() => {
-  if (props.demo) return nestThreadInChannel(props.demo.channel, props.demo.thread, expanded.value);
+  const options = { expanded: expandedIds.value, threads: opened.value.threads };
+  if (props.demo) return nestThreadInChannel(props.demo.channel, props.demo.thread, options);
   if (threadMode.value) return threadTimeline(thread.value);
-  return nestThreadInChannel(messages.value, thread.value, expanded.value);
+  return nestThreadInChannel(messages.value, thread.value, options);
 });
 const rows = computed(() => timelineRows(timeline.value));
+
+// A retry counts too: the query keeps its error while it refetches, so without
+// this the row would read "Opnieuw proberen" for the whole backoff.
+function isPending(group: TimelineGroup): boolean {
+  if (group.own || !group.expanded) return false;
+  return opened.value.pending.has(group.rootId) || opened.value.refetching.has(group.rootId);
+}
+
+function hasFailed(group: TimelineGroup): boolean {
+  return !group.own && group.expanded && opened.value.failed.has(group.rootId);
+}
+
+// No return annotation: the literal union is what the nldd-icon prop accepts.
+function foldIcon(group: TimelineGroup) {
+  if (hasFailed(group)) return 'arrow-clockwise' as const;
+  return group.expanded ? ('chevron-up-small' as const) : ('chevron-down-small' as const);
+}
+
+function foldLabel(group: TimelineGroup): string {
+  if (isPending(group)) return 'Antwoorden laden...';
+  if (hasFailed(group)) return 'Opnieuw proberen';
+  return group.collapse ?? '';
+}
+
+// A failed thread keeps its row open as the retry; collapsing it would make
+// recovering a two-click affair.
+function onFold(group: TimelineGroup): void {
+  if (hasFailed(group)) {
+    queryClient.refetchQueries({ queryKey: qk.postThread(props.cardId, group.rootId) });
+    return;
+  }
+  const next = new Set(expandedIds.value);
+  if (!next.delete(group.rootId)) next.add(group.rootId);
+  expandedIds.value = next;
+}
 
 // Which query the panel lives or dies by; in thread mode the window is never fetched.
 const busy = computed(() => (threadMode.value ? threadIsLoading.value : isLoading.value));
@@ -368,62 +428,70 @@ function afterLoad(
           :class="$style.list"
           role="list"
         >
-          <MessageItem
-            v-for="row in timeline.before"
-            :key="row.msg.post_id"
-            v-bind="itemProps"
-            :msg="row.msg"
-            :indented="row.indented"
-            @open-image="openImage"
-          />
-
-          <!-- The thread as one element: the rule down its side is drawn on this
-               row, and the row that folds its replies away belongs inside it. -->
-          <li
-            v-if="timeline.group"
-            :class="$style.group"
+          <template
+            v-for="group in timeline"
+            :key="group.rootId"
           >
-            <ol
-              :class="$style.list"
-              role="list"
+            <MessageItem
+              v-if="!isThreadGroup(group)"
+              v-bind="itemProps"
+              :msg="group.rows[0].msg"
+              :indented="false"
+              @open-image="openImage"
+            />
+
+            <!-- The thread as one element: the rule down its side is drawn on
+                 this row, and the row that folds its replies away belongs
+                 inside it. -->
+            <li
+              v-else
+              :class="$style.group"
             >
-              <MessageItem
-                v-for="row in timeline.group.rows"
-                :key="row.msg.post_id"
-                v-bind="itemProps"
-                :msg="row.msg"
-                :indented="row.indented"
-                @open-image="openImage"
-              />
+              <ol
+                :class="$style.list"
+                role="list"
+              >
+                <MessageItem
+                  v-for="row in group.rows"
+                  :key="row.msg.post_id"
+                  v-bind="itemProps"
+                  :msg="row.msg"
+                  :indented="row.indented"
+                  @open-image="openImage"
+                />
 
-              <li v-if="timeline.group.collapse">
-                <button
-                  type="button"
-                  :class="$style.collapseBtn"
-                  :aria-expanded="expanded"
-                  @click="expanded = !expanded"
-                >
-                  <!-- Direction of the action, like the load-more buttons: the
-                       label is a verb, so a disclosure caret would contradict it. -->
-                  <nldd-icon
-                    :name="expanded ? 'chevron-up-small' : 'chevron-down-small'"
-                    size="16"
-                    aria-hidden="true"
-                  />
-                  {{ timeline.group.collapse }}
-                </button>
-              </li>
-            </ol>
-          </li>
+                <li v-if="hasFailed(group)">
+                  <p
+                    :class="$style.loadError"
+                    role="alert"
+                  >
+                    De antwoorden op dit bericht konden niet worden geladen.
+                  </p>
+                </li>
 
-          <MessageItem
-            v-for="row in timeline.after"
-            :key="row.msg.post_id"
-            v-bind="itemProps"
-            :msg="row.msg"
-            :indented="row.indented"
-            @open-image="openImage"
-          />
+                <li v-if="group.collapse">
+                  <button
+                    type="button"
+                    :class="$style.collapseBtn"
+                    :aria-expanded="hasFailed(group) ? undefined : group.expanded"
+                    :aria-busy="isPending(group)"
+                    @click="onFold(group)"
+                  >
+                    <!-- Direction of the action, like the load-more buttons: the
+                         label is a verb, so a disclosure caret would contradict it.
+                         A failed row retries instead of folding, so it points
+                         nowhere. -->
+                    <nldd-icon
+                      :name="foldIcon(group)"
+                      size="16"
+                      aria-hidden="true"
+                    />
+                    {{ foldLabel(group) }}
+                  </button>
+                </li>
+              </ol>
+            </li>
+          </template>
         </ol>
 
         <button

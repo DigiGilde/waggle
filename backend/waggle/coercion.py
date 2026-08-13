@@ -17,3 +17,18 @@ from typing import Any
 def as_str(value: Any) -> str:
     """Coerce a string field the same way the numeric ones are guarded."""
     return value if isinstance(value, str) else ""
+
+
+def as_int(value: Any) -> int:
+    """Coerce a numeric field; anything else becomes 0.
+
+    A bool is excluded on purpose: it is an int in Python, and a count is not
+    a flag. NaN and infinity are floats that `int()` refuses, so they are
+    caught rather than raised through a response model.
+    """
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0
+    try:
+        return int(value)
+    except (ValueError, OverflowError):
+        return 0

@@ -2,8 +2,10 @@ import { computed, type Ref } from 'vue';
 import {
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
+  type QueryObserverResult,
   type UseQueryReturnType,
 } from '@tanstack/vue-query';
 
@@ -29,6 +31,11 @@ export const qk = {
   settings: ['settings'] as const,
   thread: (cardId: string) => ['thread', cardId] as const,
   context: (cardId: string) => ['mm-context', cardId] as const,
+  // Prefix and leaf: a reaction knows the post it hit, not its root, so
+  // invalidation goes by prefix.
+  postThreads: (cardId: string) => ['post-thread', cardId] as const,
+  postThread: (cardId: string, postId: string) =>
+    ['post-thread', cardId, postId] as const,
 };
 
 export type { MeResponse };
@@ -406,6 +413,52 @@ export function useThread(
   }));
 }
 
+export interface OpenedThreads {
+  threads: Map<string, ThreadResponse>;
+  pending: Set<string>;
+  failed: Set<string>;
+  /** In flight, first fetch or retry: a failed query stays isError while it refetches. */
+  refetching: Set<string>;
+}
+
+/** One thread query per opened root, combined into one lookup for the view. */
+export function usePostThreads(
+  cardId: () => string,
+  postIds: () => string[],
+): Ref<OpenedThreads> {
+  return useQueries({
+    queries: computed(() =>
+      postIds().map((postId) => ({
+        queryKey: qk.postThread(cardId(), postId),
+        queryFn: () =>
+          api.get<ThreadResponse>(
+            `/api/mm/context/${cardId()}/thread/${encodeURIComponent(postId)}`,
+          ),
+        staleTime: 5 * 60_000,
+        gcTime: Infinity,
+      })),
+    ),
+    combine: (results: QueryObserverResult<ThreadResponse, Error>[]): OpenedThreads => {
+      const ids = postIds();
+      const out: OpenedThreads = {
+        threads: new Map(),
+        pending: new Set(),
+        failed: new Set(),
+        refetching: new Set(),
+      };
+      results.forEach((r, i) => {
+        const id = ids[i];
+        if (!id) return;
+        if (r.isFetching) out.refetching.add(id);
+        if (r.data) out.threads.set(id, r.data);
+        else if (r.isError) out.failed.add(id);
+        else out.pending.add(id);
+      });
+      return out;
+    },
+  });
+}
+
 type ContextPageParam = { dir: 'initial' } | { dir: 'before' | 'after'; cursor: string };
 
 function contextUrl(cardId: string, param: ContextPageParam): string {
@@ -534,11 +587,14 @@ export function useAddReaction() {
       }
       return r.json();
     },
-    // Thread only, never qk.context: a thread is one page, so refetching it is
-    // safe, while replaying the context chain drops every page after a
-    // before-page.
+    // Thread and post-thread only, never qk.context: both are single-page
+    // queries, safe to refetch, while replaying the context chain drops every
+    // page after a before-page. The mutation knows the reacted post, never its
+    // root, so post-thread invalidation goes by prefix (qk.postThreads), not a
+    // specific qk.postThread key.
     onSettled: (_d, _e, input) => {
       qc.invalidateQueries({ queryKey: qk.thread(input.cardId) });
+      qc.invalidateQueries({ queryKey: qk.postThreads(input.cardId) });
     },
   });
 }
@@ -556,9 +612,10 @@ export function useRemoveReaction() {
         throw new Error(body?.detail ?? `HTTP ${r.status}`);
       }
     },
-    // Thread only, never qk.context - see useAddReaction.
+    // Thread and post-thread only, never qk.context - see useAddReaction.
     onSettled: (_d, _e, input) => {
       qc.invalidateQueries({ queryKey: qk.thread(input.cardId) });
+      qc.invalidateQueries({ queryKey: qk.postThreads(input.cardId) });
     },
   });
 }

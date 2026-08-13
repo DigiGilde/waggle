@@ -41,7 +41,7 @@ describe('onboardingCard', () => {
     expect(rows.map((r) => r.indented)).toEqual([false, false, false]);
     expect(rows.filter((r) => r.msg.is_saved)).toHaveLength(1);
     expect(rows[1].msg.is_saved).toBe(true);
-    expect(timeline.group?.collapse).toBe('Toon 2 antwoorden');
+    expect(timeline.find((g) => g.own)?.collapse).toBe('Toon 2 antwoorden');
 
     const times = channel.map((m) => Date.parse(m.posted_at));
     expect([...times].sort((a, b) => a - b)).toEqual(times);
@@ -49,7 +49,9 @@ describe('onboardingCard', () => {
 
   it('nests those replies under the saved message once the row is opened', () => {
     const { channel, thread } = buildOnboardingTimeline(NOW);
-    const rows = timelineRows(nestThreadInChannel(channel, thread, true));
+    const rows = timelineRows(
+      nestThreadInChannel(channel, thread, { expanded: new Set([thread.root_post_id]) }),
+    );
 
     expect(rows.map((r) => r.indented)).toEqual([false, false, true, true, false]);
     expect(rows[2].msg.message).toContain('antwoord in de thread');

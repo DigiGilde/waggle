@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..coercion import as_str
@@ -19,10 +19,10 @@ from ..config import Settings
 from ..integrations import MattermostTokenInvalidError
 from ..models import Card, User
 from ..models.card import CardSource
-from ..schemas.mm_thread import ChannelContextResponse
+from ..schemas.mm_thread import ChannelContextResponse, ThreadResponse
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
-from .mm_thread import collect_user_ids, current_user_payload, shape_messages
+from .mm_thread import build_thread_payload, collect_user_ids, current_user_payload, shape_messages
 from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/mm", tags=["mattermost"])
@@ -162,3 +162,65 @@ async def mm_context(
         "newest_post_id": messages[-1]["post_id"] if messages else None,
         "current_user": current_user_payload(users, my_id),
     }
+
+
+@router.get(
+    "/context/{card_id}/thread/{post_id}",
+    response_model=ThreadResponse,
+    responses=RATE_LIMITED,
+)
+@limiter.limit("60/minute")
+async def mm_context_thread(
+    request: Request,
+    card_id: uuid.UUID,
+    post_id: Annotated[str, Path(max_length=64)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> dict[str, Any]:
+    """The thread of any root in this card's channel window, oldest post first.
+
+    Shaped exactly like `/mm/thread/{card_id}`, but for a post the card was not
+    saved from, so `saved_post_id` is empty and no message is marked as saved.
+    The card names the account whose token to spend and the channel the post has
+    to be in; what that account may read is Mattermost's own decision.
+
+    400 for a card that is not from Mattermost, carries no channel id, or names
+    a post from another channel; 401 when the linked token no longer works; 404
+    when the card is not yours or the thread came back empty; 502 when
+    Mattermost cannot be reached.
+
+    Rate limit: 60/minute."""
+    card = await session.get(Card, card_id)
+    if card is None or card.user_id != user.id:
+        raise HTTPException(status_code=404, detail="card not found")
+    if card.source != CardSource.MATTERMOST:
+        raise HTTPException(status_code=400, detail="card is not a mattermost post")
+
+    sd = card.source_data or {}
+    channel_id = sd.get("channel_id")
+    if not isinstance(channel_id, str) or not channel_id:
+        raise HTTPException(status_code=400, detail="card missing channel_id")
+
+    client = await get_mm_client_for_card(
+        session, settings, user.id, card.account_id, saved_message=sd.get("message")
+    )
+
+    try:
+        me = await client.verify_token()
+        my_id = as_str(me.id)
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
+    except Exception:  # noqa: BLE001 - non-fatal: the thread still renders without my_id
+        my_id = ""
+
+    payload = await build_thread_payload(
+        client,
+        post_id,
+        my_id=my_id,
+        saved_post_id="",
+        expect_channel_id=channel_id,
+    )
+    if not payload["messages"]:
+        raise HTTPException(status_code=404, detail="thread not found")
+    return payload

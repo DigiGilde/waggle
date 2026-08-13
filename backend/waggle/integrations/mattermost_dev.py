@@ -39,6 +39,14 @@ def _mmid(seed: str) -> str:
     return (seed + "x" * 26)[:26]
 
 
+# The channel every synthetic timeline/thread post is stamped with, regardless
+# of which channel a card's source_data names for display. dev-seed uses this
+# same id for every Mattermost card's channel_id, so a card's claimed channel
+# always matches what get_thread/get_channel_posts actually return - a card
+# naming its own invented channel id would fail mm_context_thread's
+# expect_channel_id check on every request.
+TIMELINE_CHANNEL_ID = _mmid("devtown")
+
 _ME = MMUser(id=_mmid("devme"), username="me", display_name="Ik (dev)")
 _TEAM = MMTeam(id=_mmid("devteam"), name="dev", display_name="Dev Team")
 
@@ -85,6 +93,11 @@ _TIMELINE_REACTIONS: dict[int, tuple[str, ...]] = {
     # replies beside them are folded away.
     _THREAD_ROOT_INDEX: ("thumbsup", "tada", "eyes"),
 }
+
+# Channel posts other than the card's own root that have replies, so the window
+# can show a count on a neighbour and unfold it. Index 5 is excluded: that is
+# the card's own thread root.
+_TIMELINE_REPLIES: dict[int, int] = {3: 2, 9: 4}
 
 # Both slots are folded away unless the saved message is one of them, so these
 # are the reactions and files that only a collapse row reveals.
@@ -143,6 +156,7 @@ def _timeline_post(index: int, channel_id: str) -> dict[str, Any]:
         "metadata": _metadata(
             post_id, create_at, _TIMELINE_FILES.get(index), _TIMELINE_REACTIONS.get(index, ())
         ),
+        "reply_count": _TIMELINE_REPLIES.get(index, 0),
     }
 
 
@@ -164,6 +178,35 @@ def _thread_slot_message(pos: int, anchor_pos: int, saved_message: str | None) -
     if pos == anchor_pos and saved_message:
         return saved_message
     return f"Dev-mock threadbericht {pos}"
+
+
+def _timeline_neighbour_thread(post_id: str) -> dict[str, Any] | None:
+    """The thread of a channel post that is not the card's own root.
+
+    Only these carry a reply_count in the window, so only these can be
+    unfolded; anything else falls through to the card's own long thread.
+    """
+    for index, replies in _TIMELINE_REPLIES.items():
+        if _timeline_post_id(index) != post_id:
+            continue
+        root = _timeline_post(index, _CHANNELS[0].id)
+        posts = [root]
+        for pos in range(1, replies + 1):
+            rid = _mmid(f"devnb{index}x{pos}")
+            create_at = root["create_at"] + pos * 30_000
+            posts.append(
+                {
+                    "id": rid,
+                    "channel_id": _CHANNELS[0].id,
+                    "user_id": _PEOPLE[pos % len(_PEOPLE)].id,
+                    "message": f"Dev-mock antwoord {pos} op kanaalbericht {index}",
+                    "create_at": create_at,
+                    "root_id": root["id"],
+                    "metadata": _metadata(rid, create_at, None, ()),
+                }
+            )
+        return _post_list(posts)
+    return None
 
 
 def _post_list(posts: list[dict[str, Any]]) -> dict[str, Any]:
@@ -212,7 +255,7 @@ def _variant_slug(post_id: str) -> str | None:
 
 _CHANNELS = [
     MMChannelBrief(
-        id=_mmid("devtown"),
+        id=TIMELINE_CHANNEL_ID,
         type="O",
         display_name="Town Square",
         name="town-square",
@@ -326,6 +369,11 @@ class DevMockMattermostClient(MattermostClient):
         post = {**_timeline_post(_timeline_index(post_id), _CHANNELS[0].id), "id": post_id}
         if self._saved_message:
             post["message"] = self._saved_message
+        # The card's own thread is fetched separately; a count here would only
+        # duplicate it, and on a saved reply it would fold the reply onto itself.
+        # Production only zeroes it for a saved reply, so the mock cannot
+        # reproduce a window where the card's own root renders as a foreign one.
+        post["reply_count"] = 0
         return post
 
     async def get_post(self, post_id: str) -> dict[str, Any]:
@@ -365,6 +413,10 @@ class DevMockMattermostClient(MattermostClient):
         the thread where it really starts; a root card is its own root. Replies
         get thread wording, or the two views would be indistinguishable.
         """
+        neighbour = _timeline_neighbour_thread(post_id)
+        if neighbour is not None:
+            return neighbour
+
         reply_count, anchor_pos = self._thread_shape(post_id)
         if anchor_pos:
             root = _timeline_post(_THREAD_ROOT_INDEX, _CHANNELS[0].id)

@@ -918,6 +918,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/context/{card_id}/thread/{post_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Context Thread
+         * @description The thread of any root in this card's channel window, oldest post first.
+         *
+         *     Shaped exactly like `/mm/thread/{card_id}`, but for a post the card was not
+         *     saved from, so `saved_post_id` is empty and no message is marked as saved.
+         *     The card names the account whose token to spend and the channel the post has
+         *     to be in; what that account may read is Mattermost's own decision.
+         *
+         *     400 for a card that is not from Mattermost, carries no channel id, or names
+         *     a post from another channel; 401 when the linked token no longer works; 404
+         *     when the card is not yours or the thread came back empty; 502 when
+         *     Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_context_thread_api_mm_context__card_id__thread__post_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/emoji/name/{emoji_name}": {
         parameters: {
             query?: never;
@@ -2506,6 +2538,11 @@ export interface components {
             posted_at: string;
             /** Reactions */
             reactions: components["schemas"]["ThreadReactionGroup"][];
+            /**
+             * Reply Count
+             * @default 0
+             */
+            reply_count: number;
         };
         /** ThreadReactionGroup */
         ThreadReactionGroup: {
@@ -4075,6 +4112,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelContextResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_context_thread_api_mm_context__card_id__thread__post_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                card_id: string;
+                post_id: string;
+            };
+            cookie?: {
+                waggle_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadResponse"];
                 };
             };
             /** @description Validation Error */

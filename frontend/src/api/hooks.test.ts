@@ -12,6 +12,7 @@ import {
   useChannelContext,
   useMarkHintSeen,
   usePatchCard,
+  usePostThreads,
   useRemoveReaction,
   useThread,
   useUpdateNotes,
@@ -480,6 +481,83 @@ describe('reaction mutations - invalidation scope', () => {
     const invalidatedKeys = invalidateSpy.mock.calls.map((c) => c[0]?.queryKey);
     expect(invalidatedKeys).toContainEqual(qk.thread('c1'));
     expect(invalidatedKeys).not.toContainEqual(qk.context('c1'));
+    expect(invalidatedKeys).toContainEqual(qk.postThreads('c1'));
+  });
+});
+
+describe('usePostThreads', () => {
+  let qc: QueryClient;
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    fetchMock.mockReset();
+    vi.stubGlobal('fetch', fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function threadBody(rootId: string) {
+    return {
+      root_post_id: rootId,
+      saved_post_id: '',
+      messages: [],
+      current_user: {
+        user_id: 'u-me',
+        display_name: 'Ik',
+        username: 'me',
+        avatar_version: 0,
+        mine: true,
+      },
+    };
+  }
+
+  it('asks the context thread route once per opened root', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      Promise.resolve(
+        new Response(JSON.stringify(threadBody(url.split('/').pop() ?? '')), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+
+    const opened = withQueryClient(() => usePostThreads(() => 'card-1', () => ['p-1', 'p-2']), qc);
+    await flushPromises();
+
+    const urls = fetchMock.mock.calls.map((c) => c[0]);
+    expect(urls).toContain('/api/mm/context/card-1/thread/p-1');
+    expect(urls).toContain('/api/mm/context/card-1/thread/p-2');
+    expect([...opened.value.threads.keys()].sort()).toEqual(['p-1', 'p-2']);
+  });
+
+  it('separates a failed thread from the ones that arrived', async () => {
+    fetchMock.mockImplementation((url: string) =>
+      url.endsWith('p-2')
+        ? Promise.resolve(new Response('nope', { status: 502 }))
+        : Promise.resolve(
+            new Response(JSON.stringify(threadBody('p-1')), {
+              status: 200,
+              headers: { 'content-type': 'application/json' },
+            }),
+          ),
+    );
+
+    const opened = withQueryClient(() => usePostThreads(() => 'card-1', () => ['p-1', 'p-2']), qc);
+    await flushPromises();
+
+    expect(opened.value.threads.has('p-1')).toBe(true);
+    expect([...opened.value.failed]).toEqual(['p-2']);
+  });
+
+  it('fetches nothing when no root is open', async () => {
+    const opened = withQueryClient(() => usePostThreads(() => 'card-1', () => []), qc);
+    await flushPromises();
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(opened.value.threads.size).toBe(0);
   });
 });
 

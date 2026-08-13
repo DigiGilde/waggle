@@ -68,6 +68,9 @@ class ThreadMessage(BaseModel):
     posted_at: str
     is_root: bool
     is_saved: bool
+    # Replies in the thread this post roots, as MM counts them. 0 on a reply,
+    # and on a root without any.
+    reply_count: int = 0
     attachments: list[ThreadAttachment]
     reactions: list[ThreadReactionGroup]
 

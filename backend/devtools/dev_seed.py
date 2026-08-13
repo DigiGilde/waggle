@@ -22,7 +22,11 @@ from sqlalchemy.future import select
 from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_settings
 from waggle.crypto import encrypt_token
 from waggle.db import session_scope
-from waggle.integrations.mattermost_dev import CONTEXT_VARIANTS, variant_card_fields
+from waggle.integrations.mattermost_dev import (
+    CONTEXT_VARIANTS,
+    TIMELINE_CHANNEL_ID,
+    variant_card_fields,
+)
 from waggle.models import Card, ConnectedAccount, OutgoingPost, SyncLog, User
 from waggle.models.account import AccountStatus
 from waggle.models.base import utcnow
@@ -88,7 +92,11 @@ def _mm_source_data(n: int, channel: str, channel_display: str, author: dict, ms
     post_id = _post_id(n)
     return {
         "post_id": post_id,
-        "channel_id": f"ch-{channel}",
+        # The dev mock (WAGGLE_DEV_MM_MOCK=1) stamps every synthetic timeline/
+        # thread post with this one channel id regardless of which channel a
+        # card names for display; a card's own invented id here would fail
+        # mm_context_thread's expect_channel_id check on every request.
+        "channel_id": TIMELINE_CHANNEL_ID,
         "channel_name": channel,
         "channel_display_name": channel_display,
         "channel_type": "O",

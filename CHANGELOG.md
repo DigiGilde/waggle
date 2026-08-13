@@ -29,6 +29,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   dozen moves into the same spot. Positions were only ever redistributed when a
   card changed list, so the gaps ran out and never grew back.
 
+### Channel window
+
+- Every root in the channel window now shows its reply count and unfolds in
+  place - until now only the saved message's own thread did.
+
 ### Fixed
 
 - Text in a dialog is the content colour again instead of pure black or white.

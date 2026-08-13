@@ -510,3 +510,37 @@ async def test_context_requires_auth(client, session, user_id, monkeypatch):
     r = await client.get(f"/api/mm/context/{card.id}")
 
     assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_a_root_carries_the_reply_count_mattermost_sent(
+    logged_in_client, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
+    busy = {**_post("p-b1", 3_000), "reply_count": 4}
+    _patch(monkeypatch, before=[busy], after=[])
+
+    r = await logged_in_client.get(f"/api/mm/context/{card.id}")
+
+    assert r.status_code == 200, r.text
+    counts = {m["post_id"]: m["reply_count"] for m in r.json()["messages"]}
+    assert counts["p-b1"] == 4
+    assert counts[ANCHOR] == 0
+
+
+@pytest.mark.asyncio
+async def test_a_saved_reply_never_carries_a_reply_count(
+    logged_in_client, session, user_id, monkeypatch
+):
+    # GET /posts/{id} counts by RootId, so a reply comes back carrying its
+    # whole thread's count. Rendering that would fold a reply onto itself.
+    acct = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account_id=acct.id)
+    reply = {**_post(ANCHOR, 5_000), "root_id": "p-root", "reply_count": 7}
+    _patch(monkeypatch, before=[], after=[], anchor=reply)
+
+    r = await logged_in_client.get(f"/api/mm/context/{card.id}")
+
+    assert r.status_code == 200, r.text
+    assert [m["reply_count"] for m in r.json()["messages"]] == [0]

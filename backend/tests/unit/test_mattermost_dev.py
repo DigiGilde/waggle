@@ -498,3 +498,34 @@ async def test_upload_file_pretends_to_park_the_bytes() -> None:
     assert up.id.startswith("dev-file-")
     assert up.name == "a.txt"
     assert up.size == 3
+
+
+async def test_the_window_gives_some_neighbours_a_reply_count() -> None:
+    from waggle.integrations.mattermost_dev import _TIMELINE_REPLIES
+
+    client = _client()
+    page = await client.get_channel_posts(_CHANNELS[0].id, per_page=20)
+    counts = {p["id"]: p.get("reply_count", 0) for p in page["posts"].values()}
+
+    for index, replies in _TIMELINE_REPLIES.items():
+        assert counts[_timeline_post_id(index)] == replies
+
+
+async def test_a_neighbour_root_serves_its_own_small_thread() -> None:
+    from waggle.integrations.mattermost_dev import _TIMELINE_REPLIES
+
+    index, replies = next(iter(_TIMELINE_REPLIES.items()))
+    root_id = _timeline_post_id(index)
+    client = _client()
+
+    thread = await client.get_thread(root_id)
+
+    assert len(thread["order"]) == replies + 1
+    assert thread["posts"][root_id]["root_id"] == ""
+    others = [p for pid, p in thread["posts"].items() if pid != root_id]
+    assert all(p["root_id"] == root_id for p in others)
+
+
+async def test_the_saved_anchor_never_carries_a_reply_count() -> None:
+    anchor = await _client().get_post(_FOREIGN_ANCHOR)
+    assert anchor["reply_count"] == 0

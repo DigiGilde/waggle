@@ -87,6 +87,7 @@ export function buildOnboardingTimeline(now: Date): OnboardingTimeline {
     author_avatar_version: 0,
     is_root: true,
     is_saved: false,
+    reply_count: 0,
     attachments: [],
     reactions: [],
   };
@@ -103,6 +104,7 @@ export function buildOnboardingTimeline(now: Date): OnboardingTimeline {
     message: 'Dit is een voorbeeldbericht, alleen voor de rondleiding.',
     posted_at: at(0),
     is_saved: true,
+    reply_count: 2,
   };
 
   return {

@@ -18,10 +18,11 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..coercion import as_str
+from ..coercion import as_int, as_str
 from ..config import Settings
 from ..integrations import MattermostTokenInvalidError
 from ..integrations.mattermost import (
+    MattermostClient,
     classify_kind,
     post_metadata,
     user_avatar_version,
@@ -172,6 +173,9 @@ def shape_messages(
                     "posted_at": posted_iso,
                     "is_root": pid == root_post_id,
                     "is_saved": pid == saved_post_id,
+                    # Root-only: GET /posts/{id} counts by RootId, so a reply
+                    # arrives carrying its whole thread's count.
+                    "reply_count": 0 if p.get("root_id") else as_int(p.get("reply_count")),
                     "attachments": _extract_attachments(p),
                     "reactions": _extract_reactions(p, my_id, users),
                 },
@@ -191,6 +195,74 @@ def current_user_payload(users: dict[str, dict[str, Any]], my_id: str) -> dict[s
         "username": as_str(me_user.get("username")) if isinstance(me_user, dict) else "",
         "avatar_version": user_avatar_version(me_user),
         "mine": True,
+    }
+
+
+async def build_thread_payload(
+    client: MattermostClient,
+    post_id: str,
+    *,
+    my_id: str,
+    saved_post_id: str,
+    expect_channel_id: str | None = None,
+) -> dict[str, Any]:
+    """Fetch `post_id`'s thread and shape it into a `ThreadResponse` body.
+
+    `saved_post_id` marks the row a card was saved from; pass "" for a thread
+    that holds no saved post. `expect_channel_id` rejects a thread from another
+    channel, which a caller anchored on a card wants and the card's own thread
+    does not.
+
+    Author lookup is best-effort: it failing leaves the names empty rather than
+    taking the thread down with it.
+    """
+    try:
+        thread = await client.get_thread(post_id)
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
+    except Exception as e:  # noqa: BLE001 - sanitize upstream error to avoid leaking token/url
+        raise HTTPException(
+            status_code=502, detail=f"mattermost error: {type(e).__name__}"
+        ) from None
+
+    posts_map = thread.get("posts") or {}
+    if not isinstance(posts_map, dict):
+        posts_map = {}
+    posts = [(pid, p) for pid, p in posts_map.items() if isinstance(p, dict)]
+
+    if expect_channel_id is not None:
+        channels = {as_str(p.get("channel_id")) for _, p in posts}
+        if channels - {expect_channel_id}:
+            raise HTTPException(status_code=400, detail="post is not in this card's channel")
+
+    try:
+        users = await client.get_users_by_ids(collect_user_ids((p for _, p in posts), my_id))
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
+    except Exception:  # noqa: BLE001 - fallback to empty user map keeps thread rendering
+        users = {}
+
+    root_post_id: str | None = None
+    for pid, p in posts:
+        if not p.get("root_id"):
+            root_post_id = pid
+            break
+    if root_post_id is None:
+        order = thread.get("order") or []
+        first = order[0] if isinstance(order, list) and order else None
+        root_post_id = first if isinstance(first, str) else post_id
+
+    return {
+        "messages": shape_messages(
+            posts,
+            users=users,
+            my_id=my_id,
+            root_post_id=root_post_id,
+            saved_post_id=saved_post_id,
+        ),
+        "root_post_id": root_post_id,
+        "saved_post_id": saved_post_id,
+        "current_user": current_user_payload(users, my_id),
     }
 
 
@@ -249,47 +321,6 @@ async def mm_thread(
     except Exception:  # noqa: BLE001 - non-fatal: thread view still renders without my_id
         my_id = ""
 
-    try:
-        thread = await client.get_thread(saved_post_id)
-    except MattermostTokenInvalidError:
-        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
-    except Exception as e:  # noqa: BLE001 - sanitize upstream error to avoid leaking token/url
-        # Omit stack/URL from response to avoid leaking token/base_url.
-        detail = f"mattermost error: {type(e).__name__}"
-        raise HTTPException(status_code=502, detail=detail) from None
-
-    posts_map = thread.get("posts") or {}
-    if not isinstance(posts_map, dict):
-        posts_map = {}
-    posts = [(pid, p) for pid, p in posts_map.items() if isinstance(p, dict)]
-
-    try:
-        users = await client.get_users_by_ids(collect_user_ids((p for _, p in posts), my_id))
-    except MattermostTokenInvalidError:
-        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
-    except Exception:  # noqa: BLE001 - fallback to empty user map keeps thread rendering
-        # Fallback: empty user map, messages show only user_id as "author".
-        users = {}
-
-    root_post_id: str | None = None
-    for pid, p in posts:
-        if not p.get("root_id"):
-            root_post_id = pid
-            break
-    if root_post_id is None:
-        order = thread.get("order") or []
-        first = order[0] if isinstance(order, list) and order else None
-        root_post_id = first if isinstance(first, str) else saved_post_id
-
-    return {
-        "messages": shape_messages(
-            posts,
-            users=users,
-            my_id=my_id,
-            root_post_id=root_post_id,
-            saved_post_id=saved_post_id,
-        ),
-        "root_post_id": root_post_id,
-        "saved_post_id": saved_post_id,
-        "current_user": current_user_payload(users, my_id),
-    }
+    return await build_thread_payload(
+        client, saved_post_id, my_id=my_id, saved_post_id=saved_post_id
+    )

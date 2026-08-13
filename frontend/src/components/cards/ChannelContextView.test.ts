@@ -1,7 +1,7 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ref, type Ref } from 'vue';
+import { computed, ref, type Ref } from 'vue';
 
 import ChannelContextView from './ChannelContextView.vue';
 import MessageItem from './MessageItem.vue';
@@ -33,6 +33,14 @@ const t = {
   isError: false,
   isPaused: false,
 };
+
+const openedThreads = {
+  threads: new Map<string, ThreadResponse>(),
+  pending: new Set<string>(),
+  failed: new Set<string>(),
+  refetching: new Set<string>(),
+};
+const postThreadIdsSpy = vi.fn();
 
 interface QueryStub {
   data: Ref<{ pages: ChannelContextResponse[] } | undefined>;
@@ -83,6 +91,16 @@ vi.mock('../../api/hooks', async (importOriginal) => ({
       refetch: refetchThread,
     };
   },
+  usePostThreads: (cardId: () => string, postIds: () => string[]) => {
+    postThreadIdsSpy(cardId, postIds);
+    // Read through on every access: a test moves the sets after mount.
+    return computed(() => ({
+      threads: openedThreads.threads,
+      pending: new Set([...openedThreads.pending].filter((id) => postIds().includes(id))),
+      failed: new Set([...openedThreads.failed].filter((id) => postIds().includes(id))),
+      refetching: new Set([...openedThreads.refetching].filter((id) => postIds().includes(id))),
+    }));
+  },
 }));
 
 const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
@@ -97,6 +115,7 @@ function msg(over: Partial<ThreadMessage> = {}): ThreadMessage {
     posted_at: '2026-07-14T08:03:00+00:00',
     is_root: false,
     is_saved: false,
+    reply_count: 0,
     attachments: [],
     reactions: [],
     ...over,
@@ -234,6 +253,10 @@ beforeEach(() => {
   q.hasNextPage = false;
   q.isFetchingPreviousPage = false;
   q.isFetchingNextPage = false;
+  openedThreads.threads.clear();
+  openedThreads.pending.clear();
+  openedThreads.failed.clear();
+  openedThreads.refetching.clear();
 });
 
 afterEach(() => {
@@ -614,6 +637,124 @@ describe('ChannelContextView', () => {
 
     await buttonWith(w, '1 antwoord')!.trigger('click');
     expect(w.text()).toContain('antwoord erop');
+    // Opening the demo's own group must not read as a foreign root: the demo
+    // card is no Mattermost post, so that fetch is a 422 nobody sees.
+    const [, postIds] = postThreadIdsSpy.mock.calls[0];
+    expect(postIds()).toEqual([]);
+  });
+
+  describe('a root that is not the card own', () => {
+    const neighbour = msg({ post_id: 'p-b1', reply_count: 2, message: 'wie pakt dit op?' });
+    const neighbourThread = (): ThreadResponse =>
+      threadResponse({
+        root_post_id: 'p-b1',
+        saved_post_id: '',
+        messages: [
+          { ...neighbour, is_root: true },
+          msg({ post_id: 'p-b1-r1', message: 'ik doe het' }),
+          msg({ post_id: 'p-b1-r2', message: 'dank je' }),
+        ],
+      });
+
+    beforeEach(() => {
+      q.pages = [page({ messages: [neighbour, anchorMsg] })];
+    });
+
+    it('shows how many replies it has', () => {
+      const w = mountView();
+      expect(buttonWith(w, 'Toon 2 antwoorden')).toBeDefined();
+    });
+
+    it('asks for that thread once the row is opened, under this card', async () => {
+      const w = mountView();
+      await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
+      const [cardId, postIds] = postThreadIdsSpy.mock.calls[0];
+      expect(cardId()).toBe('card-1');
+      expect(postIds()).toEqual(['p-b1']);
+    });
+
+    it('shows the replies indented once they arrive', async () => {
+      openedThreads.threads.set('p-b1', neighbourThread());
+      const w = mountView();
+      await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
+
+      const items = messageRows(w);
+      expect(items.map((li) => li.attributes('data-indented'))).toEqual([
+        undefined,
+        'true',
+        'true',
+        undefined,
+      ]);
+      expect(buttonWith(w, 'Verberg 2 antwoorden')).toBeDefined();
+    });
+
+    it('says so while the thread is on its way', async () => {
+      openedThreads.pending.add('p-b1');
+      const w = mountView();
+      await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
+
+      const row = buttonWith(w, 'Antwoorden laden...')!;
+      expect(row.attributes('aria-busy')).toBe('true');
+      expect(row.attributes('aria-expanded')).toBe('true');
+    });
+
+    it('offers a retry when the thread fails, without folding back up', async () => {
+      openedThreads.failed.add('p-b1');
+      const qc = new QueryClient();
+      const refetchQueries = vi.spyOn(qc, 'refetchQueries').mockResolvedValue(undefined);
+      const w = mountView(qc);
+      await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
+
+      expect(w.text()).toContain('De antwoorden op dit bericht konden niet worden geladen.');
+      const row = buttonWith(w, 'Opnieuw proberen')!;
+      // The row is a retry, not a disclosure: it says nothing about expansion
+      // and its icon points nowhere.
+      expect(row.attributes('aria-expanded')).toBeUndefined();
+      expect(row.get('nldd-icon').attributes('name')).toBe('arrow-clockwise');
+
+      await row.trigger('click');
+      expect(refetchQueries).toHaveBeenCalledWith({ queryKey: qk.postThread('card-1', 'p-b1') });
+      expect(buttonWith(w, 'Opnieuw proberen')).toBeDefined();
+    });
+
+    // A failed query keeps isError while it refetches, so only isFetching tells
+    // the reader the retry they just clicked is running.
+    it('says it is working while a failed thread retries', async () => {
+      openedThreads.failed.add('p-b1');
+      openedThreads.refetching.add('p-b1');
+      const w = mountView();
+      await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
+
+      const row = buttonWith(w, 'Antwoorden laden...')!;
+      expect(row).toBeDefined();
+      expect(row.attributes('aria-busy')).toBe('true');
+    });
+
+    it('keeps two threads open at the same time', async () => {
+      const other = msg({ post_id: 'p-b2', reply_count: 1, message: 'en dit dan?' });
+      q.pages = [page({ messages: [neighbour, other, anchorMsg] })];
+      openedThreads.threads.set('p-b1', neighbourThread());
+      openedThreads.threads.set(
+        'p-b2',
+        threadResponse({
+          root_post_id: 'p-b2',
+          saved_post_id: '',
+          messages: [{ ...other, is_root: true }, msg({ post_id: 'p-b2-r1', message: 'ik kijk' })],
+        }),
+      );
+      const w = mountView();
+      await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
+      await buttonWith(w, 'Toon 1 antwoord')!.trigger('click');
+
+      expect(w.text()).toContain('ik doe het');
+      expect(w.text()).toContain('ik kijk');
+    });
+
+    it('leaves a root without replies alone', () => {
+      q.pages = [page({ messages: [msg({ post_id: 'p-b1' }), anchorMsg] })];
+      const w = mountView();
+      expect(buttonWith(w, 'antwoorden')).toBeUndefined();
+    });
   });
 
   describe('thread mode', () => {

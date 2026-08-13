@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  isThreadGroup,
   nestThreadInChannel,
   threadTimeline,
   timelineRows,
   type NestableThread,
   type NestedTimeline,
-  type TimelineRow,
+  type TimelineGroup,
 } from './nestedTimeline';
 import type { ThreadMessage } from '../types/api';
 
@@ -20,6 +21,7 @@ function msg(post_id: string, over: Partial<ThreadMessage> = {}): ThreadMessage 
     posted_at: '2026-07-14T08:00:00+00:00',
     is_root: false,
     is_saved: false,
+    reply_count: 0,
     attachments: [],
     reactions: [],
     ...over,
@@ -28,13 +30,22 @@ function msg(post_id: string, over: Partial<ThreadMessage> = {}): ThreadMessage 
 
 /** `id` per row, a `>` in front of the indented ones, the collapse row in `[]`. */
 function shape(timeline: NestedTimeline): string[] {
-  const row = (r: TimelineRow) => (r.indented ? `> ${r.msg.post_id}` : r.msg.post_id);
-  return [
-    ...timeline.before.map(row),
-    ...(timeline.group?.rows ?? []).map(row),
-    ...(timeline.group?.collapse ? [`[${timeline.group.collapse}]`] : []),
-    ...timeline.after.map(row),
-  ];
+  return timeline.flatMap((g) =>
+    isThreadGroup(g)
+      ? [
+          ...g.rows.map((r) => (r.indented ? `> ${r.msg.post_id}` : r.msg.post_id)),
+          ...(g.collapse ? [`[${g.collapse}]`] : []),
+        ]
+      : g.rows.map((r) => r.msg.post_id),
+  );
+}
+
+function groupFor(timeline: NestedTimeline, rootId: string): TimelineGroup | undefined {
+  return timeline.find((g) => g.rootId === rootId);
+}
+
+function ownGroup(timeline: NestedTimeline): TimelineGroup | undefined {
+  return timeline.find((g) => g.own);
 }
 
 const channel = [msg('c1'), msg('c2'), msg('c3'), msg('c4')];
@@ -66,7 +77,7 @@ describe('nestThreadInChannel', () => {
   it('leaves the window alone when the thread is a single post', () => {
     const alone = thread({ messages: [msg('c2', { is_root: true })] });
     expect(shape(nestThreadInChannel(channel, alone))).toEqual(['c1', 'c2', 'c3', 'c4']);
-    expect(nestThreadInChannel(channel, alone).group).toBeNull();
+    expect(ownGroup(nestThreadInChannel(channel, alone))).toBeUndefined();
   });
 
   // The window's job is the channel: the thread is placed, not unfolded.
@@ -81,7 +92,7 @@ describe('nestThreadInChannel', () => {
   });
 
   it('nests the replies directly under their root once expanded, in thread order', () => {
-    expect(shape(nestThreadInChannel(channel, thread(), true))).toEqual([
+    expect(shape(nestThreadInChannel(channel, thread(), { expanded: new Set(['c2']) }))).toEqual([
       'c1',
       'c2',
       '> r1',
@@ -96,14 +107,14 @@ describe('nestThreadInChannel', () => {
   // so only the verb turns over.
   it('turns the collapse row over to "Verberg" once the thread is open', () => {
     const shut = nestThreadInChannel(channel, thread());
-    const open = nestThreadInChannel(channel, thread(), true);
-    expect(shut.group?.collapse).toBe('Toon 2 antwoorden');
-    expect(open.group?.collapse).toBe('Verberg 2 antwoorden');
+    const open = nestThreadInChannel(channel, thread(), { expanded: new Set(['c2']) });
+    expect(ownGroup(shut)?.collapse).toBe('Toon 2 antwoorden');
+    expect(ownGroup(open)?.collapse).toBe('Verberg 2 antwoorden');
   });
 
   it('counts one reply in the singular', () => {
     const one = thread({ messages: [msg('c2', { is_root: true }), msg('r1')] });
-    expect(nestThreadInChannel(channel, one).group?.collapse).toBe('Toon 1 antwoord');
+    expect(ownGroup(nestThreadInChannel(channel, one))?.collapse).toBe('Toon 1 antwoord');
   });
 
   // The saved message is the exception: it is on screen before anything is
@@ -121,13 +132,15 @@ describe('nestThreadInChannel', () => {
   });
 
   it('counts one other reply in the singular', () => {
-    expect(nestThreadInChannel(channel, replies(2, 1)).group?.collapse).toBe(
+    expect(ownGroup(nestThreadInChannel(channel, replies(2, 1)))?.collapse).toBe(
       'Toon 1 ander antwoord',
     );
   });
 
   it('expands a saved reply into the whole thread, in thread order', () => {
-    expect(shape(nestThreadInChannel(channel, replies(3, 2), true))).toEqual([
+    expect(
+      shape(nestThreadInChannel(channel, replies(3, 2), { expanded: new Set(['c2']) })),
+    ).toEqual([
       'c1',
       'c2',
       '> r1',
@@ -144,8 +157,10 @@ describe('nestThreadInChannel', () => {
   it('offers no collapse row when the saved reply is the only reply', () => {
     const t = replies(1, 1);
     expect(shape(nestThreadInChannel(channel, t))).toEqual(['c1', 'c2', '> r1', 'c3', 'c4']);
-    expect(nestThreadInChannel(channel, t).group?.collapse).toBeNull();
-    expect(shape(nestThreadInChannel(channel, t, true))).toEqual(shape(nestThreadInChannel(channel, t)));
+    expect(ownGroup(nestThreadInChannel(channel, t))?.collapse).toBeNull();
+    expect(shape(nestThreadInChannel(channel, t, { expanded: new Set(['c2']) }))).toEqual(
+      shape(nestThreadInChannel(channel, t)),
+    );
   });
 
   // The rule the whole merge exists for: a reply belongs to its root, not to
@@ -162,7 +177,7 @@ describe('nestThreadInChannel', () => {
       msg('c2', { posted_at: '2026-07-14T08:00:00+00:00' }),
       msg('c3', { posted_at: '2026-07-15T08:00:00+00:00' }),
     ];
-    expect(shape(nestThreadInChannel(window, late, true))).toEqual([
+    expect(shape(nestThreadInChannel(window, late, { expanded: new Set(['c2']) }))).toEqual([
       'c1',
       'c2',
       '> r1',
@@ -219,10 +234,9 @@ describe('nestThreadInChannel', () => {
     ]);
   });
 
-  it('splits the window into what came before the group and what came after', () => {
+  it('keeps the channel order across groups, thread group included', () => {
     const t = nestThreadInChannel(channel, thread());
-    expect(t.before.map((r) => r.msg.post_id)).toEqual(['c1']);
-    expect(t.after.map((r) => r.msg.post_id)).toEqual(['c3', 'c4']);
+    expect(t.map((g) => g.rootId)).toEqual(['c1', 'c2', 'c3', 'c4']);
   });
 
   it('leaves the window alone when it carries no part of the thread', () => {
@@ -241,21 +255,21 @@ describe('nestThreadInChannel', () => {
     const t = thread({
       messages: [msg('c2', { is_root: true, message: 'vers' }), msg('r1')],
     });
-    const group = nestThreadInChannel(window, t).group;
+    const group = ownGroup(nestThreadInChannel(window, t));
     expect(group?.rows[0].msg.message).toBe('vers');
     expect(group?.rows[0].msg.is_root).toBe(true);
   });
 
   it('falls back to the window copy when the thread omits its own root', () => {
     const t = thread({ messages: [msg('r1'), msg('r2')] });
-    const timeline = nestThreadInChannel(channel, t, true);
+    const timeline = nestThreadInChannel(channel, t, { expanded: new Set(['c2']) });
     expect(shape(timeline)).toEqual(['c1', 'c2', '> r1', '> r2', '[Verberg 2 antwoorden]', 'c3', 'c4']);
-    expect(timeline.group?.rows[0].msg.is_root).toBe(false);
+    expect(ownGroup(timeline)?.rows[0].msg.is_root).toBe(false);
   });
 
   it('nests a thread that starts at the head of the window', () => {
     const t = thread({ root_post_id: 'c1', messages: [msg('c1', { is_root: true }), msg('r1')] });
-    expect(shape(nestThreadInChannel(channel, t, true))).toEqual([
+    expect(shape(nestThreadInChannel(channel, t, { expanded: new Set(['c1']) }))).toEqual([
       'c1',
       '> r1',
       '[Verberg 1 antwoord]',
@@ -267,7 +281,7 @@ describe('nestThreadInChannel', () => {
 
   it('nests a thread that ends the window', () => {
     const t = thread({ root_post_id: 'c4', messages: [msg('c4', { is_root: true }), msg('r1')] });
-    expect(shape(nestThreadInChannel(channel, t, true))).toEqual([
+    expect(shape(nestThreadInChannel(channel, t, { expanded: new Set(['c4']) }))).toEqual([
       'c1',
       'c2',
       'c3',
@@ -280,7 +294,7 @@ describe('nestThreadInChannel', () => {
   it('does not touch the input arrays', () => {
     const window = [msg('c1'), msg('c2')];
     const t = thread();
-    nestThreadInChannel(window, t, true);
+    nestThreadInChannel(window, t, { expanded: new Set(['c2']) });
     expect(window.map((m) => m.post_id)).toEqual(['c1', 'c2']);
     expect(t.messages.map((m) => m.post_id)).toEqual(['c2', 'r1', 'r2']);
   });
@@ -295,20 +309,20 @@ describe('threadTimeline', () => {
   it('indents every reply under the root, in thread order, folding nothing', () => {
     const timeline = threadTimeline(thread());
     expect(shape(timeline)).toEqual(['c2', '> r1', '> r2']);
-    expect(timeline.group?.collapse).toBeNull();
+    expect(ownGroup(timeline)?.collapse).toBeNull();
   });
 
   // The same group the window nests, so one thread cannot be drawn two ways.
   it('shapes the group the way the window nests it', () => {
-    expect(threadTimeline(thread()).group?.rows).toEqual(
-      nestThreadInChannel(channel, thread(), true).group?.rows,
+    expect(ownGroup(threadTimeline(thread()))?.rows).toEqual(
+      ownGroup(nestThreadInChannel(channel, thread(), { expanded: new Set(['c2']) }))?.rows,
     );
   });
 
   it('leaves a root-only thread as one row, outside any group', () => {
     const alone = thread({ messages: [msg('c2', { is_root: true })] });
     expect(shape(threadTimeline(alone))).toEqual(['c2']);
-    expect(threadTimeline(alone).group).toBeNull();
+    expect(isThreadGroup(ownGroup(threadTimeline(alone))!)).toBe(false);
   });
 
   // A saved reply is the row the view scrolls to, and it is not the root.
@@ -322,7 +336,141 @@ describe('threadTimeline', () => {
 
 describe('timelineRows', () => {
   it('reads the group in place, between the channel rows around it', () => {
-    const rows = timelineRows(nestThreadInChannel(channel, thread(), true));
+    const rows = timelineRows(nestThreadInChannel(channel, thread(), { expanded: new Set(['c2']) }));
     expect(rows.map((r) => r.msg.post_id)).toEqual(['c1', 'c2', 'r1', 'r2', 'c3', 'c4']);
+  });
+});
+
+describe('foreign roots', () => {
+  const withCount = (id: string, count: number): ThreadMessage => ({
+    ...msg(id),
+    reply_count: count,
+  });
+
+  it('folds a root that has replies, even without its thread', () => {
+    const window = [msg('c1'), withCount('c2', 3), msg('c3')];
+    expect(shape(nestThreadInChannel(window, null))).toEqual([
+      'c1',
+      'c2',
+      '[Toon 3 antwoorden]',
+      'c3',
+    ]);
+  });
+
+  it('leaves a root without replies alone', () => {
+    const window = [withCount('c1', 0), msg('c2')];
+    expect(shape(nestThreadInChannel(window, null))).toEqual(['c1', 'c2']);
+    expect(isThreadGroup(groupFor(nestThreadInChannel(window, null), 'c1')!)).toBe(false);
+  });
+
+  it('shows the replies once the thread is expanded and fetched', () => {
+    const window = [withCount('c1', 2), msg('c2')];
+    const fetched: NestableThread = {
+      root_post_id: 'c1',
+      messages: [msg('c1'), msg('r1'), msg('r2')],
+    };
+    const timeline = nestThreadInChannel(window, null, {
+      expanded: new Set(['c1']),
+      threads: new Map([['c1', fetched]]),
+    });
+    expect(shape(timeline)).toEqual(['c1', '> r1', '> r2', '[Verberg 2 antwoorden]', 'c2']);
+  });
+
+  it('keeps the window count while the thread is still loading', () => {
+    const window = [withCount('c1', 5)];
+    const timeline = nestThreadInChannel(window, null, { expanded: new Set(['c1']) });
+    expect(groupFor(timeline, 'c1')?.collapse).toBe('Verberg 5 antwoorden');
+    expect(groupFor(timeline, 'c1')?.rows).toHaveLength(1);
+  });
+
+  it('prefers the fetched thread count over the window snapshot', () => {
+    const window = [withCount('c1', 9)];
+    const fetched: NestableThread = { root_post_id: 'c1', messages: [msg('c1'), msg('r1')] };
+    const timeline = nestThreadInChannel(window, null, {
+      expanded: new Set(['c1']),
+      threads: new Map([['c1', fetched]]),
+    });
+    expect(groupFor(timeline, 'c1')?.collapse).toBe('Verberg 1 antwoord');
+  });
+
+  it('drops the fold row when the fetched thread turns out to have no replies', () => {
+    const window = [withCount('c1', 2)];
+    const fetched: NestableThread = { root_post_id: 'c1', messages: [msg('c1')] };
+    const timeline = nestThreadInChannel(window, null, {
+      expanded: new Set(['c1']),
+      threads: new Map([['c1', fetched]]),
+    });
+    expect(groupFor(timeline, 'c1')?.collapse).toBeNull();
+  });
+
+  it('takes the root from the fetched thread, so a reaction on it refreshes', () => {
+    const window = [{ ...withCount('c1', 1), message: 'stale' }];
+    const fetched: NestableThread = {
+      root_post_id: 'c1',
+      messages: [{ ...msg('c1'), message: 'fresh' }, msg('r1')],
+    };
+    const timeline = nestThreadInChannel(window, null, {
+      expanded: new Set(['c1']),
+      threads: new Map([['c1', fetched]]),
+    });
+    expect(groupFor(timeline, 'c1')?.rows[0].msg.message).toBe('fresh');
+  });
+
+  it('never folds the card own root as a foreign one', () => {
+    // A loaded thread with no replies: the count in the window is stale.
+    const window = [withCount('c1', 3)];
+    const own: NestableThread = { root_post_id: 'c1', messages: [msg('c1')] };
+    expect(shape(nestThreadInChannel(window, own))).toEqual(['c1']);
+  });
+
+  // The two paths meet here: the own group swallows the window rows its thread
+  // carries, while the root beside it still folds on the window's own count.
+  it('folds a neighbour beside the card own group, each on its own thread', () => {
+    const window = [
+      withCount('c1', 1),
+      msg('c2'),
+      msg('r2', { is_saved: true }),
+      withCount('c3', 2),
+    ];
+    const own: NestableThread = {
+      root_post_id: 'c2',
+      messages: [msg('c2', { is_root: true }), msg('r1'), msg('r2', { is_saved: true })],
+    };
+    const timeline = nestThreadInChannel(window, own, {
+      expanded: new Set(['c1']),
+      threads: new Map([['c1', { root_post_id: 'c1', messages: [msg('c1'), msg('f1')] }]]),
+    });
+    expect(shape(timeline)).toEqual([
+      'c1',
+      '> f1',
+      '[Verberg 1 antwoord]',
+      'c2',
+      '> r2',
+      '[Toon 1 ander antwoord]',
+      'c3',
+      '[Toon 2 antwoorden]',
+    ]);
+    expect(timeline.filter((g) => g.own).map((g) => g.rootId)).toEqual(['c2']);
+    expect(timelineRows(timeline).filter((r) => r.msg.is_saved)).toHaveLength(1);
+  });
+
+  it('opens several threads at once', () => {
+    const window = [withCount('c1', 1), withCount('c2', 1)];
+    const threads = new Map<string, NestableThread>([
+      ['c1', { root_post_id: 'c1', messages: [msg('c1'), msg('r1')] }],
+      ['c2', { root_post_id: 'c2', messages: [msg('c2'), msg('r2')] }],
+    ]);
+    const timeline = nestThreadInChannel(window, null, {
+      expanded: new Set(['c1', 'c2']),
+      threads,
+    });
+    expect(shape(timeline)).toEqual([
+      'c1',
+      '> r1',
+      '[Verberg 1 antwoord]',
+      'c2',
+      '> r2',
+      '[Verberg 1 antwoord]',
+    ]);
   });
 });
