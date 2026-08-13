@@ -1,11 +1,16 @@
 """The shipped package must build an app without `devtools` on the path.
 
 containers/backend/Containerfile copies `backend/waggle` and `backend/alembic`
-and nothing else, so `devtools` does not exist in the production image. Two
-places import it - create_app's synthetic-auth block and the Mattermost-mock
-branch in deps/scheduled_runner - and production can enter neither, because
-create_app vetoes both flags. These tests simulate the image by making the
-import fail.
+and nothing else, so `devtools` does not exist in the production image. Three
+places import it - create_app's synthetic-auth block (config, dev-auth and
+dev-settings routes), the Mattermost-mock branch in deps/scheduled_runner, and
+the synthetic-user bootstrap in sync_runner - and production can enter none of
+them, because create_app vetoes both flags. These tests simulate the image by
+making the import fail.
+
+Each consumer gets a pair: one test that the flag-off path never touches
+devtools, and its inverse proving the block actually bites. A green test without
+its inverse would equally well mean the fixture did nothing.
 """
 
 import sys
@@ -102,3 +107,43 @@ async def test_mm_mock_needs_devtools(session, without_devtools):
 
     with pytest.raises(ModuleNotFoundError, match="devtools"):
         await get_mm_client_for_card(session, s, user.id, acct.id)
+
+
+async def test_schema_bootstrap_needs_devtools(monkeypatch, without_devtools):
+    """The third consumer: _ensure_schema inserts the synthetic dev-user through
+    devtools. With the flag on and the package absent it raises, so a production
+    image cannot quietly create a user nobody authenticated as."""
+    from waggle import sync_runner
+
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
+    get_settings.cache_clear()
+
+    async def _no_migrations() -> None:
+        return None
+
+    monkeypatch.setattr(sync_runner, "_run_migrations", _no_migrations)
+    try:
+        with pytest.raises(ModuleNotFoundError, match="devtools"):
+            await sync_runner._ensure_schema()
+    finally:
+        get_settings.cache_clear()
+
+
+async def test_schema_bootstrap_skips_devtools_when_flag_is_off(monkeypatch, without_devtools):
+    """And the flag-off half of that pair: migrations run, devtools is never
+    reached, so the production path completes with the package absent."""
+    from waggle import sync_runner
+
+    monkeypatch.setenv("WAGGLE_DEV_SYNTHETIC_AUTH", "0")
+    get_settings.cache_clear()
+    ran = []
+
+    async def _no_migrations() -> None:
+        ran.append(True)
+
+    monkeypatch.setattr(sync_runner, "_run_migrations", _no_migrations)
+    try:
+        await sync_runner._ensure_schema()
+        assert ran == [True]
+    finally:
+        get_settings.cache_clear()

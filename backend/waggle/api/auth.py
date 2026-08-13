@@ -15,7 +15,6 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
-from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 from sqlalchemy import select
@@ -46,10 +45,9 @@ from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Only mounted when WAGGLE_DEV_SYNTHETIC_AUTH=1 (see create_app). Not registering
-# them keeps the passwordless routes out of the schema and off the URL space
-# entirely, rather than answering 404 from inside the handler.
-dev_router = APIRouter(prefix="/auth", tags=["dev"], include_in_schema=False)
+# The passwordless dev routes that used to sit here now live in
+# `devtools.dev_auth_api`, outside the shipped package: not registering a
+# handler keeps it off the URL space, not shipping it keeps it out of the image.
 
 
 def _user_or_ip_key(request: Request) -> str:
@@ -554,122 +552,3 @@ async def me(
         ),
         **extra,
     )
-
-
-@dev_router.post("/login")
-async def dev_password_login(
-    response: Response,
-    settings: Annotated[Settings, Depends(settings_dep)],
-) -> dict:
-    """Dev-only login - mints a synthetic-user cookie without a password.
-
-    Active only when WAGGLE_DEV_SYNTHETIC_AUTH=1. Production uses the OIDC
-    code-flow via GET /api/auth/login. This POST exists so the e2e suite and
-    local-dev (without a running Keycloak) can mint a session cookie. Issues
-    the legacy {"sub": "waggle-user"} payload which require_user resolves to
-    the synthetic dev-user via the same dev-fallback path.
-
-    """
-    # Loud on purpose: this mints a passwordless session. It must only ever
-    # appear in dev/test logs - a single line in a production log stream is an
-    # incident signal (create_app already vetoes prod+flag).
-    logger.warning(
-        "synthetic dev-login: minting passwordless session "
-        "(WAGGLE_DEV_SYNTHETIC_AUTH=1, environment=%s)",
-        settings.environment,
-    )
-    token = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
-    response.set_cookie(
-        key=settings.cookie_name,
-        value=token,
-        max_age=settings.cookie_max_age,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        path="/",
-    )
-    return {"authenticated": True}
-
-
-class _DevSwitchBody(BaseModel):
-    user: str
-
-
-@dev_router.post("/dev-switch")
-async def dev_switch_user(
-    body: _DevSwitchBody,
-    response: Response,
-    session: Annotated[AsyncSession, Depends(db_session)],
-    settings: Annotated[Settings, Depends(settings_dep)],
-) -> dict:
-    """Dev-only: switch the active synthetic user (build-gated UI calls this).
-
-    The chosen persona must be in the fixed DEV_SYNTHETIC_USERS allowlist - it
-    cannot name an arbitrary user. The target row is created on demand so
-    switching works even before `just dev-seed` has run for that persona.
-    """
-
-    from ..config import synthetic_user_by_key
-
-    persona = synthetic_user_by_key(body.user)
-    if persona is None:
-        raise HTTPException(status_code=400, detail="unknown dev user")
-
-    logger.warning(
-        "synthetic dev-switch: minting passwordless session for persona=%s "
-        "(WAGGLE_DEV_SYNTHETIC_AUTH=1, environment=%s)",
-        persona["key"],
-        settings.environment,
-    )
-
-    existing = (
-        await session.execute(select(User).where(User.oidc_sub == persona["oidc_sub"]))
-    ).scalar_one_or_none()
-    if existing is None:
-        session.add(
-            User(
-                oidc_sub=persona["oidc_sub"],
-                email=persona["email"],
-                terms_accepted_at=datetime.now(UTC),
-                terms_version=1,
-            )
-        )
-        await session.commit()
-
-    token = sign_session(
-        settings.secret_key.get_secret_value(),
-        {"sub": "waggle-user", "dev_user": persona["oidc_sub"]},
-    )
-    response.set_cookie(
-        key=settings.cookie_name,
-        value=token,
-        max_age=settings.cookie_max_age,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        path="/",
-    )
-    return {"user": persona["key"]}
-
-
-@dev_router.post("/dev-reset-terms")
-async def dev_reset_terms(
-    payload: Annotated[dict, Depends(require_session)],
-    session: Annotated[AsyncSession, Depends(db_session)],
-    settings: Annotated[Settings, Depends(settings_dep)],
-) -> dict:
-    """Dev-only: clear the current synthetic user's terms so /welkom shows again."""
-    from ..config import synthetic_sub_for
-
-    user = (
-        await session.execute(select(User).where(User.oidc_sub == synthetic_sub_for(payload)))
-    ).scalar_one_or_none()
-    if user is not None:
-        user.terms_accepted_at = None
-        user.terms_version = None
-        await session.commit()
-    return {"reset": True}
-
-
-def _reset_lockout_for_tests() -> None:
-    """No-op kept for backward-compat with the integration test conftest."""

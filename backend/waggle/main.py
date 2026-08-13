@@ -216,18 +216,21 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     # The route and the switcher personas both come from `devtools`, which the
     # container image does not copy. This is the only place the shipped package
     # names that module, and the flag guarding it is one production cannot set.
+    # Every dev-only route comes from `devtools`: the pre-auth config flag, the
+    # passwordless login plus persona switch and terms reset, and the hints
+    # reset. They exist only when the flag is on, which production cannot set -
+    # create_app vetoes it above - and the package they live in is not copied
+    # into the image, so the handlers are absent there rather than unrouted.
     if settings.dev_synthetic_auth:
-        from devtools import config_api
+        from devtools import config_api, dev_auth_api, dev_settings_api
         from devtools.synthetic_users import DEV_SYNTHETIC_USERS
 
         register_dev_personas(DEV_SYNTHETIC_USERS)
         api.include_router(config_api.router)
     api.include_router(auth.router)
-    # Dev-only routes (passwordless login, user switch, onboarding reset). They exist
-    # only when the flag is on, which production cannot set - create_app vetoes it.
     if settings.dev_synthetic_auth:
-        api.include_router(auth.dev_router)
-        api.include_router(settings_api.dev_router)
+        api.include_router(dev_auth_api.router)
+        api.include_router(dev_settings_api.router)
     api.include_router(cards.router)
     api.include_router(cards.reply_router)
     api.include_router(accounts.router)

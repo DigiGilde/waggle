@@ -58,7 +58,6 @@ async def app_with_session(session, monkeypatch):
 
     app.dependency_overrides[db_session] = _session_override
 
-    auth_api._reset_lockout_for_tests()
     # Reset rate-limiter between tests.
     with contextlib.suppress(Exception):
         auth_api.limiter.reset()

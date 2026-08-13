@@ -273,31 +273,17 @@ async def _run_migrations() -> None:
 
 async def _ensure_schema() -> None:
     """Apply migrations and bootstrap the synthetic dev-user (when in dev mode)."""
-    from .config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB
-    from .models import User
-    from .models.base import utcnow as _utcnow
-
     await _run_migrations()
 
     # Bootstrap synthetic dev-user only when synthetic-auth is enabled.
-    # In OIDC-only mode there is no need for it.
+    # In OIDC-only mode there is no need for it. The bootstrap itself lives in
+    # `devtools`, which the container image does not copy.
     if not get_settings().dev_synthetic_auth:
         return
 
-    async with session_scope() as s:
-        existing = (
-            await s.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
-        ).scalar_one_or_none()
-        if existing is None:
-            s.add(
-                User(
-                    oidc_sub=DEV_SYNTHETIC_OIDC_SUB,
-                    email=DEV_SYNTHETIC_EMAIL,
-                    terms_accepted_at=_utcnow(),
-                    terms_version=1,
-                )
-            )
-            await s.flush()
+    from devtools.dev_bootstrap import ensure_synthetic_dev_user
+
+    await ensure_synthetic_dev_user()
 
 
 @asynccontextmanager

@@ -118,6 +118,28 @@ jobs:
             --tag "${SHA_TAG}" \
             .
 
+      - name: Verify the image ships no dev-only code
+        # `devtools` holds the passwordless-login routes, the Mattermost mock and
+        # the synthetic-user bootstrap. The Containerfile leaves it out by copying
+        # `waggle` and `alembic` only, and tests assert the app runs without it -
+        # but nothing until here checked the artefact, so a stray COPY would have
+        # shipped all of it while every gate stayed green.
+        #
+        # Self-testing on purpose: `import waggle` must succeed in the same
+        # interpreter. Without it, a broken python or a wrong PATH would make the
+        # devtools import fail for the wrong reason and read as a pass.
+        if: ${{ matrix.service == 'backend' }}
+        run: |
+          set -eu
+          ctr="$(buildah from "${SHA_TAG}")"
+          trap 'buildah rm "$ctr" >/dev/null 2>&1 || true' EXIT
+          buildah run "$ctr" -- python -c "import waggle"
+          if buildah run "$ctr" -- python -c "import devtools" 2>/dev/null; then
+            echo "FAIL: devtools is importable in the production image" >&2
+            exit 1
+          fi
+          echo "ok: waggle imports, devtools is absent"
+
       - name: Scan image for vulnerabilities
         # trivy runs from its digest-pinned image via `buildah run` (this
         # job is itself the buildah job and has no container daemon, so we

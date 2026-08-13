@@ -12,11 +12,11 @@ from .deps import db_session, require_user
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
-# Only mounted when WAGGLE_DEV_SYNTHETIC_AUTH=1 (see create_app).
-dev_router = APIRouter(prefix="/settings", tags=["dev"], include_in_schema=False)
+# The dev-only hints-reset route moved to `devtools.dev_settings_api`; `to_read`
+# is public because that module shares it.
 
 
-def _to_read(row: SettingsRow) -> SettingsRead:
+def to_read(row: SettingsRow) -> SettingsRead:
     return SettingsRead(
         sync_interval_seconds=row.sync_interval_seconds,
         theme=row.theme,
@@ -42,7 +42,7 @@ async def read_settings(
     """
     row = await settings_service.get_settings_row(session, user.id)
     await session.commit()
-    return _to_read(row)
+    return to_read(row)
 
 
 @router.post("/hints-seen")
@@ -60,18 +60,7 @@ async def mark_hint_seen(
         raise HTTPException(status_code=422, detail="Unknown hint key")
     row = await settings_service.mark_hint_seen(session, user.id, body.key)
     await session.commit()
-    return _to_read(row)
-
-
-@dev_router.post("/hints-reset")
-async def reset_hints(
-    user: Annotated[User, Depends(require_user)],
-    session: Annotated[AsyncSession, Depends(db_session)],
-) -> SettingsRead:
-    """Dev-only: clear all seen one-time hints so they show again."""
-    row = await settings_service.reset_hints_seen(session, user.id)
-    await session.commit()
-    return _to_read(row)
+    return to_read(row)
 
 
 @router.put("")
@@ -118,4 +107,4 @@ async def update_settings(
             session, user.id, settings_service.RETENTION_HINT_KEY
         )
     await session.commit()
-    return _to_read(row)
+    return to_read(row)

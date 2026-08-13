@@ -28,7 +28,6 @@ async def prod_client(session, monkeypatch):
 
     app.dependency_overrides[db_session] = _session_override
 
-    auth_api._reset_lockout_for_tests()
     with contextlib.suppress(Exception):
         auth_api.limiter.reset()
 
