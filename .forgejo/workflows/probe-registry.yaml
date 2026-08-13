@@ -29,14 +29,15 @@ jobs:
       fail-fast: false
       matrix:
         probe:
-          - dns
-          - https-control
-          - ghcr-token
-          - ghcr-manifest
-          - mirror-manifest
-          - trivy-db
-          - checks-bundle
-          - scan-no-artifacts
+          # Round 1 (all green) excluded the network: dns, https-control,
+          # ghcr-token, ghcr-manifest, mirror-manifest, trivy-db,
+          # checks-bundle, scan-no-artifacts.
+          # Round 2 splits "trivy errored" from "trivy found something".
+          - scan-verbatim
+          - scan-exit0
+          - scan-vuln
+          - scan-secret
+          - scan-misconfig
     env:
       FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
       FORGEJO_REPOSITORY: ${{ forgejo.repository }}
@@ -46,7 +47,38 @@ jobs:
       - name: Probe
         run: |
           set -eu
+          # Round 2 legs share the real checkout, then vary one thing each.
           case "$PROBE" in
+            scan-*)
+              git config --global --add safe.directory "$PWD"
+              git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
+              git checkout -q "${FORGEJO_SHA}"
+              ;;
+          esac
+
+          case "$PROBE" in
+            scan-verbatim)
+              # Must go RED: proves the probe reproduces fs-scan at all.
+              trivy fs . --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
+              ;;
+            scan-exit0)
+              # Green here + red above = a finding. Red here = a trivy error.
+              trivy fs . --scanners vuln,secret,misconfig --severity HIGH,CRITICAL \
+                --exit-code 0 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
+              ;;
+            scan-vuln)
+              trivy fs . --scanners vuln --severity HIGH,CRITICAL \
+                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
+              ;;
+            scan-secret)
+              trivy fs . --scanners secret --severity HIGH,CRITICAL \
+                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
+              ;;
+            scan-misconfig)
+              trivy fs . --scanners misconfig --severity HIGH,CRITICAL \
+                --exit-code 1 --ignore-unfixed --skip-dirs node_modules,.venv --no-progress
+              ;;
             dns)
               getent hosts ghcr.io
               getent hosts mirror.gcr.io
