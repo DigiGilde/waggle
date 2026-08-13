@@ -1,0 +1,93 @@
+# TEMPORARY diagnostic. Job logs are not readable through the API, but job
+# status is, so each probe is its own matrix leg exiting 0/1 - the status list
+# then renders a matrix instead of a single bit. Delete once fs-scan is fixed.
+#
+# Every leg was self-tested green inside this same image locally, so a red leg
+# here is a real CI-environment difference and not a broken probe.
+
+name: probe-registry
+
+on:
+  push:
+    branches: [trivy-artifact-source-order]
+  workflow_dispatch: {}
+
+jobs:
+  probe:
+    name: probe
+    runs-on: ubuntu-latest
+    # Same image and container block as security-scan's fs-scan job.
+    container:
+      image: ghcr.io/aquasecurity/trivy:0.73.0@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c
+      credentials:
+        username: ${{ secrets.GHCR_USER }}
+        password: ${{ secrets.GHCR_TOKEN }}
+    defaults:
+      run:
+        shell: sh
+    strategy:
+      fail-fast: false
+      matrix:
+        probe:
+          - dns
+          - https-control
+          - ghcr-token
+          - ghcr-manifest
+          - mirror-manifest
+          - trivy-db
+          - checks-bundle
+          - scan-no-artifacts
+    env:
+      FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
+      FORGEJO_REPOSITORY: ${{ forgejo.repository }}
+      FORGEJO_SHA: ${{ forgejo.sha }}
+      PROBE: ${{ matrix.probe }}
+    steps:
+      - name: Probe
+        run: |
+          set -eu
+          case "$PROBE" in
+            dns)
+              getent hosts ghcr.io
+              getent hosts mirror.gcr.io
+              ;;
+            https-control)
+              # Plain public HTTPS from inside the container, no registry involved.
+              wget -q -O /dev/null https://deb.debian.org/
+              ;;
+            ghcr-token)
+              wget -q -O /dev/null "https://ghcr.io/token?service=ghcr.io&scope=repository:aquasecurity/trivy-db:pull"
+              ;;
+            ghcr-manifest)
+              # trivy-db is a single OCI manifest; an image-index Accept 404s.
+              t="$(wget -q -O - "https://ghcr.io/token?service=ghcr.io&scope=repository:aquasecurity/trivy-db:pull" \
+                | sed 's/.*"token":"\([^"]*\)".*/\1/')"
+              wget -q -O /dev/null \
+                --header="Authorization: Bearer $t" \
+                --header="Accept: application/vnd.oci.image.manifest.v1+json" \
+                https://ghcr.io/v2/aquasecurity/trivy-db/manifests/2
+              ;;
+            mirror-manifest)
+              # /v2/ root is 401 even when the mirror works; use a real manifest.
+              wget -q -O /dev/null https://mirror.gcr.io/v2/aquasec/trivy-db/manifests/2
+              ;;
+            trivy-db)
+              mkdir -p /tmp/probe
+              cd /tmp/probe
+              trivy fs . --download-db-only --no-progress
+              ;;
+            checks-bundle)
+              mkdir -p /tmp/mc
+              cd /tmp/mc
+              printf 'FROM alpine:3.20\nUSER root\n' > Containerfile
+              trivy fs . --scanners misconfig --no-progress --exit-code 0
+              ;;
+            scan-no-artifacts)
+              # The real checkout and tree, but a scanner that needs no OCI artifact.
+              git config --global --add safe.directory "$PWD"
+              git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
+              git checkout -q "${FORGEJO_SHA}"
+              trivy fs . --scanners secret --exit-code 0 --no-progress \
+                --skip-dirs node_modules,.venv
+              ;;
+          esac
