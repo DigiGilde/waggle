@@ -64,6 +64,13 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   server and the dev seed it works with. A production image no longer contains a
   mock at all, so the flag veto in `create_app` is no longer the only thing
   standing between it and real traffic.
+- So did the last dev-only routes - passwordless login, persona switch, terms
+  reset, hints reset - and the synthetic-user bootstrap. The handler that mints a
+  session without a credential is no longer present in the image, rather than
+  present and unrouted.
+- The container build now checks the built image itself: `import waggle` must
+  succeed and `import devtools` must fail. Until now nothing verified that the
+  Containerfile copies what it claims to.
 
 ## [v2026.8.11]
 
