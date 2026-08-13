@@ -45,10 +45,6 @@ from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# The passwordless dev routes that used to sit here now live in
-# `devtools.dev_auth_api`, outside the shipped package: not registering a
-# handler keeps it off the URL space, not shipping it keeps it out of the image.
-
 
 def _user_or_ip_key(request: Request) -> str:
     """Rate-limit bucket: the authenticated user when the session cookie verifies,

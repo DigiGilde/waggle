@@ -60,17 +60,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   serves them moved to `backend/devtools/`, which the container image does not
   copy. `create_app` registers them behind the dev-auth flag, so the shipped
   package no longer carries dev-only personas or schemas.
-- The fake Mattermost client followed it to `backend/devtools/`, next to the fake
-  server and the dev seed it works with. A production image no longer contains a
-  mock at all, so the flag veto in `create_app` is no longer the only thing
-  standing between it and real traffic.
-- So did the last dev-only routes - passwordless login, persona switch, terms
-  reset, hints reset - and the synthetic-user bootstrap. The handler that mints a
-  session without a credential is no longer present in the image, rather than
-  present and unrouted.
-- The container build now checks the built image itself: `import waggle` must
-  succeed and `import devtools` must fail. Until now nothing verified that the
-  Containerfile copies what it claims to.
+- The Mattermost mock, the passwordless-login routes and the synthetic-user
+  bootstrap followed. No dev-only code ships any more.
+- The container build now asserts it: `import waggle` succeeds and
+  `import devtools` fails in the built image.
 
 ## [v2026.8.11]
 

@@ -1,8 +1,6 @@
 """Create the synthetic dev-user row the passwordless login resolves to.
 
-Lives outside the `waggle` package: a production image has no reason to carry
-code that inserts a user nobody authenticated as. `sync_runner._ensure_schema`
-calls it only when synthetic auth is on, which production cannot enable.
+Called from `sync_runner._ensure_schema` when synthetic auth is on.
 """
 
 from __future__ import annotations

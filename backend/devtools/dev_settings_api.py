@@ -1,8 +1,6 @@
 """Dev-only settings route: clear the seen one-time hints.
 
-Lives outside the `waggle` package, like the rest of `devtools`, so the shipped
-image carries no route that resets a user's state for convenience. `create_app`
-mounts it only when synthetic auth is on.
+Mounted only when synthetic auth is on.
 """
 
 from __future__ import annotations

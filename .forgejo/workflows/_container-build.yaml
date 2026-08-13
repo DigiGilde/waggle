@@ -119,15 +119,8 @@ jobs:
             .
 
       - name: Verify the image ships no dev-only code
-        # `devtools` holds the passwordless-login routes, the Mattermost mock and
-        # the synthetic-user bootstrap. The Containerfile leaves it out by copying
-        # `waggle` and `alembic` only, and tests assert the app runs without it -
-        # but nothing until here checked the artefact, so a stray COPY would have
-        # shipped all of it while every gate stayed green.
-        #
-        # Self-testing on purpose: `import waggle` must succeed in the same
-        # interpreter. Without it, a broken python or a wrong PATH would make the
-        # devtools import fail for the wrong reason and read as a pass.
+        # The waggle import is the self-test: without it a broken PATH would make
+        # the devtools import fail for the wrong reason and read as a pass.
         if: ${{ matrix.service == 'backend' }}
         run: |
           set -eu

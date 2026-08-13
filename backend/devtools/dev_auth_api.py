@@ -1,13 +1,9 @@
 """Dev-only auth routes: passwordless login, persona switch, terms reset.
 
-Lives outside the `waggle` package on purpose. POST /api/auth/login mints a
-valid session cookie without a credential, so the handler itself must not exist
-in a production image - registration behind a flag is one layer, absence is the
-second. `create_app` mounts this router only when synthetic auth is on, and
-refuses to boot at all when that flag is set with WAGGLE_ENVIRONMENT=production.
-
-Production authentication is the OIDC code flow in `waggle.api.auth`, which is
-where every route here used to live.
+POST /api/auth/login mints a session cookie without a credential, so the handler
+must not exist in a production image. `create_app` mounts this router only when
+synthetic auth is on. Production authentication is the OIDC code flow in
+`waggle.api.auth`.
 """
 
 from __future__ import annotations

@@ -276,8 +276,7 @@ async def _ensure_schema() -> None:
     await _run_migrations()
 
     # Bootstrap synthetic dev-user only when synthetic-auth is enabled.
-    # In OIDC-only mode there is no need for it. The bootstrap itself lives in
-    # `devtools`, which the container image does not copy.
+    # In OIDC-only mode there is no need for it.
     if not get_settings().dev_synthetic_auth:
         return
 

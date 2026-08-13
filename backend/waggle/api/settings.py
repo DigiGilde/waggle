@@ -12,8 +12,7 @@ from .deps import db_session, require_user
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 
-# The dev-only hints-reset route moved to `devtools.dev_settings_api`; `to_read`
-# is public because that module shares it.
+# `to_read` is public because `devtools.dev_settings_api` shares it.
 
 
 def to_read(row: SettingsRow) -> SettingsRead:
