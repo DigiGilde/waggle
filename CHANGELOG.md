@@ -60,6 +60,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   serves them moved to `backend/devtools/`, which the container image does not
   copy. `create_app` registers them behind the dev-auth flag, so the shipped
   package no longer carries dev-only personas or schemas.
+- The fake Mattermost client followed it to `backend/devtools/`, next to the fake
+  server and the dev seed it works with. A production image no longer contains a
+  mock at all, so the flag veto in `create_app` is no longer the only thing
+  standing between it and real traffic.
 
 ## [v2026.8.11]
 
