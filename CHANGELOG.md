@@ -16,6 +16,16 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - A second migration then strips the message, author and attachments out of
   `cards.source_data`. One-way by design: the downgrade cannot put them back.
 
+### Link a channel with ~
+
+- Typing `~` offers your channels, most recently linked first, and inserts a
+  reference to the one you pick.
+- Channels from your other teams are in the list too, marked with their team.
+  They get a full link, because Mattermost only resolves a `~name` inside the
+  team of the message.
+- `@` in a new message without a recipient now says "Kies eerst een kanaal bij
+  Aan" rather than inviting you to keep typing.
+
 ### Under the hood
 
 - Message snapshots, notes and outgoing drafts are encrypted at rest:

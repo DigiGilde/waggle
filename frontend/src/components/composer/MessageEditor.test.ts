@@ -12,7 +12,7 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
     name: 'NlddMarkdownEditor',
     props: [
       'value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
-      'accessibleLabel', 'mentions', 'notesMarks', 'rows',
+      'accessibleLabel', 'mentions', 'channels', 'notesMarks', 'rows', 'mentionUnavailableHint',
     ],
     mounted() {
       (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
@@ -23,7 +23,9 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
           'data-testid': 'editor',
           value: props.value,
           'data-mentions': props.mentions ? 'on' : 'off',
+          'data-channels': props.channels ? 'on' : 'off',
           'data-notes-marks': props.notesMarks ? 'on' : 'off',
+          'data-mention-hint': props.mentionUnavailableHint ?? '',
           onInput: (e: Event) => props.onChange?.((e.target as HTMLTextAreaElement).value),
           onKeydown: (e: KeyboardEvent) => props.onKeyDown?.(e),
         });
@@ -116,6 +118,30 @@ describe('MessageEditor', () => {
       },
     });
     expect(withSource.get('[data-testid="editor"]').attributes('data-mentions')).toBe('on');
+  });
+
+  it('enables the channel typeahead only when a source is given', () => {
+    const without = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    expect(without.get('[data-testid="editor"]').attributes('data-channels')).toBe('off');
+    const withSource = mount(MessageEditor, {
+      props: {
+        value: '',
+        accessibleLabel: 'X',
+        channels: { fetch: () => Promise.resolve([]) },
+      },
+    });
+    expect(withSource.get('[data-testid="editor"]').attributes('data-channels')).toBe('on');
+  });
+
+  it('forwards the mention hint, and defaults to none', () => {
+    const without = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });
+    expect(without.get('[data-testid="editor"]').attributes('data-mention-hint')).toBe('');
+    const withHint = mount(MessageEditor, {
+      props: { value: '', accessibleLabel: 'X', mentionUnavailableHint: 'Kies eerst een kanaal bij Aan' },
+    });
+    expect(withHint.get('[data-testid="editor"]').attributes('data-mention-hint')).toBe(
+      'Kies eerst een kanaal bij Aan',
+    );
   });
 
   it('turns the notes-only marks on for both the editor and the toolbar', () => {

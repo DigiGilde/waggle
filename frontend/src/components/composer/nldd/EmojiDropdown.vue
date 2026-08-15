@@ -8,6 +8,8 @@ import styles from './EmojiDropdown.module.css';
 defineProps<{
   items: EmojiEntry[];
   selectedIndex: number;
+  /** What to show when there are no items; the parent owns the wording. */
+  emptyMessage: string;
   listboxId: string;
 }>();
 const emit = defineEmits<{ pick: [item: EmojiEntry] }>();
@@ -40,7 +42,7 @@ const emit = defineEmits<{ pick: [item: EmojiEntry] }>();
         :class="styles.empty"
         role="presentation"
       >
-        Geen emoji gevonden
+        {{ emptyMessage }}
       </li>
     </ul>
   </div>

@@ -2,40 +2,28 @@
    inside a tippy popper, so styles are written without parent context. */
 
 .dropdown {
-  background: var(--semantics-surfaces-base-background-color);
-  color: var(--semantics-content-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--semantics-overlays-corner-radius);
-  box-shadow: var(--semantics-overlays-box-shadow);
-  font-family: var(--font-sans);
+  composes: dropdown from './dropdown.module.css';
   font-size: var(--primitives-font-size-80);
   min-width: 14rem;
   max-width: 20rem;
-  overflow: hidden;
 }
 
 .list {
-  list-style: none;
-  margin: 0;
-  padding: var(--primitives-space-4) 0;
-  max-height: 16rem;
-  overflow-y: auto;
+  composes: list from './dropdown.module.css';
 }
 
 .item {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-4) var(--primitives-space-12);
-  cursor: pointer;
-  color: var(--semantics-content-color);
-  line-height: var(--primitives-line-height-snug);
+  composes: item from './dropdown.module.css';
 }
 
+/* composes cannot target a pseudo-selector, so this stays local
+   (identical rule in MentionDropdown.module.css and ChannelDropdown.module.css). */
 .item:hover {
   background: var(--semantics-surfaces-tinted-background-color);
 }
 
+/* Denser rows than mention/channel: a background tint, not the border-left
+   gutter, is the selection cue here. */
 .itemSelected {
   background: var(--semantics-buttons-primary-tinted-background-color, var(--semantics-surfaces-tinted-background-color));
   color: var(--semantics-content-color);
@@ -59,8 +47,5 @@
 }
 
 .empty {
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  color: var(--semantics-content-secondary-color);
-  font-style: italic;
-  list-style: none;
+  composes: empty from './dropdown.module.css';
 }

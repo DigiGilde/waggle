@@ -1,14 +1,16 @@
-"""Mention-candidate endpoint.
+"""Mention-candidate endpoints.
 
-Resolves @-mention autocomplete for the reply-composer. Scoped to the
-Mattermost channel of the saved card so candidates stay channel-private.
+Two kinds: `@user`, scoped to the Mattermost channel being posted in so
+candidates stay channel-private, and `~channel`, across all teams. A channel
+from another team carries a full URL, because MM linkifies a `~slug` against
+the reader's current team only and has no team-qualified `~` syntax.
 """
 
 from __future__ import annotations
 
 import re
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -18,6 +20,8 @@ from ..config import Settings
 from ..integrations.mattermost import MattermostClient, MattermostTokenInvalidError
 from ..models import Card, User
 from ..models.card import CardSource
+from ..models.outgoing_post import ChannelType
+from ..services import mm_targets_service
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 from .rate_limits import RATE_LIMITED
@@ -39,16 +43,19 @@ _MAX_RESOLVE_NAMES = 30
 # Special MM mentions are not users; never resolve them (#164 out of scope).
 _SPECIAL_MENTIONS = frozenset({"here", "channel", "all"})
 
+MentionKind = Literal["user", "channel"]
+
 
 # These lookups are POST with the typed text in the body: a query string
 # would land verbatim in the uvicorn and ingress access logs.
 class MentionQuery(BaseModel):
     q: str = Field(default="", max_length=_MAX_QUERY_LEN)
+    kind: MentionKind = "user"
 
 
 class ChannelMentionQuery(MentionQuery):
     account_id: uuid.UUID
-    channel_id: str = Field(max_length=64)
+    channel_id: str | None = Field(default=None, max_length=64)
 
 
 class ResolveMentionsRequest(BaseModel):
@@ -64,8 +71,21 @@ class MentionCandidate(BaseModel):
     avatar_version: int
 
 
+class ChannelCandidate(BaseModel):
+    id: str
+    display_name: str
+    type: str
+    # The one team where a bare `~name` linkifies for the reader.
+    same_team: bool
+    team_display_name: str  # "" on a same-team row: only a cross-team one needs naming
+    # The exact text to insert: `~slug` in the current team, else a channel URL.
+    reference: str
+
+
 class MentionCandidatesResponse(BaseModel):
     users: list[MentionCandidate]
+    # The handler fills exactly one list; `kind` decides which.
+    channels: list[ChannelCandidate] = []
 
 
 class ResolvedMention(BaseModel):
@@ -86,7 +106,9 @@ class ResolveMentionsResponse(BaseModel):
 
 async def _require_mm_card_channel(
     session: AsyncSession, card_id: uuid.UUID, user: User
-) -> tuple[Card, str]:
+) -> tuple[uuid.UUID, str]:
+    """The card's account and channel. The account is required here so callers
+    work with a real id rather than an optional one."""
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
         raise HTTPException(status_code=404, detail="card not found")
@@ -95,7 +117,9 @@ async def _require_mm_card_channel(
     channel_id = (card.source_data or {}).get("channel_id")
     if not channel_id:
         raise HTTPException(status_code=400, detail="card missing channel_id")
-    return card, channel_id
+    if card.account_id is None:
+        raise HTTPException(status_code=404, detail="mattermost not linked")
+    return card.account_id, channel_id
 
 
 async def _mention_candidates(
@@ -129,6 +153,56 @@ async def _mention_candidates(
     )
 
 
+async def _channel_candidates(
+    client: MattermostClient,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    channel_id: str | None,
+    q: str,
+) -> MentionCandidatesResponse:
+    """Served from the target-list cache, so a keystroke costs no MM request."""
+    try:
+        found = await mm_targets_service.get_channel_candidates(
+            client, user_id, account_id, query=q, channel_id=channel_id, limit=_CANDIDATE_LIMIT
+        )
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="mattermost token invalid") from None
+    except Exception as e:  # noqa: BLE001 - sanitize upstream error
+        detail = f"mattermost error: {type(e).__name__}"
+        raise HTTPException(status_code=502, detail=detail) from None
+
+    return MentionCandidatesResponse(
+        users=[],
+        channels=[
+            ChannelCandidate(
+                id=c.target.channel_id or "",
+                display_name=c.target.display_name,
+                type=(c.target.channel_type or ChannelType.OPEN).value,
+                same_team=c.same_team,
+                team_display_name="" if c.same_team else (c.target.team_display_name or ""),
+                reference=c.reference,
+            )
+            for c in found
+        ],
+    )
+
+
+async def _candidates(
+    client: MattermostClient,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    channel_id: str | None,
+    q: str,
+    kind: MentionKind,
+) -> MentionCandidatesResponse:
+    if kind == "channel":
+        return await _channel_candidates(client, user_id, account_id, channel_id, q)
+    if channel_id is None:
+        # No channel, no member list: MM has no server-wide fallback we may use.
+        raise HTTPException(status_code=400, detail="channel_id required for kind=user")
+    return await _mention_candidates(client, channel_id, q)
+
+
 @router.post(
     "/cards/{card_id}/mention-candidates",
     response_model=MentionCandidatesResponse,
@@ -143,15 +217,18 @@ async def mention_candidates(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> MentionCandidatesResponse:
-    """Mention autocomplete scoped to a saved card's channel. POST so the
-    typed prefix travels in the body, not in logged request lines.
+    """Mention autocomplete for a reply to a saved card: `@user` members of that
+    card's channel, or `~channel` across every team of the account. A channel
+    candidate carries a finished `reference`: `~name` inside the card's own team,
+    a channel URL outside it. POST so the typed prefix travels in the body, not
+    in logged request lines.
 
     Rate limit: 60/minute."""
     if not _QUERY_PATTERN.match(body.q):
         raise HTTPException(status_code=400, detail="invalid query")
-    card, channel_id = await _require_mm_card_channel(session, card_id, user)
-    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
-    return await _mention_candidates(client, channel_id, body.q)
+    account_id, channel_id = await _require_mm_card_channel(session, card_id, user)
+    client = await get_mm_client_for_card(session, settings, user.id, account_id)
+    return await _candidates(client, user.id, account_id, channel_id, body.q, body.kind)
 
 
 @router.post(
@@ -167,14 +244,20 @@ async def channel_mention_candidates(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> MentionCandidatesResponse:
-    """Mention autocomplete for the new-message composer, scoped to the chosen
-    target channel. No saved card to scope on: the caller's own token resolves
-    the members, so MM enforces channel visibility. POST so the typed prefix
-    travels in the body, not in logged request lines. Rate limit: 60/minute."""
+    """Mention autocomplete for the new-message composer: `@user` members of the
+    chosen target channel, or `~channel` across every team of the account. No
+    saved card to scope on: the caller's own token resolves both, so MM enforces
+    channel visibility. POST so the typed prefix travels in the body, not in
+    logged request lines.
+
+    `channel_id` is required for `kind=user` (400 without it) and optional for
+    `kind=channel`, which the composer offers before a recipient is picked. With
+    no channel there is no current team, so every candidate comes back
+    `same_team=false` and its `reference` is a URL. Rate limit: 60/minute."""
     if not _QUERY_PATTERN.match(body.q):
         raise HTTPException(status_code=400, detail="invalid query")
     client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
-    return await _mention_candidates(client, body.channel_id, body.q)
+    return await _candidates(client, user.id, body.account_id, body.channel_id, body.q, body.kind)
 
 
 @router.post(
@@ -198,8 +281,8 @@ async def resolve_mentions(
     so the frontend keeps the literal `@username`. POST so the mentioned
     usernames travel in the body, not in logged request lines.
     Rate limit: 60/minute."""
-    card, channel_id = await _require_mm_card_channel(session, card_id, user)
-    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
+    account_id, channel_id = await _require_mm_card_channel(session, card_id, user)
+    client = await get_mm_client_for_card(session, settings, user.id, account_id)
 
     wanted: list[str] = []
     seen: set[str] = set()

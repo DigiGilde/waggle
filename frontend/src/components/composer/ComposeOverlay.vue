@@ -12,7 +12,7 @@ import { useQueryClient } from '@tanstack/vue-query';
 
 import { ApiError } from '../../api/client';
 import { useMattermostAccounts } from '../../api/hooks';
-import { fetchChannelMentionCandidates } from '../../api/mmCompose';
+import { fetchChannelCandidates, fetchChannelMentionCandidates } from '../../api/mmCompose';
 import {
   cancelDelayedDiscard,
   discardKeyFor,
@@ -40,7 +40,14 @@ import {
   unlockPendingDraft,
 } from '../../lib/pendingDrafts';
 import { useComposer } from '../../stores/composer';
-import type { MentionCandidate, MentionSource, NewMessageDraft, Target } from '../../types/api';
+import type {
+  ChannelCandidate,
+  ChannelSource,
+  MentionCandidate,
+  MentionSource,
+  NewMessageDraft,
+  Target,
+} from '../../types/api';
 import { toastBus } from '../toast';
 import { COMPOSER_WORKSPACE_ROWS } from './composerCommands';
 import MessageEditor from './MessageEditor.vue';
@@ -111,6 +118,29 @@ const mentions = computed<MentionSource>(() => ({
   fetch: mentionFetch,
   accountId: accountId.value,
 }));
+
+// The target only decides which rows are same-team, and so whether a row
+// inserts ~slug or a URL; candidates span every team either way.
+async function channelFetch(q: string): Promise<ChannelCandidate[]> {
+  const t = target.value;
+  const channelId = (t && t.kind !== 'person' ? t.channel_id : null) ?? null;
+  const acct = accountId.value;
+  if (!acct) return [];
+  return qc.fetchQuery({
+    queryKey: ['channel-candidates', acct, channelId, q] as const,
+    queryFn: () => fetchChannelCandidates(acct, channelId, q),
+    staleTime: 1_000,
+    retry: false,
+  });
+}
+
+const channels = computed<ChannelSource>(() => ({ fetch: channelFetch }));
+
+// `@` needs a channel to resolve members against. Not the account: the editor
+// only renders once one is connected.
+const mentionHint = computed(() =>
+  target.value && target.value.kind !== 'person' ? null : 'Kies eerst een kanaal bij Aan',
+);
 
 const draftByIdQuery = useNewMessageDraftById(currentDraftId);
 const createDraft = useCreateNewMessageDraft();
@@ -643,6 +673,8 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
             :rows="COMPOSER_WORKSPACE_ROWS"
             :disabled="createScheduled.isPending.value"
             :mentions="mentions"
+            :channels="channels"
+            :mention-unavailable-hint="mentionHint"
             accessible-label="Bericht"
             placeholder="Schrijf je bericht..."
             @change="content = $event"

@@ -1,0 +1,51 @@
+/* Channel-suggest dropdown - NLDD-tinted, rendered into document.body
+   inside a floating-ui popper, so styles are written without parent
+   context. */
+
+.dropdown {
+  composes: dropdown from './dropdown.module.css';
+  /* Compact control surface: NLDD sm tier (16px). */
+  font-size: var(--primitives-font-size-90);
+  min-width: 16rem;
+  max-width: 22rem;
+}
+
+.list {
+  composes: list from './dropdown.module.css';
+}
+
+.item {
+  composes: item from './dropdown.module.css';
+  border-left: 3px solid transparent;
+}
+
+/* composes cannot target a pseudo-selector, so this stays local
+   (identical rule in MentionDropdown.module.css and EmojiDropdown.module.css). */
+.item:hover {
+  background: var(--semantics-surfaces-tinted-background-color);
+}
+
+.itemSelected {
+  composes: itemSelectedGutter from './dropdown.module.css';
+}
+
+.names {
+  composes: names from './dropdown.module.css';
+}
+
+.displayName {
+  composes: displayName from './dropdown.module.css';
+}
+
+.meta {
+  composes: metaText from './dropdown.module.css';
+}
+
+.linkIcon {
+  flex: 0 0 auto;
+  color: var(--semantics-content-secondary-color);
+}
+
+.empty {
+  composes: empty from './dropdown.module.css';
+}

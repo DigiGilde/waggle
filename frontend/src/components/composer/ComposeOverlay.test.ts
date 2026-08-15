@@ -61,12 +61,13 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
   default: defineComponent({
     name: 'NlddMarkdownEditor',
     props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
-      'accessibleLabel', 'mentions', 'notesMarks', 'rows'],
+      'accessibleLabel', 'mentions', 'notesMarks', 'rows', 'mentionUnavailableHint'],
     setup(props) {
       return () =>
         h('textarea', {
           'data-testid': 'editor',
           value: props.value,
+          'data-mention-hint': props.mentionUnavailableHint ?? '',
           onInput: (e: Event) => props.onChange?.((e.target as HTMLTextAreaElement).value),
           onKeydown: (e: KeyboardEvent) => props.onKeyDown?.(e),
         });
@@ -214,6 +215,34 @@ async function composeMessage(wrapper: ReturnType<typeof mountOverlay>, text = '
 }
 
 describe('ComposeOverlay', () => {
+  it('hints at the "Aan" field while @ has no channel to scope to', async () => {
+    const wrapper = mountOverlay();
+    await flushPromises();
+    const hint = () => wrapper.get('[data-testid="editor"]').attributes('data-mention-hint');
+
+    expect(hint()).toBe('Kies eerst een kanaal bij Aan');
+
+    // A person has no channel either, so the mention fetcher still has nothing.
+    wrapper.findComponent({ name: 'TargetPicker' }).vm.$emit('update:modelValue', {
+      kind: 'person',
+      display_name: 'Noor',
+      channel_id: null,
+      channel_type: null,
+      team_id: null,
+      team_display_name: null,
+      mm_user_id: 'u-noor',
+      username: 'noor',
+      avatar_version: 0,
+      last_viewed_at: 0,
+      last_post_at: 0,
+    });
+    await flushPromises();
+    expect(hint()).toBe('Kies eerst een kanaal bij Aan');
+
+    await wrapper.get('[data-testid="pick-target"]').trigger('click');
+    expect(hint()).toBe('');
+  });
+
   it('send-now posts to /api/messages with the chosen target and content', async () => {
     const wrapper = mountOverlay();
     await composeMessage(wrapper);

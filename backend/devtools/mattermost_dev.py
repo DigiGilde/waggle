@@ -53,6 +53,7 @@ TIMELINE_CHANNEL_ID = _mmid("devtown")
 
 _ME = MMUser(id=_mmid("devme"), username="me", display_name="Ik (dev)")
 _TEAM = MMTeam(id=_mmid("devteam"), name="dev", display_name="Dev Team")
+_TEAM2 = MMTeam(id=_mmid("devteam2"), name="ops", display_name="Ops Team")
 
 _PEOPLE = [
     MMUserAutocomplete(id=_mmid("devsam"), username="sam", display_name="Sam Vega"),
@@ -290,6 +291,88 @@ _CHANNELS = [
         team_id="",
         last_post_at=4500,
     ),
+    # `dev-` and `pro-` slugs share a prefix on purpose: two characters have to
+    # narrow the typeahead instead of jumping straight to one hit.
+    MMChannelBrief(
+        id=_mmid("devdesign"),
+        type="O",
+        display_name="Design",
+        name="design",
+        team_id=_TEAM.id,
+        last_post_at=6000,
+    ),
+    MMChannelBrief(
+        id=_mmid("devfrontend"),
+        type="O",
+        display_name="Development frontend",
+        name="dev-frontend",
+        team_id=_TEAM.id,
+        last_post_at=7000,
+    ),
+    MMChannelBrief(
+        id=_mmid("devbackend"),
+        type="O",
+        display_name="Development backend",
+        name="dev-backend",
+        team_id=_TEAM.id,
+        last_post_at=6500,
+    ),
+    MMChannelBrief(
+        id=_mmid("devincidenten"),
+        type="P",
+        display_name="Incidenten",
+        name="incidenten",
+        team_id=_TEAM.id,
+        last_post_at=8000,
+    ),
+    MMChannelBrief(
+        id=_mmid("devaankond"),
+        type="O",
+        display_name="Aankondigingen",
+        name="aankondigingen",
+        team_id=_TEAM.id,
+        last_post_at=2000,
+    ),
+    MMChannelBrief(
+        id=_mmid("devkoffie"),
+        type="O",
+        display_name="Koffiehoek",
+        name="koffiehoek",
+        team_id=_TEAM.id,
+        last_post_at=1000,
+    ),
+    MMChannelBrief(
+        id=_mmid("devzeearend"),
+        type="P",
+        display_name="Project Zeearend",
+        name="pro-zeearend",
+        team_id=_TEAM.id,
+        last_post_at=3500,
+    ),
+    MMChannelBrief(
+        id=_mmid("devhavik"),
+        type="P",
+        display_name="Project Havik",
+        name="pro-havik",
+        team_id=_TEAM.id,
+        last_post_at=3200,
+    ),
+    MMChannelBrief(
+        id=_mmid("devopsalg"),
+        type="O",
+        display_name="Ops algemeen",
+        name="ops-algemeen",
+        team_id=_TEAM2.id,
+        last_post_at=9000,
+    ),
+    MMChannelBrief(
+        id=_mmid("devopsinc"),
+        type="P",
+        display_name="Ops incidenten",
+        name="ops-incidenten",
+        team_id=_TEAM2.id,
+        last_post_at=8500,
+    ),
 ]
 
 
@@ -309,13 +392,25 @@ class DevMockMattermostClient(MattermostClient):
         return _ME
 
     async def list_my_teams(self, ttl: float = 300.0) -> list[MMTeam]:
-        return [_TEAM]
+        return [_TEAM, _TEAM2]
 
     async def list_my_channels(self) -> list[MMChannelBrief]:
         return list(_CHANNELS)
 
     async def list_my_channel_members(self) -> dict[str, int]:
         return {c.id: c.last_post_at for c in _CHANNELS}
+
+    async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
+        # An unknown id falls back to the timeline channel, so a card whose
+        # channel_id predates the mock still resolves to a team.
+        brief = next((c for c in _CHANNELS if c.id == channel_id), _CHANNELS[0])
+        return MMChannel(
+            id=channel_id,
+            name=brief.name,
+            display_name=brief.display_name,
+            team_id=brief.team_id,
+            type=brief.type,
+        )
 
     async def search_people(
         self, query: str, *, team_id: str | None = None, limit: int = 20
@@ -400,18 +495,8 @@ class DevMockMattermostClient(MattermostClient):
             )
         return out
 
-    async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
-        brief = next((c for c in _CHANNELS if c.id == channel_id), _CHANNELS[0])
-        return MMChannel(
-            id=brief.id,
-            name=brief.display_name.lower().replace(" ", "-"),
-            display_name=brief.display_name,
-            team_id=brief.team_id or _TEAM.id,
-            type=brief.type,
-        )
-
     async def get_team_name(self, team_id: str, ttl: float = 3600.0) -> str:
-        return _TEAM.name
+        return next((t.name for t in (_TEAM, _TEAM2) if t.id == team_id), _TEAM.name)
 
     async def get_channel_posts(
         self,

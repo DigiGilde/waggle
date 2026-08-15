@@ -170,6 +170,26 @@ def user_avatar_version(user: dict[str, Any] | None) -> int:
     return int(lpu) if isinstance(lpu, int) else 0
 
 
+def _parse_channel_brief(item: object) -> MMChannelBrief | None:
+    """Parse one MM channel dict into MMChannelBrief; None if malformed/idless."""
+    if not isinstance(item, dict):
+        return None
+    # See _parse_mm_users for why the cast stays.
+    c = cast("dict[str, Any]", item)
+    cid = c.get("id")
+    if not isinstance(cid, str) or not cid:
+        return None
+    return MMChannelBrief(
+        id=cid,
+        type=c.get("type", "O"),
+        display_name=c.get("display_name", ""),
+        name=c.get("name", ""),
+        team_id=c.get("team_id") or "",
+        last_post_at=int(c.get("last_post_at") or 0),
+        delete_at=int(c.get("delete_at") or 0),
+    )
+
+
 def _parse_mm_users(raw: object) -> list[MMUserAutocomplete]:
     """Parse a list of MM user dicts into MMUserAutocomplete, skipping
     malformed/idless entries. Shared by autocomplete_users (the `users`
@@ -481,6 +501,8 @@ class MattermostClient:
             return cached[0]
         async with self._client() as client:
             r = await client.get(f"/channels/{channel_id}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
             r.raise_for_status()
             d = r.json()
             channel = MMChannel(
@@ -731,22 +753,9 @@ class MattermostClient:
             raw = r.json() or []
         out: list[MMChannelBrief] = []
         for c in raw if isinstance(raw, list) else []:
-            if not isinstance(c, dict):
-                continue
-            cid = c.get("id")
-            if not isinstance(cid, str) or not cid:
-                continue
-            out.append(
-                MMChannelBrief(
-                    id=cid,
-                    type=c.get("type", "O"),
-                    display_name=c.get("display_name", ""),
-                    name=c.get("name", ""),
-                    team_id=c.get("team_id") or "",
-                    last_post_at=int(c.get("last_post_at") or 0),
-                    delete_at=int(c.get("delete_at") or 0),
-                )
-            )
+            brief = _parse_channel_brief(c)
+            if brief is not None:
+                out.append(brief)
         return out
 
     async def list_my_channel_members(self) -> dict[str, int]:
@@ -843,6 +852,13 @@ class MattermostClient:
         if team_name:
             return f"{web_base}/{team_name}/pl/{post_id}"
         return f"{web_base}/pl/{post_id}"
+
+    def build_channel_url(self, team_name: str, channel_name: str) -> str:
+        """The form MM's own "Copy Link" produces, and the only cross-team
+        channel reference: `~slug` linkifies against the reader's current team
+        only, and there is no team-qualified `~` syntax."""
+        web_base = self.base_url.removesuffix("/api/v4")
+        return f"{web_base}/{team_name}/channels/{channel_name}"
 
 
 def classify_kind(mime: str) -> str:

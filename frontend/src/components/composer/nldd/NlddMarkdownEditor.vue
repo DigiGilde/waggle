@@ -4,19 +4,22 @@
   there is no parse/serialise round-trip and what you type is what Mattermost
   receives. The syntax markers are hidden by default (see hideMarkers.ts).
 
-  The @-mention and :shortcode typeaheads are ours rather than the element's;
-  see WaggleTextEditor.ts.
+  The @-mention, ~channel and :shortcode typeaheads are ours rather than the
+  element's; see WaggleTextEditor.ts.
 -->
 <script setup lang="ts">
 import { computePosition, flip, offset, shift, type ReferenceElement } from '@floating-ui/dom';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
 import { getAllEmojiEntries, searchEmojiByShortcode, type EmojiEntry } from '../../../lib/emojiLookup';
-import { orderByRecent, recordRecentMention } from '../../../lib/recentMentions';
-import type { MentionCandidate } from '../../../types/api';
+import { recentChannels, recentMentions } from '../../../lib/recentPicks';
+import type { ChannelCandidate, MentionCandidate } from '../../../types/api';
+import { channelInsertText, channelLabel } from './channelPick';
 import { addRecent, loadRecents } from './emojiRecents';
-import type { MentionSource } from '../../../types/api';
+import { emptyMessage, type TypeaheadMode as Mode } from './typeaheadMessages';
+import type { ChannelSource, MentionSource } from '../../../types/api';
 
+import ChannelDropdown from './ChannelDropdown.vue';
 import EmojiDropdown from './EmojiDropdown.vue';
 import MentionDropdown from './MentionDropdown.vue';
 import type { WaggleTextEditor } from './WaggleTextEditor';
@@ -43,8 +46,22 @@ const props = withDefaults(
     accessibleLabel?: string;
     /** @-mention candidate source; omit to disable mentions. */
     mentions?: MentionSource | null;
+    /** ~channel candidate source; omit to disable channel links. */
+    channels?: ChannelSource | null;
+    /**
+     * Why `@` cannot produce candidates yet, shown instead of the "keep typing"
+     * guidance. `@` only: `~` spans every team and needs no channel.
+     */
+    mentionUnavailableHint?: string | null;
   }>(),
-  { readOnly: false, mentions: null, notesMarks: false, rows: 2 },
+  {
+    readOnly: false,
+    mentions: null,
+    channels: null,
+    notesMarks: false,
+    rows: 2,
+    mentionUnavailableHint: null,
+  },
 );
 
 const editorEl = shallowRef<WaggleTextEditor | null>(null);
@@ -55,7 +72,6 @@ let lastEmitted = props.value;
 
 /* ---------------------------------------------------------------- typeahead */
 
-type Mode = 'mention' | 'emoji';
 interface Suggest {
   mode: Mode;
   from: number;
@@ -66,12 +82,24 @@ interface Suggest {
 const suggest = ref<Suggest | null>(null);
 const mentionItems = ref<MentionCandidate[]>([]);
 const emojiItems = ref<EmojiEntry[]>([]);
+const channelItems = ref<ChannelCandidate[]>([]);
+
+type Item = MentionCandidate | EmojiEntry | ChannelCandidate;
+
+function activeItems(mode: Mode): readonly Item[] {
+  if (mode === 'emoji') return emojiItems.value;
+  if (mode === 'channel') return channelItems.value;
+  return mentionItems.value;
+}
 
 // Allows one space inside the query, so a full name ("@anne schuth") is
 // searchable. The accented range keeps Dutch names intact, which \w (ASCII)
 // would truncate.
 const MENTION_AT = /(?:^|\s)(@([\w.\-À-ɏ]*(?: [\w.\-À-ɏ]+)?))$/u;
 const EMOJI_COLON = /(?:^|\s)(:([a-z0-9_+-]*))$/;
+// Mattermost's channel-slug charset, case-insensitive as MM's own trigger is:
+// the search matches display names too, so `~Directie` has to reach the server.
+const CHANNEL_TILDE = /(?:^|\s)(~([a-z0-9._-]*))$/i;
 /** Bare `:` shows a starter set rather than the whole emoji list. */
 const MAX_INITIAL = 25;
 
@@ -86,6 +114,7 @@ function close(): void {
   suggest.value = null;
   mentionItems.value = [];
   emojiItems.value = [];
+  channelItems.value = [];
 }
 
 async function refresh(): Promise<void> {
@@ -123,11 +152,28 @@ async function refresh(): Promise<void> {
     if (seq !== fetchSeq) return;
     // No hits still opens the list: the empty state explains why, where showing
     // nothing reads as "mentions are broken".
-    const items = query ? found : orderByRecent(found);
+    const items = query ? found : recentMentions.order(found);
     mentionItems.value = items;
     suggest.value = {
       mode: 'mention',
       from: ctx.pos - mention[1].length,
+      to: ctx.pos,
+      index: 0,
+      hasQuery: !!query,
+    };
+    void place();
+    return;
+  }
+
+  const channel = props.channels ? CHANNEL_TILDE.exec(ctx.textBefore) : null;
+  if (channel) {
+    const query = channel[2];
+    const found = (await props.channels?.fetch(query)) ?? [];
+    if (seq !== fetchSeq) return;
+    channelItems.value = query ? found : recentChannels.order(found);
+    suggest.value = {
+      mode: 'channel',
+      from: ctx.pos - channel[1].length,
       to: ctx.pos,
       index: 0,
       hasQuery: !!query,
@@ -180,10 +226,10 @@ async function place(): Promise<void> {
 }
 
 /** Commit an explicitly clicked row (which need not be the selected one). */
-function pick(item: MentionCandidate | EmojiEntry): void {
+function pick(item: Item): void {
   const s = suggest.value;
   if (!s) return;
-  const list: readonly unknown[] = s.mode === 'emoji' ? emojiItems.value : mentionItems.value;
+  const list: readonly unknown[] = activeItems(s.mode);
   const index = list.indexOf(item);
   if (index >= 0) s.index = index;
   commit();
@@ -198,10 +244,15 @@ function commit(): void {
     if (!item) return;
     addRecent(item.shortcode);
     el.replaceRange(s.from, s.to, `${item.emoji} `);
+  } else if (s.mode === 'channel') {
+    const item = channelItems.value[s.index];
+    if (!item) return;
+    recentChannels.record(item.id);
+    el.replaceRange(s.from, s.to, channelInsertText(item));
   } else {
     const item = mentionItems.value[s.index];
     if (!item) return;
-    recordRecentMention(item.username);
+    recentMentions.record(item.username);
     // The literal `@username ` Mattermost parses server-side to fire the
     // notification - not a markdown link.
     el.replaceRange(s.from, s.to, `@${item.username} `);
@@ -217,7 +268,7 @@ async function revealActive(): Promise<void> {
 
 function onKeyDownCapture(e: KeyboardEvent): void {
   const s = suggest.value;
-  const count = s ? (s.mode === 'emoji' ? emojiItems.value.length : mentionItems.value.length) : 0;
+  const count = s ? activeItems(s.mode).length : 0;
   if (s && count) {
     if (e.key === 'ArrowDown') {
       s.index = (s.index + 1) % count;
@@ -325,13 +376,11 @@ function onEditorState(): void {
 
 const LISTBOX_ID = 'nldd-composer-listbox';
 
-/** The same guidance the empty list shows, so both say the same thing. */
-function emptyMessage(mode: Mode, hasQuery: boolean): string {
-  if (mode === 'emoji') return 'Geen emoji gevonden';
-  return hasQuery
-    ? 'Geen personen in dit kanaal gevonden'
-    : 'Begin met typen om iemand te vinden in dit kanaal';
-}
+/** Rendered by the open dropdown and announced below; one string, one source. */
+const emptyText = computed(() => {
+  const s = suggest.value;
+  return s ? emptyMessage(s.mode, s.hasQuery, props.mentionUnavailableHint) : '';
+});
 
 /**
  * The list is announced through a live region, not a combobox: the focused
@@ -343,13 +392,15 @@ function emptyMessage(mode: Mode, hasQuery: boolean): string {
 const announcement = computed(() => {
   const s = suggest.value;
   if (!s) return '';
-  const items = s.mode === 'emoji' ? emojiItems.value : mentionItems.value;
-  if (!items.length) return emptyMessage(s.mode, s.hasQuery);
+  const items = activeItems(s.mode);
+  if (!items.length) return emptyText.value;
   const active = items[s.index];
   const label =
     s.mode === 'emoji'
       ? `:${(active as EmojiEntry).shortcode}:`
-      : (active as MentionCandidate).display_name || (active as MentionCandidate).username;
+      : s.mode === 'channel'
+        ? channelLabel(active as ChannelCandidate)
+        : (active as MentionCandidate).display_name || (active as MentionCandidate).username;
   const count = items.length === 1 ? '1 resultaat' : `${items.length} resultaten`;
   return `${count}, ${label} geselecteerd`;
 });
@@ -399,7 +450,15 @@ onBeforeUnmount(close);
         :items="mentionItems"
         :selected-index="suggest.index"
         :account-id="mentions?.accountId ?? null"
-        :has-query="suggest.hasQuery"
+        :empty-message="emptyText"
+        :listbox-id="LISTBOX_ID"
+        @pick="pick"
+      />
+      <ChannelDropdown
+        v-else-if="suggest.mode === 'channel'"
+        :items="channelItems"
+        :selected-index="suggest.index"
+        :empty-message="emptyText"
         :listbox-id="LISTBOX_ID"
         @pick="pick"
       />
@@ -407,6 +466,7 @@ onBeforeUnmount(close);
         v-else
         :items="emojiItems"
         :selected-index="suggest.index"
+        :empty-message="emptyText"
         :listbox-id="LISTBOX_ID"
         @pick="pick"
       />

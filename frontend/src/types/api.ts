@@ -6,6 +6,7 @@ import type {
   CardList as CardListRead,
   CardRead,
   CardSource as CardSourceValues,
+  ChannelCandidate,
   MentionCandidate,
   Target,
 } from './api.generated';
@@ -20,6 +21,7 @@ export type {
   CardContentResponse,
   CardSource,
   CardTrack,
+  ChannelCandidate,
   ChannelContextResponse,
   ChannelType,
   DraftList,
@@ -74,15 +76,18 @@ export type Card = CardRead;
 
 export type CardList = CardListRead;
 
-/** Resolves @-mention candidates for a query, scoped to a channel by the caller. */
-export type MentionFetcher = (query: string) => Promise<MentionCandidate[]>;
+/** A source of typeahead candidates for one trigger. */
+export interface CandidateSource<T> {
+  fetch: (query: string) => Promise<T[]>;
+}
 
 /**
- * Everything an editor needs to offer @-mentions. One value, not two props: the
- * avatar proxy needs `accountId` and answers 422 without it, so a fetcher on its
- * own silently degrades every row to initials.
+ * Mentions carry `accountId` on top of the shared shape: the avatar proxy
+ * needs it and answers 422 without it, so a bare fetcher silently degrades
+ * every row to initials.
  */
-export interface MentionSource {
-  fetch: MentionFetcher;
+export interface MentionSource extends CandidateSource<MentionCandidate> {
   accountId: string | null;
 }
+
+export type ChannelSource = CandidateSource<ChannelCandidate>;

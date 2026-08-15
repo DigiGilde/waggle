@@ -1,8 +1,9 @@
 <!--
   The shared composer editor: NlddMarkdownEditor + the formatting toolbar, link bar,
-  emoji picker and (optionally) @-mention autocomplete, wired once so the reply
-  composer and the new-message composer stay in step. Mentions are scoped by the
-  caller through `mentions` (a card's channel, or the chosen target channel).
+  emoji picker and (optionally) @-mention and ~channel autocomplete, wired once
+  so the reply composer and the new-message composer stay in step. Both
+  autocompletes are scoped by the caller through `mentions` / `channels` (a
+  card's channel, or the chosen target channel).
 
   Ctrl/Cmd+K opens the link bar; Ctrl/Cmd+Enter emits `submit`;
   Ctrl/Cmd+Shift+Enter emits `schedule` (opens the send button's schedule
@@ -12,7 +13,7 @@
 import { nextTick, shallowRef, watch } from 'vue';
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom';
 
-import type { MentionSource } from '../../types/api';
+import type { ChannelSource, MentionSource } from '../../types/api';
 import NlddMarkdownEditor from './nldd/NlddMarkdownEditor.vue';
 import FormatToolbar from './FormatToolbar.vue';
 import LinkBar from './LinkBar.vue';
@@ -40,6 +41,13 @@ const props = withDefaults(
     notesMarks?: boolean;
     /** @-mention candidates; omit to disable mentions for this editor. */
     mentions?: MentionSource | null;
+    /** ~channel candidates; omit to disable channel links for this editor. */
+    channels?: ChannelSource | null;
+    /**
+     * Why `@` has nothing to offer yet, shown instead of the "keep typing"
+     * guidance. `@` only: `~` searches every team and needs no channel.
+     */
+    mentionUnavailableHint?: string | null;
     /**
      * Minimum visible lines, forwarded to the element's own `rows`. A height on
      * the box instead leaves the slack under the toolbar.
@@ -51,6 +59,8 @@ const props = withDefaults(
     onAttach: null,
     notesMarks: false,
     mentions: null,
+    channels: null,
+    mentionUnavailableHint: null,
     rows: 2,
   },
 );
@@ -201,6 +211,8 @@ defineExpose({ focus });
         :read-only="disabled"
         :accessible-label="accessibleLabel"
         :mentions="mentions"
+        :channels="channels"
+        :mention-unavailable-hint="mentionUnavailableHint"
         :notes-marks="notesMarks"
         :rows="rows"
         :on-ready="handleReady"

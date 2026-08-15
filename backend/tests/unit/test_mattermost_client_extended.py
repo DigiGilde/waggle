@@ -373,6 +373,24 @@ async def test_get_channel_caches_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_channel_raises_token_invalid_on_401() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"message": "unauthorized"})
+
+    with pytest.raises(MattermostTokenInvalidError):
+        await _make_client(handler).get_channel("c1")
+
+
+@pytest.mark.asyncio
+async def test_get_channel_raises_on_500() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={})
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await _make_client(handler).get_channel("c1")
+
+
+@pytest.mark.asyncio
 async def test_get_channel_refreshes_when_cache_expired() -> None:
     calls = {"n": 0}
 

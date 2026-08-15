@@ -1,6 +1,7 @@
 """Tests for the new-message composer additions to MattermostClient:
 list_my_teams / list_my_channels / list_my_channel_members / search_people /
-is_team_member / create_direct_channel, plus MattermostError.status_code.
+is_team_member / create_direct_channel / build_channel_url, plus
+MattermostError.status_code.
 """
 
 from __future__ import annotations
@@ -338,3 +339,24 @@ async def test_create_direct_channel_401_and_error() -> None:
     with pytest.raises(MattermostError) as exc:
         await _make_client(lambda r: httpx.Response(403)).create_direct_channel("u1", "u2")
     assert exc.value.status_code == 403
+
+
+# --------------------------------------------------------------------------- #
+# build_channel_url
+# --------------------------------------------------------------------------- #
+
+
+def test_build_channel_url_is_mms_own_channel_form() -> None:
+    client = _make_client(lambda r: httpx.Response(200))
+    assert (
+        client.build_channel_url("acme", "general")
+        == "https://mm.example.org/acme/channels/general"
+    )
+
+
+def test_build_channel_url_tolerates_a_trailing_slash_on_the_base_url() -> None:
+    client = MattermostClient("https://mm.example.org/api/v4/", "tok")
+    assert (
+        client.build_channel_url("acme", "general")
+        == "https://mm.example.org/acme/channels/general"
+    )

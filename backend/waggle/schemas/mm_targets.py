@@ -3,9 +3,11 @@
 `Target` is a whitelist: only these fields ever leave the backend, never a raw
 Mattermost object. There is deliberately NO avatar_url - the frontend builds
 `/api/mm/avatar/{mm_user_id}?v={avatar_version}` itself, so an MM-supplied URL
-never reaches an `<img src>`. The denormalised name fields are MM plain text:
-the frontend interpolates them with `{{ }}` only, never through markdown or into
-an attribute/href.
+never reaches an `<img src>`. Nor are there channel/team slugs: the only thing
+they serve is a `~name` or a channel URL, and mm_targets_service builds both, so
+the slug inventory stays server-side. The denormalised name fields are MM plain
+text: the frontend interpolates them with `{{ }}` only, never through markdown
+or into an attribute/href.
 """
 
 from typing import Literal

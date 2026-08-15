@@ -10,6 +10,7 @@ DB, no network, no dependency_overrides needed.
 from __future__ import annotations
 
 import re
+import uuid
 from typing import Any
 
 import pytest
@@ -19,6 +20,8 @@ from devtools.mattermost_dev import (
     _CHANNELS,
     _ME,
     _PEOPLE,
+    _TEAM,
+    _TEAM2,
     _THREAD_ROOT_INDEX,
     _TIMELINE_LEN,
     CONTEXT_VARIANTS,
@@ -27,6 +30,8 @@ from devtools.mattermost_dev import (
     _timeline_post_id,
     variant_card_fields,
 )
+from waggle.models.outgoing_post import ChannelType
+from waggle.services import mm_targets_service
 
 # A card's saved post id comes from dev-seed or an import, so it is never one of
 # the timeline's own ids - that is the case the mock has to survive.
@@ -69,23 +74,88 @@ async def test_verify_token_returns_the_fixed_dev_user() -> None:
     assert me.id == _ME.id
 
 
-async def test_list_my_teams_returns_the_single_dev_team() -> None:
+async def test_list_my_teams_returns_both_dev_teams() -> None:
     teams = await _client().list_my_teams()
-    assert len(teams) == 1
-    assert teams[0].display_name == "Dev Team"
+    assert [t.display_name for t in teams] == ["Dev Team", "Ops Team"]
 
 
 async def test_list_my_channels_returns_the_fixed_channel_set() -> None:
     channels = await _client().list_my_channels()
     names = {c.display_name for c in channels}
-    assert len(channels) == 4
+    assert len(channels) == len(_CHANNELS)
     assert {"Town Square", "Random", "Project X"} <= names
 
 
 async def test_list_my_channel_members_maps_channel_to_last_post_at() -> None:
     members = await _client().list_my_channel_members()
-    assert len(members) == 4
-    assert sorted(members.values()) == [3000, 4000, 4500, 5000]
+    assert len(members) == len(_CHANNELS)
+    assert sorted(members.values()) == sorted(c.last_post_at for c in _CHANNELS)
+    # Every channel gets its own value, or recency ordering has ties nobody chose.
+    assert len(set(members.values())) == len(_CHANNELS)
+
+
+async def test_get_channel_returns_a_team_for_a_known_channel() -> None:
+    ch = await _client().get_channel(_CHANNELS[0].id)
+    assert ch.team_id == _CHANNELS[0].team_id
+    assert ch.team_id
+    assert ch.name == "town-square"
+
+
+async def test_get_channel_of_a_dm_has_no_team() -> None:
+    # `~channel` only resolves inside a team, so a DM must report none.
+    dm = next(c for c in _CHANNELS if c.type == "D")
+    assert (await _client().get_channel(dm.id)).team_id == ""
+
+
+async def test_get_channel_of_an_unknown_id_falls_back_to_the_timeline_channel() -> None:
+    ch = await _client().get_channel(_FOREIGN_ANCHOR)
+    assert ch.id == _FOREIGN_ANCHOR
+    assert ch.team_id == _CHANNELS[0].team_id
+
+
+async def _tilde(query: str = "", *, channel_id: str | None = None, limit: int = 20):
+    """A fresh user/account id per call keeps the target-list cache, which
+    outlives a call, out of the assertions. The mock's first channel is the
+    posting one, so its team is the same-team one and those rows read `~slug`."""
+    return await mm_targets_service.get_channel_candidates(
+        _client(),
+        uuid.uuid4(),
+        uuid.uuid4(),
+        query=query,
+        channel_id=channel_id or _CHANNELS[0].id,
+        limit=limit,
+    )
+
+
+async def test_tilde_candidates_match_name_and_display_name() -> None:
+    assert [c.reference for c in await _tilde("town")] == ["~town-square"]
+    assert [c.reference for c in await _tilde("Project X")] == ["~project-x"]
+
+
+async def test_tilde_candidates_offer_public_and_private_but_no_dm() -> None:
+    hits = await _tilde()
+    assert {c.target.channel_type for c in hits} == {ChannelType.OPEN, ChannelType.PRIVATE}
+    assert len(hits) == len([c for c in _CHANNELS if c.type in ("O", "P")])
+
+
+async def test_tilde_candidates_cross_both_teams_with_the_current_one_first() -> None:
+    hits = await _tilde("incidenten")
+    assert [c.target.display_name for c in hits] == ["Incidenten", "Ops incidenten"]
+    assert [c.same_team for c in hits] == [True, False]
+    assert [c.target.team_display_name for c in hits] == [_TEAM.display_name, _TEAM2.display_name]
+
+
+async def test_tilde_candidates_narrow_on_a_shared_prefix() -> None:
+    one_char = {c.reference for c in await _tilde("d")}
+    assert one_char >= {"~design", "~dev-frontend", "~dev-backend"}
+    assert len(one_char) > 2
+    assert [c.reference for c in await _tilde("dev")] == ["~dev-frontend", "~dev-backend"]
+
+
+async def test_tilde_reference_of_another_team_is_the_channel_url() -> None:
+    ops = next(iter(await _tilde("ops-algemeen")))
+    assert not ops.same_team
+    assert ops.reference == "http://dev-mock.invalid/ops/channels/ops-algemeen"
 
 
 async def test_search_people_filters_on_substring_match_and_miss() -> None:

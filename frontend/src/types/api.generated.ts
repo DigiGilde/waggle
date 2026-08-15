@@ -872,8 +872,11 @@ export interface paths {
         put?: never;
         /**
          * Mention Candidates
-         * @description Mention autocomplete scoped to a saved card's channel. POST so the
-         *     typed prefix travels in the body, not in logged request lines.
+         * @description Mention autocomplete for a reply to a saved card: `@user` members of that
+         *     card's channel, or `~channel` across every team of the account. A channel
+         *     candidate carries a finished `reference`: `~name` inside the card's own team,
+         *     a channel URL outside it. POST so the typed prefix travels in the body, not
+         *     in logged request lines.
          *
          *     Rate limit: 60/minute.
          */
@@ -1073,10 +1076,16 @@ export interface paths {
         put?: never;
         /**
          * Channel Mention Candidates
-         * @description Mention autocomplete for the new-message composer, scoped to the chosen
-         *     target channel. No saved card to scope on: the caller's own token resolves
-         *     the members, so MM enforces channel visibility. POST so the typed prefix
-         *     travels in the body, not in logged request lines. Rate limit: 60/minute.
+         * @description Mention autocomplete for the new-message composer: `@user` members of the
+         *     chosen target channel, or `~channel` across every team of the account. No
+         *     saved card to scope on: the caller's own token resolves both, so MM enforces
+         *     channel visibility. POST so the typed prefix travels in the body, not in
+         *     logged request lines.
+         *
+         *     `channel_id` is required for `kind=user` (400 without it) and optional for
+         *     `kind=channel`, which the composer offers before a recipient is picked. With
+         *     no channel there is no current team, so every candidate comes back
+         *     `same_team=false` and its `reference` is a URL. Rate limit: 60/minute.
          */
         post: operations["channel_mention_candidates_api_mm_mention_candidates_post"];
         delete?: never;
@@ -1895,6 +1904,21 @@ export interface components {
          * @enum {string}
          */
         CardTrack: "inbox" | "reading_list";
+        /** ChannelCandidate */
+        ChannelCandidate: {
+            /** Display Name */
+            display_name: string;
+            /** Id */
+            id: string;
+            /** Reference */
+            reference: string;
+            /** Same Team */
+            same_team: boolean;
+            /** Team Display Name */
+            team_display_name: string;
+            /** Type */
+            type: string;
+        };
         /**
          * ChannelContextResponse
          * @description A window of channel messages around a saved post.
@@ -1922,7 +1946,13 @@ export interface components {
              */
             account_id: string;
             /** Channel Id */
-            channel_id: string;
+            channel_id?: string | null;
+            /**
+             * Kind
+             * @default user
+             * @enum {string}
+             */
+            kind: "user" | "channel";
             /**
              * Q
              * @default
@@ -2080,11 +2110,22 @@ export interface components {
         };
         /** MentionCandidatesResponse */
         MentionCandidatesResponse: {
+            /**
+             * Channels
+             * @default []
+             */
+            channels: components["schemas"]["ChannelCandidate"][];
             /** Users */
             users: components["schemas"]["MentionCandidate"][];
         };
         /** MentionQuery */
         MentionQuery: {
+            /**
+             * Kind
+             * @default user
+             * @enum {string}
+             */
+            kind: "user" | "channel";
             /**
              * Q
              * @default
@@ -2722,6 +2763,7 @@ export type CardRead = components['schemas']['CardRead'];
 export type CardSource = components['schemas']['CardSource'];
 export type CardSourceData = components['schemas']['CardSourceData'];
 export type CardTrack = components['schemas']['CardTrack'];
+export type ChannelCandidate = components['schemas']['ChannelCandidate'];
 export type ChannelContextResponse = components['schemas']['ChannelContextResponse'];
 export type ChannelMentionQuery = components['schemas']['ChannelMentionQuery'];
 export type ChannelType = components['schemas']['ChannelType'];

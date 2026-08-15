@@ -12,8 +12,8 @@ const props = defineProps<{
   items: MentionCandidate[];
   selectedIndex: number;
   accountId: string | null;
-  /** Whether the user has typed something after the `@`. */
-  hasQuery: boolean;
+  /** What to show when there are no items; the parent owns the wording. */
+  emptyMessage: string;
   listboxId: string;
 }>();
 const emit = defineEmits<{ pick: [item: MentionCandidate] }>();
@@ -75,7 +75,7 @@ function avatarSrc(item: MentionCandidate): string {
         :class="styles.empty"
         role="presentation"
       >
-        {{ hasQuery ? 'Geen personen in dit kanaal gevonden' : 'Begin met typen om iemand te vinden in dit kanaal' }}
+        {{ emptyMessage }}
       </li>
     </ul>
   </div>

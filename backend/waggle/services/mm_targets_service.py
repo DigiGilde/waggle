@@ -35,7 +35,21 @@ _PEOPLE_TEAM_FANOUT = 5
 _PEOPLE_PER_TEAM = 20
 _PEOPLE_MERGED = 25
 
-_cache: TTLCache[tuple[uuid.UUID, uuid.UUID], list[Target]] = TTLCache(maxsize=_MAXSIZE, ttl=_TTL)
+
+@dataclass(frozen=True)
+class _CachedTarget:
+    """A Target plus the MM slugs it was built from. The slugs never leave this
+    module: `get_channel_candidates` turns them into a finished reference, and
+    `Target` stays the whitelist its own docstring claims."""
+
+    target: Target
+    channel_name: str  # "" for D/G
+    team_name: str  # "" for D/G, or an O/P channel whose team is unknown
+
+
+_cache: TTLCache[tuple[uuid.UUID, uuid.UUID], list[_CachedTarget]] = TTLCache(
+    maxsize=_MAXSIZE, ttl=_TTL
+)
 _last_refresh: dict[tuple[uuid.UUID, uuid.UUID], float] = {}
 
 
@@ -59,9 +73,9 @@ def _dm_other(name: str, my_id: str) -> str | None:
     return b if a == my_id else a
 
 
-async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[Target]:
+async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_CachedTarget]:
     me = await client.verify_token()
-    teams = {t.id: t.display_name for t in await client.list_my_teams()}
+    teams = {t.id: t for t in await client.list_my_teams()}
     channels = await client.list_my_channels()
     members = await client.list_my_channel_members()
 
@@ -72,7 +86,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
     }
     dm_users = await client.get_users_by_ids(list(other_ids)) if other_ids else {}
 
-    targets: list[Target] = []
+    targets: list[_CachedTarget] = []
     for c in channels:
         if c.delete_at != 0:
             continue
@@ -86,16 +100,21 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
             continue
         lv = members.get(c.id, 0)
         if ctype in (ChannelType.OPEN, ChannelType.PRIVATE):
+            team = teams.get(c.team_id)
             targets.append(
-                Target(
-                    kind="channel",
-                    channel_id=c.id,
-                    channel_type=ctype,
-                    display_name=c.display_name,
-                    team_id=c.team_id or None,
-                    team_display_name=teams.get(c.team_id) or None,
-                    last_viewed_at=lv,
-                    last_post_at=c.last_post_at,
+                _CachedTarget(
+                    target=Target(
+                        kind="channel",
+                        channel_id=c.id,
+                        channel_type=ctype,
+                        display_name=c.display_name,
+                        team_id=c.team_id or None,
+                        team_display_name=team.display_name if team else None,
+                        last_viewed_at=lv,
+                        last_post_at=c.last_post_at,
+                    ),
+                    channel_name=c.name,
+                    team_name=team.name if team else "",
                 )
             )
         elif ctype == ChannelType.DIRECT:
@@ -104,38 +123,52 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[T
             disp = user_display_name(u) if u else (c.display_name or "Direct bericht")
             ver = user_avatar_version(u)
             targets.append(
-                Target(
-                    kind="conversation",
-                    channel_id=c.id,
-                    channel_type=ChannelType.DIRECT,
-                    display_name=disp,
-                    mm_user_id=other,
-                    avatar_version=ver,
-                    last_viewed_at=lv,
-                    last_post_at=c.last_post_at,
+                _CachedTarget(
+                    target=Target(
+                        kind="conversation",
+                        channel_id=c.id,
+                        channel_type=ChannelType.DIRECT,
+                        display_name=disp,
+                        mm_user_id=other,
+                        avatar_version=ver,
+                        last_viewed_at=lv,
+                        last_post_at=c.last_post_at,
+                    ),
+                    channel_name="",
+                    team_name="",
                 )
             )
         else:  # a new ChannelType member needs its own branch above, or it lands here
             targets.append(
-                Target(
-                    kind="conversation",
-                    channel_id=c.id,
-                    channel_type=ChannelType.GROUP,
-                    display_name=c.display_name or "Groepsgesprek",
-                    last_viewed_at=lv,
-                    last_post_at=c.last_post_at,
+                _CachedTarget(
+                    target=Target(
+                        kind="conversation",
+                        channel_id=c.id,
+                        channel_type=ChannelType.GROUP,
+                        display_name=c.display_name or "Groepsgesprek",
+                        last_viewed_at=lv,
+                        last_post_at=c.last_post_at,
+                    ),
+                    channel_name="",
+                    team_name="",
                 )
             )
 
     # last_viewed_at desc; the never-viewed group (0) then falls back to
     # last_post_at desc; alphabetical is the final tiebreak.
-    targets.sort(key=lambda t: (-t.last_viewed_at, -t.last_post_at, t.display_name.lower()))
+    targets.sort(
+        key=lambda c: (
+            -c.target.last_viewed_at,
+            -c.target.last_post_at,
+            c.target.display_name.lower(),
+        )
+    )
     return targets[:_MAX_TARGETS]
 
 
-async def get_targets(
+async def _get_cached(
     client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID, *, refresh: bool
-) -> list[Target]:
+) -> list[_CachedTarget]:
     key = (user_id, account_id)
     force = False
     if refresh:
@@ -148,6 +181,59 @@ async def get_targets(
     targets = await _fetch_targets(client, user_id)
     _cache[key] = targets
     return targets
+
+
+async def get_targets(
+    client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID, *, refresh: bool
+) -> list[Target]:
+    return [c.target for c in await _get_cached(client, user_id, account_id, refresh=refresh)]
+
+
+@dataclass(frozen=True)
+class ChannelCandidate:
+    """One row of the `~channel` typeahead. `reference` is the finished insert
+    text, so the slugs it is built from stay in this module."""
+
+    target: Target
+    same_team: bool
+    reference: str
+
+
+async def get_channel_candidates(
+    client: MattermostClient,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    query: str,
+    channel_id: str | None,
+    limit: int,
+) -> list[ChannelCandidate]:
+    """Channels across every team of the account, for the `~channel` typeahead.
+
+    Reads the cached target list, so a keystroke costs no Mattermost request.
+    O/P only: a DM or group conversation has neither a `~slug` nor a team, so no
+    reference to it exists. A bare `~slug` linkifies against the reader's current
+    team only, so a channel outside it is referred to by its absolute URL.
+    """
+    cached = await _get_cached(client, user_id, account_id, refresh=False)
+    current = next((c.target.team_id for c in cached if c.target.channel_id == channel_id), None)
+    q = query.strip().lower()
+    same: list[ChannelCandidate] = []
+    other: list[ChannelCandidate] = []
+    for c in cached:
+        if c.target.kind != "channel":
+            continue
+        if q and q not in c.target.display_name.lower() and q not in c.channel_name.lower():
+            continue
+        is_same = bool(current) and c.target.team_id == current
+        reference = (
+            f"~{c.channel_name}"
+            if is_same
+            else client.build_channel_url(c.team_name, c.channel_name)
+        )
+        row = ChannelCandidate(target=c.target, same_team=is_same, reference=reference)
+        (same if is_same else other).append(row)
+    return (same + other)[:limit]
 
 
 async def get_people(client: MattermostClient, query: str, team_ids: list[str]) -> list[Target]:

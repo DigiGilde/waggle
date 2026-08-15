@@ -12,6 +12,7 @@ describe('clearPersonalLocalStorage', () => {
     window.localStorage.setItem('waggle:card:card-1:notes-visible', '1');
     window.localStorage.setItem('waggle:card:card-1:reply-visible', '1');
     window.localStorage.setItem('waggle:recent-mentions', '["alice"]');
+    window.localStorage.setItem('waggle:recent-channels-v2', '["c1"]');
     window.localStorage.setItem('waggle:emoji-recents', '["+1"]');
     window.localStorage.setItem('waggle:section-collapse-v1', '{}');
     window.localStorage.setItem('waggle-theme', 'dark');
@@ -22,6 +23,7 @@ describe('clearPersonalLocalStorage', () => {
     expect(window.localStorage.getItem('waggle:card:card-1:notes-visible')).toBeNull();
     expect(window.localStorage.getItem('waggle:card:card-1:reply-visible')).toBeNull();
     expect(window.localStorage.getItem('waggle:recent-mentions')).toBeNull();
+    expect(window.localStorage.getItem('waggle:recent-channels-v2')).toBeNull();
     expect(window.localStorage.getItem('waggle:emoji-recents')).toBeNull();
     // Layout and theme are preferences, not personal traces.
     expect(window.localStorage.getItem('waggle:section-collapse-v1')).toBe('{}');

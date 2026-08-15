@@ -7,7 +7,12 @@ import { type MaybeRefOrGetter, computed, toValue } from 'vue';
 
 import { useQuery } from '@tanstack/vue-query';
 
-import type { MentionCandidate, MentionCandidatesResponse, TargetList } from '../types/api';
+import type {
+  ChannelCandidate,
+  MentionCandidate,
+  MentionCandidatesResponse,
+  TargetList,
+} from '../types/api';
 import { api } from './client';
 
 // The backend rejects a query shorter than this (min 2 chars).
@@ -33,22 +38,47 @@ export function useTargets(accountId: MaybeRefOrGetter<string | null>) {
 }
 
 /**
- * @-mention candidates for a chosen target channel. The new-message composer has
- * no saved card to scope on, so it resolves members by (account, channel). A
- * plain fetch (not a hook) so the MentionSuggest editor extension can call it.
+ * Shared plumbing for the new-message composer's mention/channel candidates
+ * (no saved card to scope on, so it resolves by account + channel). POST: the
+ * typed prefix must not land in access-logged request lines.
+ */
+function fetchCandidates(
+  accountId: string,
+  channelId: string | null,
+  q: string,
+  kind: 'user' | 'channel',
+): Promise<MentionCandidatesResponse> {
+  return api.post<MentionCandidatesResponse>(
+    '/api/mm/mention-candidates',
+    { account_id: accountId, channel_id: channelId ?? undefined, q, kind },
+    { skipAuthRedirect: true },
+  );
+}
+
+/**
+ * @-mention candidates for a chosen target channel. A plain fetch (not a
+ * hook) so the MentionSuggest editor extension can call it.
  */
 export async function fetchChannelMentionCandidates(
   accountId: string,
   channelId: string,
   q: string,
 ): Promise<MentionCandidate[]> {
-  // POST: the typed prefix must not land in access-logged request lines.
-  const res = await api.post<MentionCandidatesResponse>(
-    '/api/mm/mention-candidates',
-    { account_id: accountId, channel_id: channelId, q },
-    { skipAuthRedirect: true },
-  );
+  const res = await fetchCandidates(accountId, channelId, q, 'user');
   return res.users;
+}
+
+/**
+ * ~channel candidates. `channelId` is `null` when no target is chosen yet
+ * (the new-message composer's ~ works without one; @ does not).
+ */
+export async function fetchChannelCandidates(
+  accountId: string,
+  channelId: string | null,
+  q: string,
+): Promise<ChannelCandidate[]> {
+  const res = await fetchCandidates(accountId, channelId, q, 'channel');
+  return res.channels;
 }
 
 /**

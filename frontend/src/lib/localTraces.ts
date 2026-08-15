@@ -7,6 +7,7 @@ const SWEEP_PREFIXES = [
   'waggle:draft:reply:',
   'waggle:card:',
   'waggle:recent-mentions',
+  'waggle:recent-channels',
   'waggle:emoji-recents',
 ];
 

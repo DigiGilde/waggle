@@ -9,7 +9,13 @@ import { useQueryClient } from '@tanstack/vue-query';
 import { useCreateReply } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
-import type { MentionCandidate, MentionCandidatesResponse, MentionSource } from '../../types/api';
+import type {
+  ChannelCandidate,
+  ChannelSource,
+  MentionCandidate,
+  MentionCandidatesResponse,
+  MentionSource,
+} from '../../types/api';
 import {
   cancelDelayedDiscard,
   discardKeyFor,
@@ -103,6 +109,24 @@ const mentions = computed<MentionSource>(() => ({
   fetch: fetchMentionCandidates,
   accountId: props.accountId ?? null,
 }));
+
+async function fetchChannelCandidates(query: string): Promise<ChannelCandidate[]> {
+  const res = await queryClient.fetchQuery({
+    queryKey: ['channel-candidates', props.cardId, query] as const,
+    queryFn: () =>
+      api.post<MentionCandidatesResponse>(
+        `/api/mm/cards/${props.cardId}/mention-candidates`,
+        { q: query, kind: 'channel' },
+        { skipAuthRedirect: true },
+      ),
+    staleTime: 1_000,
+    retry: false,
+  });
+  return res.channels;
+}
+
+const channels = computed<ChannelSource>(() => ({ fetch: fetchChannelCandidates }));
+
 // Declared before draftSync: its seed watcher is immediate, so the callbacks
 // below can run during setup.
 const discardKey = discardKeyFor({ id: props.cardId, card_id: props.cardId });
@@ -433,6 +457,7 @@ function openScheduleFromShortcut(): void {
       :value="draft.text.value"
       :disabled="isSending || disabled"
       :mentions="mentions"
+      :channels="channels"
       accessible-label="Antwoord"
       placeholder="Reageer op dit bericht..."
       @change="handleTextChange"
