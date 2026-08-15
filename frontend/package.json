@@ -32,9 +32,9 @@
     "vue-router": "^5.2.0"
   },
   "devDependencies": {
-    "@codemirror/lang-markdown": "^6.5.0",
+    "@codemirror/lang-markdown": "^6.5.2",
     "@eslint/js": "^10.0.0",
-    "@lezer/markdown": "^1.6.0",
+    "@lezer/markdown": "^1.7.2",
     "@playwright/test": "^1.62.1",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^7.0.1",
@@ -56,7 +56,7 @@
     "vite": "^8.2.1",
     "vitest": "^4.1.10",
     "vue-eslint-parser": "^10.4.1",
-    "vue-tsc": "^3.3.9"
+    "vue-tsc": "^3.3.10"
   },
   "overrides": {
     "linkify-it": "^6.1.0",
