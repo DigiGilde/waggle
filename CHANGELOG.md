@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.8.15]
+
 ### The composer edits markdown as text
 
 - Reply, new message and notes run on the design system's editor instead of
@@ -17,51 +19,29 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   surface grows to twenty lines, then scrolls.
 - The link bar lost its "Openen" button - the editor shows one beside the link
   the cursor is in.
-- Fixed: the reply box had no accessible name; clicking empty space did not move
-  the caret and a double-click did not select a word; list markers were dimmed;
-  Cmd/Ctrl+] turned a message into code after two presses; dropping a text file
-  pasted its contents alongside attaching it; pasting a screenshot over selected
-  text deleted the text; `:` and `@` offered completions inside code; the emoji
-  list and picker opened off screen on a scrolled page; Escape from the link
-  bar's buttons closed the whole card; and the new-message window accepted
-  typing while a message was being scheduled.
-- Fixed in the toolbar: a line marker (list, numbered list, task, quote, heading,
-  code block) did nothing on an empty line, could not be switched to another
-  type, and left the cursor in front of itself; turning off a task line left a
-  bullet behind; a task line lit the list button as well; and `r` focused the
-  reply field without scrolling it into view.
-
-### Under the hood
-
-- The composer has 21 props instead of 27, and the formatting toolbar gets its
-  own tests.
-- The app loads 39% less JavaScript (919 kB gzip to 556 kB), because the design
-  system is imported per component instead of as one chunk; see WDR-0005.
+- Fixed along the way, most visibly: the reply box had no accessible name,
+  pasting a screenshot over selected text deleted the text, the emoji list and
+  picker opened off screen on a scrolled page, and Escape from the link bar's
+  buttons closed the whole card. The rest is in `git log`.
+- The toolbar's line markers (list, task, quote, heading, code block) now work
+  on an empty line, switch to another type, and put the cursor after the
+  marker instead of in front of it.
 
 ### Menu and page titles
 
 - The menu now sits behind a labeled "Menu" button: fixed top right on a wide
-  screen, beside the wordmark on a phone.
-- Its navigation items are real links, so cmd/ctrl-click opens a page in a new
-  tab, and the overview pages sit under an "Overzichten" group label.
-- The wordmark is a plain link to the Inbox above the page - centred on a wide
-  screen, left on a narrow one - and it scrolls away with the content.
+  screen, beside the wordmark on a phone. Its items are real links
+  (cmd/ctrl-click opens a new tab), with the overview pages grouped under
+  "Overzichten".
+- The wordmark is a plain link to the Inbox above the page, and it scrolls
+  away with the content.
 - Inbox, Leeslijst and Instellingen have a visible page title, and the browser
   tab follows the page ("Inbox - Waggle").
 - Every page shares one left edge: titles, search, cards and the settings
   sections all follow the design system's page gutter.
-- The inbox tour lost its menu step; a button that says "Menu" needs no
-  coach-mark.
-- The inbox tour no longer jumps while the banners load, ends on a click beside
-  it, races through steps, or hides its card steps under the modal.
-- A card moved with the keyboard now scrolls fully back into view instead of
-  stopping half under the fold.
-
-### Card order
-
-- Moving a card within its own list no longer drifts a slot off after half a
-  dozen moves into the same spot. Positions were only ever redistributed when a
-  card changed list, so the gaps ran out and never grew back.
+- The inbox tour lost its menu step, and no longer jumps while the banners
+  load, ends on a click beside it, races through steps, or hides its card
+  steps under the modal.
 
 ### Channel window
 
@@ -70,12 +50,21 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Fixed
 
+- Moving a card within its own list no longer drifts a slot off after half a
+  dozen moves into the same spot: positions are now also redistributed on a
+  reorder, not only when a card changes list.
+- A card moved with the keyboard now scrolls fully back into view instead of
+  stopping half under the fold.
 - Text in a dialog is the content colour again instead of pure black or white.
   A native `<dialog>` carries the UA's `color: CanvasText`, which cut the
   document colour off above every overlay.
 
 ### Under the hood
 
+- The composer has 21 props instead of 27, and the formatting toolbar gets its
+  own tests.
+- The app loads 39% less JavaScript (919 kB gzip to 556 kB), because the design
+  system is imported per component instead of as one chunk; see WDR-0005.
 - The Mattermost client now handles an unexpected response body the same way in
   `get_thread`, `get_post` and `get_channel_posts`. The first two coerced before
   they checked, which made the empty-thread branch unreachable.
@@ -88,14 +77,15 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The test schema is now keyed on the checkout as well as the xdist worker, so
   two worktrees running the suite against the same database no longer drop each
   other's tables mid-run.
-- The synthetic dev users, their persona names and the `/api/config` route that
-  serves them moved to `backend/devtools/`, which the container image does not
-  copy. `create_app` registers them behind the dev-auth flag, so the shipped
-  package no longer carries dev-only personas or schemas.
-- The Mattermost mock, the passwordless-login routes and the synthetic-user
-  bootstrap followed. No dev-only code ships any more.
+- The synthetic dev users, the Mattermost mock, the passwordless-login routes
+  and the synthetic-user bootstrap moved to `backend/devtools/`, which the
+  container image does not copy; no dev-only code ships any more.
 - The container build now asserts it: `import waggle` succeeds and
   `import devtools` fails in the built image.
+- Dependency bumps: uvicorn 0.52.3, sqlalchemy 2.0.52, ruff 0.16.3, ty 0.0.72,
+  the CodeMirror and Lezer packages, vue-tsc 3.3.10, typescript-eslint 8.67 and
+  nanoid 3.3.18 (CVE-2026-67213), plus the CI images (uv 0.12.5, trivy 0.74,
+  renovate 44.30) and the Postgres 17 digest. Tiptap is gone as a dependency.
 
 ## [v2026.8.11]
 
@@ -1023,7 +1013,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.11...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.15...main
+[v2026.8.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.15
 [v2026.8.11]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.11
 [v2026.8.7]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.7
 [v2026.7.24]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.7.24
