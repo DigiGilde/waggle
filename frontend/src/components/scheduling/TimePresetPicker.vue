@@ -4,12 +4,17 @@
     - SchedulePopover (scheduled-send): preset list + abort-on-thread-change
       checkbox + "Annuleer planning" clear-action
 
-  Shape: a list of presets, an optional "extra" slot under the presets (the
-  abort-on-change checkbox lives there), an optional clear-action with custom
-  label ("Pop!" vs "Annuleer planning"), and a "Zelf kiezen..." path that
-  swaps in an nldd-time-field and an nldd-date-field. Two fields rather than one
-  native `datetime-local`: that widget hides the popover's submit button while
-  open, leaving no obvious confirm-affordance after picking a date.
+  Shape: an optional "before" slot above the presets (the destination choice
+  and the mark-done checkbox live there - they apply to either send path), an
+  optional labelled group (heading + role="group", set via `groupLabel`)
+  wrapping a "group-before" slot (the abort-on-change checkbox) and the
+  presets - scheduling-only options sit inside the group they apply to, not
+  above it. A list of presets, an optional
+  clear-action with custom label ("Pop!" vs "Annuleer planning"), and a
+  "Zelf kiezen..." path that swaps in an nldd-time-field and an nldd-date-field.
+  Two fields rather than one native `datetime-local`: that widget hides the
+  popover's submit button while open, leaving no obvious confirm-affordance
+  after picking a date.
 
   Anchoring: 'above' (snooze, bottom-of-card) or 'below-right' (scheduled-
   send dropdown anchored to the chevron).
@@ -25,7 +30,7 @@
   same as behind a real modal.
 -->
 <script setup lang="ts">
-import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { computed, ref, watch, onMounted, onBeforeUnmount, nextTick, useId } from 'vue';
 
 import { useFocusTrap } from '../../composables/useFocusTrap';
 import { toLocalDatetimeInput, type TimePreset } from '../../lib/scheduledTime';
@@ -47,6 +52,12 @@ export interface TimePresetPickerProps {
   pickCustomLabel?: string;
   /** Trigger element to exclude from outside-click detection. */
   triggerRef?: HTMLElement | null;
+  /** Accessible name of the dialog; widens when the panel carries more than time. */
+  dialogLabel?: string;
+  /** Heading for the group wrapping the presets and any `#group-before` slot
+   * content. Omit for a plain preset list with no heading or `role="group"`
+   * (e.g. BubbleMenuButton). */
+  groupLabel?: string;
 }
 
 const FAR_FUTURE_THRESHOLD_DAYS = 60;
@@ -70,6 +81,7 @@ const props = withDefaults(defineProps<TimePresetPickerProps>(), {
   anchor: 'above',
   submitLabel: 'Plannen',
   pickCustomLabel: 'Zelf kiezen…',
+  dialogLabel: 'Plannen',
 });
 
 const emit = defineEmits<{
@@ -84,6 +96,7 @@ const customDate = ref(splitLocalDatetime(initialDate).date);
 const customTime = ref(props.customDefault ? splitLocalDatetime(props.customDefault).time : DEFAULT_TIME);
 
 const rootRef = ref<HTMLElement | null>(null);
+const groupHeadingId = useId();
 
 // The popover is Teleported to <body>, outside any modal's focus trap, so it
 // gets its own: focus enters the dialog on open and returns to the trigger on
@@ -221,8 +234,12 @@ function onMouseDown(e: MouseEvent) {
 // document-level handler would always also reach the modal's Escape and close it.
 // On the root the event is stopped before it bubbles out. Escape in a field
 // bubbles up to here (the fields carry no keydown handler of their own).
+// preventDefault on top of that: the popover can sit inside the card modal's
+// native <dialog>, whose close request ignores stopPropagation and is only
+// cancelled by a cancelled keydown.
 function onRootKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape') {
+    e.preventDefault();
     e.stopPropagation();
     if (showCustom.value) {
       showCustom.value = false; // step back to the presets, don't close the popover
@@ -235,6 +252,10 @@ function onRootKeydown(e: KeyboardEvent) {
   // The custom view is a form, not a list, so it is left to native Tab order.
   if (showCustom.value) return;
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  // A form control owns its own arrow keys, and for a radio group they are the
+  // only native way to move and select within it (Tab reaches the checked radio
+  // and nothing else). Roving must not swallow them.
+  if ((e.target as HTMLElement | null)?.closest('input, select, textarea')) return;
   const items = Array.from(rootRef.value?.querySelectorAll<HTMLElement>('[data-menu-item]') ?? []);
   if (items.length === 0) return;
   e.preventDefault();
@@ -270,92 +291,112 @@ onBeforeUnmount(() => {
       :class="$style.menu"
       role="dialog"
       aria-modal="true"
-      aria-label="Plannen"
+      :aria-label="dialogLabel"
       tabindex="-1"
       @click.stop
       @keydown="onRootKeydown"
     >
-      <template v-if="!showCustom">
-        <button
-          v-for="p in presets"
-          :key="p.key"
-          type="button"
-          data-menu-item
-          :class="$style.item"
-          @click="emit('select', p.iso)"
-        >
-          {{ p.label }}
-        </button>
-        <button
-          type="button"
-          data-menu-item
-          :class="$style.item"
-          @click="showCustom = true"
-        >
-          {{ pickCustomLabel }}
-        </button>
-        <div v-if="$slots.extra" :class="$style.extra">
-          <slot name="extra" />
-        </div>
-        <button
-          v-if="clearAction"
-          type="button"
-          data-menu-item
-          :class="[$style.item, $style.itemDanger]"
-          @click="clearAction.onClick()"
-        >
-          {{ clearAction.label }}
-        </button>
-      </template>
+      <!-- Rendered in both views so a choice made here stays visible after
+           stepping into "Zelf kiezen…". -->
+      <div v-if="$slots.before" :class="$style.before">
+        <slot name="before" />
+      </div>
 
-      <div v-else :class="$style.custom">
-        <div :class="$style.fields">
-          <div :class="$style.field">
-            <span :class="$style.fieldLabel">Tijd</span>
-            <nldd-time-field
-              accessible-label="Tijd"
-              size="md"
-              width="full"
-              :value="customTime"
-              @change="(e: CustomEvent<{ value: string }>) => customTime = e.detail.value"
+      <div
+        :class="[$style.group, groupLabel && $style.groupLabelled]"
+        :role="groupLabel ? 'group' : undefined"
+        :aria-labelledby="groupLabel ? groupHeadingId : undefined"
+      >
+        <p
+          v-if="groupLabel"
+          :id="groupHeadingId"
+          :class="$style.heading"
+        >
+          {{ groupLabel }}
+        </p>
+        <div
+          v-if="$slots['group-before']"
+          :class="$style.groupBefore"
+        >
+          <slot name="group-before" />
+        </div>
+
+        <template v-if="!showCustom">
+          <button
+            v-for="p in presets"
+            :key="p.key"
+            type="button"
+            data-menu-item
+            :class="$style.item"
+            @click="emit('select', p.iso)"
+          >
+            {{ p.label }}
+          </button>
+          <button
+            type="button"
+            data-menu-item
+            :class="$style.item"
+            @click="showCustom = true"
+          >
+            {{ pickCustomLabel }}
+          </button>
+          <button
+            v-if="clearAction"
+            type="button"
+            data-menu-item
+            :class="[$style.item, $style.itemDanger]"
+            @click="clearAction.onClick()"
+          >
+            {{ clearAction.label }}
+          </button>
+        </template>
+
+        <div v-else :class="$style.custom">
+          <div :class="$style.fields">
+            <div :class="$style.field">
+              <span :class="$style.fieldLabel">Tijd</span>
+              <nldd-time-field
+                accessible-label="Tijd"
+                size="md"
+                width="full"
+                :value="customTime"
+                @change="(e: CustomEvent<{ value: string }>) => customTime = e.detail.value"
+              />
+            </div>
+            <div :class="$style.field">
+              <span :class="$style.fieldLabel">Datum</span>
+              <!-- size=md for the 44px control height (sm is 32px, below the
+                   target-size guidance). Its font comes from
+                   --semantics-input-fields-md-text-font, which .field overrides
+                   to keep the whole popover on NLDD's 16px tier. -->
+              <nldd-date-field
+                accessible-label="Datum"
+                size="md"
+                width="full"
+                :value="customDate"
+                :min="minDateString"
+                @change="(e: CustomEvent<{ value: string }>) => customDate = e.detail.value"
+              >
+                <nldd-date-picker slot="picker" week-numbers />
+              </nldd-date-field>
+            </div>
+          </div>
+          <span v-if="showFarFutureNote" :class="$style.farFutureNote">
+            Dat is {{ customDays }} dagen vanaf nu. Zeker weten?
+          </span>
+          <div :class="$style.customActions">
+            <nldd-button
+              variant="neutral-transparent"
+              :text="'Terug'"
+              @click="showCustom = false"
+            />
+            <nldd-button
+              variant="primary"
+              :text="displaySubmitLabel"
+              :disabled="!combinedValue"
+              @click="submitCustom"
             />
           </div>
-          <div :class="$style.field">
-            <span :class="$style.fieldLabel">Datum</span>
-            <!-- size=md for the 44px control height (sm is 32px, below the
-                 target-size guidance). Its font comes from
-                 --semantics-input-fields-md-text-font, which .field overrides
-                 to keep the whole popover on NLDD's 16px tier. -->
-            <nldd-date-field
-              accessible-label="Datum"
-              size="md"
-              width="full"
-              :value="customDate"
-              :min="minDateString"
-              @change="(e: CustomEvent<{ value: string }>) => customDate = e.detail.value"
-            >
-              <nldd-date-picker slot="picker" week-numbers />
-            </nldd-date-field>
-          </div>
-        </div>
-        <span v-if="showFarFutureNote" :class="$style.farFutureNote">
-          Dat is {{ customDays }} dagen vanaf nu. Zeker weten?
-        </span>
-        <div v-if="$slots.extra" :class="$style.extra">
-          <slot name="extra" />
-        </div>
-        <div :class="$style.customActions">
-          <nldd-button
-            variant="neutral-transparent"
-            :text="'Terug'"
-            @click="showCustom = false"
-          />
-          <nldd-button
-            variant="primary"
-            :text="displaySubmitLabel"
-            :disabled="!combinedValue"
-            @click="submitCustom"
-          />
         </div>
       </div>
     </div>
@@ -392,6 +433,31 @@ onBeforeUnmount(() => {
     min-width: 0;
     max-width: calc(100vw - var(--primitives-space-12) * 2);
   }
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* No gap: the preset rows carry their own padding and their hover fill has to
+   stay contiguous. The blocks above them supply their own spacing instead. */
+.groupLabelled > .heading,
+.groupLabelled > .groupBefore {
+  margin-bottom: var(--primitives-space-8);
+}
+
+/* The preset rows stay full-bleed so their hover fill reaches the panel edge,
+   so the inset that `.before` gives the group above is applied per-child here. */
+.heading,
+.groupBefore {
+  padding: 0 var(--primitives-space-12);
+}
+
+.heading {
+  margin: 0;
+  color: var(--semantics-content-secondary-color);
+  font-size: var(--primitives-font-size-70);
 }
 
 .item {
@@ -474,9 +540,10 @@ onBeforeUnmount(() => {
   color: var(--semantics-content-secondary-color);
 }
 
-.extra {
-  border-top: 1px solid var(--semantics-dividers-color);
+.before {
+  border-bottom: 1px solid var(--semantics-dividers-color);
   padding: var(--primitives-space-8) var(--primitives-space-12);
-  margin-top: var(--primitives-space-4);
+  margin-bottom: var(--primitives-space-4);
 }
+
 </style>

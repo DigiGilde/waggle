@@ -30,6 +30,7 @@ export type {
   MentionCandidate,
   MentionCandidatesResponse,
   MessageSentResponse,
+  OutgoingDestination,
   OutgoingStateCounts,
   ResolveMentionsResponse,
   RetentionDays,

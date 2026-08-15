@@ -5,7 +5,12 @@ import uuid
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import MAX_FILE_REFS  # the per-post file cap; single source in config.py
-from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
+from ..models.outgoing_post import (
+    CancellationReason,
+    ChannelType,
+    OutgoingDestination,
+    OutgoingState,
+)
 from ._types import UtcDatetime
 
 
@@ -68,6 +73,7 @@ class ScheduledPostRead(BaseModel):
     channel_type: ChannelType | None = None
     channel_display_name: str | None = None
     team_display_name: str | None = None
+    destination: OutgoingDestination = OutgoingDestination.THREAD
     state: OutgoingState
     content: str
     scheduled_at: UtcDatetime | None
@@ -93,6 +99,7 @@ class ScheduledPostCreate(BaseModel):
     file_refs: list[str] = Field(default_factory=list, max_length=MAX_FILE_REFS)
     sequence: int = Field(default=0, ge=0)
     idempotency_key: str | None = Field(default=None, max_length=64)
+    destination: OutgoingDestination = OutgoingDestination.THREAD
 
 
 class ScheduledPostPatch(BaseModel):

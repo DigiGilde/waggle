@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
+import SendButton from './SendButton.vue';
 
 // The editor -> a bare textarea. Mocked for the same reason the other composer
 // suites do it: <waggle-text-editor> needs `attachInternals`, which happy-dom
@@ -103,6 +104,8 @@ vi.mock('./SavedIndicator.vue', () => ({
 const replyMutateAsync = vi.fn();
 vi.mock('../../api/hooks', () => ({
   useCreateReply: () => ({ mutateAsync: replyMutateAsync }),
+  usePatchCard: () => ({ mutate: vi.fn() }),
+  useCancelCleanup: () => ({ mutateAsync: vi.fn() }),
 }));
 
 const deleteDraftMutate = vi.fn();
@@ -216,5 +219,20 @@ describe('ReplyComposer stepping (keyed remount on card change)', () => {
     expect((wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement).value).toBe(
       'antwoord voor A',
     );
+  });
+
+  it('stepping to card B does not carry over card A destination choice', async () => {
+    const { plugins } = createWrapper();
+    const wrapper = mount(Host, { global: { plugins } });
+
+    await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+    expect(wrapper.findComponent(SendButton).props('destination')).toBe('channel');
+
+    wrapper.vm.cardId = 'card-B';
+    await flushPromises();
+
+    // A fresh instance, so the ref is back at its default - not carried over
+    // from the detached card-A instance.
+    expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
   });
 });

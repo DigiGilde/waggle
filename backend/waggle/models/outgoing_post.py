@@ -59,6 +59,11 @@ class ChannelType(StrEnum):
     GROUP = "G"
 
 
+class OutgoingDestination(StrEnum):
+    THREAD = "thread"
+    CHANNEL = "channel"
+
+
 class OutgoingPost(Base):
     __tablename__ = "outgoing_posts"
     __table_args__ = (
@@ -81,6 +86,12 @@ class OutgoingPost(Base):
             "OR card_id IS NOT NULL "
             "OR (channel_id IS NOT NULL AND account_id IS NOT NULL)",
             name="ck_outgoing_sendable_has_route",
+        ),
+        # A card row derives its route from the card at send time and stores no
+        # channel of its own; a card-less row has no card and always carries one.
+        CheckConstraint(
+            "NOT (card_id IS NOT NULL AND channel_id IS NOT NULL)",
+            name="ck_outgoing_route_is_card_or_channel",
         ),
         # A row's card belongs to that row's owner, and so does the account whose
         # token sends it. The tick-loop runs outside the request path and has no
@@ -122,13 +133,24 @@ class OutgoingPost(Base):
     # The server-instance to send this post to. Nullable only so the
     # additive migration can backfill legacy rows from the parent card.
     account_id: Mapped[AccountFk | None]
-    # Target of a new-message row. channel_id is the route once resolved; a sendable
-    # row always has one. The denormalised names let the queue draw a row without a
-    # Mattermost call. They are Mattermost-supplied plain text: interpolate with
-    # {{ }} only, never through renderSafeMarkdown or into an attribute/href.
+    # Target of a card-less new-message row only; a card row derives its channel
+    # from the card at send time instead. The denormalised names let the queue draw
+    # a row without a Mattermost call. They are Mattermost-supplied plain text:
+    # interpolate with {{ }} only, never through renderSafeMarkdown or into an
+    # attribute/href.
     channel_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     channel_type: Mapped[ChannelType | None] = mapped_column(
         enum_column(ChannelType, name="ck_outgoing_posts_channel_type", length=2), nullable=True
+    )
+    # Where a card's reply lands. 'channel' skips thread-root resolution and
+    # posts at channel level, the path a card-less row already takes. Meaningless
+    # on a card-less row, which always posts at channel level; the runner does not
+    # read it there.
+    destination: Mapped[OutgoingDestination] = mapped_column(
+        enum_column(OutgoingDestination, name="ck_outgoing_posts_destination", length=8),
+        nullable=False,
+        default=OutgoingDestination.THREAD,
+        server_default=OutgoingDestination.THREAD.value,
     )
     channel_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     team_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)

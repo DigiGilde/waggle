@@ -102,7 +102,7 @@ test.describe("Overzichtspagina's", () => {
 
     // The row shows what the draft replies to: the channel breadcrumb plus
     // the original message.
-    await expect(page.getByText('#town-square').first()).toBeVisible();
+    await expect(page.getByText('town-square').first()).toBeVisible();
     await expect(page.getByText(cardMessage)).toBeVisible();
     // The draft itself sits under a real "Antwoord" heading, not an inline label.
     await expect(page.getByRole('heading', { name: 'Antwoord' }).first()).toBeVisible();

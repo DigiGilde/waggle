@@ -23,6 +23,12 @@
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
+import {
+  channelTargetFromContent,
+  channelTargetFromPost,
+  channelTargetLabel,
+  channelTargetParts,
+} from '../../lib/channelLabel';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
@@ -80,14 +86,12 @@ const snippet = computed(() =>
 // open, so it shows its stored target instead of card context.
 const isNewMessage = computed(() => props.post.card_id === null);
 
-const targetLabel = computed(() => {
-  const p = props.post;
-  const name = p.channel_display_name?.trim() || '';
-  if (p.channel_type === 'D') return name || 'Direct bericht';
-  if (p.channel_type === 'G') return name || 'Groepsgesprek';
-  const label = name ? `# ${name}` : 'Kanaal';
-  return p.team_display_name ? `${label} · ${p.team_display_name}` : label;
-});
+// A card row whose reply was aimed at the channel lands there, not in the thread.
+const toChannel = computed(() => props.post.destination === 'channel');
+
+// New-message context span: compact form (no preposition), same as the
+// card-based channel chip below. A new-message row carries its own labels.
+const targetLabel = computed(() => channelTargetLabel(channelTargetFromPost(props.post)));
 
 // Context for the original MM thread this reply targets: the channel slug is
 // on the card, everything else comes with the content query.
@@ -95,7 +99,23 @@ const mmContent = computed<CardContent | null>(() =>
   props.card?.source === 'mattermost' ? props.cardContent ?? null : null,
 );
 
-const channelLabel = computed(() => formatChannelLabel());
+// A card row stores no channel of its own - it routes on its card at send time -
+// so its label is rebuilt from the card.
+const cardTarget = computed(() =>
+  props.card?.source === 'mattermost'
+    ? channelTargetFromContent(mmContent.value, props.card.source_data.channel_name)
+    : null,
+);
+
+const channelLabel = computed(() => channelTargetLabel(cardTarget.value));
+
+const ownContentLabel = computed(() => {
+  if (isNewMessage.value) return 'Bericht';
+  if (!toChannel.value) return 'Antwoord';
+  const parts = channelTargetParts(cardTarget.value);
+  if (!parts) return 'Bericht in het kanaal';
+  return parts.name ? `Bericht ${parts.lead} ${parts.name}` : `Bericht ${parts.lead}`;
+});
 
 // Author shown as a separate chip for non-DM channels only; for DMs the
 // channel-label is already "@username" and the name would be redundant.
@@ -120,29 +140,6 @@ const originalHtml = computed(() =>
 const hasContext = computed(() =>
   !!(channelLabel.value || author.value || originalHtml.value || mmContent.value?.attachments?.length),
 );
-
-/**
- * Channel label matching CardRow and the modal title:
- *   - 'D' (direct):    "@author_username"
- *   - 'G' (group DM):  display-name (or "Groepsgesprek" fallback)
- *   - other (O / P):   "# channelname"  (no visual distinction between
- *                       open and private; mirrors CardRow's #channel_name)
- */
-function formatChannelLabel(): string | null {
-  const content = mmContent.value;
-  const name = props.card?.source_data.channel_name?.trim() || '';
-  if (!content) return name ? `# ${name}` : null;
-  const display = content.channel_display_name?.trim() || '';
-  if (content.channel_type === 'D') {
-    const username = content.author_username?.trim();
-    return username ? `@${username}` : 'Direct bericht';
-  }
-  if (content.channel_type === 'G') {
-    return display || 'Groepsgesprek';
-  }
-  const text = display || name;
-  return text ? `# ${text}` : null;
-}
 </script>
 
 <template>
@@ -198,7 +195,7 @@ function formatChannelLabel(): string | null {
         />
         <span v-if="!hasContext" :class="$style.openFallback">Open kaart</span>
       </button>
-      <OwnContentBlock :label="isNewMessage ? 'Bericht' : 'Antwoord'">
+      <OwnContentBlock :label="ownContentLabel">
         <p :class="$style.replyText">
           <template v-if="snippet">{{ snippet }}</template>
           <em v-else :class="$style.replyEmpty">(leeg bericht)</em>

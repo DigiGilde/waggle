@@ -1,5 +1,6 @@
 <!--
-  Split-button: primary "Verzend" + chevron-dropdown with "Inplannen...".
+  Split-button: primary "Verzend" + a chevron opening one panel with the
+  destination, the scheduling presets and the send-time options.
 
   Custom implementation rather than nldd-split-button because NLDD's
   split-button-styling for variant="primary" renders the inner button +
@@ -12,9 +13,11 @@
   stack visually.
 -->
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 import { shortcutHint } from '../../lib/platform';
+import type { ChannelTarget } from '../../lib/channelLabel';
+import type { OutgoingDestination } from '../../types/api';
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
 
 export interface SendButtonProps {
@@ -31,9 +34,24 @@ export interface SendButtonProps {
   cardCompletionStyle?: 'voltooid' | 'gelezen';
   /** New-message composer: hide the card-only options in the schedule popover. */
   newMessage?: boolean;
+  /** Where the message lands. Owned by the parent so it resets per compose. */
+  destination?: OutgoingDestination;
+  /** The card's channel/dm/group target; null disables the channel option. */
+  channelTarget?: ChannelTarget | null;
+  /** Complete the card after sending. Owned by the parent, like `destination`:
+   * it applies to the primary button too, not only to a scheduled send. */
+  markDoneOnSend?: boolean;
 }
 
-const props = defineProps<SendButtonProps>();
+const props = withDefaults(defineProps<SendButtonProps>(), {
+  destination: 'thread',
+  markDoneOnSend: false,
+});
+
+const emit = defineEmits<{
+  'update:destination': [destination: OutgoingDestination];
+  'update:markDoneOnSend': [markDoneOnSend: boolean];
+}>();
 
 const showMenu = ref(false);
 const chevronRef = ref<HTMLElement | null>(null);
@@ -46,13 +64,18 @@ function onChevronClick() {
   showMenu.value = !showMenu.value;
 }
 
-// Ctrl/Cmd+Shift+Enter in the editor (MessageEditor's `schedule` emit) opens
-// the same popover the chevron does, under the same guard.
+// Ctrl/Cmd+Shift+Enter in the editor (MessageEditor's `schedule` emit) opens the
+// panel directly, under the same guard.
 function openSchedule() {
   if (props.disabled || props.scheduleDisabledReason) return;
   showMenu.value = true;
 }
 defineExpose({ openSchedule });
+
+function handleSend() {
+  showMenu.value = false;
+  props.onSend();
+}
 
 function handleSchedule(args: {
   iso: string;
@@ -62,6 +85,11 @@ function handleSchedule(args: {
   props.onSchedule(args);
   showMenu.value = false;
 }
+
+const primaryLabel = computed(() => {
+  if (props.isSending) return 'Verzenden…';
+  return !props.newMessage && props.destination === 'channel' ? 'Verzend in kanaal' : 'Verzend';
+});
 </script>
 
 <template>
@@ -71,10 +99,10 @@ function handleSchedule(args: {
         type="button"
         :class="$style.primary"
         :disabled="disabled"
-        @click="onSend"
+        @click="handleSend"
       >
         <nldd-icon name="paper-plane" size="16" aria-hidden="true" />
-        <span>{{ isSending ? 'Verzenden…' : 'Verzend' }}</span>
+        <span>{{ primaryLabel }}</span>
       </button>
     </nldd-tooltip>
     <nldd-tooltip :text="scheduleDisabledReason ?? ''">
@@ -83,7 +111,7 @@ function handleSchedule(args: {
         type="button"
         :class="$style.chevron"
         :aria-disabled="disabled || !!scheduleDisabledReason"
-        aria-label="Inplannen voor later"
+        :aria-label="newMessage ? 'Inplannen voor later' : 'Bestemming en planning'"
         aria-haspopup="dialog"
         :aria-expanded="showMenu"
         @click="onChevronClick"
@@ -96,8 +124,13 @@ function handleSchedule(args: {
       anchor="below-right"
       :card-completion-style="cardCompletionStyle"
       :new-message="newMessage"
+      :destination="destination"
+      :channel-target="channelTarget ?? null"
+      :mark-done-on-send="markDoneOnSend"
       :trigger-ref="chevronRef"
       @schedule="handleSchedule"
+      @update:destination="(d) => emit('update:destination', d)"
+      @update:mark-done-on-send="(v) => emit('update:markDoneOnSend', v)"
       @close="showMenu = false"
     />
   </div>

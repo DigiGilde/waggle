@@ -19,6 +19,7 @@ import type {
   DraftList,
   MessageSentResponse,
   NewMessageDraft,
+  OutgoingDestination,
   OutgoingFile,
   ScheduledPost,
   ScheduledPostList,
@@ -143,6 +144,7 @@ export interface CreateScheduledArgs {
   fileRefs: string[];
   sequence?: number;
   idempotencyKey?: string;
+  destination?: OutgoingDestination;
 }
 
 export function useCreateScheduled() {
@@ -157,6 +159,7 @@ export function useCreateScheduled() {
       fileRefs,
       sequence = 0,
       idempotencyKey,
+      destination,
     }: CreateScheduledArgs) =>
       api.post<ScheduledPost>(`/api/cards/${cardId}/scheduled-posts`, {
         content,
@@ -166,6 +169,7 @@ export function useCreateScheduled() {
         file_refs: fileRefs,
         sequence,
         idempotency_key: idempotencyKey,
+        destination,
       }),
     onSuccess: () => {
       // Whole prefix (like cancel/patch/sendNow/wipe): the new row must also

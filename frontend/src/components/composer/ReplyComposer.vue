@@ -6,16 +6,21 @@
 import { computed, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
-import { useCreateReply } from '../../api/hooks';
+import { useCancelCleanup, useCreateReply, usePatchCard } from '../../api/hooks';
 import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
 import { api } from '../../api/client';
 import type {
+  Card,
+  CardContent,
   ChannelCandidate,
   ChannelSource,
   MentionCandidate,
   MentionCandidatesResponse,
   MentionSource,
+  OutgoingDestination,
 } from '../../types/api';
+import { channelTargetFromContent, type ChannelTarget } from '../../lib/channelLabel';
+import { scheduleCleanupToast } from '../../lib/cleanupToast';
 import {
   cancelDelayedDiscard,
   discardKeyFor,
@@ -52,6 +57,11 @@ export interface ReplyComposerProps {
   hintActive?: boolean;
   hintText?: string;
   hintSupportingText?: string;
+  /** Only used to label the channel option; null disables it, with a reason. */
+  card?: Card | null;
+  /** That card's live content: the channel kind and display name live there,
+   *  not on the card. Absent while it loads, or when the post is gone. */
+  cardContent?: CardContent | null;
 }
 
 interface SentSnapshot {
@@ -81,7 +91,29 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 const editorRef = ref<{ focus: () => void } | null>(null);
 const sendButtonRef = ref<{ openSchedule: () => void } | null>(null);
 
+// Reset per compose: posting to a channel by accident is louder than posting to
+// a thread by accident.
+const destination = ref<OutgoingDestination>('thread');
+
+// Same lifetime as `destination`: both ride along on either send path, so both
+// live here rather than inside the panel that only draws them.
+const markDoneOnSend = ref(false);
+
+// Gated on channel_id, not on the slug: the id is what the backend posts to
+// (409 without one), and the slug is only ever a label. A card can have one
+// without the other.
+const channelTarget = computed<ChannelTarget | null>(() => {
+  if (props.card?.source !== 'mattermost') return null;
+  const sd = props.card.source_data;
+  if (!sd.channel_id) return null;
+  return (
+    channelTargetFromContent(props.cardContent, sd.channel_name) ?? { kind: 'channel', name: '' }
+  );
+});
+
 const { mutateAsync } = useCreateReply();
+const patchCard = usePatchCard();
+const cancelCleanup = useCancelCleanup();
 const createScheduled = useCreateScheduled();
 const cancelScheduled = useCancelScheduled();
 const deleteDraft = useDeleteDraft();
@@ -206,6 +238,22 @@ function handleTextChange(next: string): void {
   }
 }
 
+// The same two calls CardActions' Voltooi/Gelezen button makes, so the undo
+// window and the Mattermost unsave behind it behave identically. The card is
+// read now rather than snapshotted at send time: it may have been completed
+// by hand during the undo window, and a second cleanup would retract a saved
+// flag the user did not ask to lose.
+function completeCardAfterSend(): void {
+  const card = props.card;
+  if (!card || card.completed_at !== null) return;
+  patchCard.mutate({ id: card.id, completed_at: new Date().toISOString() });
+  scheduleCleanupToast({
+    card,
+    message: card.track === 'reading_list' ? 'Gelezen' : 'Voltooid',
+    cancel: (id) => cancelCleanup.mutateAsync(id),
+  });
+}
+
 function handleSend(): void {
   if (sendingGuard || createScheduled.isPending.value) return;
   if (state.value !== 'typing') return;
@@ -221,6 +269,11 @@ function handleSend(): void {
     .map((f) => ({ name: f.name, mime: f.mime, ref: f.ref as string }));
   const snapshotText = draft.text.value;
   const attemptKey = attemptKeyFor(attemptId);
+  // Snapshotted here, not read at fire time: scheduleDelayedSend's undo window
+  // means the actual send happens later, and by then a reset or a new choice
+  // must not be able to change where an already-committed message goes.
+  const snapshotDestination = destination.value;
+  const snapshotMarkDone = markDoneOnSend.value;
 
   scheduleDelayedSend({
     key: props.cardId,
@@ -231,6 +284,7 @@ function handleSend(): void {
         message: snapshotText,
         fileRefs: attachments.map((a) => a.ref),
         idempotencyKey: attemptKey,
+        destination: snapshotDestination,
       });
       clearAttemptKey(attemptId);
       lastSent.value = { message: snapshotText, attachments, at: Date.now() };
@@ -240,6 +294,11 @@ function handleSend(): void {
       draftConsumed = true;
       draftSync.markConsumed();
       draft.clear();
+      destination.value = 'thread';
+      // Inside fire and after the await: an undone send never reaches here, and
+      // a failed one throws before it, so neither completes the card.
+      if (snapshotMarkDone) completeCardAfterSend();
+      markDoneOnSend.value = false;
       deleteDraft.mutate(props.cardId);
       sendingGuard = false;
     },
@@ -280,6 +339,7 @@ function handleSchedule(args: {
       markCardDoneOnSend: args.markCardDoneOnSend,
       fileRefs: [...doneRefs.value],
       idempotencyKey: attemptKeyFor(attemptId),
+      destination: destination.value,
     },
     {
       onSuccess: () => {
@@ -295,6 +355,8 @@ function handleSchedule(args: {
         draftSync.markConsumed();
         draft.setText('');
         clear();
+        destination.value = 'thread';
+        markDoneOnSend.value = false;
         deleteDraft.mutate(props.cardId);
         state.value = 'idle';
         errorMsg.value = null;
@@ -326,6 +388,10 @@ function handleEdit(post: ScheduledPost): void {
       // Restore the post's attachments as chips. cancel_scheduled keeps the files,
       // so the refs still point at bytes on disk; seedDone dedupes on ref.
       seedDone(post.files);
+      // Continue the queued post's own choice, not the per-compose default -
+      // unless the channel radio is now disabled (card lost its channel).
+      destination.value = channelTarget.value ? post.destination : 'thread';
+      markDoneOnSend.value = post.mark_card_done_on_send;
       state.value = post.content.trim() || post.files.length > 0 ? 'typing' : 'idle';
       errorMsg.value = null;
     },
@@ -398,7 +464,9 @@ const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToC
 
 // 'r' (see CardDetailsModal): put the cursor in the reply field. Delegates to
 // MessageEditor's own focus(), the same one the chip-removal fallback above uses.
-defineExpose({ focus: () => editorRef.value?.focus() });
+// `destination` is exposed too, so the modal's section header can follow it
+// without a second copy of this state.
+defineExpose({ focus: () => editorRef.value?.focus(), destination });
 
 // Ctrl/Cmd+Shift+Enter (MessageEditor's `schedule` emit): open the same
 // popover the chevron does. Not gated by shortcutsEnabled - it's a modifier
@@ -513,6 +581,11 @@ function openScheduleFromShortcut(): void {
             :disabled="!canSend || isSending || createScheduled.isPending.value"
             :is-sending="isSending"
             :card-completion-style="cardTrack === 'reading_list' ? 'gelezen' : 'voltooid'"
+            :destination="destination"
+            :channel-target="channelTarget"
+            :mark-done-on-send="markDoneOnSend"
+            @update:destination="destination = $event"
+            @update:mark-done-on-send="markDoneOnSend = $event"
             :schedule-disabled-reason="
               !draft.text.value.trim()
                 ? 'Schrijf eerst een bericht'

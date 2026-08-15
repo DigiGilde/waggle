@@ -318,6 +318,84 @@ async def test_the_direct_to_mm_files_route_is_gone(
 
 
 @pytest.mark.asyncio
+async def test_reply_to_the_channel_posts_without_a_thread_root(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)  # thread_root_id already "root-post"
+    create_fake = _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "nieuw onderwerp", "destination": "channel"},
+    )
+    assert r.status_code == 201, r.text
+    assert create_fake.await_args.kwargs["root_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_reply_defaults_to_the_thread(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)  # thread_root_id already "root-post"
+    create_fake = _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "in de thread"},
+    )
+    assert r.status_code == 201, r.text
+    assert create_fake.await_args.kwargs["root_id"] == "root-post"
+
+
+@pytest.mark.asyncio
+async def test_reply_to_the_channel_with_an_attachment_records_channel_mode(
+    logged_in_client: AsyncClient,
+    session,
+    user_id,
+    monkeypatch,
+):
+    account = await _seed_mm_account(session, user_id)
+    card = await _seed_card(session, user_id, account)
+    stored = outgoing_files.store_upload(
+        user_id=user_id, filename="a.txt", content=b"hello", mime="text/plain"
+    )
+    upload_fake = AsyncMock(
+        return_value=MMFileUploaded(id="mm-file-1", name="a.txt", mime_type="text/plain", size=5)
+    )
+    monkeypatch.setattr("waggle.api.cards.MattermostClient.upload_file", upload_fake, raising=True)
+    _create_post_stub(monkeypatch)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/reply",
+        json={"message": "met bijlage", "file_refs": [stored.ref], "destination": "channel"},
+    )
+    assert r.status_code == 201, r.text
+
+    from sqlalchemy import select
+
+    from waggle.models.audit_event import AuditEvent
+
+    events = (
+        (
+            await session.execute(
+                select(AuditEvent).where(AuditEvent.event_type == "outgoing_attachment_sent")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert events[0].detail_json["mode"] == "channel"
+
+
+@pytest.mark.asyncio
 async def test_reply_with_a_ref_whose_bytes_vanished_returns_400(
     logged_in_client: AsyncClient,
     session,

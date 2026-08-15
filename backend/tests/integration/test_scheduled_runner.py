@@ -16,7 +16,7 @@ from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
-from waggle.models.outgoing_post import CancellationReason, OutgoingState
+from waggle.models.outgoing_post import CancellationReason, OutgoingDestination, OutgoingState
 from waggle.services import outgoing_files, scheduled_runner
 
 
@@ -151,6 +151,8 @@ def _install_create_post_stub(
     ):
         if seen is not None:
             seen["pending_post_id"] = pending_post_id
+            seen["root_id"] = root_id
+            seen["channel_id"] = channel_id
         if error is not None:
             raise error
         return MMPost(
@@ -202,6 +204,36 @@ async def test_due_row_is_sent(shared_session, user_id, monkeypatch) -> None:
     await shared_session.refresh(card)
     assert card.track == "inbox"
     assert card.completed_at is None
+
+
+async def test_a_channel_destined_row_sends_without_a_thread_root(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """destination=channel posts at channel level, into the card's channel."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    card.source_data = {"channel_id": "chan-van-kaart"}
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        account_id=card.account_id,
+        state=OutgoingState.SCHEDULED,
+        destination=OutgoingDestination.CHANNEL,
+        content="in het kanaal",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+    )
+    shared_session.add(op)
+    await shared_session.commit()
+
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, post_id="p-chan", seen=seen)
+
+    await scheduled_runner.run_one_tick()
+
+    assert seen["root_id"] is None
+    assert seen["channel_id"] == "chan-van-kaart"
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENT
 
 
 async def test_mark_card_done_on_send_transitions_card(
@@ -561,6 +593,55 @@ async def test_abort_on_thread_change_new_reply_cancels(
     assert op.state == OutgoingState.CANCELLED
     assert op.cancellation_reason == CancellationReason.THREAD_CHANGED
     assert "reactie" in (op.cancellation_detail or "").lower()
+
+
+async def test_abort_on_thread_change_is_ignored_for_a_channel_destined_row(
+    shared_session, user_id, monkeypatch
+) -> None:
+    """The thread it watches is not where this row is going, so a change there
+    must not cancel it. The same baseline cancels a thread-destined row."""
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, source_id="root-2", account_id=account.id)
+    op = OutgoingPost(
+        card_id=card.id,
+        user_id=card.user_id,
+        account_id=card.account_id,
+        state=OutgoingState.SCHEDULED,
+        destination=OutgoingDestination.CHANNEL,
+        content="in het kanaal",
+        scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
+        abort_on_thread_change=True,
+        thread_baseline={
+            "root_post_id": "root-2",
+            "root_update_at_ms": 100,
+            "reply_ids": ["r-a"],
+            "reply_update_at_ms": [200],
+        },
+    )
+    shared_session.add(op)
+    await shared_session.commit()
+
+    # Live thread gained a reply: this would cancel a thread-destined row.
+    _install_get_thread_stub(
+        monkeypatch,
+        {
+            "order": ["root-2", "r-a", "r-b"],
+            "posts": {
+                "root-2": {"id": "root-2", "root_id": "", "update_at": 100},
+                "r-a": {"id": "r-a", "root_id": "root-2", "update_at": 200},
+                "r-b": {"id": "r-b", "root_id": "root-2", "update_at": 300},
+            },
+        },
+    )
+    seen: dict = {}
+    _install_create_post_stub(monkeypatch, post_id="p-chan-abort", seen=seen)
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENT
+    assert op.sent_post_id == "p-chan-abort"
+    assert seen["root_id"] is None
 
 
 async def test_abort_on_thread_change_unchanged_sends(shared_session, user_id, monkeypatch) -> None:

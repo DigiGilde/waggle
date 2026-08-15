@@ -21,7 +21,12 @@ from ..api import problems
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.account import AccountProvider
 from ..models.audit_event import AuditEventType
-from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
+from ..models.outgoing_post import (
+    CancellationReason,
+    ChannelType,
+    OutgoingDestination,
+    OutgoingState,
+)
 from ..models.settings import Theme
 from ..schemas.card import CardSourceData
 from ..schemas.portable_data import (
@@ -605,12 +610,16 @@ async def _insert_outgoing_posts(
                 if new_card_id in cards_with_draft:
                     continue
                 cards_with_draft.add(new_card_id)
+            # The bundle's channel_id is ignored on a card row: it routes on its
+            # card at send time and ck_outgoing_route_is_card_or_channel forbids
+            # carrying one.
             session.add(
                 OutgoingPost(
                     id=uuid.uuid4(),
                     user_id=user_id,
                     card_id=new_card_id,
                     account_id=card_account.get(new_card_id),
+                    destination=OutgoingDestination(record.destination),
                     state=OutgoingState(record.state),
                     content=record.content,
                     scheduled_at=record.scheduled_at,

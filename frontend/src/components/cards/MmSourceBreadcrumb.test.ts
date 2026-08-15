@@ -88,7 +88,7 @@ describe('MmSourceBreadcrumb', () => {
     expect(wrapper.text()).not.toContain('thread');
   });
 
-  it('shows channel_display_name when available (no # prefix)', () => {
+  it('shows channel_display_name when available (no sigil)', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: {
         sd: mkSd({ channel_name: 'general' }),
@@ -97,10 +97,10 @@ describe('MmSourceBreadcrumb', () => {
       },
     });
     expect(wrapper.text()).toContain('General Channel');
-    expect(wrapper.text()).not.toContain('#general');
+    expect(wrapper.text()).not.toContain('~general');
   });
 
-  it('falls back to #channel_name when channel_display_name is empty string', () => {
+  it('falls back to the bare channel_name when channel_display_name is empty string', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: {
         sd: mkSd({ channel_name: 'general' }),
@@ -108,7 +108,8 @@ describe('MmSourceBreadcrumb', () => {
         scheme: 'mattermost',
       },
     });
-    expect(wrapper.text()).toContain('#general');
+    expect(wrapper.text()).toContain('general');
+    expect(wrapper.text()).not.toContain('~general');
   });
 
   // The card knows its channel slug before the content query answers, so the
@@ -117,7 +118,8 @@ describe('MmSourceBreadcrumb', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: { sd: mkSd({ channel_name: 'general' }), content: null, scheme: 'https' },
     });
-    expect(wrapper.text()).toContain('#general');
+    expect(wrapper.text()).toContain('general');
+    expect(wrapper.text()).not.toContain('~general');
     expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
   });
 

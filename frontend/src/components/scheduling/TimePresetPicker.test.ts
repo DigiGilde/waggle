@@ -88,6 +88,41 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
+  it('leaves Arrow keys to a form control in the before slot', async () => {
+    // The destination radios live in #before and share one name, so Tab only
+    // ever reaches the checked one - arrows are the sole native way to pick the
+    // other. Roving over the presets would cancel them and steal the focus,
+    // leaving the choice unreachable by keyboard (WCAG 2.1.1).
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets },
+      slots: {
+        before:
+          '<label><input type="radio" name="d" value="thread" checked data-test-radio></label>' +
+          '<label><input type="radio" name="d" value="channel"></label>',
+      },
+      attachTo: document.body,
+    });
+    const root = document.querySelector('[role="dialog"]') as HTMLElement;
+    const radio = document.querySelector('[data-test-radio]') as HTMLInputElement;
+    radio.focus();
+
+    const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
+    radio.dispatchEvent(ev);
+
+    expect(ev.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(radio);
+
+    // The preset list keeps its roving when focus is not in a control.
+    const items = Array.from(
+      document.querySelectorAll('[role="dialog"] [data-menu-item]'),
+    ) as HTMLElement[];
+    items[0].focus();
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+    expect(document.activeElement).toBe(items[1]);
+
+    wrapper.unmount();
+  });
+
   it('closes on Escape when in presets view (handled on the popover root)', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
@@ -149,15 +184,42 @@ describe('TimePresetPicker', () => {
     const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
 
     const root = document.querySelector('[role="dialog"]')!;
-    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    root.dispatchEvent(ev);
     await wrapper.vm.$nextTick();
 
     expect(wrapper.emitted('close')).toBeTruthy();
     // stopPropagation keeps the surrounding modal's document Escape listener from
     // also firing - one Escape closes one layer.
     expect(docSpy).not.toHaveBeenCalled();
+    // A native <dialog> around the popover (the card modal) ignores
+    // stopPropagation on its close request; only a cancelled keydown keeps it open.
+    expect(ev.defaultPrevented).toBe(true);
 
     document.removeEventListener('keydown', docSpy);
+    wrapper.unmount();
+  });
+
+  it('Escape on the custom view steps back and still cancels the event', async () => {
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    const buttons = () =>
+      Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
+
+    buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    await flushPromises();
+    expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeTruthy();
+
+    const root = document.querySelector('[role="dialog"]')!;
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    root.dispatchEvent(ev);
+    await flushPromises();
+
+    // This branch closes nothing, so an uncancelled event would take the card
+    // modal down while the picker merely returned to its first screen.
+    expect(wrapper.emitted('close')).toBeFalsy();
+    expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeNull();
+    expect(ev.defaultPrevented).toBe(true);
+
     wrapper.unmount();
   });
 
@@ -436,6 +498,50 @@ describe('TimePresetPicker', () => {
     expect(allButtons.some((b) => b.textContent?.trim() === 'Preset A')).toBe(true);
     // Menu stays open.
     expect(wrapper.emitted('close')).toBeFalsy();
+
+    wrapper.unmount();
+  });
+
+  it('renders the before slot in both views, and nothing when it is not passed', async () => {
+    const bare = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    expect(document.querySelector('[role="dialog"] [data-test-before]')).toBeNull();
+    bare.unmount();
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets },
+      slots: { before: '<p data-test-before>Bestemming</p>' },
+      attachTo: document.body,
+    });
+    expect(document.querySelector('[role="dialog"] [data-test-before]')).toBeTruthy();
+
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
+    buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    await wrapper.vm.$nextTick();
+
+    // Still there in the custom view, so a choice made above does not vanish.
+    expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeTruthy();
+    expect(document.querySelector('[role="dialog"] [data-test-before]')).toBeTruthy();
+
+    wrapper.unmount();
+  });
+
+  it('labels the presets group when groupLabel is set, and omits it otherwise', async () => {
+    const bare = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    expect(document.querySelector('[role="dialog"] [role="group"]')).toBeNull();
+    bare.unmount();
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, groupLabel: 'Inplannen' },
+      slots: { 'group-before': '<p data-test-group-before>checkbox</p>' },
+      attachTo: document.body,
+    });
+    const group = document.querySelector('[role="dialog"] [role="group"]');
+    expect(group).toBeTruthy();
+    const heading = document.getElementById(group!.getAttribute('aria-labelledby')!);
+    expect(heading?.textContent).toBe('Inplannen');
+    // group-before slot content sits above the presets, both inside the group.
+    expect(group!.querySelector('[data-test-group-before]')).toBeTruthy();
+    expect(group!.querySelector('[data-menu-item]')).toBeTruthy();
 
     wrapper.unmount();
   });

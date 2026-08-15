@@ -15,6 +15,7 @@ import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { announce } from '../../composables/useSortable';
 import { PANEL_ICON } from '../../lib/cardIcons';
+import { channelTargetFromContent, channelTargetParts } from '../../lib/channelLabel';
 import { isEditableTarget } from '../../lib/editableTarget';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
@@ -22,7 +23,7 @@ import { shortcutsEnabled } from '../../lib/shortcuts';
 import { undoLatest } from '../../lib/statusToast';
 import { consumeReplyFocus } from '../../stores/replyFocus';
 import { isNestedOverlayOpen } from '../../stores/overlayHost';
-import type { Card } from '../../types/api';
+import type { Card, OutgoingDestination } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import CardContentError from './CardContentError.vue';
@@ -275,7 +276,17 @@ const { showNotes, toggleNotes } = useCardSectionVisibility(
 // moment a focus() call cannot be undone by nldd-window. ReplyComposer's
 // focus() still has to tolerate its Tiptap editor not existing yet - see
 // MessageEditor.vue.
-const replyComposerRef = ref<{ focus: () => void } | null>(null);
+const replyComposerRef = ref<{ focus: () => void; destination: OutgoingDestination } | null>(
+  null,
+);
+
+// The section header names where the reply is going, so it never contradicts
+// the primary button ("Verzend in kanaal") once the destination is switched.
+// Split into lead/name so the template can bold the name without v-html.
+const replyHeaderParts = computed(() => {
+  if (replyComposerRef.value?.destination !== 'channel') return null;
+  return channelTargetParts(channelTargetFromContent(content.value, sd.value.channel_name));
+});
 
 // A coach-mark and this dialog both live in the top layer, where the element
 // promoted last paints on top. A tour step lit before showModal() therefore ends
@@ -506,7 +517,15 @@ watch(
         :class="$style.replySection"
       >
         <h3 :class="$style.sectionHeader">
-          Antwoord in thread
+          <template v-if="replyHeaderParts && replyHeaderParts.name">
+            Nieuw bericht {{ replyHeaderParts.lead }} <strong>{{ replyHeaderParts.name }}</strong>
+          </template>
+          <template v-else-if="replyHeaderParts">
+            Nieuw bericht {{ replyHeaderParts.lead }}
+          </template>
+          <template v-else>
+            Antwoord in thread
+          </template>
         </h3>
         <Hint
           :active="tourStepInDialog === 5"
@@ -518,6 +537,8 @@ watch(
           <ReplyComposer
             :key="card.id"
             ref="replyComposerRef"
+            :card="card"
+            :card-content="content"
             :card-id="card.id"
             :card-track="card.track"
             :account-id="card.account_id"

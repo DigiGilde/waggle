@@ -44,10 +44,7 @@ from waggle.db import get_session_factory, reset_engine_for_tests
 from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import MMFileUploaded, MMPost
 from waggle.models import Base, Card, ConnectedAccount, OutgoingPost
-from waggle.models.outgoing_post import (
-    CancellationReason,
-    OutgoingState,
-)
+from waggle.models.outgoing_post import CancellationReason, OutgoingDestination, OutgoingState
 from waggle.services import outgoing_files, scheduled_runner
 
 
@@ -374,16 +371,18 @@ async def test_mark_all_failed_only_flips_sending_rows(shared_session, user_id) 
 # ---------- _process_one early-returns ------------------------------------
 
 
+@pytest.mark.parametrize("destination", [OutgoingDestination.THREAD, OutgoingDestination.CHANNEL])
 async def test_process_one_no_channel_id_marks_failed(
     shared_session,
     user_id,
     monkeypatch,
+    destination,
 ) -> None:
     """source_data missing channel_id -> _settle_failed via CancellationReason.MM_FAILURE
-    (lines 219-220)."""
+    (lines 219-220), for both a thread- and a channel-destined row."""
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, source_data={}, account_id=account.id)
-    op = await _seed_op(shared_session, card)
+    op = await _seed_op(shared_session, card, destination=destination)
     await shared_session.commit()
 
     await scheduled_runner.run_one_tick()
@@ -391,7 +390,7 @@ async def test_process_one_no_channel_id_marks_failed(
     await shared_session.refresh(op)
     assert op.state == OutgoingState.FAILED
     assert op.cancellation_reason == CancellationReason.MM_FAILURE
-    assert "kanaal" in (op.cancellation_detail or "")
+    assert op.cancellation_detail == "kaart mist kanaal-id"
 
 
 async def test_process_one_returns_when_op_not_in_sending(

@@ -145,6 +145,53 @@ describe('QueuedRow state tag (stateTag prop)', () => {
   });
 });
 
+describe('QueuedRow own-content label', () => {
+  it('labels a thread reply "Antwoord"', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ destination: 'thread' }), card: null },
+    });
+    expect(wrapper.text()).toContain('Antwoord');
+  });
+
+  // The row stores no channel, so the name is rebuilt from the card's live
+  // content - and from its slug until that content lands.
+  it('names the channel a channel-destined reply goes to', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost({ destination: 'channel' }),
+        card: makeCard(),
+        cardContent: makeContent({ channel_display_name: 'Algemeen' }),
+      },
+    });
+    expect(wrapper.text()).toContain('Bericht in kanaal Algemeen');
+  });
+
+  it('names it from the card slug while the content is still loading', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost({ destination: 'channel' }),
+        card: makeCard(),
+        cardContent: null,
+      },
+    });
+    expect(wrapper.text()).toContain('Bericht in kanaal town-square');
+  });
+
+  it('stays generic when the card is not in the loaded lists', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ destination: 'channel' }), card: null },
+    });
+    expect(wrapper.text()).toContain('Bericht in het kanaal');
+  });
+
+  it('still labels a card-less row "Bericht"', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ card_id: null }), card: null },
+    });
+    expect(wrapper.text()).toContain('Bericht');
+  });
+});
+
 describe('QueuedRow retry button (Opnieuw)', () => {
   it('is absent for a sent post - it was already delivered, there is nothing to retry', () => {
     const wrapper = mount(QueuedRow, {
@@ -168,7 +215,7 @@ describe('QueuedRow card context', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost(), card: makeCard(), cardContent: makeContent() },
     });
-    expect(wrapper.text()).toContain('# Town Square');
+    expect(wrapper.text()).toContain('kanaal Town Square');
     expect(wrapper.text()).toContain('Sam Example');
     expect(wrapper.text()).toContain('De oorspronkelijke vraag');
     expect(wrapper.text()).not.toContain('Open kaart');
@@ -178,7 +225,7 @@ describe('QueuedRow card context', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost(), card: makeCard(), cardContent: null },
     });
-    expect(wrapper.text()).toContain('# town-square');
+    expect(wrapper.text()).toContain('kanaal town-square');
     expect(wrapper.text()).not.toContain('Sam Example');
   });
 
@@ -236,7 +283,7 @@ describe('QueuedRow new-message rows', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost(), card: null },
     });
-    expect(wrapper.text()).toContain('# Town Square · Dev');
+    expect(wrapper.text()).toContain('kanaal Town Square · Dev');
     // The card-opening button is the row body itself; a new-message row renders a
     // plain span there instead, so there is nothing to open.
     expect(wrapper.find('[class*="openBtn"]').exists()).toBe(false);

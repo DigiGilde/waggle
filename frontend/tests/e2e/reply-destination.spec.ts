@@ -1,0 +1,204 @@
+/**
+ * E2E for the reply destination: the chevron next to "Verzend" offers a choice
+ * between the thread of the saved message and the card's channel, the primary
+ * button relabels, the choice reaches the wire, and it resets per compose.
+ *
+ * The e2e backend has no Mattermost account, so the card arrives through the
+ * import wizard and the reply endpoint is stubbed to capture the payload.
+ *
+ * The card content is deliberately NOT stubbed: with no Mattermost to ask, the
+ * channel's display name never arrives and the destination option has to name
+ * the channel from the card's own slug ("In kanaal town-square").
+ */
+import { expect, test } from './fixtures/stack';
+import type { Page } from '@playwright/test';
+import { promises as fs } from 'fs';
+import os from 'os';
+import path from 'path';
+import { findCardIdBySourceId, login } from './fixtures/login';
+
+/** Import a one-card bundle and open its card, so the reply composer is live. */
+async function seedCardAndOpenComposer(page: Page, tag: string) {
+  const sourceId = `e2e-src-${tag}-` + process.pid;
+  const now = new Date().toISOString();
+  const bundle = {
+    format_version: 1,
+    exported_at: now,
+    encrypted: false,
+    data: {
+      cards: [
+        {
+          id: crypto.randomUUID(),
+          source: 'mattermost',
+          source_id: sourceId,
+          track: 'reading_list',
+          started_at: null,
+          completed_at: null,
+          position: 100,
+          bubble_up_at: null,
+          viewed_at: null,
+          source_data: {
+            post_id: `e2e-post-${tag}-` + process.pid,
+            channel_id: 'ch1',
+            channel_name: 'town-square',
+            permalink: 'https://example.com/team1/pl/post-destination',
+            thread_root_id: null,
+          },
+          notes: '',
+          created_at: now,
+          updated_at: now,
+        },
+      ],
+      settings: {
+        sync_interval_seconds: 300,
+        theme: 'system',
+        open_links_in_desktop_app: false,
+      },
+    },
+  };
+
+  const tmpFile = path.join(os.tmpdir(), `waggle-e2e-${tag}-${process.pid}.json`);
+  await fs.writeFile(tmpFile, JSON.stringify(bundle));
+  try {
+    await page.goto('/instellingen');
+    await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
+    await page.getByLabel(/bestand selecteren/i).setInputFiles(tmpFile);
+    await page.getByRole('radio', { name: /samenvoegen/i }).check();
+    await page.getByRole('button', { name: /start import/i }).first().click();
+    await expect(
+      page.getByRole('status').filter({ hasText: /voorvertoning geladen/i }),
+    ).toBeVisible({ timeout: 30_000 });
+    await page.getByRole('button', { name: /importeer/i }).click();
+    await expect(
+      page.getByRole('status').filter({ hasText: /import voltooid/i }),
+    ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await fs.unlink(tmpFile).catch(() => undefined);
+  }
+
+  const dbCardId = await findCardIdBySourceId(page.context().request, sourceId);
+  await page.goto('/leeslijst');
+  const card = page.locator(`nldd-card[data-card-id="${dbCardId}"]`);
+  await expect(card).toBeVisible();
+  await card.click();
+
+  const dialog = page.locator('nldd-window');
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+test('the destination can be reached and picked with the keyboard alone', async ({ page }) => {
+  // The check() below in the other test is a synthesized click: it would pass
+  // with the radios entirely unreachable by keyboard (WCAG 2.1.1). This one
+  // uses real key presses, and nothing else.
+  await login(page);
+
+  let sentDestination: string | undefined;
+  let sentCount = 0;
+  await page.route('**/api/cards/*/reply', async (route) => {
+    const body = route.request().postDataJSON() as { destination?: string };
+    sentDestination = body.destination;
+    sentCount += 1;
+    await route.fulfill({ json: { post_id: 'e2e-post-reply-kb', created_at: Date.now() } });
+  });
+
+  const dialog = await seedCardAndOpenComposer(page, 'keyboard');
+  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+
+  await editor.locator('.cm-content').click();
+  await page.keyboard.type('met het toetsenbord');
+
+  // Ctrl/Cmd+Shift+Enter opens the same panel the chevron does.
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
+  await expect(panel).toBeVisible();
+
+  const threadOption = panel.getByRole('radio', { name: 'In de thread' });
+  const channelOption = panel.getByRole('radio', { name: 'In kanaal town-square' });
+
+  // A radio group puts only the checked radio in the tab order, and arrow keys
+  // are the only native way to move and select within it.
+  await page.keyboard.press('Tab');
+  await expect(threadOption).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(channelOption).toBeChecked();
+  await expect(channelOption).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  const channelPrimary = dialog.getByRole('button', { name: 'Verzend in kanaal' });
+  await expect(channelPrimary).toBeVisible();
+  await channelPrimary.click();
+
+  await expect.poll(() => sentCount, { timeout: 15_000 }).toBe(1);
+  expect(sentDestination).toBe('channel');
+});
+
+test('a reply can be aimed at the channel, and the choice resets per compose', async ({
+  page,
+}) => {
+  await login(page);
+
+  let sentDestination: string | undefined;
+  let sentCount = 0;
+  await page.route('**/api/cards/*/reply', async (route) => {
+    const body = route.request().postDataJSON() as { destination?: string };
+    sentDestination = body.destination;
+    sentCount += 1;
+    await route.fulfill({ json: { post_id: 'e2e-post-reply', created_at: Date.now() } });
+  });
+
+  const dialog = await seedCardAndOpenComposer(page, 'destination');
+  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const primary = dialog.getByRole('button', { name: 'Verzend', exact: true });
+  const chevron = dialog.getByRole('button', { name: 'Bestemming en planning' });
+
+  // The chevron needs text before it opens ("Schrijf eerst een bericht").
+  await editor.locator('.cm-content').click();
+  await page.keyboard.type('nieuw onderwerp');
+  await expect(primary).toBeVisible();
+
+  await chevron.click();
+  const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
+  await expect(panel).toBeVisible();
+
+  const threadOption = panel.getByRole('radio', { name: 'In de thread' });
+  const channelOption = panel.getByRole('radio', { name: 'In kanaal town-square' });
+  await expect(threadOption).toBeChecked();
+  await expect(channelOption).toBeEnabled();
+  // One panel: the scheduling presets sit under the destination, no step in
+  // between.
+  await expect(panel.getByRole('button', { name: 'Zelf kiezen…' })).toBeVisible();
+
+  await channelOption.check();
+  // Escape closes the panel only: the card modal is a native <dialog>, whose
+  // close request survives stopPropagation. A point-in-time snapshot, not
+  // toBeVisible: that matcher polls, so a modal closing a moment later would
+  // still pass.
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  expect(await dialog.isVisible()).toBe(true);
+
+  // The primary button carries the choice, so "Verzend" alone is gone.
+  await expect(dialog.getByRole('button', { name: 'Verzend in kanaal' })).toBeVisible();
+  await expect(primary).toHaveCount(0);
+
+  await dialog.getByRole('button', { name: 'Verzend in kanaal' }).click();
+  await expect.poll(() => sentCount, { timeout: 15_000 }).toBe(1);
+  expect(sentDestination).toBe('channel');
+
+  // A new compose starts back on the thread: posting to a channel by accident
+  // is louder than posting to a thread by accident.
+  await dialog
+    .getByRole('button', { name: 'Zojuist verzonden, start een nieuw antwoord' })
+    .click();
+  await editor.locator('.cm-content').click();
+  await page.keyboard.type('en nog iets');
+  await expect(primary).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Verzend in kanaal' })).toHaveCount(0);
+
+  await primary.click();
+  await expect.poll(() => sentCount, { timeout: 15_000 }).toBe(2);
+  expect(sentDestination).toBe('thread');
+});

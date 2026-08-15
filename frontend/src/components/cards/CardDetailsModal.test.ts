@@ -44,13 +44,17 @@ const replyComposerMounts: string[] = [];
 // node (not a wrapper) is proven separately, without this mock, in
 // MessageEditor.focus.integration.test.ts.
 const replyComposerFocusSpy = vi.fn();
+// Section-header test: the real destination ref, exposed the same way
+// ReplyComposer exposes its own, so CardDetailsModal's computed header
+// label can be exercised without re-implementing the composer.
+const replyComposerDestination = ref<'thread' | 'channel'>('thread');
 vi.mock('../composer/ReplyComposer.vue', () => ({
   default: defineComponent({
     name: 'ReplyComposer',
     props: ['cardId', 'cardTrack', 'accountId', 'disabled', 'hintActive', 'hintText', 'hintSupportingText'],
     setup(props, { expose }) {
       replyComposerMounts.push(props.cardId);
-      expose({ focus: replyComposerFocusSpy });
+      expose({ focus: replyComposerFocusSpy, destination: replyComposerDestination });
       return () =>
         h('div', { 'data-testid': 'reply-composer', 'data-card-id': props.cardId }, [
           h('textarea', { 'data-testid': 'reply-input' }),
@@ -489,6 +493,60 @@ describe('CardDetailsModal reply-focus key (r)', () => {
     press('r');
     expect(replyComposerFocusSpy).not.toHaveBeenCalled();
 
+    wrapper.unmount();
+  });
+});
+
+// The header used to read "Antwoord in thread" no matter what the primary
+// button said ("Verzend in kanaal" once channel was picked) - it must follow
+// the composer's own destination instead of contradicting it.
+describe('CardDetailsModal reply section header', () => {
+  afterEach(() => {
+    replyComposerDestination.value = 'thread';
+    document.body.innerHTML = '';
+  });
+
+  it('reads "Antwoord in thread" for the thread destination', () => {
+    const wrapper = mount(CardDetailsModal, {
+      props: { card: makeCard('card-2'), onClose: vi.fn() },
+      attachTo: document.body,
+    });
+
+    expect(wrapper.find('h3').text()).toBe('Antwoord in thread');
+    wrapper.unmount();
+  });
+
+  it('follows the destination to the channel, using the same channel label as the destination menu', async () => {
+    const wrapper = mount(CardDetailsModal, {
+      props: {
+        card: makeCard('card-2', {}, makeContent({ channel_display_name: 'Koffiehoek' })),
+        onClose: vi.fn(),
+      },
+      attachTo: document.body,
+    });
+
+    replyComposerDestination.value = 'channel';
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('h3').text()).toBe('Nieuw bericht in kanaal Koffiehoek');
+    wrapper.unmount();
+  });
+
+  // The channel name lives on the content, the slug on the card: the header
+  // must name the channel even before the content query answers.
+  it('names the channel from the card slug while the content is missing', async () => {
+    const wrapper = mount(CardDetailsModal, {
+      props: {
+        card: makeCard('card-2', { source_data: makeSourceData({ channel_name: 'koffie' }) }, null),
+        onClose: vi.fn(),
+      },
+      attachTo: document.body,
+    });
+
+    replyComposerDestination.value = 'channel';
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('h3').text()).toBe('Nieuw bericht in kanaal koffie');
     wrapper.unmount();
   });
 });

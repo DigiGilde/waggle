@@ -31,7 +31,7 @@ from ..models.account import AccountStatus
 from ..models.audit_event import AuditEventType
 from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardTrack
-from ..models.outgoing_post import CancellationReason, OutgoingState
+from ..models.outgoing_post import CancellationReason, OutgoingDestination, OutgoingState
 from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service, audit_service, outgoing_post_service
 from .sync_service import _sanitize_error
@@ -269,8 +269,10 @@ async def _process_one(
 ) -> None:
     """Run abort-check, file uploads, post-create for a single claimed row.
 
-    A new-message row (card_id is None) takes its channel from the row itself and has
-    no thread to reply into, so the root-resolution step is skipped.
+    A card row takes its channel from the card; a new-message row (card_id is None)
+    from the row itself, and it has no thread to reply into, so the root-resolution
+    step is skipped. A channel-destined card row skips it too: it posts alongside the
+    thread, not into it.
     """
     # Re-load fresh so we see the latest attempts/error counters.
     async with session_scope() as s:
@@ -284,21 +286,26 @@ async def _process_one(
         abort_on_change = op.abort_on_thread_change
         baseline = op.thread_baseline
         attempts = op.sending_attempts
+        destination = op.destination
         if card_id is not None:
             card = await s.get(Card, card_id)
             if card is None:
                 return
+            # Trusts the card's channel to be write-once (see WDR-0007). A future
+            # re-sync that refreshes channel metadata on an existing card would
+            # silently redirect this row.
             channel_id = (card.source_data or {}).get("channel_id")
         else:
             channel_id = op.channel_id
-        # A new-message sendable row always has a channel (the invariant), so in
-        # practice this only fires for a card whose source_data lost its channel-id.
+        # A card-less sendable row always has a channel (the invariant), so in
+        # practice this only fires for a card whose channel-id went missing.
         if not channel_id:
             await _settle_failed(op_id, "kaart mist kanaal-id", CancellationReason.MM_FAILURE)
             return
 
-    # Abort-on-thread-change: compare baseline to live thread.
-    if abort_on_change and baseline is not None:
+    # Abort-on-thread-change: compare baseline to live thread. A channel-destined row
+    # is not going into that thread, so a change there must not cancel it.
+    if abort_on_change and baseline is not None and destination is OutgoingDestination.THREAD:
         try:
             changed = await _detect_thread_change(client, baseline)
         except MattermostTokenInvalidError:
@@ -333,10 +340,10 @@ async def _process_one(
         return
     await _persist_files_memo(op_id, files)
 
-    # Resolve thread root and create the post. A new message is not a reply,
-    # so it has no thread root.
+    # Resolve thread root and create the post. Only a thread-destined card row
+    # is a reply; everything else posts at channel level.
     root_id: str | None = None
-    if card_id is not None:
+    if card_id is not None and destination is OutgoingDestination.THREAD:
         try:
             root_id = await _resolve_thread_root_for_send(client, card_id)
         except MattermostTokenInvalidError:

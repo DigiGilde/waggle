@@ -17,6 +17,7 @@ import {
   type CardTrack,
   type ChannelContextResponse,
   type MeResponse,
+  type OutgoingDestination,
   type Settings,
   type ThreadResponse,
 } from '../types/api';
@@ -528,6 +529,8 @@ export interface CreateReplyInput {
   fileRefs: string[];
   /** Stable per-logical-reply key so a retry after a lost response dedupes. */
   idempotencyKey?: string;
+  /** 'channel' posts as a new message in the card's channel. */
+  destination?: OutgoingDestination;
 }
 
 export interface CreateReplyResponse {
@@ -547,6 +550,7 @@ export function useCreateReply() {
           message: input.message,
           file_refs: input.fileRefs,
           idempotency_key: input.idempotencyKey,
+          destination: input.destination,
         }),
       });
       if (!r.ok) {

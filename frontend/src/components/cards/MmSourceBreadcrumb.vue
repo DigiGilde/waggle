@@ -7,7 +7,7 @@ import type { CardContent, MattermostSourceData } from '../../types/api';
 
 // The card carries the routing refs (channel name, permalink, thread); the
 // labels - channel display name, team, DM partner - arrive with the content
-// query, so the crumb falls back to `#channel_name` until it does.
+// query, so the crumb falls back to the channel_name slug until it does.
 const props = defineProps<{
   sd: MattermostSourceData;
   content?: CardContent | null;
@@ -16,9 +16,7 @@ const props = defineProps<{
   serverUrl?: string | null;
 }>();
 
-const channelLabel = computed(() =>
-  props.content?.channel_display_name || `#${props.sd.channel_name}`,
-);
+const channelLabel = computed(() => props.content?.channel_display_name || props.sd.channel_name);
 const teamName = computed(() => props.content?.team_name || '');
 
 const mmLinks = computed(() => parseMmLinks(props.sd, props.scheme));

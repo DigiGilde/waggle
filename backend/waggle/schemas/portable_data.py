@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ..models.card import CardSource, CardTrack
-from ..models.outgoing_post import ChannelType, OutgoingState
+from ..models.outgoing_post import ChannelType, OutgoingDestination, OutgoingState
 from ..models.settings import Theme
 from ._types import UtcDatetime
 from .card import CardSourceData
@@ -76,6 +76,9 @@ class OutgoingPostRecord(BaseModel):
     # mirror the columns so an over-length value fails validation with a clean 400
     # instead of a Postgres DataError 500.
     card_id: uuid.UUID | None = None
+    # Default THREAD so a bundle exported before this field existed (a card-bound
+    # row had no other destination) imports unchanged.
+    destination: OutgoingDestination = OutgoingDestination.THREAD
     channel_id: str | None = Field(default=None, max_length=64)
     channel_type: ChannelType | None = None
     channel_display_name: str | None = Field(default=None, max_length=255)

@@ -28,6 +28,7 @@ from ..mm_errors import RECONNECT_REQUIRED_DETAIL, permanent_mm_detail
 from ..models import Card, ConnectedAccount, User
 from ..models.account import AccountProvider, AccountStatus
 from ..models.audit_event import AuditEventType
+from ..models.outgoing_post import OutgoingDestination
 from ..schemas.outgoing_post import (
     DraftList,
     DraftRead,
@@ -140,6 +141,7 @@ def _serialize_scheduled(op) -> ScheduledPostRead:
         channel_type=op.channel_type,
         channel_display_name=op.channel_display_name,
         team_display_name=op.team_display_name,
+        destination=op.destination,
         state=op.state,
         content=op.content,
         scheduled_at=op.scheduled_at,
@@ -281,7 +283,8 @@ async def create_scheduled_post(
     watch its `state` (`pending`, `sent`, `failed`, `cancelled`).
 
     400 on a time in the past, an empty message or a ref that is not yours;
-    404 when the card is not yours. Rate limit: 30/hour.
+    404 when the card is not yours; 409 with `destination=channel` on a card
+    whose channel is unknown. Rate limit: 30/hour.
     """
     if not body.content.strip() and not body.file_refs:
         raise HTTPException(
@@ -289,13 +292,22 @@ async def create_scheduled_post(
         )
     card = await _ensure_card(session, user.id, card_id)
 
+    # The runner resolves the channel from the card at fire time. Checking it now
+    # turns a failure days later into a 409 the composer can still act on.
+    if body.destination is OutgoingDestination.CHANNEL and not (card.source_data or {}).get(
+        "channel_id"
+    ):
+        raise HTTPException(
+            status_code=409, detail="Deze kaart heeft geen kanaal; antwoorden kan niet."
+        )
+
     # Snapshot the thread now so the runner has something to compare to at
     # fire-time. Without this, abort_on_thread_change is a no-op: the runner
     # exits early when baseline is null. Snapshot failures are non-fatal
     # (token expired etc) - the post is still scheduled, but abort-on-change
     # won't fire. The user sees a successful schedule either way.
     thread_baseline = None
-    if body.abort_on_thread_change:
+    if body.abort_on_thread_change and body.destination is OutgoingDestination.THREAD:
         mm = await _maybe_build_mm_client(session, user.id, card.account_id)
         if mm is not None:
             try:
@@ -320,6 +332,7 @@ async def create_scheduled_post(
             sequence=body.sequence,
             idempotency_key=body.idempotency_key,
             thread_baseline=thread_baseline,
+            destination=body.destination,
         )
     except ops.ScheduledAtInPastError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

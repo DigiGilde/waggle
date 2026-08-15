@@ -1,6 +1,7 @@
 import { computed, type ComputedRef } from 'vue';
 
 import type { CardContentLookup } from '../api/cardContent';
+import { channelTargetFromContent, channelTargetLabel } from '../lib/channelLabel';
 import { toMmUrl, type MmScheme } from '../lib/mmLinks';
 import type { Card, CardContent, MattermostSourceData } from '../types/api';
 
@@ -46,7 +47,7 @@ export function useMmSourceMeta(
       content,
       isMissing: lookupGetter().isMissing(card.id),
       team: content?.team_name || null,
-      channel: isDm ? `@${content?.author_username ?? ''}` : `#${sd.channel_name}`,
+      channel: channelTargetLabel(channelTargetFromContent(content, sd.channel_name)) ?? '',
       isDm,
       isThread: !!sd.thread_root_id,
       author: content?.author_display_name || content?.author_username || '',

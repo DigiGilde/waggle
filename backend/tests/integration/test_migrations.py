@@ -1001,7 +1001,7 @@ async def _check_constraint_defs(url: str) -> dict[str, str]:
 def test_the_migrated_schema_carries_every_enum_check_constraint(migration_url):
     """The value lists are enforced by the database, not only by the models.
 
-    Ten of these come from `enum_column()`, which yields a *type-bound*
+    Eleven of these come from `enum_column()`, which yields a *type-bound*
     CheckConstraint. Alembic filters exactly those out of its autogenerate
     comparison, so `test_migrated_schema_matches_the_models` above stays green
     with none of them in any revision - measured, not assumed. A catalog query

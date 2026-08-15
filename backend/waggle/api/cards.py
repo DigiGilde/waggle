@@ -26,6 +26,7 @@ from ..mm_errors import RECONNECT_REQUIRED_DETAIL
 from ..models import Card, User
 from ..models.audit_event import AuditEventType
 from ..models.card import CardSource
+from ..models.outgoing_post import OutgoingDestination
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import audit_service, card_service
 from ..services import outgoing_post_service as ops
@@ -58,6 +59,9 @@ class ReplyRequest(BaseModel):
     idempotency_key: str | None = Field(
         default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
     )
+    # 'channel' posts as a new message in the card's channel instead of into
+    # the saved message's thread.
+    destination: OutgoingDestination = OutgoingDestination.THREAD
 
 
 class ReplyResponse(BaseModel):
@@ -322,10 +326,12 @@ async def create_reply(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ReplyResponse:
-    """Post a reply in this card's Mattermost thread, right now.
+    """Post a reply to this card, right now.
 
-    Sent under your own Mattermost token, into the channel the card came from,
-    threaded under the card's root post. `file_refs` are refs from
+    Sent under your own Mattermost token, into the channel the card came
+    from. With `destination=thread` (the default) it is threaded under the
+    card's root post; with `destination=channel` it is a new message in that
+    channel, not a reply. `file_refs` are refs from
     `POST /api/outgoing-files`, not Mattermost file ids; they are uploaded as
     part of the send and released afterwards. An `idempotency_key` (8 to 64
     url-safe characters) is passed to Mattermost as the pending-post id, so a
@@ -369,7 +375,11 @@ async def create_reply(
             status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
         ) from exc
 
-    root_id = await _resolve_thread_root(card, mm, session)
+    root_id = (
+        None
+        if payload.destination is OutgoingDestination.CHANNEL
+        else await _resolve_thread_root(card, mm, session)
+    )
 
     try:
         file_ids = await ops.upload_files_to_mm(mm, channel_id, files, user.id)
@@ -393,7 +403,13 @@ async def create_reply(
         await audit_service.emit_event(
             session,
             AuditEventType.OUTGOING_ATTACHMENT_SENT,
-            {"count": len(files), "channel_id": channel_id, "mode": "reply"},
+            {
+                "count": len(files),
+                "channel_id": channel_id,
+                "mode": (
+                    "channel" if payload.destination is OutgoingDestination.CHANNEL else "reply"
+                ),
+            },
             user_id=user.id,
             ip_hash=_ip_hash(request, settings.secret_key.get_secret_value()),
         )

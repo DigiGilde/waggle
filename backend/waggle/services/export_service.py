@@ -79,6 +79,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
             {
                 "id": p.id,
                 "card_id": p.card_id,
+                "destination": p.destination,
                 "channel_id": p.channel_id,
                 "channel_type": p.channel_type,
                 "channel_display_name": p.channel_display_name,

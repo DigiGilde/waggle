@@ -521,10 +521,12 @@ export interface paths {
         put?: never;
         /**
          * Create Reply
-         * @description Post a reply in this card's Mattermost thread, right now.
+         * @description Post a reply to this card, right now.
          *
-         *     Sent under your own Mattermost token, into the channel the card came from,
-         *     threaded under the card's root post. `file_refs` are refs from
+         *     Sent under your own Mattermost token, into the channel the card came
+         *     from. With `destination=thread` (the default) it is threaded under the
+         *     card's root post; with `destination=channel` it is a new message in that
+         *     channel, not a reply. `file_refs` are refs from
          *     `POST /api/outgoing-files`, not Mattermost file ids; they are uploaded as
          *     part of the send and released afterwards. An `idempotency_key` (8 to 64
          *     url-safe characters) is passed to Mattermost as the pending-post id, so a
@@ -595,7 +597,8 @@ export interface paths {
          *     watch its `state` (`pending`, `sent`, `failed`, `cancelled`).
          *
          *     400 on a time in the past, an empty message or a ref that is not yours;
-         *     404 when the card is not yours. Rate limit: 30/hour.
+         *     404 when the card is not yours; 409 with `destination=channel` on a card
+         *     whose channel is unknown. Rate limit: 30/hour.
          */
         post: operations["create_scheduled_post_api_cards__card_id__scheduled_posts_post"];
         delete?: never;
@@ -2276,6 +2279,11 @@ export interface components {
             notes: string;
         };
         /**
+         * OutgoingDestination
+         * @enum {string}
+         */
+        OutgoingDestination: "thread" | "channel";
+        /**
          * OutgoingFileRef
          * @description A file uploaded to local storage, referenced by ref-uuid.
          *
@@ -2365,6 +2373,8 @@ export interface components {
         };
         /** ReplyRequest */
         ReplyRequest: {
+            /** @default thread */
+            destination: components["schemas"]["OutgoingDestination"];
             /** File Refs */
             file_refs?: string[];
             /** Idempotency Key */
@@ -2428,6 +2438,8 @@ export interface components {
              * @default
              */
             content: string;
+            /** @default thread */
+            destination: components["schemas"]["OutgoingDestination"];
             /** File Refs */
             file_refs?: string[];
             /** Idempotency Key */
@@ -2486,6 +2498,8 @@ export interface components {
             content: string;
             /** Created At */
             created_at: string;
+            /** @default thread */
+            destination: components["schemas"]["OutgoingDestination"];
             /** Files */
             files: components["schemas"]["OutgoingFileRef"][];
             /**
@@ -2792,6 +2806,7 @@ export type NewMessageDraftRead = components['schemas']['NewMessageDraftRead'];
 export type NewMessageDraftWrite = components['schemas']['NewMessageDraftWrite'];
 export type NewMessageScheduledCreate = components['schemas']['NewMessageScheduledCreate'];
 export type NotesUpdate = components['schemas']['NotesUpdate'];
+export type OutgoingDestination = components['schemas']['OutgoingDestination'];
 export type OutgoingFileRef = components['schemas']['OutgoingFileRef'];
 export type OutgoingFileUpload = components['schemas']['OutgoingFileUpload'];
 export type OutgoingState = components['schemas']['OutgoingState'];

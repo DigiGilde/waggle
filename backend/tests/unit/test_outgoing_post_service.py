@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from waggle.models import Card, OutgoingPost
 from waggle.models.outgoing_post import (
     CancellationReason,
+    OutgoingDestination,
     OutgoingState,
 )
 from waggle.services import outgoing_files
@@ -223,6 +224,7 @@ async def test_create_scheduled_happy_path(session, user_id, monkeypatch) -> Non
         sequence=0,
         idempotency_key=None,
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     assert op.state == OutgoingState.SCHEDULED
     assert op.content == "hello"
@@ -254,6 +256,7 @@ async def test_scheduled_at_with_non_utc_offset_round_trips_as_utc(
         sequence=0,
         idempotency_key=None,
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     op_id = op.id
 
@@ -296,6 +299,7 @@ async def test_create_scheduled_with_files(session, user_id, monkeypatch) -> Non
         sequence=0,
         idempotency_key=None,
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     assert op.files == [{"ref": "ref-x", "name": "x.txt", "mime": "text/plain", "size": 4}]
 
@@ -316,6 +320,7 @@ async def test_create_scheduled_idempotency_returns_existing(session, user_id, m
         sequence=0,
         idempotency_key="key-1",
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     op2 = await ops.create_scheduled(
         session,
@@ -329,6 +334,7 @@ async def test_create_scheduled_idempotency_returns_existing(session, user_id, m
         sequence=0,
         idempotency_key="key-1",
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     assert op1.id == op2.id
     # Existing row's content is unchanged - idempotency returns as-is.
@@ -376,6 +382,7 @@ async def test_create_scheduled_handles_integrity_error_with_idempotency(
         sequence=0,
         idempotency_key="race-key",
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     assert op.id == pre_existing.id
 
@@ -410,6 +417,7 @@ async def test_create_scheduled_integrity_error_no_key_propagates(
             sequence=0,
             idempotency_key=None,
             thread_baseline=None,
+            destination=OutgoingDestination.THREAD,
         )
 
 
@@ -464,6 +472,7 @@ async def test_create_scheduled_integrity_error_with_key_re_fetches(
         sequence=0,
         idempotency_key="race-key",
         thread_baseline=None,
+        destination=OutgoingDestination.THREAD,
     )
     assert op.id == competitor_id
 
@@ -516,6 +525,7 @@ async def test_create_scheduled_integrity_error_with_key_no_existing_reraises(
             sequence=0,
             idempotency_key="rk-2",
             thread_baseline=None,
+            destination=OutgoingDestination.THREAD,
         )
 
 
@@ -584,6 +594,7 @@ async def test_create_scheduled_integrity_error_then_re_fetch_path(
             sequence=0,
             idempotency_key="rk",
             thread_baseline=None,
+            destination=OutgoingDestination.THREAD,
         )
     assert op.id == seeded_id
 

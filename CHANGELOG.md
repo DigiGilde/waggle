@@ -6,6 +6,28 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Replying in the thread or in the channel
+
+- The chevron next to "Verzend" now opens one panel: a destination (the thread
+  of the saved message, or a new message in the channel) above the scheduling
+  options, with the time presets last because they send. The button then reads
+  "Verzend in kanaal", and the choice returns to the thread every time.
+- "Markeer kaart als voltooid na verzenden" now also applies to "Verzend", not
+  only to a scheduled send, and moved up next to the destination. The card is
+  completed once the send has actually gone out, so undoing the send or a
+  failure leaves it open.
+- A scheduled message keeps its destination; Uitgaande post shows
+  "Bericht in kanaal Town Square" above it. The channel itself is not stored
+  with it - it comes from the card at send time, and the name from Mattermost,
+  or from the channel slug until it does.
+- Fixed: Escape in the scheduling popover closed the whole card instead of just
+  the popover.
+- A channel is named in words rather than with a sigil, the name in bold:
+  "In kanaal Town Square", "In groepsgesprek Standup-club", "Aan @noor". The
+  kruimelpad on a card drops its "#" too, a screenreader now hears "kanaal X"
+  instead of "#x", and the hint under "Markeer kaart als voltooid na verzenden"
+  is gone.
+
 ## [v2026.8.16]
 
 ### Note when rolling out

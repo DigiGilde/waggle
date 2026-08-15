@@ -23,6 +23,7 @@ from ..models.outgoing_post import (
     TERMINAL_STATES,
     CancellationReason,
     ChannelType,
+    OutgoingDestination,
     OutgoingState,
 )
 from ..schemas.outgoing_post import OutgoingFileRef
@@ -319,6 +320,7 @@ async def create_scheduled(
     sequence: int,
     idempotency_key: str | None,
     thread_baseline: dict[str, Any] | None,
+    destination: OutgoingDestination,
 ) -> OutgoingPost:
     """Create a scheduled post. Idempotency-key dedupe returns existing row."""
     if idempotency_key:
@@ -346,6 +348,7 @@ async def create_scheduled(
         thread_baseline=thread_baseline,
         files=file_entries,
         idempotency_key=idempotency_key,
+        destination=destination,
     )
     session.add(op)
     try:

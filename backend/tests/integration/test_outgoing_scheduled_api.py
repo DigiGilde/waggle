@@ -11,6 +11,7 @@ from waggle.config import get_settings
 from waggle.models import Card, OutgoingPost
 from waggle.models.outgoing_post import (
     CancellationReason,
+    OutgoingDestination,
     OutgoingState,
 )
 
@@ -111,6 +112,57 @@ async def test_abort_on_thread_change_snapshots_baseline(
     assert op.thread_baseline["root_post_id"] == "root-1"
     assert op.thread_baseline["reply_ids"] == ["r-a"]
     assert op.thread_baseline["reply_update_at_ms"] == [200]
+
+
+@pytest.mark.asyncio
+async def test_channel_destined_post_skips_the_thread_baseline_snapshot(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    """abort_on_thread_change with destination=channel must not fetch the thread:
+    the runner ignores thread_baseline for a channel-destined row, so snapshotting
+    it is a pointless MM round trip."""
+    from unittest.mock import AsyncMock
+
+    from waggle.crypto import encrypt_token
+    from waggle.integrations import mattermost as mm_module
+    from waggle.models import ConnectedAccount
+
+    secret = get_settings().secret_key.get_secret_value()
+    session.add(
+        ConnectedAccount(
+            user_id=user_id,
+            provider="mattermost",
+            base_url="https://mm.example/api/v4",
+            token_encrypted=encrypt_token("t", secret),
+            status="ok",
+            meta={"user_id": "u1"},
+        )
+    )
+    await session.flush()
+    card = await _seed_card(session, user_id)
+    card.thread_root_id = "root-1"
+    await session.commit()
+
+    fake_thread = AsyncMock()
+    monkeypatch.setattr(mm_module.MattermostClient, "get_thread", fake_thread)
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "naar het kanaal",
+            "scheduled_at": _future_iso(3600),
+            "abort_on_thread_change": True,
+            "destination": "channel",
+            "file_refs": [],
+        },
+    )
+    assert r.status_code == 201, r.text
+    op_id = r.json()["id"]
+
+    fake_thread.assert_not_called()
+    op = await session.get(OutgoingPost, op_id)
+    await session.refresh(op)
+    assert op.thread_baseline is None
 
 
 async def test_create_scheduled_post_happy_path(logged_in_client: AsyncClient, session, user_id):
@@ -427,3 +479,92 @@ async def test_origin_check_rejects_disallowed_origin(client: AsyncClient, sessi
         headers={"Origin": "https://evil.example"},
     )
     assert r.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_a_card_row_carrying_a_channel_of_its_own_is_rejected(session, user_id):
+    """The CHECK is the only guard on the write path; the ORM accepts this."""
+    from sqlalchemy.exc import IntegrityError
+
+    card = await _seed_card(session, user_id, sid="p-no-chan")
+    session.add(
+        OutgoingPost(
+            user_id=user_id,
+            card_id=card.id,
+            channel_id="chan-eigen",
+            state=OutgoingState.SCHEDULED,
+            destination=OutgoingDestination.CHANNEL,
+            content="twee routes",
+            scheduled_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+    )
+    with pytest.raises(IntegrityError):
+        await session.flush()
+    await session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_scheduling_to_the_channel_stores_no_channel_of_its_own(
+    logged_in_client: AsyncClient, session, user_id
+):
+    """The route is derived from the card at send time, so none of the card's
+    channel columns land on the row - not the id and not the labels beside it."""
+    card = await _seed_card(session, user_id, sid="p-chan-raw")
+    card.source_data = {
+        "channel_id": "chan-2",
+        "channel_name": "algemeen",
+        "channel_type": "D",
+        "channel_display_name": "Noor de Vries",
+        "team_display_name": "Team B",
+    }
+    await session.commit()
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "ook in het kanaal",
+            "scheduled_at": _future_iso(3600),
+            "destination": "channel",
+        },
+    )
+    assert r.status_code == 201, r.text
+    payload = r.json()
+    assert payload["destination"] == "channel"
+    assert payload["channel_id"] is None
+    assert payload["channel_type"] is None
+    assert payload["channel_display_name"] is None
+    assert payload["team_display_name"] is None
+
+
+@pytest.mark.asyncio
+async def test_scheduling_defaults_to_the_thread_and_stores_no_channel(
+    logged_in_client: AsyncClient, session, user_id
+):
+    card = await _seed_card(session, user_id, sid="p-thread-default")
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={"content": "in de thread", "scheduled_at": _future_iso(3600)},
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["destination"] == "thread"
+    assert r.json()["channel_id"] is None
+
+
+@pytest.mark.asyncio
+async def test_scheduling_to_the_channel_needs_a_channel(
+    logged_in_client: AsyncClient, session, user_id
+):
+    card = await _seed_card(session, user_id, sid="p-chanless")
+    card.source_data = {}
+    await session.commit()
+
+    r = await logged_in_client.post(
+        f"/api/cards/{card.id}/scheduled-posts",
+        json={
+            "content": "nergens heen",
+            "scheduled_at": _future_iso(3600),
+            "destination": "channel",
+        },
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"] == "Deze kaart heeft geen kanaal; antwoorden kan niet."

@@ -5,23 +5,37 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
+import SendButton from './SendButton.vue';
 import { setShortcutsEnabled } from '../../lib/shortcuts';
 
+interface DelayedSendArgs {
+  key: string;
+  message: string;
+  fire: () => Promise<unknown>;
+  onCancel?: () => void;
+  onError?: (err: unknown) => void;
+}
+
+// What the undo window does with the queued send. The default fires it right
+// away so tests need no fake timers; the undo tests swap in onCancel instead.
+const fireImmediately = (args: DelayedSendArgs) => {
+  args.fire().catch(args.onError ?? (() => {}));
+};
+let delayedSendImpl: (args: DelayedSendArgs) => void = fireImmediately;
+
 // Mock delayedSend to avoid transitive import of Toast.tsx (still React).
-// Auto-fires the fire() callback immediately so tests don't need fake timers.
 vi.mock('../../lib/delayedSend', () => ({
-  scheduleDelayedSend: (args: {
-    key: string;
-    message: string;
-    fire: () => Promise<unknown>;
-    onCancel?: () => void;
-    onError?: (err: unknown) => void;
-  }) => {
-    args.fire().catch(args.onError ?? (() => {}));
-  },
+  scheduleDelayedSend: (args: DelayedSendArgs) => delayedSendImpl(args),
   cancelDelayedSend: () => false,
   _resetDelayedSendForTests: () => {},
   SEND_UNDO_WINDOW_MS: 10_000,
+}));
+
+// The completion path leans on the real cleanup toast in CardActions; here it
+// is captured so "no cleanup was scheduled" is assertable.
+const scheduleCleanupToast = vi.fn();
+vi.mock('../../lib/cleanupToast', () => ({
+  scheduleCleanupToast: (args: unknown) => scheduleCleanupToast(args),
 }));
 
 // The mention source MessageEditor hands the editor, captured so the wiring can
@@ -96,10 +110,14 @@ vi.mock('./SavedIndicator.vue', () => ({
 
 // Mock API hooks to avoid real network calls
 const replyMutateAsync = vi.fn();
+const patchCardMutate = vi.fn();
+const cancelCleanupMutateAsync = vi.fn();
 vi.mock('../../api/hooks', () => ({
   useCreateReply: () => ({
     mutateAsync: replyMutateAsync,
   }),
+  usePatchCard: () => ({ mutate: patchCardMutate }),
+  useCancelCleanup: () => ({ mutateAsync: cancelCleanupMutateAsync }),
 }));
 
 const deleteDraftMutate = vi.fn();
@@ -116,9 +134,11 @@ let uploadImpl: (f: File) => Promise<unknown> = async () => ({
   mime: 'text/plain',
 });
 
+const createScheduledMutate = vi.fn();
+const cancelScheduledMutate = vi.fn();
 vi.mock('../../api/outgoingPosts', () => ({
-  useCreateScheduled: () => ({ mutate: vi.fn(), isPending: { value: false } }),
-  useCancelScheduled: () => ({ mutate: vi.fn() }),
+  useCreateScheduled: () => ({ mutate: createScheduledMutate, isPending: { value: false } }),
+  useCancelScheduled: () => ({ mutate: cancelScheduledMutate }),
   useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: deleteDraftMutateAsync }),
   useDraft: () => ({
     isLoading: { value: false },
@@ -162,6 +182,12 @@ describe('ReplyComposer', () => {
     });
     replyMutateAsync.mockReset().mockResolvedValue({ post_id: 'p-x', created_at: 1 });
     deleteDraftMutateAsync.mockReset().mockResolvedValue(undefined);
+    createScheduledMutate.mockReset();
+    cancelScheduledMutate.mockReset();
+    patchCardMutate.mockReset();
+    cancelCleanupMutateAsync.mockReset();
+    scheduleCleanupToast.mockReset();
+    delayedSendImpl = fireImmediately;
     _resetPendingDraftsForTests();
     _resetDelayedDiscardForTests();
     _resetToastsForTests();
@@ -247,7 +273,7 @@ describe('ReplyComposer', () => {
       shiftKey: true,
     });
 
-    const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
+    const chevron = wrapper.findAll('button').find((b) => /bestemming en planning/i.test(
       b.attributes('aria-label') ?? '',
     ));
     expect(chevron?.attributes('aria-expanded')).toBe('true');
@@ -268,7 +294,7 @@ describe('ReplyComposer', () => {
       shiftKey: true,
     });
 
-    const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
+    const chevron = wrapper.findAll('button').find((b) => /bestemming en planning/i.test(
       b.attributes('aria-label') ?? '',
     ));
     expect(chevron?.attributes('aria-expanded')).toBe('true');
@@ -347,7 +373,7 @@ describe('ReplyComposer', () => {
     // The schedule chevron is disabled (aria-disabled so it stays focusable and
     // its reason is read) and that reason is the actionable one, not the
     // misleading "wait until uploads finish".
-    const chevron = wrapper.findAll('button').find((b) => /inplannen voor later/i.test(
+    const chevron = wrapper.findAll('button').find((b) => /bestemming en planning/i.test(
       b.attributes('aria-label') ?? '',
     ));
     expect(chevron?.attributes('aria-disabled')).toBe('true');
@@ -358,7 +384,7 @@ describe('ReplyComposer', () => {
       (t) => /mislukt/i.test(t.attributes('text') ?? ''),
     );
     expect(tooltip).toBeDefined();
-    expect(tooltip!.find('button').attributes('aria-label')).toBe('Inplannen voor later');
+    expect(tooltip!.find('button').attributes('aria-label')).toBe('Bestemming en planning');
   });
 
   it('clicking nieuw antwoord resets the composer', async () => {
@@ -563,5 +589,482 @@ describe('ReplyComposer', () => {
     // delete, and take its attachments down with it.
     const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
     expect(editor.value).toBe('');
+  });
+
+  // Closes the Task 6 finding: the panel's radios only flip the native
+  // DOM element until a parent adopts `update:destination`. These prove the
+  // round trip by asserting the value the composer actually SENDS, not
+  // merely that the prop on SendButton updated.
+  describe('destination', () => {
+    it('sends to the thread by default', async () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      const sendBtn = wrapper.findAll('button').find((b) => /^verzend$/i.test(b.text().trim()));
+      await sendBtn?.trigger('click');
+      await flushPromises();
+      expect(replyMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ destination: 'thread' }),
+      );
+    });
+
+    it('sends to the channel once picked', async () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+      // Label switches to "Verzend in kanaal" once channel is picked, so target
+      // the primary button by position rather than its (now stale) text.
+      await wrapper.findComponent(SendButton).find('button').trigger('click');
+      await flushPromises();
+      expect(replyMutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ destination: 'channel' }),
+      );
+    });
+
+    it('carries the destination into a scheduled post', async () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+      wrapper.findComponent(SendButton).props('onSchedule')({
+        iso: '2026-08-14T09:00:00Z',
+        abortOnThreadChange: false,
+        markCardDoneOnSend: false,
+      });
+      expect(createScheduledMutate).toHaveBeenCalledWith(
+        expect.objectContaining({ destination: 'channel' }),
+        expect.anything(),
+      );
+    });
+
+    it('resets the destination after a send', async () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+      await wrapper.findComponent(SendButton).find('button').trigger('click');
+      await flushPromises();
+
+      // A send swaps to the "sent" confirmation view, which has no SendButton;
+      // go back to the composer to read the reset value off its prop.
+      const newReplyBtn = wrapper.findAll('button').find((b) => /nieuw antwoord/i.test(b.text()));
+      await newReplyBtn?.trigger('click');
+      expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
+    });
+
+    it('resets the destination after a successful schedule', async () => {
+      createScheduledMutate.mockImplementation((_args, opts) => {
+        (opts as { onSuccess?: () => void })?.onSuccess?.();
+      });
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+      wrapper.findComponent(SendButton).props('onSchedule')({
+        iso: '2026-08-14T09:00:00Z',
+        abortOnThreadChange: false,
+        markCardDoneOnSend: false,
+      });
+      await flushPromises();
+      expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
+    });
+
+    it('labels the channel option from the content, and disables it without one', async () => {
+      const { plugins } = createWrapper();
+      const withCard = mount(ReplyComposer, {
+        props: {
+          cardId: 'c-1',
+          card: {
+            id: 'c-1',
+            source: 'mattermost',
+            source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: 'algemeen' },
+          } as unknown as import('../../types/api').Card,
+          cardContent: {
+            channel_type: 'O',
+            channel_display_name: 'Algemeen',
+          } as unknown as import('../../types/api').CardContent,
+        },
+        global: { plugins },
+      });
+      expect(withCard.findComponent(SendButton).props('channelTarget')).toEqual({
+        kind: 'channel',
+        name: 'Algemeen',
+      });
+
+      // Without the content the card's own slug still names the channel, so
+      // the option never goes unlabelled while the query is in flight.
+      const loading = mount(ReplyComposer, {
+        props: {
+          cardId: 'c-1b',
+          card: {
+            id: 'c-1b',
+            source: 'mattermost',
+            source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: 'algemeen' },
+          } as unknown as import('../../types/api').Card,
+        },
+        global: { plugins },
+      });
+      expect(loading.findComponent(SendButton).props('channelTarget')).toEqual({
+        kind: 'channel',
+        name: 'algemeen',
+      });
+
+      const withoutCard = mount(ReplyComposer, {
+        props: { cardId: 'c-2' },
+        global: { plugins },
+      });
+      expect(withoutCard.findComponent(SendButton).props('channelTarget')).toBe(null);
+    });
+
+    it('disables the channel option for a non-Mattermost card', () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: {
+          cardId: 'c-3',
+          card: { id: 'c-3', source: 'other', source_data: null } as unknown as
+            import('../../types/api').Card,
+        },
+        global: { plugins },
+      });
+      expect(wrapper.findComponent(SendButton).props('channelTarget')).toBe(null);
+    });
+
+    // The option is gated on channel_id, which is what the backend posts to
+    // (409 without one). A card can carry a slug without an id and the other
+    // way round, and neither may be answered with the wrong affordance.
+    it('disables the channel option for a card with a slug but no channel id', () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: {
+          cardId: 'c-4',
+          card: {
+            id: 'c-4',
+            source: 'mattermost',
+            source_data: { channel_id: '', channel_type: 'O', channel_name: 'algemeen' },
+          } as unknown as import('../../types/api').Card,
+        },
+        global: { plugins },
+      });
+      expect(wrapper.findComponent(SendButton).props('channelTarget')).toBe(null);
+    });
+
+    it('offers the channel option for a card with an id but no name yet', () => {
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: {
+          cardId: 'c-5',
+          card: {
+            id: 'c-5',
+            source: 'mattermost',
+            source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: '' },
+          } as unknown as import('../../types/api').Card,
+        },
+        global: { plugins },
+      });
+      expect(wrapper.findComponent(SendButton).props('channelTarget')).toEqual({
+        kind: 'channel',
+        name: '',
+      });
+    });
+
+    // The reset is only wired into the success paths (fire's post-mutateAsync
+    // block, handleSchedule's onSuccess); these prove a failure does NOT reset
+    // it, which a future refactor (e.g. moving the reset into a `finally`)
+    // could silently break.
+    it('keeps the channel choice after a failed send', async () => {
+      replyMutateAsync.mockRejectedValueOnce(new Error('boom'));
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+      await wrapper.findComponent(SendButton).find('button').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('destination')).toBe('channel');
+    });
+
+    it('keeps the channel choice after a failed schedule', async () => {
+      createScheduledMutate.mockImplementation((_args, opts) => {
+        (opts as { onError?: (err: unknown) => void })?.onError?.(new Error('boom'));
+      });
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:destination', 'channel');
+      wrapper.findComponent(SendButton).props('onSchedule')({
+        iso: '2026-08-14T09:00:00Z',
+        abortOnThreadChange: false,
+        markCardDoneOnSend: false,
+      });
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('destination')).toBe('channel');
+    });
+
+    // Editing a queued post continues that post's own choice rather than
+    // resetting to the per-compose default.
+    it('restores a channel-destined queued post\'s destination on edit', async () => {
+      cancelScheduledMutate.mockImplementation((_id, opts) => {
+        (opts as { onSuccess?: () => void })?.onSuccess?.();
+      });
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: {
+          cardId: 'c-1',
+          card: {
+            id: 'c-1',
+            source: 'mattermost',
+            source_data: {
+              channel_id: 'ch1',
+              channel_type: 'O',
+              channel_name: 'algemeen',
+              channel_display_name: 'Algemeen',
+            },
+          } as unknown as import('../../types/api').Card,
+        },
+        global: { plugins },
+      });
+      await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
+        id: 'sp-1',
+        content: 'hallo daar',
+        files: [],
+        destination: 'channel',
+      });
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('destination')).toBe('channel');
+    });
+
+    it('falls back to thread when the queued post was channel-destined but the card lost its channel', async () => {
+      cancelScheduledMutate.mockImplementation((_id, opts) => {
+        (opts as { onSuccess?: () => void })?.onSuccess?.();
+      });
+      const { plugins } = createWrapper();
+      const wrapper = mount(ReplyComposer, {
+        props: { cardId: 'c-1' },
+        global: { plugins },
+      });
+      await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
+        id: 'sp-2',
+        content: 'hallo daar',
+        files: [],
+        destination: 'channel',
+      });
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
+    });
+  });
+
+  // "Markeer kaart als voltooid na verzenden" used to reach the scheduled path
+  // only: ticking it and pressing "Verzend" left the card open, silently.
+  describe('mark the card done on send', () => {
+    function mattermostCard(over: Record<string, unknown> = {}) {
+      return {
+        id: 'c-1',
+        source: 'mattermost',
+        track: 'inbox',
+        completed_at: null,
+        source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: 'algemeen' },
+        ...over,
+      } as unknown as import('../../types/api').Card;
+    }
+
+    function mountWithCard(card: import('../../types/api').Card | null = mattermostCard()) {
+      const { plugins } = createWrapper();
+      return mount(ReplyComposer, {
+        props: { cardId: 'c-1', card },
+        global: { plugins },
+      });
+    }
+
+    async function tickAndSend(wrapper: ReturnType<typeof mount>) {
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:markDoneOnSend', true);
+      await wrapper.findComponent(SendButton).find('button').trigger('click');
+      await flushPromises();
+    }
+
+    it('completes the card and schedules the same cleanup the Voltooi button does', async () => {
+      const wrapper = mountWithCard();
+      await tickAndSend(wrapper);
+
+      expect(patchCardMutate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'c-1', completed_at: expect.any(String) }),
+      );
+      expect(scheduleCleanupToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Voltooid' }),
+      );
+    });
+
+    it('says "Gelezen" for a reading-list card', async () => {
+      const wrapper = mountWithCard(mattermostCard({ track: 'reading_list' }));
+      await tickAndSend(wrapper);
+
+      expect(scheduleCleanupToast).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Gelezen' }),
+      );
+    });
+
+    it('leaves the card alone when the box is not ticked', async () => {
+      const wrapper = mountWithCard();
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).find('button').trigger('click');
+      await flushPromises();
+
+      expect(replyMutateAsync).toHaveBeenCalled();
+      expect(patchCardMutate).not.toHaveBeenCalled();
+      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+    });
+
+    // The two negatives the ordering exists for. The completion sits INSIDE
+    // fire() and AFTER its await, so an undone send never reaches it and a
+    // failed one throws before it. Moving either way retracts a Mattermost
+    // save the user never asked to lose.
+    it('never completes the card when the send is undone', async () => {
+      delayedSendImpl = (args) => args.onCancel?.();
+      const wrapper = mountWithCard();
+      await tickAndSend(wrapper);
+
+      expect(replyMutateAsync).not.toHaveBeenCalled();
+      expect(patchCardMutate).not.toHaveBeenCalled();
+      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+    });
+
+    it('never completes the card when the send fails', async () => {
+      replyMutateAsync.mockRejectedValueOnce(new Error('boom'));
+      const wrapper = mountWithCard();
+      await tickAndSend(wrapper);
+
+      expect(patchCardMutate).not.toHaveBeenCalled();
+      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+    });
+
+    // Mirrors CardActions' wasNotDone guard: a second cleanup would queue a
+    // second Mattermost unsave for a card that is already on its way out.
+    it('does not complete a card that is already completed', async () => {
+      const wrapper = mountWithCard(mattermostCard({ completed_at: '2026-08-15T10:00:00Z' }));
+      await tickAndSend(wrapper);
+
+      expect(replyMutateAsync).toHaveBeenCalled();
+      expect(patchCardMutate).not.toHaveBeenCalled();
+      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+    });
+
+    it('sends normally when there is no card to complete', async () => {
+      const wrapper = mountWithCard(null);
+      await tickAndSend(wrapper);
+
+      expect(replyMutateAsync).toHaveBeenCalled();
+      expect(patchCardMutate).not.toHaveBeenCalled();
+    });
+
+    it('carries the tick into a scheduled post', async () => {
+      const wrapper = mountWithCard();
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:markDoneOnSend', true);
+      wrapper.findComponent(SendButton).props('onSchedule')({
+        iso: '2026-08-14T09:00:00Z',
+        abortOnThreadChange: false,
+        markCardDoneOnSend: true,
+      });
+
+      expect(createScheduledMutate).toHaveBeenCalledWith(
+        expect.objectContaining({ markCardDoneOnSend: true }),
+        expect.anything(),
+      );
+    });
+
+    it('unticks the box after a send', async () => {
+      const wrapper = mountWithCard();
+      await tickAndSend(wrapper);
+
+      const newReplyBtn = wrapper.findAll('button').find((b) => /nieuw antwoord/i.test(b.text()));
+      await newReplyBtn?.trigger('click');
+      expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(false);
+    });
+
+    it('unticks the box after a successful schedule', async () => {
+      createScheduledMutate.mockImplementation((_args, opts) => {
+        (opts as { onSuccess?: () => void })?.onSuccess?.();
+      });
+      const wrapper = mountWithCard();
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:markDoneOnSend', true);
+      wrapper.findComponent(SendButton).props('onSchedule')({
+        iso: '2026-08-14T09:00:00Z',
+        abortOnThreadChange: false,
+        markCardDoneOnSend: true,
+      });
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(false);
+    });
+
+    it('keeps the tick after a failed send', async () => {
+      replyMutateAsync.mockRejectedValueOnce(new Error('boom'));
+      const wrapper = mountWithCard();
+      await tickAndSend(wrapper);
+
+      expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(true);
+    });
+
+    it('keeps the tick after a failed schedule', async () => {
+      createScheduledMutate.mockImplementation((_args, opts) => {
+        (opts as { onError?: (err: unknown) => void })?.onError?.(new Error('boom'));
+      });
+      const wrapper = mountWithCard();
+      await typeIntoEditor(wrapper, 'hallo');
+      await wrapper.findComponent(SendButton).vm.$emit('update:markDoneOnSend', true);
+      wrapper.findComponent(SendButton).props('onSchedule')({
+        iso: '2026-08-14T09:00:00Z',
+        abortOnThreadChange: false,
+        markCardDoneOnSend: true,
+      });
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(true);
+    });
+
+    // The row carries mark_card_done_on_send, so editing a queued post can
+    // continue its own choice rather than the per-compose default.
+    it('restores the value a queued post was saved with on edit', async () => {
+      cancelScheduledMutate.mockImplementation((_id, opts) => {
+        (opts as { onSuccess?: () => void })?.onSuccess?.();
+      });
+      const wrapper = mountWithCard();
+      await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
+        id: 'sp-1',
+        content: 'hallo daar',
+        files: [],
+        destination: 'thread',
+        mark_card_done_on_send: true,
+      });
+      await flushPromises();
+
+      expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(true);
+    });
   });
 });
