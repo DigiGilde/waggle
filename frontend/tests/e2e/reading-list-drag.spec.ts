@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/stack';
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
 
 /**
@@ -30,13 +31,7 @@ async function seedReadingListCard(page: import('@playwright/test').Page) {
             post_id: 'e2e-rl-post-' + process.pid,
             channel_id: 'ch1',
             channel_name: 'tc',
-            team_name: 't',
             permalink: 'https://example.com/t/pl/p',
-            author_id: 'u',
-            author_username: 'rl',
-            author_display_name: 'RL',
-            message: 'reading list seed',
-            posted_at: now,
             thread_root_id: null,
           },
           notes: '',
@@ -57,6 +52,13 @@ async function seedReadingListCard(page: import('@playwright/test').Page) {
   if (!resp.ok()) {
     throw new Error(`seed import failed: ${resp.status()} ${await resp.text()}`);
   }
+  const stub = await ensureCardContentStub(page);
+  stub.set('e2e-rl-src-' + process.pid, {
+    message: 'reading list seed',
+    author_display_name: 'RL',
+    channel_display_name: 'tc',
+    team_name: 't',
+  });
 }
 
 test.describe('ReadingList drag-reorder', () => {

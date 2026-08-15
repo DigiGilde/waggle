@@ -349,7 +349,7 @@ async def test_trigger_provider_sync_success(session, user_id, monkeypatch) -> N
 
         captured["uid"] = uid
         captured["prov"] = prov
-        return SyncResult(provider=prov, imported=2, updated=1)
+        return SyncResult(provider=prov, imported=2)
 
     from waggle.services import sync_service
 

@@ -22,6 +22,20 @@ vi.mock('../api/mentions', () => ({
   prefetchMentionsForCards: vi.fn(),
 }));
 
+vi.mock('../api/cardContent', async () => {
+  const { computed } = await import('vue');
+  return {
+    useCardsContent: () =>
+      computed(() => ({
+        content: () => undefined,
+        isMissing: () => false,
+        isLoading: false,
+        isError: false,
+        refetch: () => {},
+      })),
+  };
+});
+
 vi.mock('../composables/useSelectedCard', () => ({
   useSelectedCard: vi.fn(),
 }));
@@ -49,7 +63,7 @@ vi.mock('../components/topnav/TopNav.vue', () => ({
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {
     name: 'CardListView',
-    props: ['cards', 'contextCards', 'config', 'sectionHintActive', 'actionsHintActive', 'rowHintActive'],
+    props: ['cards', 'contextCards', 'content', 'config', 'sectionHintActive', 'actionsHintActive', 'rowHintActive'],
     emits: ['openCard', 'sectionHintClose', 'actionsHintClose', 'rowHintClose'],
     template: '<div />',
   },
@@ -94,7 +108,7 @@ function makeCard(overrides: Partial<Card> = {}): Card {
     cleanup_last_error: null,
     cleanup_last_attempt_at: null,
     cleanup_scheduled_at: null,
-    source_data: {},
+    source_data: { post_id: 'post-1', channel_id: 'ch-1', channel_name: 'algemeen', permalink: '' },
     notes: '',
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',

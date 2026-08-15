@@ -23,6 +23,7 @@ from ..models.account import AccountProvider
 from ..models.audit_event import AuditEventType
 from ..models.outgoing_post import CancellationReason, ChannelType, OutgoingState
 from ..models.settings import Theme
+from ..schemas.card import CardSourceData
 from ..schemas.portable_data import (
     Bundle,
     CardCounts,
@@ -434,7 +435,10 @@ async def _insert_new_cards(
                 completed_at=record.completed_at,
                 bubble_up_at=record.bubble_up_at,
                 viewed_at=record.viewed_at,
-                source_data=record.source_data.model_dump(),
+                # The schema's own fields only: a bundle from before the
+                # content was stripped parses through extra="allow", and a
+                # plain model_dump() would write its message back in.
+                source_data=record.source_data.model_dump(include=set(CardSourceData.model_fields)),
                 notes=record.notes,
                 created_at=record.created_at,
                 updated_at=record.updated_at,

@@ -7,6 +7,7 @@ import {
 
 import type {
   Card,
+  CardContent,
   MentionCandidate,
   MentionCandidatesResponse,
   ResolveMentionsResponse,
@@ -108,15 +109,22 @@ export function prefetchResolvedMentions(
 /**
  * Warm the cache for a card list: one request per distinct channel for its
  * still-uncached mentioned usernames. Fully-cached lists cost no requests.
+ *
+ * The @-tokens live in the message, which the card no longer carries, so this
+ * runs off the content lookup and does nothing until that has landed.
  */
-export function prefetchMentionsForCards(qc: QueryClient, cards: Card[]): void {
+export function prefetchMentionsForCards(
+  qc: QueryClient,
+  cards: Card[],
+  content: (cardId: string) => CardContent | undefined,
+): void {
   const byChannel = new Map<string, { cardId: string; names: Set<string> }>();
   for (const c of cards) {
     if (c.source !== 'mattermost') continue;
-    const sd = c.source_data;
-    const channelId = sd.channel_id;
-    if (!channelId || !sd.message) continue;
-    const names = extractMentionUsernames(sd.message);
+    const channelId = c.source_data.channel_id;
+    const message = content(c.id)?.message;
+    if (!channelId || !message) continue;
+    const names = extractMentionUsernames(message);
     if (names.length === 0) continue;
     let g = byChannel.get(channelId);
     if (!g) {

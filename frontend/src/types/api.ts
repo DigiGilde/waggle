@@ -16,6 +16,8 @@ export type {
   AccountsResponse,
   CancellationReason,
   CardAttachment,
+  CardContent,
+  CardContentResponse,
   CardSource,
   CardTrack,
   ChannelContextResponse,

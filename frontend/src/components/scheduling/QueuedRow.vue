@@ -25,7 +25,7 @@
 import { computed } from 'vue';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
-import type { Card, MattermostSourceData, ScheduledPost, ScheduledPostState } from '../../types/api';
+import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
 
@@ -33,6 +33,9 @@ export interface QueuedRowProps {
   post: ScheduledPost;
   /** Card the post replies to. Null when not (or no longer) found. */
   card: Card | null;
+  /** That card's live content, for the thread context. Null while it loads or
+   *  when the post is gone from Mattermost. */
+  cardContent?: CardContent | null;
   /** Show a state tag. Off in the sectioned views, where the section heading
    *  already carries the state; on for the mixed-state outbox page. */
   stateTag?: boolean;
@@ -86,18 +89,19 @@ const targetLabel = computed(() => {
   return p.team_display_name ? `${label} · ${p.team_display_name}` : label;
 });
 
-// Context for the original MM thread this reply targets.
-const mmData = computed<MattermostSourceData | null>(() =>
-  props.card?.source === 'mattermost' ? props.card.source_data : null,
+// Context for the original MM thread this reply targets: the channel slug is
+// on the card, everything else comes with the content query.
+const mmContent = computed<CardContent | null>(() =>
+  props.card?.source === 'mattermost' ? props.cardContent ?? null : null,
 );
 
-const channelLabel = computed(() => formatChannelLabel(mmData.value));
+const channelLabel = computed(() => formatChannelLabel());
 
 // Author shown as a separate chip for non-DM channels only; for DMs the
 // channel-label is already "@username" and the name would be redundant.
 const author = computed(() =>
-  mmData.value && mmData.value.channel_type !== 'D'
-    ? mmData.value.author_display_name || mmData.value.author_username || null
+  mmContent.value && mmContent.value.channel_type !== 'D'
+    ? mmContent.value.author_display_name || mmContent.value.author_username || null
     : null,
 );
 
@@ -106,34 +110,34 @@ const author = computed(() =>
 // content sanitized). The slice keeps DOMPurify's parse-cost bounded; visual
 // truncation to 2 lines lives in CSS.
 const originalHtml = computed(() =>
-  mmData.value?.message
-    ? renderSafeMarkdown(mmData.value.message.slice(0, 500), undefined, props.card?.account_id)
+  mmContent.value?.message
+    ? renderSafeMarkdown(mmContent.value.message.slice(0, 500), undefined, props.card?.account_id)
     : null,
 );
 
 // A card outside the loaded lists degrades to a context-less row; the open
 // button then needs a text label instead of the context it normally shows.
 const hasContext = computed(() =>
-  !!(channelLabel.value || author.value || originalHtml.value || mmData.value?.attachments?.length),
+  !!(channelLabel.value || author.value || originalHtml.value || mmContent.value?.attachments?.length),
 );
 
 /**
- * Channel label matching CardView and the modal title:
+ * Channel label matching CardRow and the modal title:
  *   - 'D' (direct):    "@author_username"
  *   - 'G' (group DM):  display-name (or "Groepsgesprek" fallback)
  *   - other (O / P):   "# channelname"  (no visual distinction between
- *                       open and private; mirrors CardView's #channel_name)
+ *                       open and private; mirrors CardRow's #channel_name)
  */
-function formatChannelLabel(data: MattermostSourceData | null): string | null {
-  if (!data) return null;
-  const type = data.channel_type;
-  const display = data.channel_display_name?.trim() || '';
-  const name = data.channel_name?.trim() || '';
-  if (type === 'D') {
-    const username = data.author_username?.trim();
+function formatChannelLabel(): string | null {
+  const content = mmContent.value;
+  const name = props.card?.source_data.channel_name?.trim() || '';
+  if (!content) return name ? `# ${name}` : null;
+  const display = content.channel_display_name?.trim() || '';
+  if (content.channel_type === 'D') {
+    const username = content.author_username?.trim();
     return username ? `@${username}` : 'Direct bericht';
   }
-  if (type === 'G') {
+  if (content.channel_type === 'G') {
     return display || 'Groepsgesprek';
   }
   const text = display || name;
@@ -188,7 +192,7 @@ function formatChannelLabel(data: MattermostSourceData | null): string | null {
           v-html="originalHtml"
         />
         <AttachmentPreview
-          :attachments="mmData?.attachments"
+          :attachments="mmContent?.attachments"
           :account-id="card?.account_id"
           :class="$style.attachments"
         />

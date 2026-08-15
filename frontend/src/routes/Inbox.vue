@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useAccounts, useCards, useMe, useReadingList } from '../api/hooks';
+import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { useHint } from '../composables/useHint';
@@ -30,13 +31,20 @@ const readingList = useReadingList();
 const accounts = useAccounts();
 const me = useMe();
 
-// Warm the @-mention cache per channel as soon as the list arrives, so
-// rows paint already-resolved (no per-card delay/reflow).
+// One content query for everything this page renders: the inbox cards plus the
+// reading-list ones ProblemsSection shows context for.
+const cardContent = useCardsContent(computed(() => [
+  ...(cards.data.value?.items ?? []),
+  ...(readingList.data.value?.items ?? []),
+].map((c) => c.id)));
+
+// Warm the @-mention cache per channel once the messages arrive (they carry
+// the @-tokens), so rows paint already-resolved (no per-card delay/reflow).
 const qc = useQueryClient();
 watch(
-  () => cards.data.value?.items,
-  (items) => {
-    if (items && items.length) prefetchMentionsForCards(qc, items);
+  [() => cards.data.value?.items, cardContent] as const,
+  ([items, lookup]) => {
+    if (items && items.length) prefetchMentionsForCards(qc, items, lookup.content);
   },
   { immediate: true },
 );
@@ -166,6 +174,7 @@ function onStepClose(reason: string) {
       :cards="listCards"
       :completed-total="completedTotal"
       :context-cards="readingList.data.value?.items ?? []"
+      :content="cardContent"
       :config="inboxCardListConfig"
       :section-hint-active="sectionHintActive"
       :actions-hint-active="actionsHintActive"

@@ -2,6 +2,8 @@
 import { computed, defineAsyncComponent } from 'vue';
 
 import { useNotedCards } from '../api/hooks';
+import { useCardsContent } from '../api/cardContent';
+import CardContentError from '../components/cards/CardContentError.vue';
 import CardRow from '../components/cards/CardRow.vue';
 import { notesCardRowConfig } from '../components/cards/cardListConfig';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
@@ -19,6 +21,7 @@ const CardDetailsModal = defineAsyncComponent(
 const cards = useNotedCards();
 
 const items = computed(() => cards.data.value?.items ?? []);
+const cardContent = useCardsContent(computed(() => items.value.map((c) => c.id)));
 
 const { selected, open: openCard, close: closeCard } = useSelectedCard(() => items.value);
 </script>
@@ -36,11 +39,13 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
       :empty-icon="OVERVIEW_ICON.notes"
       empty-text="Je hebt nog bij geen enkele kaart een notitie gezet."
     >
+      <CardContentError :content="cardContent" />
       <CardRow
         v-for="(c, i) in items"
         :key="c.id"
         :card="c"
         :config="notesCardRowConfig"
+        :content="cardContent"
         :on-open="() => openCard(c.id)"
         :pos-in-set="i + 1"
         :set-size="items.length"

@@ -6,6 +6,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import { useSettings, useThread, useUpdateNotes } from '../../api/hooks';
+import { useCardsContent } from '../../api/cardContent';
 import { useAccountBadge } from '../../composables/useAccountBadge';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { getAdjacentCardInGroup } from '../../composables/useCardKeyboardNav';
@@ -24,6 +25,7 @@ import { isNestedOverlayOpen } from '../../stores/overlayHost';
 import type { Card } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
+import CardContentError from './CardContentError.vue';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
 import Modal from '../Modal.vue';
 import ImageLightbox from './ImageLightbox.vue';
@@ -144,10 +146,16 @@ const demoTimeline = computed(() => (demo.value ? buildOnboardingTimeline(new Da
 const sd = computed(() => props.card.source_data);
 const serverBadge = useAccountBadge(() => props.card);
 
+// The message itself: same query the list runs, for one card. It usually costs
+// no request - the list fetched this card moments ago (see api/cardContent).
+const contentLookup = useCardsContent(computed(() => [props.card.id]));
+const content = computed(() => contentLookup.value.content(props.card.id));
+const contentMissing = computed(() => contentLookup.value.isMissing(props.card.id));
+
 // The header is a breadcrumb, not a title, so the dialog needs a name of its own:
 // nldd-window takes aria-label, never aria-labelledby.
 const dialogLabel = computed(() => {
-  const channel = sd.value?.channel_display_name || sd.value?.channel_name;
+  const channel = content.value?.channel_display_name || sd.value?.channel_name;
   return channel ? `Kaartdetails: ${channel}` : 'Kaartdetails';
 });
 
@@ -158,8 +166,8 @@ const dialogLabel = computed(() => {
 watch(
   () => props.card.id,
   () => {
-    const author = sd.value?.author_display_name;
-    const channel = sd.value?.channel_display_name || sd.value?.channel_name;
+    const author = content.value?.author_display_name;
+    const channel = content.value?.channel_display_name || sd.value?.channel_name;
     announce(author && channel ? `Kaart van ${author} in ${channel}` : dialogLabel.value);
   },
 );
@@ -169,7 +177,7 @@ const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_des
 const mentions = useMessageMentions({
   cardId: () => props.card.id,
   channelId: () => sd.value.channel_id,
-  texts: () => [sd.value.message],
+  texts: () => [content.value?.message],
   permalink: () => sd.value.permalink,
   scheme: () => scheme.value,
 });
@@ -188,17 +196,19 @@ const sourceLink = computed(() => {
 });
 
 // --- Author meta ---
-const formattedDate = computed(() =>
-  new Date(sd.value.posted_at).toLocaleString('nl-NL', {
-    dateStyle: 'full',
-    timeStyle: 'short',
-  }),
+const authorName = computed(
+  () => content.value?.author_display_name || content.value?.author_username || '',
 );
+const formattedDate = computed(() => {
+  const posted = content.value?.posted_at;
+  if (!posted) return '';
+  return new Date(posted).toLocaleString('nl-NL', { dateStyle: 'full', timeStyle: 'short' });
+});
 
 // --- Panel toggles ---
 // Two readings of the same messages: the channel around the post, which folds
 // the thread down to what places the saved message, and the thread on its own.
-const replyCount = computed(() => sd.value.reply_count ?? 0);
+const replyCount = computed(() => content.value?.reply_count ?? 0);
 const isReply = computed(() => Boolean(sd.value.thread_root_id));
 const hasReplies = computed(() => replyCount.value > 0);
 const threadAvailable = computed(() => !demo.value && (isReply.value || hasReplies.value));
@@ -234,7 +244,7 @@ const savedPostReactions = computed(
 const currentMmUser = computed(() => threadData.value?.current_user ?? null);
 
 // --- Attachments ---
-const attachments = computed(() => sd.value.attachments ?? []);
+const attachments = computed(() => content.value?.attachments ?? []);
 const imageAttachments = computed(() => attachments.value.filter((a) => attachmentKind(a) === 'image'));
 const fileAttachments = computed(() => attachments.value.filter((a) => attachmentKind(a) !== 'image'));
 
@@ -317,6 +327,7 @@ watch(
       >
         <MmSourceBreadcrumb
           :sd="sd"
+          :content="content"
           :scheme="scheme"
           :server="serverBadge?.label"
           :server-url="serverBadge?.url"
@@ -334,17 +345,20 @@ watch(
 
     <div :class="$style.body">
       <!-- Mattermost message details -->
-      <div :class="$style.meta">
+      <div
+        v-if="content"
+        :class="$style.meta"
+      >
         <nldd-avatar
           size="24"
-          :src="sd.author_id && card.account_id
-            ? `/api/mm/avatar/${sd.author_id}?v=${sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
+          :src="content.author_id && card.account_id
+            ? `/api/mm/avatar/${content.author_id}?v=${content.author_avatar_version ?? ''}&account_id=${card.account_id}`
             : undefined"
-          :name="sd.author_display_name || sd.author_username"
-          :initials="initials(sd.author_display_name || sd.author_username)"
+          :name="authorName"
+          :initials="initials(authorName)"
           decorative
         />
-        <strong>{{ sd.author_display_name || sd.author_username }}</strong>
+        <strong>{{ authorName }}</strong>
         <span
           :class="$style.metaSep"
           aria-hidden="true"
@@ -377,11 +391,25 @@ watch(
 
       <!-- Message + attachments when neither panel is open -->
       <template v-if="!contextOpen && !threadOpen">
+        <CardContentError :content="contentLookup" />
+        <p
+          v-if="contentMissing"
+          :class="$style.tombstone"
+        >
+          Bericht is niet meer beschikbaar in Mattermost
+        </p>
         <div
+          v-else-if="content"
           :ref="bindMentions"
           :class="[$style.message, 'wg-prose']"
-          v-html="renderSafeMarkdown(sd.message, mentions, props.card.account_id)"
+          v-html="renderSafeMarkdown(content.message, mentions, props.card.account_id)"
         />
+        <p
+          v-else
+          :class="$style.tombstone"
+        >
+          Bericht laden...
+        </p>
 
         <!-- Image attachments -->
         <div
@@ -648,6 +676,13 @@ watch(
 .muted {
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
+}
+
+/* Stands in for the message: still loading, or gone from Mattermost. */
+.tombstone {
+  margin: 0;
+  color: var(--semantics-content-secondary-color);
+  font-style: italic;
 }
 
 .message {

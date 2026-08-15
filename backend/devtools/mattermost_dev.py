@@ -383,6 +383,36 @@ class DevMockMattermostClient(MattermostClient):
     async def get_post(self, post_id: str) -> dict[str, Any]:
         return self._anchor_post(post_id)
 
+    async def get_posts_bulk(self, post_ids: list[str]) -> dict[str, MMPost]:
+        # Refs-only cards fetch their content here; synthesize a stable post
+        # per id so preview lists render without a server.
+        out: dict[str, MMPost] = {}
+        for pid in post_ids:
+            anchor = self._anchor_post(pid)
+            out[pid] = MMPost(
+                id=pid,
+                channel_id=str(anchor.get("channel_id") or _CHANNELS[0].id),
+                user_id=str(anchor.get("user_id") or ""),
+                message=str(anchor.get("message") or ""),
+                create_at_ms=int(anchor.get("create_at") or 0),
+                root_id=anchor.get("root_id") or None,
+                reply_count=int(anchor.get("reply_count") or 0),
+            )
+        return out
+
+    async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
+        brief = next((c for c in _CHANNELS if c.id == channel_id), _CHANNELS[0])
+        return MMChannel(
+            id=brief.id,
+            name=brief.display_name.lower().replace(" ", "-"),
+            display_name=brief.display_name,
+            team_id=brief.team_id or _TEAM.id,
+            type=brief.type,
+        )
+
+    async def get_team_name(self, team_id: str, ttl: float = 3600.0) -> str:
+        return _TEAM.name
+
     async def get_channel_posts(
         self,
         channel_id: str,

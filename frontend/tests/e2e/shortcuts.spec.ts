@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures/stack';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { ensureCardContentStub } from './fixtures/cardContent';
 
 /**
  * Seed `count` inbox cards in the "Nieuw" stage (no started_at/completed_at,
@@ -36,13 +37,7 @@ async function seedNieuwCards(page: Page, tag: string, count: number): Promise<s
       post_id: `e2e-shortcuts-post-${tag}-${n}`,
       channel_id: 'ch1',
       channel_name: 'tc',
-      team_name: 't',
       permalink: 'https://example.com/t/pl/p',
-      author_id: 'u',
-      author_username: 'ib',
-      author_display_name: 'IB',
-      message: `shortcuts seed ${tag} ${n}`,
-      posted_at: now,
       thread_root_id: null,
     },
     notes: '',
@@ -64,8 +59,15 @@ async function seedNieuwCards(page: Page, tag: string, count: number): Promise<s
   if (!resp.ok()) {
     throw new Error(`shortcuts seed import failed: ${resp.status()} ${await resp.text()}`);
   }
+  const stub = await ensureCardContentStub(page);
   const ids: string[] = [];
   for (let i = 1; i <= count; i++) {
+    stub.set(`e2e-shortcuts-${tag}-${i}`, {
+      message: `shortcuts seed ${tag} ${i}`,
+      author_display_name: 'IB',
+      channel_display_name: 'tc',
+      team_name: 't',
+    });
     ids.push(await findCardIdBySourceId(page.request, `e2e-shortcuts-${tag}-${i}`));
   }
   return ids;
@@ -114,13 +116,7 @@ async function seedDoeNuCards(page: Page, tag: string, count: number): Promise<s
       post_id: `e2e-shortcuts-post-${tag}-${n}`,
       channel_id: 'ch1',
       channel_name: 'tc',
-      team_name: 't',
       permalink: 'https://example.com/t/pl/p',
-      author_id: 'u',
-      author_username: 'ib',
-      author_display_name: 'IB',
-      message: `shortcuts seed ${tag} ${n}`,
-      posted_at: now,
       thread_root_id: null,
     },
     notes: '',
@@ -142,8 +138,15 @@ async function seedDoeNuCards(page: Page, tag: string, count: number): Promise<s
   if (!resp.ok()) {
     throw new Error(`shortcuts seed import failed: ${resp.status()} ${await resp.text()}`);
   }
+  const stub = await ensureCardContentStub(page);
   const ids: string[] = [];
   for (let i = 1; i <= count; i++) {
+    stub.set(`e2e-shortcuts-${tag}-${i}`, {
+      message: `shortcuts seed ${tag} ${i}`,
+      author_display_name: 'IB',
+      channel_display_name: 'tc',
+      team_name: 't',
+    });
     ids.push(await findCardIdBySourceId(page.request, `e2e-shortcuts-${tag}-${i}`));
   }
   return ids;
@@ -690,13 +693,7 @@ async function seedLastNieuwCards(page: Page, tag: string): Promise<[string, str
       post_id: `e2e-shortcuts-post-${tag}-${n}`,
       channel_id: 'ch1',
       channel_name: 'tc',
-      team_name: 't',
       permalink: 'https://example.com/t/pl/p',
-      author_id: 'u',
-      author_username: 'ib',
-      author_display_name: 'IB',
-      message: `shortcuts seed ${tag} ${n}`,
-      posted_at: now,
       thread_root_id: null,
     },
     notes: '',
@@ -717,6 +714,15 @@ async function seedLastNieuwCards(page: Page, tag: string): Promise<[string, str
   });
   if (!resp.ok()) {
     throw new Error(`shortcuts seed import failed: ${resp.status()} ${await resp.text()}`);
+  }
+  const stub = await ensureCardContentStub(page);
+  for (const n of [1, 2]) {
+    stub.set(`e2e-shortcuts-${tag}-${n}`, {
+      message: `shortcuts seed ${tag} ${n}`,
+      author_display_name: 'IB',
+      channel_display_name: 'tc',
+      team_name: 't',
+    });
   }
   const firstId = await findCardIdBySourceId(page.request, `e2e-shortcuts-${tag}-1`);
   const secondId = await findCardIdBySourceId(page.request, `e2e-shortcuts-${tag}-2`);
@@ -910,13 +916,7 @@ async function seedLongNieuwCard(page: Page, tag: string, message: string): Prom
           post_id: `e2e-shortcuts-post-${tag}-1`,
           channel_id: 'ch1',
           channel_name: 'tc',
-          team_name: 't',
           permalink: 'https://example.com/t/pl/p',
-          author_id: 'u',
-          author_username: 'ib',
-          author_display_name: 'IB',
-          message,
-          posted_at: now,
           thread_root_id: null,
         },
         notes: '',
@@ -932,6 +932,13 @@ async function seedLongNieuwCard(page: Page, tag: string, message: string): Prom
   if (!resp.ok()) {
     throw new Error(`shortcuts seed import failed: ${resp.status()} ${await resp.text()}`);
   }
+  const stub = await ensureCardContentStub(page);
+  stub.set(`e2e-shortcuts-${tag}-1`, {
+    message,
+    author_display_name: 'IB',
+    channel_display_name: 'tc',
+    team_name: 't',
+  });
   return findCardIdBySourceId(page.request, `e2e-shortcuts-${tag}-1`);
 }
 

@@ -13,11 +13,19 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   stop the old pod before the new one boots, and take a database backup
   first - reading the converted columns afterwards requires the
   `WAGGLE_SECRET_KEY` the migration ran with.
+- A second migration then strips the message, author and attachments out of
+  `cards.source_data`. One-way by design: the downgrade cannot put them back.
 
 ### Under the hood
 
 - Message snapshots, notes and outgoing drafts are encrypted at rest:
   Fernet under two new HKDF domains, covered by `waggle rotate-keys`.
+- A card stores references only - post, channel and permalink. The message,
+  author and attachments come from Mattermost per request, so an edited post
+  no longer needs a resync and nothing of it sits in the database.
+- A card whose post Mattermost no longer has reads "Bericht is niet meer
+  beschikbaar in Mattermost" and keeps its status, planning and notes. If the
+  fetch itself fails, the list says so once, with "Opnieuw proberen".
 
 - Cache and log hardening: API responses default to
   no-store, attachments cache only as inline images for an hour, typed search

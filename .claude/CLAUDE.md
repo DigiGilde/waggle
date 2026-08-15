@@ -584,6 +584,11 @@ DB conventions:
   (`models/base.py`): Fernet under their own HKDF domains, bytea in SQL.
   Nothing can filter or compare on them server-side - every check on their
   contents runs in Python after load, and a new such check must too.
+- **Cards are refs-only.** `source_data` holds `post_id, channel_id,
+  channel_name, permalink, thread_root_id` (+ transient `auto_done_reason`);
+  message, author and attachments come live from
+  `POST /api/mm/cards/content`. Do not add display or content fields back to
+  the stored snapshot - that is the outbox display-snapshot's job only.
 - **A JSON column is `JSON` here, not `JSONB`.** Waggle reads every JSON column
   whole and parses it in Python; nothing filters or indexes on JSON contents in
   SQL. `json` wins on exactly that pattern. Measured on 50k rows of a

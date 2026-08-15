@@ -2,7 +2,8 @@ import { ref, computed, defineComponent, h } from 'vue';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
-import type { AccountStatusResponse, Card, MattermostSourceData } from '../../types/api';
+import type { AccountStatusResponse, Card, CardContent, MattermostSourceData } from '../../types/api';
+import type { CardContentLookup } from '../../api/cardContent';
 import {
   _resetCardActionBridgeForTests, runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack,
 } from '../../lib/cardActionBridge';
@@ -68,14 +69,44 @@ function makeSourceData(overrides: Partial<MattermostSourceData> = {}): Mattermo
     post_id: 'p1',
     channel_id: 'c1',
     channel_name: 'general',
-    team_name: 'team',
     permalink: 'https://mm.example.com/team/pl/p1',
-    author_username: 'sam',
-    author_display_name: 'Sam Example',
-    message: 'hello',
-    posted_at: '2026-04-27T00:00:00Z',
     thread_root_id: null,
     ...overrides,
+  };
+}
+
+function makeContent(overrides: Partial<CardContent> = {}): CardContent {
+  return {
+    post_id: 'p1',
+    message: 'hello',
+    author_id: '',
+    author_username: 'sam',
+    author_display_name: 'Sam Example',
+    author_avatar_version: 0,
+    channel_display_name: 'general',
+    channel_type: 'O',
+    team_name: 'team',
+    posted_at: '2026-04-27T00:00:00Z',
+    reply_count: 0,
+    attachments: [],
+    ...overrides,
+  };
+}
+
+/**
+ * Stands in for one useCardsContent() result. The default is the settled
+ * state - content for every card - so a test only says what is different.
+ */
+function makeLookup(
+  opts: { content?: CardContent | null; isLoading?: boolean; isError?: boolean } = {},
+): CardContentLookup {
+  const content = 'content' in opts ? opts.content : makeContent();
+  return {
+    content: () => content ?? undefined,
+    isMissing: () => content === null,
+    isLoading: opts.isLoading ?? false,
+    isError: opts.isError ?? false,
+    refetch: () => {},
   };
 }
 
@@ -119,11 +150,16 @@ function mkAccount(overrides: Partial<AccountStatusResponse> = {}): AccountStatu
   };
 }
 
-function mountRow(sd: MattermostSourceData, accountId: string | null = 'acc-1') {
+function mountRow(
+  sd: MattermostSourceData,
+  accountId: string | null = 'acc-1',
+  content: CardContent | null = makeContent(),
+) {
   return mount(CardRow, {
     props: {
       card: makeCard(sd, accountId),
       config: readingListCardRowConfig,
+      content: makeLookup({ content }),
       onOpen: () => {},
     },
   });
@@ -167,7 +203,7 @@ describe('CardRow reading-list avatar', () => {
   // browser the same bindings land on el.initials / el.name.
 
   it('passes the account-scoped avatar URL when both ids are present', () => {
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
+    const wrapper = mountRow(makeSourceData(), 'acc-1', makeContent({ author_id: 'u1' }));
     const avatar = wrapper.find('nldd-avatar');
     expect(avatar.exists()).toBe(true);
     expect(avatar.attributes('src')).toContain('/api/mm/avatar/u1');
@@ -175,24 +211,143 @@ describe('CardRow reading-list avatar', () => {
   });
 
   it('omits src when author_id is absent (seed data), leaving the initials', () => {
-    const wrapper = mountRow(makeSourceData({ author_id: undefined }));
+    const wrapper = mountRow(makeSourceData(), 'acc-1', makeContent({ author_id: '' }));
     const avatar = wrapper.find('nldd-avatar');
     expect(avatar.attributes('src')).toBeUndefined();
     expect(avatar.attributes('initials')).toBe('SE');
   });
 
   it('omits src when the card has no account_id', () => {
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), null);
+    const wrapper = mountRow(makeSourceData(), null, makeContent({ author_id: 'u1' }));
     const avatar = wrapper.find('nldd-avatar');
     expect(avatar.attributes('src')).toBeUndefined();
     expect(avatar.attributes('initials')).toBe('SE');
   });
 
   it('is decorative: the author name sits next to it as text', () => {
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
+    const wrapper = mountRow(makeSourceData(), 'acc-1', makeContent({ author_id: 'u1' }));
     const avatar = wrapper.find('nldd-avatar');
     expect(avatar.attributes('decorative')).toBeDefined();
     expect(wrapper.text()).toContain(avatar.attributes('name'));
+  });
+});
+
+// The message is fetched, so a row has three states, not one: waiting for the
+// content, showing it, and the post being gone from Mattermost.
+describe('CardRow content states', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  function mountWith(content: CardContent | null | undefined, config = inboxCardRowConfig) {
+    return mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config,
+        content: makeLookup({ content }),
+        onOpen: () => {},
+      },
+    });
+  }
+
+  it('renders the message from the content query', () => {
+    const wrapper = mountWith(makeContent({ message: 'uit Mattermost' }));
+    expect(wrapper.text()).toContain('uit Mattermost');
+    expect(wrapper.text()).not.toContain('Bericht laden');
+  });
+
+  it('shows a placeholder body, and no author, while the content is loading', () => {
+    const wrapper = mountWith(undefined);
+    expect(wrapper.text()).toContain('Bericht laden');
+    expect(wrapper.text()).not.toContain('Sam Example');
+    expect(wrapper.find('nldd-avatar').exists()).toBe(false);
+  });
+
+  it('tombstones a card whose post is gone from Mattermost', () => {
+    const wrapper = mountWith(null);
+    expect(wrapper.text()).toContain('Bericht is niet meer beschikbaar in Mattermost');
+    expect(wrapper.text()).not.toContain('Bericht laden');
+    // No author, no avatar: there is nobody to attribute it to any more.
+    expect(wrapper.find('nldd-avatar').exists()).toBe(false);
+  });
+
+  it('keeps the quick actions on a tombstone - the card is still yours to finish', () => {
+    const wrapper = mountWith(null);
+    const buttons = wrapper.findAll('nldd-icon-button');
+    expect(buttons.length).toBeGreaterThan(0);
+    expect(
+      buttons.some((b) => b.attributes('accessible-label') === 'Voltooi'),
+    ).toBe(true);
+  });
+
+  it('acts on a keyboard shortcut on a tombstone row too', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const patchMutate = vi.fn();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: patchMutate,
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: inboxCardRowConfig,
+        content: makeLookup({ content: null }),
+        onOpen: () => {},
+      },
+      attachTo: container,
+    });
+    (wrapper.find('[data-card-id="card-1"]').element as HTMLElement).focus();
+
+    expect(runAction('v')).toBe(true);
+    expect(patchMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'card-1', completed_at: expect.any(String) }),
+    );
+
+    wrapper.unmount();
+    _resetCardActionBridgeForTests();
+    _resetStatusToastForTests();
+    _resetToastsForTests();
+    document.body.innerHTML = '';
+  });
+
+  it('falls back to "onbekend" in the aria-label while the author is unknown', () => {
+    const loading = mountWith(undefined);
+    expect(loading.find('[data-card-id="card-1"]').attributes('aria-label'))
+      .toBe('Mattermost bericht van onbekend');
+
+    const settled = mountWith(makeContent({ author_display_name: 'Noor' }));
+    expect(settled.find('[data-card-id="card-1"]').attributes('aria-label'))
+      .toBe('Mattermost bericht van Noor');
+  });
+
+  it('tombstones the reading-list variant as well, without a "Meer lezen" toggle', () => {
+    const wrapper = mountWith(null, readingListCardRowConfig);
+    expect(wrapper.text()).toContain('Bericht is niet meer beschikbaar in Mattermost');
+    expect(wrapper.text()).not.toContain('Meer lezen');
   });
 });
 
@@ -227,6 +382,7 @@ describe('CardRow hint anchors', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
+        content: makeLookup(),
         config: readingListCardRowConfig,
         onOpen: () => {},
         actionsHintActive: true,
@@ -240,6 +396,7 @@ describe('CardRow hint anchors', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
+        content: makeLookup(),
         config: inboxCardRowConfig,
         onOpen: () => {},
         actionsHintActive: true,
@@ -253,6 +410,7 @@ describe('CardRow hint anchors', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
+        content: makeLookup(),
         config: readingListCardRowConfig,
         onOpen: () => {},
         rowHintActive: true,
@@ -266,6 +424,7 @@ describe('CardRow hint anchors', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
+        content: makeLookup(),
         config: readingListCardRowConfig,
         onOpen: () => {},
       },
@@ -304,7 +463,7 @@ describe('CardRow server badge', () => {
       isLoading: ref(false),
     } as unknown as ReturnType<typeof hooks.useAccounts>);
 
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-1');
+    const wrapper = mountRow(makeSourceData(), 'acc-1', makeContent({ author_id: 'u1' }));
     const crumb = wrapper.findComponent({ name: 'MmSourceBreadcrumb' });
     expect(crumb.exists()).toBe(true);
     // Stub declares no props, so the binding falls through as an attribute;
@@ -323,7 +482,7 @@ describe('CardRow server badge', () => {
       isLoading: ref(false),
     } as unknown as ReturnType<typeof hooks.useAccounts>);
 
-    const wrapper = mountRow(makeSourceData({ author_id: 'u1' }), 'acc-2');
+    const wrapper = mountRow(makeSourceData(), 'acc-2', makeContent({ author_id: 'u1' }));
     const crumb = wrapper.findComponent({ name: 'MmSourceBreadcrumb' });
     expect(crumb.attributes('server')).toBe('Privé');
   });
@@ -359,7 +518,7 @@ describe('CardRow note block (config.showNotes)', () => {
   it('renders the note text when config.showNotes is true and the card has a note (Notities overview)', () => {
     const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
     const wrapper = mount(CardRow, {
-      props: { card, config: notesCardRowConfig, onOpen: () => {} },
+      props: { card, config: notesCardRowConfig, content: makeLookup(), onOpen: () => {} },
     });
     expect(wrapper.text()).toContain('Even nakijken morgen');
     // The note is a headed block: the "Notitie" heading marks it off from
@@ -370,7 +529,7 @@ describe('CardRow note block (config.showNotes)', () => {
   it('renders no note text when the card has no note, even with config.showNotes true', () => {
     const card = { ...makeCard(makeSourceData()), notes: '' };
     const wrapper = mount(CardRow, {
-      props: { card, config: notesCardRowConfig, onOpen: () => {} },
+      props: { card, config: notesCardRowConfig, content: makeLookup(), onOpen: () => {} },
     });
     expect(wrapper.text()).not.toContain('Even nakijken morgen');
   });
@@ -378,7 +537,7 @@ describe('CardRow note block (config.showNotes)', () => {
   it('does not render the note when config.showNotes is false, even with a note present (reading list)', () => {
     const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
     const wrapper = mount(CardRow, {
-      props: { card, config: readingListCardRowConfig, onOpen: () => {} },
+      props: { card, config: readingListCardRowConfig, content: makeLookup(), onOpen: () => {} },
     });
     expect(wrapper.text()).not.toContain('Even nakijken morgen');
   });
@@ -386,7 +545,7 @@ describe('CardRow note block (config.showNotes)', () => {
   it('does not render the note when config.showNotes is false, even with a note present (inbox)', () => {
     const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
     const wrapper = mount(CardRow, {
-      props: { card, config: inboxCardRowConfig, onOpen: () => {} },
+      props: { card, config: inboxCardRowConfig, content: makeLookup(), onOpen: () => {} },
     });
     expect(wrapper.text()).not.toContain('Even nakijken morgen');
   });
@@ -440,7 +599,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const wrapper = mount(CardRow, {
-      props: { card, config, onOpen },
+      props: { card, config, content: makeLookup(), onOpen },
       attachTo: container,
     });
     const el = wrapper.find(`[data-card-id="${card.id}"]`).element as HTMLElement;
@@ -477,7 +636,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     mount(CardRow, {
-      props: { card, config: inboxCardRowConfig, onOpen: () => {} },
+      props: { card, config: inboxCardRowConfig, content: makeLookup(), onOpen: () => {} },
       attachTo: container,
     });
     // Deliberately not focused: mounting alone must not register a runner.
@@ -764,7 +923,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     const wrapper = mount(CardRow, {
-      props: { card, config, onOpen: () => {} },
+      props: { card, config, content: makeLookup(), onOpen: () => {} },
       attachTo: container,
     });
     const el = wrapper.find(`[data-card-id="${card.id}"]`).element as HTMLElement;
@@ -977,7 +1136,7 @@ describe('CardRow keyboard action bridge - focus advance', () => {
         return () => h(
           'div',
           { ref: container },
-          cards.map((c) => h(CardRow, { key: c.id, card: c, config, onOpen: () => {} })),
+          cards.map((c) => h(CardRow, { key: c.id, card: c, config, content: makeLookup(), onOpen: () => {} })),
         );
       },
     });

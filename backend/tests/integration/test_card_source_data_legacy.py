@@ -30,19 +30,40 @@ def _sync_shape() -> dict:
             update_at_ms=1_700_000_001_000,
         ),
         MMChannel(id="ch-1", name="dev", display_name="Dev", team_id="t-1", type="O"),
-        "team",
-        "sam",
-        "Sam",
         "https://chat.example/team/pl/post-abc",
-        1_600_000_000_000,
     )
 
 
-def _legacy_sync_shape() -> dict:
-    """What sync wrote before a2f2690 added author_avatar_version."""
-    data = _sync_shape()
-    del data["author_avatar_version"]
-    return data
+def _pre_refs_shape() -> dict:
+    """What sync wrote before the refs-only change: the whole post cached.
+
+    Written out rather than produced, because the code that produced it is
+    gone - and rows in this shape outlive it until the strip migration runs.
+    """
+    return _sync_shape() | {
+        "channel_display_name": "Dev",
+        "channel_type": "O",
+        "team_name": "team",
+        "author_id": "user-1",
+        "author_username": "sam",
+        "author_display_name": "Sam",
+        "author_avatar_version": 1_600_000_000_000,
+        "message": "hallo",
+        "posted_at": "2023-11-14T22:13:20+00:00",
+        "reply_count": 3,
+        "update_at_ms": 1_700_000_001_000,
+        "attachments": [
+            {
+                "id": "f1",
+                "name": "a.png",
+                "mime_type": "image/png",
+                "width": None,
+                "height": None,
+                "size": None,
+                "kind": "image",
+            }
+        ],
+    }
 
 
 def _dev_seed_shape() -> dict:
@@ -58,13 +79,13 @@ def _dev_seed_shape() -> dict:
 
 
 def _dm_shape() -> dict:
-    """A DM has no team, so team_name and permalink are empty, not absent."""
-    return _sync_shape() | {"team_name": "", "permalink": ""}
+    """A DM has no team, so the permalink is empty, not absent."""
+    return _sync_shape() | {"permalink": ""}
 
 
 SHAPES = {
     "sync": _sync_shape,
-    "sync_before_avatar_version": _legacy_sync_shape,
+    "before_refs_only": _pre_refs_shape,
     "dev_seed": _dev_seed_shape,
     "dm_without_team": _dm_shape,
     "imported_empty": dict,
@@ -110,9 +131,8 @@ async def test_legacy_source_data_reads_back(shape, session, user_id, logged_in_
     # Present values survive; absent ones are repaired, never dropped.
     for key, value in original.items():
         assert from_list[key] == value
-    assert isinstance(from_list["author_avatar_version"], int)
-    assert isinstance(from_list["reply_count"], int)
-    assert isinstance(from_list["attachments"], list)
+    for key in ("post_id", "channel_id", "channel_name", "permalink"):
+        assert isinstance(from_list[key], str)
 
 
 async def test_empty_source_data_gets_readable_defaults(session, user_id, logged_in_client) -> None:
@@ -120,37 +140,34 @@ async def test_empty_source_data_gets_readable_defaults(session, user_id, logged
     r = await logged_in_client.get(f"/api/cards/{card.id}")
     assert r.status_code == 200
     sd = r.json()["source_data"]
-    assert sd["author_avatar_version"] == 0
-    assert sd["reply_count"] == 0
-    assert sd["update_at_ms"] == 0
+    assert sd["post_id"] == ""
+    assert sd["channel_id"] == ""
+    assert sd["channel_name"] == ""
+    assert sd["permalink"] == ""
     assert sd["thread_root_id"] is None
     assert sd["auto_done_reason"] is None
-    assert sd["message"] == ""
-    assert sd["attachments"] == []
 
 
 async def test_unknown_keys_survive_the_round_trip(session, user_id, logged_in_client) -> None:
     card = await _seed(session, user_id, {"message": "hoi", "from_a_future_build": [1, 2]})
     r = await logged_in_client.get(f"/api/cards/{card.id}")
     assert r.status_code == 200
-    assert r.json()["source_data"]["from_a_future_build"] == [1, 2]
+    sd = r.json()["source_data"]
+    assert sd["from_a_future_build"] == [1, 2]
+    # `message` is one of these now: a key the schema dropped, not one it knows.
+    assert sd["message"] == "hoi"
 
 
-async def test_attachment_without_optional_metadata_reads_back(
+async def test_a_stored_attachment_list_reads_back_verbatim(
     session, user_id, logged_in_client
 ) -> None:
-    card = await _seed(
-        session,
-        user_id,
-        {"attachments": [{"id": "f1", "name": "a.bin", "mime_type": "application/octet-stream"}]},
-    )
+    """Nothing repairs these any more - the schema no longer models them, so
+    a row written before the strip comes back exactly as it went in."""
+    stored = [{"id": "f1", "name": "a.bin", "mime_type": "application/octet-stream"}]
+    card = await _seed(session, user_id, {"attachments": stored})
     r = await logged_in_client.get(f"/api/cards/{card.id}")
     assert r.status_code == 200
-    attachment = r.json()["source_data"]["attachments"][0]
-    assert attachment["width"] is None
-    assert attachment["height"] is None
-    assert attachment["size"] is None
-    assert attachment["kind"] == "other"
+    assert r.json()["source_data"]["attachments"] == stored
 
 
 def _bundle_with_source_data(source_data: dict) -> dict:
@@ -181,21 +198,23 @@ def _bundle_with_source_data(source_data: dict) -> dict:
     }
 
 
-async def test_import_of_a_legacy_bundle_stores_a_readable_card(
+async def test_import_of_a_pre_refs_bundle_stores_only_the_refs(
     session, user_id, logged_in_client
 ) -> None:
+    """A bundle exported before the strip carries the whole message. It still
+    parses (extra="allow"), but the import writes the schema's own fields only
+    - dumping the extras too would put the content straight back."""
     session.add(SettingsRow(user_id=user_id))
     await session.commit()
 
     r = await logged_in_client.post(
         "/api/me/import",
-        json={"mode": "merge", "bundle": _bundle_with_source_data(_legacy_sync_shape())},
+        json={"mode": "merge", "bundle": _bundle_with_source_data(_pre_refs_shape())},
     )
     assert r.status_code == 200
 
     stored = (await session.execute(select(Card))).scalars().one()
-    assert stored.source_data["author_avatar_version"] == 0
-    assert stored.source_data["post_id"] == "post-abc"
+    assert stored.source_data == _sync_shape() | {"auto_done_reason": None}
 
     listed = await logged_in_client.get("/api/cards")
     assert listed.status_code == 200
@@ -209,7 +228,7 @@ async def test_import_rejects_a_source_data_the_read_path_could_not_serialise(
 
     r = await logged_in_client.post(
         "/api/me/import",
-        json={"mode": "merge", "bundle": _bundle_with_source_data({"message": 123})},
+        json={"mode": "merge", "bundle": _bundle_with_source_data({"post_id": 123})},
     )
     assert r.status_code == 400
     assert (await session.execute(select(Card))).scalars().first() is None

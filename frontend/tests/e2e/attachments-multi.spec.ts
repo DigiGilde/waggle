@@ -1,6 +1,7 @@
 import { expect, test } from './fixtures/stack';
 
 import { MAX_VISIBLE_ATTACHMENTS } from '../../src/components/attachments/attachmentLimits';
+import { stubCardContent, type CardContentOverrides } from './fixtures/cardContent';
 import { login } from './fixtures/login';
 // Mirror the env var that playwright.config.ts uses; defaults to the same 18190.
 
@@ -54,10 +55,22 @@ function makePdfAttachments(n: number, prefix: string): AttachmentSeed[] {
   }));
 }
 
+// Message and attachments are served by the content endpoint now, so the seed
+// records them here and the route stub in beforeEach replays them per card.
+const CARD_CONTENT: Record<string, CardContentOverrides> = {};
+
 // opts.id is a human-readable label used to build source_id, not the bundle's
 // card id: CardRecord.id is a real uuid.UUID, so it is minted fresh here.
 function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: string }) {
   const now = new Date().toISOString();
+  CARD_CONTENT[`post-${opts.id}`] = {
+    message: opts.message,
+    author_display_name: 'Tester',
+    author_username: 'tester',
+    channel_display_name: 'General',
+    team_name: 'team1',
+    attachments: opts.attachments.map((a) => ({ ...a, kind: a.kind ?? 'other' })),
+  };
   return {
     id: crypto.randomUUID(),
     source: 'mattermost',
@@ -70,15 +83,8 @@ function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: st
       post_id: `post-${opts.id}`,
       channel_id: 'chan-1',
       channel_name: 'general',
-      channel_display_name: 'General',
-      team_name: 'team1',
       permalink: `https://mm.example/team1/pl/post-${opts.id}`,
-      author_username: 'tester',
-      author_display_name: 'Tester',
-      message: opts.message,
-      posted_at: now,
       thread_root_id: null,
-      attachments: opts.attachments,
     },
   };
 }
@@ -201,6 +207,8 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
   });
 
   test.beforeEach(async ({ page }) => {
+    // The messages and their attachments: no Mattermost server to fetch from.
+    await stubCardContent(page, CARD_CONTENT);
     // Mock file proxy so <img> elements resolve without a real MM server.
     await page.route('**/api/mm/file/**', (route) =>
       route.fulfill({ contentType: 'image/png', body: PNG_BUFFER }),

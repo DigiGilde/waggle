@@ -7,6 +7,7 @@ import type { Page } from '@playwright/test';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
 /**
@@ -40,13 +41,7 @@ async function seedCardAndOpenComposer(page: Page, tag: string, message = 'Een b
             post_id: `e2e-post-${tag}-` + process.pid,
             channel_id: 'ch1',
             channel_name: 'town-square',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/post-link',
-            author_id: 'u1',
-            author_username: 'poster',
-            author_display_name: 'Post Author',
-            message,
-            posted_at: now,
             thread_root_id: null,
           },
           notes: '',
@@ -61,6 +56,14 @@ async function seedCardAndOpenComposer(page: Page, tag: string, message = 'Een b
       },
     },
   };
+
+  const stub = await ensureCardContentStub(page);
+  stub.set(sourceId, {
+    message,
+    author_display_name: 'Sam Bakker',
+    channel_display_name: 'town-square',
+    team_name: 'team1',
+  });
 
   const tmpFile = path.join(os.tmpdir(), `waggle-e2e-${tag}-${process.pid}.json`);
   await fs.writeFile(tmpFile, JSON.stringify(bundle));

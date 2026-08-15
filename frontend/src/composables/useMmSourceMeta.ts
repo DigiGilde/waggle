@@ -1,11 +1,16 @@
 import { computed, type ComputedRef } from 'vue';
 
+import type { CardContentLookup } from '../api/cardContent';
 import { toMmUrl, type MmScheme } from '../lib/mmLinks';
-import type { Card, MattermostSourceData } from '../types/api';
+import type { Card, CardContent, MattermostSourceData } from '../types/api';
 
 export interface MmSourceMeta {
-  /** Raw typed source-data, for callers that need fields not surfaced here. */
+  /** Raw typed source-data (refs only), for callers that need the ids. */
   sd: MattermostSourceData;
+  /** Live message payload, or undefined while it loads / when it is gone. */
+  content: CardContent | undefined;
+  /** The post is gone from Mattermost: render a tombstone, keep the actions. */
+  isMissing: boolean;
   team: string | null;
   channel: string;
   isDm: boolean;
@@ -18,10 +23,10 @@ export interface MmSourceMeta {
 }
 
 /**
- * Single source of truth for "card.source_data -> display fields" mapping
- * shared between Focus (CardView) and Leeslijst (ReadingListRow). Both row
- * components used to derive these inline; centralising avoids the drift
- * we already saw between formatUntil/formatRelative implementations.
+ * Single source of truth for "one card -> display fields", shared between the
+ * inbox and reading-list rows. Refs (channel name, permalink, thread) come off
+ * the card; author, team and timestamp come from the content query, so they
+ * are empty until it lands.
  *
  * Pass getters so the result tracks reactive props/refs without callers
  * having to wrap them in computed() at the call site.
@@ -29,19 +34,24 @@ export interface MmSourceMeta {
 export function useMmSourceMeta(
   cardGetter: () => Card,
   schemeGetter: () => MmScheme,
+  lookupGetter: () => CardContentLookup,
 ): ComputedRef<MmSourceMeta> {
   return computed(() => {
-    const sd = cardGetter().source_data;
-    const isDm = sd.channel_type === 'D';
+    const card = cardGetter();
+    const sd = card.source_data;
+    const content = lookupGetter().content(card.id);
+    const isDm = content?.channel_type === 'D';
     return {
       sd,
-      team: sd.team_name || null,
-      channel: isDm ? `@${sd.author_username}` : `#${sd.channel_name}`,
+      content,
+      isMissing: lookupGetter().isMissing(card.id),
+      team: content?.team_name || null,
+      channel: isDm ? `@${content?.author_username ?? ''}` : `#${sd.channel_name}`,
       isDm,
       isThread: !!sd.thread_root_id,
-      author: sd.author_display_name || sd.author_username || '',
-      authorId: sd.author_id ?? null,
-      postedAt: sd.posted_at ?? null,
+      author: content?.author_display_name || content?.author_username || '',
+      authorId: content?.author_id || null,
+      postedAt: content?.posted_at || null,
       href: sd.permalink ? toMmUrl(sd.permalink, schemeGetter()) : null,
     };
   });

@@ -11,7 +11,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, h, ref } from 'vue';
 
-import type { Card, MattermostSourceData } from '../../types/api';
+import type { Card, CardContent, MattermostSourceData } from '../../types/api';
 import { _resetReplyFocusForTests, requestReplyFocus } from '../../stores/replyFocus';
 
 vi.mock('../../api/hooks', () => ({
@@ -23,6 +23,22 @@ vi.mock('../../api/hooks', () => ({
 vi.mock('../../api/mentions', () => ({
   useResolvedMentions: () => ({ data: { value: {} } }),
 }));
+// One content lookup for the whole suite: cards fill CONTENT before mounting,
+// so the modal renders as if the bulk query had already answered.
+const { CONTENT } = vi.hoisted(() => ({ CONTENT: new Map<string, unknown>() }));
+vi.mock('../../api/cardContent', async () => {
+  const { computed } = await import('vue');
+  return {
+    useCardsContent: () =>
+      computed(() => ({
+        content: (id: string) => CONTENT.get(id) ?? undefined,
+        isMissing: (id: string) => CONTENT.get(id) === null,
+        isLoading: false,
+        isError: false,
+        refetch: () => {},
+      })),
+  };
+});
 
 const { replyComposerFocus } = vi.hoisted(() => ({ replyComposerFocus: vi.fn() }));
 vi.mock('../composer/ReplyComposer.vue', () => ({
@@ -67,18 +83,36 @@ function makeSourceData(overrides: Partial<MattermostSourceData> = {}): Mattermo
     post_id: 'p1',
     channel_id: 'c1',
     channel_name: 'general',
-    team_name: 'team',
     permalink: 'https://mm.example.com/team/pl/p1',
-    author_username: 'sam',
-    author_display_name: 'Sam Example',
-    message: 'hello',
-    posted_at: '2026-04-27T00:00:00Z',
     thread_root_id: null,
     ...overrides,
   };
 }
 
-function makeCard(id: string, overrides: Partial<Card> = {}): Card {
+function makeContent(overrides: Partial<CardContent> = {}): CardContent {
+  return {
+    post_id: 'p1',
+    message: 'hello',
+    author_id: 'u1',
+    author_username: 'sam',
+    author_display_name: 'Sam Example',
+    author_avatar_version: 0,
+    channel_display_name: '',
+    channel_type: 'O',
+    team_name: 'team',
+    posted_at: '2026-04-27T00:00:00Z',
+    reply_count: 0,
+    attachments: [],
+    ...overrides,
+  };
+}
+
+function makeCard(
+  id: string,
+  overrides: Partial<Card> = {},
+  content: CardContent | null = makeContent(),
+): Card {
+  CONTENT.set(id, content);
   return {
     id,
     account_id: 'acc-1',

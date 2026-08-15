@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any, cast
 
 import httpx
@@ -48,7 +48,6 @@ async def purge_old_sync_logs(session: AsyncSession, retention_days: int) -> int
 class SyncResult:
     provider: str
     imported: int = 0
-    updated: int = 0
     auto_completed: int = 0
     cleanup_succeeded: int = 0
     cleanup_failed: int = 0
@@ -118,54 +117,20 @@ async def _end_log(
     await session.flush()
 
 
-def _mm_card_source_data(
-    post: MMPost,
-    channel: MMChannel,
-    team_name: str,
-    author_username: str,
-    author_display_name: str,
-    permalink: str,
-    author_avatar_version: int = 0,
-) -> dict[str, Any]:
-    posted_at_iso = datetime.fromtimestamp(post.create_at_ms / 1000, tz=UTC).isoformat()
-    attachments = [
-        {
-            "id": f.id,
-            "name": f.name,
-            "mime_type": f.mime_type,
-            "width": f.width,
-            "height": f.height,
-            "size": f.size,
-            "kind": f.kind,
-        }
-        for f in post.files
-    ]
+def _mm_card_source_data(post: MMPost, channel: MMChannel, permalink: str) -> dict[str, Any]:
+    """The refs a card stores: enough to route back to the post, no content.
+
+    Message, author, attachments and counts come from POST /api/mm/cards/content
+    on every read, so nothing here goes stale and none of it is at rest.
+    """
     return {
         "post_id": post.id,
         "channel_id": channel.id,
+        # The URL slug, not the display name: the frontend builds the
+        # open-in-Mattermost channel link from it.
         "channel_name": channel.name,
-        "channel_display_name": channel.display_name,
-        "channel_type": channel.type,
-        "team_name": team_name,
         "permalink": permalink,
-        "author_id": post.user_id,
-        "author_username": author_username,
-        "author_display_name": author_display_name,
-        # MM avatar version (last_picture_update ms). Used as `?v=` cache-bust
-        # on the avatar proxy. Absent on cards synced before this field; the
-        # frontend treats a missing value as no version (still a valid URL).
-        "author_avatar_version": author_avatar_version,
-        "message": post.message,
-        "posted_at": posted_at_iso,
         "thread_root_id": post.root_id,
-        # Number of thread replies; drives the UI's "show thread" affordance.
-        # 0 (or the field missing) means no thread. Populated on import;
-        # cards synced before this field existed get it on next resync.
-        "reply_count": post.reply_count,
-        # Last-edit timestamp (ms) copied from MM. Used to detect edits during
-        # subsequent sync cycles so we can refresh cached message content.
-        "update_at_ms": post.update_at_ms,
-        "attachments": attachments,
     }
 
 
@@ -224,23 +189,15 @@ async def sync_mattermost(
     q = select(Card).where(Card.account_id == account.id, Card.source == CardSource.MATTERMOST)
     existing_cards = {c.source_id: c for c in (await session.execute(q)).scalars().all()}
 
-    # Bulk-fetch every flagged post in a single call: new imports plus the
-    # overlap with existing cards (latter is used to detect edits via
-    # update_at - see the refresh loop below). One extra bulk call per sync
-    # cycle is acceptable; MM's /posts/ids happily swallows IDs we already
-    # know about.
+    # Bulk-fetch the new posts in a single call. A card that already exists is
+    # never fetched again: it stores refs only, and an edit changes none of
+    # them.
     new_ids = [pid for pid in flagged_ids if pid not in existing_cards]
-    refresh_candidate_ids = [
-        pid
-        for pid in flagged_ids
-        if pid in existing_cards and existing_cards[pid].completed_at is None
-    ]
-    fetch_ids = new_ids + refresh_candidate_ids
 
     posts_by_id: dict[str, MMPost] = {}
-    if fetch_ids:
+    if new_ids:
         try:
-            posts_by_id = await client.get_posts_bulk(fetch_ids)
+            posts_by_id = await client.get_posts_bulk(new_ids)
         except (MattermostError, httpx.HTTPError) as e:
             msg = _sanitize_error(e)
             result.errors.append(msg)
@@ -275,7 +232,6 @@ async def sync_mattermost(
             # DM/GM channels have no team; fall back to the user's default team.
             if not team_name:
                 team_name = await client.get_my_first_team_name()
-            author = await client.get_user_short(post.user_id)
         except Exception as e:  # noqa: BLE001 - one bad post must not stop the import loop
             msg = _sanitize_error(e)
             result.errors.append(msg)
@@ -290,57 +246,10 @@ async def sync_mattermost(
             source_id=post_id,
             track=CardTrack.INBOX,
             position=max_pos,
-            source_data=_mm_card_source_data(
-                post,
-                channel,
-                team_name,
-                author.username,
-                author.display_name,
-                permalink,
-                author.last_picture_update,
-            ),
+            source_data=_mm_card_source_data(post, channel, permalink),
         )
         session.add(card)
         result.imported += 1
-
-    # Refresh cached message content for existing cards whose MM post was
-    # edited since last sync. Compares post.update_at vs the stored
-    # source_data.update_at_ms. Missing stored value = legacy card imported
-    # before this field existed; treat as outdated so the next sync pulls
-    # fresh content once (subsequent syncs become no-ops again).
-    for pid in refresh_candidate_ids:
-        post = posts_by_id.get(pid)
-        if post is None:
-            continue
-        card = existing_cards[pid]
-        stored = (card.source_data or {}).get("update_at_ms")
-        if not isinstance(stored, int):
-            stored = 0
-        if post.update_at_ms <= stored:
-            continue
-        try:
-            channel = await client.get_channel(post.channel_id)
-            team_name = await client.get_team_name(channel.team_id)
-            if not team_name:
-                team_name = await client.get_my_first_team_name()
-            author = await client.get_user_short(post.user_id)
-        except Exception as e:  # noqa: BLE001 - one bad refresh must not stop the loop
-            msg = _sanitize_error(e)
-            result.errors.append(msg)
-            log.warning("mm_refresh_metadata_failed", post=pid, error=msg)
-            continue
-        permalink = client.build_permalink(team_name, pid)
-        card.source_data = _mm_card_source_data(
-            post,
-            channel,
-            team_name,
-            author.username,
-            author.display_name,
-            permalink,
-            author.last_picture_update,
-        )
-        card.updated_at = utcnow()
-        result.updated += 1
 
     # Auto-complete when a card drops out of flagged_set. Differentiate
     # "unsaved externally" from "post deleted in MM" by probing GET /posts/{id}
@@ -402,7 +311,7 @@ async def sync_mattermost(
         session,
         log_entry,
         imported=result.imported,
-        updated=result.auto_completed + result.updated,
+        updated=result.auto_completed,
     )
     return result
 
@@ -568,7 +477,6 @@ async def run_provider_sync(
             continue
         res = await sync_mattermost(session, account, secret_key)
         agg.imported += res.imported
-        agg.updated += res.updated
         agg.auto_completed += res.auto_completed
         agg.cleanup_succeeded += res.cleanup_succeeded
         agg.cleanup_failed += res.cleanup_failed

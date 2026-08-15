@@ -11,6 +11,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/stack';
 
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
 
 const ACCOUNTS_DELAY_MS = 1500;
@@ -38,13 +39,7 @@ async function seedInboxCard(page: Page) {
             post_id: `e2e-tour-post-${tag}`,
             channel_id: 'ch1',
             channel_name: 'tc',
-            team_name: 't',
             permalink: 'https://example.com/t/pl/p',
-            author_id: 'u',
-            author_username: 'tour',
-            author_display_name: 'Tour',
-            message: 'tour seed',
-            posted_at: now,
             thread_root_id: null,
           },
           notes: '',
@@ -61,6 +56,13 @@ async function seedInboxCard(page: Page) {
   if (!resp.ok()) {
     throw new Error(`tour seed import failed: ${resp.status()} ${await resp.text()}`);
   }
+  const stub = await ensureCardContentStub(page);
+  stub.set(`e2e-tour-src-${tag}`, {
+    message: 'tour seed',
+    author_display_name: 'Tour',
+    channel_display_name: 'tc',
+    team_name: 't',
+  });
 }
 
 const OTHER_HINTS = ['hint.token.v1', 'hint.retention.v1'];

@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures/stack';
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
 
 /**
@@ -25,13 +26,7 @@ async function seedInboxCards(page: import('@playwright/test').Page) {
       post_id: `e2e-inbox-post-${stage}-${tag}-${n}`,
       channel_id: 'ch1',
       channel_name: 'tc',
-      team_name: 't',
       permalink: 'https://example.com/t/pl/p',
-      author_id: 'u',
-      author_username: 'ib',
-      author_display_name: 'IB',
-      message: `inbox seed ${stage}`,
-      posted_at: now,
       thread_root_id: null,
     },
     notes: '',
@@ -52,6 +47,15 @@ async function seedInboxCards(page: import('@playwright/test').Page) {
   });
   if (!resp.ok()) {
     throw new Error(`inbox seed import failed: ${resp.status()} ${await resp.text()}`);
+  }
+  const stub = await ensureCardContentStub(page);
+  for (const [n, stage] of [[1, 'nieuw'], [2, 'doe-nu'], [3, 'voltooid']] as const) {
+    stub.set(`e2e-inbox-src-${stage}-${tag}-${n}`, {
+      message: `inbox seed ${stage}`,
+      author_display_name: 'IB',
+      channel_display_name: 'tc',
+      team_name: 't',
+    });
   }
 }
 

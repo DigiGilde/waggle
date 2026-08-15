@@ -6,9 +6,8 @@ integration suite:
 - early exits when account meta is missing or base_url is unsafe
 - token-invalid + generic exception paths in sync_mattermost
 - bulk-fetch failure error reporting
-- new-post import path including metadata-fetch failure
-- refresh path edge cases (missing post, non-int stored update_at, refresh
-  metadata fetch failure, first-team fallback when channel has no team)
+- new-post import path including metadata-fetch failure and the first-team
+  fallback when the channel has no team
 - auto-complete skip paths (already completed, cleanup status engaged)
 - token-invalid + generic error during the auto-complete probe
 - retry_cleanup short-circuits (account=None, missing meta, invalid base_url)
@@ -96,7 +95,6 @@ def _install_minimal_stubs(
     bulk_raises: BaseException | None = None,
     channel_team_id: str | None = "t1",
     metadata_raises: BaseException | None = None,
-    refresh_metadata_raises: BaseException | None = None,
     post_exists_raises: BaseException | None = None,
     unsave_raises: BaseException | None = None,
 ):
@@ -109,7 +107,6 @@ def _install_minimal_stubs(
     posts = posts or {}
     flagged_ids = flagged_ids or []
     post_exists_map = post_exists_map or {}
-    refresh_call_seen = {"new_done": False}
 
     async def fake_list_flagged(self, user_id):
         if list_flagged_raises is not None:
@@ -122,12 +119,8 @@ def _install_minimal_stubs(
         return {pid: posts[pid] for pid in post_ids if pid in posts}
 
     async def fake_get_channel(self, channel_id, ttl=3600.0):
-        # On the very first call (new posts loop) optionally raise; flag the
-        # state so the refresh loop can also use a separate raise hook.
-        if metadata_raises is not None and not refresh_call_seen["new_done"]:
+        if metadata_raises is not None:
             raise metadata_raises
-        if refresh_metadata_raises is not None and refresh_call_seen["new_done"]:
-            raise refresh_metadata_raises
         return mm_module.MMChannel(
             id=channel_id,
             name="dev",
@@ -141,12 +134,6 @@ def _install_minimal_stubs(
 
     async def fake_first_team(self, ttl=3600.0):
         return "fallback-team"
-
-    async def fake_user_short(self, user_id, ttl=3600.0):
-        # Mark "new posts loop done" once we have served at least one user
-        # lookup, so subsequent get_channel calls fall to the refresh hook.
-        refresh_call_seen["new_done"] = True
-        return mm_module.MMUserShort(id=user_id, username="u", display_name="User")
 
     async def fake_post_exists(self, post_id):
         if post_exists_raises is not None:
@@ -163,7 +150,6 @@ def _install_minimal_stubs(
     monkeypatch.setattr(mm_module.MattermostClient, "get_channel", fake_get_channel)
     monkeypatch.setattr(mm_module.MattermostClient, "get_team_name", fake_get_team_name)
     monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_name", fake_first_team)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_user_short", fake_user_short)
     monkeypatch.setattr(mm_module.MattermostClient, "post_exists", fake_post_exists)
     monkeypatch.setattr(mm_module.MattermostClient, "unsave_post", fake_unsave)
 
@@ -301,144 +287,6 @@ async def test_sync_mattermost_dm_channel_uses_first_team_fallback(
 
 
 # ---------------------------------------------------------------------------
-# sync_mattermost - refresh path edge cases
-# ---------------------------------------------------------------------------
-
-
-async def test_sync_mattermost_refresh_skips_when_post_missing_in_bulk(
-    session, user_id, monkeypatch
-) -> None:
-    """If the bulk fetch did not return a known card's post (rare race),
-    the refresh loop should silently continue."""
-    account = await _seed_account(session, user_id)
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-
-    # Pre-existing card that is still flagged.
-    card = Card(
-        user_id=account.user_id,
-        account_id=account.id,
-        source="mattermost",
-        source_id="p-known",
-        track="inbox",
-        position=100,
-        source_data={"update_at_ms": 1},
-    )
-    session.add(card)
-    await session.flush()
-
-    _install_minimal_stubs(
-        monkeypatch,
-        flagged_ids=["p-known"],
-        posts={},  # bulk returns empty
-    )
-
-    result = await sync_service.sync_mattermost(session, account, secret)
-
-    assert result.updated == 0
-
-
-async def test_sync_mattermost_refresh_with_legacy_card_no_update_at(
-    session, user_id, monkeypatch
-) -> None:
-    """Legacy card (stored update_at_ms missing/non-int) is treated as 0
-    so the very next sync refreshes its source_data."""
-    account = await _seed_account(session, user_id)
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-
-    card = Card(
-        user_id=account.user_id,
-        account_id=account.id,
-        source="mattermost",
-        source_id="p-legacy",
-        track="inbox",
-        position=100,
-        # No update_at_ms key, so stored becomes 0 via the non-int branch.
-        source_data={"message": "old"},
-    )
-    session.add(card)
-    await session.flush()
-
-    fresh_post = _mk_post("p-legacy", update_at_ms=42)
-    _install_minimal_stubs(
-        monkeypatch,
-        flagged_ids=["p-legacy"],
-        posts={"p-legacy": fresh_post},
-    )
-
-    result = await sync_service.sync_mattermost(session, account, secret)
-    await session.refresh(card)
-
-    assert result.updated == 1
-    assert card.source_data["update_at_ms"] == 42
-
-
-async def test_sync_mattermost_refresh_metadata_error_skips_card(
-    session, user_id, monkeypatch
-) -> None:
-    """If the metadata fetch fails for a refresh candidate the loop logs
-    a warning and continues, not updating the card."""
-    account = await _seed_account(session, user_id)
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-
-    card = Card(
-        user_id=account.user_id,
-        account_id=account.id,
-        source="mattermost",
-        source_id="p-refresh",
-        track="inbox",
-        position=100,
-        source_data={"update_at_ms": 1, "message": "old"},
-    )
-    session.add(card)
-    await session.flush()
-
-    fresh_post = _mk_post("p-refresh", update_at_ms=999)
-    _install_minimal_stubs(
-        monkeypatch,
-        flagged_ids=["p-refresh"],
-        posts={"p-refresh": fresh_post},
-        # The new-posts loop is a no-op (card already exists), so the very
-        # first get_channel call comes from the refresh loop. Trigger metadata
-        # raise on that call directly.
-        metadata_raises=RuntimeError("flap"),
-    )
-
-    result = await sync_service.sync_mattermost(session, account, secret)
-
-    assert result.updated == 0
-    assert "RuntimeError" in result.errors
-
-
-async def test_sync_mattermost_refresh_dm_uses_first_team(session, user_id, monkeypatch) -> None:
-    """The refresh loop's DM-fallback branch (line 283) when channel has no team."""
-    account = await _seed_account(session, user_id)
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-
-    card = Card(
-        user_id=account.user_id,
-        account_id=account.id,
-        source="mattermost",
-        source_id="p-dm-refresh",
-        track="inbox",
-        position=100,
-        source_data={"update_at_ms": 1},
-    )
-    session.add(card)
-    await session.flush()
-
-    fresh_post = _mk_post("p-dm-refresh", update_at_ms=2)
-    _install_minimal_stubs(
-        monkeypatch,
-        flagged_ids=["p-dm-refresh"],
-        posts={"p-dm-refresh": fresh_post},
-        channel_team_id="",  # DM-shaped channel
-    )
-
-    result = await sync_service.sync_mattermost(session, account, secret)
-    assert result.updated == 1
-
-
-# ---------------------------------------------------------------------------
 # sync_mattermost - auto-complete skip and probe branches
 # ---------------------------------------------------------------------------
 
@@ -456,7 +304,7 @@ async def test_sync_mattermost_skips_already_completed_card(session, user_id, mo
         track="inbox",
         position=100,
         completed_at=datetime.now(UTC),
-        source_data={"update_at_ms": 1},
+        source_data={},
     )
     session.add(completed)
     await session.flush()
@@ -482,7 +330,7 @@ async def test_sync_mattermost_skips_card_with_engaged_cleanup(
         track="inbox",
         position=100,
         cleanup_status="pending",
-        source_data={"update_at_ms": 1},
+        source_data={},
     )
     session.add(card)
     await session.flush()
@@ -506,7 +354,7 @@ async def test_sync_mattermost_post_exists_token_invalid_breaks_loop(
         source_id="p-test",
         track="inbox",
         position=100,
-        source_data={"update_at_ms": 1},
+        source_data={},
     )
     session.add(card)
     await session.flush()
@@ -538,7 +386,7 @@ async def test_sync_mattermost_post_exists_generic_error_defaults_to_present(
         source_id="p-flake",
         track="inbox",
         position=100,
-        source_data={"update_at_ms": 1},
+        source_data={},
     )
     session.add(card)
     await session.flush()
@@ -762,7 +610,6 @@ async def test_run_provider_sync_expired_account(session, user_id) -> None:
     # Multi-server: a present-but-expired server is skipped, not blocking.
     # No sync work happens and no error is raised for it.
     assert result.imported == 0
-    assert result.updated == 0
     assert result.auto_completed == 0
     assert result.errors == []
 
@@ -814,41 +661,6 @@ async def test_sync_mattermost_unsafe_base_url(session, user_id) -> None:
     result = await sync_service.sync_mattermost(session, account, secret)
     assert result.errors == ["base_url invalid"]
     assert result.imported == 0
-
-
-# ---------------------------------------------------------------------------
-# sync_mattermost - update_at unchanged: skip refresh continue branch (line 278)
-# ---------------------------------------------------------------------------
-
-
-async def test_sync_mattermost_refresh_skips_when_update_at_unchanged(
-    session, user_id, monkeypatch
-) -> None:
-    account = await _seed_account(session, user_id)
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-
-    card = Card(
-        user_id=account.user_id,
-        account_id=account.id,
-        source="mattermost",
-        source_id="p-stable",
-        track="inbox",
-        position=100,
-        source_data={"update_at_ms": 100, "message": "keep"},
-    )
-    session.add(card)
-    await session.flush()
-
-    # Post with the same update_at_ms triggers the early-continue path.
-    same_post = _mk_post("p-stable", update_at_ms=100)
-    _install_minimal_stubs(
-        monkeypatch,
-        flagged_ids=["p-stable"],
-        posts={"p-stable": same_post},
-    )
-
-    result = await sync_service.sync_mattermost(session, account, secret)
-    assert result.updated == 0
 
 
 # ---------------------------------------------------------------------------

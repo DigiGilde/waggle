@@ -91,8 +91,9 @@ class Card(Base):
     cleanup_scheduled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # Encrypted at rest (waggle-cardcontent-v1): message snapshot + user notes
-    # are content, and a DB dump or backup must not read as plaintext.
+    # Encrypted at rest (waggle-cardcontent-v1): notes are content outright,
+    # and the refs still name a channel and a post - a DB dump or backup must
+    # not read as plaintext.
     source_data: Mapped[dict[str, Any]] = mapped_column(
         EncryptedJSON(CARD_CONTENT_DOMAIN), nullable=False, default=dict
     )

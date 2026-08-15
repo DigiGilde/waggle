@@ -204,7 +204,6 @@ async def trigger_provider_sync(user_id: uuid.UUID, provider: str) -> None:
                 user_id=user_id,
                 provider=provider,
                 imported=result.imported,
-                updated=result.updated,
             )
         except Exception as e:
             log.exception("manual_sync_failed", user_id=user_id, provider=provider, error=str(e))

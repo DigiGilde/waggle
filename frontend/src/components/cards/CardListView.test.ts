@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CardListView from './CardListView.vue';
 import { inboxCardListConfig } from './cardListConfig';
+import type { CardContentLookup } from '../../api/cardContent';
 import type { Card } from '../../types/api';
 import { resetSectionCollapseState } from '../../stores/sectionCollapseState';
 
@@ -48,7 +49,7 @@ vi.mock('../sections/SortableSection.vue', () => ({
 vi.mock('./CardRow.vue', () => ({
   default: {
     name: 'CardRow',
-    props: ['card', 'config', 'onOpen', 'posInSet', 'setSize', 'actionsHintActive', 'rowHintActive'],
+    props: ['card', 'config', 'content', 'onOpen', 'posInSet', 'setSize', 'actionsHintActive', 'rowHintActive'],
     emits: ['actionsHintClose', 'rowHintClose'],
     template: '<div />',
   },
@@ -61,6 +62,16 @@ vi.mock('../scheduling/ProblemsSection.vue', () => ({
 vi.mock('../topnav/SearchRow.vue', () => ({
   default: { name: 'SearchRow', template: '<div />' },
 }));
+
+// Settled content lookup: this suite is about sectioning and hints, not about
+// what a row does while its message is in flight.
+const lookup: CardContentLookup = {
+  content: () => undefined,
+  isMissing: () => false,
+  isLoading: false,
+  isError: false,
+  refetch: () => {},
+};
 
 function makeCard(overrides: Partial<Card> = {}): Card {
   return {
@@ -81,7 +92,7 @@ function makeCard(overrides: Partial<Card> = {}): Card {
     cleanup_last_error: null,
     cleanup_last_attempt_at: null,
     cleanup_scheduled_at: null,
-    source_data: {},
+    source_data: { post_id: 'post-1', channel_id: 'ch-1', channel_name: 'algemeen', permalink: '' },
     notes: '',
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
@@ -107,6 +118,7 @@ describe('CardListView tour hint', () => {
       props: {
         cards: [makeCard()],
         contextCards: [],
+        content: lookup,
         config: inboxCardListConfig,
         sectionHintActive: true,
       },
@@ -119,6 +131,7 @@ describe('CardListView tour hint', () => {
       props: {
         cards: [makeCard()],
         contextCards: [],
+        content: lookup,
         config: inboxCardListConfig,
         sectionHintActive: false,
       },
@@ -135,6 +148,7 @@ describe('CardListView tour hint', () => {
       props: {
         cards: [card],
         contextCards: [],
+        content: lookup,
         config: inboxCardListConfig,
         sectionHintActive: true,
       },
@@ -150,6 +164,7 @@ describe('CardListView tour hint', () => {
       props: {
         cards: [makeCard({ started_at: '2026-01-01T00:00:00Z' })],
         contextCards: [],
+        content: lookup,
         config: inboxCardListConfig,
         actionsHintActive: true,
       },

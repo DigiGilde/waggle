@@ -838,6 +838,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/cards/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cards Content
+         * @description Live content for up to 200 of the caller's cards, in one round trip
+         *     per linked server: bulk posts, bulk author names, channel names (cached
+         *     an hour in-process). A post Mattermost no longer returns puts its card
+         *     in `missing`. Nothing is stored. Rate limit: 60/minute.
+         */
+        post: operations["cards_content_api_mm_cards_content_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/cards/{card_id}/mention-candidates": {
         parameters: {
             query?: never;
@@ -1636,7 +1659,7 @@ export interface components {
         CancellationReason: "cancelled_by_user" | "thread_changed" | "token_expired" | "mm_failure" | "schedule_expired_during_import";
         /**
          * CardAttachment
-         * @description One file on the Mattermost post, as snapshotted into source_data.
+         * @description One file on a Mattermost post, as served by the card-content endpoint.
          */
         CardAttachment: {
             /** Height */
@@ -1673,6 +1696,80 @@ export interface components {
          * @enum {string}
          */
         CardCleanupStatus: "not_applicable" | "pending" | "running" | "succeeded" | "failed";
+        /** CardContent */
+        CardContent: {
+            /**
+             * Attachments
+             * @default []
+             */
+            attachments: components["schemas"]["CardAttachment"][];
+            /**
+             * Author Avatar Version
+             * @default 0
+             */
+            author_avatar_version: number;
+            /**
+             * Author Display Name
+             * @default
+             */
+            author_display_name: string;
+            /**
+             * Author Id
+             * @default
+             */
+            author_id: string;
+            /**
+             * Author Username
+             * @default
+             */
+            author_username: string;
+            /**
+             * Channel Display Name
+             * @default
+             */
+            channel_display_name: string;
+            /**
+             * Channel Type
+             * @default
+             */
+            channel_type: string;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Post Id */
+            post_id: string;
+            /**
+             * Posted At
+             * @default
+             */
+            posted_at: string;
+            /**
+             * Reply Count
+             * @default 0
+             */
+            reply_count: number;
+            /**
+             * Team Name
+             * @default
+             */
+            team_name: string;
+        };
+        /** CardContentRequest */
+        CardContentRequest: {
+            /** Card Ids */
+            card_ids: string[];
+        };
+        /** CardContentResponse */
+        CardContentResponse: {
+            /** Items */
+            items?: {
+                [key: string]: components["schemas"]["CardContent"];
+            };
+            /** Missing */
+            missing?: string[];
+        };
         /** CardCounts */
         CardCounts: {
             /** Added */
@@ -1752,48 +1849,22 @@ export interface components {
         CardSource: "mattermost";
         /**
          * CardSourceData
-         * @description The Mattermost payload cached on a card.
+         * @description The Mattermost refs a card stores: routing ids, no content.
+         *
+         *     Message, author and attachments are served live by POST /api/mm/cards/content
+         *     and never stored, so this model carries only what points back at the post.
          *
          *     Every field is optional with a default, and extras are kept. Rows synced
          *     before a field existed, and bundles that omit one, must still read back:
          *     a missing value is repaired to the default rather than rejected, because
          *     CardRead validates inside a list comprehension with no ValidationError
-         *     handler behind it. extra="allow" is also required by auto_done_reason,
-         *     which sync writes and card_service pops.
+         *     handler behind it. extra="allow" is what lets a row written before the
+         *     content was stripped still serialise, and auto_done_reason relies on it
+         *     too - sync writes it, card_service pops it.
          */
         CardSourceData: {
-            /**
-             * Attachments
-             * @default []
-             */
-            attachments: components["schemas"]["CardAttachment"][];
-            /**
-             * Author Avatar Version
-             * @default 0
-             */
-            author_avatar_version: number;
-            /**
-             * Author Display Name
-             * @default
-             */
-            author_display_name: string;
-            /**
-             * Author Id
-             * @default
-             */
-            author_id: string;
-            /**
-             * Author Username
-             * @default
-             */
-            author_username: string;
             /** Auto Done Reason */
             auto_done_reason?: string | null;
-            /**
-             * Channel Display Name
-             * @default
-             */
-            channel_display_name: string;
             /**
              * Channel Id
              * @default
@@ -1805,16 +1876,6 @@ export interface components {
              */
             channel_name: string;
             /**
-             * Channel Type
-             * @default
-             */
-            channel_type: string;
-            /**
-             * Message
-             * @default
-             */
-            message: string;
-            /**
              * Permalink
              * @default
              */
@@ -1824,28 +1885,8 @@ export interface components {
              * @default
              */
             post_id: string;
-            /**
-             * Posted At
-             * @default
-             */
-            posted_at: string;
-            /**
-             * Reply Count
-             * @default 0
-             */
-            reply_count: number;
-            /**
-             * Team Name
-             * @default
-             */
-            team_name: string;
             /** Thread Root Id */
             thread_root_id?: string | null;
-            /**
-             * Update At Ms
-             * @default 0
-             */
-            update_at_ms: number;
         } & {
             [key: string]: unknown;
         };
@@ -2671,6 +2712,9 @@ export type BodyUploadOutgoingFileApiOutgoingFilesPost = components['schemas']['
 export type CancellationReason = components['schemas']['CancellationReason'];
 export type CardAttachment = components['schemas']['CardAttachment'];
 export type CardCleanupStatus = components['schemas']['CardCleanupStatus'];
+export type CardContent = components['schemas']['CardContent'];
+export type CardContentRequest = components['schemas']['CardContentRequest'];
+export type CardContentResponse = components['schemas']['CardContentResponse'];
 export type CardCounts = components['schemas']['CardCounts'];
 export type CardList = components['schemas']['CardList'];
 export type CardPatch = components['schemas']['CardPatch'];
@@ -4032,6 +4076,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cards_content_api_mm_cards_content_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                waggle_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CardContentRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardContentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

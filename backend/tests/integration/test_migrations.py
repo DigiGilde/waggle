@@ -44,6 +44,8 @@ _BEFORE_TEXT_AND_JSON = "cfd9907438fe"
 _TEXT_AND_JSON = "555e7b0d2c46"
 _ENUM_CHECKS = "bbb61972ff62"
 _BEFORE_AT_REST = "8b41c07ad2e6"
+_AT_REST = "e5a9c31d7f02"
+_REFS_ONLY = "98aee9976b23"
 
 
 def _with_database(url: str, name: str) -> str:
@@ -1231,7 +1233,11 @@ def test_content_columns_are_bytea(migration_url):
 
 def test_at_rest_encryption_converts_existing_rows(migration_url):
     """Upgrading through the at-rest revision encrypts what is already there:
-    the stored bytes carry no plaintext, and the app's own keys read them back."""
+    the stored bytes carry no plaintext, and the app's own keys read them back.
+
+    Explicit target, not "head": the next revision strips the very message
+    this one is asserted to have encrypted.
+    """
     from waggle.crypto import CARD_CONTENT_DOMAIN, OUTGOING_CONTENT_DOMAIN, fernet_for_domain
 
     command.upgrade(_alembic_config(), _BEFORE_AT_REST)
@@ -1258,7 +1264,7 @@ def test_at_rest_encryption_converts_existing_rows(migration_url):
             await engine.dispose()
 
     asyncio.run(_seed())
-    command.upgrade(_alembic_config(), "head")
+    command.upgrade(_alembic_config(), _AT_REST)
 
     async def _read_raw() -> tuple[bytes, bytes, bytes]:
         engine = _migration_engine(migration_url)
@@ -1282,6 +1288,78 @@ def test_at_rest_encryption_converts_existing_rows(migration_url):
     assert json.loads(card_f.decrypt(sd)) == {"message": "zeer geheim bericht"}
     assert card_f.decrypt(notes).decode() == "privénotitie"
     assert out_f.decrypt(content).decode() == "concept met inhoud"
+
+
+def test_the_refs_only_revision_strips_content_and_keeps_the_refs(migration_url):
+    """cards.source_data is decrypted, filtered and re-encrypted in place.
+
+    Both sides of the upgrade are ciphertext, so nothing but a decrypt shows
+    whether the filter ran at all. The stripped content is unrecoverable by
+    design - a revision that drops a ref key instead would be too, which is
+    why the surviving values are asserted and not only the surviving keys.
+
+    Explicit target, not "head": this test is about this revision.
+    """
+    from waggle.crypto import CARD_CONTENT_DOMAIN, fernet_for_domain
+
+    cfg = _alembic_config()
+    command.upgrade(cfg, _AT_REST)
+
+    now = datetime.now(UTC)
+    refs = {
+        "post_id": "p-refs",
+        "channel_id": "c-1",
+        "channel_name": "dev",
+        "permalink": "https://mm.example/team/pl/p-refs",
+        "thread_root_id": "root-1",
+        "auto_done_reason": "externally_unsaved",
+    }
+    content = {
+        "channel_display_name": "Dev",
+        "channel_type": "O",
+        "team_name": "team",
+        "author_id": "u-1",
+        "author_username": "sam",
+        "author_display_name": "Sam",
+        "author_avatar_version": 17,
+        "message": "zeer geheim bericht",
+        "posted_at": "2026-01-01T00:00:00+00:00",
+        "reply_count": 3,
+        "update_at_ms": 1_700_000_000_000,
+        "attachments": [{"id": "f1", "name": "a.png"}],
+    }
+
+    async def _seed() -> None:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                users, accounts, cards, _outgoing = _seed_tables()
+                await conn.execute(sa.insert(users).values(_user_row("u-refs", now)))
+                await conn.execute(sa.insert(accounts).values(_account_row("refs", now)))
+                card = _card_row("card-refs", "u-refs", "acc-refs", now)
+                card["source_data"] = _enc_card_json(refs | content)
+                card["notes"] = _enc_card_text("mijn notitie blijft")
+                await conn.execute(sa.insert(cards).values(card))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_seed())
+    command.upgrade(cfg, _REFS_ONLY)
+
+    async def _read_raw() -> tuple[bytes, bytes]:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                sd, notes = (await conn.execute(text("SELECT source_data, notes FROM cards"))).one()
+                return bytes(sd), bytes(notes)
+        finally:
+            await engine.dispose()
+
+    sd, notes = asyncio.run(_read_raw())
+    fernet = fernet_for_domain(CARD_CONTENT_DOMAIN, os.environ["WAGGLE_SECRET_KEY"])
+
+    assert json.loads(fernet.decrypt(sd)) == refs
+    assert fernet.decrypt(notes).decode() == "mijn notitie blijft", "notes are not touched"
 
 
 def test_cleanup_undo_state_is_json(migration_url):

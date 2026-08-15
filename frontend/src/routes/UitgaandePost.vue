@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent } from 'vue';
 
 import { useCards, useReadingList } from '../api/hooks';
+import { useCardsContent } from '../api/cardContent';
 import { useCancelScheduled, useOutbox, useSaveDraft, useSendNow } from '../api/outgoingPosts';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
@@ -38,6 +39,16 @@ const cardsById = computed(() => {
   for (const c of readingList.data.value?.items ?? []) m.set(c.id, c);
   return m;
 });
+
+// Only the cards these rows actually show context for - an outbox of 200 rows
+// on 3 cards is 3 ids, not 200.
+const cardContent = useCardsContent(computed(() => [
+  ...new Set(
+    (outbox.data.value?.items ?? [])
+      .map((p) => p.card_id)
+      .filter((id): id is string => !!id && cardsById.value.has(id)),
+  ),
+]));
 
 interface OutboxSection {
   key: string;
@@ -214,6 +225,7 @@ function handleEdit(post: ScheduledPost): void {
             <QueuedRow
               :post="post"
               :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
+              :card-content="post.card_id ? cardContent.content(post.card_id) : null"
               :state-tag="post.state === 'cancelled'"
               :restore-state="restoreState(post.id)"
               @cancel="cancel.mutate(post.id)"

@@ -11,6 +11,7 @@ import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
 test('a resolved @-mention opens a profile card; unknown literal; @here recognizable', async ({
@@ -42,15 +43,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
             post_id: 'e2e-post-mrender-' + process.pid,
             channel_id: 'ch1',
             channel_name: 'town-square',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/post-mrender',
-            author_id: 'u1',
-            author_username: 'poster',
-            author_display_name: 'Post Author',
-            // @alice at the start (boundary `^`), an unknown user that must
-            // stay literal, and @here (recognizable but non-interactive).
-            message: '@alice hoi! cc @ghost en @here',
-            posted_at: now,
             thread_root_id: null,
           },
           notes: '',
@@ -68,6 +61,18 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
 
   const tmpFile = path.join(os.tmpdir(), `waggle-e2e-mrender-${process.pid}.json`);
   await fs.writeFile(tmpFile, JSON.stringify(bundle));
+
+  // The message the mentions live in: @alice at the start (boundary `^`), an
+  // unknown user that must stay literal, and @here (recognizable but
+  // non-interactive).
+  await stubCardContent(page, {
+    [sourceId]: {
+      message: '@alice hoi! cc @ghost en @here',
+      author_display_name: 'Sam Bakker',
+      channel_display_name: 'town-square',
+      team_name: 'team1',
+    },
+  });
 
   // Stub the channel-scoped resolution endpoint: alice is a channel member,
   // ghost is not (absent from the map -> stays literal).

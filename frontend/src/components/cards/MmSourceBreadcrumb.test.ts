@@ -1,23 +1,36 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
-import type { MattermostSourceData } from '../../types/api';
+import type { CardContent, MattermostSourceData } from '../../types/api';
 import MmSourceBreadcrumb from './MmSourceBreadcrumb.vue';
 
-// Minimal MattermostSourceData stub.
+// The refs the card stores.
 function mkSd(overrides: Partial<MattermostSourceData> = {}): MattermostSourceData {
   return {
     post_id: 'p1',
     channel_id: 'c1',
     channel_name: 'general',
-    team_name: 'myteam',
     permalink: 'https://mm.example.com/myteam/pl/post123',
+    thread_root_id: null,
+    ...overrides,
+  };
+}
+
+// The labels the content query supplies.
+function mkContent(overrides: Partial<CardContent> = {}): CardContent {
+  return {
+    post_id: 'p1',
+    message: 'hello',
     author_id: 'u1',
     author_username: 'alice',
     author_display_name: 'Alice',
-    message: 'hello',
+    author_avatar_version: 0,
+    channel_display_name: '',
+    channel_type: 'O',
+    team_name: 'myteam',
     posted_at: '2026-01-01T00:00:00Z',
-    thread_root_id: null,
+    reply_count: 0,
+    attachments: [],
     ...overrides,
   };
 }
@@ -25,7 +38,11 @@ function mkSd(overrides: Partial<MattermostSourceData> = {}): MattermostSourceDa
 describe('MmSourceBreadcrumb', () => {
   it('renders @username without anchors for DM channels', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: { sd: mkSd({ channel_type: 'D', author_username: 'bob' }), scheme: 'mattermost' },
+      props: {
+        sd: mkSd(),
+        content: mkContent({ channel_type: 'D', author_username: 'bob' }),
+        scheme: 'mattermost',
+      },
     });
     expect(wrapper.text()).toContain('@bob');
     expect(wrapper.findAll('a')).toHaveLength(0);
@@ -33,7 +50,7 @@ describe('MmSourceBreadcrumb', () => {
 
   it('renders team and channel links with mattermost:// hrefs when scheme is mattermost', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: { sd: mkSd(), scheme: 'mattermost' },
+      props: { sd: mkSd(), content: mkContent(), scheme: 'mattermost' },
     });
     const links = wrapper.findAll('a');
     expect(links.length).toBeGreaterThanOrEqual(2);
@@ -44,7 +61,7 @@ describe('MmSourceBreadcrumb', () => {
 
   it('renders team and channel links with https:// hrefs when scheme is https', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: { sd: mkSd(), scheme: 'https' },
+      props: { sd: mkSd(), content: mkContent(), scheme: 'https' },
     });
     const links = wrapper.findAll('a');
     expect(links.length).toBeGreaterThanOrEqual(2);
@@ -55,14 +72,18 @@ describe('MmSourceBreadcrumb', () => {
 
   it('renders thread crumb when thread_root_id is set', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: { sd: mkSd({ thread_root_id: 'root-post-1' }), scheme: 'mattermost' },
+      props: {
+        sd: mkSd({ thread_root_id: 'root-post-1' }),
+        content: mkContent(),
+        scheme: 'mattermost',
+      },
     });
     expect(wrapper.text()).toContain('thread');
   });
 
   it('does not render thread crumb when thread_root_id is null', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: { sd: mkSd({ thread_root_id: null }), scheme: 'mattermost' },
+      props: { sd: mkSd({ thread_root_id: null }), content: mkContent(), scheme: 'mattermost' },
     });
     expect(wrapper.text()).not.toContain('thread');
   });
@@ -70,7 +91,8 @@ describe('MmSourceBreadcrumb', () => {
   it('shows channel_display_name when available (no # prefix)', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: {
-        sd: mkSd({ channel_display_name: 'General Channel', channel_name: 'general' }),
+        sd: mkSd({ channel_name: 'general' }),
+        content: mkContent({ channel_display_name: 'General Channel' }),
         scheme: 'mattermost',
       },
     });
@@ -78,24 +100,25 @@ describe('MmSourceBreadcrumb', () => {
     expect(wrapper.text()).not.toContain('#general');
   });
 
-  it('falls back to #channel_name when channel_display_name is missing', () => {
+  it('falls back to #channel_name when channel_display_name is empty string', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: {
-        sd: mkSd({ channel_display_name: undefined, channel_name: 'general' }),
+        sd: mkSd({ channel_name: 'general' }),
+        content: mkContent({ channel_display_name: '' }),
         scheme: 'mattermost',
       },
     });
     expect(wrapper.text()).toContain('#general');
   });
 
-  it('falls back to #channel_name when channel_display_name is empty string', () => {
+  // The card knows its channel slug before the content query answers, so the
+  // crumb is never blank while a list loads.
+  it('shows the channel from the card refs while the content is still loading', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: {
-        sd: mkSd({ channel_display_name: '', channel_name: 'general' }),
-        scheme: 'mattermost',
-      },
+      props: { sd: mkSd({ channel_name: 'general' }), content: null, scheme: 'https' },
     });
     expect(wrapper.text()).toContain('#general');
+    expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
   });
 
   // Narrow-screen collapse: the leading levels (server, team) move behind a
@@ -104,7 +127,8 @@ describe('MmSourceBreadcrumb', () => {
   it('renders a collapse trigger that opens the leading levels in a menu', async () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: {
-        sd: mkSd({ team_name: 'myteam', channel_display_name: 'General' }),
+        sd: mkSd(),
+        content: mkContent({ team_name: 'myteam', channel_display_name: 'General' }),
         scheme: 'https',
         server: 'Server A',
         serverUrl: 'https://a.example.com',
@@ -128,7 +152,11 @@ describe('MmSourceBreadcrumb', () => {
 
   it('has no collapse trigger for DM channels', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
-      props: { sd: mkSd({ channel_type: 'D', author_username: 'bob' }), scheme: 'https' },
+      props: {
+        sd: mkSd(),
+        content: mkContent({ channel_type: 'D', author_username: 'bob' }),
+        scheme: 'https',
+      },
     });
     expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
   });

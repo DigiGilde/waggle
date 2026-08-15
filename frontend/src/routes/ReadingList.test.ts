@@ -17,6 +17,20 @@ vi.mock('../api/mentions', () => ({
   prefetchMentionsForCards: vi.fn(),
 }));
 
+vi.mock('../api/cardContent', async () => {
+  const { computed } = await import('vue');
+  return {
+    useCardsContent: () =>
+      computed(() => ({
+        content: () => undefined,
+        isMissing: () => false,
+        isLoading: false,
+        isError: false,
+        refetch: () => {},
+      })),
+  };
+});
+
 vi.mock('../composables/useSelectedCard', () => ({
   useSelectedCard: vi.fn(() => ({
     selectedId: ref(null),
@@ -37,7 +51,7 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {
     name: 'CardListView',
-    props: ['cards', 'config'],
+    props: ['cards', 'content', 'config'],
     emits: ['openCard'],
     template: '<div />',
   },

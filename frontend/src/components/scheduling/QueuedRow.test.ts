@@ -3,7 +3,7 @@ import type { VueWrapper } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import QueuedRow from './QueuedRow.vue';
-import type { ScheduledPost } from '../../types/api';
+import type { Card, CardContent, ScheduledPost } from '../../types/api';
 
 function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
   return {
@@ -29,6 +29,56 @@ function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
     last_attempt_at: null,
     created_at: '2026-04-27T00:00:00Z',
     updated_at: '2026-04-27T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeCard(overrides: Partial<Card> = {}): Card {
+  return {
+    id: 'card-1',
+    account_id: 'acc-1',
+    source: 'mattermost',
+    source_id: 'p1',
+    track: 'inbox',
+    position: 100,
+    started_at: null,
+    completed_at: null,
+    bubble_up_at: null,
+    is_bubbled: false,
+    viewed_at: null,
+    cleanup_status: 'not_applicable',
+    cleanup_attempts: 0,
+    cleanup_last_error: null,
+    cleanup_last_attempt_at: null,
+    cleanup_scheduled_at: null,
+    source_data: {
+      post_id: 'p1',
+      channel_id: 'c1',
+      channel_name: 'town-square',
+      permalink: 'https://mm.example.com/team/pl/p1',
+      thread_root_id: null,
+    },
+    notes: '',
+    created_at: '2026-04-27T00:00:00Z',
+    updated_at: '2026-04-27T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeContent(overrides: Partial<CardContent> = {}): CardContent {
+  return {
+    post_id: 'p1',
+    message: 'De oorspronkelijke vraag',
+    author_id: 'u1',
+    author_username: 'sam',
+    author_display_name: 'Sam Example',
+    author_avatar_version: 0,
+    channel_display_name: 'Town Square',
+    channel_type: 'O',
+    team_name: 'team',
+    posted_at: '2026-04-27T00:00:00Z',
+    reply_count: 0,
+    attachments: [],
     ...overrides,
   };
 }
@@ -108,6 +158,62 @@ describe('QueuedRow retry button (Opnieuw)', () => {
       props: { post: makePost({ state: 'failed' }), card: null },
     });
     expect(labelledBtn(wrapper, 'Opnieuw')).toBeDefined();
+  });
+});
+
+// Thread context (channel, author, the original message) is fetched per card
+// now; the channel slug is the one piece the card itself still carries.
+describe('QueuedRow card context', () => {
+  it('renders channel, author and the original message from the content', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: makeCard(), cardContent: makeContent() },
+    });
+    expect(wrapper.text()).toContain('# Town Square');
+    expect(wrapper.text()).toContain('Sam Example');
+    expect(wrapper.text()).toContain('De oorspronkelijke vraag');
+    expect(wrapper.text()).not.toContain('Open kaart');
+  });
+
+  it('falls back to the channel slug on the card while the content loads', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: makeCard(), cardContent: null },
+    });
+    expect(wrapper.text()).toContain('# town-square');
+    expect(wrapper.text()).not.toContain('Sam Example');
+  });
+
+  it('drops the author chip for a DM, where the channel label is already the name', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost(),
+        card: makeCard(),
+        cardContent: makeContent({ channel_type: 'D', author_username: 'noor' }),
+      },
+    });
+    expect(wrapper.text()).toContain('@noor');
+    expect(wrapper.text()).not.toContain('Sam Example');
+  });
+
+  it('hands the content attachments to the preview', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost(),
+        card: makeCard(),
+        cardContent: makeContent({
+          attachments: [
+            { id: 'f1', name: 'notulen.pdf', mime_type: 'application/pdf', kind: 'pdf' },
+          ],
+        }),
+      },
+    });
+    expect(wrapper.text()).toContain('notulen.pdf');
+  });
+
+  it('degrades to the plain open button for a card it has no content for at all', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: null, cardContent: null },
+    });
+    expect(wrapper.text()).toContain('Open kaart');
   });
 });
 

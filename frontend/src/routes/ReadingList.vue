@@ -2,7 +2,10 @@
 import { defineAsyncComponent, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
+import { computed } from 'vue';
+
 import { useReadingList } from '../api/hooks';
+import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
@@ -19,13 +22,15 @@ const CardDetailsModal = defineAsyncComponent(
 
 const { data, isLoading } = useReadingList();
 
-// Warm the @-mention cache per channel when the list arrives, so rows
-// paint already-resolved (no per-card delay/reflow).
+const cardContent = useCardsContent(computed(() => (data.value?.items ?? []).map((c) => c.id)));
+
+// Warm the @-mention cache per channel once the messages arrive (they carry
+// the @-tokens), so rows paint already-resolved (no per-card delay/reflow).
 const qc = useQueryClient();
 watch(
-  () => data.value?.items,
-  (items) => {
-    if (items && items.length) prefetchMentionsForCards(qc, items);
+  [() => data.value?.items, cardContent] as const,
+  ([items, lookup]) => {
+    if (items && items.length) prefetchMentionsForCards(qc, items, lookup.content);
   },
   { immediate: true },
 );
@@ -52,6 +57,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
     <CardListView
       v-else
       :cards="data?.items ?? []"
+      :content="cardContent"
       :config="readingListCardListConfig"
       @open-card="openCard"
     />

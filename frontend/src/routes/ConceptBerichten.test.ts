@@ -6,7 +6,7 @@ import { DISCARD_UNDO_WINDOW_MS, discardKeyFor } from '../lib/delayedDiscard';
 import { _resetPendingDraftsForTests } from '../lib/pendingDrafts';
 import { toastBus, useToastList } from '../components/toast';
 import { useComposer } from '../stores/composer';
-import type { Draft } from '../types/api';
+import type { Card, CardContent, Draft } from '../types/api';
 
 vi.mock('../components/topnav/TopNav.vue', () => ({
   default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
@@ -29,10 +29,33 @@ vi.mock('../composables/useSelectedCard', () => ({
 
 vi.mock('../api/hooks', () => ({
   useAccounts: vi.fn(() => ({ data: ref({ accounts: [] }), isLoading: ref(false) })),
-  useCards: vi.fn(() => ({ data: ref({ items: [], total: 0, has_more: false }), isLoading: ref(false) })),
+  useCards: vi.fn(() => ({ data: cardsData, isLoading: ref(false) })),
   useReadingList: vi.fn(() => ({ data: ref({ items: [], total: 0, has_more: false }), isLoading: ref(false) })),
   useSettings: vi.fn(() => ({ data: ref({ open_links_in_desktop_app: false }), isLoading: ref(false) })),
 }));
+
+// The original message a reply-concept quotes is fetched per card; tests fill
+// CONTENT for the cards they care about.
+const { CONTENT } = vi.hoisted(() => ({ CONTENT: new Map<string, unknown>() }));
+vi.mock('../api/cardContent', async () => {
+  const { computed } = await import('vue');
+  return {
+    useCardsContent: () =>
+      computed(() => ({
+        content: (id: string) => CONTENT.get(id) ?? undefined,
+        isMissing: (id: string) => CONTENT.get(id) === null,
+        isLoading: false,
+        isError: false,
+        refetch: () => {},
+      })),
+  };
+});
+
+const cardsData = ref<{ items: Card[]; total: number; has_more: boolean }>({
+  items: [],
+  total: 0,
+  has_more: false,
+});
 
 const deleteCardDraftMutateAsync = vi.fn();
 const deleteNewMessageDraftMutateAsync = vi.fn();
@@ -155,5 +178,81 @@ describe('ConceptBerichten discard', () => {
     await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS * 2);
     await flushPromises();
     expect(deleteCardDraftMutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+function makeCard(overrides: Partial<Card> = {}): Card {
+  return {
+    id: 'card-1',
+    account_id: 'acc-1',
+    source: 'mattermost',
+    source_id: 'p1',
+    track: 'inbox',
+    position: 100,
+    started_at: null,
+    completed_at: null,
+    bubble_up_at: null,
+    is_bubbled: false,
+    viewed_at: null,
+    cleanup_status: 'not_applicable',
+    cleanup_attempts: 0,
+    cleanup_last_error: null,
+    cleanup_last_attempt_at: null,
+    cleanup_scheduled_at: null,
+    source_data: {
+      post_id: 'p1',
+      channel_id: 'c1',
+      channel_name: 'town-square',
+      permalink: 'https://mm.example.com/team/pl/p1',
+      thread_root_id: null,
+    },
+    notes: '',
+    created_at: '2026-04-27T00:00:00Z',
+    updated_at: '2026-04-27T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function makeContent(overrides: Partial<CardContent> = {}): CardContent {
+  return {
+    post_id: 'p1',
+    message: 'De oorspronkelijke vraag',
+    author_id: 'u1',
+    author_username: 'sam',
+    author_display_name: 'Sam Example',
+    author_avatar_version: 0,
+    channel_display_name: 'Town Square',
+    channel_type: 'O',
+    team_name: 'team',
+    posted_at: '2026-04-27T00:00:00Z',
+    reply_count: 0,
+    attachments: [],
+    ...overrides,
+  };
+}
+
+describe('ConceptBerichten reply context', () => {
+  beforeEach(() => {
+    _resetPendingDraftsForTests();
+    toastBus.clear();
+    CONTENT.clear();
+    cardsData.value = { items: [makeCard()], total: 1, has_more: false };
+    draftsData.value = { items: [cardDraft] };
+  });
+
+  it('quotes the original message and its author once the content lands', () => {
+    CONTENT.set('card-1', makeContent());
+    const wrapper = mount(ConceptBerichten);
+
+    expect(wrapper.text()).toContain('De oorspronkelijke vraag');
+    expect(wrapper.text()).toContain('Sam Example');
+    expect(wrapper.find('[aria-label="Concept voor bericht van Sam Example"]').exists()).toBe(true);
+  });
+
+  it('still shows the concept itself while the original message is loading', () => {
+    const wrapper = mount(ConceptBerichten);
+
+    expect(wrapper.text()).toContain('Antwoord-tekst');
+    expect(wrapper.text()).not.toContain('De oorspronkelijke vraag');
   });
 });

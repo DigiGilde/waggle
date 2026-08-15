@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent } from 'vue';
 
 import { useAccounts, useCards, useReadingList, useSettings } from '../api/hooks';
+import { useCardsContent } from '../api/cardContent';
 import { useDeleteDraft, useDeleteNewMessageDraft, useDrafts } from '../api/outgoingPosts';
 import CardShell from '../components/cards/CardShell.vue';
 import MmSourceBreadcrumb from '../components/cards/MmSourceBreadcrumb.vue';
@@ -20,7 +21,7 @@ import { mmSchemeFor } from '../lib/mmLinks';
 import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
 import { useComposer } from '../stores/composer';
-import type { Card, Draft, MattermostSourceData } from '../types/api';
+import type { Card, CardContent, Draft, MattermostSourceData } from '../types/api';
 
 // See Inbox.vue: modal is async-loaded so CodeMirror stays out of the
 // eagerly-loaded shared chunk.
@@ -49,12 +50,22 @@ const cardsById = computed(() => {
 
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
 
+// Only the cards these concepts reply to; a new-message concept has none.
+const cardContent = useCardsContent(computed(() => [
+  ...new Set(
+    (drafts.data.value?.items ?? [])
+      .map((d) => d.card_id)
+      .filter((id): id is string => !!id && cardsById.value.has(id)),
+  ),
+]));
+
 interface DraftRow {
   draft: Draft;
   key: string;
   isNewMessage: boolean;
   targetLabel: string;
   sd: MattermostSourceData | null;
+  content: CardContent | null;
   server: ServerCrumb | null;
   author: string | null;
   originalHtml: string | null;
@@ -81,23 +92,25 @@ const rows = computed<DraftRow[]>(() =>
     const isNewMessage = draft.card_id === null;
     const card = draft.card_id ? cardsById.value.get(draft.card_id) ?? null : null;
     const sd = card?.source === 'mattermost' ? card.source_data : null;
+    const content = card ? cardContent.value.content(card.id) ?? null : null;
     return {
       draft,
       key: draft.id,
       isNewMessage,
       targetLabel: isNewMessage ? targetLabelFor(draft) : '',
       sd,
+      content,
       server: card ? serverCrumbFor(accounts.data.value?.accounts ?? [], card) : null,
       // For DMs the breadcrumb already reads "@username"; an author chip
       // would repeat it.
       author:
-        sd && sd.channel_type !== 'D'
-          ? sd.author_display_name || sd.author_username || null
+        content && content.channel_type !== 'D'
+          ? content.author_display_name || content.author_username || null
           : null,
       // Same bounded render as QueuedRow: the slice keeps DOMPurify's
       // parse-cost bounded; visual truncation to 2 lines lives in CSS.
-      originalHtml: sd?.message
-        ? renderSafeMarkdown(sd.message.slice(0, 500), undefined, card?.account_id)
+      originalHtml: content?.message
+        ? renderSafeMarkdown(content.message.slice(0, 500), undefined, card?.account_id)
         : null,
     };
   }),
@@ -179,6 +192,7 @@ function discardRow(r: DraftRow): void {
           <span :class="$style.crumb">
             <MmSourceBreadcrumb
               :sd="r.sd"
+              :content="r.content"
               :scheme="scheme"
               :server="r.server?.label"
               :server-url="r.server?.url"

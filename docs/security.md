@@ -319,13 +319,18 @@ Source: `backend/waggle/services/cleanup_runner.py:run_orphan_file_sweep_once`.
 
 ## Content at rest
 
-`cards.source_data` (the message snapshot), `cards.notes` and
-`outgoing_posts.content` are Fernet-encrypted application-side under their own
-HKDF domains (`waggle-cardcontent-v1`, `waggle-outgoing-v1`), stored as bytea.
-A database dump, backup or SQL-injection read yields ciphertext for message
-content, notes and unsent drafts. The trade: SQL cannot filter on these
-columns, so the note filter and the retention sweep's note check run in
-Python after load - which they already did.
+Message content does not rest in Waggle at all: a card stores references
+only (post id, channel, permalink), and the message, author and attachments
+are fetched from Mattermost per request through `POST /api/mm/cards/content`
+- the same pass-through stance as the thread and channel panels, `no-store`
+included. What the database still holds - the reference blob in
+`cards.source_data`, `cards.notes` and `outgoing_posts.content` - is
+Fernet-encrypted application-side under its own HKDF domain
+(`waggle-cardcontent-v1`, `waggle-outgoing-v1`), stored as bytea. A database
+dump, backup or SQL-injection read therefore yields no message text, no
+notes and no unsent drafts. The trade: SQL cannot filter on these columns,
+so the note filter and the retention sweep's note check run in Python after
+load - which they already did.
 
 Source: `backend/waggle/models/base.py` (`EncryptedJSON`/`EncryptedText`) +
 the model columns in `models/card.py` and `models/outgoing_post.py`.

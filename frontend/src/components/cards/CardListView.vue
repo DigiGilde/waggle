@@ -2,6 +2,7 @@
 import { computed, h, ref, watch } from 'vue';
 
 import { usePatchCard } from '../../api/hooks';
+import type { CardContentLookup } from '../../api/cardContent';
 import { useScheduledPosts } from '../../api/outgoingPosts';
 import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
 import { useSectionReorder } from '../../composables/useSectionReorder';
@@ -10,6 +11,7 @@ import type { Card } from '../../types/api';
 import ProblemsSection from '../scheduling/ProblemsSection.vue';
 import SearchRow from '../topnav/SearchRow.vue';
 import SortableSection from '../sections/SortableSection.vue';
+import CardContentError from './CardContentError.vue';
 import CardRow from './CardRow.vue';
 import {
   cardMatchesQuery,
@@ -22,6 +24,8 @@ const props = defineProps<{
   cards: Card[];
   /** Extra cards used only for ProblemsSection context lookup (inbox only). */
   contextCards?: Card[];
+  /** Live message payload for every card on this page (see api/cardContent). */
+  content: CardContentLookup;
   config: CardListViewConfig;
   /** Server-side total for a `countFromTotal` section (e.g. capped Voltooid). */
   completedTotal?: number;
@@ -79,7 +83,7 @@ watch(query, (q) => {
 
 const partitioned = computed(() => {
   const filtered = query.value
-    ? props.cards.filter((c) => cardMatchesQuery(c, query.value))
+    ? props.cards.filter((c) => cardMatchesQuery(c, query.value, props.content.content(c.id)))
     : props.cards;
   return props.config.buildSections(filtered, Date.now());
 });
@@ -188,6 +192,7 @@ function renderCard(sectionCards: Card[]) {
     return h(CardRow, {
       card,
       config: props.config.rowConfig,
+      content: props.content,
       onOpen: () => emit('openCard', id),
       posInSet,
       setSize,
@@ -210,12 +215,15 @@ function renderCard(sectionCards: Card[]) {
     />
 
     <div :class="['page-column', $style.body]" ref="bodyRef">
+      <CardContentError :content="content" />
+
       <!-- Always-first: problems section -->
       <template v-for="sectionDef in config.sections" :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind">
         <template v-if="sectionDef.kind === 'problems'">
           <ProblemsSection
             :posts="problemPosts"
             :cards-by-id="cardsById"
+            :content="content"
             @open-card="emit('openCard', $event)"
           />
         </template>

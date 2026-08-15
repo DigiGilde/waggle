@@ -529,3 +529,20 @@ async def test_a_neighbour_root_serves_its_own_small_thread() -> None:
 async def test_the_saved_anchor_never_carries_a_reply_count() -> None:
     anchor = await _client().get_post(_FOREIGN_ANCHOR)
     assert anchor["reply_count"] == 0
+
+
+async def test_bulk_posts_channel_and_team_serve_the_content_endpoint() -> None:
+    """Refs-only cards fetch content through get_posts_bulk + get_channel +
+    get_team_name; the preview mock must answer all three in memory."""
+    client = _client()
+    posts = await client.get_posts_bulk(["dev-post-1", "dev-post-2"])
+    assert set(posts) == {"dev-post-1", "dev-post-2"}
+    post = posts["dev-post-1"]
+    assert post.message
+    assert post.channel_id
+
+    channel = await client.get_channel(post.channel_id)
+    assert channel is not None
+    assert channel.display_name
+
+    assert await client.get_team_name(channel.team_id)

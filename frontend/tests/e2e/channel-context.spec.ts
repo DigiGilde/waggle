@@ -7,6 +7,7 @@
  */
 import type { Locator, Page } from '@playwright/test';
 
+import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 import { expect, test } from './fixtures/stack';
 
@@ -100,17 +101,9 @@ test('een bericht zonder thread toont de omringende berichten en laadt eerdere b
             post_id: postId,
             channel_id: 'ch1',
             channel_name: 'ontwikkeling',
-            channel_display_name: 'ontwikkeling',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/' + postId,
-            author_id: 'u-2',
-            author_username: 'sam',
-            author_display_name: 'Sam Bakker',
-            message: 'akkoord, dan doen we het zo',
-            posted_at: now,
             thread_root_id: null,
             // No thread: this is what makes the context toggle appear.
-            reply_count: 0,
           },
           notes: '',
           created_at: now,
@@ -124,6 +117,18 @@ test('een bericht zonder thread toont de omringende berichten en laadt eerdere b
       },
     },
   };
+  await stubCardContent(page, {
+    [sourceId]: {
+      message: 'akkoord, dan doen we het zo',
+      author_display_name: 'Sam Bakker',
+      author_username: 'sam',
+      author_id: 'u-2',
+      channel_display_name: 'ontwikkeling',
+      team_name: 'team1',
+      reply_count: 0,
+    },
+  });
+
   const imp = await page.context().request.post('/api/me/import', {
     data: { mode: 'merge', bundle },
   });
@@ -309,16 +314,8 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
             post_id: threadedPostId,
             channel_id: 'ch1',
             channel_name: 'ontwikkeling',
-            channel_display_name: 'ontwikkeling',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/' + threadedPostId,
-            author_id: 'u-2',
-            author_username: 'sam',
-            author_display_name: 'Sam Bakker',
-            message: 'de vraag zelf',
-            posted_at: now,
             thread_root_id: null,
-            reply_count: 2,
           },
           notes: '',
           created_at: now,
@@ -332,6 +329,18 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
       },
     },
   };
+  await stubCardContent(page, {
+    [threadedSourceId]: {
+      message: 'de vraag zelf',
+      author_display_name: 'Sam Bakker',
+      author_username: 'sam',
+      author_id: 'u-2',
+      channel_display_name: 'ontwikkeling',
+      team_name: 'team1',
+      reply_count: 2,
+    },
+  });
+
   const imp = await page.context().request.post('/api/me/import', {
     data: { mode: 'merge', bundle },
   });

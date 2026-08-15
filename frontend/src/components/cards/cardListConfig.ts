@@ -1,4 +1,4 @@
-import type { Card, ScheduledPost } from '../../types/api';
+import type { Card, CardContent, ScheduledPost } from '../../types/api';
 import type { PatchCardArgs } from '../../api/hooks';
 import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { INBOX_SECTION_DEFAULTS } from '../../lib/inboxSections';
@@ -7,17 +7,25 @@ import { INBOX_SECTION_DEFAULTS } from '../../lib/inboxSections';
 // Shared card-matching predicate (identical for inbox and reading-list)
 // ---------------------------------------------------------------------------
 
-export function cardMatchesQuery(card: Card, q: string): boolean {
+/**
+ * Message, author and channel label come from the content query, which may not
+ * have landed yet; the channel name and the notes live on the card itself, so
+ * those two keep matching while it does.
+ */
+export function cardMatchesQuery(
+  card: Card,
+  q: string,
+  content: CardContent | undefined,
+): boolean {
   if (!q) return true;
   const needle = q.toLowerCase();
-  const sd = card.source_data;
   return [
-    sd.message ?? '',
-    sd.author_display_name ?? '',
-    sd.author_username ?? '',
-    sd.channel_name ?? '',
-    sd.channel_display_name ?? '',
-    sd.team_name ?? '',
+    content?.message ?? '',
+    content?.author_display_name ?? '',
+    content?.author_username ?? '',
+    content?.channel_display_name ?? '',
+    content?.team_name ?? '',
+    card.source_data.channel_name ?? '',
     card.notes ?? '',
   ].some((s) => s.toLowerCase().includes(needle));
 }

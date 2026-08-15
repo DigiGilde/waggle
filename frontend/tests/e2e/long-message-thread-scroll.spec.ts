@@ -6,6 +6,7 @@
 import type { Locator } from '@playwright/test';
 
 import { expect, test } from './fixtures/stack';
+import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
 /**
@@ -182,15 +183,8 @@ test('long root message keeps the thread scrollable and readable', async ({ page
             post_id: postId,
             channel_id: 'ch1',
             channel_name: 'town-square',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/' + postId,
-            author_id: 'u1',
-            author_username: 'longposter',
-            author_display_name: 'Lange Poster',
-            message: 'Lange thread - open om te lezen.',
-            posted_at: now,
             thread_root_id: null,
-            reply_count: 2,
           },
           notes: '',
           created_at: now,
@@ -208,6 +202,17 @@ test('long root message keeps the thread scrollable and readable', async ({ page
     data: { mode: 'merge', bundle },
   });
   if (!imp.ok()) throw new Error(`seed import failed: ${imp.status()} ${await imp.text()}`);
+
+  // reply_count drives the thread toggle this test opens.
+  await stubCardContent(page, {
+    [sourceId]: {
+      message: 'Lange thread - open om te lezen.',
+      author_display_name: 'Lange Poster',
+      channel_display_name: 'ontwikkeling',
+      team_name: 'team1',
+      reply_count: 2,
+    },
+  });
 
   const dbCardId = await findCardIdBySourceId(page.context().request, sourceId);
   await page.goto('/leeslijst');

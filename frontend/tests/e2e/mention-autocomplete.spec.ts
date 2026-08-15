@@ -12,6 +12,7 @@ import { expect, test } from './fixtures/stack';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
+import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
 test('@ in reply-composer opens a channel-scoped dropdown and inserts @username', async ({
@@ -43,13 +44,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
             post_id: 'e2e-post-mention-' + process.pid,
             channel_id: 'ch1',
             channel_name: 'town-square',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/post-mention',
-            author_id: 'u1',
-            author_username: 'poster',
-            author_display_name: 'Post Author',
-            message: 'Een bericht om op te reageren.',
-            posted_at: now,
             thread_root_id: null,
           },
           notes: '',
@@ -67,6 +62,15 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
 
   const tmpFile = path.join(os.tmpdir(), `waggle-e2e-mention-${process.pid}.json`);
   await fs.writeFile(tmpFile, JSON.stringify(bundle));
+
+  await stubCardContent(page, {
+    [sourceId]: {
+      message: 'Waar reageer ik op?',
+      author_display_name: 'Sam Bakker',
+      channel_display_name: 'town-square',
+      team_name: 'team1',
+    },
+  });
 
   // Stub the channel-scoped mention-candidates endpoint.
   await page.route('**/api/mm/cards/*/mention-candidates*', async (route) => {

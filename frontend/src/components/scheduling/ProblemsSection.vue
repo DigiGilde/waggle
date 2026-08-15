@@ -11,6 +11,7 @@
 <script setup lang="ts">
 
 import { useCancelScheduled, useSaveDraft, useSendNow, useWipeDone } from '../../api/outgoingPosts';
+import type { CardContentLookup } from '../../api/cardContent';
 import { useRestoreConcept } from '../../composables/useRestoreConcept';
 import type { ScheduledPost } from '../../types/api';
 import type { Card } from '../../types/api';
@@ -20,6 +21,8 @@ export interface ProblemsSectionProps {
   /** Failed + cancelled posts. Already filtered by caller. */
   posts: ScheduledPost[];
   cardsById: Map<string, Card>;
+  /** Content for the cards those posts reply to (see api/cardContent). */
+  content: CardContentLookup;
 }
 
 const _props = defineProps<ProblemsSectionProps>();
@@ -82,6 +85,7 @@ function handleRetry(post: ScheduledPost) {
         <QueuedRow
           :post="p"
           :card="cardsById.get(p.card_id ?? '') ?? null"
+          :card-content="p.card_id ? content.content(p.card_id) : null"
           :restore-state="restoreState(p.id)"
           @cancel="cancel.mutate(p.id)"
           @send-now="sendNow.mutate(p.id)"

@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import type { Card } from '../../types/api';
+import type { CardContentLookup } from '../../api/cardContent';
 import type { CardActionKeySpec } from '../../lib/cardActionBridge';
 import { registerCardActionRunner, unregisterCardActionRunner } from '../../lib/cardActionBridge';
 import { requestReplyFocus } from '../../stores/replyFocus';
@@ -36,6 +37,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const props = defineProps<{
   card: Card;
   config: CardRowConfig;
+  /** Live message payload for the page's cards; required, because a row that
+   *  never gets one renders as a placeholder forever. */
+  content: CardContentLookup;
   onOpen: () => void;
   subKind?: 'main' | 'bubble';
   isDragging?: boolean;
@@ -66,12 +70,14 @@ const {
 } = useImageLightbox();
 
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
-const meta = useMmSourceMeta(() => props.card, () => scheme.value);
+const meta = useMmSourceMeta(() => props.card, () => scheme.value, () => props.content);
 const sd = computed(() => meta.value.sd);
+const cardContent = computed(() => meta.value.content);
+const message = computed(() => cardContent.value?.message ?? '');
 const mentions = useMessageMentions({
   cardId: () => props.card.id,
   channelId: () => sd.value.channel_id,
-  texts: () => [sd.value.message],
+  texts: () => [message.value],
   permalink: () => sd.value.permalink,
   scheme: () => scheme.value,
 });
@@ -397,7 +403,9 @@ function measureClamp() {
 }
 
 onMounted(() => measureClamp());
-watch([() => props.card.id, () => props.card.source_data, expanded], () => measureClamp());
+// flush: 'post' - the body has to be in the DOM before it can be measured, and
+// the message arrives after the row first paints.
+watch([() => props.card.id, message, expanded], () => measureClamp(), { flush: 'post' });
 
 function toggleExpanded(e: Event) {
   e.stopPropagation();
@@ -454,6 +462,7 @@ const isDimmed = computed(() => {
         <span :class="$style.sourceLabel">
           <MmSourceBreadcrumb
             :sd="sd"
+            :content="cardContent"
             :scheme="scheme"
             :server="serverBadge?.label"
             :server-url="serverBadge?.url"
@@ -511,29 +520,36 @@ const isDimmed = computed(() => {
       </header>
 
       <div :class="$style.metaRow">
-        <nldd-avatar
-          size="20"
-          :src="meta.authorId && card.account_id
-            ? `/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
-            : undefined"
-          :name="sd.author_display_name || sd.author_username"
-          :initials="initials(sd.author_display_name || sd.author_username)"
-          decorative
-        />
-        <span :class="$style.author">{{ sd.author_display_name || sd.author_username }}</span>
-        <span :class="$style.separator" aria-hidden="true">·</span>
-        <span :class="$style.muted">{{ formatRelative(sd.posted_at) }}</span>
+        <template v-if="cardContent">
+          <nldd-avatar
+            size="20"
+            :src="meta.authorId && card.account_id
+              ? `/api/mm/avatar/${meta.authorId}?v=${cardContent.author_avatar_version ?? ''}&account_id=${card.account_id}`
+              : undefined"
+            :name="meta.author"
+            :initials="initials(meta.author)"
+            decorative
+          />
+          <span :class="$style.author">{{ meta.author }}</span>
+          <span :class="$style.separator" aria-hidden="true">·</span>
+        </template>
+        <span :class="$style.muted">{{ formatRelative(meta.postedAt ?? card.updated_at) }}</span>
       </div>
 
+      <p v-if="meta.isMissing" :class="$style.tombstone">
+        Bericht is niet meer beschikbaar in Mattermost
+      </p>
       <div
+        v-else-if="cardContent"
         :ref="bindMentions"
         :class="[$style.message, 'wg-prose']"
-        v-html="renderSafeMarkdown(sd.message ?? '', mentions, props.card.account_id)"
+        v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
         @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
       />
+      <p v-else :class="$style.loadingBody">Bericht laden...</p>
 
       <AttachmentPreview
-        :attachments="sd.attachments"
+        :attachments="cardContent?.attachments"
         :account-id="card.account_id"
         :on-open-images="openImages"
       />
@@ -585,6 +601,7 @@ const isDimmed = computed(() => {
         <span :class="$style.rowCrumbItem">
           <MmSourceBreadcrumb
             :sd="meta.sd"
+            :content="cardContent"
             :scheme="scheme"
             :server="serverBadge?.label"
             :server-url="serverBadge?.url"
@@ -627,17 +644,19 @@ const isDimmed = computed(() => {
       </div>
 
       <div :class="$style.rowMeta">
-        <nldd-avatar
-          size="20"
-          :src="meta.authorId && card.account_id
-            ? `/api/mm/avatar/${meta.authorId}?v=${meta.sd.author_avatar_version ?? ''}&account_id=${card.account_id}`
-            : undefined"
-          :name="meta.author"
-          :initials="initials(meta.author)"
-          decorative
-        />
-        <span v-if="meta.author" :class="$style.rowAuthor">{{ meta.author }}</span>
-        <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
+        <template v-if="cardContent">
+          <nldd-avatar
+            size="20"
+            :src="meta.authorId && card.account_id
+              ? `/api/mm/avatar/${meta.authorId}?v=${cardContent.author_avatar_version ?? ''}&account_id=${card.account_id}`
+              : undefined"
+            :name="meta.author"
+            :initials="initials(meta.author)"
+            decorative
+          />
+          <span v-if="meta.author" :class="$style.rowAuthor">{{ meta.author }}</span>
+          <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
+        </template>
         <span :class="$style.rowDate">
           <template v-if="isBubbled && card.bubble_up_at">
             <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
@@ -648,14 +667,19 @@ const isDimmed = computed(() => {
         </span>
       </div>
 
+      <p v-if="meta.isMissing" :class="$style.tombstone">
+        Bericht is niet meer beschikbaar in Mattermost
+      </p>
       <div
+        v-else-if="cardContent"
         :ref="setBodyEl"
         :class="[$style.rowBody, $style.rowBodyMarkdown, 'wg-prose', 'wg-prose-clamped', expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
-        v-html="renderSafeMarkdown(meta.sd.message ?? '', mentions, props.card.account_id)"
+        v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
       />
+      <p v-else :class="$style.loadingBody">Bericht laden...</p>
 
       <button
-        v-if="clamped || expanded"
+        v-if="cardContent && (clamped || expanded)"
         type="button"
         :class="$style.rowMore"
         :aria-expanded="expanded"
@@ -796,6 +820,16 @@ const isDimmed = computed(() => {
 
 .autoDoneNote {
   font-size: var(--primitives-font-size-70);
+  color: var(--semantics-content-secondary-color);
+  font-style: italic;
+}
+
+/* The two content-less bodies. Both hold roughly the height of a short message
+   so a list does not jump as the content lands one row at a time. */
+.tombstone,
+.loadingBody {
+  margin: 0;
+  min-height: 3em;
   color: var(--semantics-content-secondary-color);
   font-style: italic;
 }

@@ -1,5 +1,5 @@
 import type { NestableThread } from './nestedTimeline';
-import type { Card, ThreadMessage } from '../types/api';
+import type { Card, CardContent, ThreadMessage } from '../types/api';
 
 /** What the tour hands the channel view instead of the two endpoints it cannot call. */
 export interface OnboardingTimeline {
@@ -48,27 +48,37 @@ export function buildOnboardingCard(now: Date): Card {
       post_id: ONBOARDING_CARD_ID,
       channel_id: 'onboarding',
       channel_name: 'rondleiding',
-      channel_display_name: 'Rondleiding',
-      channel_type: 'O',
-      team_name: 'Waggle',
       permalink: '',
-      author_id: 'waggle',
-      author_username: 'waggle',
-      author_display_name: 'Waggle',
-      author_avatar_version: 0,
-      message:
-        'Dit is een voorbeeldbericht, alleen voor de rondleiding.\n\n'
-        + 'Zo ziet een bericht eruit dat je in Mattermost hebt opgeslagen. '
-        + 'Je kunt het gesprek lezen, antwoorden, en bepalen wat ermee gebeurt - '
-        + 'zonder Mattermost te openen.\n\n'
-        + 'Zodra de rondleiding klaar is, verdwijnt dit bericht vanzelf.',
-      posted_at: ts,
       thread_root_id: null,
-      reply_count: 2,
-      update_at_ms: now.getTime(),
       auto_done_reason: null,
-      attachments: [],
     },
+  };
+}
+
+/**
+ * The message body for the demo card. Every other card gets this from
+ * POST /api/mm/cards/content; this one has no post to fetch, so the content
+ * layer answers it from here (see api/cardContent.ts).
+ */
+export function buildOnboardingContent(now: Date): CardContent {
+  return {
+    post_id: ONBOARDING_CARD_ID,
+    message:
+      'Dit is een voorbeeldbericht, alleen voor de rondleiding.\n\n'
+      + 'Zo ziet een bericht eruit dat je in Mattermost hebt opgeslagen. '
+      + 'Je kunt het gesprek lezen, antwoorden, en bepalen wat ermee gebeurt - '
+      + 'zonder Mattermost te openen.\n\n'
+      + 'Zodra de rondleiding klaar is, verdwijnt dit bericht vanzelf.',
+    author_id: 'waggle',
+    author_username: 'waggle',
+    author_display_name: 'Waggle',
+    author_avatar_version: 0,
+    channel_display_name: 'Rondleiding',
+    channel_type: 'O',
+    team_name: 'Waggle',
+    posted_at: now.toISOString(),
+    reply_count: 2,
+    attachments: [],
   };
 }
 

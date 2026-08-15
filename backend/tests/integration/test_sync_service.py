@@ -108,9 +108,6 @@ def _install_mm_stubs(
     async def fake_first_team(self, ttl=3600.0):  # type: ignore[no-untyped-def]
         return "team"
 
-    async def fake_user_short(self, user_id, ttl=3600.0):  # type: ignore[no-untyped-def]
-        return mm_module.MMUserShort(id=user_id, username="u", display_name="User")
-
     monkeypatch.setattr(mm_module.MattermostClient, "list_flagged_post_ids", fake_list_flagged)
     monkeypatch.setattr(mm_module.MattermostClient, "get_posts_bulk", fake_get_posts_bulk)
     monkeypatch.setattr(mm_module.MattermostClient, "post_exists", fake_post_exists)
@@ -118,7 +115,6 @@ def _install_mm_stubs(
     monkeypatch.setattr(mm_module.MattermostClient, "get_channel", fake_get_channel)
     monkeypatch.setattr(mm_module.MattermostClient, "get_team_name", fake_get_team_name)
     monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_name", fake_first_team)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_user_short", fake_user_short)
 
 
 def _mk_mm_post(
@@ -245,20 +241,44 @@ async def test_sync_marks_unsaved_post_as_externally_unsaved(session, user_id, m
     assert card.source_data["auto_done_reason"] == "externally_unsaved"
 
 
-async def test_sync_refreshes_source_data_when_post_is_edited(
-    session, user_id, monkeypatch
-) -> None:
-    """B6: when post.update_at has increased since last sync, the card's
-    source_data should be rewritten with the edited message."""
+async def test_a_new_card_stores_only_the_refs(session, user_id, monkeypatch) -> None:
+    """The import writes routing ids and nothing else: message, author and
+    attachments are served live from Mattermost, never stored."""
     account = await _seed_account(session, user_id, "https://mm.example/api/v4")
     secret = os.environ["WAGGLE_SECRET_KEY"]
 
-    original_update_at = 1_700_000_000_000
-    new_update_at = 1_700_000_900_000
+    post = _mk_mm_post("p-new", message="hoi allemaal")
+    _install_mm_stubs(monkeypatch, flagged_ids=["p-new"], posts={"p-new": post})
+
+    result = await sync_service.sync_mattermost(session, account, secret)
+
+    assert result.imported == 1
+    card = (await session.execute(select(Card).where(Card.source_id == "p-new"))).scalar_one()
+    assert card.source_data == {
+        "post_id": "p-new",
+        "channel_id": "c1",
+        "channel_name": "dev",
+        "permalink": "https://mm.example/team/pl/p-new",
+        "thread_root_id": None,
+    }
+
+
+async def test_an_edited_post_does_not_rewrite_source_data(session, user_id, monkeypatch) -> None:
+    """Nothing an edit can change is stored any more, so an existing card is
+    never re-fetched: the bulk call carries the new post ids only."""
+    account = await _seed_account(session, user_id, "https://mm.example/api/v4")
+    secret = os.environ["WAGGLE_SECRET_KEY"]
 
     from datetime import UTC
     from datetime import datetime as _dt
 
+    refs = {
+        "post_id": "p-edited",
+        "channel_id": "c1",
+        "channel_name": "dev",
+        "permalink": "https://mm.example/team/pl/p-edited",
+        "thread_root_id": None,
+    }
     card = Card(
         user_id=account.user_id,
         account_id=account.id,
@@ -267,98 +287,27 @@ async def test_sync_refreshes_source_data_when_post_is_edited(
         track="inbox",
         started_at=_dt.now(UTC),
         position=100,
-        source_data={
-            "post_id": "p-edited",
-            "channel_id": "c1",
-            "channel_name": "dev",
-            "channel_display_name": "Dev",
-            "channel_type": "O",
-            "team_name": "team",
-            "permalink": "https://mm.example/team/pl/p-edited",
-            "author_id": "u-author",
-            "author_username": "u",
-            "author_display_name": "User",
-            "message": "original text",
-            "posted_at": "2024-01-01T00:00:00+00:00",
-            "thread_root_id": None,
-            "reply_count": 0,
-            "attachments": [],
-            "update_at_ms": original_update_at,
-        },
+        source_data=dict(refs),
     )
     session.add(card)
     await session.flush()
 
-    edited_post = _mk_mm_post(
-        "p-edited",
-        message="edited text",
-        create_at=1_700_000_000_000,
-        update_at=new_update_at,
-    )
+    edited_post = _mk_mm_post("p-edited", message="edited text", update_at=1_700_000_900_000)
     _install_mm_stubs(
         monkeypatch,
         flagged_ids=["p-edited"],
         posts={"p-edited": edited_post},
     )
+    fetched: list[list[str]] = []
+
+    async def recording_bulk(self, post_ids):  # type: ignore[no-untyped-def]
+        fetched.append(list(post_ids))
+        return {"p-edited": edited_post}
+
+    monkeypatch.setattr(mm_module.MattermostClient, "get_posts_bulk", recording_bulk)
 
     await sync_service.sync_mattermost(session, account, secret)
 
     await session.refresh(card)
-    assert card.source_data["message"] == "edited text"
-    assert card.source_data["update_at_ms"] == new_update_at
-
-
-async def test_sync_skips_refresh_when_update_at_unchanged(session, user_id, monkeypatch) -> None:
-    """B6 counterpart: same update_at => don't rewrite source_data."""
-    account = await _seed_account(session, user_id, "https://mm.example/api/v4")
-    secret = os.environ["WAGGLE_SECRET_KEY"]
-
-    stable_update_at = 1_700_000_000_000
-    original_message = "keep this"
-
-    from datetime import UTC
-    from datetime import datetime as _dt2
-
-    card = Card(
-        user_id=account.user_id,
-        account_id=account.id,
-        source="mattermost",
-        source_id="p-stable",
-        track="inbox",
-        started_at=_dt2.now(UTC),
-        position=100,
-        source_data={
-            "post_id": "p-stable",
-            "channel_id": "c1",
-            "channel_name": "dev",
-            "team_name": "team",
-            "permalink": "https://mm.example/team/pl/p-stable",
-            "message": original_message,
-            "posted_at": "2024-01-01T00:00:00+00:00",
-            "thread_root_id": None,
-            "attachments": [],
-            "update_at_ms": stable_update_at,
-        },
-    )
-    session.add(card)
-    await session.flush()
-
-    # Sync fetches the post but update_at hasn't changed — sync_service must
-    # not overwrite the stored message even though the stubbed post carries
-    # different text.
-    same_post = _mk_mm_post(
-        "p-stable",
-        message="different text that should be ignored",
-        update_at=stable_update_at,
-    )
-    _install_mm_stubs(
-        monkeypatch,
-        flagged_ids=["p-stable"],
-        posts={"p-stable": same_post},
-    )
-
-    await sync_service.sync_mattermost(session, account, secret)
-
-    await session.refresh(card)
-    assert card.source_data["message"] == original_message
-    assert card.source_data["update_at_ms"] == stable_update_at
+    assert card.source_data == refs
+    assert fetched == [], "an existing card must not be fetched again"

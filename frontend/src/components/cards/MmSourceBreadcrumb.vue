@@ -3,22 +3,26 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 import { type MmScheme, parseMmLinks } from '../../lib/mmLinks';
 import { overlayHost } from '../../stores/overlayHost';
-import type { MattermostSourceData } from '../../types/api';
+import type { CardContent, MattermostSourceData } from '../../types/api';
 
+// The card carries the routing refs (channel name, permalink, thread); the
+// labels - channel display name, team, DM partner - arrive with the content
+// query, so the crumb falls back to `#channel_name` until it does.
 const props = defineProps<{
   sd: MattermostSourceData;
+  content?: CardContent | null;
   scheme: MmScheme;
   server?: string | null;
   serverUrl?: string | null;
 }>();
 
-function channelLabel(sd: MattermostSourceData): string {
-  if (sd.channel_display_name) return sd.channel_display_name;
-  return `#${sd.channel_name}`;
-}
+const channelLabel = computed(() =>
+  props.content?.channel_display_name || `#${props.sd.channel_name}`,
+);
+const teamName = computed(() => props.content?.team_name || '');
 
 const mmLinks = computed(() => parseMmLinks(props.sd, props.scheme));
-const isDm = computed(() => props.sd.channel_type === 'D');
+const isDm = computed(() => props.content?.channel_type === 'D');
 
 // Leading crumbs (server, team) shown inline on desktop. On narrow screens
 // they collapse behind a "…" dropdown so the channel + card-actions still fit.
@@ -26,7 +30,7 @@ const hiddenLevels = computed<{ label: string; url: string | null }[]>(() => {
   if (isDm.value) return [];
   const out: { label: string; url: string | null }[] = [];
   if (props.server) out.push({ label: props.server, url: props.serverUrl ?? null });
-  if (props.sd.team_name) out.push({ label: props.sd.team_name, url: mmLinks.value?.teamUrl ?? null });
+  if (teamName.value) out.push({ label: teamName.value, url: mmLinks.value?.teamUrl ?? null });
   return out;
 });
 
@@ -97,7 +101,7 @@ onBeforeUnmount(removeListeners);
 
 <template>
   <template v-if="isDm">
-    {{ `@${sd.author_username}` }}
+    {{ `@${content?.author_username ?? ''}` }}
   </template>
   <template v-else>
     <!-- Narrow screens: collapse server/team behind a "…" dropdown. Hidden on
@@ -173,7 +177,7 @@ onBeforeUnmount(removeListeners);
           aria-hidden="true"
         >&gt;</span>
       </template>
-      <template v-if="sd.team_name">
+      <template v-if="teamName">
         <a
           v-if="mmLinks?.teamUrl"
           :href="mmLinks.teamUrl"
@@ -182,8 +186,8 @@ onBeforeUnmount(removeListeners);
           :class="$style.sourceLink"
           @click.stop
           @pointerdown.stop
-        >{{ sd.team_name }}</a>
-        <template v-else>{{ sd.team_name }}</template>
+        >{{ teamName }}</a>
+        <template v-else>{{ teamName }}</template>
         <span
           :class="$style.crumbSep"
           aria-hidden="true"
@@ -198,15 +202,15 @@ onBeforeUnmount(removeListeners);
       target="_blank"
       rel="noopener noreferrer"
       :class="[$style.sourceLink, $style.channel]"
-      :title="channelLabel(sd)"
+      :title="channelLabel"
       @click.stop
       @pointerdown.stop
-    >{{ channelLabel(sd) }}</a>
+    >{{ channelLabel }}</a>
     <span
       v-else
       :class="$style.channel"
-      :title="channelLabel(sd)"
-    >{{ channelLabel(sd) }}</span>
+      :title="channelLabel"
+    >{{ channelLabel }}</span>
     <template v-if="sd.thread_root_id">
       <span
         :class="$style.crumbSep"

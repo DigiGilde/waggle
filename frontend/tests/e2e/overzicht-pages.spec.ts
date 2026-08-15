@@ -12,16 +12,16 @@
  * schedule-expired-after-import.spec.ts. Drafts, scheduled posts and notes
  * are then seeded on that card through their own REST endpoints.
  */
-import type { APIRequestContext } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures/stack';
 
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
-async function importCard(
-  request: APIRequestContext,
-  sourceId: string,
-  message: string,
-): Promise<string> {
+// The card's own message is served by the content endpoint, not stored with
+// the card, so importing one is two steps: the row, then its content.
+async function importCard(page: Page, sourceId: string, message: string): Promise<string> {
+  const request = page.context().request;
   const pastDate = new Date(Date.now() - 60_000).toISOString();
   const bundle = {
     format_version: 1,
@@ -43,13 +43,7 @@ async function importCard(
             post_id: 'e2e-post-' + sourceId,
             channel_id: 'ch1',
             channel_name: 'town-square',
-            team_name: 'team1',
             permalink: 'https://example.com/team1/pl/post1',
-            author_id: 'u1',
-            author_username: 'testuser',
-            author_display_name: 'Test User',
-            message,
-            posted_at: pastDate,
             thread_root_id: null,
           },
           notes: '',
@@ -70,6 +64,13 @@ async function importCard(
   if (!resp.ok()) {
     throw new Error(`import failed: ${resp.status()} ${await resp.text()}`);
   }
+  const stub = await ensureCardContentStub(page);
+  stub.set(sourceId, {
+    message,
+    author_display_name: 'Test User',
+    channel_display_name: '',
+    team_name: 'team1',
+  });
   return findCardIdBySourceId(request, sourceId);
 }
 
@@ -85,7 +86,7 @@ test.describe("Overzichtspagina's", () => {
     await login(page);
 
     const cardMessage = `origineel bericht voor de conceptentest ${runId}`;
-    const cardId = await importCard(page.context().request, `e2e-overzicht-concept-${runId}`, cardMessage);
+    const cardId = await importCard(page, `e2e-overzicht-concept-${runId}`, cardMessage);
 
     const draftContent = `nog niet af ${runId}`;
     const draftResp = await page.context().request.put(`/api/cards/${cardId}/draft`, {
@@ -129,11 +130,7 @@ test.describe("Overzichtspagina's", () => {
     await login(page);
 
     const cardMessage = `origineel bericht voor de uitgaande-post/notities-test ${runId}`;
-    const cardId = await importCard(
-      page.context().request,
-      `e2e-overzicht-outbox-notes-${runId}`,
-      cardMessage,
-    );
+    const cardId = await importCard(page, `e2e-overzicht-outbox-notes-${runId}`, cardMessage);
 
     const scheduledContent = `geplande post ${runId}`;
     const scheduledResp = await page.context().request.post(`/api/cards/${cardId}/scheduled-posts`, {
