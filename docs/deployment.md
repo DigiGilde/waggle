@@ -464,6 +464,8 @@ first introduction of the non-zero salt):
 2. Stop the backend (or put it in maintenance mode)
 3. Run the rotation:
    `uv run waggle rotate-keys --from <old-key> --to <new-key>`
+   - Covers account tokens, OIDC tokens and the encrypted content columns
+     (`cards.source_data`, `cards.notes`, `outgoing_posts.content`)
    - Idempotent: re-runs are safe
    - Prints a report of re-encrypted vs skipped
 4. Update the Operations Manager UI:

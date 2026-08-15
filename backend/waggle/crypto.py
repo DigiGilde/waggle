@@ -1,16 +1,19 @@
 """Crypto primitives: HKDF-derived keys for token encryption and cookie signing.
 
-The raw `WAGGLE_SECRET_KEY` is never used directly. Five domains:
+The raw `WAGGLE_SECRET_KEY` is never used directly. Seven domains:
 - `waggle-fernet-v1` -> Fernet key for token encryption (Mattermost tokens at rest)
 - `waggle-cookie-v1` -> key for itsdangerous.TimedSerializer (session-cookie signing)
 - `waggle-oidc-refresh-v1` -> Fernet key for OIDC refresh/access/id tokens at rest
 - `waggle-oidc-state-v1` -> SessionMiddleware secret for transient PKCE-state cookie
 - `waggle-parkedfile-v1` -> Fernet key for parked outgoing attachments at rest
+- `waggle-cardcontent-v1` -> Fernet key for cards.source_data + cards.notes at rest
+- `waggle-outgoing-v1` -> Fernet key for outgoing_posts.content at rest
 
 Domain separation ensures that compromising one domain does not affect the others.
 """
 
 import base64
+from functools import lru_cache
 
 from cryptography.fernet import Fernet, MultiFernet
 from cryptography.hazmat.primitives import hashes
@@ -21,6 +24,8 @@ COOKIE_DOMAIN = b"waggle-cookie-v1"
 OIDC_REFRESH_DOMAIN = b"waggle-oidc-refresh-v1"
 OIDC_STATE_DOMAIN = b"waggle-oidc-state-v1"
 PARKED_FILE_DOMAIN = b"waggle-parkedfile-v1"
+CARD_CONTENT_DOMAIN = b"waggle-cardcontent-v1"
+OUTGOING_CONTENT_DOMAIN = b"waggle-outgoing-v1"
 
 # Application-level HKDF salt. Fixed value (not rotatable) - prevents
 # zero-salt fallback per RFC 5869. Versioned suffix for future bumps.
@@ -55,6 +60,30 @@ def fernet_for_tokens(
         base64.urlsafe_b64encode(_derive_key(_decode_secret(secret_legacy), FERNET_DOMAIN))
     )
     return MultiFernet([new, legacy])
+
+
+@lru_cache(maxsize=16)
+def _cached_fernet(
+    domain: bytes, secret: str | bytes, secret_legacy: str | bytes | None
+) -> Fernet | MultiFernet:
+    new = Fernet(base64.urlsafe_b64encode(_derive_key(_decode_secret(secret), domain)))
+    if secret_legacy is None:
+        return new
+    legacy = Fernet(base64.urlsafe_b64encode(_derive_key(_decode_secret(secret_legacy), domain)))
+    return MultiFernet([new, legacy])
+
+
+def fernet_for_domain(
+    domain: bytes,
+    secret: str | bytes,
+    secret_legacy: str | bytes | None = None,
+) -> Fernet | MultiFernet:
+    """Fernet for an HKDF domain; MultiFernet when a legacy secret is given.
+
+    Cached: the encrypted column types call this per row, and the HKDF
+    derivation should not run once per decrypted cell.
+    """
+    return _cached_fernet(domain, secret, secret_legacy)
 
 
 def cookie_signing_key(secret: str | bytes) -> bytes:

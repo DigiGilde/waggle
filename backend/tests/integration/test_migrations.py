@@ -12,6 +12,7 @@ only serve as the connection to issue CREATE DATABASE over.
 """
 
 import asyncio
+import json
 import os
 import re
 from datetime import UTC, datetime
@@ -42,6 +43,7 @@ _BEFORE_UUID = "30a858a07271"
 _BEFORE_TEXT_AND_JSON = "cfd9907438fe"
 _TEXT_AND_JSON = "555e7b0d2c46"
 _ENUM_CHECKS = "bbb61972ff62"
+_BEFORE_AT_REST = "8b41c07ad2e6"
 
 
 def _with_database(url: str, name: str) -> str:
@@ -304,6 +306,32 @@ def test_composite_tenant_foreign_keys_survive_a_real_migration(migration_url):
 _UUID = sa.Uuid(as_uuid=False)
 
 
+# Head-era rows carry real ciphertext (not placeholder bytes): downgrade tests
+# walk back through the at-rest revision, whose decrypt must succeed.
+def _enc_card_json(value: Any) -> bytes:
+    from waggle.crypto import CARD_CONTENT_DOMAIN, fernet_for_domain
+
+    return fernet_for_domain(CARD_CONTENT_DOMAIN, os.environ["WAGGLE_SECRET_KEY"]).encrypt(
+        json.dumps(value).encode()
+    )
+
+
+def _enc_card_text(value: str) -> bytes:
+    from waggle.crypto import CARD_CONTENT_DOMAIN, fernet_for_domain
+
+    return fernet_for_domain(CARD_CONTENT_DOMAIN, os.environ["WAGGLE_SECRET_KEY"]).encrypt(
+        value.encode()
+    )
+
+
+def _enc_out_text(value: str) -> bytes:
+    from waggle.crypto import OUTGOING_CONTENT_DOMAIN, fernet_for_domain
+
+    return fernet_for_domain(OUTGOING_CONTENT_DOMAIN, os.environ["WAGGLE_SECRET_KEY"]).encrypt(
+        value.encode()
+    )
+
+
 # Typed selectables so bytea/JSON/timestamptz land correctly: raw SQL would need a
 # '\x00' literal for the bytea column, and a naive DateTime is rejected outright (every
 # datetime column in this project is DateTime(timezone=True)).
@@ -311,7 +339,11 @@ _UUID = sa.Uuid(as_uuid=False)
 # id_type has to match the revision under test: asyncpg binds a uuid parameter as uuid,
 # which a varchar(36) column refuses, and vice versa. Tests that seed below
 # cfd9907438fe pass sa.String.
-def _seed_tables(id_type: Any = _UUID) -> tuple[sa.TableClause, ...]:
+def _seed_tables(
+    id_type: Any = _UUID, *, plaintext_content: bool = False
+) -> tuple[sa.TableClause, ...]:
+    content_text = sa.String if plaintext_content else sa.LargeBinary
+    content_json = sa.JSON if plaintext_content else sa.LargeBinary
     users = sa.table(
         "users",
         sa.column("id", id_type),
@@ -345,8 +377,8 @@ def _seed_tables(id_type: Any = _UUID) -> tuple[sa.TableClause, ...]:
         sa.column("position", sa.Integer),
         sa.column("cleanup_status", sa.String),
         sa.column("cleanup_attempts", sa.Integer),
-        sa.column("source_data", sa.JSON),
-        sa.column("notes", sa.String),
+        sa.column("source_data", content_json),
+        sa.column("notes", content_text),
         sa.column("created_at", sa.DateTime(timezone=True)),
         sa.column("updated_at", sa.DateTime(timezone=True)),
     )
@@ -357,7 +389,7 @@ def _seed_tables(id_type: Any = _UUID) -> tuple[sa.TableClause, ...]:
         sa.column("card_id", id_type),
         sa.column("account_id", id_type),
         sa.column("state", sa.String),
-        sa.column("content", sa.String),
+        sa.column("content", content_text),
         sa.column("sequence", sa.Integer),
         sa.column("abort_on_thread_change", sa.Boolean),
         sa.column("files", sa.JSON),
@@ -405,7 +437,14 @@ def _account_row(suffix: str, now: datetime) -> dict[str, Any]:
     }
 
 
-def _card_row(card_id: str, owner: str, account_id: str, now: datetime) -> dict[str, Any]:
+def _card_row(
+    card_id: str,
+    owner: str,
+    account_id: str,
+    now: datetime,
+    *,
+    plaintext_content: bool = False,
+) -> dict[str, Any]:
     return {
         "id": _id(card_id),
         "user_id": _id(owner),
@@ -416,15 +455,21 @@ def _card_row(card_id: str, owner: str, account_id: str, now: datetime) -> dict[
         "position": 100,
         "cleanup_status": "not_applicable",
         "cleanup_attempts": 0,
-        "source_data": {},
-        "notes": "",
+        "source_data": {} if plaintext_content else _enc_card_json({}),
+        "notes": "" if plaintext_content else _enc_card_text(""),
         "created_at": now,
         "updated_at": now,
     }
 
 
 def _post_row(
-    post_id: str, owner: str, card_id: str, account_id: str | None, now: datetime
+    post_id: str,
+    owner: str,
+    card_id: str,
+    account_id: str | None,
+    now: datetime,
+    *,
+    plaintext_content: bool = False,
 ) -> dict[str, Any]:
     return {
         "id": _id(post_id),
@@ -432,7 +477,7 @@ def _post_row(
         "card_id": _id(card_id),
         "account_id": _id(account_id),
         "state": "scheduled",
-        "content": "x",
+        "content": "x" if plaintext_content else _enc_out_text("x"),
         "sequence": 0,
         "abort_on_thread_change": False,
         "files": [],
@@ -535,7 +580,7 @@ def test_the_backfill_repairs_rows_the_new_constraints_would_reject(migration_ur
     cfg = _alembic_config()
     command.upgrade(cfg, _BEFORE)
 
-    users, accounts, cards, outgoing = _seed_tables(sa.String)
+    users, accounts, cards, outgoing = _seed_tables(sa.String, plaintext_content=True)
     now = datetime(2026, 1, 1, tzinfo=UTC)
 
     async def seed() -> None:
@@ -546,13 +591,31 @@ def test_the_backfill_repairs_rows_the_new_constraints_would_reject(migration_ur
                 await conn.execute(
                     accounts.insert(), [_account_row("a", now), _account_row("b", now)]
                 )
-                await conn.execute(cards.insert(), _card_row("card-a", "u-a", "acc-a", now))
+                await conn.execute(
+                    cards.insert(), _card_row("card-a", "u-a", "acc-a", now, plaintext_content=True)
+                )
                 await conn.execute(
                     outgoing.insert(),
                     [
-                        _post_row("op-mismatched-owner", "u-b", "card-a", "acc-a", now),
-                        _post_row("op-foreign-account", "u-a", "card-a", "acc-b", now),
-                        _post_row("op-no-account", "u-a", "card-a", None, now),
+                        _post_row(
+                            "op-mismatched-owner",
+                            "u-b",
+                            "card-a",
+                            "acc-a",
+                            now,
+                            plaintext_content=True,
+                        ),
+                        _post_row(
+                            "op-foreign-account",
+                            "u-a",
+                            "card-a",
+                            "acc-b",
+                            now,
+                            plaintext_content=True,
+                        ),
+                        _post_row(
+                            "op-no-account", "u-a", "card-a", None, now, plaintext_content=True
+                        ),
                     ],
                 )
         finally:
@@ -588,7 +651,7 @@ def _cl_outgoing() -> sa.TableClause:
         sa.column("account_id", _UUID),
         sa.column("channel_id", sa.String),
         sa.column("state", sa.String),
-        sa.column("content", sa.String),
+        sa.column("content", sa.LargeBinary),
         sa.column("sequence", sa.Integer),
         sa.column("abort_on_thread_change", sa.Boolean),
         sa.column("files", sa.JSON),
@@ -607,7 +670,7 @@ def _cl_row(post_id, *, card_id, account_id, channel_id, state, now, user_id="u-
         "account_id": _id(account_id),
         "channel_id": channel_id,
         "state": state,
-        "content": "x",
+        "content": _enc_out_text("x"),
         "sequence": 0,
         "abort_on_thread_change": False,
         "files": [],
@@ -1073,7 +1136,7 @@ def test_a_row_outside_the_enum_aborts_the_upgrade(migration_url):
     cfg = _alembic_config()
     command.upgrade(cfg, _TEXT_AND_JSON)
     now = datetime(2026, 1, 1, tzinfo=UTC)
-    users, accounts, cards, _outgoing = _seed_tables()
+    users, accounts, cards, _outgoing = _seed_tables(plaintext_content=True)
 
     async def seed() -> None:
         engine = _migration_engine(migration_url)
@@ -1082,7 +1145,9 @@ def test_a_row_outside_the_enum_aborts_the_upgrade(migration_url):
                 await conn.execute(users.insert(), _user_row("u-a", now))
                 await conn.execute(accounts.insert(), _account_row("a", now))
                 await conn.execute(
-                    cards.insert(), _card_row("card-bad", "u-a", "acc-a", now) | {"track": "rss"}
+                    cards.insert(),
+                    _card_row("card-bad", "u-a", "acc-a", now, plaintext_content=True)
+                    | {"track": "rss"},
                 )
         finally:
             await engine.dispose()
@@ -1156,13 +1221,67 @@ def _alembic_version(migration_url: str) -> str:
     return asyncio.run(_check())
 
 
-def test_unbounded_string_columns_are_text(migration_url):
-    """Postgres stores an unbounded varchar and a text column identically, but
-    information_schema names them differently - and that is what the
-    model-versus-catalog comparison reads."""
+def test_content_columns_are_bytea(migration_url):
+    """The three content columns hold Fernet ciphertext at rest."""
     command.upgrade(_alembic_config(), "head")
-    assert _column_type(migration_url, "cards", "notes") == "text"
-    assert _column_type(migration_url, "outgoing_posts", "content") == "text"
+    assert _column_type(migration_url, "cards", "source_data") == "bytea"
+    assert _column_type(migration_url, "cards", "notes") == "bytea"
+    assert _column_type(migration_url, "outgoing_posts", "content") == "bytea"
+
+
+def test_at_rest_encryption_converts_existing_rows(migration_url):
+    """Upgrading through the at-rest revision encrypts what is already there:
+    the stored bytes carry no plaintext, and the app's own keys read them back."""
+    from waggle.crypto import CARD_CONTENT_DOMAIN, OUTGOING_CONTENT_DOMAIN, fernet_for_domain
+
+    command.upgrade(_alembic_config(), _BEFORE_AT_REST)
+
+    now = datetime.now(UTC)
+
+    async def _seed() -> None:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.begin() as conn:
+                users, accounts, cards, outgoing = _seed_tables(plaintext_content=True)
+                await conn.execute(sa.insert(users).values(_user_row("u-enc", now)))
+                await conn.execute(sa.insert(accounts).values(_account_row("enc", now)))
+                card = _card_row("card-enc", "u-enc", "acc-enc", now, plaintext_content=True)
+                card["source_data"] = {"message": "zeer geheim bericht"}
+                card["notes"] = "privénotitie"
+                await conn.execute(sa.insert(cards).values(card))
+                post = _post_row(
+                    "post-enc", "u-enc", "card-enc", "acc-enc", now, plaintext_content=True
+                )
+                post["content"] = "concept met inhoud"
+                await conn.execute(sa.insert(outgoing).values(post))
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_seed())
+    command.upgrade(_alembic_config(), "head")
+
+    async def _read_raw() -> tuple[bytes, bytes, bytes]:
+        engine = _migration_engine(migration_url)
+        try:
+            async with engine.connect() as conn:
+                sd, notes = (await conn.execute(text("SELECT source_data, notes FROM cards"))).one()
+                content = (
+                    await conn.execute(text("SELECT content FROM outgoing_posts"))
+                ).scalar_one()
+                return bytes(sd), bytes(notes), bytes(content)
+        finally:
+            await engine.dispose()
+
+    sd, notes, content = asyncio.run(_read_raw())
+    for blob, marker in ((sd, b"geheim"), (notes, b"priv"), (content, b"inhoud")):
+        assert marker not in blob
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    card_f = fernet_for_domain(CARD_CONTENT_DOMAIN, secret)
+    out_f = fernet_for_domain(OUTGOING_CONTENT_DOMAIN, secret)
+    assert json.loads(card_f.decrypt(sd)) == {"message": "zeer geheim bericht"}
+    assert card_f.decrypt(notes).decode() == "privénotitie"
+    assert out_f.decrypt(content).decode() == "concept met inhoud"
 
 
 def test_cleanup_undo_state_is_json(migration_url):
@@ -1174,7 +1293,9 @@ def test_cleanup_undo_state_is_json(migration_url):
 
 
 def _seed_one_card(migration_url: str, undo_state: str | None) -> None:
-    users, accounts, cards, _outgoing = _seed_tables()
+    # Callers pin revisions below the at-rest encryption, so content columns
+    # are still plain json/varchar here.
+    users, accounts, cards, _outgoing = _seed_tables(plaintext_content=True)
     now = datetime(2026, 1, 1, tzinfo=UTC)
 
     async def _seed() -> None:
@@ -1183,7 +1304,10 @@ def _seed_one_card(migration_url: str, undo_state: str | None) -> None:
             async with engine.begin() as conn:
                 await conn.execute(users.insert(), _user_row("u-a", now))
                 await conn.execute(accounts.insert(), _account_row("a", now))
-                await conn.execute(cards.insert(), _card_row("card-a", "u-a", "acc-a", now))
+                await conn.execute(
+                    cards.insert(),
+                    _card_row("card-a", "u-a", "acc-a", now, plaintext_content=True),
+                )
                 if undo_state is not None:
                     await conn.execute(
                         text("UPDATE cards SET cleanup_undo_state = :s WHERE id = :id"),

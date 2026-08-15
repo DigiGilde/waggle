@@ -6,9 +6,20 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Note when rolling out
+
+- The migration converts `cards.source_data`, `cards.notes` and
+  `outgoing_posts.content` to encrypted bytea in place. Not rolling-safe:
+  stop the old pod before the new one boots, and take a database backup
+  first - reading the converted columns afterwards requires the
+  `WAGGLE_SECRET_KEY` the migration ran with.
+
 ### Under the hood
 
-- Cache and log hardening (phase 0 of #189): API responses default to
+- Message snapshots, notes and outgoing drafts are encrypted at rest:
+  Fernet under two new HKDF domains, covered by `waggle rotate-keys`.
+
+- Cache and log hardening: API responses default to
   no-store, attachments cache only as inline images for an hour, typed search
   text moved from URLs into POST bodies, and the production access log is off.
 - Error paths stopped echoing content: database errors hide bind parameters,

@@ -40,16 +40,14 @@ async def list_cards(
     non-destructively (kept in DB, not shown).
     """
     if has_notes:
-        # SQL != "" is only a cheap pre-filter: a whitespace-only note must
-        # still be excluded, matching what retention_service spares (see
-        # purge_completed_cards). TRIM differs by dialect on newlines, so the
-        # real check stays in Python, on both sides.
+        # notes is ciphertext in SQL, so the filter runs in Python after load
+        # (a whitespace-only note is excluded, matching what retention_service
+        # spares in purge_completed_cards).
         q = (
             select(Card)
             .where(
                 Card.user_id == user_id,
                 Card.source == CardSource.MATTERMOST,
-                Card.notes != "",
             )
             .order_by(Card.position, Card.id)
         )

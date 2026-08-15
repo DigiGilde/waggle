@@ -10,12 +10,21 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import AccountFk, Base, UserFk, UuidPk, enum_column, utcnow
+from ..crypto import CARD_CONTENT_DOMAIN
+from .base import (
+    AccountFk,
+    Base,
+    EncryptedJSON,
+    EncryptedText,
+    UserFk,
+    UuidPk,
+    enum_column,
+    utcnow,
+)
 
 
 class CardSource(StrEnum):
@@ -82,8 +91,14 @@ class Card(Base):
     cleanup_scheduled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    source_data: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
-    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Encrypted at rest (waggle-cardcontent-v1): message snapshot + user notes
+    # are content, and a DB dump or backup must not read as plaintext.
+    source_data: Mapped[dict[str, Any]] = mapped_column(
+        EncryptedJSON(CARD_CONTENT_DOMAIN), nullable=False, default=dict
+    )
+    notes: Mapped[str] = mapped_column(
+        EncryptedText(CARD_CONTENT_DOMAIN), nullable=False, default=""
+    )
     thread_root_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(

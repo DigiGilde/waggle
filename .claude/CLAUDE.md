@@ -579,6 +579,11 @@ DB conventions:
   no `postgresql_using`. Drop the constraints, cast, recreate - in one
   transaction, which Postgres gives you for free since its DDL is
   transactional.
+- **Content columns are encrypted at rest.** `cards.source_data`,
+  `cards.notes` and `outgoing_posts.content` are `EncryptedJSON`/`EncryptedText`
+  (`models/base.py`): Fernet under their own HKDF domains, bytea in SQL.
+  Nothing can filter or compare on them server-side - every check on their
+  contents runs in Python after load, and a new such check must too.
 - **A JSON column is `JSON` here, not `JSONB`.** Waggle reads every JSON column
   whole and parses it in Python; nothing filters or indexes on JSON contents in
   SQL. `json` wins on exactly that pattern. Measured on 50k rows of a

@@ -253,3 +253,86 @@ def test_rotate_keys_cli_runs_asyncio_entrypoint(monkeypatch):
 
     cli_main(["rotate-keys", "--from", "OLD", "--to", "NEW"])
     assert called == {"from": "OLD", "to": "NEW"}
+
+
+def _raw_cards():
+    import sqlalchemy as sa
+
+    return sa.table(
+        "cards",
+        sa.column("id", sa.Uuid()),
+        sa.column("source_data", sa.LargeBinary()),
+        sa.column("notes", sa.LargeBinary()),
+    )
+
+
+async def test_rotate_keys_re_encrypts_content_columns(session, user_id):
+    """The content columns rotate on raw bytes: the ORM types would decrypt
+    with the process settings instead of --from/--to."""
+    import json
+    import os
+
+    import sqlalchemy as sa
+
+    from waggle.crypto import CARD_CONTENT_DOMAIN, OUTGOING_CONTENT_DOMAIN, fernet_for_domain
+    from waggle.models import Card, OutgoingPost
+
+    # The ORM seeds under the process key, so that key is the rotation source.
+    old_key = os.environ["WAGGLE_SECRET_KEY"]
+    new_key = _new_key()
+
+    card = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id="p-rotate",
+        source_data={"message": "geheim"},
+        notes="notitie",
+    )
+    session.add(card)
+    await session.flush()
+    session.add(
+        OutgoingPost(user_id=user_id, card_id=card.id, state="draft", content="concept", files=[])
+    )
+    await session.commit()
+
+    await _rotate_keys_async(old_key, new_key)
+
+    raw_cards = _raw_cards()
+    raw = (await session.execute(sa.select(raw_cards.c.source_data, raw_cards.c.notes))).one()
+    card_f = fernet_for_domain(CARD_CONTENT_DOMAIN, new_key)
+    assert json.loads(card_f.decrypt(bytes(raw[0]))) == {"message": "geheim"}
+    assert card_f.decrypt(bytes(raw[1])).decode() == "notitie"
+
+    out = sa.table("outgoing_posts", sa.column("content", sa.LargeBinary()))
+    blob = (await session.execute(sa.select(out.c.content))).scalar_one()
+    out_f = fernet_for_domain(OUTGOING_CONTENT_DOMAIN, new_key)
+    assert out_f.decrypt(bytes(blob)).decode() == "concept"
+
+    # Idempotent: a second run probes with --to and skips everything.
+    await _rotate_keys_async(old_key, new_key)
+
+
+async def test_rotate_keys_warns_on_undecryptable_content(session, user_id, capsys):
+    import os
+
+    import sqlalchemy as sa
+
+    from waggle.models import Card
+
+    card = Card(
+        user_id=user_id,
+        source="mattermost",
+        source_id="p-junk",
+        source_data={},
+        notes="",
+    )
+    session.add(card)
+    await session.commit()
+    await session.execute(sa.update(_raw_cards()).values(notes=b"junk"))
+    await session.commit()
+
+    await _rotate_keys_async(os.environ["WAGGLE_SECRET_KEY"], _new_key())
+
+    out = capsys.readouterr().out
+    assert "WARNING" in out
+    assert "notes" in out

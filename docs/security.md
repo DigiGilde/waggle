@@ -51,7 +51,7 @@ infrastructure.
 ### HKDF domain separation
 
 The raw `WAGGLE_SECRET_KEY` is **never** used directly. Every crypto context
-derives its own key through HKDF-SHA256 with a unique domain string. Five
+derives its own key through HKDF-SHA256 with a unique domain string. Seven
 domains:
 
 | Domain | Use |
@@ -61,6 +61,8 @@ domains:
 | `waggle-oidc-refresh-v1` | Fernet key for OIDC refresh/access/id tokens at rest |
 | `waggle-oidc-state-v1` | Starlette `SessionMiddleware` key for the PKCE state cookie |
 | `waggle-parkedfile-v1` | Fernet key for parked outgoing attachments at rest |
+| `waggle-cardcontent-v1` | Fernet key for `cards.source_data` + `cards.notes` at rest |
+| `waggle-outgoing-v1` | Fernet key for `outgoing_posts.content` at rest |
 
 Source: `backend/waggle/crypto.py` - its module docstring carries the same list,
 and that is the one to keep in sync when a domain is added.
@@ -87,8 +89,8 @@ During a key rotation this keeps every existing ciphertext readable while all
 new writes encrypt with the new key.
 
 Operationally: `WAGGLE_SECRET_KEY_LEGACY` is set **only** during the rotation
-window (~24h). The `waggle rotate-keys` CLI re-encrypts all DB rows in batches;
-after that `WAGGLE_SECRET_KEY_LEGACY` can go.
+window (~24h). The `waggle rotate-keys` CLI re-encrypts every token row and
+every encrypted content cell; after that `WAGGLE_SECRET_KEY_LEGACY` can go.
 
 Source: `backend/waggle/crypto.py:fernet_for_tokens` +
 `backend/waggle/admin_cli.py:rotate_keys`.
@@ -314,6 +316,19 @@ referenced by a draft, scheduled message or sent message stays - the references
 are collected across all users.
 
 Source: `backend/waggle/services/cleanup_runner.py:run_orphan_file_sweep_once`.
+
+## Content at rest
+
+`cards.source_data` (the message snapshot), `cards.notes` and
+`outgoing_posts.content` are Fernet-encrypted application-side under their own
+HKDF domains (`waggle-cardcontent-v1`, `waggle-outgoing-v1`), stored as bytea.
+A database dump, backup or SQL-injection read yields ciphertext for message
+content, notes and unsent drafts. The trade: SQL cannot filter on these
+columns, so the note filter and the retention sweep's note check run in
+Python after load - which they already did.
+
+Source: `backend/waggle/models/base.py` (`EncryptedJSON`/`EncryptedText`) +
+the model columns in `models/card.py` and `models/outgoing_post.py`.
 
 ## Mattermost data that passes through the backend
 

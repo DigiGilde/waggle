@@ -22,7 +22,7 @@ def generate_secrets() -> None:
 
 
 def rotate_keys(from_key: str, to_key: str) -> None:
-    """Re-encrypt all account + oidc-session tokens from --from to --to.
+    """Re-encrypt all tokens and encrypted content columns from --from to --to.
 
     Idempotent: rows already decryptable with --to are skipped.
 
@@ -36,14 +36,24 @@ def rotate_keys(from_key: str, to_key: str) -> None:
 
 
 async def _rotate_keys_async(from_key: str, to_key: str) -> None:
-    from .crypto import decrypt_oidc_token, decrypt_token, encrypt_oidc_token, encrypt_token
+    import sqlalchemy as sa
+
+    from .crypto import (
+        CARD_CONTENT_DOMAIN,
+        OUTGOING_CONTENT_DOMAIN,
+        decrypt_oidc_token,
+        decrypt_token,
+        encrypt_oidc_token,
+        encrypt_token,
+        fernet_for_domain,
+    )
     from .db import get_session_factory
     from .models.account import ConnectedAccount
     from .models.oidc_session import OidcSession
 
     sm = get_session_factory()
 
-    re_account = re_oidc = skipped = 0
+    re_account = re_oidc = re_content = skipped = 0
 
     async with sm() as session:
         # ConnectedAccount rows - Mattermost token_encrypted
@@ -89,11 +99,46 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
                 setattr(s, field, encrypt_oidc_token(plain, to_key))
                 re_oidc += 1
 
+        # Encrypted content columns - raw table clauses, not the ORM: the
+        # mapped types would decrypt with the process settings, not --from/--to.
+        for table, columns, domain in (
+            ("cards", ("source_data", "notes"), CARD_CONTENT_DOMAIN),
+            ("outgoing_posts", ("content",), OUTGOING_CONTENT_DOMAIN),
+        ):
+            clause = sa.table(
+                table,
+                sa.column("id", sa.Uuid()),
+                *(sa.column(c, sa.LargeBinary()) for c in columns),
+            )
+            from_fernet = fernet_for_domain(domain, from_key)
+            to_fernet = fernet_for_domain(domain, to_key)
+            rows = (await session.execute(sa.select(clause))).all()
+            for row in rows:
+                for idx, column in enumerate(columns, start=1):
+                    blob = bytes(row[idx])
+                    try:
+                        to_fernet.decrypt(blob)
+                        skipped += 1
+                        continue
+                    except Exception:  # noqa: BLE001, S110 - probe-decrypt; any failure means not-yet-migrated
+                        pass
+                    try:
+                        plain = from_fernet.decrypt(blob)
+                    except Exception as e:  # noqa: BLE001 - undecryptable cell: warn and skip, never crash
+                        print(f"WARNING: {table} {row[0]} column {column} undecryptable: {e}")
+                        continue
+                    await session.execute(
+                        sa.update(clause)
+                        .where(clause.c.id == row[0])
+                        .values({column: to_fernet.encrypt(plain)})
+                    )
+                    re_content += 1
+
         await session.commit()
 
     print(
-        f"Re-encrypted: {re_account} account-tokens, {re_oidc} oidc-tokens."
-        f" Skipped (already migrated): {skipped}."
+        f"Re-encrypted: {re_account} account-tokens, {re_oidc} oidc-tokens,"
+        f" {re_content} content-cells. Skipped (already migrated): {skipped}."
     )
 
 

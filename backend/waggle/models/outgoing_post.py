@@ -22,13 +22,13 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
-    Text,
     UniqueConstraint,
     Uuid,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from .base import AccountFk, Base, UserFk, UuidPk, enum_column, utcnow
+from ..crypto import OUTGOING_CONTENT_DOMAIN
+from .base import AccountFk, Base, EncryptedText, UserFk, UuidPk, enum_column, utcnow
 
 
 class OutgoingState(StrEnum):
@@ -142,7 +142,11 @@ class OutgoingPost(Base):
         nullable=False,
         default=OutgoingState.DRAFT,
     )
-    content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Encrypted at rest (waggle-outgoing-v1): drafts and scheduled text are
+    # content, and a DB dump or backup must not read as plaintext.
+    content: Mapped[str] = mapped_column(
+        EncryptedText(OUTGOING_CONTENT_DOMAIN), nullable=False, default=""
+    )
     # NULL for drafts; required when state >= scheduled.
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Tie-break for multiple posts with identical scheduled_at on the same card.
