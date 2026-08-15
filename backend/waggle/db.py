@@ -20,8 +20,13 @@ def get_engine():
         connect_args: dict[str, object] = {}
         if settings.database_server_settings:
             connect_args["server_settings"] = dict(settings.database_server_settings)
+        # StatementError.__str__ otherwise appends every bound value, and
+        # background loops log str(exc).
         _engine = create_async_engine(
-            settings.database_url, pool_pre_ping=True, connect_args=connect_args
+            settings.database_url,
+            pool_pre_ping=True,
+            connect_args=connect_args,
+            hide_parameters=True,
         )
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine

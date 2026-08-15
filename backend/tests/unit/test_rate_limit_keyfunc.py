@@ -39,16 +39,32 @@ def test_keyfunc_distinct_users_get_distinct_buckets() -> None:
     assert a != b
 
 
-def test_keyfunc_no_cookie_falls_back_to_ip() -> None:
-    assert _user_or_ip_key(_req(cookie=None, ip="1.2.3.4")) == "1.2.3.4"
+def test_keyfunc_no_cookie_falls_back_to_hashed_ip() -> None:
+    # slowapi logs the key on every refusal, so the raw address must not be
+    # the key; hashing keeps the per-IP bucket without the PII.
+    key = _user_or_ip_key(_req(cookie=None, ip="1.2.3.4"))
+    assert key.startswith("ip:")
+    assert "1.2.3.4" not in key
 
 
-def test_keyfunc_invalid_cookie_falls_back_to_ip() -> None:
-    assert _user_or_ip_key(_req(cookie="not-a-valid-token", ip="8.8.8.8")) == "8.8.8.8"
+def test_keyfunc_hashed_ip_is_stable_and_distinct_per_address() -> None:
+    a1 = _user_or_ip_key(_req(cookie=None, ip="1.2.3.4"))
+    a2 = _user_or_ip_key(_req(cookie=None, ip="1.2.3.4"))
+    b = _user_or_ip_key(_req(cookie=None, ip="5.6.7.8"))
+    assert a1 == a2
+    assert a1 != b
 
 
-def test_keyfunc_valid_cookie_without_user_falls_back_to_ip() -> None:
+def test_keyfunc_invalid_cookie_falls_back_to_hashed_ip() -> None:
+    key = _user_or_ip_key(_req(cookie="not-a-valid-token", ip="8.8.8.8"))
+    assert key.startswith("ip:")
+    assert "8.8.8.8" not in key
+
+
+def test_keyfunc_valid_cookie_without_user_falls_back_to_hashed_ip() -> None:
     # A validly-signed cookie whose payload has no user_id and is not the
-    # synthetic sub yields no per-user key, so it falls back to the IP.
+    # synthetic sub yields no per-user key, so it falls back to the IP bucket.
     token = _sign({"foo": "bar"})
-    assert _user_or_ip_key(_req(cookie=token, ip="7.7.7.7")) == "7.7.7.7"
+    key = _user_or_ip_key(_req(cookie=token, ip="7.7.7.7"))
+    assert key.startswith("ip:")
+    assert "7.7.7.7" not in key

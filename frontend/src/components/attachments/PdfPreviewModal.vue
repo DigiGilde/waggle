@@ -19,7 +19,8 @@ type WindowEl = HTMLElement & { show?: () => void; updateComplete?: Promise<unkn
 const windowRef = ref<WindowEl | null>(null);
 
 // The trailing filename segment is what the browser's built-in PDF viewer
-// shows as its title (it ignores Content-Disposition there).
+// shows as its title (it ignores Content-Disposition there). Accepted
+// trade-off: the name lands in access logs (see security.md).
 const namePart = computed(() => encodeURIComponent(props.filename || 'bijlage.pdf'));
 const inlineUrl = computed(
   () => `/api/mm/file/${props.fileId}/${namePart.value}?account_id=${props.accountId ?? ''}`,

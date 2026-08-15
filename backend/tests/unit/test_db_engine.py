@@ -48,6 +48,27 @@ def test_engine_recycles_stale_pooled_connections():
         db_module.reset_engine_for_tests()
 
 
+def test_engine_hides_bind_parameters_in_error_text():
+    """StatementError.__str__ appends [parameters: ...], which for a card
+    insert is the message text; hide_parameters keeps it out of logs."""
+    fake_settings = MagicMock()
+    fake_settings.database_url = "postgresql+asyncpg://user:pass@db.invalid:5432/x"
+    fake_settings.database_server_settings = {}
+
+    db_module.reset_engine_for_tests()
+    try:
+        with (
+            patch.object(db_module, "get_settings", return_value=fake_settings),
+            patch.object(
+                db_module, "create_async_engine", return_value=MagicMock(name="engine")
+            ) as create_mock,
+        ):
+            db_module.get_engine()
+        assert create_mock.call_args.kwargs["hide_parameters"] is True
+    finally:
+        db_module.reset_engine_for_tests()
+
+
 def test_get_engine_returns_memoized_instance_on_second_call():
     db_module.reset_engine_for_tests()
     try:

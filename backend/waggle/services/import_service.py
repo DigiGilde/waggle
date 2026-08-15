@@ -40,6 +40,15 @@ from .crypto_bundle import decrypt_bundle_payload
 SUPPORTED_FORMAT_VERSIONS = [1]
 
 
+def _validation_detail(exc: ValidationError) -> str:
+    # Field paths only: str(exc) would append "input_value=..." per error,
+    # reflecting bundle content (card text, notes) back in the response.
+    locs = sorted({".".join(str(p) for p in err["loc"]) for err in exc.errors(include_input=False)})
+    if len(locs) > 5:
+        locs = [*locs[:5], "..."]
+    return f"Ongeldige velden: {', '.join(locs)}"
+
+
 def parse_import_request(raw_body: bytes) -> ImportRequest:
     """Parse and validate the incoming JSON body. Raises Problem on error."""
     try:
@@ -56,7 +65,7 @@ def parse_import_request(raw_body: bytes) -> ImportRequest:
                         received=input_value,
                         supported=SUPPORTED_FORMAT_VERSIONS,
                     ) from exc
-        raise problems.validation_error(detail=str(exc)) from exc
+        raise problems.validation_error(detail=_validation_detail(exc)) from exc
 
 
 def decrypt_bundle(bundle: Bundle, *, recovery_key: str | None) -> PlainBundle:
@@ -80,7 +89,7 @@ def decrypt_bundle(bundle: Bundle, *, recovery_key: str | None) -> PlainBundle:
     try:
         return PlainBundle.model_validate_json(plain_bytes)
     except ValidationError as exc:
-        raise problems.decrypted_payload_invalid(detail=str(exc)) from exc
+        raise problems.decrypted_payload_invalid(detail=_validation_detail(exc)) from exc
 
 
 async def compute_diff(

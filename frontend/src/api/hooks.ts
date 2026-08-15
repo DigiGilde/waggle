@@ -21,6 +21,7 @@ import {
   type ThreadResponse,
 } from '../types/api';
 import { clearMentionCache } from '../lib/mentionCache';
+import { clearPersonalLocalStorage } from '../lib/localTraces';
 import { api } from './client';
 
 export const qk = {
@@ -89,6 +90,7 @@ export function useLogout() {
       qc.clear();
       // wipe persisted personal data too, not just the query cache
       clearMentionCache();
+      clearPersonalLocalStorage();
       window.location.href = data?.logout_url ?? '/inloggen';
     },
   });

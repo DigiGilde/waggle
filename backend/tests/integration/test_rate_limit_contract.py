@@ -118,9 +118,9 @@ async def test_refused_request_matches_the_declaration(logged_in_client) -> None
     """What the document promises is what the server sends, measured."""
     refused = None
     for _ in range(65):
-        response = await logged_in_client.get(
+        response = await logged_in_client.post(
             "/api/mm/mention-candidates",
-            params={
+            json={
                 "account_id": "00000000-0000-0000-0000-000000000001",
                 "channel_id": "abc",
             },

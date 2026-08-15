@@ -11,6 +11,7 @@ For Pydantic validation errors (RequestValidationError), only paths under
 default 422 shape.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request
@@ -66,6 +67,15 @@ def _problem_json_response(request: Request, exc: Problem) -> JSONResponse:
     )
 
 
+def _scrub_errors(errors: Sequence[Any]) -> list[dict[str, Any]]:
+    # Pydantic puts the submitted value in every error dict ("input", and
+    # sometimes inside "ctx"); on the import route that is a whole export
+    # bundle. Keep only the keys that locate and name the problem.
+    return [
+        {k: e[k] for k in ("type", "loc", "msg") if k in e} for e in errors if isinstance(e, dict)
+    ]
+
+
 def register_problem_handlers(app: FastAPI) -> None:
     """Register Problem and prefixed-422 handlers on the app."""
 
@@ -84,7 +94,7 @@ def register_problem_handlers(app: FastAPI) -> None:
                     "status": 422,
                     "detail": "Een of meer velden zijn ongeldig.",
                     "instance": str(request.url.path),
-                    "errors": exc.errors(),
+                    "errors": _scrub_errors(exc.errors()),
                 },
                 media_type="application/problem+json",
             )
@@ -93,7 +103,7 @@ def register_problem_handlers(app: FastAPI) -> None:
         import json as _json
 
         try:
-            errors_serializable = _json.loads(_json.dumps(exc.errors(), default=str))
+            errors_serializable = _json.loads(_json.dumps(_scrub_errors(exc.errors()), default=str))
         except Exception:  # noqa: BLE001 - JSON serialization fallback for non-encodable errors
             errors_serializable = [{"msg": "Validation error"}]
         return JSONResponse(

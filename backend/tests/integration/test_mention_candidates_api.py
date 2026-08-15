@@ -1,4 +1,4 @@
-"""Integration tests for GET /api/mm/cards/{card_id}/mention-candidates."""
+"""Integration tests for POST /api/mm/cards/{card_id}/mention-candidates."""
 
 import uuid
 from unittest.mock import AsyncMock
@@ -81,9 +81,7 @@ async def test_mention_candidates_happy_path(
         raising=True,
     )
 
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "al"}
-    )
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "al"})
     assert r.status_code == 200, r.text
     body = r.json()
     assert len(body["users"]) == 2
@@ -122,7 +120,7 @@ async def test_mention_candidates_empty_query_returns_channel_members(
         raising=True,
     )
 
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates")
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={})
     assert r.status_code == 200
     assert [u["username"] for u in r.json()["users"]] == ["alice"]
     # Bare `@` -> channel members (recent-prefill), not the autocomplete path.
@@ -135,8 +133,8 @@ async def test_mention_candidates_unknown_card_returns_404(
     logged_in_client: AsyncClient, session, user_id
 ):
     await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{uuid.uuid4()}/mention-candidates", params={"q": "a"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{uuid.uuid4()}/mention-candidates", json={"q": "a"}
     )
     assert r.status_code == 404
 
@@ -155,9 +153,7 @@ async def test_mention_candidates_other_users_card_returns_404(
     session.add(other_user)
     await session.flush()
     other = await _seed_card(session, other_user.id)
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{other.id}/mention-candidates", params={"q": "a"}
-    )
+    r = await logged_in_client.post(f"/api/mm/cards/{other.id}/mention-candidates", json={"q": "a"})
     assert r.status_code == 404
 
 
@@ -169,7 +165,7 @@ async def test_mention_candidates_non_mm_card_returns_400(
     # source != mattermost. Card model only allows "mattermost" via the
     # API, but a defensively crafted row exercises the branch.
     card = await _seed_card(session, user_id, source="rss")
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a"})
     assert r.status_code == 400
 
 
@@ -179,7 +175,7 @@ async def test_mention_candidates_missing_channel_id_returns_400(
 ):
     acct = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, source_data={}, account_id=acct.id)
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a"})
     assert r.status_code == 400
 
 
@@ -189,8 +185,8 @@ async def test_mention_candidates_rejects_invalid_query_chars(
 ):
     acct = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, account_id=acct.id)
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a;b"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a;b"}
     )
     assert r.status_code == 400
     assert r.json()["detail"] == "invalid query"
@@ -216,8 +212,8 @@ async def test_mention_candidates_accepts_spaced_full_name(
         "waggle.integrations.mattermost.MattermostClient.autocomplete_users", spy, raising=True
     )
 
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "  anne schuth  "}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "  anne schuth  "}
     )
     assert r.status_code == 200, r.text
     assert r.json()["users"][0]["username"] == "anne.schuth"
@@ -244,8 +240,8 @@ async def test_mention_candidates_whitespace_only_query_falls_back_to_members(
         raising=True,
     )
 
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "   "}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "   "}
     )
     assert r.status_code == 200
     assert r.json() == {"users": []}
@@ -260,10 +256,10 @@ async def test_mention_candidates_rejects_overlong_query(
 ):
     acct = await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, account_id=acct.id)
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a" * 65}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a" * 65}
     )
-    # FastAPI Query(max_length=64) -> 422 before the handler runs.
+    # Pydantic body max_length=64 -> 422 before the handler runs.
     assert r.status_code == 422
 
 
@@ -278,7 +274,7 @@ async def test_mention_candidates_token_invalid_returns_401(
         AsyncMock(side_effect=MattermostTokenInvalidError("unauthorized")),
         raising=True,
     )
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a"})
     assert r.status_code == 401
     assert r.json()["detail"] == "mattermost token invalid"
 
@@ -294,7 +290,7 @@ async def test_mention_candidates_upstream_error_returns_502_sanitized(
         AsyncMock(side_effect=MattermostError("autocomplete failed: HTTP 500")),
         raising=True,
     )
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a"})
     assert r.status_code == 502
     # Detail must not leak the upstream message body.
     assert r.json()["detail"] == "mattermost error: MattermostError"
@@ -303,7 +299,7 @@ async def test_mention_candidates_upstream_error_returns_502_sanitized(
 @pytest.mark.asyncio
 async def test_mention_candidates_requires_auth(client: AsyncClient, session, user_id):
     card = await _seed_card(session, user_id)
-    r = await client.get(f"/api/mm/cards/{card.id}/mention-candidates", params={"q": "a"})
+    r = await client.post(f"/api/mm/cards/{card.id}/mention-candidates", json={"q": "a"})
     assert r.status_code == 401
 
 
@@ -326,9 +322,9 @@ async def test_channel_mention_candidates_happy_path(
         ),
         raising=True,
     )
-    r = await logged_in_client.get(
+    r = await logged_in_client.post(
         "/api/mm/mention-candidates",
-        params={"account_id": acct.id, "channel_id": "chan-9", "q": "al"},
+        json={"account_id": str(acct.id), "channel_id": "chan-9", "q": "al"},
     )
     assert r.status_code == 200
     assert [u["username"] for u in r.json()["users"]] == ["alice"]
@@ -350,9 +346,9 @@ async def test_channel_mention_candidates_bare_at_lists_members(
         ),
         raising=True,
     )
-    r = await logged_in_client.get(
+    r = await logged_in_client.post(
         "/api/mm/mention-candidates",
-        params={"account_id": acct.id, "channel_id": "chan-9"},
+        json={"account_id": str(acct.id), "channel_id": "chan-9"},
     )
     assert r.status_code == 200
     assert [u["username"] for u in r.json()["users"]] == ["bob"]
@@ -363,9 +359,9 @@ async def test_channel_mention_candidates_rejects_invalid_query(
     logged_in_client: AsyncClient, session, user_id
 ):
     acct = await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get(
+    r = await logged_in_client.post(
         "/api/mm/mention-candidates",
-        params={"account_id": acct.id, "channel_id": "chan-9", "q": "bad!query"},
+        json={"account_id": str(acct.id), "channel_id": "chan-9", "q": "bad!query"},
     )
     assert r.status_code == 400
 
@@ -400,9 +396,9 @@ async def test_channel_mention_candidates_other_users_account_returns_404(
         raising=True,
     )
 
-    r = await logged_in_client.get(
+    r = await logged_in_client.post(
         "/api/mm/mention-candidates",
-        params={"account_id": other_acct.id, "channel_id": "chan-9", "q": "al"},
+        json={"account_id": str(other_acct.id), "channel_id": "chan-9", "q": "al"},
     )
     assert r.status_code == 404
     members.assert_not_called()
@@ -412,8 +408,8 @@ async def test_channel_mention_candidates_other_users_account_returns_404(
 @pytest.mark.asyncio
 async def test_channel_mention_candidates_requires_auth(client: AsyncClient, session, user_id):
     acct = await _seed_mm_account(session, user_id)
-    r = await client.get(
+    r = await client.post(
         "/api/mm/mention-candidates",
-        params={"account_id": acct.id, "channel_id": "chan-9", "q": "a"},
+        json={"account_id": str(acct.id), "channel_id": "chan-9", "q": "a"},
     )
     assert r.status_code == 401

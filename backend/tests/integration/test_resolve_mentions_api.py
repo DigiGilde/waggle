@@ -1,4 +1,4 @@
-"""Integration tests for GET /api/mm/cards/{card_id}/resolve-mentions."""
+"""Integration tests for POST /api/mm/cards/{card_id}/resolve-mentions."""
 
 import uuid
 from unittest.mock import AsyncMock
@@ -78,8 +78,8 @@ async def test_resolve_mentions_happy_path(
         raising=True,
     )
 
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice,bob"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice", "bob"]}
     )
     assert r.status_code == 200, r.text
     assert r.json() == {
@@ -108,7 +108,7 @@ async def test_resolve_mentions_empty_names_skips_mm_call(
         raising=True,
     )
 
-    r = await logged_in_client.get(f"/api/mm/cards/{card.id}/resolve-mentions")
+    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/resolve-mentions", json={})
     assert r.status_code == 200
     assert r.json() == {"users": {}}
     spy.assert_not_awaited()
@@ -127,10 +127,10 @@ async def test_resolve_mentions_filters_special_and_invalid_and_caps(
         raising=True,
     )
 
-    extra = ",".join(f"user{i}" for i in range(40))
-    r = await logged_in_client.get(
+    extra = [f"user{i}" for i in range(40)]
+    r = await logged_in_client.post(
         f"/api/mm/cards/{card.id}/resolve-mentions",
-        params={"names": f"here,channel,all,bad;tok,ALICE,alice,{extra}"},
+        json={"names": ["here", "channel", "all", "bad;tok", "ALICE", "alice", *extra]},
     )
     assert r.status_code == 200
     spy.assert_awaited_once()
@@ -156,8 +156,8 @@ async def test_resolve_mentions_non_member_absent(
         AsyncMock(return_value={}),
         raising=True,
     )
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "ghost"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["ghost"]}
     )
     assert r.status_code == 200
     assert r.json() == {"users": {}}
@@ -166,8 +166,8 @@ async def test_resolve_mentions_non_member_absent(
 @pytest.mark.asyncio
 async def test_resolve_mentions_unknown_card_404(logged_in_client: AsyncClient, session, user_id):
     await _seed_mm_account(session, user_id)
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{uuid.uuid4()}/resolve-mentions", params={"names": "alice"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{uuid.uuid4()}/resolve-mentions", json={"names": ["alice"]}
     )
     assert r.status_code == 404
 
@@ -182,8 +182,8 @@ async def test_resolve_mentions_other_users_card_404(
     await session.commit()
     await session.refresh(other)
     foreign = await _seed_card(session, other.id)
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{foreign.id}/resolve-mentions", params={"names": "alice"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{foreign.id}/resolve-mentions", json={"names": ["alice"]}
     )
     assert r.status_code == 404
 
@@ -192,8 +192,8 @@ async def test_resolve_mentions_other_users_card_404(
 async def test_resolve_mentions_non_mm_card_400(logged_in_client: AsyncClient, session, user_id):
     await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, source="rss", source_data={})
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
     )
     assert r.status_code == 400
 
@@ -204,8 +204,8 @@ async def test_resolve_mentions_missing_channel_id_400(
 ):
     await _seed_mm_account(session, user_id)
     card = await _seed_card(session, user_id, source_data={"post_id": "p"})
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
     )
     assert r.status_code == 400
 
@@ -221,8 +221,8 @@ async def test_resolve_mentions_token_invalid_401(
         AsyncMock(side_effect=MattermostTokenInvalidError("unauthorized")),
         raising=True,
     )
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
     )
     assert r.status_code == 401
     assert r.json()["detail"] == "mattermost token invalid"
@@ -239,8 +239,8 @@ async def test_resolve_mentions_upstream_error_502_sanitized(
         AsyncMock(side_effect=MattermostError("channel members failed: HTTP 500")),
         raising=True,
     )
-    r = await logged_in_client.get(
-        f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice"}
+    r = await logged_in_client.post(
+        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
     )
     assert r.status_code == 502
     assert r.json()["detail"] == "mattermost error: MattermostError"
@@ -249,5 +249,5 @@ async def test_resolve_mentions_upstream_error_502_sanitized(
 @pytest.mark.asyncio
 async def test_resolve_mentions_requires_auth(client: AsyncClient, session, user_id):
     card = await _seed_card(session, user_id)
-    r = await client.get(f"/api/mm/cards/{card.id}/resolve-mentions", params={"names": "alice"})
+    r = await client.post(f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]})
     assert r.status_code == 401

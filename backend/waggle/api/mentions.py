@@ -10,8 +10,8 @@ import re
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
@@ -38,6 +38,23 @@ _USERNAME_PATTERN = re.compile(r"^[a-z0-9._-]{1,64}$")
 _MAX_RESOLVE_NAMES = 30
 # Special MM mentions are not users; never resolve them (#164 out of scope).
 _SPECIAL_MENTIONS = frozenset({"here", "channel", "all"})
+
+
+# These lookups are POST with the typed text in the body: a query string
+# would land verbatim in the uvicorn and ingress access logs.
+class MentionQuery(BaseModel):
+    q: str = Field(default="", max_length=_MAX_QUERY_LEN)
+
+
+class ChannelMentionQuery(MentionQuery):
+    account_id: uuid.UUID
+    channel_id: str = Field(max_length=64)
+
+
+class ResolveMentionsRequest(BaseModel):
+    names: list[Annotated[str, Field(max_length=64)]] = Field(
+        default_factory=list, max_length=2 * _MAX_RESOLVE_NAMES
+    )
 
 
 class MentionCandidate(BaseModel):
@@ -112,7 +129,7 @@ async def _mention_candidates(
     )
 
 
-@router.get(
+@router.post(
     "/cards/{card_id}/mention-candidates",
     response_model=MentionCandidatesResponse,
     responses=RATE_LIMITED,
@@ -121,22 +138,23 @@ async def _mention_candidates(
 async def mention_candidates(
     request: Request,
     card_id: uuid.UUID,
+    body: MentionQuery,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
-    q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
 ) -> MentionCandidatesResponse:
-    """Mention autocomplete scoped to a saved card's channel.
+    """Mention autocomplete scoped to a saved card's channel. POST so the
+    typed prefix travels in the body, not in logged request lines.
 
     Rate limit: 60/minute."""
-    if not _QUERY_PATTERN.match(q):
+    if not _QUERY_PATTERN.match(body.q):
         raise HTTPException(status_code=400, detail="invalid query")
     card, channel_id = await _require_mm_card_channel(session, card_id, user)
     client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
-    return await _mention_candidates(client, channel_id, q)
+    return await _mention_candidates(client, channel_id, body.q)
 
 
-@router.get(
+@router.post(
     "/mention-candidates",
     response_model=MentionCandidatesResponse,
     responses=RATE_LIMITED,
@@ -144,23 +162,22 @@ async def mention_candidates(
 @limiter.limit("60/minute")
 async def channel_mention_candidates(
     request: Request,
-    account_id: uuid.UUID,
-    channel_id: Annotated[str, Query(max_length=64)],
+    body: ChannelMentionQuery,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
-    q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
 ) -> MentionCandidatesResponse:
     """Mention autocomplete for the new-message composer, scoped to the chosen
     target channel. No saved card to scope on: the caller's own token resolves
-    the members, so MM enforces channel visibility. Rate limit: 60/minute."""
-    if not _QUERY_PATTERN.match(q):
+    the members, so MM enforces channel visibility. POST so the typed prefix
+    travels in the body, not in logged request lines. Rate limit: 60/minute."""
+    if not _QUERY_PATTERN.match(body.q):
         raise HTTPException(status_code=400, detail="invalid query")
-    client = await get_mm_client_for_card(session, settings, user.id, account_id)
-    return await _mention_candidates(client, channel_id, q)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
+    return await _mention_candidates(client, body.channel_id, body.q)
 
 
-@router.get(
+@router.post(
     "/cards/{card_id}/resolve-mentions",
     response_model=ResolveMentionsResponse,
     responses=RATE_LIMITED,
@@ -169,22 +186,24 @@ async def channel_mention_candidates(
 async def resolve_mentions(
     request: Request,
     card_id: uuid.UUID,
+    body: ResolveMentionsRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
-    names: Annotated[str, Query(max_length=2048)] = "",
 ) -> ResolveMentionsResponse:
     """Resolve `@username` tokens found in a card's displayed messages to
     channel-member display-names. Channel-scoped on the saved card's own
     channel (same privacy stance as mention-candidates). Best-effort: bad or
     special tokens are dropped, unknown / non-member names are simply absent
-    so the frontend keeps the literal `@username`. Rate limit: 60/minute."""
+    so the frontend keeps the literal `@username`. POST so the mentioned
+    usernames travel in the body, not in logged request lines.
+    Rate limit: 60/minute."""
     card, channel_id = await _require_mm_card_channel(session, card_id, user)
     client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     wanted: list[str] = []
     seen: set[str] = set()
-    for raw in names.split(","):
+    for raw in body.names:
         name = raw.strip().lower()
         if (
             name

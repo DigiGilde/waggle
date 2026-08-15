@@ -39,7 +39,7 @@ from . import (
 )
 from .audit_service import purge_old_audit_events
 from .oidc_jti_service import purge_old_logout_jtis
-from .sync_service import _sanitize_error
+from .sync_service import _sanitize_error, purge_old_sync_logs
 
 log = structlog.get_logger(__name__)
 
@@ -261,25 +261,37 @@ async def run_one_tick() -> None:
 
 
 async def audit_purge_loop() -> None:
-    """Nightly loop that removes audit_events rows older than the configured retention period.
+    """Nightly loop that removes audit_events and sync_logs rows older than
+    their retention periods.
 
-    Runs unconditionally - even in dry-run mode - because audit-event deletion
-    is a privacy-by-design obligation (GDPR data minimisation), not a
+    Runs unconditionally - even in dry-run mode - because operational-log
+    deletion is a privacy-by-design obligation (GDPR data minimisation), not a
     Mattermost write. In dry-run the purge still fires; the log line informs
     operators that data was removed as required.
     """
     settings = get_settings()
     retention_days = settings.audit_retention_days
-    log.info("audit_purge_loop_started", retention_days=retention_days)
+    sync_log_days = settings.sync_log_retention_days
+    log.info(
+        "audit_purge_loop_started",
+        retention_days=retention_days,
+        sync_log_retention_days=sync_log_days,
+    )
     while True:
         try:
             async with session_scope() as s:
                 deleted = await purge_old_audit_events(s, retention_days)
+                sync_deleted = await purge_old_sync_logs(s, sync_log_days)
                 await s.commit()
             log.info(
                 "audit_retention_purged",
                 retention_days=retention_days,
                 deleted_rows=deleted,
+            )
+            log.info(
+                "sync_log_retention_purged",
+                retention_days=sync_log_days,
+                deleted_rows=sync_deleted,
             )
         except asyncio.CancelledError:
             raise

@@ -112,4 +112,7 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
 #
 # uvicorn reads --forwarded-allow-ips from env via shell expansion. Quoting
 # inside the JSON-array form would prevent expansion, so we use the shell form.
-CMD uvicorn waggle.main:app --host 0.0.0.0 --port 8000 --workers 1 --forwarded-allow-ips "$WAGGLE_FORWARDED_ALLOW_IPS"
+#
+# --no-access-log: the ZAD ingress already records request lines at the edge;
+# a second copy would hold query strings and client IPs unscrubbed.
+CMD uvicorn waggle.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log --forwarded-allow-ips "$WAGGLE_FORWARDED_ALLOW_IPS"

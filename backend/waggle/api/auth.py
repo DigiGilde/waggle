@@ -16,7 +16,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from slowapi import Limiter
-from slowapi.util import get_remote_address
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,7 +24,6 @@ from ..auth import (
     InvalidSessionError,
     session_uuid,
     sign_session,
-    verify_session,
     verify_session_with_iat,
 )
 from ..config import API_URL_PREFIX, Settings, get_settings, synthetic_sub_for
@@ -41,6 +39,7 @@ from ..models.audit_event import AuditEventType
 from ..schemas.auth import MeResponse
 from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
+from .middleware import verified_session_payload
 from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -56,25 +55,16 @@ def _user_or_ip_key(request: Request) -> str:
     without a cookie (login, backchannel-logout) stay IP-keyed. It is a per-user
     bucket, never the single global key CLAUDE.md forbids.
     """
-    settings = get_settings()
-    cookie = request.cookies.get(settings.cookie_name)
-    if cookie:
-        try:
-            payload = verify_session(
-                settings.secret_key.get_secret_value(),
-                cookie,
-                max_age=settings.cookie_max_age,
-                secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
-            )
-        except (ExpiredSessionError, InvalidSessionError):
-            payload = None
-        if payload:
-            uid = payload.get("user_id")
-            if not uid and payload.get("sub") == "waggle-user":
-                uid = synthetic_sub_for(payload)
-            if uid:
-                return f"user:{uid}"
-    return get_remote_address(request)
+    payload = verified_session_payload(request)
+    if payload:
+        uid = payload.get("user_id")
+        if not uid and payload.get("sub") == "waggle-user":
+            uid = synthetic_sub_for(payload)
+        if uid:
+            return f"user:{uid}"
+    # slowapi logs the key on every refusal; hash the address so that log
+    # line carries no raw client IP (same treatment as audit_events.ip_hash).
+    return f"ip:{_ip_hash(request, get_settings().secret_key.get_secret_value())}"
 
 
 limiter = Limiter(key_func=_user_or_ip_key)
@@ -320,6 +310,10 @@ async def logout(
     """
     payload = _session_payload
     oidc_session_id = session_uuid(payload.get("oidc_session_id"))
+
+    # Purge the origin's HTTP cache and DOM storage (Chromium/Firefox honour
+    # this; the theme rehydrates from the settings table on the next login).
+    response.headers["Clear-Site-Data"] = '"cache", "storage"'
 
     keycloak_end_session_url: str | None = None
 

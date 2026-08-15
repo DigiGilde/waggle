@@ -1,5 +1,5 @@
 """Integration tests for the new-message composer lookups
-(GET /api/mm/targets, GET /api/mm/people): auth/account resolution, query
+(GET /api/mm/targets, POST /api/mm/people): auth/account resolution, query
 validation, team_ids parsing, response shape and upstream-error mapping.
 
 The service composition is unit-tested in test_mm_targets_service.py; here the
@@ -151,13 +151,17 @@ async def test_people_short_query_400_no_mm_call(
     monkeypatch.setattr(
         mm_targets_service, "get_people", lambda *a, **k: called.__setitem__("n", called["n"] + 1)
     )
-    r = await logged_in_client.get(f"/api/mm/people?account_id={uuid.uuid4()}&q=a")
+    r = await logged_in_client.post(
+        "/api/mm/people", json={"account_id": str(uuid.uuid4()), "q": "a"}
+    )
     assert r.status_code == 400
     assert called["n"] == 0
 
 
 async def test_people_invalid_query_charset_400(logged_in_client) -> None:
-    r = await logged_in_client.get(f"/api/mm/people?account_id={uuid.uuid4()}&q=%3Cscript%3E")
+    r = await logged_in_client.post(
+        "/api/mm/people", json={"account_id": str(uuid.uuid4()), "q": "<script>"}
+    )
     assert r.status_code == 400
 
 
@@ -174,8 +178,9 @@ async def test_people_returns_items_and_parses_team_ids(
 
     monkeypatch.setattr(mm_targets_service, "get_people", fake_get_people)
     good = "a" * 26
-    r = await logged_in_client.get(
-        f"/api/mm/people?account_id={acct}&q=sam&team_ids={good},too-short"
+    r = await logged_in_client.post(
+        "/api/mm/people",
+        json={"account_id": str(acct), "q": "sam", "team_ids": [good, "too-short"]},
     )
     assert r.status_code == 200
     assert r.json()["items"][0]["mm_user_id"] == "u1"
@@ -193,7 +198,7 @@ async def test_people_maps_token_invalid_401(
         raise MattermostTokenInvalidError("nope")
 
     monkeypatch.setattr(mm_targets_service, "get_people", boom)
-    r = await logged_in_client.get(f"/api/mm/people?account_id={acct}&q=sam")
+    r = await logged_in_client.post("/api/mm/people", json={"account_id": str(acct), "q": "sam"})
     assert r.status_code == 401
 
 
@@ -206,5 +211,5 @@ async def test_people_maps_upstream_error_502(
         raise MattermostError("upstream", status_code=500)
 
     monkeypatch.setattr(mm_targets_service, "get_people", boom)
-    r = await logged_in_client.get(f"/api/mm/people?account_id={acct}&q=sam")
+    r = await logged_in_client.post("/api/mm/people", json={"account_id": str(acct), "q": "sam"})
     assert r.status_code == 502

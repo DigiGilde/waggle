@@ -29,8 +29,10 @@ export function useMentionCandidates(
   return useQuery({
     queryKey: ['mention-candidates', cardId, query] as const,
     queryFn: async () => {
-      const res = await api.get<MentionCandidatesResponse>(
-        `/api/mm/cards/${cardId}/mention-candidates?q=${encodeURIComponent(query.value)}`,
+      // POST: the typed prefix must not land in access-logged request lines.
+      const res = await api.post<MentionCandidatesResponse>(
+        `/api/mm/cards/${cardId}/mention-candidates`,
+        { q: query.value },
       );
       return res.users;
     },
@@ -50,10 +52,9 @@ async function fetchResolved(
   channelId: string,
   sortedNames: string[],
 ): Promise<ResolvedUsers> {
-  const res = await api.get<ResolveMentionsResponse>(
-    `/api/mm/cards/${cardId}/resolve-mentions?names=${encodeURIComponent(
-      sortedNames.join(','),
-    )}`,
+  const res = await api.post<ResolveMentionsResponse>(
+    `/api/mm/cards/${cardId}/resolve-mentions`,
+    { names: sortedNames },
     { skipAuthRedirect: true },
   );
   writeResolvedMentions(channelId, res.users);

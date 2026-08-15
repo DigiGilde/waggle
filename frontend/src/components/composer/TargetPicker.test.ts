@@ -6,7 +6,7 @@ import TargetPicker from './TargetPicker.vue';
 import type { Target } from '../../types/api';
 
 vi.mock('../../api/client', () => ({
-  api: { get: vi.fn() },
+  api: { get: vi.fn(), post: vi.fn() },
   ApiError: class extends Error {},
 }));
 
@@ -47,6 +47,9 @@ function mountPicker(modelValue: Target | null = null) {
 beforeEach(() => {
   (api.get as Mock).mockImplementation((url: string) => {
     if (url.includes('/api/mm/targets')) return Promise.resolve({ items: CHANNELS });
+    return Promise.resolve({ items: [] });
+  });
+  (api.post as Mock).mockImplementation((url: string) => {
     if (url.includes('/api/mm/people')) return Promise.resolve({ items: PEOPLE });
     return Promise.resolve({ items: [] });
   });

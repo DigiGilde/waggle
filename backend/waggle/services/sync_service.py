@@ -6,11 +6,11 @@ import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import structlog
-from sqlalchemy import select
+from sqlalchemy import CursorResult, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import get_settings
@@ -29,6 +29,19 @@ from ..security import mm_api_base_url, validate_base_url_safe
 from . import account_service
 
 log = structlog.get_logger(__name__)
+
+
+async def purge_old_sync_logs(session: AsyncSession, retention_days: int) -> int:
+    """Delete sync_logs rows older than retention_days; return the count.
+
+    No content in these rows, but unbounded they are still an activity trail.
+    Caller commits."""
+    cutoff = utcnow() - timedelta(days=retention_days)
+    result = cast(
+        CursorResult,
+        await session.execute(delete(SyncLog).where(SyncLog.started_at < cutoff)),
+    )
+    return result.rowcount or 0
 
 
 @dataclass

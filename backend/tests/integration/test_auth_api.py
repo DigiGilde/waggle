@@ -63,6 +63,14 @@ async def test_logout_clears_cookie(logged_in_client) -> None:
     assert "waggle_session=" in set_cookie
 
 
+async def test_logout_tells_the_browser_to_drop_cache_and_storage(logged_in_client) -> None:
+    """Attachment bytes sit in the disk cache, drafts in localStorage; both
+    are purged on the deliberate logout. Theme lives in the settings table."""
+    r = await logged_in_client.post("/api/auth/logout", follow_redirects=False)
+    assert r.status_code == 200
+    assert r.headers.get("clear-site-data") == '"cache", "storage"'
+
+
 async def test_me_with_wrong_origin_returns_403(app_with_session) -> None:
     """CSRF protection: mutating verbs with wrong origin are rejected."""
     from httpx import ASGITransport, AsyncClient

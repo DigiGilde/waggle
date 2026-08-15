@@ -27,3 +27,5 @@ class OidcSession(Base):
     # enabling immediate session invalidation when Keycloak terminates a session
     # (admin logout, password change, session timeout).
     keycloak_sid: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # Session liveness, written at most once a minute by the request middleware.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

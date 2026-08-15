@@ -10,6 +10,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
@@ -72,24 +73,32 @@ async def mm_targets(
     return TargetList(items=targets)
 
 
-@router.get("/people", response_model=TargetList, responses=RATE_LIMITED)
+class PeopleSearchRequest(BaseModel):
+    # POST body: the searched name must not land in logged request lines.
+    account_id: uuid.UUID
+    q: str = Field(default="", max_length=_MAX_QUERY_LEN)
+    team_ids: list[Annotated[str, Field(max_length=26)]] = Field(
+        default_factory=list, max_length=_MAX_TEAM_IDS
+    )
+
+
+@router.post("/people", response_model=TargetList, responses=RATE_LIMITED)
 @limiter.limit("20/minute")
 async def mm_people(
     request: Request,
-    account_id: uuid.UUID,
+    body: PeopleSearchRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
-    q: Annotated[str, Query(max_length=_MAX_QUERY_LEN)] = "",
-    team_ids: Annotated[str, Query(max_length=512)] = "",
 ) -> TargetList:
     """Search a linked server for people to start a conversation with.
 
     For the ones `GET /api/mm/targets` does not have, because you have never
-    messaged them. `q` needs at least two characters - a server rule, not a
-    debounce, so a shorter query is 400 and no call is made upstream - and may
-    hold letters, digits, `.`, `-`, `+`, `@` and spaces, so a full name works.
-    `team_ids` is an optional comma-separated list narrowing the search, at
+    messaged them. POST, so the searched name travels in the body rather than
+    in logged request lines. `q` needs at least two characters - a server
+    rule, not a debounce, so a shorter query is 400 and no call is made
+    upstream - and may hold letters, digits, `.`, `-`, `+`, `@` and spaces, so
+    a full name works. `team_ids` is an optional list narrowing the search, at
     most ten.
 
     Answers the same target shape as `/api/mm/targets`, ready to be used as
@@ -97,7 +106,7 @@ async def mm_people(
     the linked token no longer works, 404 when the account is not yours, 502
     when Mattermost cannot be reached. Rate limit: 20/minute.
     """
-    q = q.strip()
+    q = body.q.strip()
     if not _QUERY_PATTERN.match(q):
         raise HTTPException(status_code=400, detail="invalid query")
     # A server contract, not a frontend debounce: no listing without at least
@@ -105,7 +114,9 @@ async def mm_people(
     if len(q) < _MIN_QUERY_LEN:
         raise HTTPException(status_code=400, detail="zoekterm is te kort (minimaal 2 tekens)")
 
-    tids = [t for t in team_ids.split(",") if _TEAM_ID_PATTERN.match(t)][:_MAX_TEAM_IDS]
+    tids = [t for t in body.team_ids if _TEAM_ID_PATTERN.match(t)][:_MAX_TEAM_IDS]
+
+    account_id = body.account_id
 
     client = await get_mm_client_for_card(session, settings, user.id, account_id)
     try:

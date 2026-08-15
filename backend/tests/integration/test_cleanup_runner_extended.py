@@ -589,7 +589,15 @@ async def test_audit_purge_loop_runs_once_and_cancels(
         purge_calls["n"] += 1
         return await real_purge(session, retention_days)
 
+    sync_purge_calls = {"n": 0}
+    real_sync_purge = cleanup_runner.purge_old_sync_logs
+
+    async def counting_sync_purge(session, retention_days):
+        sync_purge_calls["n"] += 1
+        return await real_sync_purge(session, retention_days)
+
     monkeypatch.setattr(cleanup_runner, "purge_old_audit_events", counting_purge)
+    monkeypatch.setattr(cleanup_runner, "purge_old_sync_logs", counting_sync_purge)
     monkeypatch.setattr(cleanup_runner, "AUDIT_PURGE_INTERVAL_SECONDS", 0)
 
     task = asyncio.create_task(cleanup_runner.audit_purge_loop())
@@ -605,12 +613,39 @@ async def test_audit_purge_loop_runs_once_and_cancels(
     with pytest.raises(asyncio.CancelledError):
         await task
     assert purge_calls["n"] >= 2
+    # sync_logs are pruned in the same tick, right after the audit purge.
+    assert sync_purge_calls["n"] >= 1
 
     async with engine.begin() as conn:
         await conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
     await engine.dispose()
     reset_engine_for_tests()
     get_settings.cache_clear()
+
+
+async def test_purge_old_sync_logs_removes_only_stale_rows(shared_session, user_id) -> None:
+    # This file's own user_id fixture builds on shared_session, so the rows
+    # must go through the same session or the FK cannot see the user.
+    from sqlalchemy import select
+
+    from waggle.models.base import utcnow
+    from waggle.models.sync_log import SyncJobType, SyncLog
+    from waggle.services.sync_service import purge_old_sync_logs
+
+    stale = SyncLog(
+        provider="mattermost",
+        job_type=SyncJobType.SYNC_POLL,
+        user_id=user_id,
+        started_at=utcnow() - timedelta(days=100),
+    )
+    fresh = SyncLog(provider="mattermost", job_type=SyncJobType.SYNC_POLL, user_id=user_id)
+    shared_session.add_all([stale, fresh])
+    await shared_session.flush()
+
+    deleted = await purge_old_sync_logs(shared_session, 90)
+    assert deleted == 1
+    remaining = (await shared_session.execute(select(SyncLog.id))).scalars().all()
+    assert remaining == [fresh.id]
 
 
 async def test_audit_purge_loop_swallows_error_and_continues(

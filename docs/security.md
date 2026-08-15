@@ -168,8 +168,8 @@ per user, never one global key. Endpoints without a cookie
 - Import: 10/hour
 - Scheduling a new message (`POST /api/scheduled-posts`): 30/hour
 - Sending directly (`POST /api/messages`): 30/minute
-- Channel/people picker (`GET /api/mm/targets` / `/api/mm/people`): 60 and
-  20/minute respectively
+- Channel/people picker (`GET /api/mm/targets` / `POST /api/mm/people`): 60
+  and 20/minute respectively
 
 The IP fallback requires `--forwarded-allow-ips` on uvicorn so that the real
 client IP from `X-Forwarded-For` (set by the ZAD ingress) is used. Otherwise
@@ -197,6 +197,13 @@ nested field values and in traceback text:
 Redaction is a best-effort safety net over known patterns. The primary defence
 remains source-side sanitization: log `str(exc)` or an allowlist summary
 (`_sanitize_error`), never raw payloads or headers.
+
+Three adjacent surfaces are closed at the source rather than in the pipeline:
+SQLAlchemy errors stringify without bind parameters (`hide_parameters=True` on
+the engine, so a failed card insert cannot put message text in a traceback),
+422 responses carry `type`/`loc`/`msg` but never the submitted `input`, and
+the rate limiter's refusal log carries a hashed bucket key instead of a raw
+client IP.
 
 The log level is configurable through `WAGGLE_LOG_LEVEL` (default `INFO`). Every
 request gets a `request_id` through middleware that travels with all log lines
@@ -338,6 +345,54 @@ session cookie, the Origin check and the same rate limit stand against.
 
 Source: `backend/waggle/api/mm_context.py`, `backend/waggle/api/mm_thread.py` and
 `_assert_post_in_card_channel` in `backend/waggle/api/reactions.py`.
+
+## Response caching, browser storage and access logs
+
+What leaves the backend can outlive the session on the client, and request
+lines outlive it at the edge. Three rules keep those surfaces small:
+
+- **`Cache-Control: no-store` is the default for every `/api` response**
+  (set in the middleware when a route sets nothing itself). The byte-proxy is
+  the deliberate exception: inline raster images cache for an hour, avatars
+  for a day, custom emoji for seven days - all `private`. Documents, video,
+  forced downloads and the HTML preview are `no-store`.
+- **User-typed text never travels in a query string.** Mention-candidates,
+  resolve-mentions and people search are POST with the text in the body.
+  Rationale: uvicorn's access log and the ZAD ingress both record request
+  lines verbatim, and the ingress log is outside our reach. The production
+  image runs uvicorn with `--no-access-log`; the edge still records request
+  lines, which is why the body rule matters more than the local flag. One
+  accepted exception: the PDF preview keeps the real filename as its URL
+  path segment - the browser's built-in viewer titles itself after that
+  segment and nothing else, and showing the real name there weighs heavier
+  than keeping filenames out of the edge log.
+- **Logout and session expiry sweep the browser's own traces**: the TanStack
+  query cache, the mention cache, reply drafts in localStorage, per-card
+  visibility keys and the recent-mention/emoji lists. Theme and layout
+  preferences stay (theme rehydrates from the settings table). The logout
+  response additionally sends `Clear-Site-Data: "cache", "storage"`, which
+  purges the origin's HTTP disk cache and DOM storage in Chromium and
+  Firefox; elsewhere the JS sweep and the one-hour image ceiling bound what
+  remains.
+
+The pod keeps its own scrubbed request log: one INFO line per API request
+(health probes excepted) with request id, method, path, status, duration and
+the pseudonymous user/session ids - no query strings, no client IP. The same
+middleware stamps `oidc_sessions.last_seen_at` at most once a minute, so
+incident reconstruction can go from a login's audit event to its session to
+every request line without a raw address in our own logs.
+
+**Shared workstations are in scope.** The concrete scenario: a flexplek
+machine with one browser profile. Without these rules, a colleague opening
+the browser after you could read your unsent reply drafts in localStorage,
+and the disk cache would serve them your attachment bytes for a day without
+any request reaching the server (the cache is keyed on the URL alone). The
+no-store defaults, the one-hour image ceiling and the logout sweep bound that
+exposure; on a machine left without logging out, what remains is bounded by
+the image-cache lifetime, which is why documents never cache at all.
+
+Source: `backend/waggle/api/middleware.py`, `backend/waggle/api/mm_avatar.py`,
+`frontend/src/lib/localTraces.ts`, `containers/backend/Containerfile`.
 
 ## Retention periods (data minimisation)
 

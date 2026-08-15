@@ -42,9 +42,10 @@ export async function fetchChannelMentionCandidates(
   channelId: string,
   q: string,
 ): Promise<MentionCandidate[]> {
-  const params = new URLSearchParams({ account_id: accountId, channel_id: channelId, q });
-  const res = await api.get<MentionCandidatesResponse>(
-    `/api/mm/mention-candidates?${params.toString()}`,
+  // POST: the typed prefix must not land in access-logged request lines.
+  const res = await api.post<MentionCandidatesResponse>(
+    '/api/mm/mention-candidates',
+    { account_id: accountId, channel_id: channelId, q },
     { skipAuthRedirect: true },
   );
   return res.users;
@@ -66,11 +67,13 @@ export function usePeopleSearch(
   return useQuery({
     queryKey: computed(() => mmComposeQk.people(id.value ?? '', term.value, tids.value)),
     enabled: computed(() => !!id.value && term.value.length >= MIN_PEOPLE_QUERY),
-    queryFn: () => {
-      const params = new URLSearchParams({ account_id: id.value ?? '', q: term.value });
-      if (tids.value) params.set('team_ids', tids.value);
-      return api.get<TargetList>(`/api/mm/people?${params.toString()}`);
-    },
+    queryFn: () =>
+      // POST: the searched name must not land in access-logged request lines.
+      api.post<TargetList>('/api/mm/people', {
+        account_id: id.value ?? '',
+        q: term.value,
+        team_ids: tids.value ? tids.value.split(',') : [],
+      }),
     staleTime: 30_000,
   });
 }

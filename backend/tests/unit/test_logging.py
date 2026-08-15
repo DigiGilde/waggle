@@ -280,15 +280,17 @@ def test_log_level_env_knob(configured, expected, monkeypatch):
 
 async def test_request_context_middleware_binds_and_clears_request_id():
     middleware = make_request_context_middleware()
-    request = types.SimpleNamespace(method="POST", url=types.SimpleNamespace(path="/api/cards"))
+    request = types.SimpleNamespace(
+        method="POST", url=types.SimpleNamespace(path="/api/cards"), cookies={}
+    )
     seen: dict = {}
 
     async def call_next(_request):
         seen.update(structlog.contextvars.get_contextvars())
-        return "response"
+        return types.SimpleNamespace(status_code=200)
 
     result = await middleware(request, call_next)
-    assert result == "response"
+    assert result.status_code == 200
     assert len(seen["request_id"]) == 12
     assert seen["method"] == "POST"
     assert seen["path"] == "/api/cards"

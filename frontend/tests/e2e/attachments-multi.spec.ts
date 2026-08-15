@@ -294,6 +294,7 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     const frame = dialog.locator('iframe');
     // Loaded via the named URL so the browser viewer shows the real filename.
     await expect(frame).toHaveAttribute('src', /\/api\/mm\/file\/media-pdf\/notulen\.pdf/);
+    await expect(dialog).toContainText('notulen.pdf');
     // PDF is inline-safe; it is NOT routed through the sandboxed html preview.
     await expect(frame).not.toHaveAttribute('src', /preview=html/);
   });

@@ -87,8 +87,9 @@ async function fetchMentionCandidates(query: string): Promise<MentionCandidate[]
   const res = await queryClient.fetchQuery({
     queryKey: ['mention-candidates', props.cardId, query] as const,
     queryFn: () =>
-      api.get<MentionCandidatesResponse>(
-        `/api/mm/cards/${props.cardId}/mention-candidates?q=${encodeURIComponent(query)}`,
+      api.post<MentionCandidatesResponse>(
+        `/api/mm/cards/${props.cardId}/mention-candidates`,
+        { q: query },
         { skipAuthRedirect: true },
       ),
     staleTime: 1_000,

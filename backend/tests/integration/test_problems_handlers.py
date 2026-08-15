@@ -90,12 +90,24 @@ async def test_validation_error_outside_me_path_serializes_non_json_safe_errors(
             raise RuntimeError("str boom")
 
     def _broken_errors(self):
-        return [_Exploding()]
+        # Inside a dict, so the entry survives the input-scrub and still
+        # reaches json.dumps.
+        return [{"type": "x", "loc": ("body",), "msg": _Exploding()}]
 
     monkeypatch.setattr(RequestValidationError, "errors", _broken_errors)
     status, body, _ = await _post_json(fallback_app, "/api/other/validate", {"n": "not-an-int"})
     assert status == 422
     assert body == {"detail": [{"msg": "Validation error"}]}
+
+
+async def test_validation_error_drops_non_dict_error_entries(fallback_app, monkeypatch) -> None:
+    """A non-dict entry cannot carry type/loc/msg and is dropped by the scrub."""
+    from fastapi.exceptions import RequestValidationError
+
+    monkeypatch.setattr(RequestValidationError, "errors", lambda self: ["garbage", 42])
+    status, body, _ = await _post_json(fallback_app, "/api/other/validate", {"n": "not-an-int"})
+    assert status == 422
+    assert body == {"detail": []}
 
 
 async def test_validation_error_inside_me_path_uses_problem_json(fallback_app) -> None:

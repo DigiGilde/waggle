@@ -280,6 +280,89 @@ async def test_mm_file_preview_html_sandboxed(
     assert "frame-ancestors 'self'" in csp
 
 
+async def test_mm_file_inline_image_keeps_short_cache(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"\x89PNG\r\n\x1a\n", headers={"content-type": "image/png"}
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "private, max-age=3600"
+
+
+async def test_mm_file_pdf_is_not_cacheable(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"%PDF-1.4", headers={"content-type": "application/pdf"})
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_mm_file_video_is_not_cacheable(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"\x00\x00\x00\x18ftypmp42", headers={"content-type": "video/mp4"}
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_mm_file_html_preview_is_not_cacheable(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=b"<html></html>", headers={"content-type": "text/html"})
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(f"/api/mm/file/abc123?account_id={acct.id}&preview=html")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_mm_file_forced_download_is_not_cacheable(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"\x89PNG\r\n\x1a\n", headers={"content-type": "image/png"}
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    r = await logged_in_client.get(
+        f"/api/mm/file/abc123?account_id={acct.id}&disposition=attachment"
+    )
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+
+
 async def test_mm_file_named_route_serves_same_bytes(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:

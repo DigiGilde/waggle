@@ -845,15 +845,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Mention Candidates
-         * @description Mention autocomplete scoped to a saved card's channel.
+         * @description Mention autocomplete scoped to a saved card's channel. POST so the
+         *     typed prefix travels in the body, not in logged request lines.
          *
          *     Rate limit: 60/minute.
          */
-        get: operations["mention_candidates_api_mm_cards__card_id__mention_candidates_get"];
-        put?: never;
-        post?: never;
+        post: operations["mention_candidates_api_mm_cards__card_id__mention_candidates_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -867,17 +868,19 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Resolve Mentions
          * @description Resolve `@username` tokens found in a card's displayed messages to
          *     channel-member display-names. Channel-scoped on the saved card's own
          *     channel (same privacy stance as mention-candidates). Best-effort: bad or
          *     special tokens are dropped, unknown / non-member names are simply absent
-         *     so the frontend keeps the literal `@username`. Rate limit: 60/minute.
+         *     so the frontend keeps the literal `@username`. POST so the mentioned
+         *     usernames travel in the body, not in logged request lines.
+         *     Rate limit: 60/minute.
          */
-        get: operations["resolve_mentions_api_mm_cards__card_id__resolve_mentions_get"];
-        put?: never;
-        post?: never;
+        post: operations["resolve_mentions_api_mm_cards__card_id__resolve_mentions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1043,15 +1046,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Channel Mention Candidates
          * @description Mention autocomplete for the new-message composer, scoped to the chosen
          *     target channel. No saved card to scope on: the caller's own token resolves
-         *     the members, so MM enforces channel visibility. Rate limit: 60/minute.
+         *     the members, so MM enforces channel visibility. POST so the typed prefix
+         *     travels in the body, not in logged request lines. Rate limit: 60/minute.
          */
-        get: operations["channel_mention_candidates_api_mm_mention_candidates_get"];
-        put?: never;
-        post?: never;
+        post: operations["channel_mention_candidates_api_mm_mention_candidates_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1065,15 +1069,18 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        get?: never;
+        put?: never;
         /**
          * Mm People
          * @description Search a linked server for people to start a conversation with.
          *
          *     For the ones `GET /api/mm/targets` does not have, because you have never
-         *     messaged them. `q` needs at least two characters - a server rule, not a
-         *     debounce, so a shorter query is 400 and no call is made upstream - and may
-         *     hold letters, digits, `.`, `-`, `+`, `@` and spaces, so a full name works.
-         *     `team_ids` is an optional comma-separated list narrowing the search, at
+         *     messaged them. POST, so the searched name travels in the body rather than
+         *     in logged request lines. `q` needs at least two characters - a server
+         *     rule, not a debounce, so a shorter query is 400 and no call is made
+         *     upstream - and may hold letters, digits, `.`, `-`, `+`, `@` and spaces, so
+         *     a full name works. `team_ids` is an optional list narrowing the search, at
          *     most ten.
          *
          *     Answers the same target shape as `/api/mm/targets`, ready to be used as
@@ -1081,9 +1088,7 @@ export interface paths {
          *     the linked token no longer works, 404 when the account is not yours, 502
          *     when Mattermost cannot be reached. Rate limit: 20/minute.
          */
-        get: operations["mm_people_api_mm_people_get"];
-        put?: never;
-        post?: never;
+        post: operations["mm_people_api_mm_people_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1868,6 +1873,21 @@ export interface components {
             /** Saved Post Id */
             saved_post_id: string;
         };
+        /** ChannelMentionQuery */
+        ChannelMentionQuery: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
+            /**
+             * Q
+             * @default
+             */
+            q: string;
+        };
         /**
          * ChannelType
          * @enum {string}
@@ -2021,6 +2041,14 @@ export interface components {
         MentionCandidatesResponse: {
             /** Users */
             users: components["schemas"]["MentionCandidate"][];
+        };
+        /** MentionQuery */
+        MentionQuery: {
+            /**
+             * Q
+             * @default
+             */
+            q: string;
         };
         /**
          * MessageSentResponse
@@ -2213,6 +2241,21 @@ export interface components {
             /** Skipped Existing */
             skipped_existing: number;
         };
+        /** PeopleSearchRequest */
+        PeopleSearchRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /**
+             * Q
+             * @default
+             */
+            q: string;
+            /** Team Ids */
+            team_ids?: string[];
+        };
         /**
          * RateLimitExceededResponse
          * @description Body of a 429, as slowapi writes it.
@@ -2253,6 +2296,11 @@ export interface components {
             created_at: number;
             /** Post Id */
             post_id: string;
+        };
+        /** ResolveMentionsRequest */
+        ResolveMentionsRequest: {
+            /** Names */
+            names?: string[];
         };
         /** ResolveMentionsResponse */
         ResolveMentionsResponse: {
@@ -2631,6 +2679,7 @@ export type CardSource = components['schemas']['CardSource'];
 export type CardSourceData = components['schemas']['CardSourceData'];
 export type CardTrack = components['schemas']['CardTrack'];
 export type ChannelContextResponse = components['schemas']['ChannelContextResponse'];
+export type ChannelMentionQuery = components['schemas']['ChannelMentionQuery'];
 export type ChannelType = components['schemas']['ChannelType'];
 export type ConfigResponse = components['schemas']['ConfigResponse'];
 export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
@@ -2646,6 +2695,7 @@ export type ImportResponse = components['schemas']['ImportResponse'];
 export type MeResponse = components['schemas']['MeResponse'];
 export type MentionCandidate = components['schemas']['MentionCandidate'];
 export type MentionCandidatesResponse = components['schemas']['MentionCandidatesResponse'];
+export type MentionQuery = components['schemas']['MentionQuery'];
 export type MessageSentResponse = components['schemas']['MessageSentResponse'];
 export type NewMessageCreate = components['schemas']['NewMessageCreate'];
 export type NewMessageDraftRead = components['schemas']['NewMessageDraftRead'];
@@ -2656,10 +2706,12 @@ export type OutgoingFileRef = components['schemas']['OutgoingFileRef'];
 export type OutgoingFileUpload = components['schemas']['OutgoingFileUpload'];
 export type OutgoingState = components['schemas']['OutgoingState'];
 export type OutgoingStateCounts = components['schemas']['OutgoingStateCounts'];
+export type PeopleSearchRequest = components['schemas']['PeopleSearchRequest'];
 export type RateLimitExceededResponse = components['schemas']['RateLimitExceededResponse'];
 export type ReplacedCounts = components['schemas']['ReplacedCounts'];
 export type ReplyRequest = components['schemas']['ReplyRequest'];
 export type ReplyResponse = components['schemas']['ReplyResponse'];
+export type ResolveMentionsRequest = components['schemas']['ResolveMentionsRequest'];
 export type ResolveMentionsResponse = components['schemas']['ResolveMentionsResponse'];
 export type ResolvedMention = components['schemas']['ResolvedMention'];
 export type RetentionDays = components['schemas']['RetentionDays'];
@@ -3984,11 +4036,9 @@ export interface operations {
             };
         };
     };
-    mention_candidates_api_mm_cards__card_id__mention_candidates_get: {
+    mention_candidates_api_mm_cards__card_id__mention_candidates_post: {
         parameters: {
-            query?: {
-                q?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 card_id: string;
@@ -3997,7 +4047,11 @@ export interface operations {
                 waggle_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MentionQuery"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4036,11 +4090,9 @@ export interface operations {
             };
         };
     };
-    resolve_mentions_api_mm_cards__card_id__resolve_mentions_get: {
+    resolve_mentions_api_mm_cards__card_id__resolve_mentions_post: {
         parameters: {
-            query?: {
-                names?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 card_id: string;
@@ -4049,7 +4101,11 @@ export interface operations {
                 waggle_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveMentionsRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4303,20 +4359,20 @@ export interface operations {
             };
         };
     };
-    channel_mention_candidates_api_mm_mention_candidates_get: {
+    channel_mention_candidates_api_mm_mention_candidates_post: {
         parameters: {
-            query: {
-                account_id: string;
-                channel_id: string;
-                q?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: {
                 waggle_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelMentionQuery"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4355,20 +4411,20 @@ export interface operations {
             };
         };
     };
-    mm_people_api_mm_people_get: {
+    mm_people_api_mm_people_post: {
         parameters: {
-            query: {
-                account_id: string;
-                q?: string;
-                team_ids?: string;
-            };
+            query?: never;
             header?: never;
             path?: never;
             cookie?: {
                 waggle_session?: string | null;
             };
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleSearchRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

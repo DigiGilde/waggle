@@ -54,6 +54,7 @@ import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
 import { api } from './api/client';
 import { clearMentionCache } from './lib/mentionCache';
+import { clearPersonalLocalStorage } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
 
 const routes: RouteRecordRaw[] = [
@@ -156,6 +157,7 @@ app.use(VueQueryPlugin);
 onAuthExpired(() => {
   // session gone -> drop persisted personal data
   clearMentionCache();
+  clearPersonalLocalStorage();
   if (router.currentRoute.value.meta.requiresAuth) {
     window.location.href = '/api/auth/login';
   }

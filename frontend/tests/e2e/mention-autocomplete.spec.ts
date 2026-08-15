@@ -70,8 +70,8 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
 
   // Stub the channel-scoped mention-candidates endpoint.
   await page.route('**/api/mm/cards/*/mention-candidates*', async (route) => {
-    const url = new URL(route.request().url());
-    const q = url.searchParams.get('q') ?? '';
+    // POST body carries the typed prefix (kept out of access logs).
+    const q = (route.request().postDataJSON() as { q?: string } | null)?.q ?? '';
     const alice = {
       id: 'mm-alice',
       username: 'alice',

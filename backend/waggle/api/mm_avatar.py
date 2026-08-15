@@ -25,8 +25,9 @@ from .deps import db_session, require_user, settings_dep
 router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 _AVATAR_CACHE_SECONDS = 86400
-# MM file ids are immutable, so a 24h cache never serves stale content.
-_FILE_CACHE_SECONDS = 86400
+# MM file ids are immutable so staleness is no concern; the hour is a privacy
+# ceiling (shared-workstation disk cache), not a freshness one.
+_FILE_CACHE_SECONDS = 3600
 _PLACEHOLDER_AVATAR_CACHE_SECONDS = 60
 # Custom emoji change rarely (user-confirmed); a long private cache is fine.
 _EMOJI_CACHE_SECONDS = 604800  # 7 days
@@ -40,7 +41,7 @@ _TRANSPARENT_PNG = bytes.fromhex(
     "0d0a2db40000000049454e44ae426082"
 )
 
-_AVATAR_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+_RASTER_IMAGE_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 
 _INLINE_MIMES = frozenset(
     {
@@ -210,7 +211,7 @@ async def mm_avatar(
         r.raise_for_status()
 
     content_type = r.headers.get("content-type", "image/png").split(";")[0].strip().lower()
-    if content_type not in _AVATAR_MIMES:
+    if content_type not in _RASTER_IMAGE_MIMES:
         # Placeholder PNG instead of 404 so the UI never shows a broken-image
         # icon. Short cache so a real avatar appears soon after upload.
         return Response(
@@ -280,8 +281,13 @@ async def mm_file(
 
     content_type = r.headers.get("content-type", "application/octet-stream").split(";")[0].strip()
 
+    # Only inline raster images are worth a browser cache; other attachment
+    # bytes must not outlive the session on disk.
+    cacheable = (
+        content_type in _RASTER_IMAGE_MIMES and disposition != "attachment" and preview != "html"
+    )
     headers = {
-        "Cache-Control": f"private, max-age={_FILE_CACHE_SECONDS}",
+        "Cache-Control": f"private, max-age={_FILE_CACHE_SECONDS}" if cacheable else "no-store",
         "X-Content-Type-Options": "nosniff",
     }
 
@@ -405,7 +411,7 @@ async def mm_custom_emoji(
         img.raise_for_status()
 
     content_type = img.headers.get("content-type", "image/png").split(";")[0].strip().lower()
-    if content_type not in _AVATAR_MIMES:
+    if content_type not in _RASTER_IMAGE_MIMES:
         return Response(
             content=_TRANSPARENT_PNG,
             media_type="image/png",

@@ -96,6 +96,19 @@ async def test_mutating_request_with_same_origin_fetch_allowed(client):
     assert resp.status_code != 403
 
 
+async def test_api_response_defaults_to_no_store(client) -> None:
+    """Authenticated JSON must not land in the browser's disk cache."""
+    r = await client.get("/api/health")
+    assert r.status_code == 200
+    assert r.headers["cache-control"] == "no-store"
+
+
+async def test_non_api_response_gets_no_cache_control_default(client) -> None:
+    r = await client.get("/.well-known/security.txt")
+    assert r.status_code == 301
+    assert "cache-control" not in {k.lower() for k in r.headers}
+
+
 async def test_mutating_request_without_sec_fetch_header_passes(client):
     """No Sec-Fetch-Site header (older clients) - Origin-check is the fallback."""
     # client fixture sets Origin: http://localhost:5173 (allowed) by default.

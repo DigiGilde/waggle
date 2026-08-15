@@ -6,6 +6,19 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Under the hood
+
+- Cache and log hardening (phase 0 of #189): API responses default to
+  no-store, attachments cache only as inline images for an hour, typed search
+  text moved from URLs into POST bodies, and the production access log is off.
+- Error paths stopped echoing content: database errors hide bind parameters,
+  422 responses drop the submitted input, the rate limiter logs a hashed key.
+- Logout clears the browser's cache and storage (`Clear-Site-Data`) plus
+  localStorage traces; `sync_logs` age out after 90 days.
+- The pod writes its own scrubbed request log (status, duration, pseudonymous
+  user/session ids; no IPs or query strings) and sessions record
+  `last_seen_at` for incident reconstruction.
+
 ## [v2026.8.15]
 
 ### The composer edits markdown as text

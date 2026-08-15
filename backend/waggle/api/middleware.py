@@ -9,10 +9,56 @@ from collections.abc import Awaitable, Callable
 import structlog
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
+from sqlalchemy import update
 
-from ..config import API_URL_PREFIX
+from ..auth import ExpiredSessionError, InvalidSessionError, verify_session
+from ..config import API_URL_PREFIX, get_settings
+from ..db import session_scope
+from ..models import OidcSession
+from ..models.base import utcnow
 
 logger = logging.getLogger(__name__)
+log = structlog.get_logger(__name__)
+
+_LAST_SEEN_INTERVAL_SECONDS = 60.0
+# Keyed by session id; bounded by the number of live sessions.
+_last_seen_written: dict[str, float] = {}
+
+
+def verified_session_payload(request: Request) -> dict | None:
+    """The session-cookie payload when the HMAC verifies - no database hit."""
+    settings = get_settings()
+    cookie = request.cookies.get(settings.cookie_name)
+    if not cookie:
+        return None
+    try:
+        return verify_session(
+            settings.secret_key.get_secret_value(),
+            cookie,
+            max_age=settings.cookie_max_age,
+            secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
+        )
+    except (ExpiredSessionError, InvalidSessionError):
+        return None
+
+
+async def _touch_session_last_seen(sid: str) -> None:
+    now = time.monotonic()
+    last = _last_seen_written.get(sid)
+    if last is not None and now - last < _LAST_SEEN_INTERVAL_SECONDS:
+        return
+    _last_seen_written[sid] = now
+    try:
+        sid_uuid = uuid.UUID(sid)
+    except ValueError:
+        return
+    try:
+        async with session_scope() as s:
+            await s.execute(
+                update(OidcSession).where(OidcSession.id == sid_uuid).values(last_seen_at=utcnow())
+            )
+    except Exception:  # noqa: BLE001 - liveness marking must never break a request
+        log.debug("last_seen_write_failed", sid=sid)
 
 
 def make_request_context_middleware():
@@ -22,6 +68,10 @@ def make_request_context_middleware():
     alike, via merge_contextvars in the shared processor chain) carries the
     same request_id, method and path. The path deliberately excludes the query
     string: OAuth callbacks carry code/state there.
+
+    Also emits the pod's own scrubbed request line for API paths (status,
+    duration, pseudonymous user/session ids; health probes excepted) and marks
+    session liveness on oidc_sessions at most once a minute.
     """
 
     async def request_context_middleware(
@@ -33,8 +83,26 @@ def make_request_context_middleware():
             method=request.method,
             path=request.url.path,
         )
+        started = time.perf_counter()
         try:
-            return await call_next(request)
+            response = await call_next(request)
+            path = request.url.path
+            if path.startswith(f"{API_URL_PREFIX}/") and path != f"{API_URL_PREFIX}/health":
+                payload = verified_session_payload(request) or {}
+                fields: dict[str, object] = {
+                    "status": response.status_code,
+                    "duration_ms": round((time.perf_counter() - started) * 1000),
+                }
+                user_id = payload.get("user_id")
+                sid = payload.get("oidc_session_id")
+                if user_id:
+                    fields["user"] = user_id
+                if sid:
+                    fields["sid"] = sid
+                log.info("request", **fields)
+                if sid:
+                    await _touch_session_last_seen(sid)
+            return response
         finally:
             structlog.contextvars.clear_contextvars()
 
@@ -154,6 +222,11 @@ def make_origin_middleware(allowed_origins: list[str], *, is_production: bool = 
         if "text/html" in content_type:
             response.headers.setdefault("Content-Security-Policy", CSP)
             response.headers.setdefault("X-Frame-Options", "DENY")
+
+        # Authenticated API responses must not land in the browser's disk
+        # cache; routes that cache deliberately (the byte-proxy) set their own.
+        if request.url.path.startswith(f"{API_URL_PREFIX}/"):
+            response.headers.setdefault("Cache-Control", "no-store")
         return response
 
     return origin_middleware

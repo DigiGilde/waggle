@@ -224,6 +224,8 @@ Env vars (ZAD injects the marked ones automatically through service binding):
 | `WAGGLE_DRY_RUN` | `0` for production (not the Containerfile default `1`). Note: the retention sweep deliberately also runs with `1`, so a dry-run environment cleans up old messages and cards too | Us |
 | `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Ceiling on parked attachments per user; default 1 GB | Us (only set it if you want to deviate) |
 | `WAGGLE_AUDIT_RETENTION_DAYS` | Retention of `audit_events` in days; default 90. The nightly `audit_purge` loop deletes older rows | Us (only set it if you want to deviate) |
+| `WAGGLE_SYNC_LOG_RETENTION_DAYS` | Retention of `sync_logs` in days; default 90, pruned on the same nightly tick | Us (only set it if you want to deviate) |
+| `WAGGLE_LOG_LEVEL` | Application log level; default `INFO`. Never `DEBUG` in production: the OIDC flow then logs token claims, and volume grows sharply | Us (only set it if you want to deviate) |
 | `WAGGLE_DATA_DIR` | Directory for runtime data (parked attachments). Default `./data` -> `/app/data` under `WORKDIR`. Set it equal to the mount path of the volume | Us (only set it for a mount path other than `/app/data`) |
 
 Probes:

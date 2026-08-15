@@ -299,3 +299,29 @@ async def test_compute_diff_settings_applied_reflects_request(session) -> None:
         session, bundle, user_id=user.id, mode="merge", apply_settings=["theme"]
     )
     assert diff.settings_applied == ["theme"]
+
+
+def test_validation_detail_names_paths_and_truncates_after_five():
+    from pydantic import BaseModel, ValidationError
+
+    from waggle.services.import_service import _validation_detail
+
+    class Wide(BaseModel):
+        a: int
+        b: int
+        c: int
+        d: int
+        e: int
+        f: int
+        g: int
+
+    detail = ""
+    try:
+        Wide.model_validate({"a": "GEHEIM-WAARDE"})
+    except ValidationError as exc:
+        detail = _validation_detail(exc)
+    assert detail.startswith("Ongeldige velden: ")
+    assert detail.endswith("...")
+    # Five paths plus the ellipsis marker; never the submitted value.
+    assert detail.count(",") == 5
+    assert "GEHEIM-WAARDE" not in detail

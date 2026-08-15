@@ -113,6 +113,10 @@ class Settings(BaseSettings):
     # Must be >= 1; 90 days is the default (3 months rolling window).
     audit_retention_days: int = Field(default=90, ge=1)
 
+    # Retention for sync_logs rows (sync/cleanup diagnostics; no content, but
+    # an unbounded activity trail). Purged in the same nightly loop.
+    sync_log_retention_days: int = Field(default=90, ge=1)
+
     # JTI replay-cache (#117 item 2 / NL GOV OIDC): cache size + TTL for the
     # in-memory id-token-jti tracker. Default 10000 entries with a 600s TTL
     # matches the typical id-token-lifetime. Increase if you ever serve high
