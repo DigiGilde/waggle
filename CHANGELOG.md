@@ -47,6 +47,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The pod writes its own scrubbed request log (status, duration, pseudonymous
   user/session ids; no IPs or query strings) and sessions record
   `last_seen_at` for incident reconstruction.
+- NLDD design system 0.8.82. Enter submits the account forms again, the
+  retention dropdowns are now named by the label above them instead of by a
+  summary that shared no words with it, and the import success notice is an
+  `nldd-banner` rather than a hand-rolled one.
 
 ## [v2026.8.15]
 

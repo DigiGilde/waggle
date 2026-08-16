@@ -23,7 +23,7 @@
     "@codemirror/state": "^6.7.1",
     "@codemirror/view": "^6.43.8",
     "@floating-ui/dom": "^1.8.0",
-    "@nldd/design-system": "^0.8.79",
+    "@nldd/design-system": "^0.8.82",
     "@tanstack/vue-query": "^5.101.4",
     "dompurify": "^3.4.13",
     "emojibase-data": "^17.0.0",

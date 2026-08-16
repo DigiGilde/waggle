@@ -640,14 +640,8 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
           label="Server"
           :class="$style.metaField"
         >
-          <!-- aria-label is load-bearing: nldd-form-field's <label> lives in
-               its shadow DOM and cannot name the select across that boundary
-               (see PreferencesPanel). -->
           <nldd-dropdown>
-            <select
-              v-model="accountId"
-              aria-label="Server"
-            >
+            <select v-model="accountId">
               <option
                 v-for="a in mattermostAccounts"
                 :key="a.id"

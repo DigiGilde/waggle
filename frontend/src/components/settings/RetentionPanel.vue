@@ -83,10 +83,7 @@ function saveCards(e: Event) {
           :key="`posts-${selectValue(value.retention_finished_posts_days)}`"
           @change="savePosts"
         >
-          <select
-            :value="selectValue(value.retention_finished_posts_days)"
-            aria-label="Bewaartermijn uitgaande post"
-          >
+          <select :value="selectValue(value.retention_finished_posts_days)">
             <option v-for="o in OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
           </select>
         </nldd-dropdown>
@@ -101,10 +98,7 @@ function saveCards(e: Event) {
           :key="`cards-${selectValue(value.retention_completed_cards_days)}`"
           @change="saveCards"
         >
-          <select
-            :value="selectValue(value.retention_completed_cards_days)"
-            aria-label="Bewaartermijn voltooide en gelezen kaarten"
-          >
+          <select :value="selectValue(value.retention_completed_cards_days)">
             <option v-for="o in OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
           </select>
         </nldd-dropdown>

@@ -507,7 +507,7 @@ describe('ComposeOverlay', () => {
     expect(wrapper.text()).not.toContain('Sleep hier de bijlagen');
   });
 
-  it('names the Server select for assistive tech (aria-label crosses the shadow boundary)', async () => {
+  it('labels the Server field, which is what names the select since NLDD 0.8.81', async () => {
     // Two accounts, otherwise the Server field does not render at all.
     (api.get as Mock).mockImplementation((url: string) => {
       if (url.includes('/api/accounts')) {
@@ -523,7 +523,11 @@ describe('ComposeOverlay', () => {
     });
     const wrapper = mountOverlay();
     await flushPromises();
-    expect(wrapper.get('select').attributes('aria-label')).toBe('Server');
+    // The name itself is not observable here: nldd-form-field and nldd-dropdown
+    // are stubs in happy-dom, so the hand-off that puts the caption on the
+    // select never runs. The label is the half we own.
+    const field = wrapper.findAll('nldd-form-field').find((f) => f.find('select').exists());
+    expect(field?.attributes('label')).toBe('Server');
   });
 
   it('surfaces a failed autosave and clears the indicator once saving works again', async () => {

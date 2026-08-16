@@ -450,98 +450,103 @@ const bannerMessage = computed(() =>
     <!-- Token help: collapsible explanation with steps. Chevron-expand
          pattern identical to the collapsible section headers. Default
          open when there is no server yet, closed once a server is added. -->
-    <nldd-box background="tinted">
-      <button
-        type="button"
-        :class="$style.helpSummary"
-        :aria-expanded="helpOpen"
-        aria-controls="mm-token-help"
-        @click="toggleHelp"
-      >
-        <nldd-icon v-if="helpOpen" name="chevron-down-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
-        <nldd-icon v-else name="chevron-right-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
-        <span>Hoe kom ik aan een Mattermost-token?</span>
-      </button>
-      <nldd-container layout="stack" gap="12" v-if="helpOpen" id="mm-token-help" :class="$style.helpBody">
-        <p>
-          Log eerst in op je Mattermost-omgeving in de browser.
-          <template v-if="loginUrl">
-            {{ ' ' }}
-            <a :href="loginUrl" target="_blank" rel="noopener noreferrer">Openen</a>
-          </template>
-        </p>
+    <!-- nldd-box draws the surface and nothing else since 0.8.80; the
+         inset is the container's. Without it the caret sits inside the
+         corner radius. -->
+    <nldd-box>
+      <nldd-container padding="16">
+        <button
+          type="button"
+          :class="$style.helpSummary"
+          :aria-expanded="helpOpen"
+          aria-controls="mm-token-help"
+          @click="toggleHelp"
+        >
+          <nldd-icon v-if="helpOpen" name="chevron-down-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
+          <nldd-icon v-else name="chevron-right-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
+          <span>Hoe kom ik aan een Mattermost-token?</span>
+        </button>
+        <nldd-container layout="stack" gap="12" v-if="helpOpen" id="mm-token-help" :class="$style.helpBody">
+          <p>
+            Log eerst in op je Mattermost-omgeving in de browser.
+            <template v-if="loginUrl">
+              {{ ' ' }}
+              <a :href="loginUrl" target="_blank" rel="noopener noreferrer">Openen</a>
+            </template>
+          </p>
 
-        <nldd-title :size="5" :class="$style.helpRoute">
-          <h4>Route A - via je accountinstellingen</h4>
-        </nldd-title>
-        <ol :class="$style.helpSteps">
-          <li>Klik linksboven op je profielfoto en kies <strong>Profiel</strong>.</li>
-          <li>
-            Open het tabblad <strong>Security</strong>. In oudere
-            Mattermost-versies heet dit <em>Account Settings &rarr; Security</em>.
-          </li>
-          <li>
-            Scroll naar <strong>Persoonlijke toegangstokens</strong> en klik
-            op <strong>Aanmaken</strong>.
-          </li>
-          <li>
-            Geef het token een herkenbare naam, bijvoorbeeld
-            <em> Waggle</em>, en als beschrijving
-            <em> Waggle - persoonlijke saved-berichten</em>.
-          </li>
-          <li>
-            Klik op <strong>Aanmaken</strong> en kopieer de getoonde
-            <strong> Access Token</strong> (niet de Token-ID).
-          </li>
-          <li>Plak het token hierboven en klik op opslaan.</li>
-        </ol>
-        <p :class="$style.helpLink">
-          Officiele documentatie:{{ ' ' }}
-          <a
-            href="https://docs.mattermost.com/security/personal-access-tokens.html"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Mattermost Personal Access Tokens
-          </a>
-        </p>
-        <p :class="$style.helpNote">
-          Niet elke Mattermost-instantie staat persoonlijke tokens toe. Zie
-          je de optie niet? Gebruik dan route B.
-        </p>
+          <nldd-title :size="5" :class="$style.helpRoute">
+            <h4>Route A - via je accountinstellingen</h4>
+          </nldd-title>
+          <ol :class="$style.helpSteps">
+            <li>Klik linksboven op je profielfoto en kies <strong>Profiel</strong>.</li>
+            <li>
+              Open het tabblad <strong>Security</strong>. In oudere
+              Mattermost-versies heet dit <em>Account Settings &rarr; Security</em>.
+            </li>
+            <li>
+              Scroll naar <strong>Persoonlijke toegangstokens</strong> en klik
+              op <strong>Aanmaken</strong>.
+            </li>
+            <li>
+              Geef het token een herkenbare naam, bijvoorbeeld
+              <em> Waggle</em>, en als beschrijving
+              <em> Waggle - persoonlijke saved-berichten</em>.
+            </li>
+            <li>
+              Klik op <strong>Aanmaken</strong> en kopieer de getoonde
+              <strong> Access Token</strong> (niet de Token-ID).
+            </li>
+            <li>Plak het token hierboven en klik op opslaan.</li>
+          </ol>
+          <p :class="$style.helpLink">
+            Officiele documentatie:{{ ' ' }}
+            <a
+              href="https://docs.mattermost.com/security/personal-access-tokens.html"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Mattermost Personal Access Tokens
+            </a>
+          </p>
+          <p :class="$style.helpNote">
+            Niet elke Mattermost-instantie staat persoonlijke tokens toe. Zie
+            je de optie niet? Gebruik dan route B.
+          </p>
 
-        <nldd-title :size="5" :class="$style.helpRoute">
-          <h4>Route B - via een browser-cookie</h4>
-        </nldd-title>
-        <p>
-          Werkt op Mattermost-omgevingen waar persoonlijke tokens
-          uitgeschakeld zijn. Je gebruikt de sessie-cookie uit je ingelogde
-          browser-tab als token.
-        </p>
-        <ol :class="$style.helpSteps">
-          <li>
-            Open in dezelfde browser-tab waarin je net bent ingelogd de
-            developer tools via de <strong>F12</strong>-toets.
-          </li>
-          <li>
-            Ga naar tabblad <strong>Application</strong> (Chrome/Edge) of
-            <strong> Storage</strong> (Firefox) &rarr; <strong>Cookies</strong>
-            &rarr; selecteer je Mattermost-domein.
-          </li>
-          <li>
-            Zoek de cookie genaamd <code>MMAUTHTOKEN</code> en kopieer de
-            waarde (<em>Value</em>).
-          </li>
-          <li>Plak die waarde in het Token-veld hierboven.</li>
-        </ol>
-        <p :class="$style.helpNote">
-          Deze sessie-token verloopt vanzelf wanneer je in Mattermost
-          uitlogt of je sessie afloopt. Dan moet je 'm opnieuw ophalen.
-        </p>
+          <nldd-title :size="5" :class="$style.helpRoute">
+            <h4>Route B - via een browser-cookie</h4>
+          </nldd-title>
+          <p>
+            Werkt op Mattermost-omgevingen waar persoonlijke tokens
+            uitgeschakeld zijn. Je gebruikt de sessie-cookie uit je ingelogde
+            browser-tab als token.
+          </p>
+          <ol :class="$style.helpSteps">
+            <li>
+              Open in dezelfde browser-tab waarin je net bent ingelogd de
+              developer tools via de <strong>F12</strong>-toets.
+            </li>
+            <li>
+              Ga naar tabblad <strong>Application</strong> (Chrome/Edge) of
+              <strong> Storage</strong> (Firefox) &rarr; <strong>Cookies</strong>
+              &rarr; selecteer je Mattermost-domein.
+            </li>
+            <li>
+              Zoek de cookie genaamd <code>MMAUTHTOKEN</code> en kopieer de
+              waarde (<em>Value</em>).
+            </li>
+            <li>Plak die waarde in het Token-veld hierboven.</li>
+          </ol>
+          <p :class="$style.helpNote">
+            Deze sessie-token verloopt vanzelf wanneer je in Mattermost
+            uitlogt of je sessie afloopt. Dan moet je 'm opnieuw ophalen.
+          </p>
 
-        <p :class="$style.helpNote">
-          Je token wordt versleuteld opgeslagen in Waggle.
-        </p>
+          <p :class="$style.helpNote">
+            Je token wordt versleuteld opgeslagen in Waggle.
+          </p>
+        </nldd-container>
       </nldd-container>
     </nldd-box>
   </nldd-container>

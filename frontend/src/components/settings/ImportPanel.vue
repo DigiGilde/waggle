@@ -521,13 +521,11 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
         <!-- Step 3: Done -->
         <template v-if="step === 'done' && result">
-          <div
-            role="status"
-            aria-live="polite"
-            :class="$style.successBanner"
-          >
-            Import voltooid
-          </div>
+          <nldd-banner
+            variant="success"
+            size="sm"
+            text="Import voltooid"
+          />
           <h4 :class="$style.summaryHeading">
             Wat we hebben gedaan
           </h4>
@@ -652,14 +650,6 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-8);
-}
-
-.successBanner {
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--color-success-bg);
-  color: var(--color-success);
-  border-radius: var(--primitives-corner-radius-sm);
-  font-weight: var(--primitives-font-weight-body-bold);
 }
 
 
