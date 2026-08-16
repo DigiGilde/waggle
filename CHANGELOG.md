@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.8.16]
+
 ### Note when rolling out
 
 - The migration converts `cards.source_data`, `cards.notes` and
@@ -47,10 +49,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - A card whose post Mattermost no longer has reads "Bericht is niet meer
   beschikbaar in Mattermost" and keeps its status, planning and notes. If the
   fetch itself fails, the list says so once, with "Opnieuw proberen".
-
-- Cache and log hardening: API responses default to
-  no-store, attachments cache only as inline images for an hour, typed search
-  text moved from URLs into POST bodies, and the production access log is off.
+- Cache and log hardening: API responses default to no-store, attachments cache
+  only as inline images for an hour, typed search text moved from URLs into POST
+  bodies, and the production access log is off.
 - Error paths stopped echoing content: database errors hide bind parameters,
   422 responses drop the submitted input, the rate limiter logs a hashed key.
 - Logout clears the browser's cache and storage (`Clear-Site-Data`) plus
@@ -62,6 +63,7 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   retention dropdowns are now named by the label above them instead of by a
   summary that shared no words with it, and the import success notice is an
   `nldd-banner` rather than a hand-rolled one.
+- Postgres 17 digest bumped to `e384114`.
 
 ## [v2026.8.15]
 
@@ -1070,7 +1072,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.15...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.16...main
+[v2026.8.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.16
 [v2026.8.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.15
 [v2026.8.11]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.11
 [v2026.8.7]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.7
