@@ -294,8 +294,9 @@ class MattermostClient:
                 raise MattermostTokenInvalidError("unauthorized")
             r.raise_for_status()
             data = r.json() or {}
-            # MM v4 /posts/ids returns a PostList: {"order": [...], "posts": {id: post}}
-            # Older forks / servers may return a flat list — support both.
+            # MM v4 /posts/ids returns a flat array of Post objects (max 1000
+            # ids; unreadable posts silently omitted). Some forks answered a
+            # PostList {"order": [...], "posts": {id: post}} — support both.
             if isinstance(data, dict):
                 posts_map = data.get("posts") or {}
                 iterable = list(posts_map.values())

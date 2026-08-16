@@ -522,10 +522,11 @@ inert affordance in production.
 
 ## Mattermost API gotchas
 
-- **Bulk-fetch format**: `POST /posts/ids` returns a `PostList`:
-  `{"order": [ids], "posts": {id: post}}`. Not a flat list. See
-  `MattermostClient.get_posts_bulk`.
-- **Thread fetch**: `GET /posts/{id}/thread` likewise returns a PostList with the
+- **Bulk-fetch format**: `POST /posts/ids` returns a **flat array of Post
+  objects** (max 1000 ids per call; posts the caller cannot read are silently
+  omitted). Verified against server source + OpenAPI; `get_posts_bulk` also
+  accepts the PostList shape defensively for older forks.
+- **Thread fetch**: `GET /posts/{id}/thread` returns a PostList with the
   root + all replies.
 - **User display names**: `POST /users/ids` takes a list of IDs and returns a
   dict. Use it for thread authors.
