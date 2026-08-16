@@ -11,6 +11,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    String,
     Uuid,
     text,
 )
@@ -74,6 +75,9 @@ class SettingsRow(Base):
     hints_seen: Mapped[list[str]] = mapped_column(
         JSON, nullable=False, default=list, server_default=text("'[]'")
     )
+    # NULL means the row was created after release notes shipped: a new user,
+    # who gets onboarding rather than a list of past releases.
+    last_seen_release: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # NULL means: do not clean up this category. New rows opt in at 90 days;
     # the migration switches existing accounts off so nothing vanishes on deploy.
     retention_finished_posts_days: Mapped[int | None] = mapped_column(

@@ -60,7 +60,7 @@ version is tied to exactly that commit/tag. Deploying happens **only** in
 1. **Read the "Note when rolling out" section under `## [Unreleased]`, if there
    is one.** That is where a release records what is different about deploying
    it: a migration that is not rolling-safe, a check query to run against
-   production data first. Step 4 deploys on its own, so that work happens *now*,
+   production data first. Step 5 deploys on its own, so that work happens *now*,
    not after the tag. Most releases have no such section, and then there is
    nothing to do here.
 2. Update `CHANGELOG.md`: rename `## [Unreleased]` to `## [vYYYY.M.D]`, put a
@@ -68,20 +68,24 @@ version is tied to exactly that commit/tag. Deploying happens **only** in
    bottom
    (`[vYYYY.M.D]: https://code.overheid.nl/robbertbos/waggle/releases/tag/vYYYY.M.D`);
    update the `[Unreleased]` compare link as well.
-3. Merge to `main`. CI builds and pushes `:latest` + `:<sha>` (the dev version).
-4. Tag the merge commit and push the tag. **This deploys**: build, Forgejo
+3. Rename `frontend/src/content/releases/unreleased.md` to `<version>.md`
+   (`2026.5.12.md`), or delete it when this release has nothing user-facing to
+   say. That file is the in-app "Waggle is bijgewerkt" banner; the `release` job
+   fails while it is still called `unreleased.md`.
+4. Merge to `main`. CI builds and pushes `:latest` + `:<sha>` (the dev version).
+5. Tag the merge commit and push the tag. **This deploys**: build, Forgejo
    release and rollout to `productie` follow without a further prompt.
    ```bash
    git tag v2026.5.12 <merge-sha>
    git push origin v2026.5.12    # container build + release object + ZAD deploy
    ```
-5. On the tag, CI builds `waggle-backend:2026.5.12` +
+6. On the tag, CI builds `waggle-backend:2026.5.12` +
    `waggle-frontend:2026.5.12` (plus `:<sha>`). These are the production
    images.
-6. `release-and-deploy.yaml` runs: `build` (push `:VERSION` + `:sha`), `release`
+7. `release-and-deploy.yaml` runs: `build` (push `:VERSION` + `:sha`), `release`
    (a Forgejo release from the `## [v2026.5.12]` changelog section; it fails if
    that section is missing or empty) and `deploy`.
-7. The `deploy` job deploys backend + frontend to the ZAD `productie`
+8. The `deploy` job deploys backend + frontend to the ZAD `productie`
    deployment with the `:VERSION` images, but **only if both build and release
    succeeded** (`needs: [build, release]`). A failed release (a missing
    changelog, for instance) therefore blocks the deploy. Pinning the version tag

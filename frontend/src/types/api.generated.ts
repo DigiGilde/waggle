@@ -2524,6 +2524,8 @@ export interface components {
         };
         /** SettingsPatch */
         SettingsPatch: {
+            /** Last Seen Release */
+            last_seen_release?: string | null;
             /** Open Links In Desktop App */
             open_links_in_desktop_app?: boolean | null;
             retention_completed_cards_days?: components["schemas"]["RetentionDays"] | null;
@@ -2538,6 +2540,8 @@ export interface components {
         SettingsRead: {
             /** Hints Seen */
             hints_seen: string[];
+            /** Last Seen Release */
+            last_seen_release: string | null;
             /** Open Links In Desktop App */
             open_links_in_desktop_app: boolean;
             retention_completed_cards_days: components["schemas"]["RetentionDays"] | null;

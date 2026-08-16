@@ -21,6 +21,7 @@ async def test_read_settings_returns_settings_read_shape(logged_in_client) -> No
         "open_links_in_desktop_app",
         "shortcuts_enabled",
         "hints_seen",
+        "last_seen_release",
         "retention_finished_posts_days",
         "retention_completed_cards_days",
     }
@@ -47,6 +48,7 @@ async def test_update_settings_returns_settings_read_shape(logged_in_client) -> 
         "open_links_in_desktop_app",
         "shortcuts_enabled",
         "hints_seen",
+        "last_seen_release",
         "retention_finished_posts_days",
         "retention_completed_cards_days",
     }

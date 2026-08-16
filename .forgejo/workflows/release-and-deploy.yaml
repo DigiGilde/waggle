@@ -37,6 +37,12 @@ jobs:
           persist-credentials: false
       - name: Validate CalVer tag
         run: bash .forgejo/scripts/validate-calver-tag.sh "$TAG_NAME"
+      - name: In-app release notes must be renamed
+        run: |
+          if [ -f frontend/src/content/releases/unreleased.md ]; then
+            echo "Rename frontend/src/content/releases/unreleased.md to ${TAG_NAME#v}.md, or delete it if this release has no user-facing notes." >&2
+            exit 1
+          fi
       - name: Extract changelog section
         run: bash .forgejo/scripts/changelog-section.sh "$TAG_NAME" > release-notes.md
       - name: Append container image links

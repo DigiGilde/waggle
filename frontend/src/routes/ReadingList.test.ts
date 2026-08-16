@@ -2,6 +2,11 @@ import { ref, computed } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi } from 'vitest';
 
+// PageShell mounts it; it has its own test and its own hook needs.
+vi.mock('../components/ReleaseNotesBanner.vue', () => ({
+  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+}));
+
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: vi.fn(() => ({})),
 }));

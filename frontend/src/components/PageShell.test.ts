@@ -1,5 +1,9 @@
 import { mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('./ReleaseNotesBanner.vue', () => ({
+  default: { name: 'ReleaseNotesBanner', template: '<div class="release-notes-stub" />' },
+}));
 
 import PageShell from './PageShell.vue';
 
@@ -28,6 +32,13 @@ describe('PageShell', () => {
   it('renders the page content in a main landmark', () => {
     const w = mountShell();
     expect(w.get('main').find('.content').exists()).toBe(true);
+  });
+
+  it('puts the release notes banner above the page content, inside main', () => {
+    const w = mountShell();
+    const main = w.get('main').element.innerHTML;
+    expect(main).toContain('release-notes-stub');
+    expect(main.indexOf('release-notes-stub')).toBeLessThan(main.indexOf('Inhoud'));
   });
 
   // Load-bearing: without href, nldd-skip-link focuses its own

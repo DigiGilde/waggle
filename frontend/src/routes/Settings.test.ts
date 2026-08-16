@@ -2,6 +2,12 @@ import { mount } from '@vue/test-utils';
 import { computed, ref } from 'vue';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+// PageShell mounts it. Stubbed rather than fed hooks: it would call
+// usePutSettings() too, and the mock below hands those out in call order.
+vi.mock('../components/ReleaseNotesBanner.vue', () => ({
+  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+}));
+
 vi.mock('../api/hooks', () => ({
   useSettings: vi.fn(),
   usePutSettings: vi.fn(),

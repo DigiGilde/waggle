@@ -26,6 +26,17 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - `@` in a new message without a recipient now says "Kies eerst een kanaal bij
   Aan" rather than inviting you to keep typing.
 
+### Release notes in the app
+
+- Returning users get a "Nieuw in Waggle" banner above every page, folded shut,
+  listing the releases they missed by date. Dismissing it is permanent and
+  follows the account, not the browser.
+- Every missed release is in that one expand. A button underneath fetches the
+  releases before them, one at a time.
+- Notes are Dutch markdown per release in `frontend/src/content/releases/`; a
+  release without a file shows no banner, and a new account sees nothing. The
+  release job fails while `unreleased.md` has not been renamed to its version.
+
 ### Under the hood
 
 - Message snapshots, notes and outgoing drafts are encrypted at rest:

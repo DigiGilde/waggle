@@ -27,6 +27,11 @@ vi.mock('../composables/useSelectedCard', () => ({
   })),
 }));
 
+// PageShell mounts it; it has its own test and its own hook needs.
+vi.mock('../components/ReleaseNotesBanner.vue', () => ({
+  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+}));
+
 vi.mock('../api/hooks', () => ({
   useAccounts: vi.fn(() => ({ data: ref({ accounts: [] }), isLoading: ref(false) })),
   useCards: vi.fn(() => ({ data: cardsData, isLoading: ref(false) })),

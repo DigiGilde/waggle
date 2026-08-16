@@ -5,6 +5,7 @@ import {
   getClientConfig,
   resetDevTerms,
   resetOnboardingHints,
+  resetReleaseNotes,
   switchDevUser,
 } from '../../api/config';
 import type { DevUser } from '../../types/api';
@@ -65,6 +66,17 @@ async function resetOnboarding() {
   }
 }
 
+async function showReleaseNotesAgain() {
+  if (busy.value) return;
+  busy.value = true;
+  try {
+    await resetReleaseNotes();
+    window.location.reload();
+  } catch {
+    busy.value = false;
+  }
+}
+
 function onMenuSelect(e: Event) {
   // nldd-menu-item's `select` event has no detail; identify the clicked
   // item via e.target (composed=true re-targets to the host).
@@ -74,6 +86,10 @@ function onMenuSelect(e: Event) {
   if (!value) return;
   if (value === 'reset') {
     resetOnboarding();
+    return;
+  }
+  if (value === 'reset-release-notes') {
+    showReleaseNotesAgain();
     return;
   }
   selectUser(value);
@@ -106,6 +122,10 @@ function onMenuSelect(e: Event) {
         <nldd-menu-item
           value="reset"
           text="Onboarding opnieuw"
+        />
+        <nldd-menu-item
+          value="reset-release-notes"
+          text="Release notes opnieuw"
         />
       </nldd-menu>
     </nldd-icon-button>

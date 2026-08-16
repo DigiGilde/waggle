@@ -95,3 +95,22 @@ async def test_put_settings_rejects_unknown_theme_with_422(logged_in_client) -> 
     the model's own CHECK-backed enum column."""
     r = await logged_in_client.put("/api/settings", json={"theme": "solarized"})
     assert r.status_code == 422
+
+
+async def test_last_seen_release_defaults_to_null(logged_in_client) -> None:
+    r = await logged_in_client.get("/api/settings")
+    assert r.status_code == 200
+    assert r.json()["last_seen_release"] is None
+
+
+async def test_put_settings_stores_last_seen_release(logged_in_client) -> None:
+    r = await logged_in_client.put("/api/settings", json={"last_seen_release": "2026.8.11"})
+    assert r.status_code == 200
+    assert r.json()["last_seen_release"] == "2026.8.11"
+    r2 = await logged_in_client.get("/api/settings")
+    assert r2.json()["last_seen_release"] == "2026.8.11"
+
+
+async def test_put_settings_refuses_a_non_calver_release(logged_in_client) -> None:
+    r = await logged_in_client.put("/api/settings", json={"last_seen_release": "v2026.8.11"})
+    assert r.status_code == 422
