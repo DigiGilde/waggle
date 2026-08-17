@@ -326,11 +326,12 @@ async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
     assert isinstance(client, DevMockMattermostClient)
 
 
-async def test_saved_message_reaches_the_dev_mock_and_is_inert_for_a_real_client(
+async def test_saved_root_id_reaches_the_dev_mock_and_is_inert_for_a_real_client(
     session,
 ) -> None:
-    """The card's own text is handed to the mock's anchor; with the flag off the
-    same argument changes nothing - the real client still fetches from MM."""
+    """The card's thread root is handed to the mock; with the flag off the same
+    argument changes nothing - the real client still fetches from MM. The body
+    is not passed at all: a refs-only card has none, and the mock derives it."""
     from devtools.mattermost_dev import DevMockMattermostClient
     from waggle.crypto import encrypt_token
 
@@ -353,13 +354,13 @@ async def test_saved_message_reaches_the_dev_mock_and_is_inert_for_a_real_client
 
     mocked = real.model_copy(update={"dev_mm_mock": True})
     client = await get_mm_client_for_card(
-        session, mocked, user.id, acct.id, saved_message="het echte kaartbericht"
+        session, mocked, user.id, acct.id, saved_root_id="somerootidxxxxxxxxxxxxxxxx"
     )
     assert isinstance(client, DevMockMattermostClient)
-    assert (await client.get_post("p-saved"))["message"] == "het echte kaartbericht"
+    assert (await client.get_post("p-saved"))["message"]
 
     plain = await get_mm_client_for_card(
-        session, real, user.id, acct.id, saved_message="het echte kaartbericht"
+        session, real, user.id, acct.id, saved_root_id="somerootidxxxxxxxxxxxxxxxx"
     )
     assert not isinstance(plain, DevMockMattermostClient)
     assert plain.base_url == "https://chat.example.com/api/v4"

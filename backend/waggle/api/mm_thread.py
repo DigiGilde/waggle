@@ -300,7 +300,6 @@ async def mm_thread(
         settings,
         user.id,
         card.account_id,
-        saved_message=sd.get("message"),
         saved_root_id=sd.get("thread_root_id"),
     )
 

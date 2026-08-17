@@ -553,8 +553,9 @@ async def test_thread_response_groups_reactions_and_marks_mine(
 async def test_dev_mock_anchor_reads_as_the_card_own_message(
     logged_in_client, app_with_session, session, user_id
 ) -> None:
-    """Under the mock the saved post carries the card's own text; the replies
-    around it stay the mock's own."""
+    """Under the mock the saved post gets a body of its own, derived from its
+    post id; the replies around it stay the mock's own. A refs-only card has no
+    text to hand over."""
     from waggle.api.deps import settings_dep
 
     acct = await _seed_mm_account(session, user_id)
@@ -566,7 +567,9 @@ async def test_dev_mock_anchor_reads_as_the_card_own_message(
 
     assert r.status_code == 200, r.text
     messages = r.json()["messages"]
-    assert [m["message"] for m in messages if m["is_saved"]] == ["root message"]
+    saved = [m["message"] for m in messages if m["is_saved"]]
+    assert len(saved) == 1
+    assert "Dev-mock" not in saved[0]
     assert all("Dev-mock" in m["message"] for m in messages if not m["is_saved"])
 
 

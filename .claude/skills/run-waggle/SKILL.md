@@ -50,6 +50,7 @@ mkdir -p "$SP/waggle-data"
 export WAGGLE_SECRET_KEY=<from step 1>
 export WAGGLE_ENVIRONMENT=development
 export WAGGLE_DEV_SYNTHETIC_AUTH=1       # enables the dev-login button
+export WAGGLE_DEV_MM_MOCK=1              # message bodies; without it every card is empty
 export WAGGLE_DATA_DIR="$SP/waggle-data"
 export PREVIEW_DB=waggle_preview_$$
 export WAGGLE_DATABASE_URL="postgresql+asyncpg://waggle:waggle@localhost:5432/$PREVIEW_DB"
@@ -80,6 +81,21 @@ The seed gives you three dev users: **Sam** (many cards, 2 servers), **Noor**
 (few), **Alex** (empty). Switch between them via the dev corner button in
 the bottom right of the UI (person-with-gear icon; it also holds
 "Onboarding opnieuw").
+
+**The seed writes refs, not messages.** Since cards went refs-only, a card
+stores `post_id` and `channel_id`; the body, author, reactions and attachments
+come live from `POST /api/mm/cards/content`. So the seed alone gives you cards
+that say "Bericht kan niet worden geladen" under a red banner, and a channel
+window that will not open - that is a missing Mattermost, not a broken build.
+
+`WAGGLE_DEV_MM_MOCK=1` (above) fills that in with
+`devtools/mattermost_dev.py`: several authors, threads with replies, emoji
+reactions and file attachments. `main.py` vetoes the flag when
+`WAGGLE_ENVIRONMENT=production`, the same way it does synthetic auth.
+
+Its limits, so you do not chase them: file *contents* are not served, so an
+image attachment renders as a broken `schema.png`, and posted-at timestamps sit
+in the past (June 2025), which the rows show as "14 maanden geleden".
 
 ### 4. Build, then start
 

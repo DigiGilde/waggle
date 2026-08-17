@@ -45,6 +45,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   answer at once. The avatar timeout drops from 15 to 3 seconds, and an upstream
   failure now reads as 502 rather than 500, so the logs say who broke. Avatars
   themselves look the same either way - they fall back to initials.
+- The dev seed writes refs-only cards, like production does; body, author and
+  attachments come from the dev Mattermost mock. It had kept writing a snapshot
+  nothing reads, which showed as one repeated message on every preview card.
 
 ### Replying in the thread or in the channel
 

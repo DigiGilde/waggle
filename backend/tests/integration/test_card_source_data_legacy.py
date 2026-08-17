@@ -69,13 +69,7 @@ def _pre_refs_shape() -> dict:
 def _dev_seed_shape() -> dict:
     from devtools.dev_seed import _mm_source_data
 
-    return _mm_source_data(
-        1,
-        "dev",
-        "Dev",
-        {"id": "user-1", "username": "sam", "display_name": "Sam"},
-        "hallo",
-    )
+    return _mm_source_data(1, "dev")
 
 
 def _dm_shape() -> dict:

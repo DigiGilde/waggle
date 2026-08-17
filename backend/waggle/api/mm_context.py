@@ -96,9 +96,7 @@ async def mm_context(
     if not isinstance(channel_id, str) or not channel_id:
         raise HTTPException(status_code=400, detail="card missing channel_id")
 
-    client = await get_mm_client_for_card(
-        session, settings, user.id, card.account_id, saved_message=sd.get("message")
-    )
+    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     try:
         me = await client.verify_token()
@@ -202,9 +200,7 @@ async def mm_context_thread(
     if not isinstance(channel_id, str) or not channel_id:
         raise HTTPException(status_code=400, detail="card missing channel_id")
 
-    client = await get_mm_client_for_card(
-        session, settings, user.id, card.account_id, saved_message=sd.get("message")
-    )
+    client = await get_mm_client_for_card(session, settings, user.id, card.account_id)
 
     try:
         me = await client.verify_token()

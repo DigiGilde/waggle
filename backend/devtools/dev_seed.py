@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 import sys
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -88,7 +88,9 @@ def _post_id(n: int) -> str:
     return f"dev-seed-post-{n:04d}"
 
 
-def _mm_source_data(n: int, channel: str, channel_display: str, author: dict, msg: str) -> dict:
+def _mm_source_data(n: int, channel: str) -> dict:
+    """Refs only, the same keys production writes. Body, author, timestamp and
+    attachments come from Mattermost per request - locally the dev mock."""
     post_id = _post_id(n)
     return {
         "post_id": post_id,
@@ -98,68 +100,10 @@ def _mm_source_data(n: int, channel: str, channel_display: str, author: dict, ms
         # mm_context_thread's expect_channel_id check on every request.
         "channel_id": TIMELINE_CHANNEL_ID,
         "channel_name": channel,
-        "channel_display_name": channel_display,
-        "channel_type": "O",
-        "team_name": "dev-team",
         "permalink": f"https://chat.localhost/dev-team/pl/{post_id}",
-        "author_id": author["id"],
-        "author_username": author["username"],
-        "author_display_name": author["display_name"],
-        "message": msg,
-        "posted_at": (datetime.now(UTC) - timedelta(days=30 - n % 30)).isoformat(),
         "thread_root_id": None,
-        "reply_count": (2 if n % 5 == 0 else 0),
-        "update_at_ms": int((datetime.now(UTC) - timedelta(days=30 - n % 30)).timestamp() * 1000),
-        "attachments": [],
     }
 
-
-def _short_msg(n: int) -> str:
-    phrases = [
-        "Kan iemand even de documentatie bijwerken?",
-        "Ik kijk er vanavond naar.",
-        "Goed idee, laten we dat plannen.",
-        "PR staat klaar voor review.",
-        "Deployment gelukt!",
-        "Even afwachten wat de klant zegt.",
-        "Snel opgelost, goed gedaan.",
-    ]
-    return phrases[n % len(phrases)]
-
-
-def _medium_msg(n: int) -> str:
-    return (
-        f"Update #{n}: de sprint-review staat gepland voor vrijdag. Punten op de agenda:\n\n"
-        "- Demo van de nieuwe zoekfunctie\n"
-        "- Terugkoppeling van het laatste [gebruikersonderzoek](https://example.localhost/doc)\n"
-        "- Planning voor de volgende sprint\n\n"
-        "Graag aanwezig zijn. Stuur alvast vragen door als je die hebt."
-    )
-
-
-def _long_msg(n: int) -> str:
-    paras = [
-        f"Alinea {i + 1}: uitleg over onderdeel {n}-{i} van de architectuur." for i in range(35)
-    ]
-    return "\n\n".join(paras)
-
-
-def _message(n: int) -> str:
-    t = n % 3
-    if t == 0:
-        return _short_msg(n)
-    if t == 1:
-        return _medium_msg(n)
-    return _long_msg(n)
-
-
-_AUTHORS = [
-    {"id": "u-joost", "username": "joost", "display_name": "Joost Vermeer"},
-    {"id": "u-amira", "username": "amira", "display_name": "Amira El Idrissi"},
-    {"id": "u-pim", "username": "pim", "display_name": "Pim de Vries"},
-    {"id": "u-sanne", "username": "sanne", "display_name": "Sanne Bakker"},
-    {"id": "u-tariq", "username": "tariq", "display_name": "Tariq Ahmadi"},
-]
 
 _CHANNELS = [
     ("town-square", "Town Square"),
@@ -168,86 +112,6 @@ _CHANNELS = [
     ("aankondigingen", "Aankondigingen"),
     ("koffiehoek", "Koffiehoek"),
 ]
-
-# file ids follow the devtools.fake_files prefix convention (alnum, so they
-# pass the file-proxy's isalnum guard) and are served by a running fake-mm.
-_IMAGE_ATTACHMENT = {
-    "id": "devimg001",
-    "name": "schema.png",
-    "mime_type": "image/png",
-    "width": 480,
-    "height": 270,
-    "size": 12345,
-    "kind": "image",
-}
-
-_PDF_ATTACHMENT = {
-    "id": "devpdf001",
-    "name": "notitie.pdf",
-    "mime_type": "application/pdf",
-    "size": 4096,
-    "kind": "pdf",
-}
-
-_HTML_ATTACHMENT = {
-    "id": "devhtml001",
-    "name": "rapport.html",
-    "mime_type": "text/html",
-    "size": 8192,
-    "kind": "other",
-}
-
-# One card per thread shape the dev mock can serve, so every reading of the
-# channel window can be opened by hand. Slug -> (title, body); the slugs are
-# CONTEXT_VARIANTS' own, and the counts in the body come from that same table,
-# so a card cannot name a case the panel does not draw. The title is the first
-# line of the message, which is what the card list shows.
-_VARIANT_CARDS: dict[str, tuple[str, str]] = {
-    "root-many": (
-        "Variant 1 - bewaard bericht is de start van een thread",
-        "In het kanaalvenster staat dit bericht op zijn eigen plek in het kanaal,"
-        " omkaderd, met daaronder een rij '{folded} antwoorden'. Die rij klapt de"
-        " antwoorden ingesprongen open en weer dicht.",
-    ),
-    "reply-many": (
-        "Variant 2 - bewaard bericht is een antwoord tussen meer antwoorden",
-        "Het kanaalvenster toont eerst de threadstart, daaronder dit antwoord"
-        " (ingesprongen en omkaderd), en dan een rij '{folded} andere antwoorden'"
-        " voor de rest van de thread.",
-    ),
-    "root-one": (
-        "Variant 3 - bewaard bericht is de start van een thread met een enkel antwoord",
-        "Hetzelfde als variant 1, maar met een thread van precies een antwoord:"
-        " de rij eronder staat in het enkelvoud, '{folded} antwoord'.",
-    ),
-    "reply-only": (
-        "Variant 4 - bewaard bericht is het enige antwoord in de thread",
-        "Er valt niets weg te klappen, dus er is geen rij: de threadstart en dit"
-        " antwoord staan allebei in beeld, meer is de thread niet.",
-    ),
-    "no-thread": (
-        "Variant 5 - bewaard bericht heeft geen thread",
-        "Een gewoon kanaalvenster: geen groep, geen inspringing en geen rij. De"
-        " knop 'Toon de thread' ontbreekt hier, want er is niets om te tonen.",
-    ),
-}
-
-
-def _variant_message(slug: str) -> str:
-    title, body = _VARIANT_CARDS[slug]
-    replies, saved_pos = CONTEXT_VARIANTS[slug]
-    folded = replies - (1 if saved_pos else 0)
-    where = (
-        "op de omliggende kanaalberichten en op twee antwoorden achter de rij"
-        if replies >= 3
-        else "op de omliggende kanaalberichten"
-    )
-    return (
-        f"**{title}**\n\n"
-        f"{body.format(folded=folded)}\n\n"
-        f"Bijlagen en reacties staan {where}."
-    )
-
 
 # Server root for the seeded MM account. Points at a local fake-mm so seeded
 # attachments (and avatars) resolve in a preview. Requires the backend to run
@@ -293,9 +157,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
 
     # Reading-list cards: ~45 unread, ~15 bubble-up, ~25 read = 85 total
     for _i in range(45):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -313,9 +176,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for bub_i in range(15):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -333,9 +195,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for read_i in range(25):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -355,9 +216,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # Inbox cards: ~8 new, ~7 doe-nu, ~7 backlog, ~6 voltooid, ~4 bubble-up,
     # + 1 thread-reply below = 33 total
     for new_i in range(8):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -377,9 +237,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for doe_i in range(7):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -399,9 +258,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for back_i in range(7):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -421,9 +279,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for done_i in range(6):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -443,9 +300,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for bbup_i in range(4):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _message(n))
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -470,18 +326,9 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # reply with replies of its own would read as another root-with-replies
     # card, which already exists above. Low position sorts it first in
     # "Nieuw" (that section keeps input/position order, ascending).
-    ch, ch_disp = _CHANNELS[0]
-    author = _AUTHORS[0]
-    sd = _mm_source_data(
-        n,
-        ch,
-        ch_disp,
-        author,
-        "Dit bericht is een antwoord in een thread - voor het testen van de"
-        " centrering in de threadweergave.",
-    )
+    ch, _ = _CHANNELS[0]
+    sd = _mm_source_data(n, ch)
     sd["thread_root_id"] = _post_id(9000)
-    sd["reply_count"] = 0
     reply_card = Card(
         id=uuid.uuid4(),
         user_id=uid,
@@ -499,16 +346,6 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     cards.append(reply_card)
     n += 1
-
-    # Add attachments (html / image / pdf cycling) to a few inbox cards - where
-    # the inbox renders them inline - plus a few reading-list cards.
-    _attach_cycle = [_HTML_ATTACHMENT, _IMAGE_ATTACHMENT, _PDF_ATTACHMENT]
-    _attach_targets = [c for c in cards if c.track == "inbox"][:6]
-    _attach_targets += [c for c in cards if c.track == "reading_list"][:3]
-    for i, card in enumerate(_attach_targets):
-        sd = dict(card.source_data)
-        sd["attachments"] = [_attach_cycle[i % len(_attach_cycle)]]
-        card.source_data = sd
 
     # Notes on cards from both tracks, including a completed one per track -
     # a note exempts a card from the retention sweep no matter its state, and
@@ -535,10 +372,9 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # The channel-context variants, appended after the index-based picks above so
     # they shift nothing. Positions well under the reply card's 50 keep the set
     # together at the top of "Nieuw".
-    for var_i, slug in enumerate(_VARIANT_CARDS):
-        ch, ch_disp = _CHANNELS[0]
-        author = _AUTHORS[var_i % len(_AUTHORS)]
-        sd = _mm_source_data(n, ch, ch_disp, author, _variant_message(slug))
+    for var_i, slug in enumerate(CONTEXT_VARIANTS):
+        ch, _ = _CHANNELS[0]
+        sd = _mm_source_data(n, ch)
         fields = variant_card_fields(slug)
         sd.update(fields)
         sd["permalink"] = f"https://chat.localhost/dev-team/pl/{fields['post_id']}"
@@ -761,8 +597,7 @@ async def _seed_persona(
         account_id = account.id
 
     for n in range(reading + inbox):
-        ch, ch_disp = _CHANNELS[n % len(_CHANNELS)]
-        author = _AUTHORS[n % len(_AUTHORS)]
+        ch, _ = _CHANNELS[n % len(_CHANNELS)]
         track = "reading_list" if n < reading else "inbox"
         session.add(
             Card(
@@ -775,7 +610,7 @@ async def _seed_persona(
                 position=(n + 1) * 100,
                 created_at=now - timedelta(days=n % 14),
                 updated_at=now - timedelta(hours=n % 24),
-                source_data=_mm_source_data(n, ch, ch_disp, author, _message(n)),
+                source_data=_mm_source_data(n, ch),
             )
         )
     await session.flush()

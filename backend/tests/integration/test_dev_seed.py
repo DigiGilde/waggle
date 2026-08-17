@@ -145,8 +145,6 @@ async def test_seed_into_adds_reply_cards_for_the_is_reply_branch(session):
 
     assert len(plain) == 1
     assert plain[0].track == "inbox"
-    assert plain[0].source_data["reply_count"] == 0
-    assert "thread" in plain[0].source_data["message"].lower()
     assert {slug for slug, c in variants.items() if c in replies} == {
         slug for slug, (_, saved_pos) in CONTEXT_VARIANTS.items() if saved_pos
     }
@@ -170,18 +168,21 @@ async def test_a_variant_cards_text_names_the_thread_the_mock_serves(session, sl
     card = _variant_cards(await _primary_cards(session))[slug]
     sd = card.source_data
 
-    client = DevMockMattermostClient(sd["message"], sd.get("thread_root_id"))
+    client = DevMockMattermostClient(sd.get("thread_root_id"))
     thread = await client.get_thread(sd["post_id"])
     replies = [pid for pid in thread["order"] if pid != thread["order"][0]]
     folded = len([pid for pid in replies if pid != sd["post_id"]])
+    # The card is refs-only, so its text comes from the mock - the same place
+    # the panel below it comes from.
+    message = (await client.get_post(sd["post_id"]))["message"]
 
-    assert sd["message"].startswith("**Variant ")
+    assert message.startswith("**Variant ")
     if folded:
         noun = "antwoord" if folded == 1 else "antwoorden"
-        assert f"{folded} " in sd["message"]
-        assert noun in sd["message"]
+        assert f"{folded} " in message
+        assert noun in message
     else:
-        assert "geen rij" in sd["message"] or "geen thread" in sd["message"]
+        assert "geen rij" in message or "geen thread" in message
 
 
 async def test_seed_into_idempotent(session):

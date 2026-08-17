@@ -27,6 +27,7 @@ from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
     VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
+    _timeline_post,
     _timeline_post_id,
     variant_card_fields,
 )
@@ -50,8 +51,8 @@ def _client() -> DevMockMattermostClient:
     return DevMockMattermostClient()
 
 
-def _reply_client(saved_message: str | None = None) -> DevMockMattermostClient:
-    return DevMockMattermostClient(saved_message, saved_root_id="somerootidxxxxxxxxxxxxxxxx")
+def _reply_client() -> DevMockMattermostClient:
+    return DevMockMattermostClient(saved_root_id="somerootidxxxxxxxxxxxxxxxx")
 
 
 def test_base_url_is_the_invalid_dev_host() -> None:
@@ -284,22 +285,35 @@ async def test_channel_posts_without_a_cursor_returns_the_newest_page() -> None:
     )
 
 
-async def test_get_post_gives_the_anchor_the_card_message_when_one_is_passed() -> None:
-    post = await DevMockMattermostClient("het echte kaartbericht").get_post(_FOREIGN_ANCHOR)
-    assert post["message"] == "het echte kaartbericht"
+async def test_the_anchor_gets_a_body_of_its_own_rather_than_the_slot_it_borrows() -> None:
+    # A refs-only card hands over no text, so the body comes from the post id.
+    # Without this every card in the list read as the anchor slot's own wording.
+    post = await _client().get_post(_FOREIGN_ANCHOR)
     assert post["id"] == _FOREIGN_ANCHOR
+    assert post["message"] != _timeline_post(_ANCHOR_INDEX, "chan")["message"]
 
 
-async def test_get_post_keeps_its_own_wording_for_an_empty_card_message() -> None:
-    post = await DevMockMattermostClient("").get_post(_FOREIGN_ANCHOR)
-    assert post["message"] == (await _client().get_post(_FOREIGN_ANCHOR))["message"]
+async def test_two_cards_do_not_share_one_body() -> None:
+    client = _client()
+    first = await client.get_post("dev-seed-post-0042")
+    second = await client.get_post("dev-seed-post-0043")
+    assert first["message"] != second["message"]
 
 
-async def test_get_thread_gives_the_anchor_the_card_message_and_leaves_the_rest_synthetic() -> None:
-    thread = await _reply_client("het echte kaartbericht").get_thread(_FOREIGN_ANCHOR)
+async def test_the_same_card_reads_the_same_in_bulk_as_on_its_own() -> None:
+    client = _client()
+    single = await client.get_post(_FOREIGN_ANCHOR)
+    bulk = await client.get_posts_bulk([_FOREIGN_ANCHOR])
+    assert bulk[_FOREIGN_ANCHOR].message == single["message"]
+    assert bulk[_FOREIGN_ANCHOR].user_id == single["user_id"]
+
+
+async def test_get_thread_keeps_the_cards_own_body_and_leaves_the_rest_synthetic() -> None:
+    thread = await _reply_client().get_thread(_FOREIGN_ANCHOR)
     others = [pid for pid in thread["order"] if pid != _FOREIGN_ANCHOR]
+    own = (await _client().get_post(_FOREIGN_ANCHOR))["message"]
 
-    assert thread["posts"][_FOREIGN_ANCHOR]["message"] == "het echte kaartbericht"
+    assert thread["posts"][_FOREIGN_ANCHOR]["message"] == own
     assert all("Dev-mock" in thread["posts"][pid]["message"] for pid in others)
 
 
@@ -325,7 +339,7 @@ async def test_a_root_cards_thread_starts_at_the_saved_post_itself() -> None:
 
 async def test_a_root_cards_thread_root_is_the_post_the_window_appends() -> None:
     """Both copies of the anchor must agree, or the nested view shows two texts."""
-    client = DevMockMattermostClient("het echte kaartbericht")
+    client = _client()
     thread = await client.get_thread(_FOREIGN_ANCHOR)
     assert thread["posts"][_FOREIGN_ANCHOR] == await client.get_post(_FOREIGN_ANCHOR)
 
@@ -383,7 +397,7 @@ async def test_get_thread_is_stable_across_calls() -> None:
 
 def _variant_client(slug: str) -> tuple[DevMockMattermostClient, str]:
     fields = variant_card_fields(slug)
-    client = DevMockMattermostClient(f"kaart-{slug}", fields["thread_root_id"])
+    client = DevMockMattermostClient(fields["thread_root_id"])
     return client, str(fields["post_id"])
 
 
@@ -407,8 +421,10 @@ async def test_variant_card_fields_agree_with_the_thread_the_mock_serves(slug: s
 
     # A saved reply must declare a root, or the card renders as a root card.
     assert fields["thread_root_id"] == (root_id if saved_pos else None)
-    # reply_count drives the card's "toon de thread" button for a root card.
-    assert fields["reply_count"] == (0 if saved_pos else replies)
+    # The count is served, not stored: it is what puts "Toon de thread" on a
+    # root card, and a refs-only card has nowhere to keep it.
+    bulk = await client.get_posts_bulk([post_id])
+    assert bulk[post_id].reply_count == (0 if saved_pos else replies)
 
 
 @pytest.mark.parametrize("slug", ["reply-many", "reply-only"])
@@ -427,7 +443,8 @@ async def test_a_saved_root_is_its_own_thread_root(slug: str) -> None:
     thread = await client.get_thread(post_id)
 
     assert thread["order"][0] == post_id
-    assert thread["posts"][post_id]["message"] == f"kaart-{slug}"
+    # The variant card says what the panel below it should be doing.
+    assert thread["posts"][post_id]["message"].startswith("**Variant ")
 
 
 async def test_the_no_thread_variant_is_a_single_post() -> None:
@@ -487,8 +504,15 @@ async def test_every_attachment_id_is_one_the_file_proxy_and_fake_mm_accept() ->
 
 
 async def test_a_post_without_extras_carries_empty_metadata() -> None:
-    post = await _client().get_post(_FOREIGN_ANCHOR)
+    post = await _client().get_post("dev-seed-post-0041")
     assert post["metadata"] == {}
+
+
+async def test_some_cards_carry_a_file_so_a_row_has_an_attachment_to_draw() -> None:
+    client = _client()
+    files = [f for n in range(21) for f in _files(await client.get_post(f"dev-seed-post-{n:04d}"))]
+    assert files
+    assert all(f["id"].startswith(("devimg", "devpdf", "devhtml")) for f in files), files
 
 
 async def test_the_thread_root_of_a_reply_card_carries_several_reactions() -> None:

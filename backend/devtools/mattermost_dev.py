@@ -1,9 +1,10 @@
 """A fake MattermostClient for local dev, so the composer works without a real
 Mattermost server. Returns a small fixed set of channels + people, a synthetic
 channel timeline behind the context window, a separate synthetic thread behind
-the thread view, and pretends every send/upload succeeds. The saved post carries
-the card's own text (`saved_message`) so the anchor reads as the message the
-tester clicked. Only ever used when WAGGLE_DEV_MM_MOCK=1 (gated in
+the thread view, and pretends every send/upload succeeds. A card's own saved
+post gets a body derived from its post id (`_saved_post_message`), since a
+refs-only card carries no text to hand over. Only ever used when
+WAGGLE_DEV_MM_MOCK=1 (gated in
 deps.get_mm_client_for_card and scheduled_runner) - never in production,
 mirroring the dev-login and dev-seed boundary.
 
@@ -142,12 +143,80 @@ def _metadata(
     return md
 
 
+def _is_foreign(post_id: str) -> bool:
+    """A card's own post id, written by dev-seed or an import: not on the timeline."""
+    return all(_timeline_post_id(i) != post_id for i in range(_TIMELINE_LEN))
+
+
 def _timeline_index(post_id: str) -> int:
     """Where `post_id` sits on the timeline; the anchor slot for a foreign id."""
     for i in range(_TIMELINE_LEN):
         if _timeline_post_id(i) == post_id:
             return i
     return _ANCHOR_INDEX
+
+
+# A card's own body, keyed on its post id so the list, the modal and the window
+# agree without passing content around. Three lengths on rotation: a one-liner,
+# markdown, and one long enough to clamp behind "Meer lezen".
+_SHORT_MESSAGES = (
+    "Kan iemand even de documentatie bijwerken?",
+    "Ik kijk er vanavond naar.",
+    "Goed idee, laten we dat plannen.",
+    "PR staat klaar voor review.",
+    "Deployment gelukt! :tada:",
+    "Even afwachten wat de klant zegt.",
+    "Snel opgelost, goed gedaan.",
+)
+
+
+def _card_slot(post_id: str) -> int:
+    """A stable number per post id; its trailing digits when it has them, so
+    consecutive seeded cards do not all look alike."""
+    digits = "".join(c for c in post_id[-4:] if c.isdigit())
+    return int(digits) if digits else sum(post_id.encode())
+
+
+def _saved_post_message(post_id: str) -> str:
+    # _variant_slug, not the raw prefix: an unknown slug has no copy of its own.
+    slug = _variant_slug(post_id)
+    if slug is not None:
+        return _variant_message(slug)
+    n = _card_slot(post_id)
+    if n % 3 == 0:
+        return _SHORT_MESSAGES[n % len(_SHORT_MESSAGES)]
+    if n % 3 == 1:
+        return (
+            f"Update #{n}: de sprint-review staat gepland voor vrijdag. Punten op de agenda:\n\n"
+            "- Demo van de nieuwe zoekfunctie\n"
+            "- Terugkoppeling van het laatste "
+            "[gebruikersonderzoek](https://example.localhost/doc)\n"
+            "- Planning voor de volgende sprint\n\n"
+            "Graag aanwezig zijn. Stuur alvast vragen door als je die hebt."
+        )
+    return "\n\n".join(
+        f"Alinea {i + 1}: uitleg over onderdeel {n}-{i} van de architectuur." for i in range(35)
+    )
+
+
+def _saved_post_author(post_id: str) -> str:
+    return _PEOPLE[_card_slot(post_id) % len(_PEOPLE)].id
+
+
+# Ids keep the devtools.fake_files prefixes, so a fake-mm on the account's
+# base_url serves real bytes for them.
+_CARD_FILES = (
+    {"id": "devimgkaart01", "name": "schema.png", "mime_type": "image/png", "size": 12345},
+    {"id": "devpdfkaart02", "name": "notitie.pdf", "mime_type": "application/pdf", "size": 4096},
+    {"id": "devhtmlkaart03", "name": "rapport.html", "mime_type": "text/html", "size": 8192},
+)
+
+
+def _saved_post_file(post_id: str) -> dict[str, Any] | None:
+    n = _card_slot(post_id)
+    if n % 7:
+        return None
+    return _CARD_FILES[(n // 7) % len(_CARD_FILES)]
 
 
 def _timeline_post(index: int, channel_id: str) -> dict[str, Any]:
@@ -184,9 +253,10 @@ def _thread_slot_id(pos: int) -> str:
     return _mmid(f"devthread{pos}")
 
 
-def _thread_slot_message(pos: int, anchor_pos: int, saved_message: str | None) -> str:
-    if pos == anchor_pos and saved_message:
-        return saved_message
+def _thread_slot_message(pos: int, anchor_pos: int, saved_post_id: str) -> str:
+    """The card's own reply keeps the body the list showed for it."""
+    if pos == anchor_pos:
+        return _saved_post_message(saved_post_id)
     return f"Dev-mock threadbericht {pos}"
 
 
@@ -238,6 +308,51 @@ CONTEXT_VARIANTS: dict[str, tuple[int, int]] = {
 
 VARIANT_POST_ID_PREFIX = "dev-variant-"
 
+# What each variant card says, so a tester reads what the panel below it should
+# be doing. The counts come from CONTEXT_VARIANTS, so a card cannot describe a
+# case the panel does not draw.
+_VARIANT_CARDS: dict[str, tuple[str, str]] = {
+    "root-many": (
+        "Variant 1 - bewaard bericht is de start van een thread",
+        "In het kanaalvenster staat dit bericht op zijn eigen plek in het kanaal,"
+        " omkaderd, met daaronder een rij '{folded} antwoorden'. Die rij klapt de"
+        " antwoorden ingesprongen open en weer dicht.",
+    ),
+    "reply-many": (
+        "Variant 2 - bewaard bericht is een antwoord tussen meer antwoorden",
+        "Het kanaalvenster toont eerst de threadstart, daaronder dit antwoord"
+        " (ingesprongen en omkaderd), en dan een rij '{folded} andere antwoorden'"
+        " voor de rest van de thread.",
+    ),
+    "root-one": (
+        "Variant 3 - bewaard bericht is de start van een thread met een enkel antwoord",
+        "Hetzelfde als variant 1, maar met een thread van precies een antwoord:"
+        " de rij eronder staat in het enkelvoud, '{folded} antwoord'.",
+    ),
+    "reply-only": (
+        "Variant 4 - bewaard bericht is het enige antwoord in de thread",
+        "Er valt niets weg te klappen, dus er is geen rij: de threadstart en dit"
+        " antwoord staan allebei in beeld, meer is de thread niet.",
+    ),
+    "no-thread": (
+        "Variant 5 - bewaard bericht heeft geen thread",
+        "Een gewoon kanaalvenster: geen groep, geen inspringing en geen rij. De"
+        " knop 'Toon de thread' ontbreekt hier, want er is niets om te tonen.",
+    ),
+}
+
+
+def _variant_message(slug: str) -> str:
+    title, body = _VARIANT_CARDS[slug]
+    replies, saved_pos = CONTEXT_VARIANTS[slug]
+    folded = replies - (1 if saved_pos else 0)
+    where = (
+        "op de omliggende kanaalberichten en op twee antwoorden achter de rij"
+        if replies >= 3
+        else "op de omliggende kanaalberichten"
+    )
+    return f"**{title}**\n\n{body.format(folded=folded)}\n\nBijlagen en reacties staan {where}."
+
 
 def variant_card_fields(slug: str) -> dict[str, Any]:
     """The `source_data` keys that make a card ask for `slug`'s thread shape.
@@ -245,14 +360,11 @@ def variant_card_fields(slug: str) -> dict[str, Any]:
     dev-seed writes these verbatim, so the card and the thread the mock serves
     for it are two readings of one table rather than two guesses.
     """
-    replies, saved_pos = CONTEXT_VARIANTS[slug]
+    _, saved_pos = CONTEXT_VARIANTS[slug]
     return {
         "post_id": VARIANT_POST_ID_PREFIX + slug,
         # A saved reply hangs off the channel post the mock roots its thread on.
         "thread_root_id": _timeline_post_id(_THREAD_ROOT_INDEX) if saved_pos else None,
-        # MM counts replies on the root; a saved reply carries the card's own
-        # count, which stays 0 (see dev-seed's other reply card).
-        "reply_count": 0 if saved_pos else replies,
     }
 
 
@@ -419,11 +531,10 @@ class DevMockMattermostClient(MattermostClient):
     are in-memory; anything else still inherits the real HTTP call and fails
     against the unroutable dev-mock host."""
 
-    def __init__(self, saved_message: str | None = None, saved_root_id: str | None = None) -> None:
+    def __init__(self, saved_root_id: str | None = None) -> None:
         super().__init__("http://dev-mock.invalid/api/v4", "dev-mock-token")
-        # The card's own text for the post it was saved from; everything around
-        # it stays synthetic. saved_root_id tells a reply card from a root one.
-        self._saved_message = saved_message
+        # saved_root_id tells a reply card from a root one. It is a ref, so the
+        # card still carries it; the body is not, and comes from the post id.
         self._saved_root_id = saved_root_id
 
     async def verify_token(self) -> MMUser:
@@ -502,10 +613,15 @@ class DevMockMattermostClient(MattermostClient):
 
     def _anchor_post(self, post_id: str) -> dict[str, Any]:
         # A card's saved post id comes from dev-seed or an import, so it is not on
-        # the timeline; it gets the anchor slot and keeps its own id.
+        # the timeline; it gets the anchor slot and keeps its own id. Body and
+        # author come from the id: a refs-only card carries neither.
         post = {**_timeline_post(_timeline_index(post_id), _CHANNELS[0].id), "id": post_id}
-        if self._saved_message:
-            post["message"] = self._saved_message
+        if _is_foreign(post_id):
+            post["message"] = _saved_post_message(post_id)
+            post["user_id"] = _saved_post_author(post_id)
+            post["metadata"] = _metadata(
+                post_id, int(post["create_at"]), _saved_post_file(post_id), ()
+            )
         # The card's own thread is fetched separately; a count here would only
         # duplicate it, and on a saved reply it would fold the reply onto itself.
         # Production only zeroes it for a saved reply, so the mock cannot
@@ -519,9 +635,14 @@ class DevMockMattermostClient(MattermostClient):
     async def get_posts_bulk(self, post_ids: list[str]) -> dict[str, MMPost]:
         # Refs-only cards fetch their content here; synthesize a stable post
         # per id so preview lists render without a server.
+        #
+        # Unlike the window's copy of the anchor, this one carries the reply
+        # count: it is what puts "Toon de thread" on a card.
         out: dict[str, MMPost] = {}
         for pid in post_ids:
             anchor = self._anchor_post(pid)
+            replies, saved_pos = self._thread_shape(pid)
+            anchor["reply_count"] = 0 if saved_pos else replies
             out[pid] = MMPost(
                 id=pid,
                 channel_id=str(anchor.get("channel_id") or _CHANNELS[0].id),
@@ -588,7 +709,7 @@ class DevMockMattermostClient(MattermostClient):
                     "id": slot_id,
                     "channel_id": _CHANNELS[0].id,
                     "user_id": _PEOPLE[pos % len(_PEOPLE)].id,
-                    "message": _thread_slot_message(pos, anchor_pos, self._saved_message),
+                    "message": _thread_slot_message(pos, anchor_pos, post_id),
                     "create_at": create_at,
                     "root_id": root["id"],
                     "metadata": _metadata(
