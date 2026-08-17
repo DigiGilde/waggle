@@ -243,7 +243,7 @@ connect-src 'self';
 frame-ancestors 'none';
 frame-src 'self';
 object-src 'none';
-media-src 'none';
+media-src 'self';
 worker-src 'self';
 base-uri 'self';
 form-action 'self';
@@ -255,6 +255,10 @@ its own same-origin backend. The redirect to Keycloak is a top-level navigation
 (covered by neither directive), so the Keycloak origin does not need to be
 allowlisted here. The config is static (no more `${OIDC_ISSUER}`
 substitution).
+
+`media-src 'self'` permits the video lightbox: a clip plays from
+`/api/mm/file/<id>`, the same byte proxy every other attachment comes from, so
+no third-party origin is involved.
 
 `frame-src 'self'` permits the HTML attachment preview: it loads the
 same-origin endpoint `/api/mm/file/...?preview=html` in a sandboxed iframe. That

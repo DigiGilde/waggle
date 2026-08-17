@@ -6,6 +6,13 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Under the hood
+
+- Fixed: video previews were blocked in production by `media-src 'none'` in the
+  nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
+  `default.conf` so the production policy no longer drifts unseen from what the
+  app needs.
+
 ## [v2026.8.17]
 
 ### Replying in the thread or in the channel
