@@ -18,8 +18,13 @@ contract between the two, and dev-seed builds its cards from the same table.
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import inspect
+import os
 import time
 import uuid
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 from waggle.integrations.mattermost import (
@@ -376,6 +381,39 @@ _CHANNELS = [
 ]
 
 
+# Pretend round-trip latency per Mattermost call: without it the mock answers in
+# microseconds and N calls on a row read the same as one. From the environment
+# rather than Settings - the production config surface should not grow a field
+# for a devtools benchmark knob.
+_MOCK_LATENCY_MS = int(os.environ.get("WAGGLE_DEV_MM_MOCK_LATENCY_MS", "0") or 0)
+
+
+def _with_latency(cls: type) -> type:
+    """Delay every coroutine the mock defines.
+
+    On the class, not per method: a benchmark whose numbers depend on someone
+    remembering to add a sleep to the next mock method is a benchmark that lies.
+    Only the class's own attributes are wrapped, so the inherited real HTTP
+    methods are untouched.
+    """
+    for name, fn in list(vars(cls).items()):
+        if name.startswith("_") or not inspect.iscoroutinefunction(fn):
+            continue
+        setattr(cls, name, _delayed(fn))
+    return cls
+
+
+def _delayed(fn: Callable[..., Coroutine[Any, Any, Any]]) -> Callable[..., Any]:
+    @functools.wraps(fn)
+    async def inner(*args: Any, **kwargs: Any) -> Any:
+        if _MOCK_LATENCY_MS:
+            await asyncio.sleep(_MOCK_LATENCY_MS / 1000)
+        return await fn(*args, **kwargs)
+
+    return inner
+
+
+@_with_latency
 class DevMockMattermostClient(MattermostClient):
     """Duck-compatible with MattermostClient. Only the methods overridden below
     are in-memory; anything else still inherits the real HTTP call and fails

@@ -8,9 +8,10 @@ from httpx import AsyncClient
 from waggle.integrations.mattermost import (
     MattermostError,
     MattermostTokenInvalidError,
-    MMChannel,
+    MMChannelBrief,
     MMFile,
     MMPost,
+    MMTeam,
 )
 from waggle.models import Card, ConnectedAccount, User
 from waggle.models.base import utcnow
@@ -90,20 +91,50 @@ def _patch_mm(monkeypatch, *, posts: dict[str, MMPost]) -> None:
         ),
         raising=True,
     )
+    # Labels resolve through the two collection endpoints, so those are what a
+    # test stubs; get_channel is only the fallback for a channel the user left.
+    _patch_mm_labels(
+        monkeypatch,
+        channels=[
+            _brief("chan-1", name="town-square", display_name="Town Square", team_id="t1"),
+        ],
+    )
+
+
+def _brief(
+    channel_id: str,
+    *,
+    name: str = "",
+    display_name: str = "Kanaal",
+    team_id: str = "t1",
+    type_: str = "O",
+) -> MMChannelBrief:
+    return MMChannelBrief(
+        id=channel_id,
+        type=type_,
+        display_name=display_name,
+        name=name or channel_id,
+        team_id=team_id,
+    )
+
+
+def _patch_mm_labels(
+    monkeypatch, *, channels: list[MMChannelBrief], teams: list[MMTeam] | None = None
+) -> AsyncMock:
+    """Stub /users/me/channels + /users/me/teams. Returns the teams spy so a
+    test can assert how often the listing was asked for."""
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.get_channel",
-        AsyncMock(
-            return_value=MMChannel(
-                id="chan-1", name="town-square", display_name="Town Square", team_id="t1", type="O"
-            )
-        ),
+        "waggle.integrations.mattermost.MattermostClient.list_my_channels",
+        AsyncMock(return_value=channels),
         raising=True,
     )
+    if teams is None:
+        teams = [MMTeam(id="t1", name="dev-team", display_name="Dev")]
+    teams_spy = AsyncMock(return_value=teams)
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.get_team_name",
-        AsyncMock(return_value="dev-team"),
-        raising=True,
+        "waggle.integrations.mattermost.MattermostClient.list_my_teams", teams_spy, raising=True
     )
+    return teams_spy
 
 
 async def test_bulk_content_happy_path(
@@ -147,7 +178,7 @@ async def test_bulk_content_leaves_a_missing_timestamp_empty(
 async def test_bulk_content_team_cache_and_teamless_dm(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
-    """Two channels on one team resolve the team name once; a DM has none."""
+    """Two channels on one team resolve the team name in one listing; a DM has none."""
     acct = await _seed_mm_account(session, user_id)
     a = await _seed_card(session, user_id, source_id="p-a", account_id=acct.id)
     b = await _seed_card(session, user_id, source_id="p-b", account_id=acct.id)
@@ -161,21 +192,13 @@ async def test_bulk_content_team_cache_and_teamless_dm(
         },
     )
 
-    def _channel(channel_id: str) -> MMChannel:
-        if channel_id == "chan-dm":
-            return MMChannel(id=channel_id, name="dm", display_name="", team_id="", type="D")
-        return MMChannel(
-            id=channel_id, name=channel_id, display_name="Kanaal", team_id="t1", type="O"
-        )
-
-    monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.get_channel",
-        AsyncMock(side_effect=_channel),
-        raising=True,
-    )
-    team_spy = AsyncMock(return_value="dev-team")
-    monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.get_team_name", team_spy, raising=True
+    team_spy = _patch_mm_labels(
+        monkeypatch,
+        channels=[
+            _brief("chan-a"),
+            _brief("chan-b"),
+            _brief("chan-dm", display_name="", name="dm", team_id="", type_="D"),
+        ],
     )
 
     r = await logged_in_client.post(
@@ -186,7 +209,8 @@ async def test_bulk_content_team_cache_and_teamless_dm(
     assert items[str(a.id)]["team_name"] == "dev-team"
     assert items[str(b.id)]["team_name"] == "dev-team"
     assert items[str(dm.id)]["team_name"] == ""
-    team_spy.assert_awaited_once_with("t1")
+    # Three channels, two teams' worth of labels, one listing.
+    team_spy.assert_awaited_once()
 
 
 async def test_bulk_content_marks_vanished_posts_missing(

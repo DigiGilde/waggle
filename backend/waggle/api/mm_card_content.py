@@ -70,9 +70,10 @@ async def cards_content(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> CardContentResponse:
-    """Live content for up to 200 of the caller's cards, in one round trip
-    per linked server: bulk posts, bulk author names, channel names (cached
-    an hour in-process). A post Mattermost no longer returns puts its card
+    """Live content for up to 200 of the caller's cards in four round trips per
+    linked server, whatever the number of cards: bulk posts, bulk author names,
+    then the channel and team listings (cached an hour across requests, so a
+    warm process needs two). A post Mattermost no longer returns puts its card
     in `missing`. Nothing is stored. Rate limit: 60/minute."""
     rows = (
         (
@@ -104,20 +105,13 @@ async def cards_content(
             posts = await client.get_posts_bulk([c.source_id for c in cards])
             author_ids = sorted({p.user_id for p in posts.values() if p.user_id})
             authors = await client.get_users_by_ids(author_ids) if author_ids else {}
-            channels: dict[str, tuple[str, str, str]] = {}
-            team_names: dict[str, str] = {}
-            for channel_id in sorted({p.channel_id for p in posts.values() if p.channel_id}):
-                channel = await client.get_channel(channel_id)
-                team = ""
-                if channel and channel.team_id:
-                    if channel.team_id not in team_names:
-                        team_names[channel.team_id] = await client.get_team_name(channel.team_id)
-                    team = team_names[channel.team_id]
-                channels[channel_id] = (
-                    (channel.display_name or channel.name) if channel else "",
-                    channel.type if channel else "",
-                    team,
-                )
+            resolved = await client.get_channels_with_team_names(
+                sorted({p.channel_id for p in posts.values() if p.channel_id})
+            )
+            channels = {
+                cid: (channel.display_name or channel.name, channel.type, team)
+                for cid, (channel, team) in resolved.items()
+            }
         except MattermostTokenInvalidError:
             raise HTTPException(status_code=401, detail="mattermost token invalid") from None
         except Exception as e:  # noqa: BLE001 - sanitize upstream error

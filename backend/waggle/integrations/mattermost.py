@@ -11,6 +11,7 @@ Endpoints based on the Mattermost v4 REST API:
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 from dataclasses import dataclass, field
 from time import time
@@ -127,6 +128,26 @@ class MMChannelBrief:
     delete_at: int = 0
 
 
+# Process-level, because build_mm_client hands every request a fresh client.
+# Keyed on the server: two linked Mattermost servers hand out ids of the same
+# shape. Holds only fields that are equal for every member of a channel, which
+# is what makes one cache safe for all tenants - nothing user-specific may be
+# added to it.
+_CHANNEL_CACHE: dict[tuple[str, str], tuple[MMChannel, float]] = {}
+_TEAM_NAME_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+
+# The TTL alone never evicts, so bound the size too. Clear-all, not LRU: the
+# refill is two calls.
+_CACHE_MAX_ENTRIES = 20_000
+
+
+def reset_channel_caches() -> None:
+    """Drop the cached channel/team labels. Tests need it - the cache outlives
+    them and they would inherit each other's answers."""
+    _CHANNEL_CACHE.clear()
+    _TEAM_NAME_CACHE.clear()
+
+
 @dataclass
 class MMUserShort:
     id: str
@@ -235,8 +256,6 @@ class MattermostClient:
         self.base_url = base_url.rstrip("/")
         self._token = token
         self._transport = transport
-        self._channel_cache: dict[str, tuple[MMChannel, float]] = {}
-        self._team_cache: dict[str, tuple[str, float]] = {}
         self._user_cache: dict[str, tuple[MMUserShort, float]] = {}
         self._first_team_name: str | None = None
         self._first_team_fetched_at: float = 0.0
@@ -496,7 +515,7 @@ class MattermostClient:
 
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         now = time()
-        cached = self._channel_cache.get(channel_id)
+        cached = _CHANNEL_CACHE.get((self.base_url, channel_id))
         if cached and (now - cached[1]) < ttl:
             return cached[0]
         async with self._client() as client:
@@ -512,22 +531,130 @@ class MattermostClient:
                 team_id=d.get("team_id", ""),
                 type=d.get("type", "O"),
             )
-        self._channel_cache[channel_id] = (channel, now)
+        self._remember_channel(channel, now)
         return channel
 
     async def get_team_name(self, team_id: str, ttl: float = 3600.0) -> str:
         if not team_id:
             return ""
         now = time()
-        cached = self._team_cache.get(team_id)
+        cached = _TEAM_NAME_CACHE.get((self.base_url, team_id))
         if cached and (now - cached[1]) < ttl:
             return cached[0]
         async with self._client() as client:
             r = await client.get(f"/teams/{team_id}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
             r.raise_for_status()
             name = r.json().get("name", "")
-        self._team_cache[team_id] = (name, now)
+        self._remember_team_name(team_id, name, now)
         return name
+
+    def _remember_channel(self, channel: MMChannel, now: float) -> None:
+        if len(_CHANNEL_CACHE) >= _CACHE_MAX_ENTRIES:
+            _CHANNEL_CACHE.clear()
+        _CHANNEL_CACHE[(self.base_url, channel.id)] = (channel, now)
+
+    def _remember_team_name(self, team_id: str, name: str, now: float) -> None:
+        if len(_TEAM_NAME_CACHE) >= _CACHE_MAX_ENTRIES:
+            _TEAM_NAME_CACHE.clear()
+        _TEAM_NAME_CACHE[(self.base_url, team_id)] = (name, now)
+
+    async def get_channels_with_team_names(
+        self, channel_ids: list[str], ttl: float = 3600.0
+    ) -> dict[str, tuple[MMChannel, str]]:
+        """Labels for many channels at once: channel id -> (channel, team slug).
+
+        Two round trips regardless of how many channels, because Mattermost has
+        no cross-team bulk-by-id route (`POST /teams/{id}/channels/ids` is
+        team-scoped and public-only). Instead it asks the two collection
+        endpoints - `/users/me/channels` and `/users/me/teams` - and filters
+        here.
+
+        Those only carry *current memberships*, so a card from a channel the
+        user has left is absent and falls back to a per-channel fetch. That
+        fallback is concurrent, and a channel that stays unresolvable (403/404)
+        is left out of the result rather than failing the whole request: the
+        caller renders it without a label.
+        """
+        wanted = {cid for cid in channel_ids if cid}
+        if not wanted:
+            return {}
+        channels = await self._resolve_channels(wanted, ttl)
+        team_ids = {c.team_id for c in channels.values() if c.team_id}
+        names = await self._resolve_team_names(team_ids, ttl) if team_ids else {}
+        return {cid: (ch, names.get(ch.team_id, "")) for cid, ch in channels.items()}
+
+    async def _resolve_channels(self, wanted: set[str], ttl: float) -> dict[str, MMChannel]:
+        now = time()
+        out: dict[str, MMChannel] = {}
+        todo: set[str] = set()
+        for cid in wanted:
+            cached = _CHANNEL_CACHE.get((self.base_url, cid))
+            if cached and (now - cached[1]) < ttl:
+                out[cid] = cached[0]
+            else:
+                todo.add(cid)
+        if not todo:
+            return out
+
+        # Cache every channel the listing returns, not only the wanted ones:
+        # the next page of cards almost certainly draws from the same set.
+        for brief in await self.list_my_channels():
+            channel = MMChannel(
+                id=brief.id,
+                name=brief.name,
+                display_name=brief.display_name,
+                team_id=brief.team_id,
+                type=brief.type,
+            )
+            self._remember_channel(channel, now)
+            if channel.id in todo:
+                out[channel.id] = channel
+                todo.discard(channel.id)
+
+        if todo:
+            rest = sorted(todo)
+            fetched = await asyncio.gather(
+                *(self.get_channel(cid, ttl=ttl) for cid in rest), return_exceptions=True
+            )
+            for result in fetched:
+                if isinstance(result, MMChannel):
+                    out[result.id] = result
+                elif isinstance(result, MattermostTokenInvalidError):
+                    raise result
+        return out
+
+    async def _resolve_team_names(self, team_ids: set[str], ttl: float) -> dict[str, str]:
+        now = time()
+        out: dict[str, str] = {}
+        todo: set[str] = set()
+        for tid in team_ids:
+            cached = _TEAM_NAME_CACHE.get((self.base_url, tid))
+            if cached and (now - cached[1]) < ttl:
+                out[tid] = cached[0]
+            else:
+                todo.add(tid)
+        if not todo:
+            return out
+
+        for team in await self.list_my_teams():
+            self._remember_team_name(team.id, team.name, now)
+            if team.id in todo:
+                out[team.id] = team.name
+                todo.discard(team.id)
+
+        if todo:
+            rest = sorted(todo)
+            fetched = await asyncio.gather(
+                *(self.get_team_name(tid, ttl=ttl) for tid in rest), return_exceptions=True
+            )
+            for tid, result in zip(rest, fetched, strict=True):
+                if isinstance(result, str):
+                    out[tid] = result
+                elif isinstance(result, MattermostTokenInvalidError):
+                    raise result
+        return out
 
     async def get_user_short(self, user_id: str, ttl: float = 3600.0) -> MMUserShort:
         now = time()

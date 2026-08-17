@@ -131,6 +131,18 @@ def _isolate_process_tempdir(monkeypatch):
     monkeypatch.setattr(tempfile, "tempdir", tempfile.tempdir)
 
 
+@pytest.fixture(autouse=True)
+def _clear_mm_label_caches():
+    """Channel/team labels are cached per process, not per client, so without
+    this a test that warms one channel id silently answers for the next test
+    using the same id - including one asserting a 401."""
+    from waggle.integrations.mattermost import reset_channel_caches
+
+    reset_channel_caches()
+    yield
+    reset_channel_caches()
+
+
 @pytest.fixture
 def secret_key_bytes() -> bytes:
     return os.environ["WAGGLE_SECRET_KEY"].encode("ascii")

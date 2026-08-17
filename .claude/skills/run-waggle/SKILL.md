@@ -119,6 +119,42 @@ If those differ, another server owns your port. Find it with
 points at another worktree, pick a different port. **Do not kill it**: it
 belongs to someone else.
 
+## Seeing load behaviour and latency
+
+The mock answers in microseconds, so a loading state flashes past and a
+per-call cost is invisible. Two knobs, for two different questions.
+
+**To hold a loading state still** - route the response and delay it, the same
+`page.route` pattern the e2e suite uses:
+
+```js
+await page.route('**/api/mm/cards/content', async (route) => {
+  await page.waitForTimeout(8000);
+  await route.continue();
+});
+```
+
+DevTools works too: Network -> Throttling -> a custom profile with high
+latency. Do *not* use "Offline" or "Block request URL" - those make the request
+fail, so you get the error state, not the loading state.
+
+**To give every Mattermost call a round-trip cost**, set
+`WAGGLE_DEV_MM_MOCK_LATENCY_MS=60` on the backend. It applies to every
+coroutine `DevMockMattermostClient` defines (wrapped on the class, so a new
+mock method cannot be silently exempt).
+
+Two traps when using this to measure:
+
+- **Do not time a `fetch` from the page.** Every other request is slow too, and
+  the browser's six-connections-per-host limit puts your fetch in the queue
+  behind them: measured 8.4s in the browser for a request that took 260ms
+  server-side. Time it with `curl` against the endpoint instead (dev-login
+  gives you a cookie jar; the mutating call needs an `Origin` header).
+- **`dev_seed` puts every card in one channel.** So the preview cannot show any
+  per-channel N+1 at all, latency or not - one channel means there is no N to
+  multiply. For that, benchmark the client directly with a synthetic membership
+  set rather than trusting the preview.
+
 ## Driving it with Playwright
 
 The Chrome extension is often not connected; the Playwright MCP works.

@@ -852,9 +852,10 @@ export interface paths {
         put?: never;
         /**
          * Cards Content
-         * @description Live content for up to 200 of the caller's cards, in one round trip
-         *     per linked server: bulk posts, bulk author names, channel names (cached
-         *     an hour in-process). A post Mattermost no longer returns puts its card
+         * @description Live content for up to 200 of the caller's cards in four round trips per
+         *     linked server, whatever the number of cards: bulk posts, bulk author names,
+         *     then the channel and team listings (cached an hour across requests, so a
+         *     warm process needs two). A post Mattermost no longer returns puts its card
          *     in `missing`. Nothing is stored. Rate limit: 60/minute.
          */
         post: operations["cards_content_api_mm_cards_content_post"];

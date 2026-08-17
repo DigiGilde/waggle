@@ -6,6 +6,26 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Faster initial load
+
+- Card content resolved one channel at a time, sequentially and on a fresh
+  connection each time, so a few hundred cards spread over many channels took
+  over ten seconds to paint. Channel and team labels now come from two
+  collection endpoints instead of one call per channel: four round trips per
+  linked server, whatever the number of cards, and two once the labels are warm.
+- Those labels are cached for an hour across requests. They were cached per
+  client before, which is built fresh per request, so the cache never hit -
+  including on a reload.
+- Fixed: an expired Mattermost token surfaced as a server error rather than a
+  token problem when it expired during team lookup.
+
+### Under the hood
+
+- The dev Mattermost mock can pretend every call has a round-trip latency
+  (`WAGGLE_DEV_MM_MOCK_LATENCY_MS`), so a per-call cost is measurable locally.
+  Without it the mock answers in microseconds and N calls in a row read like
+  one.
+
 ### Replying in the thread or in the channel
 
 - The chevron next to "Verzend" now opens one panel: a destination (the thread
@@ -24,7 +44,7 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   the popover.
 - A channel is named in words rather than with a sigil, the name in bold:
   "In kanaal Town Square", "In groepsgesprek Standup-club", "Aan @noor". The
-  kruimelpad on a card drops its "#" too, a screenreader now hears "kanaal X"
+  breadcrumb on a card drops its "#" too, a screenreader now hears "kanaal X"
   instead of "#x", and the hint under "Markeer kaart als voltooid na verzenden"
   is gone.
 
