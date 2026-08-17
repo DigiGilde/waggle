@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from time import monotonic
 from typing import Annotated
 from urllib.parse import quote, unquote
 
@@ -42,6 +43,38 @@ _TRANSPARENT_PNG = bytes.fromhex(
 )
 
 _RASTER_IMAGE_MIMES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+
+# An avatar is decorative and nldd-avatar falls back to initials, so it may not
+# hold a worker as long as a file download may.
+_AVATAR_TIMEOUT_SECONDS = 3.0
+
+# A page holds one avatar request per distinct author, so an unreachable server
+# costs that many upstream calls, each able to hang for the whole timeout.
+# Remembering a failing server briefly makes the rest answer without a call.
+# Keyed per server: a per-user key would not protect a page full of authors.
+_SERVER_FAILURE_TTL_SECONDS = 60.0
+_FAILING_SERVERS: dict[str, float] = {}
+
+
+def reset_avatar_failure_cache() -> None:
+    """Drop the remembered outages. Tests share the process and would otherwise
+    inherit each other's."""
+    _FAILING_SERVERS.clear()
+
+
+def _server_is_failing(base_url: str) -> bool:
+    until = _FAILING_SERVERS.get(base_url)
+    if until is None:
+        return False
+    if monotonic() >= until:
+        del _FAILING_SERVERS[base_url]
+        return False
+    return True
+
+
+def _remember_server_failure(base_url: str) -> None:
+    _FAILING_SERVERS[base_url] = monotonic() + _SERVER_FAILURE_TTL_SECONDS
+
 
 _INLINE_MIMES = frozenset(
     {
@@ -202,13 +235,29 @@ async def mm_avatar(
 
     base_url, token = await _require_mm_account(session, settings, user.id, account_id)
 
-    async with _make_http_client(base_url, token, 15.0) as client:
-        r = await client.get(f"/users/{user_id}/image")
-        if r.status_code == 401:
-            raise HTTPException(status_code=401, detail="token invalid")
-        if r.status_code == 404:
-            raise HTTPException(status_code=404, detail="user not found")
-        r.raise_for_status()
+    if _server_is_failing(base_url):
+        raise HTTPException(status_code=502, detail="mattermost unreachable")
+
+    try:
+        async with _make_http_client(base_url, token, _AVATAR_TIMEOUT_SECONDS) as client:
+            r = await client.get(f"/users/{user_id}/image")
+            if r.status_code == 401:
+                raise HTTPException(status_code=401, detail="token invalid")
+            if r.status_code == 404:
+                raise HTTPException(status_code=404, detail="user not found")
+            r.raise_for_status()
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as exc:
+        # Only a 5xx says the server itself is in trouble. A 403 is about
+        # permissions and must not silence every other avatar for a minute.
+        if exc.response.status_code >= 500:
+            _remember_server_failure(base_url)
+        # Do not echo the upstream body - see upload_file for the rationale.
+        raise HTTPException(status_code=502, detail="mattermost error") from None
+    except httpx.RequestError:
+        _remember_server_failure(base_url)
+        raise HTTPException(status_code=502, detail="mattermost unreachable") from None
 
     content_type = r.headers.get("content-type", "image/png").split(";")[0].strip().lower()
     if content_type not in _RASTER_IMAGE_MIMES:

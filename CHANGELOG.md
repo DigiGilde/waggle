@@ -40,6 +40,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   (`WAGGLE_DEV_MM_MOCK_LATENCY_MS`), so a per-call cost is measurable locally.
   Without it the mock answers in microseconds and N calls in a row read like
   one.
+- An unreachable Mattermost no longer costs one hanging avatar request per
+  author on the page: the first failure is remembered for a minute and the rest
+  answer at once. The avatar timeout drops from 15 to 3 seconds, and an upstream
+  failure now reads as 502 rather than 500, so the logs say who broke. Avatars
+  themselves look the same either way - they fall back to initials.
 
 ### Replying in the thread or in the channel
 

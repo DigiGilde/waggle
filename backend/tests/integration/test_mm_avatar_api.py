@@ -274,20 +274,179 @@ async def test_avatar_returns_404_when_upstream_user_not_found(
     assert r.json()["detail"] == "user not found"
 
 
-async def test_avatar_raises_for_other_upstream_errors(
+async def test_avatar_returns_502_on_an_upstream_5xx(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
-    """Upstream 5xx that is not 401/404 -> r.raise_for_status() raises."""
+    """Mattermost failing is not our bug: 502, so the logs say who broke."""
     acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500, content=b"upstream burned down")
 
     _patch_upstream(monkeypatch, handler)
-    # The route raises httpx.HTTPStatusError which is not converted to a
-    # response by FastAPI - it propagates out of the ASGI test client.
-    with pytest.raises(httpx.HTTPStatusError):
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    assert r.status_code == 502
+    # nldd-avatar falls back to the initials on any image error, so an error
+    # status is the right answer here - not a placeholder image, which would
+    # load successfully and paint an empty circle instead.
+    assert b"upstream burned down" not in r.content
+
+
+async def test_avatar_returns_502_when_the_server_is_unreachable(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to host")
+
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    assert r.status_code == 502
+
+
+async def test_avatar_gives_a_decorative_image_a_short_timeout(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """An avatar may not hold a worker for as long as a file download does."""
+    acct = await _seed_mm_account(session, user_id)
+    seen: list[float] = []
+
+    def _factory(base_url: str, token: str, timeout: float) -> httpx.AsyncClient:
+        seen.append(timeout)
+        return httpx.AsyncClient(
+            base_url=base_url.rstrip("/"),
+            transport=httpx.MockTransport(
+                lambda request: httpx.Response(
+                    200, content=b"x", headers={"content-type": "image/png"}
+                )
+            ),
+        )
+
+    monkeypatch.setattr(mm_avatar_module, "_make_http_client", _factory)
+    r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    assert r.status_code == 200
+    assert seen == [3.0]
+
+
+# ---------------------------------------------------------------------------
+# Negative cache: one failing server must not cost one call per author
+# ---------------------------------------------------------------------------
+
+
+async def test_a_failing_server_is_not_called_again_for_every_avatar(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A page with N authors made N upstream calls, each able to hang for the
+    full timeout. After the first failure the rest answer without a call."""
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(503, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+
+    first = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    second = await logged_in_client.get(f"/api/mm/avatar/u2?account_id={acct.id}")
+    third = await logged_in_client.get(f"/api/mm/avatar/u3?account_id={acct.id}")
+
+    assert [first.status_code, second.status_code, third.status_code] == [502, 502, 502]
+    assert len(calls) == 1, f"expected one upstream call, got {calls}"
+
+
+async def test_the_failure_is_remembered_per_server_not_globally(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    failing = await _seed_mm_account(session, user_id)
+    healthy = await _seed_mm_account(session, user_id, base_url="https://other.example.org/api/v4")
+    await session.commit()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if "other.example.org" in str(request.url):
+            return httpx.Response(200, content=b"png", headers={"content-type": "image/png"})
+        return httpx.Response(503, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+
+    assert (
+        await logged_in_client.get(f"/api/mm/avatar/u1?account_id={failing.id}")
+    ).status_code == 502
+    ok = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={healthy.id}")
+    assert ok.status_code == 200
+
+
+async def test_the_remembered_outage_expires_so_a_recovered_server_is_tried_again(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+    recovered = {"yet": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if recovered["yet"]:
+            return httpx.Response(200, content=b"png", headers={"content-type": "image/png"})
+        return httpx.Response(503, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+    monkeypatch.setattr(mm_avatar_module, "_SERVER_FAILURE_TTL_SECONDS", 0.0)
+
+    assert (
         await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    ).status_code == 502
+    recovered["yet"] = True
+    assert (
+        await logged_in_client.get(f"/api/mm/avatar/u2?account_id={acct.id}")
+    ).status_code == 200
+    assert len(calls) == 2
+
+
+async def test_a_403_is_not_remembered_as_a_server_outage(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """Only a 5xx says the server is in trouble. A permission problem on one
+    avatar may not silence every other one for a minute."""
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(403, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+
+    assert (
+        await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    ).status_code == 502
+    assert (
+        await logged_in_client.get(f"/api/mm/avatar/u2?account_id={acct.id}")
+    ).status_code == 502
+    assert len(calls) == 2, "a 403 was cached as an outage"
+
+
+async def test_a_bad_token_is_not_remembered_as_a_server_outage(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """401 is about this account's token and 404 about one user; neither says
+    the server is down, so neither may silence the next request."""
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(401 if len(calls) == 1 else 404, content=b"")
+
+    _patch_upstream(monkeypatch, handler)
+
+    assert (
+        await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    ).status_code == 401
+    assert (
+        await logged_in_client.get(f"/api/mm/avatar/u2?account_id={acct.id}")
+    ).status_code == 404
+    assert len(calls) == 2
 
 
 # ---------------------------------------------------------------------------
