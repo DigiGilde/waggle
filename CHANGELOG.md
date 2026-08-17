@@ -6,114 +6,73 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-### Preview for text attachments
-
-- A markdown attachment opens in a preview instead of downloading, rendered by
-  the same pipeline as a message body, with a "Weergave"/"Broncode" switch.
-- Other text files (.txt, .csv, .json, .yaml, code, logs) open straight in the
-  source view, syntax-highlighted where a grammar exists. Classified on the
-  extension too, because Mattermost reports many of them as octet-stream.
-- Above 1 MB the preview asks first, naming the size, and offers "Toch tonen"
-  next to the download - so a text card promises the same thing at every size.
-  Past 5 MB it offers "Begin tonen" instead and says so, and the fetch asks for
-  that much with a `Range`, so a big file is never transferred whole.
-- The HTML, PDF and text previews now share one window: same header, same close
-  button, same width. The first two had hand-rolled their own.
-
-### Faster initial load
-
-- Card content resolved one channel at a time, sequentially and on a fresh
-  connection each time, so a few hundred cards spread over many channels took
-  over ten seconds to paint. Channel and team labels now come from two
-  collection endpoints instead of one call per channel: four round trips per
-  linked server, whatever the number of cards, and two once the labels are warm.
-- Those labels are cached for an hour across requests. They were cached per
-  client before, which is built fresh per request, so the cache never hit -
-  including on a reload.
-- Fixed: an expired Mattermost token surfaced as a server error rather than a
-  token problem when it expired during team lookup.
-
-### A loading card reads as a skeleton
-
-- A card that is still loading now shows static placeholder bars for the
-  breadcrumb, avatar, author, timestamp and message instead of a half-filled
-  card. The quick actions and the status tags ("Bubbled up", "Verschijnt over
-  ...") wait for the message too, so nothing appears around content that is not
-  there yet.
-- Takes it longer than a second, an activity indicator covers the list and dims
-  it, to say it is slower than expected. Both follow NLDD's loading guidelines,
-  which rule out a shimmer animation.
-- The breadcrumb no longer shows the channel slug while the content loads, and
-  the timestamp no longer falls back to the date Waggle last touched the card -
-  a date the message never had, in the format a real one uses. Both stay as a
-  last resort for a card whose post is gone from Mattermost.
-- A card whose message failed to load says "Bericht kan niet worden geladen"
-  (or names the connection, when offline) instead of waiting on skeleton bars
-  forever. Its actions stay usable: only the message is missing.
-
-### Reading the messages around a card
-
-- The panel's loading line no longer scattered its spinner and its label across
-  the width; it is NLDD's own centred indicator now, reading "Berichten
-  laden...", at the size of the messages it stands in for.
-- The panel settles once instead of twice: the indicator's height is reserved
-  from the click, so its second-long anti-flash delay is not a jump of its own.
-- A load-more button names its direction while it loads instead of shrinking to
-  "Laden...". "Omliggende berichten" is gone; the panel echoes the button that
-  opened it.
-- Opening the panel no longer hides the message you were reading: it swapped
-  the message for the panel at once, leaving a spinner in its place - or
-  nothing at all, when the window failed or came back empty.
-
-### Under the hood
-
-- The dev Mattermost mock is installed at startup instead of being reached for
-  per request: `waggle` no longer names `devtools` anywhere in the request path.
-
-- The dev Mattermost mock can pretend every call has a round-trip latency
-  (`WAGGLE_DEV_MM_MOCK_LATENCY_MS`), so a per-call cost is measurable locally.
-  Without it the mock answers in microseconds and N calls in a row read like
-  one.
-- An unreachable Mattermost no longer costs one hanging avatar request per
-  author on the page: the first failure is remembered for a minute and the rest
-  answer at once. The avatar timeout drops from 15 to 3 seconds, and an upstream
-  failure now reads as 502 rather than 500, so the logs say who broke. Avatars
-  themselves look the same either way - they fall back to initials.
-- The dev seed writes refs-only cards, like production does; body, author and
-  attachments come from the dev Mattermost mock. It had kept writing a snapshot
-  nothing reads, which showed as one repeated message on every preview card.
-- An avatar reply that is not an image is refused instead of quietly replaced by
-  a transparent pixel. Mattermost always answers `image/png` here, so anything
-  else came from something in front of it - an SSO wall, a gateway page - and
-  that used to be invisible: a 200, cached for a minute, showing an empty circle
-  where initials belong. Custom emoji keep the placeholder; running text has no
-  initials to fall back to.
-- fake-mm answers `posts/ids` for ids it never created, so dev-seeded cards show
-  content and attachments there too, and serves `/users/me/channels`, without
-  which the card-content endpoint answers 502 against it. It honours `Range`
-  like a real server, and its text fixtures pad to a size the id names.
+## [v2026.8.17]
 
 ### Replying in the thread or in the channel
 
-- The chevron next to "Verzend" now opens one panel: a destination (the thread
-  of the saved message, or a new message in the channel) above the scheduling
-  options, with the time presets last because they send. The button then reads
-  "Verzend in kanaal", and the choice returns to the thread every time.
-- "Markeer kaart als voltooid na verzenden" now also applies to "Verzend", not
-  only to a scheduled send, and moved up next to the destination. The card is
-  completed once the send has actually gone out, so undoing the send or a
-  failure leaves it open.
-- A scheduled message keeps its destination; Uitgaande post shows
-  "Bericht in kanaal Town Square" above it. The channel itself is not stored
-  with it - it comes from the card at send time, and the name from Mattermost,
-  or from the channel slug until it does.
-- Fixed: Escape in the scheduling popover closed the whole card instead of just
-  the popover.
-- A channel is named in words rather than with a sigil, the name in bold:
-  "In kanaal Town Square", "In groepsgesprek Standup-club", "Aan @noor". The
-  breadcrumb on a card drops its "#" too, a screenreader now hears "kanaal X"
-  instead of "#x", and the hint under "Markeer kaart als voltooid na verzenden"
-  is gone.
+- The chevron next to "Verzend" opens one panel: the destination (thread or
+  channel) above the scheduling options. The button then reads "Verzend in
+  kanaal", and the choice returns to the thread every time.
+- "Markeer kaart als voltooid na verzenden" now applies to "Verzend" too, not
+  only to a scheduled send. The card completes once the send has gone out, so a
+  failure or an undo leaves it open.
+- A scheduled message keeps its destination, and Uitgaande post names it.
+- A channel is named in words rather than with a sigil: "In kanaal Town
+  Square", "Aan @noor". The card breadcrumb drops its "#" too, so a
+  screenreader hears "kanaal X" instead of "#x".
+- Fixed: Escape in the scheduling popover closed the whole card.
+
+### Preview for text attachments
+
+- A markdown attachment opens in a preview instead of downloading, with a
+  "Weergave"/"Broncode" switch.
+- Other text files (.txt, .csv, .json, code, logs) open straight in the source
+  view, syntax-highlighted where a grammar exists. Classified on the extension
+  too, because Mattermost reports many of them as octet-stream.
+- Above 1 MB the preview asks first and names the size; past 5 MB it fetches
+  only the beginning, so a big file is never transferred whole.
+- HTML, PDF and text previews now share one window instead of three
+  hand-rolled ones.
+
+### Cards load faster, and show a skeleton
+
+- A loading card shows placeholder bars instead of a half-filled card, and its
+  quick actions and status tags wait for the message.
+- Takes it longer than a second, an activity indicator covers and dims the
+  list. Both follow NLDD's loading guidelines, which rule out a shimmer.
+- A message that fails to load says "Bericht kan niet worden geladen" instead
+  of waiting on skeleton bars forever; the card's actions stay usable.
+- Channel and team labels come from two collection endpoints instead of one
+  call per channel: four round trips per linked server, whatever the number of
+  cards. A few hundred cards took over ten seconds to paint before.
+- Those labels are now cached for an hour across requests; the old per-client
+  cache never hit, because the client is built fresh per request.
+- Fixed: a Mattermost token expiring during team lookup read as a server error
+  rather than a token problem.
+
+### Reading the messages around a card
+
+- Opening the panel no longer hides the message you were reading.
+- One centred "Berichten laden..." indicator instead of a spinner and a label
+  scattered across the width, and the panel settles once instead of twice.
+- A load-more button names its direction while it loads instead of shrinking to
+  "Laden...".
+
+### Under the hood
+
+- An unreachable Mattermost no longer costs one hanging avatar request per
+  author: the first failure is remembered for a minute, the timeout drops from
+  15 to 3 seconds, and an upstream failure reads as 502 rather than 500.
+- An avatar reply that is not an image is refused rather than replaced by a
+  transparent pixel, which showed as an empty circle where initials belong.
+- The dev Mattermost mock is installed at startup instead of being reached for
+  per request: `waggle` no longer names `devtools` in the request path.
+- The mock can fake a per-call latency (`WAGGLE_DEV_MM_MOCK_LATENCY_MS`),
+  answers `posts/ids` for ids it never created, serves `/users/me/channels` and
+  honours `Range`.
+- The dev seed writes refs-only cards like production, instead of a snapshot
+  nothing reads that showed as one repeated message on every card.
+- Renovate 44.31.0; fresh nginx-unprivileged digest for the frontend image.
 
 ## [v2026.8.16]
 
@@ -1181,7 +1140,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.16...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.17...main
+[v2026.8.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.17
 [v2026.8.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.16
 [v2026.8.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.15
 [v2026.8.11]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.11
