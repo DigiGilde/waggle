@@ -18,7 +18,7 @@ from ..auth import (
 from ..config import Settings, get_settings
 from ..crypto import decrypt_token
 from ..db import get_session
-from ..integrations import MattermostClient
+from ..integrations import MattermostClient, client_factory
 from ..models import ConnectedAccount, User
 from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
@@ -188,12 +188,9 @@ async def get_mm_client_for_card(
     account = (await session.execute(q)).scalar_one_or_none()
     if account is None or account.status != AccountStatus.OK:
         raise HTTPException(status_code=404, detail="mattermost not linked")
-    if settings.dev_mm_mock:
-        # Preview has no real Mattermost; serve fake channels/people/sends so the
-        # composer is testable. Off by default (and in tests), never in production.
-        from devtools.mattermost_dev import DevMockMattermostClient
-
-        return DevMockMattermostClient(saved_root_id=saved_root_id)
+    factory = client_factory()
+    if factory is not None:
+        return factory(saved_root_id=saved_root_id)
     return build_mm_client(account, settings)
 
 

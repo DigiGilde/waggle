@@ -24,7 +24,7 @@ from .. import crypto
 from ..config import get_settings
 from ..db import session_scope
 from ..integrations import MattermostClient, MattermostTokenInvalidError
-from ..integrations.mattermost import MattermostError
+from ..integrations.mattermost import MattermostError, client_factory
 from ..mm_errors import PERMANENT_MM_DETAIL, PERMANENT_MM_STATUSES
 from ..models import Card, ConnectedAccount, OutgoingPost
 from ..models.account import AccountStatus
@@ -200,10 +200,9 @@ async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostC
 
     if account is None or account.status != AccountStatus.OK:
         return None
-    if get_settings().dev_mm_mock:
-        from devtools.mattermost_dev import DevMockMattermostClient
-
-        return DevMockMattermostClient()
+    factory = client_factory()
+    if factory is not None:
+        return factory()
     base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not base_url:
         return None

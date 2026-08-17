@@ -38,6 +38,7 @@ from waggle.integrations.mattermost import (
     MMUser,
     MMUserAutocomplete,
     MMUserShort,
+    set_client_factory,
 )
 
 
@@ -758,3 +759,13 @@ class DevMockMattermostClient(MattermostClient):
             mime_type="application/octet-stream",
             size=len(content),
         )
+
+
+def install() -> None:
+    """Make every client this process builds a DevMockMattermostClient.
+
+    Called from create_app when WAGGLE_DEV_MM_MOCK is on.
+    """
+    set_client_factory(
+        lambda *, saved_root_id=None: DevMockMattermostClient(saved_root_id=saved_root_id)
+    )

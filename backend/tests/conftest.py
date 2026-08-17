@@ -146,6 +146,25 @@ def _clear_mm_label_caches():
     reset_avatar_failure_cache()
 
 
+@pytest.fixture(autouse=True)
+def _clear_mm_client_factory():
+    """The dev-mock factory is process-level, so a test that installs it would
+    hand every later test a fake Mattermost."""
+    from waggle.integrations import set_client_factory
+
+    yield
+    set_client_factory(None)
+
+
+@pytest.fixture
+def dev_mm_mock():
+    """What create_app does when WAGGLE_DEV_MM_MOCK is on. Setting the flag is
+    not enough: nothing in the request path reads it."""
+    from devtools.mattermost_dev import install
+
+    install()
+
+
 @pytest.fixture
 def secret_key_bytes() -> bytes:
     return os.environ["WAGGLE_SECRET_KEY"].encode("ascii")

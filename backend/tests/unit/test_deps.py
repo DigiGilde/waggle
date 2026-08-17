@@ -294,14 +294,14 @@ async def test_get_mm_client_returns_client_on_happy_path(session) -> None:
     session.add(acct)
     await session.flush()
 
-    client = await get_mm_client_for_card(session, s, user.id, acct.id)
+    client = await get_mm_client_for_card(session, get_settings(), user.id, acct.id)
     # The stored value is the clean root; the client talks to <root>/api/v4.
     assert client.base_url == "https://chat.example.com/api/v4"
 
 
-async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
-    """With dev_mm_mock on, a valid account resolves to the in-memory mock
-    instead of a real client - the preview path, off by default and in tests."""
+async def test_get_mm_client_returns_dev_mock_when_installed(session, dev_mm_mock) -> None:
+    """With the dev mock installed, a valid account resolves to it instead of
+    a real client - the preview path, absent by default and in tests."""
     from devtools.mattermost_dev import DevMockMattermostClient
     from waggle.crypto import encrypt_token
 
@@ -309,8 +309,7 @@ async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
     session.add(user)
     await session.flush()
 
-    s = get_settings().model_copy(update={"dev_mm_mock": True})
-    secret = s.secret_key.get_secret_value()
+    secret = get_settings().secret_key.get_secret_value()
     acct = ConnectedAccount(
         user_id=user.id,
         provider="mattermost",
@@ -322,18 +321,19 @@ async def test_get_mm_client_returns_dev_mock_when_flag_on(session) -> None:
     session.add(acct)
     await session.flush()
 
-    client = await get_mm_client_for_card(session, s, user.id, acct.id)
+    client = await get_mm_client_for_card(session, get_settings(), user.id, acct.id)
     assert isinstance(client, DevMockMattermostClient)
 
 
 async def test_saved_root_id_reaches_the_dev_mock_and_is_inert_for_a_real_client(
-    session,
+    session, dev_mm_mock
 ) -> None:
-    """The card's thread root is handed to the mock; with the flag off the same
-    argument changes nothing - the real client still fetches from MM. The body
-    is not passed at all: a refs-only card has none, and the mock derives it."""
+    """The card's thread root is handed to the mock; without the mock installed
+    the same argument changes nothing. The body is not passed at all: a
+    refs-only card has none, and the mock derives it."""
     from devtools.mattermost_dev import DevMockMattermostClient
     from waggle.crypto import encrypt_token
+    from waggle.integrations import set_client_factory
 
     user = User(oidc_sub="kc-mm-saved", email="m5b@example.com")
     session.add(user)
@@ -352,13 +352,15 @@ async def test_saved_root_id_reaches_the_dev_mock_and_is_inert_for_a_real_client
     session.add(acct)
     await session.flush()
 
-    mocked = real.model_copy(update={"dev_mm_mock": True})
     client = await get_mm_client_for_card(
-        session, mocked, user.id, acct.id, saved_root_id="somerootidxxxxxxxxxxxxxxxx"
+        session, real, user.id, acct.id, saved_root_id="somerootidxxxxxxxxxxxxxxxx"
     )
     assert isinstance(client, DevMockMattermostClient)
     assert (await client.get_post("p-saved"))["message"]
 
+    # Uninstalled, the same call builds from the account's own token. The
+    # settings object is not consulted either way: the factory decides.
+    set_client_factory(None)
     plain = await get_mm_client_for_card(
         session, real, user.id, acct.id, saved_root_id="somerootidxxxxxxxxxxxxxxxx"
     )

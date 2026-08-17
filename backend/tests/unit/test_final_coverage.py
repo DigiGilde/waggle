@@ -235,6 +235,40 @@ def test_create_app_vetoes_mm_mock_in_production(monkeypatch) -> None:
     get_settings.cache_clear()
 
 
+def test_create_app_installs_the_mm_mock_outside_production(monkeypatch) -> None:
+    """The flag reaches the request path only through this: create_app installs
+    a client factory, and everything downstream reads that instead of the flag."""
+    from devtools.mattermost_dev import DevMockMattermostClient
+    from waggle.integrations import client_factory
+
+    monkeypatch.setenv("WAGGLE_DEV_MM_MOCK", "1")
+    get_settings.cache_clear()
+    from waggle.main import create_app
+
+    try:
+        create_app(enable_lifespan=False)
+        factory = client_factory()
+        assert factory is not None
+        assert isinstance(factory(), DevMockMattermostClient)
+    finally:
+        monkeypatch.delenv("WAGGLE_DEV_MM_MOCK", raising=False)
+        get_settings.cache_clear()
+
+
+def test_create_app_clears_the_mm_mock_when_the_flag_is_off(monkeypatch) -> None:
+    """A factory left behind by an earlier app would mock a real deployment."""
+    from devtools.mattermost_dev import install as install_mm_mock
+    from waggle.integrations import client_factory
+
+    install_mm_mock()
+    monkeypatch.delenv("WAGGLE_DEV_MM_MOCK", raising=False)
+    get_settings.cache_clear()
+    from waggle.main import create_app
+
+    create_app(enable_lifespan=False)
+    assert client_factory() is None
+
+
 def test_create_app_vetoes_missing_public_host_in_production(monkeypatch) -> None:
     """create_app() fail-fasts when OIDC is configured in production without an
     explicit public_host - redirect_uri must not depend on the Host header."""

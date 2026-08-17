@@ -284,19 +284,18 @@ async def test_build_mm_client_returns_none_when_account_status_not_ok(
     assert client is None
 
 
-async def test_build_mm_client_returns_dev_mock_when_flag_on(
+async def test_build_mm_client_returns_dev_mock_when_installed(
     shared_session,
     user_id,
     monkeypatch,
 ) -> None:
-    """With dev_mm_mock on, a runner row resolves to the in-memory mock so
-    scheduled sends work in the preview without a real Mattermost."""
+    """With the dev mock installed, a runner row resolves to it so scheduled
+    sends work in the preview without a real Mattermost."""
     from devtools.mattermost_dev import DevMockMattermostClient
-    from waggle.config import get_settings
+    from devtools.mattermost_dev import install as install_mm_mock
     from waggle.services import scheduled_runner as sr
 
-    mock_settings = get_settings().model_copy(update={"dev_mm_mock": True})
-    monkeypatch.setattr(sr, "get_settings", lambda: mock_settings)
+    install_mm_mock()
 
     account = await _seed_account(shared_session, user_id)
     card = await _seed_card(shared_session, user_id, account_id=account.id)

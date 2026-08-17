@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from time import time
 from typing import Any, cast
@@ -146,6 +147,22 @@ def reset_channel_caches() -> None:
     them and they would inherit each other's answers."""
     _CHANNEL_CACHE.clear()
     _TEAM_NAME_CACHE.clear()
+
+
+# Set by devtools.mattermost_dev, from create_app, when WAGGLE_DEV_MM_MOCK is
+# on - nothing in this package names that module. Process-wide and sticky: it
+# outlives the app that installed it until someone passes None.
+_client_factory: Callable[..., MattermostClient] | None = None
+
+
+def set_client_factory(factory: Callable[..., MattermostClient] | None) -> None:
+    """Build every client from `factory` rather than from an account's token."""
+    global _client_factory
+    _client_factory = factory
+
+
+def client_factory() -> Callable[..., MattermostClient] | None:
+    return _client_factory
 
 
 @dataclass

@@ -39,6 +39,7 @@ from .api.middleware import (
     make_request_context_middleware,
 )
 from .config import API_URL_PREFIX, get_settings, register_dev_personas
+from .integrations import set_client_factory
 from .logging_config import configure_logging
 from .sync_runner import lifespan
 
@@ -88,6 +89,16 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             "WAGGLE_ENVIRONMENT=production (all Mattermost traffic would be "
             "silently mocked)."
         )
+
+    # Below the veto, or production would install the mock before failing.
+    # The else is not dead: the factory is process-wide, so a second create_app
+    # in one process inherits the first one's.
+    if settings.dev_mm_mock:
+        from devtools.mattermost_dev import install as install_mm_mock
+
+        install_mm_mock()
+    else:
+        set_client_factory(None)
 
     # In production the redirect_uri and post-logout URLs must be absolute and
     # trusted. Without an explicit public_host, get_public_host() falls back to
@@ -215,10 +226,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     # prod. The frontend fail-closes on the 404.
     #
     # The route and the switcher personas both come from `devtools`, which the
-    # container image does not copy. This is the only place the shipped package
-    # names that module, and the flag guarding it is one production cannot set.
-    # Every dev-only route comes from `devtools`, which the image does not copy,
-    # behind a flag create_app vetoes in production.
+    # container image does not copy, behind a flag create_app vetoes above.
     if settings.dev_synthetic_auth:
         from devtools import config_api, dev_auth_api, dev_settings_api
         from devtools.synthetic_users import DEV_SYNTHETIC_USERS

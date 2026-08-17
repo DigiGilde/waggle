@@ -53,6 +53,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- The dev Mattermost mock is installed at startup instead of being reached for
+  per request: `waggle` no longer names `devtools` anywhere in the request path.
+
 - The dev Mattermost mock can pretend every call has a round-trip latency
   (`WAGGLE_DEV_MM_MOCK_LATENCY_MS`), so a per-call cost is measurable locally.
   Without it the mock answers in microseconds and N calls in a row read like

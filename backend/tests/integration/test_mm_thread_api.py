@@ -556,12 +556,11 @@ async def test_dev_mock_anchor_reads_as_the_card_own_message(
     """Under the mock the saved post gets a body of its own, derived from its
     post id; the replies around it stay the mock's own. A refs-only card has no
     text to hand over."""
-    from waggle.api.deps import settings_dep
+    from devtools.mattermost_dev import install as install_mm_mock
 
     acct = await _seed_mm_account(session, user_id)
     card = await _seed_mm_card(session, user_id, account_id=acct.id)
-    mocked = get_settings().model_copy(update={"dev_mm_mock": True})
-    app_with_session.dependency_overrides[settings_dep] = lambda: mocked
+    install_mm_mock()
 
     r = await logged_in_client.get(f"/api/mm/thread/{card.id}")
 
