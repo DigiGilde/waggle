@@ -5,6 +5,7 @@ import type { Card } from '../../types/api';
 import type { CardContentLookup } from '../../api/cardContent';
 import type { CardActionKeySpec } from '../../lib/cardActionBridge';
 import { registerCardActionRunner, unregisterCardActionRunner } from '../../lib/cardActionBridge';
+import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
 import { requestReplyFocus } from '../../stores/replyFocus';
 import { STAGE_ICON } from '../../lib/cardIcons';
 import {
@@ -73,11 +74,17 @@ const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_des
 const meta = useMmSourceMeta(() => props.card, () => scheme.value, () => props.content);
 const sd = computed(() => meta.value.sd);
 const cardContent = computed(() => meta.value.content);
+const bodyPlaceholder = computed(() => cardBodyPlaceholder(props.content));
 const message = computed(() => cardContent.value?.message ?? '');
 
-// A tombstone is resolved, not loading: its content is never coming, so it
-// keeps its labels and its actions.
-const contentLoading = computed(() => !cardContent.value && !meta.value.isMissing);
+// Resolved, not loading: a tombstone, a failure and an offline pause all keep
+// their labels and their actions - only a message still on its way gets bars.
+const contentLoading = computed(
+  () => !cardContent.value
+    && !meta.value.isMissing
+    && !props.content.isError
+    && !props.content.isPaused,
+);
 const mentions = useMessageMentions({
   cardId: () => props.card.id,
   channelId: () => sd.value.channel_id,
@@ -468,7 +475,7 @@ const isDimmed = computed(() => {
           <MmSourceBreadcrumb
             :sd="sd"
             :content="cardContent"
-            :missing="meta.isMissing"
+            :content-settled="!contentLoading"
             :scheme="scheme"
             :server="serverBadge?.label"
             :server-url="serverBadge?.url"
@@ -571,6 +578,7 @@ const isDimmed = computed(() => {
         <span :class="[$style.skeleton, $style.skeletonLine]" data-testid="skeleton" />
         <span :class="[$style.skeleton, $style.skeletonLineShort]" data-testid="skeleton" />
       </div>
+      <p v-else :class="$style.loadingBody">{{ bodyPlaceholder }}</p>
 
       <AttachmentPreview
         :attachments="cardContent?.attachments"
@@ -626,7 +634,7 @@ const isDimmed = computed(() => {
           <MmSourceBreadcrumb
             :sd="meta.sd"
             :content="cardContent"
-            :missing="meta.isMissing"
+            :content-settled="!contentLoading"
             :scheme="scheme"
             :server="serverBadge?.label"
             :server-url="serverBadge?.url"
@@ -719,6 +727,7 @@ const isDimmed = computed(() => {
         <span :class="[$style.skeleton, $style.skeletonLine]" data-testid="skeleton" />
         <span :class="[$style.skeleton, $style.skeletonLineShort]" data-testid="skeleton" />
       </div>
+      <p v-else :class="$style.loadingBody">{{ bodyPlaceholder }}</p>
 
       <button
         v-if="cardContent && (clamped || expanded)"
@@ -866,9 +875,15 @@ const isDimmed = computed(() => {
   font-style: italic;
 }
 
-/* The two content-less bodies. Both hold roughly the height of a short message
-   so a list does not jump as the content lands one row at a time. */
+/* Why there is no message: the post is gone, or fetching it failed. Both are
+   sentences, not placeholders - the reader is done waiting. */
 .tombstone,
+.loadingBody {
+  margin: 0;
+  color: var(--semantics-content-secondary-color);
+  font-style: italic;
+}
+
 /* Static, no shimmer: NLDD's design guidelines rule animation out here. The
    "this is taking long" signal is nldd-activity-indicator over the list, not
    movement in the placeholder. */

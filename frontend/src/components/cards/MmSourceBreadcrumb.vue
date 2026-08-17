@@ -7,20 +7,21 @@ import type { CardContent, MattermostSourceData } from '../../types/api';
 
 // The card carries the routing refs (channel name, permalink, thread); the
 // labels - channel display name, team, DM partner - arrive with the content
-// query. `missing` says the post is gone, so no content is ever coming.
+// query. `contentSettled` says none is coming - gone post, or failed fetch -
+// so the slug is all there will ever be.
 const props = defineProps<{
   sd: MattermostSourceData;
   content?: CardContent | null;
   scheme: MmScheme;
   server?: string | null;
   serverUrl?: string | null;
-  missing?: boolean;
+  contentSettled?: boolean;
 }>();
 
 // The channel_name slug is Mattermost's URL name, not a name it displays: a last
 // resort for a channel that resolved unlabelled, never a stand-in for one still
 // loading.
-const resolved = computed(() => !!props.content || props.missing === true);
+const resolved = computed(() => !!props.content || props.contentSettled === true);
 
 const channelLabel = computed(() => props.content?.channel_display_name || props.sd.channel_name);
 const teamName = computed(() => props.content?.team_name || '');

@@ -33,6 +33,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   the timestamp no longer falls back to the date Waggle last touched the card -
   a date the message never had, in the format a real one uses. Both stay as a
   last resort for a card whose post is gone from Mattermost.
+- A card whose message failed to load says "Bericht kan niet worden geladen"
+  (or names the connection, when offline) instead of waiting on skeleton bars
+  forever. Its actions stay usable: only the message is missing.
 
 ### Under the hood
 

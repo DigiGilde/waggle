@@ -36,6 +36,7 @@ vi.mock('../api/cardContent', async () => {
         isMissing: () => false,
         isLoading: false,
         isError: false,
+        isPaused: false,
         refetch: () => {},
       })),
   };

@@ -70,6 +70,7 @@ const lookup: CardContentLookup = {
   isMissing: () => false,
   isLoading: false,
   isError: false,
+  isPaused: false,
   refetch: () => {},
 };
 

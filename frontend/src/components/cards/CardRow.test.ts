@@ -35,7 +35,11 @@ vi.mock('./BubbleMenuButton.vue', () => ({
   default: { name: 'BubbleMenuButton', template: '<div />', methods: { open: bubbleMenuOpen } },
 }));
 vi.mock('./MmSourceBreadcrumb.vue', () => ({
-  default: { name: 'MmSourceBreadcrumb', template: '<div />' },
+  default: {
+    name: 'MmSourceBreadcrumb',
+    props: ['sd', 'content', 'contentSettled', 'scheme', 'server', 'serverUrl'],
+    template: '<div />',
+  },
 }));
 vi.mock('./CardShell.vue', () => ({
   default: { name: 'CardShell', template: '<div><slot /></div>' },
@@ -98,7 +102,12 @@ function makeContent(overrides: Partial<CardContent> = {}): CardContent {
  * state - content for every card - so a test only says what is different.
  */
 function makeLookup(
-  opts: { content?: CardContent | null; isLoading?: boolean; isError?: boolean } = {},
+  opts: {
+    content?: CardContent | null;
+    isLoading?: boolean;
+    isError?: boolean;
+    isPaused?: boolean;
+  } = {},
 ): CardContentLookup {
   const content = 'content' in opts ? opts.content : makeContent();
   return {
@@ -106,6 +115,7 @@ function makeLookup(
     isMissing: () => content === null,
     isLoading: opts.isLoading ?? false,
     isError: opts.isError ?? false,
+    isPaused: opts.isPaused ?? false,
     refetch: () => {},
   };
 }
@@ -349,6 +359,40 @@ describe('CardRow content states', () => {
     expect(wrapper.find('[data-card-id]').attributes('aria-busy')).toBeUndefined();
   });
 
+  // Skeleton bars on a request that already failed promise a message that is
+  // not coming: the banner above the list knows, the row has to say it too.
+  it('says the body failed rather than drawing a skeleton forever', () => {
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: inboxCardRowConfig,
+        content: makeLookup({ content: undefined, isError: true }),
+        onOpen: () => {},
+      },
+    });
+    expect(wrapper.text()).toContain('Bericht kan niet worden geladen');
+    expect(wrapper.findAll('[data-testid="skeleton"]').length).toBe(0);
+    // The breadcrumb hears it too, or it keeps its own skeleton bar forever.
+    expect(
+      wrapper.findComponent({ name: 'MmSourceBreadcrumb' }).props('contentSettled'),
+    ).toBe(true);
+    // A card the reader can still act on, unlike one that is still loading.
+    expect(wrapper.find('[inert]').exists()).toBe(false);
+  });
+
+  it('names the connection when the fetch is paused offline', () => {
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: inboxCardRowConfig,
+        content: makeLookup({ content: undefined, isPaused: true }),
+        onOpen: () => {},
+      },
+    });
+    expect(wrapper.text()).toContain('Geen verbinding');
+    expect(wrapper.findAll('[data-testid="skeleton"]').length).toBe(0);
+  });
+
   it('tombstones a card whose post is gone from Mattermost', () => {
     const wrapper = mountWith(null);
     expect(wrapper.text()).toContain('Bericht is niet meer beschikbaar in Mattermost');
@@ -548,7 +592,9 @@ describe('CardRow server badge', () => {
 
     const wrapper = mountRow(makeSourceData(), 'acc-2', makeContent({ author_id: 'u1' }));
     const crumb = wrapper.findComponent({ name: 'MmSourceBreadcrumb' });
-    expect(crumb.attributes('server')).toBe('Privé');
+    // props(), not attributes(): the stub declares its props, so Vue binds
+    // rather than falling back to setAttribute.
+    expect(crumb.props('server')).toBe('Privé');
   });
 });
 

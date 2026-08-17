@@ -143,7 +143,7 @@ describe('MmSourceBreadcrumb', () => {
       props: {
         sd: mkSd({ channel_name: 'general' }),
         content: null,
-        missing: true,
+        contentSettled: true,
         scheme: 'https',
       },
     });

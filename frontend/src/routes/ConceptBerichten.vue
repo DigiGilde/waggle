@@ -195,7 +195,7 @@ function discardRow(r: DraftRow): void {
             <MmSourceBreadcrumb
               :sd="r.sd"
               :content="r.content"
-              :missing="r.contentMissing"
+              :content-settled="r.contentMissing"
               :scheme="scheme"
               :server="r.server?.label"
               :server-url="r.server?.url"

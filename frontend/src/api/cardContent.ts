@@ -20,6 +20,8 @@ export interface CardContentLookup {
   isMissing: (cardId: string) => boolean;
   isLoading: boolean;
   isError: boolean;
+  /** Offline: TanStack holds the fetch, so nothing is loading and nothing failed. */
+  isPaused: boolean;
   refetch: () => void;
 }
 
@@ -126,6 +128,7 @@ export function useCardsContent(cardIds: Ref<string[]>): ComputedRef<CardContent
       },
       isLoading: query.isLoading.value,
       isError: query.isError.value,
+      isPaused: query.isPaused.value,
       refetch: () => {
         void query.refetch();
       },

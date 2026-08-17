@@ -14,6 +14,7 @@ import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { announce } from '../../composables/useSortable';
+import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
 import { PANEL_ICON } from '../../lib/cardIcons';
 import { channelTargetFromContent, channelTargetParts } from '../../lib/channelLabel';
 import { isEditableTarget } from '../../lib/editableTarget';
@@ -152,6 +153,7 @@ const serverBadge = useAccountBadge(() => props.card);
 const contentLookup = useCardsContent(computed(() => [props.card.id]));
 const content = computed(() => contentLookup.value.content(props.card.id));
 const contentMissing = computed(() => contentLookup.value.isMissing(props.card.id));
+const bodyPlaceholder = computed(() => cardBodyPlaceholder(contentLookup.value));
 
 // The header is a breadcrumb, not a title, so the dialog needs a name of its own:
 // nldd-window takes aria-label, never aria-labelledby.
@@ -420,7 +422,7 @@ watch(
           v-else
           :class="$style.tombstone"
         >
-          Bericht laden...
+          {{ bodyPlaceholder }}
         </p>
 
         <!-- Image attachments -->
