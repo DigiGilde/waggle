@@ -196,6 +196,12 @@ function failureText(w: ReturnType<typeof mountView>): string {
   return w.find('nldd-banner').attributes('text') ?? '';
 }
 
+/** Same for the loading state: nldd-activity-indicator renders its own label,
+ *  so the copy is an attribute rather than text in the DOM. */
+function loadingText(w: ReturnType<typeof mountView>): string {
+  return w.find('nldd-activity-indicator').attributes('text') ?? '';
+}
+
 function retryButton(w: ReturnType<typeof mountView>) {
   return w.find('nldd-button[text="Opnieuw proberen"]');
 }
@@ -358,13 +364,16 @@ describe('ChannelContextView', () => {
     q.pages = null;
     q.isLoading = true;
     const w = mountView();
-    expect(w.text()).toContain('Omliggende berichten laden');
+    expect(loadingText(w)).toContain('Berichten laden');
+    // The indicator's own 1000ms anti-flash delay collapses its host to 0 until
+    // it passes. Without the reserved height the panel jumps a second time.
+    expect(w.find('nldd-activity-indicator').classes().join(' ')).toContain('loader');
   });
 
   it('reads an empty window as empty, not as a failure', () => {
     q.pages = [page({ messages: [] })];
     const w = mountView();
-    expect(w.text()).toContain('Geen omliggende berichten gevonden');
+    expect(w.text()).toContain('Geen eerdere of latere berichten gevonden');
     expect(w.find('nldd-banner').exists()).toBe(false);
     expect(w.findAll('button')).toHaveLength(0);
   });
@@ -377,8 +386,8 @@ describe('ChannelContextView', () => {
     q.isPaused = true;
     const w = mountView();
     expect(w.text()).toContain('Geen verbinding');
-    expect(w.text()).not.toContain('Geen omliggende berichten gevonden');
-    expect(w.text()).not.toContain('Omliggende berichten laden');
+    expect(w.text()).not.toContain('Geen eerdere of latere berichten gevonden');
+    expect(w.find('nldd-activity-indicator').exists()).toBe(false);
   });
 
   it('keeps the window on screen when a later page pauses', () => {
@@ -393,7 +402,7 @@ describe('ChannelContextView', () => {
   it('keeps the load-more button focusable while its page is in flight', async () => {
     q.isFetchingPreviousPage = true;
     const w = mountView();
-    const btn = buttonWith(w, 'Laden')!;
+    const btn = buttonWith(w, 'Eerdere berichten laden')!;
     expect(btn.attributes('disabled')).toBeUndefined();
     expect(btn.attributes('aria-busy')).toBe('true');
     await btn.trigger('click');
@@ -631,7 +640,7 @@ describe('ChannelContextView', () => {
 
     expect(messageRows(w)).toHaveLength(2);
     expect(w.text()).not.toContain('antwoord erop');
-    expect(w.text()).not.toContain('Geen omliggende berichten gevonden');
+    expect(w.text()).not.toContain('Geen eerdere of latere berichten gevonden');
     expect(contextEnabledSpy).toHaveBeenCalledWith(false);
     expectUseThreadCalledWith('card-1', false);
 
@@ -792,8 +801,8 @@ describe('ChannelContextView', () => {
     it('names the thread while it loads', () => {
       t.isLoading = true;
       const w = mountView(new QueryClient(), undefined, { mode: 'thread' });
-      expect(w.text()).toContain('Thread laden');
-      expect(w.text()).not.toContain('Omliggende berichten');
+      expect(loadingText(w)).toContain('Thread laden');
+      expect(loadingText(w)).not.toContain('Berichten laden');
     });
 
     // Swapping panels mounts the new one first: dropping the shared key on the

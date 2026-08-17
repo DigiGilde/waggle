@@ -78,4 +78,19 @@ describe('CSS custom properties', () => {
     const report = dangling.map((ref) => `${ref.token} at ${ref.site}`);
     expect(report).toEqual([]);
   });
+
+  /**
+   * The other direction, for the one place we set a component's private token
+   * rather than read a public one: ChannelContextView puts the activity
+   * indicator's label on the content tier, because 16px beside 18px messages
+   * reads as a mistake. An override of a name the component no longer uses is
+   * inert and invisible - the label would quietly shrink back.
+   */
+  it('the activity indicator still styles its label through --_text-font', () => {
+    const styles = filesUnder(NLDD, ['.js']).filter((f) => f.includes('activity-indicator.styles'));
+    expect(styles.length).toBeGreaterThan(0);
+    const source = styles.map((f) => readFileSync(f, 'utf8')).join('\n');
+    expect(source).toContain('--_text-font');
+    expect(source).toMatch(/\.activity-indicator__text\s*{[^}]*font:\s*var\(--_text-font\)/);
+  });
 });

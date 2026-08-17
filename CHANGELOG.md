@@ -37,6 +37,17 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   (or names the connection, when offline) instead of waiting on skeleton bars
   forever. Its actions stay usable: only the message is missing.
 
+### Reading the messages around a card
+
+- The panel's loading line no longer scattered its spinner and its label across
+  the width; it is NLDD's own centred indicator now, reading "Berichten
+  laden...", at the size of the messages it stands in for.
+- The panel settles once instead of twice: the indicator's height is reserved
+  from the click, so its second-long anti-flash delay is not a jump of its own.
+- A load-more button names its direction while it loads instead of shrinking to
+  "Laden...". "Omliggende berichten" is gone; the panel echoes the button that
+  opened it.
+
 ### Under the hood
 
 - The dev Mattermost mock can pretend every call has a round-trip latency

@@ -126,6 +126,32 @@ height rather than line height.
 gone. `nldd-icon-button`/`nldd-button` are unaffected - those keep their own
 `xs | sm | md | lg` scale.
 
+### `nldd-activity-indicator` is a placeholder, not an icon
+
+`size` sets the diameter of the circle; the **host** is
+`display: flex; width: 100%; height: 100%; flex-grow: 1` and centres the circle
+inside it. So in a flex row next to a label it eats every pixel of free space:
+measured in the card modal, a `size="20"` indicator rendered **689px wide** in an
+880px row, pushing "Omliggende berichten laden..." to the far right over two
+lines. In an `inline-flex` chip the same element measures 52x**0** - an invisible
+spinner that still widens the chip.
+
+**A spinner with a label next to it is `show-text` + `text`, not a flex row you
+build yourself.** The component then draws the circle with the label under it,
+centred, as its own `role="status"` live region - which is why `Inbox.vue`,
+`ReadingList.vue` and `OverzichtShell.vue` need no wrapper and no CSS. The label
+wraps at 240px (`--_max-width`), so keep the string short if you want one line.
+
+Only when the label cannot come from the component (it sits in a chip, a button,
+a table cell) does it need a box of its own: `flex: none` plus an explicit
+`width`/`height`, as in `SaveStatus.vue`. There, add `timing="instant"` too - the
+default holds the circle back 1000ms, which reads as a stutter beside text that
+is already on screen.
+
+A test asserting on the loading copy has to read the `text` attribute: the label
+lives in the component, not in the DOM text (`loadingText()` in
+`ChannelContextView.test.ts`).
+
 ### Template types catch invalid attribute values
 
 `src/nldd-types.d.ts` imports `@nldd/design-system/vue`, NLDD's generated Vue

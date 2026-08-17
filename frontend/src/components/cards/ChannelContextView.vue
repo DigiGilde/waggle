@@ -202,10 +202,10 @@ const copy = computed(() =>
       }
     : {
         region: 'Berichten rond het bewaarde bericht',
-        loading: 'Omliggende berichten laden...',
-        failed: 'Omliggende berichten niet beschikbaar.',
-        paused: 'Geen verbinding. De omliggende berichten verschijnen zodra je weer online bent.',
-        empty: 'Geen omliggende berichten gevonden.',
+        loading: 'Berichten laden...',
+        failed: 'Eerdere en latere berichten niet beschikbaar.',
+        paused: 'Geen verbinding. De berichten verschijnen zodra je weer online bent.',
+        empty: 'Geen eerdere of latere berichten gevonden.',
       },
 );
 
@@ -327,18 +327,15 @@ function afterLoad(
 
 <template>
   <div>
-    <!-- Spinner is decorative; the text stays in role=status for the announcement. -->
-    <div
+    <!-- The component is its own live region and lays the label out itself; it
+         fills the space the message list will take. -->
+    <nldd-activity-indicator
       v-if="busy && !rows.length"
-      :class="$style.status"
-      role="status"
-    >
-      <nldd-activity-indicator
-        size="20"
-        aria-hidden="true"
-      />
-      {{ copy.loading }}
-    </div>
+      size="20"
+      show-text
+      :text="copy.loading"
+      :class="$style.loader"
+    />
 
     <!-- Error. The banner derives role="alert" from its variant; setting one
          here would override it. -->
@@ -421,7 +418,7 @@ function afterLoad(
             size="16"
             aria-hidden="true"
           />
-          {{ isFetchingPreviousPage ? 'Laden...' : 'Toon eerdere berichten' }}
+          {{ isFetchingPreviousPage ? 'Eerdere berichten laden...' : 'Toon eerdere berichten' }}
         </button>
 
         <ol
@@ -507,7 +504,7 @@ function afterLoad(
             size="16"
             aria-hidden="true"
           />
-          {{ isFetchingNextPage ? 'Laden...' : 'Toon latere berichten' }}
+          {{ isFetchingNextPage ? 'Latere berichten laden...' : 'Toon latere berichten' }}
         </button>
       </div>
 
@@ -602,6 +599,22 @@ function afterLoad(
   margin: 0 0 var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
+}
+
+/* The indicator holds its circle back 1000ms so a quick load does not flash.
+   Its host collapses to 0 until then, so without this the panel jumps twice:
+   once on the click, once when the delay passes. Measured at 42px in place -
+   the 20px circle, the component's own 4px gap and one 18px label line. */
+.loader {
+  /* NLDD's private token; nlddTokens.test.ts fails if a bump stops using it,
+     because a stale override silently does nothing. Content tier, like the
+     messages this stands in for. */
+  --_text-font: var(--primitives-font-body-md-regular-snug);
+
+  /* The indicator's host collapses to 0 during its 1000ms anti-flash delay, so
+     without a reserved box the panel jumps twice. 51px measured in place, and
+     it follows the font above: a bigger label makes a taller box. */
+  min-height: 51px;
 }
 
 .status {
