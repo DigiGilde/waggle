@@ -43,6 +43,9 @@ const props = withDefaults(
     accessibleLabel?: string;
     titleSize?: 4 | 5;
     size?: 'sm' | 'md' | 'lg';
+    // For a body with no intrinsic height - an iframe viewer. Text content sizes
+    // itself, so leave it unset there and the window follows the content.
+    height?: string;
     closeLabel?: string;
   }>(),
   {
@@ -51,6 +54,7 @@ const props = withDefaults(
     accessibleLabel: undefined,
     titleSize: 4,
     size: 'md',
+    height: undefined,
     closeLabel: 'Sluiten',
   },
 );
@@ -127,6 +131,7 @@ function onWindowOpen(e: Event) {
     ref="windowRef"
     :accessible-label="accessibleName"
     :width="width"
+    :height="height"
     @close="onWindowClose"
     @open="onWindowOpen"
   >
@@ -184,8 +189,13 @@ function onWindowOpen(e: Event) {
   justify-content: space-between;
   gap: var(--primitives-space-12);
   /* Horizontal inset overridable so a consumer with a wider reading body
-     (CardDetailsModal) keeps the header aligned with its content column. */
-  padding: var(--primitives-space-16) var(--modal-header-inset, var(--primitives-space-16)) 0;
+     (CardDetailsModal) keeps the header aligned with its content column.
+     No bottom padding by default: the body's own padding supplies the gap under
+     the header. A consumer that zeroes that padding for an edge-to-edge body
+     (the iframe previews) has to supply it here instead, or the header reads as
+     top-heavy - 16px above its content and nothing below. */
+  padding: var(--primitives-space-16) var(--modal-header-inset, var(--primitives-space-16))
+    var(--modal-header-block-end, 0);
 }
 
 .heading {

@@ -1,3 +1,17 @@
+#### Tekstbijlagen lees je nu in Waggle
+
+Een markdown-bestand als bijlage moest je eerst downloaden en ergens anders
+openen om te zien wat erin stond. Nu open je het in Waggle zelf: de tekst is
+opgemaakt zoals je hem in een bericht zou zien, met de optie om de broncode te
+bekijken.
+
+Dat geldt ook voor andere tekstbestanden. Een .txt, een .csv, een configuratie
+of een stukje code opent meteen als broncode, met kleuren waar we de taal
+herkennen, en een knop om de hele inhoud te kopiëren.
+
+Is het bestand groter dan een megabyte, dan vragen we het eerst. Tonen kan dan
+even duren, dus je kiest zelf tussen tonen en downloaden.
+
 #### Antwoorden in de thread of in het kanaal
 
 Antwoordde je vanaf een kaart, dan ging dat altijd de thread van het bewaarde

@@ -297,12 +297,15 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await card.getByRole('button', { name: /notulen\.pdf openen/i }).click();
     // Scope on the nldd-window host: its <dialog> is in the shadow root, and
     // the slotted content is not a DOM descendant of that dialog.
-    const dialog = page.locator('nldd-window[accessible-label="PDF-voorvertoning"]');
+    // The accessible name carries the filename, so match on the prefix.
+    const dialog = page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]');
     await expect(dialog).toBeAttached();
     const frame = dialog.locator('iframe');
     // Loaded via the named URL so the browser viewer shows the real filename.
     await expect(frame).toHaveAttribute('src', /\/api\/mm\/file\/media-pdf\/notulen\.pdf/);
-    await expect(dialog).toContainText('notulen.pdf');
+    // The header shows the name through nldd-toolbar-title's `text` attribute,
+    // which renders inside its shadow root - so assert the attribute.
+    await expect(dialog.locator('nldd-toolbar-title')).toHaveAttribute('text', 'notulen.pdf');
     // PDF is inline-safe; it is NOT routed through the sandboxed html preview.
     await expect(frame).not.toHaveAttribute('src', /preview=html/);
   });

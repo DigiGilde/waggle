@@ -6,6 +6,20 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Preview for text attachments
+
+- A markdown attachment opens in a preview instead of downloading, rendered by
+  the same pipeline as a message body, with a "Weergave"/"Broncode" switch.
+- Other text files (.txt, .csv, .json, .yaml, code, logs) open straight in the
+  source view, syntax-highlighted where a grammar exists. Classified on the
+  extension too, because Mattermost reports many of them as octet-stream.
+- Above 1 MB the preview asks first, naming the size, and offers "Toch tonen"
+  next to the download - so a text card promises the same thing at every size.
+  Past 5 MB it offers "Begin tonen" instead and says so, and the fetch asks for
+  that much with a `Range`, so a big file is never transferred whole.
+- The HTML, PDF and text previews now share one window: same header, same close
+  button, same width. The first two had hand-rolled their own.
+
 ### Faster initial load
 
 - Card content resolved one channel at a time, sequentially and on a fresh
@@ -74,6 +88,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   that used to be invisible: a 200, cached for a minute, showing an empty circle
   where initials belong. Custom emoji keep the placeholder; running text has no
   initials to fall back to.
+- fake-mm answers `posts/ids` for ids it never created, so dev-seeded cards show
+  content and attachments there too, and serves `/users/me/channels`, without
+  which the card-content endpoint answers 502 against it. It honours `Range`
+  like a real server, and its text fixtures pad to a size the id names.
 
 ### Replying in the thread or in the channel
 

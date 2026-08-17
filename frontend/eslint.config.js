@@ -28,12 +28,12 @@ export default [
       'vue/multi-word-component-names': 'off',
       // <nldd-*> are Lit web-components; their children use the native
       // HTML5 `slot=` attribute, which Vue otherwise flags as deprecated.
-      // ConfirmDialog renders its default slot straight into nldd-modal-dialog,
-      // so its children are that component's light-DOM children and carry the
-      // same native attribute.
+      // ConfirmDialog renders its default slot straight into nldd-modal-dialog
+      // and PreviewHeader into nldd-toolbar, so their children are that
+      // component's light-DOM children and carry the same native attribute.
       'vue/no-deprecated-slot-attribute': [
         'error',
-        { ignoreParents: ['/^nldd-/', 'ConfirmDialog'] },
+        { ignoreParents: ['/^nldd-/', 'ConfirmDialog', 'PreviewHeader'] },
       ],
       // Allow _-prefixed args + caught errors; Vue/event handlers often
       // declare them for clarity even when unused.

@@ -8,6 +8,15 @@ real Mattermost. Type is chosen by id prefix:
     devimg*  -> PNG image   (two colour bands, colour derived from the id)
     devpdf*  -> single-page PDF
     devhtml* -> self-contained HTML report (inline CSS + inline-SVG chart)
+    devmd*   -> markdown document, for the text preview's rendered view
+    devyaml* -> YAML config, for the highlighted source view
+    devlog*  -> plain-text log
+
+The three text kinds pad themselves to roughly N kilobytes when the id ends in
+`k<N>` (`devmdk400`), so a preview can be checked against a file that scrolls -
+and against one over the frontend's 1 MB cap, which must fall back to a
+download. The suffix stays alphanumeric because the file proxy rejects any id
+that is not (`file_id.isalnum()`).
 
 Content is a pure function of the id, so the same card always renders the same
 file. No third-party dependencies: the PNG and PDF are assembled by hand.
@@ -16,8 +25,10 @@ file. No third-party dependencies: the PNG and PDF are assembled by hand.
 from __future__ import annotations
 
 import hashlib
+import re
 import struct
 import zlib
+from collections.abc import Callable
 
 
 def _digest(seed: str) -> bytes:
@@ -136,6 +147,125 @@ def html_bytes(seed: str) -> bytes:
     return doc.encode("utf-8")
 
 
+_KB_SUFFIX = re.compile(r"k(\d+)$")
+
+
+def _target_bytes(seed: str) -> int:
+    """The `k<N>` suffix as a byte count, or 0 when the id carries none."""
+    m = _KB_SUFFIX.search(seed)
+    return int(m.group(1)) * 1024 if m else 0
+
+
+def _pad_to(text: str, seed: str, filler: Callable[[int], str]) -> str:
+    """Grow `text` with generated filler until it reaches the id's target size."""
+    target = _target_bytes(seed)
+    if target <= len(text.encode("utf-8")):
+        return text
+    out = [text]
+    size = len(text.encode("utf-8"))
+    block = 0
+    while size < target:
+        chunk = filler(block)
+        out.append(chunk)
+        size += len(chunk.encode("utf-8"))
+        block += 1
+    return "".join(out)
+
+
+def markdown_bytes(seed: str) -> bytes:
+    """A markdown document covering the constructs the rendered view must show."""
+    h = _digest(seed)
+    doc = f"""# Notulen wekelijks overleg
+
+_Voorbeeldbijlage van fake-mm (id: {seed})._
+
+Aanwezig: **Sam**, **Noor** en een `bot`. Dit bestand bestaat om de
+tekst-voorvertoning te bekijken: koppen, lijsten, een tabel, een codeblok en een
+[link naar de repo](https://code.overheid.nl/robbertbos/waggle).
+
+## Besluiten
+
+1. De voorvertoning rendert markdown standaard.
+2. De broncode blijft een klik weg.
+3. Grote bestanden vallen terug op downloaden.
+
+- [x] Afgerond punt
+- [ ] Open punt
+
+## Cijfers
+
+| Status | Aantal |
+| --- | --- |
+| Aanvragen | {10 + h[0] % 90} |
+| Toegekend | {10 + h[1] % 90} |
+| Afgewezen | {10 + h[2] % 90} |
+
+## Codeblok
+
+```python
+def kind(attachment):
+    return "markdown" if attachment.name.endswith(".md") else "text"
+```
+
+> Een blockquote, om de laatste marge te zien.
+"""
+
+    def filler(block: int) -> str:
+        return (
+            f"\n## Paragraaf {block + 1}\n\n"
+            "Opvultekst zodat het bestand groot genoeg is om te scrollen. "
+            "Dezelfde regel herhaalt zich, want de inhoud doet hier niet mee - "
+            "alleen de lengte.\n"
+        )
+
+    return _pad_to(doc, seed, filler).encode("utf-8")
+
+
+def yaml_bytes(seed: str) -> bytes:
+    """A YAML config, for the syntax-highlighted source view."""
+    doc = f"""# Voorbeeldconfiguratie van fake-mm (id: {seed})
+service:
+  name: waggle
+  replicas: 2
+  ports:
+    - 8000
+    - 8090
+  features:
+    text_preview: true
+    html_preview: true
+"""
+
+    def filler(block: int) -> str:
+        return f"extra_{block}:\n  key: waarde-{block}\n  enabled: {str(block % 2 == 0).lower()}\n"
+
+    return _pad_to(doc, seed, filler).encode("utf-8")
+
+
+def log_bytes(seed: str) -> bytes:
+    """A plain-text log: no grammar, so the source view renders unhighlighted."""
+    doc = f"2026-08-17 09:00:00 INFO  start voorbeeldlog (id: {seed})\n"
+
+    def filler(block: int) -> str:
+        level = ("INFO", "WARN", "ERROR")[block % 3]
+        return f"2026-08-17 09:{block % 60:02d}:00 {level:5s} regel {block} van het voorbeeldlog\n"
+
+    return _pad_to(doc, seed, filler).encode("utf-8")
+
+
+def declared_size(file_id: str) -> int:
+    """Byte count for the file's Mattermost metadata.
+
+    Read from the `k<N>` suffix where there is one, so a 2 MB fixture does not
+    have to be generated just to describe it - the frontend decides on this
+    number whether a text attachment previews at all.
+    """
+    target = _target_bytes(file_id)
+    if target:
+        return target
+    fixture = fixture_for(file_id)
+    return len(fixture[0]) if fixture else 0
+
+
 def fixture_for(file_id: str) -> tuple[bytes, str, str] | None:
     """Return (content, content_type, filename) for a file id, or None."""
     if file_id.startswith("devimg"):
@@ -144,4 +274,10 @@ def fixture_for(file_id: str) -> tuple[bytes, str, str] | None:
         return pdf_bytes(file_id), "application/pdf", f"{file_id}.pdf"
     if file_id.startswith("devhtml"):
         return html_bytes(file_id), "text/html; charset=utf-8", f"{file_id}.html"
+    if file_id.startswith("devmd"):
+        return markdown_bytes(file_id), "text/markdown; charset=utf-8", f"{file_id}.md"
+    if file_id.startswith("devyaml"):
+        return yaml_bytes(file_id), "application/octet-stream", f"{file_id}.yaml"
+    if file_id.startswith("devlog"):
+        return log_bytes(file_id), "text/plain; charset=utf-8", f"{file_id}.log"
     return None

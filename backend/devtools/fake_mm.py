@@ -14,22 +14,36 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import random
+import re
 import time
 from typing import Any
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 
-from devtools.fake_files import fixture_for
+from devtools.fake_files import declared_size, fixture_for
 
 _PORT = 18065
 
 # Attachment kinds cycled onto ~1 in 3 generated posts. file ids follow the
 # devtools.fake_files prefix convention so the /files route can serve them.
+# (id prefix, filename, mime, id suffix). The `k<N>` suffix is what fake_files
+# pads the content to, in kilobytes: one text file big enough to scroll, and one
+# over the frontend's 1 MB preview cap, which has to stay a download.
 _ATTACH_KINDS = [
-    ("devhtml", "rapport.html", "text/html"),
-    ("devimg", "schema.png", "image/png"),
-    ("devpdf", "notitie.pdf", "application/pdf"),
+    ("devhtml", "rapport.html", "text/html", ""),
+    ("devimg", "schema.png", "image/png", ""),
+    ("devpdf", "notitie.pdf", "application/pdf", ""),
+    ("devmd", "notulen-overleg.md", "text/markdown", ""),
+    ("devmd", "handboek.md", "application/octet-stream", "k400"),
+    # octet-stream on purpose: what MM reports for plenty of text files, so the
+    # extension-based classification gets exercised here too.
+    ("devyaml", "compose.yaml", "application/octet-stream", ""),
+    ("devlog", "sync-debug.log", "text/plain", "k2000"),
+    # Past the frontend's 5 MB render ceiling: the preview may only offer the
+    # beginning of this one.
+    ("devlog", "sync-archief.log", "text/plain", "k8000"),
 ]
 _ME = {
     "id": "fake-me",
@@ -101,8 +115,9 @@ def _make_post() -> str:
         "reply_count": 0,
     }
     if _seq % 3 == 0:
-        prefix, name, mime = _ATTACH_KINDS[(_seq // 3) % len(_ATTACH_KINDS)]
-        file = {"id": f"{prefix}{_seq:05d}", "name": name, "mime_type": mime}
+        prefix, name, mime, suffix = _ATTACH_KINDS[(_seq // 3) % len(_ATTACH_KINDS)]
+        fid = f"{prefix}{_seq:05d}{suffix}"
+        file = {"id": fid, "name": name, "mime_type": mime, "size": declared_size(fid)}
         post["metadata"] = {"files": [file]}
     _posts[pid] = post
     _flagged.append(pid)
@@ -132,10 +147,48 @@ async def flagged(user_id: str) -> list[dict[str, Any]]:
     ]
 
 
+def _fabricated_post(post_id: str, index: int) -> dict[str, Any]:
+    """A post for an id fake-mm never created, so dev-seeded cards show content.
+
+    Cards are refs-only: the message, author and attachments come from this
+    route, not from the seeded row. Without this every seeded card reads
+    "Bericht is niet meer beschikbaar in Mattermost". Channel, author and message
+    are deterministic in the id, so a card does not change on every poll.
+
+    The attachment is picked by position rather than by that hash: hashing spread
+    the kinds thinly enough that a whole page could carry no PDF and no image at
+    all (measured: 9 attachments over 7 kinds, three of them missing), which
+    defeats the point of a fixture you want to look at. Every second card gets
+    one, cycling through the list, so the first 2N cards cover all N kinds.
+    """
+    seed = int(hashlib.sha256(post_id.encode()).hexdigest()[:8], 16)
+    ch = _CHANNELS[seed % len(_CHANNELS)]
+    author = _AUTHORS[seed % len(_AUTHORS)]
+    now_ms = int(time.time() * 1000)
+    post: dict[str, Any] = {
+        "id": post_id,
+        "channel_id": ch["id"],
+        "user_id": author["id"],
+        "message": _SNIPPETS[seed % len(_SNIPPETS)],
+        "create_at": now_ms - (index + 1) * 60_000,
+        "update_at": now_ms - (index + 1) * 60_000,
+        "root_id": "",
+        "reply_count": 0,
+    }
+    if index % 2 == 0:
+        prefix, name, mime, suffix = _ATTACH_KINDS[(index // 2) % len(_ATTACH_KINDS)]
+        fid = f"{prefix}{seed:05d}{suffix}"
+        file = {"id": fid, "name": name, "mime_type": mime, "size": declared_size(fid)}
+        post["metadata"] = {"files": [file]}
+    return post
+
+
 @app.post("/api/v4/posts/ids")
 async def posts_ids(ids: list[str]) -> dict[str, Any]:
-    known = [pid for pid in ids if pid in _posts]
-    return {"order": known, "posts": {pid: _posts[pid] for pid in known}}
+    posts: dict[str, Any] = {}
+    for i, pid in enumerate(ids):
+        posts[pid] = _posts[pid] if pid in _posts else _fabricated_post(pid, i)
+    return {"order": list(ids), "posts": posts}
 
 
 @app.get("/api/v4/posts/{post_id}", response_model=None)
@@ -209,6 +262,16 @@ async def my_teams() -> list[dict[str, Any]]:
     return [_TEAM]
 
 
+@app.get("/api/v4/users/me/channels")
+async def my_channels() -> list[dict[str, Any]]:
+    """Every channel in one call - what the bulk channel-label lookup uses.
+
+    Without this route the card-content endpoint answers 502 and every card in
+    a fake-mm preview stays a skeleton.
+    """
+    return list(_CHANNELS)
+
+
 @app.post("/api/v4/users/{user_id}/preferences/delete")
 async def unsave(user_id: str, body: list[dict[str, Any]]) -> dict[str, bool]:
     for pref in body:
@@ -231,17 +294,33 @@ async def avatar(user_id: str) -> Response:
     return Response(content=_PNG, media_type="image/png")
 
 
+_RANGE_RE = re.compile(r"^bytes=(\d+)-(\d*)$")
+
+
 @app.get("/api/v4/files/{file_id}")
-async def file_one(file_id: str) -> Response:
+async def file_one(file_id: str, request: Request) -> Response:
     fixture = fixture_for(file_id)
     if fixture is None:
         return Response(status_code=404)
     content, content_type, filename = fixture
-    return Response(
-        content=content,
-        media_type=content_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
-    )
+    headers = {
+        "Content-Disposition": f'inline; filename="{filename}"',
+        "Accept-Ranges": "bytes",
+    }
+
+    # Honour Range like a real Mattermost does: video scrubbing depends on it,
+    # and so does the text preview, which asks for only the first few MB of a
+    # big file rather than the whole thing.
+    m = _RANGE_RE.match(request.headers.get("range", ""))
+    if m:
+        start = int(m.group(1))
+        end = min(int(m.group(2)), len(content) - 1) if m.group(2) else len(content) - 1
+        if start <= end:
+            body = content[start : end + 1]
+            headers["Content-Range"] = f"bytes {start}-{end}/{len(content)}"
+            return Response(content=body, status_code=206, media_type=content_type, headers=headers)
+
+    return Response(content=content, media_type=content_type, headers=headers)
 
 
 async def _dribble() -> None:

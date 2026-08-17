@@ -2,10 +2,10 @@
   Shared attachment-preview block, used by CardRow and QueuedRow. Images render
   as a thumbnail row (click -> parent lightbox via onOpenImages); non-image
   attachments render as a grid of file-cards whose click opens an in-page
-  preview (video/pdf) or the sandboxed HTML preview, else downloads. Each card
-  also has an explicit download button. The video/pdf/html previews are
-  self-contained here and Teleported to <body> so they escape any ancestor
-  transform/stacking context.
+  preview (video/pdf/text), the sandboxed HTML preview, else downloads. Each
+  card also has an explicit download button. The previews are self-contained
+  here and Teleported to the open modal (else <body>) so they escape any
+  ancestor transform/stacking context.
 -->
 <script lang="ts">
 import type { CardAttachment } from '../../types/api';
@@ -14,16 +14,23 @@ import type { LightboxImage } from '../../composables/useImageLightbox';
 export type { LightboxImage };
 export { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
 import { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
+import { textPreviewKind } from './textPreview';
 
-export type AttachmentKind = 'image' | 'video' | 'html' | 'pdf' | 'other';
+export type AttachmentKind = 'image' | 'video' | 'html' | 'pdf' | 'markdown' | 'text' | 'other';
 
 /** Icon per attachment kind. `image` is unreachable in practice - images go to
- *  the thumbnail row, never to the file-card grid - but the map stays total. */
+ *  the thumbnail row, never to the file-card grid - but the map stays total.
+ *
+ *  `text` gets the code-block glyph rather than a second document glyph: the
+ *  registry has no PDF-specific icon, so `file-text` stays with PDF, and what
+ *  clicking a text card opens really is a code view. */
 export const ATTACHMENT_ICON: Record<AttachmentKind, string> = {
   image: 'photo',
   video: 'play',
   html: 'code',
   pdf: 'file-text',
+  markdown: 'markdown',
+  text: 'code-block',
   other: 'file',
 };
 
@@ -33,7 +40,7 @@ export function attachmentKind(att: CardAttachment): AttachmentKind {
   if (mime.startsWith('video/')) return 'video';
   if (mime === 'text/html' || /\.html?$/i.test(att.name || '')) return 'html';
   if (att.kind === 'pdf' || mime === 'application/pdf') return 'pdf';
-  return 'other';
+  return textPreviewKind(att) ?? 'other';
 }
 </script>
 
@@ -45,6 +52,8 @@ import { formatFileSize } from '../cards/cardViewUtils';
 import ImageLightbox from '../cards/ImageLightbox.vue';
 import HtmlPreviewModal from './HtmlPreviewModal.vue';
 import PdfPreviewModal from './PdfPreviewModal.vue';
+import TextPreviewModal from './TextPreviewModal.vue';
+import { codeViewerLanguage } from './textPreview';
 
 const props = defineProps<{
   attachments?: CardAttachment[];
@@ -96,6 +105,8 @@ const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
   video: 'Video',
   html: 'HTML',
   pdf: 'PDF',
+  markdown: 'Markdown',
+  text: 'Tekst',
 };
 
 function fileTypeLabel(att: CardAttachment): string {
@@ -111,8 +122,18 @@ function downloadFile(att: CardAttachment) {
   a.remove();
 }
 
-type Viewer = { mode: 'video' | 'html' | 'pdf'; att: CardAttachment } | null;
+type Viewer = { mode: 'video' | 'html' | 'pdf' | 'text'; att: CardAttachment } | null;
 const viewer = ref<Viewer>(null);
+
+// Frozen at open time, not `overlayHost` directly: the text preview goes
+// through Modal.vue, which pushes its own window onto that stack - a live
+// binding would retarget the Teleport at the element it just mounted, i.e.
+// insert a node into itself.
+const teleportTarget = ref<HTMLElement | 'body'>('body');
+function openViewer(mode: NonNullable<Viewer>['mode'], att: CardAttachment) {
+  teleportTarget.value = overlayHost.value;
+  viewer.value = { mode, att };
+}
 function closeViewer() {
   viewer.value = null;
 }
@@ -120,13 +141,17 @@ function closeViewer() {
 function onCardClick(att: CardAttachment) {
   switch (attachmentKind(att)) {
     case 'video':
-      viewer.value = { mode: 'video', att };
+      openViewer('video', att);
       break;
     case 'html':
-      viewer.value = { mode: 'html', att };
+      openViewer('html', att);
       break;
     case 'pdf':
-      viewer.value = { mode: 'pdf', att };
+      openViewer('pdf', att);
+      break;
+    case 'markdown':
+    case 'text':
+      openViewer('text', att);
       break;
     default:
       downloadFile(att);
@@ -139,6 +164,8 @@ function cardActionHint(att: CardAttachment): string {
     case 'video':
       return `${name} afspelen`;
     case 'html':
+    case 'markdown':
+    case 'text':
       return `${name} previewen`;
     case 'pdf':
       return `${name} openen`;
@@ -254,7 +281,7 @@ function cardActionHint(att: CardAttachment): string {
       </span>
     </div>
 
-    <Teleport :to="overlayHost">
+    <Teleport :to="teleportTarget">
       <ImageLightbox
         v-if="viewer?.mode === 'video'"
         kind="video"
@@ -274,6 +301,16 @@ function cardActionHint(att: CardAttachment): string {
         :file-id="viewer.att.id"
         :account-id="accountId"
         :filename="viewer.att.name"
+        :on-close="closeViewer"
+      />
+      <TextPreviewModal
+        v-else-if="viewer?.mode === 'text'"
+        :file-id="viewer.att.id"
+        :account-id="accountId"
+        :filename="viewer.att.name"
+        :kind="attachmentKind(viewer.att) === 'markdown' ? 'markdown' : 'text'"
+        :language="codeViewerLanguage(viewer.att)"
+        :size="viewer.att.size"
         :on-close="closeViewer"
       />
     </Teleport>

@@ -2,11 +2,16 @@
   In-page PDF preview. PDFs are inline-safe (the backend serves them with
   Content-Disposition: inline) and the browser renders them in its own
   sandboxed PDF viewer, so no risk warning is needed - unlike HTML.
+
+  Chrome comes from Modal.vue, like every other dialog: same header geometry,
+  same close button, same width as the HTML and text previews. `height` is the
+  one thing this viewer sets itself - an iframe has no intrinsic height.
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed } from 'vue';
 
-import { useScrollLock } from '../../composables/useScrollLock';
+import Modal from '../Modal.vue';
+import PreviewHeader from './PreviewHeader.vue';
 
 const props = defineProps<{
   fileId: string;
@@ -14,9 +19,6 @@ const props = defineProps<{
   filename?: string;
   onClose: () => void;
 }>();
-
-type WindowEl = HTMLElement & { show?: () => void; updateComplete?: Promise<unknown> };
-const windowRef = ref<WindowEl | null>(null);
 
 // The trailing filename segment is what the browser's built-in PDF viewer
 // shows as its title (it ignores Content-Disposition there). Accepted
@@ -26,138 +28,67 @@ const inlineUrl = computed(
   () => `/api/mm/file/${props.fileId}/${namePart.value}?account_id=${props.accountId ?? ''}`,
 );
 const downloadUrl = computed(() => `${inlineUrl.value}&disposition=attachment`);
+const name = computed(() => props.filename || 'bijlage.pdf');
 
 function openInNewTab() {
   window.open(inlineUrl.value, '_blank', 'noopener,noreferrer');
 }
-
-useScrollLock();
-
-// Escape needs no handler of its own: this dialog opens on top of the card
-// modal's, and the browser closes only the topmost one.
-onMounted(async () => {
-  const el = windowRef.value;
-  if (!el) return;
-  await el.updateComplete;
-  el.show?.();
-});
 </script>
 
 <template>
-  <nldd-window
-    ref="windowRef"
-    accessible-label="PDF-voorvertoning"
-    width="min(1200px, 95vw)"
+  <Modal
+    size="lg"
     height="90vh"
+    :style="{
+      '--modal-body-padding': '0',
+      '--modal-header-block-end': 'var(--primitives-space-16)',
+    }"
+    :accessible-label="`PDF-voorvertoning ${name}`"
     @close="onClose"
   >
-    <div :class="$style.header">
-      <span :class="$style.filename">{{ filename || 'bijlage.pdf' }}</span>
-      <div :class="$style.actions">
-        <a
-          :href="downloadUrl"
-          download
-          :class="$style.barBtn"
-        >
-          <nldd-icon
-            name="download"
-            size="16"
-            aria-hidden="true"
+    <template #header>
+      <PreviewHeader :name="name">
+        <nldd-toolbar-item slot="end">
+          <nldd-button
+            variant="neutral-transparent"
+            start-icon="download"
+            text="Download"
+            :href="downloadUrl"
           />
-          <span>Download</span>
-        </a>
-        <button
-          type="button"
-          :class="$style.barBtn"
-          @click="openInNewTab"
-        >
-          <nldd-icon
-            name="external-link"
-            size="16"
-            aria-hidden="true"
+        </nldd-toolbar-item>
+        <nldd-toolbar-item slot="end">
+          <nldd-button
+            variant="neutral-transparent"
+            start-icon="external-link"
+            text="Nieuw tabblad"
+            @click="openInNewTab"
           />
-          <span>Nieuw tabblad</span>
-        </button>
-        <button
-          type="button"
-          :class="$style.iconBtn"
-          aria-label="Sluiten"
-          @click="onClose"
-        >
-          <nldd-icon
-            name="dismiss"
-            size="16"
-          />
-        </button>
-      </div>
-    </div>
+        </nldd-toolbar-item>
+      </PreviewHeader>
+    </template>
 
     <iframe
       :src="inlineUrl"
       :class="$style.frame"
       title="PDF-voorvertoning"
     />
-  </nldd-window>
+  </Modal>
 </template>
 
 <style module>
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-bottom: 1px solid var(--semantics-dividers-color);
-  flex: 0 0 auto;
-}
-.filename {
-  font-weight: var(--primitives-font-weight-body-bold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.actions {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  flex: 0 0 auto;
-}
+/* Only the frame needs CSS: an iframe has no intrinsic height, so it has to be
+   told to fill the modal's body. The chrome around it carries none.
 
-.iconBtn {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--primitives-corner-radius-xs);
-  border: none;
-  background: transparent;
-  color: var(--semantics-content-secondary-color);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.barBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 12px;
-  border-radius: var(--primitives-corner-radius-xs);
-  border: none;
-  background: transparent;
-  color: var(--semantics-content-secondary-color);
-  font: inherit;
-  text-decoration: none;
-}
-.iconBtn:hover,
-.barBtn:hover {
-  background: var(--semantics-surfaces-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
+   `display: block` is load-bearing: an iframe is an inline replaced element, so
+   its line box adds descender space below it. Measured with height:100% in the
+   modal's scroll region: scrollHeight 628 against clientHeight 621, and
+   scrolling those 7px reveals a strip of the modal surface under the document -
+   a light line in dark mode, where the surface is lighter than a dark report. */
 .frame {
+  display: block;
   border: 0;
   width: 100%;
-  flex: 1 1 auto;
-  min-height: 0;
+  height: 100%;
   background: var(--semantics-surfaces-tinted-background-color);
 }
 </style>

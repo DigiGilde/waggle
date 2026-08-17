@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import AttachmentPreview, { MAX_VISIBLE_ATTACHMENTS, attachmentKind } from './AttachmentPreview.vue';
@@ -155,6 +155,18 @@ describe('attachmentKind classification', () => {
     expect(attachmentKind({ id: '5', name: 'p.png', mime_type: 'image/png' })).toBe('image');
     expect(attachmentKind({ id: '6', name: 'z.zip', mime_type: 'application/zip' })).toBe('other');
   });
+
+  it('splits text attachments into markdown and plain text', () => {
+    expect(attachmentKind({ id: '7', name: 'notulen.md', mime_type: 'text/markdown' })).toBe(
+      'markdown',
+    );
+    expect(attachmentKind({ id: '8', name: 'export.csv', mime_type: 'text/csv' })).toBe('text');
+    // Size does not change the kind - the preview itself asks before loading a
+    // big file, so a text card promises the same thing at every size.
+    expect(
+      attachmentKind({ id: '9', name: 'huge.log', mime_type: 'text/plain', size: 9_000_000 }),
+    ).toBe('text');
+  });
 });
 
 describe('AttachmentPreview - file cards', () => {
@@ -204,6 +216,35 @@ describe('AttachmentPreview - file cards', () => {
     // The risk warning only appears for the unsafe "new tab" path.
     expect(document.body.textContent).not.toContain('Buiten de beveiligde sandbox');
     wrapper.unmount();
+  });
+
+  it('markdown card click opens the text preview instead of downloading', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          text: () => Promise.resolve('# Notulen\n'),
+        } as Response),
+      ),
+    );
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [{ id: 'm1', name: 'notulen.md', mime_type: 'text/markdown' }],
+        accountId: 'a1',
+      },
+      attachTo: document.body,
+    });
+    expect(wrapper.text()).toContain('Markdown');
+    await wrapper.find('button').trigger('click');
+    await flushPromises();
+    expect(document.querySelector('.wg-prose')?.textContent).toContain('Notulen');
+    // No iframe: text is fetched as a string and never becomes a document.
+    expect(document.querySelector('iframe')).toBeNull();
+    wrapper.unmount();
+    vi.unstubAllGlobals();
   });
 });
 

@@ -23,8 +23,15 @@ describe('PdfPreviewModal', () => {
     expect(src).toContain('/notulen%20overleg.pdf');
   });
 
+  // The name rides an attribute on nldd-toolbar-title now, not a text node, so
+  // the stub element renders nothing to read.
   it('shows the real filename in the header', () => {
     const w = mountModal();
-    expect(w.text()).toContain('notulen overleg.pdf');
+    expect(w.find('nldd-toolbar-title').attributes('text')).toBe('notulen overleg.pdf');
+  });
+
+  it('names the dialog after the file', () => {
+    const w = mountModal();
+    expect(w.find('nldd-window').attributes('accessible-label')).toContain('notulen overleg.pdf');
   });
 });
