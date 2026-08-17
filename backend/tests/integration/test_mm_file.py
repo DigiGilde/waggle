@@ -413,9 +413,12 @@ async def test_mm_avatar_passes_png(logged_in_client, session, user_id, monkeypa
     assert r.content == b"\x89PNG\r\n\x1a\n"
 
 
-async def test_mm_avatar_replaces_svg_with_placeholder(
+async def test_mm_avatar_refuses_an_svg_rather_than_serving_it(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
+    """Mattermost sets image/png unconditionally on this route, so a different
+    type means something else answered. Never pass the bytes on - an SVG can
+    carry script - and never dress it up as a working avatar either."""
     acct = await _seed_mm_account(session, user_id)
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -428,9 +431,5 @@ async def test_mm_avatar_replaces_svg_with_placeholder(
     _patch_upstream(monkeypatch, handler)
 
     r = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
-    assert r.status_code == 200
-    assert r.headers["content-type"] == "image/png"
-    # Short cache for placeholder so the browser retries soon.
-    assert "max-age=60" in r.headers["cache-control"]
-    # Content is the transparent PNG, not the SVG bytes we returned.
-    assert r.content.startswith(b"\x89PNG")
+    assert r.status_code == 502
+    assert b"<svg" not in r.content

@@ -29,13 +29,15 @@ _AVATAR_CACHE_SECONDS = 86400
 # MM file ids are immutable so staleness is no concern; the hour is a privacy
 # ceiling (shared-workstation disk cache), not a freshness one.
 _FILE_CACHE_SECONDS = 3600
-_PLACEHOLDER_AVATAR_CACHE_SECONDS = 60
 # Custom emoji change rarely (user-confirmed); a long private cache is fine.
 _EMOJI_CACHE_SECONDS = 604800  # 7 days
+# The placeholder is the exception: short, so a fixed emoji appears soon.
+_EMOJI_PLACEHOLDER_CACHE_SECONDS = 60
 _EMOJI_NAME_RE = re.compile(r"^[A-Za-z0-9_+-]{1,64}$")
 
-# 1x1 transparent PNG, used as a placeholder when an avatar response has an
-# unsupported content-type.
+# 1x1 transparent PNG, for an emoji whose bytes are not a raster image. An
+# invisible emoji beats an error in running text - it has no initials to fall
+# back to, unlike an avatar, which is why the avatar route refuses instead.
 _TRANSPARENT_PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
     "890000000d49444154789c63000100000005000100"
@@ -214,12 +216,13 @@ async def mm_avatar(
     pass the `avatar_version` that came with the user and the browser will
     refetch when the picture changes; it is never forwarded upstream.
 
-    Answers the image bytes with a private one-day cache, or a transparent
-    1x1 PNG with a one-minute cache when the user has no usable picture, so a
-    client never has to handle a 404 for a missing avatar.
+    Answers the image bytes with a private one-day cache. A user without a
+    picture needs no handling here: Mattermost generates an initials avatar for
+    them (`GetDefaultProfileImage`), so the reply is a normal PNG.
 
     400 on a malformed id, 401 when the linked token no longer works, 404 when
-    Mattermost does not know the user.
+    Mattermost does not know the user, 502 when Mattermost fails or answers with
+    something that is not an image.
     """
     # Restrict user_id to alphanumerics to prevent URL injection upstream.
     if not user_id.isalnum() or len(user_id) > 32:
@@ -261,15 +264,12 @@ async def mm_avatar(
 
     content_type = r.headers.get("content-type", "image/png").split(";")[0].strip().lower()
     if content_type not in _RASTER_IMAGE_MIMES:
-        # Placeholder PNG instead of 404 so the UI never shows a broken-image
-        # icon. Short cache so a real avatar appears soon after upload.
-        return Response(
-            content=_TRANSPARENT_PNG,
-            media_type="image/png",
-            headers={
-                "Cache-Control": f"public, max-age={_PLACEHOLDER_AVATAR_CACHE_SECONDS}",
-            },
-        )
+        # api4/user.go sets image/png unconditionally on this route, so anything
+        # else means something between us and Mattermost answered - an SSO wall,
+        # a gateway page. Treated as a failing server for the same reason a
+        # transport error is: it is in front of every avatar, not this one.
+        _remember_server_failure(base_url)
+        raise HTTPException(status_code=502, detail="mattermost error")
 
     return Response(
         content=r.content,
@@ -464,7 +464,7 @@ async def mm_custom_emoji(
         return Response(
             content=_TRANSPARENT_PNG,
             media_type="image/png",
-            headers={"Cache-Control": f"public, max-age={_PLACEHOLDER_AVATAR_CACHE_SECONDS}"},
+            headers={"Cache-Control": f"public, max-age={_EMOJI_PLACEHOLDER_CACHE_SECONDS}"},
         )
     return Response(
         content=img.content,

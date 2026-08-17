@@ -627,18 +627,19 @@ async def test_avatar_user_not_found_returns_404(
     assert r.status_code == 404
 
 
-async def test_avatar_non_image_content_returns_placeholder(
+async def test_avatar_non_image_content_is_refused(
     logged_in_client, session, user_id, monkeypatch
 ) -> None:
+    """Mattermost always answers image/png here, so a non-image 200 came from
+    something in front of it. 502 rather than a placeholder: nldd-avatar then
+    shows initials, and the event is visible in the log."""
     acc = await _add_account(session, user_id)
     await session.commit()
 
     _patch_mm_http(monkeypatch, _avatar_transport(200, b"<html>", content_type="text/html"))
     r = await logged_in_client.get(f"/api/mm/avatar/abc123?account_id={acc.id}")
-    assert r.status_code == 200
-    assert r.headers["content-type"] == "image/png"
-    # Placeholder cache window is short.
-    assert "max-age=60" in r.headers["cache-control"]
+    assert r.status_code == 502
+    assert b"<html>" not in r.content
 
 
 async def test_avatar_image_jpeg_returned_as_is(

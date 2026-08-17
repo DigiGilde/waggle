@@ -825,12 +825,13 @@ export interface paths {
          *     pass the `avatar_version` that came with the user and the browser will
          *     refetch when the picture changes; it is never forwarded upstream.
          *
-         *     Answers the image bytes with a private one-day cache, or a transparent
-         *     1x1 PNG with a one-minute cache when the user has no usable picture, so a
-         *     client never has to handle a 404 for a missing avatar.
+         *     Answers the image bytes with a private one-day cache. A user without a
+         *     picture needs no handling here: Mattermost generates an initials avatar for
+         *     them (`GetDefaultProfileImage`), so the reply is a normal PNG.
          *
          *     400 on a malformed id, 401 when the linked token no longer works, 404 when
-         *     Mattermost does not know the user.
+         *     Mattermost does not know the user, 502 when Mattermost fails or answers with
+         *     something that is not an image.
          */
         get: operations["mm_avatar_api_mm_avatar__user_id__get"];
         put?: never;

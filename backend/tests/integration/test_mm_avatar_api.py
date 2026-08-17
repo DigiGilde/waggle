@@ -329,6 +329,37 @@ async def test_avatar_gives_a_decorative_image_a_short_timeout(
     assert seen == [3.0]
 
 
+async def test_avatar_returns_502_when_something_other_than_mattermost_answers(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A 200 carrying HTML is an SSO wall or a gateway page, not an avatar:
+    Mattermost's own handler sets image/png unconditionally. Answering 502 gets
+    the reader initials from nldd-avatar and puts the event in the log, where a
+    placeholder image and a 200 left nothing to find.
+    """
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(
+            200,
+            content=b"<html>Please sign in</html>",
+            headers={"content-type": "text/html"},
+        )
+
+    _patch_upstream(monkeypatch, handler)
+
+    first = await logged_in_client.get(f"/api/mm/avatar/u1?account_id={acct.id}")
+    assert first.status_code == 502
+    assert b"sign in" not in first.content
+
+    # The wall is in front of the whole server, so the next author costs nothing.
+    second = await logged_in_client.get(f"/api/mm/avatar/u2?account_id={acct.id}")
+    assert second.status_code == 502
+    assert len(calls) == 1, f"expected one upstream call, got {calls}"
+
+
 # ---------------------------------------------------------------------------
 # Negative cache: one failing server must not cost one call per author
 # ---------------------------------------------------------------------------

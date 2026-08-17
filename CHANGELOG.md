@@ -65,6 +65,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The dev seed writes refs-only cards, like production does; body, author and
   attachments come from the dev Mattermost mock. It had kept writing a snapshot
   nothing reads, which showed as one repeated message on every preview card.
+- An avatar reply that is not an image is refused instead of quietly replaced by
+  a transparent pixel. Mattermost always answers `image/png` here, so anything
+  else came from something in front of it - an SSO wall, a gateway page - and
+  that used to be invisible: a 200, cached for a minute, showing an empty circle
+  where initials belong. Custom emoji keep the placeholder; running text has no
+  initials to fall back to.
 
 ### Replying in the thread or in the channel
 
