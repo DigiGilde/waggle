@@ -217,6 +217,15 @@ function renderCard(sectionCards: Card[]) {
     <div :class="['page-column', $style.body]" ref="bodyRef">
       <CardContentError :content="content" />
 
+      <!-- The 1000ms hold and the dimming, inert backdrop are the component's own
+           defaults, so no timer here. `|| undefined` because NLDD reads booleans
+           with hasAttribute, for which the string "false" is true. -->
+      <nldd-activity-indicator
+        :complete="!content.isLoading || undefined"
+        text="Berichten laden"
+      >
+      <div :class="$style.sections">
+
       <!-- Always-first: problems section -->
       <template v-for="sectionDef in config.sections" :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind">
         <template v-if="sectionDef.kind === 'problems'">
@@ -262,12 +271,22 @@ function renderCard(sectionCards: Card[]) {
         :text="config.emptyState.text"
         :supporting-text="config.emptyState.supportingText"
       />
+      </div>
+      </nldd-activity-indicator>
     </div>
   </div>
 </template>
 
 <style module>
 .view {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+/* Carries .body's column layout, because the activity indicator now sits
+   between the two. */
+.sections {
   display: flex;
   flex-direction: column;
   flex: 1;

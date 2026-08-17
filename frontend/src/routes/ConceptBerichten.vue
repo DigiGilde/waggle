@@ -66,6 +66,7 @@ interface DraftRow {
   targetLabel: string;
   sd: MattermostSourceData | null;
   content: CardContent | null;
+  contentMissing: boolean;
   server: ServerCrumb | null;
   author: string | null;
   originalHtml: string | null;
@@ -100,6 +101,7 @@ const rows = computed<DraftRow[]>(() =>
       targetLabel: isNewMessage ? targetLabelFor(draft) : '',
       sd,
       content,
+      contentMissing: card ? cardContent.value.isMissing(card.id) : false,
       server: card ? serverCrumbFor(accounts.data.value?.accounts ?? [], card) : null,
       // For DMs the breadcrumb already reads "@username"; an author chip
       // would repeat it.
@@ -193,6 +195,7 @@ function discardRow(r: DraftRow): void {
             <MmSourceBreadcrumb
               :sd="r.sd"
               :content="r.content"
+              :missing="r.contentMissing"
               :scheme="scheme"
               :server="r.server?.label"
               :server-url="r.server?.url"

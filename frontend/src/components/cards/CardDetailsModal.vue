@@ -339,6 +339,7 @@ watch(
         <MmSourceBreadcrumb
           :sd="sd"
           :content="content"
+          :missing="contentMissing"
           :scheme="scheme"
           :server="serverBadge?.label"
           :server-url="serverBadge?.url"

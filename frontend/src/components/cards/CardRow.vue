@@ -74,6 +74,10 @@ const meta = useMmSourceMeta(() => props.card, () => scheme.value, () => props.c
 const sd = computed(() => meta.value.sd);
 const cardContent = computed(() => meta.value.content);
 const message = computed(() => cardContent.value?.message ?? '');
+
+// A tombstone is resolved, not loading: its content is never coming, so it
+// keeps its labels and its actions.
+const contentLoading = computed(() => !cardContent.value && !meta.value.isMissing);
 const mentions = useMessageMentions({
   cardId: () => props.card.id,
   channelId: () => sd.value.channel_id,
@@ -131,7 +135,7 @@ const buckets = computed((): CardRowBuckets => ({
 // ---------------------------------------------------------------------------
 
 const showBubbledUpPill = computed(() => {
-  if (props.config.statusPills !== 'inbox') return false;
+  if (props.config.statusPills !== 'inbox' || contentLoading.value) return false;
   if (!props.card.bubble_up_at) return false;
   const bubbledAt = new Date(props.card.bubble_up_at).getTime();
   if (bubbledAt > Date.now()) return false;
@@ -449,6 +453,7 @@ const isDimmed = computed(() => {
     :aria-label="ariaLabel"
     :aria-posinset="posInSet"
     :aria-setsize="setSize"
+    :aria-busy="contentLoading ? 'true' : undefined"
     @click="handleRowClick"
     @keydown="onRowKey"
     @focusin="onCardFocusIn"
@@ -463,6 +468,7 @@ const isDimmed = computed(() => {
           <MmSourceBreadcrumb
             :sd="sd"
             :content="cardContent"
+            :missing="meta.isMissing"
             :scheme="scheme"
             :server="serverBadge?.label"
             :server-url="serverBadge?.url"
@@ -471,7 +477,7 @@ const isDimmed = computed(() => {
 
         <nldd-tag v-if="showBubbledUpPill" color="accent" size="sm" text="Bubbled up" />
         <nldd-tooltip
-          v-if="subKind === 'bubble' && card.bubble_up_at"
+          v-if="!contentLoading && subKind === 'bubble' && card.bubble_up_at"
           :text="new Date(card.bubble_up_at).toLocaleString()"
         >
           <nldd-tag
@@ -490,7 +496,10 @@ const isDimmed = computed(() => {
           placement="auto"
           @close="emit('actionsHintClose', $event)"
         >
-        <div :class="$style.cardActions" :inert="isDemo">
+        <div
+          :class="[$style.cardActions, contentLoading && $style.actionsHidden]"
+          :inert="isDemo || contentLoading"
+        >
           <template v-for="action in config.quickActions" :key="action.key">
             <nldd-icon-button
               v-if="action.show(buildCtx())"
@@ -533,7 +542,16 @@ const isDimmed = computed(() => {
           <span :class="$style.author">{{ meta.author }}</span>
           <span :class="$style.separator" aria-hidden="true">·</span>
         </template>
-        <span :class="$style.muted">{{ formatRelative(meta.postedAt ?? card.updated_at) }}</span>
+        <template v-if="contentLoading">
+          <span :class="[$style.skeleton, $style.skeletonAvatar]" data-testid="skeleton" />
+          <span :class="[$style.skeleton, $style.skeletonAuthor]" data-testid="skeleton" />
+          <span :class="[$style.skeleton, $style.skeletonDate]" data-testid="skeleton" />
+        </template>
+        <!-- The timestamp is the post's, so it waits for the post. -->
+        <span
+          v-else-if="!contentLoading"
+          :class="$style.muted"
+        >{{ formatRelative(meta.postedAt ?? card.updated_at) }}</span>
       </div>
 
       <p v-if="meta.isMissing" :class="$style.tombstone">
@@ -546,7 +564,13 @@ const isDimmed = computed(() => {
         v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
         @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
       />
-      <p v-else :class="$style.loadingBody">Bericht laden...</p>
+      <div
+        v-else-if="contentLoading"
+        :class="$style.skeletonBody"
+      >
+        <span :class="[$style.skeleton, $style.skeletonLine]" data-testid="skeleton" />
+        <span :class="[$style.skeleton, $style.skeletonLineShort]" data-testid="skeleton" />
+      </div>
 
       <AttachmentPreview
         :attachments="cardContent?.attachments"
@@ -602,6 +626,7 @@ const isDimmed = computed(() => {
           <MmSourceBreadcrumb
             :sd="meta.sd"
             :content="cardContent"
+            :missing="meta.isMissing"
             :scheme="scheme"
             :server="serverBadge?.label"
             :server-url="serverBadge?.url"
@@ -614,7 +639,10 @@ const isDimmed = computed(() => {
           placement="auto"
           @close="emit('actionsHintClose', $event)"
         >
-        <div :class="$style.rowActions">
+        <div
+          :class="[$style.rowActions, contentLoading && $style.actionsHidden]"
+          :inert="contentLoading"
+        >
           <template v-for="action in config.quickActions" :key="action.key">
             <nldd-icon-button
               v-if="action.show(buildCtx())"
@@ -657,7 +685,15 @@ const isDimmed = computed(() => {
           <span v-if="meta.author" :class="$style.rowAuthor">{{ meta.author }}</span>
           <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
         </template>
-        <span :class="$style.rowDate">
+        <template v-if="contentLoading">
+          <span :class="[$style.skeleton, $style.skeletonAvatar]" data-testid="skeleton" />
+          <span :class="[$style.skeleton, $style.skeletonAuthor]" data-testid="skeleton" />
+          <span :class="[$style.skeleton, $style.skeletonDate]" data-testid="skeleton" />
+        </template>
+        <span
+          v-else
+          :class="$style.rowDate"
+        >
           <template v-if="isBubbled && card.bubble_up_at">
             <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
           </template>
@@ -676,7 +712,13 @@ const isDimmed = computed(() => {
         :class="[$style.rowBody, $style.rowBodyMarkdown, 'wg-prose', 'wg-prose-clamped', expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
         v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
       />
-      <p v-else :class="$style.loadingBody">Bericht laden...</p>
+      <div
+        v-else-if="contentLoading"
+        :class="$style.skeletonBody"
+      >
+        <span :class="[$style.skeleton, $style.skeletonLine]" data-testid="skeleton" />
+        <span :class="[$style.skeleton, $style.skeletonLineShort]" data-testid="skeleton" />
+      </div>
 
       <button
         v-if="cardContent && (clamped || expanded)"
@@ -827,12 +869,36 @@ const isDimmed = computed(() => {
 /* The two content-less bodies. Both hold roughly the height of a short message
    so a list does not jump as the content lands one row at a time. */
 .tombstone,
-.loadingBody {
-  margin: 0;
-  min-height: 3em;
-  color: var(--semantics-content-secondary-color);
-  font-style: italic;
+/* Static, no shimmer: NLDD's design guidelines rule animation out here. The
+   "this is taking long" signal is nldd-activity-indicator over the list, not
+   movement in the placeholder. */
+.skeleton {
+  display: inline-block;
+  border-radius: var(--semantics-controls-xs-corner-radius);
+  background: var(--semantics-dividers-color);
 }
+
+.skeletonAvatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+}
+.skeletonAuthor { width: 7rem; height: 0.8em; }
+.skeletonDate { width: 4.5rem; height: 0.8em; }
+
+/* No min-height: the bars set it, so a short message shifts the row least. */
+.skeletonBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--primitives-space-8);
+  margin: 0;
+}
+.skeletonLine { width: 100%; height: 0.8em; }
+.skeletonLineShort { width: 60%; height: 0.8em; }
+
+/* Not removed but hidden: visibility keeps the box and drops the buttons from
+   the tab order, so the actions appearing is not a second reflow. */
+.actionsHidden { visibility: hidden; }
 
 @media (max-width: 700px) {
   .separator { display: none; }

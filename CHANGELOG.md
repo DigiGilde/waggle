@@ -19,6 +19,21 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Fixed: an expired Mattermost token surfaced as a server error rather than a
   token problem when it expired during team lookup.
 
+### A loading card reads as a skeleton
+
+- A card that is still loading now shows static placeholder bars for the
+  breadcrumb, avatar, author, timestamp and message instead of a half-filled
+  card. The quick actions and the status tags ("Bubbled up", "Verschijnt over
+  ...") wait for the message too, so nothing appears around content that is not
+  there yet.
+- Takes it longer than a second, an activity indicator covers the list and dims
+  it, to say it is slower than expected. Both follow NLDD's loading guidelines,
+  which rule out a shimmer animation.
+- The breadcrumb no longer shows the channel slug while the content loads, and
+  the timestamp no longer falls back to the date Waggle last touched the card -
+  a date the message never had, in the format a real one uses. Both stay as a
+  last resort for a card whose post is gone from Mattermost.
+
 ### Under the hood
 
 - The dev Mattermost mock can pretend every call has a round-trip latency

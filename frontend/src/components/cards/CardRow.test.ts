@@ -278,11 +278,75 @@ describe('CardRow content states', () => {
     expect(wrapper.text()).not.toContain('Bericht laden');
   });
 
-  it('shows a placeholder body, and no author, while the content is loading', () => {
+  it('shows skeleton placeholders, and no author, while the content is loading', () => {
     const wrapper = mountWith(undefined);
-    expect(wrapper.text()).toContain('Bericht laden');
+    expect(wrapper.findAll('[data-testid="skeleton"]').length).toBeGreaterThan(0);
     expect(wrapper.text()).not.toContain('Sam Example');
     expect(wrapper.find('nldd-avatar').exists()).toBe(false);
+  });
+
+  // Guards the old fallback to card.updated_at: a date the message never had.
+  it('shows no timestamp while the content is loading', () => {
+    const loading = mountWith(undefined);
+    const loaded = mountWith(makeContent({}));
+    expect(loaded.text()).toMatch(/\d|gisteren|vandaag|net/i);
+    expect(loading.text()).toBe('');
+  });
+
+  it('marks a loading row aria-busy and a loaded one not', () => {
+    // The row's root is the Hint wrapper, so aria-busy sits on the card itself.
+    expect(mountWith(undefined).find('[data-card-id]').attributes('aria-busy')).toBe('true');
+    expect(
+      mountWith(makeContent({})).find('[data-card-id]').attributes('aria-busy'),
+    ).toBeUndefined();
+  });
+
+  // Hidden rather than removed, so the buttons arriving is not a second reflow.
+  it('holds the quick actions inert while the content is loading', () => {
+    const wrapper = mountWith(undefined);
+    const bar = wrapper.find('[inert]');
+    expect(bar.exists()).toBe(true);
+    expect(bar.findAll('nldd-icon-button').length).toBeGreaterThan(0);
+  });
+
+  it('releases the quick actions once the content is in', () => {
+    const wrapper = mountWith(makeContent({}));
+    expect(wrapper.find('[inert]').exists()).toBe(false);
+    expect(wrapper.findAll('nldd-icon-button').length).toBeGreaterThan(0);
+  });
+
+  // Status pills describe the card, not the message, so they are correct while it
+  // loads - but they are chrome around content that is not there yet.
+  it('holds the bubble pills back until the content is in', async () => {
+    const card = makeCard(makeSourceData());
+    card.bubble_up_at = '2026-04-27T00:00:00Z';
+    const mount_ = (content: CardContent | undefined) => mount(CardRow, {
+      props: {
+        card, config: inboxCardRowConfig, content: makeLookup({ content }),
+        onOpen: () => {}, subKind: 'bubble' as const,
+      },
+    });
+    expect(mount_(undefined).findAll('nldd-tag')).toHaveLength(0);
+    expect(mount_(makeContent({})).findAll('nldd-tag').length).toBeGreaterThan(0);
+  });
+
+  it('holds the reading-list bubble date back until the content is in', () => {
+    const card = makeCard(makeSourceData());
+    card.is_bubbled = true;
+    card.bubble_up_at = '2026-04-27T00:00:00Z';
+    const wrapper = mount(CardRow, {
+      props: {
+        card, config: readingListCardRowConfig, content: makeLookup({ content: undefined }),
+        onOpen: () => {},
+      },
+    });
+    expect(wrapper.text()).toBe('');
+  });
+
+  it('shows no skeleton on a tombstone - it is resolved, not loading', () => {
+    const wrapper = mountWith(null);
+    expect(wrapper.findAll('[data-testid="skeleton"]').length).toBe(0);
+    expect(wrapper.find('[data-card-id]').attributes('aria-busy')).toBeUndefined();
   });
 
   it('tombstones a card whose post is gone from Mattermost', () => {

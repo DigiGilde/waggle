@@ -7,14 +7,20 @@ import type { CardContent, MattermostSourceData } from '../../types/api';
 
 // The card carries the routing refs (channel name, permalink, thread); the
 // labels - channel display name, team, DM partner - arrive with the content
-// query, so the crumb falls back to the channel_name slug until it does.
+// query. `missing` says the post is gone, so no content is ever coming.
 const props = defineProps<{
   sd: MattermostSourceData;
   content?: CardContent | null;
   scheme: MmScheme;
   server?: string | null;
   serverUrl?: string | null;
+  missing?: boolean;
 }>();
+
+// The channel_name slug is Mattermost's URL name, not a name it displays: a last
+// resort for a channel that resolved unlabelled, never a stand-in for one still
+// loading.
+const resolved = computed(() => !!props.content || props.missing === true);
 
 const channelLabel = computed(() => props.content?.channel_display_name || props.sd.channel_name);
 const teamName = computed(() => props.content?.team_name || '');
@@ -98,7 +104,12 @@ onBeforeUnmount(removeListeners);
 </script>
 
 <template>
-  <template v-if="isDm">
+  <span
+    v-if="!resolved"
+    :class="$style.skeletonCrumb"
+    data-testid="skeleton"
+  />
+  <template v-else-if="isDm">
     {{ `@${content?.author_username ?? ''}` }}
   </template>
   <template v-else>
@@ -220,6 +231,22 @@ onBeforeUnmount(removeListeners);
 </template>
 
 <style module>
+/* Must shrink the way .channel does: the crumb's flex parent sizes to its
+   content, so a fixed width pushes the card into horizontal overflow on a narrow
+   screen. Static, no shimmer - see CardRow. */
+.skeletonCrumb {
+  display: inline-block;
+  width: min(11rem, 45vw);
+  height: 0.8em;
+  vertical-align: middle;
+  border-radius: var(--semantics-controls-xs-corner-radius);
+  background: var(--semantics-dividers-color);
+}
+
+@media (max-width: 700px) {
+  .skeletonCrumb { width: min(7rem, 28vw); }
+}
+
 .sourceLink {
   color: var(--semantics-content-secondary-color);
   text-decoration: none;

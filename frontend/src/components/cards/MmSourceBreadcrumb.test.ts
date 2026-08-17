@@ -112,15 +112,43 @@ describe('MmSourceBreadcrumb', () => {
     expect(wrapper.text()).not.toContain('~general');
   });
 
-  // The card knows its channel slug before the content query answers, so the
-  // crumb is never blank while a list loads.
-  it('shows the channel from the card refs while the content is still loading', () => {
+  // The slug is a label of last resort, never a loading placeholder.
+  it('renders a placeholder, and no label, while the content is still loading', () => {
     const wrapper = mount(MmSourceBreadcrumb, {
       props: { sd: mkSd({ channel_name: 'general' }), content: null, scheme: 'https' },
     });
-    expect(wrapper.text()).toContain('general');
-    expect(wrapper.text()).not.toContain('~general');
+    expect(wrapper.text()).toBe('');
+    expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(true);
     expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
+  });
+
+  it('renders no crumb for a loading card even when the server is known', () => {
+    const wrapper = mount(MmSourceBreadcrumb, {
+      props: {
+        sd: mkSd({ channel_name: 'general', thread_root_id: 'root-1' }),
+        content: null,
+        scheme: 'https',
+        server: 'Server A',
+        serverUrl: 'https://a.example.com',
+      },
+    });
+    expect(wrapper.text()).toBe('');
+    expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(true);
+  });
+
+  // A card whose post is gone never gets content, so "no content" alone cannot
+  // mean "still loading" - the tombstone would lose its channel context.
+  it('shows the slug for a card whose post no longer exists', () => {
+    const wrapper = mount(MmSourceBreadcrumb, {
+      props: {
+        sd: mkSd({ channel_name: 'general' }),
+        content: null,
+        missing: true,
+        scheme: 'https',
+      },
+    });
+    expect(wrapper.text()).toContain('general');
+    expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(false);
   });
 
   // Narrow-screen collapse: the leading levels (server, team) move behind a
