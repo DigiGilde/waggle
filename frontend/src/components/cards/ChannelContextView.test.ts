@@ -370,6 +370,34 @@ describe('ChannelContextView', () => {
     expect(w.find('nldd-activity-indicator').classes().join(' ')).toContain('loader');
   });
 
+  // The modal hides its own copy of the message on this signal, so a panel that
+  // says "yes" too early blanks the message the reader came for.
+  it('reports that it carries the saved message only once it has rows', () => {
+    q.pages = null;
+    q.isLoading = true;
+    const w = mountView();
+    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([false]);
+  });
+
+  it('reports that it carries the saved message when the window has landed', () => {
+    const w = mountView();
+    expect(messageRows(w).length).toBeGreaterThan(0);
+    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([true]);
+  });
+
+  it('takes the report back when it unmounts', async () => {
+    const w = mountView();
+    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([true]);
+    w.unmount();
+    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([false]);
+  });
+
+  it('keeps reporting false on a window that came back empty', () => {
+    q.pages = [page({ messages: [] })];
+    const w = mountView();
+    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([false]);
+  });
+
   it('reads an empty window as empty, not as a failure', () => {
     q.pages = [page({ messages: [] })];
     const w = mountView();

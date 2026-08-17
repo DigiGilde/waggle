@@ -50,6 +50,13 @@ const props = defineProps<{
   demo?: { channel: ThreadMessage[]; thread: NestableThread };
 }>();
 
+const emit = defineEmits<{
+  /** Whether the panel draws the saved message itself. Until it does, the
+   *  caller must keep its own copy: a window that is loading, empty or failed
+   *  leaves the reader with nothing. */
+  showsSavedMessage: [boolean];
+}>();
+
 const threadMode = computed(() => props.mode === 'thread');
 // Both queries are switched on at mount and stay that way, so the decision is
 // read once here rather than tracked.
@@ -140,6 +147,14 @@ const timeline = computed<NestedTimeline>(() => {
   return nestThreadInChannel(messages.value, thread.value, options);
 });
 const rows = computed(() => timelineRows(timeline.value));
+
+// The saved post is one of the rows, framed - so only once there are rows.
+watch(
+  () => rows.value.some((row) => row.msg.is_saved),
+  (shows) => emit('showsSavedMessage', shows),
+  { immediate: true },
+);
+onUnmounted(() => emit('showsSavedMessage', false));
 
 // A retry counts too: the query keeps its error while it refetches, so without
 // this the row would read "Opnieuw proberen" for the whole backoff.

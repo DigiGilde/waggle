@@ -218,6 +218,8 @@ const threadAvailable = computed(() => !demo.value && (isReply.value || hasRepli
 const contextAvailable = computed(() => demo.value || Boolean(sd.value.channel_id));
 const threadOpen = ref(false);
 const contextOpen = ref(false);
+// Set by whichever panel is open, once it actually draws the saved message.
+const panelShowsMessage = ref(false);
 
 // One panel at a time: both render the saved message, so together they would
 // show it twice.
@@ -358,9 +360,10 @@ watch(
     </template>
 
     <div :class="$style.body">
-      <!-- Mattermost message details -->
+      <!-- Tied to the message below it: an open panel draws its own author
+           line, and this one would strand a name above someone else's rows. -->
       <div
-        v-if="content"
+        v-if="content && !panelShowsMessage"
         :class="$style.meta"
       >
         <nldd-avatar
@@ -380,31 +383,9 @@ watch(
         <span :class="$style.muted">{{ formattedDate }}</span>
       </div>
 
-      <!-- Surrounding channel messages, with this card's thread folded in place -->
-      <ChannelContextView
-        v-if="contextOpen"
-        :card-id="card.id"
-        :account-id="card.account_id"
-        :channel-id="sd.channel_id"
-        :permalink="sd.permalink"
-        :scheme="scheme"
-        :has-thread="threadAvailable"
-        :demo="demoTimeline"
-      />
-
-      <!-- The thread on its own, without the channel around it -->
-      <ChannelContextView
-        v-if="threadOpen"
-        mode="thread"
-        :card-id="card.id"
-        :account-id="card.account_id"
-        :channel-id="sd.channel_id"
-        :permalink="sd.permalink"
-        :scheme="scheme"
-      />
-
-      <!-- Message + attachments when neither panel is open -->
-      <template v-if="!contextOpen && !threadOpen">
+      <!-- Until an open panel draws the message itself. One that is loading,
+           empty or failed does not, and hiding it then leaves nothing to read. -->
+      <template v-if="!panelShowsMessage">
         <CardContentError :content="contentLookup" />
         <p
           v-if="contentMissing"
@@ -465,6 +446,31 @@ watch(
           />
         </div>
       </template>
+
+      <!-- Surrounding channel messages, with this card's thread folded in place -->
+      <ChannelContextView
+        v-if="contextOpen"
+        :card-id="card.id"
+        :account-id="card.account_id"
+        :channel-id="sd.channel_id"
+        :permalink="sd.permalink"
+        :scheme="scheme"
+        :has-thread="threadAvailable"
+        :demo="demoTimeline"
+        @shows-saved-message="panelShowsMessage = $event"
+      />
+
+      <!-- The thread on its own, without the channel around it -->
+      <ChannelContextView
+        v-if="threadOpen"
+        mode="thread"
+        :card-id="card.id"
+        :account-id="card.account_id"
+        :channel-id="sd.channel_id"
+        :permalink="sd.permalink"
+        :scheme="scheme"
+        @shows-saved-message="panelShowsMessage = $event"
+      />
 
       <!-- Lightbox -->
       <ImageLightbox

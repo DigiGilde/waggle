@@ -47,6 +47,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - A load-more button names its direction while it loads instead of shrinking to
   "Laden...". "Omliggende berichten" is gone; the panel echoes the button that
   opened it.
+- Opening the panel no longer hides the message you were reading: it swapped
+  the message for the panel at once, leaving a spinner in its place - or
+  nothing at all, when the window failed or came back empty.
 
 ### Under the hood
 

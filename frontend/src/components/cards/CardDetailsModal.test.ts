@@ -70,11 +70,16 @@ vi.mock('./CardActions.vue', () => ({ default: { name: 'CardActions', template: 
 // Stub for both panels the modal renders (channel context and thread-only
 // mode); the testid tracks the 'thread' mode specifically since that is what
 // the stepping tests below assert on.
+// `showsSavedMessage` is the panel's report that it draws the saved message
+// itself; the modal hides its own copy on it. Tests set it before mounting.
+const { panel } = vi.hoisted(() => ({ panel: { showsSavedMessage: true } }));
 vi.mock('./ChannelContextView.vue', () => ({
   default: defineComponent({
     name: 'ChannelContextView',
     props: ['mode'],
-    setup(props) {
+    emits: ['showsSavedMessage'],
+    setup(props, { emit }) {
+      emit('showsSavedMessage', panel.showsSavedMessage);
       return () =>
         h('div', {
           'data-testid': props.mode === 'thread' ? 'thread-view' : 'context-view',
@@ -548,6 +553,52 @@ describe('CardDetailsModal reply section header', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find('h3').text()).toBe('Nieuw bericht in kanaal koffie');
+    wrapper.unmount();
+  });
+});
+
+describe('CardDetailsModal keeps the message while a panel is still loading', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+    panel.showsSavedMessage = true;
+  });
+
+  async function openContext(wrapper: ReturnType<typeof mount>) {
+    const btn = wrapper
+      .findAll('button')
+      .find((b) => b.text().includes('Toon eerdere en latere berichten'));
+    await btn!.trigger('click');
+  }
+
+  // The saved message is already in hand: hiding it on a panel that has not
+  // drawn it yet leaves the reader staring at a spinner instead.
+  it('keeps its own copy while the panel reports it does not carry the message', async () => {
+    panel.showsSavedMessage = false;
+    const wrapper = mount(CardDetailsModal, {
+      props: { card: makeCard('card-1'), onClose: vi.fn() },
+      attachTo: document.body,
+    });
+
+    await openContext(wrapper);
+
+    expect(wrapper.find('[data-testid="context-view"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('hello');
+    wrapper.unmount();
+  });
+
+  it('drops its own copy once the panel draws the message itself', async () => {
+    panel.showsSavedMessage = true;
+    const wrapper = mount(CardDetailsModal, {
+      props: { card: makeCard('card-1'), onClose: vi.fn() },
+      attachTo: document.body,
+    });
+
+    // Visible first, or "not there" would pass on any other breakage.
+    expect(wrapper.text()).toContain('hello');
+    await openContext(wrapper);
+
+    expect(wrapper.find('[data-testid="context-view"]').exists()).toBe(true);
+    expect(wrapper.text()).not.toContain('hello');
     wrapper.unmount();
   });
 });
