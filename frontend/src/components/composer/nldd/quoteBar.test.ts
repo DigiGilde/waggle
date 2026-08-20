@@ -3,11 +3,19 @@ import { EditorState } from '@codemirror/state';
 import { GFM } from '@lezer/markdown';
 import { describe, expect, it } from 'vitest';
 
-import { quoteLineStarts } from './quoteBar';
+import { quoteLines } from './quoteBar';
+
+function lines(doc: string, caret = doc.length): { at: number; flush: boolean }[] {
+  const state = EditorState.create({
+    doc,
+    selection: { anchor: caret },
+    extensions: [markdown({ extensions: GFM })],
+  });
+  return quoteLines(state, [{ from: 0, to: doc.length }]);
+}
 
 function starts(doc: string): number[] {
-  const state = EditorState.create({ doc, extensions: [markdown({ extensions: GFM })] });
-  return quoteLineStarts(state, [{ from: 0, to: doc.length }]);
+  return lines(doc).map((l) => l.at);
 }
 
 /** Which 0-based lines of `doc` got the bar. */
@@ -19,7 +27,7 @@ function markedLines(doc: string): number[] {
   return starts(doc).map((at) => lineStart.indexOf(at));
 }
 
-describe('quoteLineStarts', () => {
+describe('quoteLines', () => {
   it('marks every line of a multi-line quote', () => {
     expect(markedLines('gewoon\n\n> een\n> twee\n\nweer gewoon')).toEqual([2, 3]);
   });
@@ -44,5 +52,21 @@ describe('quoteLineStarts', () => {
     const out = starts('> een\n> twee\n> drie');
     expect(out).toEqual([...new Set(out)].sort((a, b) => a - b));
     expect(out).toHaveLength(3);
+  });
+
+  it('flushes a line whose marker is hidden', () => {
+    // Caret on "klaar", outside the quote.
+    expect(lines('> een\n> twee\n\nklaar')).toEqual([
+      { at: 0, flush: true },
+      { at: 6, flush: true },
+    ]);
+  });
+
+  it('keeps the hanging indent on the line the caret is editing', () => {
+    // Caret inside "twee": that line shows its `> ` and must keep the gutter.
+    expect(lines('> een\n> twee', 9)).toEqual([
+      { at: 0, flush: true },
+      { at: 6, flush: false },
+    ]);
   });
 });

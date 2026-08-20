@@ -20,6 +20,7 @@ the deploy is silently skipped.
 - The caret sits on the insertion point instead of over the next letter.
 - At the end of a link the caret sits against the URL; the open-link badge
   behaves like one character you step over.
+- Fixed: the wrapped lines of a quote line up with its first line again.
 
 ### Under the hood
 

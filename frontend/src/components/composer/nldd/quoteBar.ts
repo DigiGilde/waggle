@@ -12,14 +12,21 @@ import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
-const quoteLine = Decoration.line({ class: 'cm-wg-quote' });
+import { isEditing } from './caretReveal';
 
-/** Line starts inside a blockquote, ascending and deduped. */
-export function quoteLineStarts(
+const quoteLine = Decoration.line({ class: 'cm-wg-quote' });
+const quoteLineFlush = Decoration.line({ class: 'cm-wg-quote cm-wg-quote-flush' });
+
+/** A blockquote line, and whether its `> ` is hidden right now. */
+export type QuoteLine = { at: number; flush: boolean };
+
+/** Blockquote line starts, ascending and deduped. */
+export function quoteLines(
   state: EditorState,
   visibleRanges: readonly { from: number; to: number }[],
-): number[] {
-  const starts = new Set<number>();
+): QuoteLine[] {
+  const sel = state.selection.main;
+  const flush = new Map<number, boolean>();
   // A state parses itself under a 20ms budget capped at 3000 characters, so
   // `syntaxTree` alone can stop short of the range asked about.
   const upto = visibleRanges.reduce((max, r) => Math.max(max, r.to), 0);
@@ -33,20 +40,23 @@ export function quoteLineStarts(
         let pos = node.from;
         while (pos <= node.to) {
           const line = state.doc.lineAt(pos);
-          starts.add(line.from);
+          // Same rule as `hideMarkers`, so both agree on whether `> ` is shown.
+          flush.set(line.from, !isEditing(sel, line.from, line.to));
           if (line.to >= node.to) break;
           pos = line.to + 1;
         }
       },
     });
   }
-  return [...starts].sort((a, b) => a - b);
+  return [...flush]
+    .map(([at, f]) => ({ at, flush: f }))
+    .sort((a, b) => a.at - b.at);
 }
 
 function build(view: EditorView): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
-  for (const at of quoteLineStarts(view.state, view.visibleRanges)) {
-    builder.add(at, at, quoteLine);
+  for (const { at, flush } of quoteLines(view.state, view.visibleRanges)) {
+    builder.add(at, at, flush ? quoteLineFlush : quoteLine);
   }
   return builder.finish();
 }
@@ -74,6 +84,11 @@ const quoteBarTheme = EditorView.theme({
     // colour, as loud as the text it marks.
     borderLeft: '3px solid var(--semantics-dividers-color)',
   },
+  // With the `> ` hidden, NLDD's negative text-indent only shifts the first
+  // row. `!important` because NLDD sets it as an inline style.
+  '.cm-wg-quote-flush': {
+    textIndent: '0 !important',
+  },
 });
 
 export const quoteBar: Extension = [
@@ -84,7 +99,10 @@ export const quoteBar: Extension = [
         this.decorations = build(view);
       }
       update(update: ViewUpdate) {
-        if (update.docChanged || update.viewportChanged) this.decorations = build(update.view);
+        // The caret decides whether `> ` is shown.
+        if (update.docChanged || update.viewportChanged || update.selectionSet) {
+          this.decorations = build(update.view);
+        }
       }
     },
     { decorations: (v) => v.decorations },
