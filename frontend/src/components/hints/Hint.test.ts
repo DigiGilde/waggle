@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 
 import Hint from './Hint.vue';
 
@@ -65,27 +65,26 @@ describe('Hint', () => {
   // it points at, so its dismiss-click would otherwise also activate that control
   // (dismissing the card-actions hint would open the card).
   it('keeps a callout click from reaching the anchored control, but not a slot click', () => {
-    const onParent = vi.fn();
     const wrapper = mount(
       {
         components: { Hint },
-        setup: () => ({ onParent }),
-        template: `<div @click="onParent">
+        template: `<div>
           <Hint :active="true" text="Titel"><button id="ctrl">Knop</button></Hint>
         </div>`,
       },
       { attachTo: document.body },
     );
 
-    // A click inside the callout retargets to the host element.
-    wrapper
-      .find('nldd-just-in-time-education')
-      .element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(onParent).not.toHaveBeenCalled();
+    // Read the event's own propagation flag rather than a listener above the
+    // host: an event does not reliably bubble through an nldd-* element in
+    // happy-dom.
+    const calloutClick = new MouseEvent('click', { bubbles: true });
+    wrapper.find('nldd-just-in-time-education').element.dispatchEvent(calloutClick);
+    expect(calloutClick.cancelBubble).toBe(true);
 
-    // A click on the slotted control must still reach its owner.
-    wrapper.find('#ctrl').element.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(onParent).toHaveBeenCalledTimes(1);
+    const slotClick = new MouseEvent('click', { bubbles: true });
+    wrapper.find('#ctrl').element.dispatchEvent(slotClick);
+    expect(slotClick.cancelBubble).toBe(false);
 
     wrapper.unmount();
   });
