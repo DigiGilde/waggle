@@ -4,9 +4,9 @@
   per form (label, placeholder, onboarding hint), and it stays inline.
 
   Both forms in AccountPanel render this. Error wiring is the reason it is a
-  component: an nldd-form-field error text is invisible unless the input
-  carries both `invalid` and an `error-message` naming the text's id, and a
-  mistake in either half renders nothing at all, without a warning.
+  component: a validation item is invisible unless the input carries both
+  `invalid` and an `unmet` naming the item's id, and a mistake in either half
+  renders nothing at all, without a warning.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -40,14 +40,16 @@ const baseUrlInvalid = computed(() => props.errorField === 'baseUrl' || undefine
     <nldd-text-field
       :value="baseUrl"
       :invalid="baseUrlInvalid"
-      :error-message="baseUrlErrorId"
+      :unmet="baseUrlInvalid && baseUrlErrorId"
       placeholder="https://digilab.overheid.nl/chat"
       autocomplete="off"
       @input="(e: CustomEvent<{ value: string }>) => $emit('update:baseUrl', e.detail.value)"
     />
-    <nldd-form-field-error-text :id="baseUrlErrorId">
-      {{ errorField === 'baseUrl' ? errorMessage : '' }}
-    </nldd-form-field-error-text>
+    <nldd-validation-list>
+      <nldd-validation-item :id="baseUrlErrorId">
+        {{ errorField === 'baseUrl' ? errorMessage : '' }}
+      </nldd-validation-item>
+    </nldd-validation-list>
   </nldd-form-field>
 
   <nldd-form-field label="Label" :optional="true">

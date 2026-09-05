@@ -160,14 +160,16 @@ watch(showModal, async (open) => {
             no-spellcheck
             :value="typedEmail"
             :invalid="emailInvalid"
-            error-message="confirm-email-error"
+            :unmet="emailInvalid && 'confirm-email-error'"
             :placeholder="userEmail"
             @input="onEmailInput"
             @focusout="emailBlurred = true"
           />
-          <nldd-form-field-error-text id="confirm-email-error">
-            {{ emailError }}
-          </nldd-form-field-error-text>
+          <nldd-validation-list>
+            <nldd-validation-item id="confirm-email-error">
+              {{ emailError }}
+            </nldd-validation-item>
+          </nldd-validation-list>
         </nldd-form-field>
 
         <nldd-banner

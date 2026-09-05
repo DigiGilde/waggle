@@ -23,6 +23,9 @@ the deploy is silently skipped.
   nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
   `default.conf` so the production policy no longer drifts unseen from what the
   app needs.
+- NLDD design system 0.8.86. Field errors moved from `nldd-form-field-error-text`,
+  which the release removes, to `nldd-validation-list`; the inline forms in
+  Instellingen space their fields on NLDD's own 16px rhythm.
 - Fixed: a quote past the first 3000 characters got no left bar, because the
   editor's syntax tree was read without making sure it reached that far.
 - e2e on CI runs on two workers with a 60s test timeout, which the shared

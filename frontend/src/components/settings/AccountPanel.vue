@@ -298,14 +298,16 @@ const bannerMessage = computed(() =>
             <nldd-password-field
               :value="token"
               :invalid="tokenInvalid"
-              error-message="edit-token-error"
+              :unmet="tokenInvalid && 'edit-token-error'"
               placeholder="plak je nieuwe token hier"
               autocomplete="off"
               @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
             />
-            <nldd-form-field-error-text id="edit-token-error">
-              {{ errorField === 'token' ? fieldErrorMessage : '' }}
-            </nldd-form-field-error-text>
+            <nldd-validation-list>
+              <nldd-validation-item id="edit-token-error">
+                {{ errorField === 'token' ? fieldErrorMessage : '' }}
+              </nldd-validation-item>
+            </nldd-validation-list>
           </nldd-form-field>
 
           <MattermostServerFields
@@ -371,14 +373,16 @@ const bannerMessage = computed(() =>
           <nldd-password-field
             :value="token"
             :invalid="tokenInvalid"
-            error-message="new-token-error"
+            :unmet="tokenInvalid && 'new-token-error'"
             placeholder="plak je token hier"
             autocomplete="off"
             @input="(e: CustomEvent<{ value: string }>) => token = e.detail.value"
           />
-          <nldd-form-field-error-text id="new-token-error">
-            {{ errorField === 'token' ? fieldErrorMessage : '' }}
-          </nldd-form-field-error-text>
+          <nldd-validation-list>
+            <nldd-validation-item id="new-token-error">
+              {{ errorField === 'token' ? fieldErrorMessage : '' }}
+            </nldd-validation-item>
+          </nldd-validation-list>
         </nldd-form-field>
       </Hint>
 
@@ -609,7 +613,7 @@ const bannerMessage = computed(() =>
 .form {
   display: flex;
   flex-direction: column;
-  gap: var(--semantics-forms-gap-tight);
+  gap: var(--semantics-forms-fields-gap);
 }
 
 /* Empty alert region drops out of the flex flow so it doesn't add a gap

@@ -335,13 +335,15 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
               input-id="import-recovery-key"
               :value="recoveryKey"
               :invalid="!!recoveryKeyError || undefined"
-              error-message="import-recovery-key-error"
+              :unmet="recoveryKeyError ? 'import-recovery-key-error' : undefined"
               autocomplete="off"
               @input="(e: CustomEvent<{ value: string }>) => { recoveryKey = e.detail.value; recoveryKeyError = null; }"
             />
-            <nldd-form-field-error-text id="import-recovery-key-error">
-              {{ recoveryKeyError }}
-            </nldd-form-field-error-text>
+            <nldd-validation-list>
+              <nldd-validation-item id="import-recovery-key-error">
+                {{ recoveryKeyError }}
+              </nldd-validation-item>
+            </nldd-validation-list>
           </nldd-form-field>
 
           <nldd-form-field

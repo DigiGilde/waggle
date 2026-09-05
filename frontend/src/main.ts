@@ -42,6 +42,7 @@ import '@nldd/design-system/time-field';
 import '@nldd/design-system/title';
 import '@nldd/design-system/toolbar';
 import '@nldd/design-system/tooltip';
+import '@nldd/design-system/validation-list';
 import '@nldd/design-system/window';
 import '@nldd/design-system/styles';
 
