@@ -165,6 +165,9 @@ jobs:
           fi
 
       - name: Pytest (Postgres, parallel) with 100% coverage gate
+        # -q -ra rather than -v: 2000+ tests times one line each is a log nobody
+        # reads. skip-covered collapses the coverage table to a single line while
+        # the gate holds, and lists only the files that miss it once it does not.
         # fail_under=100 lives in pyproject.toml [tool.coverage.report].
         # Each checkout-and-xdist-worker pair owns its own schema
         # (tests/conftest.py), so parallel runs do not see each other's tables.
@@ -174,8 +177,8 @@ jobs:
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
         run: |
-          uv run pytest -n auto -v --tb=short \
-            --cov=waggle --cov-report=term --cov-report=xml \
+          uv run pytest -n auto -q -ra --tb=short \
+            --cov=waggle --cov-report=term-missing:skip-covered --cov-report=xml \
             --junitxml=junit.xml
 
       - name: Alembic migrations against Postgres
@@ -185,7 +188,7 @@ jobs:
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
           WAGGLE_TEST_MIGRATION_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle_migrations
-        run: uv run pytest tests/integration/test_migrations.py -v
+        run: uv run pytest tests/integration/test_migrations.py -q -ra
 
       - name: Upload coverage XML
         uses: actions/upload-artifact@c6a366c94c3e0affe28c06c8df20a878f24da3cf # v3.2.2
