@@ -1,11 +1,12 @@
 # Reusable container build: build both images with buildah, scan them with trivy
 # (the gate), and - only when called with `push: true` - push them to the Forgejo
-# Container Registry. Called by test-build (push:false), publish-main and
-# release-and-deploy (push:true). The image tags follow the ref: a CalVer tag ->
-# :VERSION, anything else -> :latest, always plus :sha. Self-configuring:
-# REGISTRY_HOST and REGISTRY_NAMESPACE derive from the Forgejo instance and the
-# repository path; only REGISTRY_TLS_VERIFY is per-instance (HTTP -> false,
-# HTTPS -> true), a repo variable.
+# Container Registry and to ghcr.io. Called by test-build (push:false),
+# publish-and-stage and release-and-deploy (push:true). Image tags follow the ref:
+# a CalVer tag -> :VERSION, anything else -> :latest, always plus :sha.
+# Self-configuring: REGISTRY_HOST and REGISTRY_NAMESPACE derive from the Forgejo
+# instance and the repository path; only REGISTRY_TLS_VERIFY is per-instance
+# (HTTP -> false, HTTPS -> true), a repo variable.
+# ghcr.io is opt-in: GHCR_NAMESPACE (repo variable) + GHCR_WRITE_PACKAGE_TOKEN.
 #
 # Requires a runner with the `oci-build` label and `privileged: true` (buildah
 # needs CAP_SYS_ADMIN for layer extraction). Local fallback: `just containers-build`.
@@ -37,6 +38,7 @@ jobs:
       FORGEJO_SHA: ${{ forgejo.sha }}
       FORGEJO_ACTOR: ${{ forgejo.actor }}
       REGISTRY_TLS_VERIFY: ${{ vars.REGISTRY_TLS_VERIFY || 'false' }}
+      GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
       # Override the buildah-stable image default (vfs) with kernel-overlay:
       # copy-on-write layers instead of full per-layer copies. Faster builds,
       # less disk usage. Works because the `oci-build` runner is privileged.
@@ -44,6 +46,14 @@ jobs:
       # renovate: datasource=docker depName=ghcr.io/aquasecurity/trivy
       TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969
     steps:
+      - name: GHCR_NAMESPACE needs the write-scoped token
+        # Fails before the build rather than after: skipping the push silently
+        # makes the deploy jobs report a missing package, which is the wrong cause.
+        if: ${{ inputs.push && vars.GHCR_NAMESPACE != '' && secrets.GHCR_WRITE_PACKAGE_TOKEN == '' }}
+        run: |
+          echo "GHCR_NAMESPACE is set but GHCR_WRITE_PACKAGE_TOKEN is empty, so nothing would reach ghcr.io." >&2
+          exit 1
+
       - name: Derive registry host + namespace
         run: |
           echo "REGISTRY_HOST=${FORGEJO_SERVER_URL#*://}" >> "$FORGEJO_ENV"
@@ -67,19 +77,28 @@ jobs:
           case "${FORGEJO_REF_NAME}" in
             v[0-9]*)
               WAGGLE_VERSION="${FORGEJO_REF_NAME#v}"
-              PRIMARY_TAG="${IMAGE}:${WAGGLE_VERSION}"
+              PRIMARY_REF="${WAGGLE_VERSION}"
               ;;
             *)
               LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
               WAGGLE_VERSION="${LAST_TAG#v}.dev0+g$(git rev-parse --short=12 HEAD)"
-              PRIMARY_TAG="${IMAGE}:latest"
+              PRIMARY_REF="latest"
               ;;
           esac
           {
             echo "WAGGLE_VERSION=${WAGGLE_VERSION}"
-            echo "PRIMARY_TAG=${PRIMARY_TAG}"
+            echo "PRIMARY_TAG=${IMAGE}:${PRIMARY_REF}"
             echo "SHA_TAG=${SHA_TAG}"
           } >> "$FORGEJO_ENV"
+          # Lower-cased: a GitHub owner may carry capitals, an OCI name may not.
+          if [ -n "${GHCR_NAMESPACE:-}" ]; then
+            owner="$(printf '%s' "${GHCR_NAMESPACE}" | tr '[:upper:]' '[:lower:]')"
+            GHCR_IMAGE="ghcr.io/${owner}/waggle-${{ matrix.service }}"
+            {
+              echo "GHCR_PRIMARY_TAG=${GHCR_IMAGE}:${PRIMARY_REF}"
+              echo "GHCR_SHA_TAG=${GHCR_IMAGE}:${FORGEJO_SHA}"
+            } >> "$FORGEJO_ENV"
+          fi
 
       - name: Login to registry
         # Only when pushing (test-build calls with push:false and skips this).
@@ -95,27 +114,31 @@ jobs:
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_TOKEN }}
 
       - name: Login to ghcr.io
-        # For pulling the digest-pinned trivy image during the scan (rate-limit
-        # avoidance); independent of push.
-        if: ${{ secrets.GHCR_TOKEN != '' }}
+        # buildah keeps one credential per registry, so a push run has to log in
+        # with the write-scoped token; it covers the trivy pull as well.
+        if: ${{ secrets.GHCR_TOKEN != '' || secrets.GHCR_WRITE_PACKAGE_TOKEN != '' }}
         run: |
-          echo "${GHCR_TOKEN}" | \
+          echo "${GHCR_PASSWORD}" | \
             buildah login --username "${GHCR_USER}" --password-stdin ghcr.io
         env:
           GHCR_USER: ${{ secrets.GHCR_USER }}
-          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          GHCR_PASSWORD: ${{ inputs.push && secrets.GHCR_WRITE_PACKAGE_TOKEN || secrets.GHCR_TOKEN }}
 
       - name: Build image
         # --format docker keeps HEALTHCHECK (OCI drops it).
         # --ignorefile: per-service .dockerignore isn't auto-applied for a root context.
         run: |
+          set -eu
+          tags=(--tag "${PRIMARY_TAG}" --tag "${SHA_TAG}")
+          if [ -n "${GHCR_PRIMARY_TAG:-}" ]; then
+            tags+=(--tag "${GHCR_PRIMARY_TAG}" --tag "${GHCR_SHA_TAG}")
+          fi
           buildah bud \
             --format docker \
             --build-arg "WAGGLE_VERSION=${WAGGLE_VERSION}" \
             --ignorefile "containers/${{ matrix.service }}/.dockerignore" \
             --file "containers/${{ matrix.service }}/Containerfile" \
-            --tag "${PRIMARY_TAG}" \
-            --tag "${SHA_TAG}" \
+            "${tags[@]}" \
             .
 
       - name: Verify the image ships no dev-only code
@@ -155,3 +178,11 @@ jobs:
         run: |
           buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${SHA_TAG}"
           buildah push --tls-verify="${REGISTRY_TLS_VERIFY}" "${PRIMARY_TAG}"
+
+      - name: Push images to ghcr.io (sha + primary tag)
+        # No --tls-verify here: REGISTRY_TLS_VERIFY is 'false' for a plain-HTTP
+        # Forgejo instance, and ghcr.io must keep the verifying default.
+        if: ${{ inputs.push && vars.GHCR_NAMESPACE != '' && secrets.GHCR_WRITE_PACKAGE_TOKEN != '' }}
+        run: |
+          buildah push "${GHCR_SHA_TAG}"
+          buildah push "${GHCR_PRIMARY_TAG}"

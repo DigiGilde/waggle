@@ -74,6 +74,13 @@ for svc in backend frontend; do
   fi
 done
 
+P=.forgejo/scripts/assert-public-image.sh
+
+# Offline assertions only; the happy path needs ghcr.io and would be flaky here.
+check "public-image fails on no args"       fail bash "$P"
+check "public-image rejects a non-ghcr ref" fail bash "$P" code.overheid.nl/o/r/waggle-backend:1.0
+check "public-image rejects a ref w/o tag"  fail bash "$P" ghcr.io/owner/waggle-backend
+
 # assert-newest-calver-tag.sh: tested in a throwaway repo with fabricated tags, so
 # it doesn't depend on the CI checkout fetching tags. Newest of {v2026.1.5,
 # v2026.6.16, v2026.6.16.1} is v2026.6.16.1.

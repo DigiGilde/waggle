@@ -12,9 +12,14 @@ still open with the Digi Gilde team, are in
 ## Requirements
 
 - Both images published in a registry ZAD can reach. Production pulls the
-  **version-tag image** (see "Release and versioning" below):
-  - `code.overheid.nl/robbert.bos/waggle/waggle-backend:2026.5.12`
-  - `code.overheid.nl/robbert.bos/waggle/waggle-frontend:2026.5.12`
+  **version-tag image** (see "Release and versioning" below) from `ghcr.io`:
+  - `ghcr.io/robbertbos/waggle-backend:2026.5.12`
+  - `ghcr.io/robbertbos/waggle-frontend:2026.5.12`
+
+  The same images are still pushed to `code.overheid.nl`, but that registry
+  hands anonymous callers a token with an empty scope, so ZAD cannot pull from
+  it. `ghcr.io` does issue an anonymous pull token for a public package, which
+  is the whole reason production points there.
 - Postgres service and Keycloak realm configured through the Operations Manager
   UI (self-service; ZAD offers both as platform services within the
   deployment).
@@ -46,14 +51,15 @@ purpose:
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
-| `publish-main`       | push to `main`   | build + scan + push (dev image)   | `:latest` + `:<sha>`   |
+| `publish-and-stage`  | push to `main`   | build + push, deploy staging      | `:latest` + `:<sha>`   |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
 The `:<sha>` tag is set on every push (immutable, traceable). The version is
 injected into the image through the build arg `WAGGLE_VERSION` ->
 `SETUPTOOLS_SCM_PRETEND_VERSION` (the build context has no `.git`), so the
-version is tied to exactly that commit/tag. Deploying happens **only** in
-`release-and-deploy` (on a tag); PR and main never deploy.
+version is tied to exactly that commit/tag. **Production** deploys happen only
+in `release-and-deploy` (on a tag); a push to `main` deploys to the staging
+deployment, and a pull request never deploys.
 
 ### Cutting a release
 
@@ -138,13 +144,34 @@ deploy too.
 
 ### ZAD auto-deploy (the `deploy` job)
 
-Deploying happens **only** on a CalVer tag. PRs run `test-build` and main runs
-`publish-main`; neither deploys. You test locally (`just preview`). The `deploy`
+Deploying to **production** happens only on a CalVer tag. A PR runs
+`test-build` and does not deploy; a push to `main` deploys to the staging
+deployment (see below). You test locally with `just preview`. The `deploy`
 job has `needs: [build, release]`, so it only starts after a successful build
 and Forgejo release. It then runs a guard (forward-only + tag-on-main) and puts
 backend + frontend on the `productie` deployment in one atomic
 `zad-actions/deploy@v4` call, gated on the `ZAD_API_KEY` secret (a no-op where
 ZAD is not configured).
+
+#### The staging deployment (the `deploy-staging` job)
+
+Every push to `main` puts that build on a second, long-lived ZAD deployment, so
+a change can be looked at on the platform before a tag makes it production.
+
+- It deploys the **`:<sha>`** image, not `:latest`. The ref then differs on
+  every push and ZAD always sees a changed component; a fixed `:latest` ref can
+  be treated as a no-op, leaving staging on the previous build while the job
+  reports success.
+- It is **one** deployment, not one per PR. A per-PR deployment needs its own URL
+  in Keycloak's `Valid post logout redirect URIs`, and that list is deliberately
+  exact - no wildcards - so the end-session flow cannot become an open redirect
+  (see the go-live checklist). One fixed URL is configured once.
+- Enable it by setting the variable `ZAD_STAGING_DEPLOYMENT_NAME` to the
+  deployment name. Unset, the job is a no-op, so nothing is deployed until that
+  deployment actually exists.
+- It is **not** production-grade: staging runs whatever last landed on
+  `main`, including migrations. Give it its own Postgres, never the production
+  one.
 
 #### One-off ZAD setup
 
@@ -152,6 +179,10 @@ ZAD is not configured).
    `ZAD_PROJECT_ID`. Without these the deploy step is a no-op. Optional: the
    variable `ZAD_DEPLOYMENT_NAME` to override the deployment name (default
    `productie`).
+   Also needed for the images ZAD pulls: variable `GHCR_NAMESPACE` (the GitHub
+   owner, e.g. `robbertbos`) and secret `GHCR_WRITE_PACKAGE_TOKEN` (a GitHub
+   token with `write:packages`). Leave either unset and the build stays
+   Forgejo-only, which production can no longer pull from.
 2. **Components** `backend` and `frontend` exist in the ZAD project on the
    deployment from `ZAD_DEPLOYMENT_NAME` (default `productie`), matching what
    the workflow sends. Otherwise the upsert creates new components instead of
@@ -386,8 +417,11 @@ One list, run before the first production deploy.
       `X-Forwarded-For` from external traffic and sets only its own value.
       `WAGGLE_FORWARDED_ALLOW_IPS` is set to that ingress CIDR. Verify with the
       ZAD team; see [zad-platform.md](zad-platform.md) §1.
-- [ ] **Package visibility**: the container package on `code.overheid.nl` set to
-      `Public`, otherwise ZAD needs an `imagePullSecret`.
+- [ ] **Package visibility**: both `ghcr.io` packages set to `Public`. GitHub
+      creates a package private, and a private one is indistinguishable from a
+      missing one to ZAD ("image ontbreekt"). The deploy job asserts this before
+      it calls ZAD, so a forgotten flip fails the release rather than
+      production.
 - [ ] **DNSSEC + IPv6 + RPKI**: a ZAD/SIDN responsibility for the
       `rijksapp.nl` zone, but we validate it through the internet.nl test (see
       smoke test). Confirm with the ZAD team that all three are active.
@@ -449,10 +483,11 @@ safe:
 
 ### Order of work
 
-1. **Image publishing** on the code.overheid.nl Forgejo registry: works through
-   CI
-2. **Operations Manager UI** at ZAD: services + env vars + `code.overheid.nl`
-   image paths
+1. **Image publishing** to `ghcr.io` (and the code.overheid.nl Forgejo registry
+   as the archive copy): works through CI
+2. **Operations Manager UI** at ZAD: services + env vars. The image paths come
+   from the workflow, not from the UI - `zad-actions/deploy` sets them on every
+   deploy through its `components` input.
 3. **`/api/health` smoke test** on the ZAD staging URL
 4. **Internet.nl scan** on the production URL (expect a score of 80%+)
 5. **File the issues** with the Digi Gilde team for optimisations (in parallel -

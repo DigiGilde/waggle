@@ -1,11 +1,13 @@
 # Release + production deploy on a CalVer tag. Four jobs:
-#   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed.
+#   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed to
+#             the Forgejo registry and to ghcr.io.
 #   release - Forgejo release from the changelog section (fails if missing/empty).
 #   ci      - reuses ci.yml (full suite incl. e2e) to gate the deploy.
 #   deploy  - needs [build, release, ci], so a failed build, release OR ci blocks it; then
 #             guard (forward-only + tag-on-main) + zad-actions deploy to production,
 #             gated on the ZAD_API_KEY secret (no-op where ZAD isn't configured).
-# Deploying happens ONLY here (on a tag). PR/main never deploy.
+#             ZAD pulls from ghcr.io; the Forgejo registry is the archive copy.
+# Production deploys happen ONLY here (on a tag); main deploys to staging.
 
 name: release-and-deploy
 
@@ -72,6 +74,7 @@ jobs:
       FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
       FORGEJO_REPOSITORY: ${{ forgejo.repository }}
       FORGEJO_REF_NAME: ${{ forgejo.ref_name }}
+      GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,11 +98,24 @@ jobs:
           set -eu
           echo "registry=${FORGEJO_SERVER_URL#*://}/${FORGEJO_REPOSITORY}" >> "$FORGEJO_OUTPUT"
           echo "version=${FORGEJO_REF_NAME#v}" >> "$FORGEJO_OUTPUT"
+          if [ -n "${GHCR_NAMESPACE:-}" ]; then
+            echo "ghcr=ghcr.io/$(printf '%s' "${GHCR_NAMESPACE}" | tr '[:upper:]' '[:lower:]')" >> "$FORGEJO_OUTPUT"
+          fi
+
+      - name: Images must be anonymously pullable
+        if: ${{ vars.GHCR_NAMESPACE != '' }}
+        env:
+          GHCR_REGISTRY: ${{ steps.img.outputs.ghcr }}
+          VERSION: ${{ steps.img.outputs.version }}
+        run: |
+          bash .forgejo/scripts/assert-public-image.sh \
+            "${GHCR_REGISTRY}/waggle-backend:${VERSION}" \
+            "${GHCR_REGISTRY}/waggle-frontend:${VERSION}"
       - name: Install jq (required by zad-actions/deploy, not preinstalled here)
         if: ${{ secrets.ZAD_API_KEY != '' }}
         run: command -v jq >/dev/null || (apt-get update && apt-get install -y jq)
       - name: Deploy to ZAD (production)
-        if: ${{ secrets.ZAD_API_KEY != '' }}
+        if: ${{ secrets.ZAD_API_KEY != '' && vars.GHCR_NAMESPACE != '' }}
         uses: https://github.com/RijksICTGilde/zad-actions/deploy@b844c76eba3502b40a19be868cdf0586e322f4b8 # v4.1.0
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
@@ -109,6 +125,6 @@ jobs:
           health-endpoint: /api/health
           components: |
             [
-              {"name": "backend", "image": "${{ steps.img.outputs.registry }}/waggle-backend:${{ steps.img.outputs.version }}"},
-              {"name": "frontend", "image": "${{ steps.img.outputs.registry }}/waggle-frontend:${{ steps.img.outputs.version }}"}
+              {"name": "backend", "image": "${{ steps.img.outputs.ghcr }}/waggle-backend:${{ steps.img.outputs.version }}"},
+              {"name": "frontend", "image": "${{ steps.img.outputs.ghcr }}/waggle-frontend:${{ steps.img.outputs.version }}"}
             ]

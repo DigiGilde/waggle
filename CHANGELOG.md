@@ -6,8 +6,19 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Note when rolling out
+
+Production pulls its images from `ghcr.io` now. Set `GHCR_NAMESPACE`,
+`GHCR_WRITE_PACKAGE_TOKEN` and `ZAD_STAGING_DEPLOYMENT_NAME` before tagging, or
+the deploy is silently skipped.
+
 ### Under the hood
 
+- Images go to `ghcr.io` too and production deploys from there:
+  code.overheid.nl grants anonymous callers no pull scope, `ghcr.io` does.
+- Both deploy jobs check the images are anonymously pullable first, so a private
+  package fails the release instead of production.
+- A push to `main` deploys to a ZAD staging deployment, on the `:<sha>` image.
 - Fixed: video previews were blocked in production by `media-src 'none'` in the
   nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
   `default.conf` so the production policy no longer drifts unseen from what the

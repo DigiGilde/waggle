@@ -1,0 +1,61 @@
+# On every push to main, build + scan + push the dev images
+# (:latest + :sha), then put the :sha image on the ZAD staging deployment.
+# Production still happens only on a CalVer tag (see release-and-deploy.yaml).
+# Why one staging deployment on the sha tag, not one per PR: docs/deployment.md.
+#
+# No-op until ZAD_STAGING_DEPLOYMENT_NAME names an existing ZAD deployment.
+name: publish-and-stage
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    uses: ./.forgejo/workflows/_container-build.yaml
+    with:
+      push: true
+    secrets: inherit
+
+  deploy-staging:
+    needs: build
+    # Job-level gate takes vars only; the secrets context is not available here,
+    # so ZAD_API_KEY stays a step condition.
+    if: ${{ vars.GHCR_NAMESPACE != '' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
+    runs-on: ubuntu-latest
+    env:
+      GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
+      FORGEJO_SHA: ${{ forgejo.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image registry
+        id: img
+        run: |
+          set -eu
+          echo "ghcr=ghcr.io/$(printf '%s' "${GHCR_NAMESPACE}" | tr '[:upper:]' '[:lower:]')" >> "$FORGEJO_OUTPUT"
+      - name: Images must be anonymously pullable
+        env:
+          GHCR_REGISTRY: ${{ steps.img.outputs.ghcr }}
+        run: |
+          bash .forgejo/scripts/assert-public-image.sh \
+            "${GHCR_REGISTRY}/waggle-backend:${FORGEJO_SHA}" \
+            "${GHCR_REGISTRY}/waggle-frontend:${FORGEJO_SHA}"
+      - name: Install jq (required by zad-actions/deploy, not preinstalled here)
+        if: ${{ secrets.ZAD_API_KEY != '' }}
+        run: command -v jq >/dev/null || (apt-get update && apt-get install -y jq)
+      - name: Deploy to ZAD (staging)
+        if: ${{ secrets.ZAD_API_KEY != '' }}
+        uses: https://github.com/RijksICTGilde/zad-actions/deploy@b844c76eba3502b40a19be868cdf0586e322f4b8 # v4.1.0
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: ${{ vars.ZAD_STAGING_DEPLOYMENT_NAME }}
+          wait-for-ready: 'true'
+          health-endpoint: /api/health
+          components: |
+            [
+              {"name": "backend", "image": "${{ steps.img.outputs.ghcr }}/waggle-backend:${{ forgejo.sha }}"},
+              {"name": "frontend", "image": "${{ steps.img.outputs.ghcr }}/waggle-frontend:${{ forgejo.sha }}"}
+            ]
