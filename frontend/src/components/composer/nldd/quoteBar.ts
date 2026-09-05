@@ -8,7 +8,7 @@
  * A line decoration, not a marker: it has to survive whether or not the `> `
  * itself is hidden.
  */
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, RangeSetBuilder } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
 
@@ -20,7 +20,10 @@ export function quoteLineStarts(
   visibleRanges: readonly { from: number; to: number }[],
 ): number[] {
   const starts = new Set<number>();
-  const tree = syntaxTree(state);
+  // A state parses itself under a 20ms budget capped at 3000 characters, so
+  // `syntaxTree` alone can stop short of the range asked about.
+  const upto = visibleRanges.reduce((max, r) => Math.max(max, r.to), 0);
+  const tree = ensureSyntaxTree(state, upto) ?? syntaxTree(state);
   for (const { from, to } of visibleRanges) {
     tree.iterate({
       from,

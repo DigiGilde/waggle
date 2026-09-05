@@ -16,13 +16,15 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const E2E_PORT = Number(process.env.WAGGLE_E2E_PORT ?? 18190);
 // Each worker runs its own backend + database (fixtures/stack.ts) on
-// E2E_PORT + workerIndex. Three, not "as many as there are cores": a worker
-// costs a uvicorn and a Chromium, and CI runs this next to sibling jobs.
-const WORKERS = Number(process.env.WAGGLE_E2E_WORKERS ?? 3);
+// E2E_PORT + workerIndex, so a worker costs a uvicorn and a Chromium. Two on
+// CI: one push fans out to thirteen jobs on a runner of capacity two, and a
+// Chromium that loses that fight dies mid-test ("session closed").
+const WORKERS = Number(process.env.WAGGLE_E2E_WORKERS ?? (process.env.CI ? 2 : 3));
 
 export default defineConfig({
   testDir: './tests/e2e',
-  timeout: 30_000,
+  // Tests that run in 1-2s here were timing out at 33-35s under CI load.
+  timeout: process.env.CI ? 60_000 : 30_000,
   // Per file, not per test: a spec's tests may build on each other, and a
   // file is small enough that this already balances across workers.
   fullyParallel: false,

@@ -24,6 +24,10 @@ describe('quoteLineStarts', () => {
     expect(markedLines('gewoon\n\n> een\n> twee\n\nweer gewoon')).toEqual([2, 3]);
   });
 
+  it('marks a quote the initial parse did not reach', () => {
+    expect(starts('gewoon een regel\n'.repeat(400) + '> ver weg')).toHaveLength(1);
+  });
+
   it('marks nothing when there is no quote', () => {
     expect(starts('gewoon\n\nnog een regel')).toEqual([]);
   });

@@ -23,6 +23,10 @@ the deploy is silently skipped.
   nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
   `default.conf` so the production policy no longer drifts unseen from what the
   app needs.
+- Fixed: a quote past the first 3000 characters got no left bar, because the
+  editor's syntax tree was read without making sure it reached that far.
+- e2e on CI runs on two workers with a 60s test timeout, which the shared
+  runner needs.
 
 ## [v2026.8.17]
 
