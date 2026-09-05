@@ -27,6 +27,11 @@ the deploy is silently skipped.
   editor's syntax tree was read without making sure it reached that far.
 - e2e on CI runs on two workers with a 60s test timeout, which the shared
   runner needs.
+- Dependency bumps: uv 0.12.10, Renovate 44.65.1, node 24.20 and fresh python,
+  postgres and keycloak digests; backend authlib 1.8, cryptography 50.0.1,
+  pydantic 2.13.5, alembic 1.19.2, ruff 0.16.6, ty 0.0.78; frontend vue 3.5.42,
+  vue-router 5.3.1, marked 18.0.11, dompurify 3.4.14, Playwright 1.63, vitest
+  4.1.11, vite 8.2.2, eslint 10.10.
 
 ## [v2026.8.17]
 
