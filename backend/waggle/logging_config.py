@@ -45,6 +45,14 @@ _REDACT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         re.compile(r"""([?&](?:code|state|session_state)=)[^&\s"']+""", re.IGNORECASE),
         r"\1REDACTED",
     ),
+    # str(HTTPStatusError) carries the whole request URL, so Mattermost
+    # channel, post and user ids. Backstop under the source-side sanitizing,
+    # and the only guard on the rendered traceback - format_exc_info puts that
+    # in the event dict before this processor runs.
+    (
+        re.compile(r"""(for url ['"])[^'"\s]+""", re.IGNORECASE),
+        r"\1REDACTED",
+    ),
 ]
 
 # Event-dict keys whose string value is a secret by definition (no pattern
@@ -170,6 +178,10 @@ def configure_logging() -> None:
                 "uvicorn": {"handlers": [], "propagate": True},
                 "uvicorn.error": {"handlers": [], "propagate": True},
                 "uvicorn.access": {"handlers": [], "propagate": True},
+                # httpx logs "HTTP Request: GET <full url>" at INFO, which puts
+                # every Mattermost channel, post and user id in the pod log.
+                "httpx": {"level": "WARNING"},
+                "httpcore": {"level": "WARNING"},
             },
         }
     )

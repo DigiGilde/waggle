@@ -17,7 +17,7 @@ from .config import get_settings
 from .db import session_scope
 from .models import SyncLog
 from .models.sync_log import SyncStatus
-from .services.sync_service import run_provider_sync
+from .services.sync_service import _sanitize_error, run_provider_sync
 
 log = structlog.get_logger(__name__)
 
@@ -157,7 +157,7 @@ async def _sync_one_account(account_id: uuid.UUID) -> None:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log.exception("account_sync_failed", account_id=account.id, error=str(e))
+            log.exception("account_sync_failed", account_id=account.id, error=_sanitize_error(e))
             await account_service.increment_failures(s, account)
         finally:
             # Determine next interval: backoff if failures, jitter built into set_next_sync_at.
@@ -189,7 +189,7 @@ async def _sync_tick_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log.exception("sync_tick_loop_error", error=str(e))
+            log.exception("sync_tick_loop_error", error=_sanitize_error(e))
         # CancelledError from sleep propagates to the caller and stops the loop.
         await asyncio.sleep(30)
 
@@ -208,7 +208,12 @@ async def trigger_provider_sync(user_id: uuid.UUID, provider: str) -> None:
                 imported=result.imported,
             )
         except Exception as e:
-            log.exception("manual_sync_failed", user_id=user_id, provider=provider, error=str(e))
+            log.exception(
+                "manual_sync_failed",
+                user_id=user_id,
+                provider=provider,
+                error=_sanitize_error(e),
+            )
 
 
 async def trigger_account_sync(user_id: uuid.UUID, account_id: uuid.UUID) -> None:
@@ -239,7 +244,7 @@ async def trigger_account_sync(user_id: uuid.UUID, account_id: uuid.UUID) -> Non
                 "manual_account_sync_failed",
                 user_id=user_id,
                 account_id=account_id,
-                error=str(e),
+                error=_sanitize_error(e),
             )
 
 

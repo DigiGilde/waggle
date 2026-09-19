@@ -53,6 +53,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The channel and team name cache is keyed per account, not only per server: a
   shared key answered a private channel's name to any caller that reached the
   cache. The account part is an HMAC under a new `waggle-cachekey-v1` domain.
+- Outbound URLs no longer reach the pod log: `httpx` and `httpcore` log at
+  `WARNING`, and an HTTP error is sanitised before it is logged and redacted
+  in the traceback.
 
 ### Under the hood
 

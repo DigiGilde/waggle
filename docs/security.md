@@ -209,6 +209,24 @@ the engine, so a failed card insert cannot put message text in a traceback),
 the rate limiter's refusal log carries a hashed bucket key instead of a raw
 client IP.
 
+Outbound URLs are kept out of the log on both paths, because they carry
+Mattermost channel, post and user ids - the identifiers the request log above
+deliberately excludes by dropping the query string (AVG art. 5(1)(c)).
+
+- **The happy path**: `httpx` and `httpcore` are pinned to `WARNING`. httpx
+  logs `HTTP Request: GET <full url>` at `INFO`, so every successful call
+  would otherwise be one log line with the ids in it. Warnings and errors from
+  those libraries still come through.
+- **The error path**: `raise_for_status()` produces
+  `Client error '403 Forbidden' for url '<full url>'`, and the last-resort
+  handlers in `sync_runner`, `scheduled_runner` and `cleanup_runner` log the
+  exception. Two independent guards: those handlers pass the exception through
+  `sync_service._sanitize_error` first, so the `error=` field is only
+  `<ClassName>: HTTP <status>`; and `_REDACT_PATTERNS` rewrites `for url '...'`
+  to `REDACTED`, which is what reaches the rendered traceback (the traceback
+  is a string in the event dict by the time the redactor runs). The tracebacks
+  are kept - they are why those handlers exist.
+
 The log level is configurable through `WAGGLE_LOG_LEVEL` (default `INFO`). Every
 request gets a `request_id` through middleware that travels with all log lines
 for that request.

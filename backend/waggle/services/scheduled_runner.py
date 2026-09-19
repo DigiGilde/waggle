@@ -770,14 +770,14 @@ async def scheduled_loop() -> None:
     try:
         await recover_interrupted_sends()
     except Exception as exc:
-        log.exception("scheduled_recover_failed", error=str(exc))
+        log.exception("scheduled_recover_failed", error=_sanitize_error(exc))
     while True:
         try:
             await run_one_tick()
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.exception("scheduled_loop_error", error=str(exc))
+            log.exception("scheduled_loop_error", error=_sanitize_error(exc))
         # CancelledError from sleep propagates to the caller and stops the loop.
         await asyncio.sleep(SCHEDULED_TICK_SECONDS)
 

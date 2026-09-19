@@ -251,7 +251,7 @@ async def cleanup_loop() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            log.exception("cleanup_loop_error", error=str(e))
+            log.exception("cleanup_loop_error", error=_sanitize_error(e))
         # CancelledError from sleep propagates to the caller and stops the loop.
         await asyncio.sleep(CLEANUP_TICK_SECONDS)
 

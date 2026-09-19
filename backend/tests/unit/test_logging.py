@@ -256,6 +256,75 @@ def test_configure_logging_renders_in_both_environments(environment, monkeypatch
         configure_logging()
 
 
+# --- outbound URLs on the error path -----------------------------------------
+
+
+def _mm_http_error() -> Exception:
+    """The real shape: httpx puts the whole request URL in str(exc)."""
+    import httpx
+
+    request = httpx.Request(
+        "GET", "https://mm.example.org/api/v4/channels/chan-abc/posts?before=post-xyz"
+    )
+    try:
+        httpx.Response(403, request=request).raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        return exc
+    raise AssertionError("raise_for_status did not raise")
+
+
+def test_an_outbound_url_in_an_http_error_is_redacted() -> None:
+    """Muting the httpx logger only covered the happy path; raise_for_status
+    carries the same ids into every handler that stringifies the exception."""
+    text = str(_mm_http_error())
+    # The leak is real before the redactor touches it.
+    assert "chan-abc" in text
+    assert "post-xyz" in text
+    scrubbed = _redact_text(text)
+    assert "chan-abc" not in scrubbed
+    assert "post-xyz" not in scrubbed
+    assert "mm.example.org" not in scrubbed
+
+
+def test_the_last_resort_handler_logs_no_url_and_keeps_its_traceback(pipeline_output) -> None:
+    """Both halves of the leak at once: the `error=` field goes through
+    _sanitize_error, and the rendered traceback through the redactor - so the
+    traceback these handlers exist to capture does not have to be given up."""
+    from waggle.services.sync_service import _sanitize_error
+
+    log = structlog.get_logger("probe")
+    exc = _mm_http_error()
+    try:
+        raise exc
+    except Exception as e:
+        log.exception("sync_tick_loop_error", error=_sanitize_error(e))
+
+    out = pipeline_output.getvalue()
+    assert "chan-abc" not in out
+    assert "post-xyz" not in out
+    assert "mm.example.org" not in out
+    assert "HTTPStatusError: HTTP 403" in out
+    assert "Traceback" in out
+
+
+# --- library loggers ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("name", ["httpx", "httpcore"])
+def test_library_request_loggers_are_muted(pipeline_output, name: str) -> None:
+    """httpx logs "HTTP Request: GET <full url>" at INFO. Those URLs carry
+    Mattermost channel, post and user ids, which the request log deliberately
+    keeps out by excluding the query string."""
+    logging.getLogger(name).info("HTTP Request: GET https://mm.example.org/channels/c1/posts")
+    assert pipeline_output.getvalue() == ""
+
+
+def test_muting_the_library_logger_is_a_level_not_a_dropped_handler(pipeline_output) -> None:
+    """A real failure still reaches the log."""
+    logging.getLogger("httpx").warning("connect timeout")
+    assert "connect timeout" in pipeline_output.getvalue()
+
+
 # --- level knob --------------------------------------------------------------
 
 
