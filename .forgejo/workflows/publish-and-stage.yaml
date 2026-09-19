@@ -26,6 +26,8 @@ jobs:
     env:
       GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
       FORGEJO_SHA: ${{ forgejo.sha }}
+      # renovate: datasource=github-releases depName=astral-sh/uv
+      UV_VERSION: 0.12.17
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,6 +47,11 @@ jobs:
       - name: Install jq (required by zad-actions/deploy, not preinstalled here)
         if: ${{ secrets.ZAD_API_KEY != '' }}
         run: command -v jq >/dev/null || (apt-get update && apt-get install -y jq)
+      # zad-actions runs setup-uv without a version. An exact one skips its
+      # anonymous GitHub API lookup, which hits the shared runner IP's rate limit.
+      - name: Pin uv for zad-actions
+        if: ${{ secrets.ZAD_API_KEY != '' }}
+        run: printf 'required-version = "==%s"\n' "$UV_VERSION" > uv.toml
       - name: Deploy to ZAD (staging)
         if: ${{ secrets.ZAD_API_KEY != '' }}
         uses: https://github.com/RijksICTGilde/zad-actions/deploy@4ac541a57542a22bde95b28f3ace4ee3123acd7a # v4.2.0

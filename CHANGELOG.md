@@ -28,6 +28,8 @@ the deploy is silently skipped.
 - Both deploy jobs check the images are anonymously pullable first, so a private
   package fails the release instead of production.
 - A push to `main` deploys to a ZAD staging deployment, on the `:<sha>` image.
+- Fixed: ZAD deploys failed now and then on GitHub's API rate limit; the deploy
+  jobs pin uv for `zad-actions` so it no longer looks up the latest version.
 - Fixed: video previews were blocked in production by `media-src 'none'` in the
   nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
   `default.conf` so the production policy no longer drifts unseen from what the
