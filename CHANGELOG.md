@@ -36,6 +36,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   both families, so an IPv6 literal (`https://[::1]/`) no longer slips past.
   A hostname that does not resolve is refused, and carrier-grade NAT, NAT64,
   6to4 and Teredo are named explicitly.
+- An hourly `session_purge` loop deletes `oidc_sessions` rows idle longer than
+  the session-cookie window, so an abandoned login no longer keeps its
+  encrypted Keycloak tokens at rest.
 
 ### Under the hood
 

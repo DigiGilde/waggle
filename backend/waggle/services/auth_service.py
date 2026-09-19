@@ -3,19 +3,44 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, cast
 
 import httpx
 from cryptography.fernet import InvalidToken
-from sqlalchemy import select
+from sqlalchemy import CursorResult, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings
+from ..config import Settings, get_settings
 from ..crypto import decrypt_oidc_token, encrypt_oidc_token
 from ..models import OidcSession, User
+from ..models.base import utcnow
 
 logger = logging.getLogger(__name__)
+
+
+def idle_session_cutoff(settings: Settings | None = None) -> datetime:
+    """Sessions unused since this moment can no longer be reached by a cookie."""
+    s = settings or get_settings()
+    return utcnow() - timedelta(seconds=s.cookie_max_age)
+
+
+async def purge_idle_oidc_sessions(session: AsyncSession) -> int:
+    """Delete oidc_sessions whose sliding cookie window has run out.
+
+    Falls back to created_at because last_seen_at stays NULL until the request
+    middleware stamps it, which never happens for an abandoned login.
+    """
+    result = cast(
+        CursorResult,
+        await session.execute(
+            delete(OidcSession).where(
+                func.coalesce(OidcSession.last_seen_at, OidcSession.created_at)
+                < idle_session_cutoff()
+            )
+        ),
+    )
+    return result.rowcount or 0
 
 
 async def upsert_user_from_claims(session: AsyncSession, claims: dict[str, Any]) -> User:

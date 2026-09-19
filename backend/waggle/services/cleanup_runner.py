@@ -1,7 +1,7 @@
 """Background maintenance loops, started from the lifespan in sync_runner:
 cleanup_loop (fires the MM unsave once a card's undo window expires; the only
 one that stands down in dry-run), audit_purge_loop, orphan_file_sweep_loop,
-jti_purge_loop and retention_sweep_loop.
+jti_purge_loop, session_purge_loop and retention_sweep_loop.
 
 Cancel race-guard: cleanup_status flips to 'running' inside the transaction that
 selects the due card, so a /cancel-cleanup arriving after that flush sees
@@ -38,6 +38,7 @@ from . import (
     retention_service,
 )
 from .audit_service import purge_old_audit_events
+from .auth_service import purge_idle_oidc_sessions
 from .oidc_jti_service import purge_old_logout_jtis
 from .sync_service import _sanitize_error, purge_old_sync_logs
 
@@ -388,6 +389,35 @@ async def run_jti_purge_once() -> int:
     return deleted
 
 
+SESSION_PURGE_INTERVAL_SECONDS = 3600
+
+
+async def session_purge_loop() -> None:
+    """Periodically delete oidc_sessions nobody can reach with a cookie any more.
+
+    Runs even in dry-run: the rows hold encrypted Keycloak tokens, and deleting
+    them is not a Mattermost write.
+    """
+    log.info("session_purge_loop_started", interval=SESSION_PURGE_INTERVAL_SECONDS)
+    while True:
+        try:
+            deleted = await run_session_purge_once()
+            log.info("session_purge_completed", deleted_rows=deleted)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            log.exception("session_purge_loop_error", error=str(e))
+        await asyncio.sleep(SESSION_PURGE_INTERVAL_SECONDS)
+
+
+async def run_session_purge_once() -> int:
+    """One-shot purge for tests; returns the number of rows deleted."""
+    async with session_scope() as s:
+        deleted = await purge_idle_oidc_sessions(s)
+        await s.commit()
+    return deleted
+
+
 # ---------------------------------------------------------------------------
 # Retention sweep
 # ---------------------------------------------------------------------------
@@ -483,6 +513,7 @@ __all__ = [
     "ORPHAN_SWEEP_INTERVAL_SECONDS",
     "RETENTION_BATCH_SIZE",
     "RETENTION_SWEEP_INTERVAL_SECONDS",
+    "SESSION_PURGE_INTERVAL_SECONDS",
     "audit_purge_loop",
     "cleanup_loop",
     "jti_purge_loop",
@@ -493,4 +524,6 @@ __all__ = [
     "run_one_tick",
     "run_orphan_file_sweep_once",
     "run_retention_sweep_once",
+    "run_session_purge_once",
+    "session_purge_loop",
 ]

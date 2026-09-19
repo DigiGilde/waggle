@@ -702,4 +702,5 @@ def test_get_task_statuses_keys() -> None:
         "jti_purge",
         "orphan_file_sweep",
         "retention_sweep",
+        "session_purge",
     }

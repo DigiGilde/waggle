@@ -226,9 +226,26 @@ Source: `backend/waggle/logging_config.py`.
 
 Post-auth session (`waggle_session`):
 
-- 30 day TTL (configurable through `WAGGLE_COOKIE_MAX_AGE`)
+- 7 day sliding TTL (configurable through `WAGGLE_COOKIE_MAX_AGE`), re-signed
+  once the cookie is older than a day
 - `HttpOnly`, `SameSite=Lax`, `Secure` in prod
 - itsdangerous `TimedSerializer` with `cookie_signing_key(secret)`
+
+### Idle-session sweep
+
+An hourly `session_purge` loop deletes `oidc_sessions` rows that have been idle
+longer than `WAGGLE_COOKIE_MAX_AGE`, the window the session cookie itself
+lives in: past it no cookie can reach the row any more. Liveness comes from
+`last_seen_at`, stamped by the request middleware at most once a minute, and
+falls back to `created_at` for a login that was never used again.
+
+The rows carry Fernet-encrypted Keycloak refresh, access and id tokens, so this
+is storage limitation (AVG art. 5(1)(e)) as much as session hygiene: without it
+every user who closes the tab instead of logging out leaves those tokens at rest
+forever. The loop runs even under `WAGGLE_DRY_RUN`, like `audit_purge`, and
+appears as `session_purge` in `/api/health`.
+
+Source: `backend/waggle/services/auth_service.py:purge_idle_oidc_sessions`.
 
 ## Frontend-side CSP
 

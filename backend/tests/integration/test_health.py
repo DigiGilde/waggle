@@ -33,6 +33,7 @@ async def test_health_returns_ok(client) -> None:
         "jti_purge": "absent",
         "orphan_file_sweep": "absent",
         "retention_sweep": "absent",
+        "session_purge": "absent",
     }
 
 
@@ -52,6 +53,7 @@ async def alive_tasks(monkeypatch):
         "_jti_purge_loop_task",
         "_orphan_sweep_loop_task",
         "_retention_sweep_loop_task",
+        "_session_purge_loop_task",
     ):
         t = asyncio.create_task(_idle())
         tasks.append(t)
@@ -76,6 +78,7 @@ async def test_health_reports_all_tasks_running(client, alive_tasks) -> None:
         "jti_purge": "running",
         "orphan_file_sweep": "running",
         "retention_sweep": "running",
+        "session_purge": "running",
     }
 
 
