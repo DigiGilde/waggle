@@ -12,6 +12,15 @@ Production pulls its images from `ghcr.io` now. Set `GHCR_NAMESPACE`,
 `GHCR_WRITE_PACKAGE_TOKEN` and `ZAD_STAGING_DEPLOYMENT_NAME` before tagging, or
 the deploy is silently skipped.
 
+### Composer
+
+- Bold no longer flickers while you type it. A space before the closing `**`
+  moves outside once you leave the word, and making a selection with a trailing
+  space bold leaves that space out.
+- The caret sits on the insertion point instead of over the next letter.
+- At the end of a link the caret sits against the URL; the open-link badge
+  behaves like one character you step over.
+
 ### Under the hood
 
 - Images go to `ghcr.io` too and production deploys from there:
@@ -23,7 +32,7 @@ the deploy is silently skipped.
   nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
   `default.conf` so the production policy no longer drifts unseen from what the
   app needs.
-- NLDD design system 0.8.86. Field errors moved from `nldd-form-field-error-text`,
+- NLDD design system 0.8.90. Field errors moved from `nldd-form-field-error-text`,
   which the release removes, to `nldd-validation-list`; the inline forms in
   Instellingen space their fields on NLDD's own 16px rhythm.
 - Fixed: a quote past the first 3000 characters got no left bar, because the
