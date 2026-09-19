@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Menu
+
+- The "Menu" button stays in the header row and scrolls away with it at every
+  width, without a frame: nothing floats over the page anymore.
+
 ### Under the hood
 
 - CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`

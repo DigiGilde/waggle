@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
-
 import AppMenu from './AppMenu.vue';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 
@@ -9,54 +7,10 @@ defineProps<{
    *  searchable content (Settings) should pass `false`. */
   showSearch?: boolean;
 }>();
-
-const headerRef = ref<HTMLElement | null>(null);
-const buttonRef = ref<HTMLElement | null>(null);
-/** Where the fixed Menu button sits: level with the header row for as long as
- *  that row is on screen - which is what keeps it clear of the status banners
- *  above it - and parked at the top once the row has scrolled away. */
-const menuTop = ref('');
-let frame = 0;
-
-function placeMenuButton() {
-  frame = 0;
-  const row = headerRef.value?.getBoundingClientRect();
-  const button = buttonRef.value?.getBoundingClientRect();
-  if (!row || !button) return;
-  const level = row.top + (row.height - button.height) / 2;
-  menuTop.value = `${Math.max(16, Math.round(level))}px`;
-}
-
-function schedulePlacement() {
-  if (frame) return;
-  frame = requestAnimationFrame(placeMenuButton);
-}
-
-let bodyResize: ResizeObserver | null = null;
-
-onMounted(() => {
-  placeMenuButton();
-  window.addEventListener('scroll', schedulePlacement, { passive: true });
-  // The row also moves without a scroll: a status banner arrives once its
-  // query resolves and pushes everything down. Watching the body catches
-  // that, and window resizes with it.
-  bodyResize = new ResizeObserver(schedulePlacement);
-  bodyResize.observe(document.body);
-});
-
-onBeforeUnmount(() => {
-  window.removeEventListener('scroll', schedulePlacement);
-  bodyResize?.disconnect();
-  if (frame) cancelAnimationFrame(frame);
-});
 </script>
 
 <template>
-  <header
-    ref="headerRef"
-    :class="['page-column', $style.header]"
-    :style="{ '--menu-top': menuTop }"
-  >
+  <header :class="['page-column', $style.header]">
     <RouterLink
       to="/"
       :class="$style.brand"
@@ -66,10 +20,10 @@ onBeforeUnmount(() => {
       <span :class="$style.wordmark" aria-hidden="true">aggle</span>
     </RouterLink>
     <nldd-button
-      ref="buttonRef"
       variant="neutral-base"
       text="Menu"
       start-icon="menu"
+      no-highlight-border
       :class="$style.menuButton"
     >
       <AppMenu slot="popup" :show-search="showSearch" />
@@ -130,41 +84,42 @@ onBeforeUnmount(() => {
 }
 
 .menuButton {
-  /* In the row on small screens: the wordmark's larger type carries its
-     baseline ~3px lower than the button label, so nudge them onto one line
-     (measured on the rendered glyph lines). A relative offset, not a margin:
-     a flex row centres the margin box, so a margin only shifts by half of
-     itself. Baseline alignment is no help either - nldd-button does not
-     expose the label's baseline to the row. */
+  /* The wordmark's larger type carries its baseline lower than the button
+     label, so nudge them onto one line (measured per wordmark size on the
+     rendered baselines). A relative offset, not a margin: a flex row centres the margin
+     box, so a margin only shifts by half of itself. Baseline alignment is no
+     help either - nldd-button does not expose the label's baseline to the row. */
   position: relative;
   top: 3px;
 }
 
 @media (min-width: 641px) {
   .header {
-    /* The button leaves the flow, so the wordmark centres on its own. */
-    justify-content: center;
+    /* Wordmark centred on the column, the button at its right edge. */
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  .brand {
+    grid-column: 2;
+  }
+
+  .menuButton {
+    justify-self: end;
   }
 
   .wordmark {
     font: var(--primitives-font-display-3-md);
-  }
-
-  .menuButton {
-    position: fixed;
-    top: var(--menu-top, var(--primitives-space-16));
-    right: var(--primitives-space-16);
-    z-index: 150;
-    /* Level 2, not the level-5 overlays shadow: it lifts the button off the
-       text passing underneath without competing with the menu it opens. */
-    box-shadow: var(--primitives-box-shadows-level-2);
-    border-radius: var(--semantics-surfaces-corner-radius);
   }
 }
 
 @media (min-width: 1008px) {
   .wordmark {
     font: var(--primitives-font-display-3-lg);
+  }
+
+  .menuButton {
+    top: 5px;
   }
 
   .logo {

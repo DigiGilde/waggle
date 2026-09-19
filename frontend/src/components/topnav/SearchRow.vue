@@ -67,7 +67,7 @@ function onKeyDown(e: KeyboardEvent) {
 <style module>
 .row {
   position: sticky;
-  top: var(--topnav-height);
+  top: 0;
   z-index: 2;
   padding-block: var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);

@@ -127,11 +127,6 @@ input:focus, textarea:focus, select:focus {
 :root {
   --semantics-controls-link-cursor: pointer;
 
-  /* Where the fixed Menu button ends: its top offset (16) plus its height
-     plus breathing room. SearchRow pins right below it. Keep in sync with
-     .menuButton in TopNav.vue. */
-  --topnav-height: calc(var(--primitives-space-16) + var(--primitives-space-64));
-
   /* Two measures, as NLDD separates them: a shell constraint and a reading
    * measure. --content-max-width caps the app shell (card list, search row,
    * modal); NLDD's own is 1280px (--semantics-page-sections-body-max-width),

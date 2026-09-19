@@ -297,8 +297,8 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
 }
 
 /* Keyboard moves scroll a card back into view; land it a little inside the
-   edge rather than flush against it, and clear of the floating Menu button
-   at the top. */
+   edge rather than flush against it, and clear of the sticky search row at
+   the top. */
 .list > li {
   scroll-margin-block: var(--primitives-space-64) var(--primitives-space-16);
 }
