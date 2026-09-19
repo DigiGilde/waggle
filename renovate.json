@@ -63,8 +63,9 @@
       "groupSlug": "ci"
     },
     {
-      "description": "SHA-pin GitHub Actions (supply-chain hardening). Renovate raises PRs that update both the SHA and the version-comment. The Forgejo runner allows `@<sha>` refs for actions/* mirror (verified with actions/checkout@v4 -> SHA migration).",
+      "description": "SHA-pin GitHub Actions (supply-chain hardening). Renovate raises PRs that update both the SHA and the version-comment. The Forgejo runner allows `@<sha>` refs for actions/* mirror (verified with actions/checkout@v4 -> SHA migration). Scoped to `action`: `setup-node`'s `node-version` has no digest, and a pinned dep whose new digest resolves to null is dropped without a warning.",
       "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
       "pinDigests": true
     },
     {

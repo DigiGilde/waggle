@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Under the hood
+
+- CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`
+  bump silently: its digest pin now covers actions only, not `node-version`.
+
 ## [v2026.9.19]
 
 ### Composer
