@@ -5,7 +5,12 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from waggle.models import AuditEvent
-from waggle.models.audit_event import AuditEventType
+from waggle.models.audit_event import (
+    AUDIT_RETENTION_BUCKET,
+    AuditEventType,
+    AuditRetentionBucket,
+    event_types_in,
+)
 from waggle.models.base import utcnow
 from waggle.services.audit_service import emit_event, purge_old_audit_events
 
@@ -62,7 +67,7 @@ async def test_purge_removes_only_old_events(session) -> None:
     session.add_all([old, mid, recent])
     await session.commit()
 
-    deleted = await purge_old_audit_events(session, retention_days=90)
+    deleted = await purge_old_audit_events(session, retention_days=90, utility_retention_days=180)
     await session.commit()
 
     assert deleted == 1
@@ -84,9 +89,68 @@ async def test_purge_returns_zero_when_nothing_to_delete(session) -> None:
     session.add(event)
     await session.commit()
 
-    deleted = await purge_old_audit_events(session, retention_days=90)
+    deleted = await purge_old_audit_events(session, retention_days=90, utility_retention_days=180)
     await session.commit()
 
     assert deleted == 0
     remaining = (await session.execute(select(AuditEvent))).scalars().all()
     assert len(remaining) == 1
+
+
+# ---------------------------------------------------------------------------
+# Retention buckets
+# ---------------------------------------------------------------------------
+
+
+def test_audit_retention_buckets_cover_every_event_type() -> None:
+    """A new event type must state its bucket; inheriting one silently is the bug."""
+    assert set(AUDIT_RETENTION_BUCKET) == set(AuditEventType)
+
+
+def test_event_types_in_splits_the_buckets() -> None:
+    utility = event_types_in(AuditRetentionBucket.UTILITY)
+    standard = event_types_in(AuditRetentionBucket.STANDARD)
+
+    assert AuditEventType.ADMIN_KEY_ROTATION in utility
+    assert AuditEventType.ADMIN_KEY_ROTATION not in standard
+    assert set(utility) | set(standard) == set(AuditEventType)
+
+
+async def test_utility_events_outlive_the_standard_window(session) -> None:
+    """Use of a system utility is kept for its own, longer window (BIO2 8.18.02)."""
+    now = utcnow()
+    rotation = AuditEvent(
+        event_type=AuditEventType.ADMIN_KEY_ROTATION,
+        occurred_at=now - timedelta(days=120),
+        detail_json={},
+    )
+    export = AuditEvent(
+        event_type=AuditEventType.DATA_EXPORT,
+        occurred_at=now - timedelta(days=120),
+        detail_json={},
+    )
+    session.add_all([rotation, export])
+    await session.commit()
+
+    deleted = await purge_old_audit_events(session, retention_days=90, utility_retention_days=180)
+    await session.commit()
+
+    assert deleted == 1
+    remaining = (await session.execute(select(AuditEvent))).scalars().all()
+    assert [r.id for r in remaining] == [rotation.id]
+
+
+async def test_utility_events_are_purged_past_their_own_window(session) -> None:
+    rotation = AuditEvent(
+        event_type=AuditEventType.ADMIN_KEY_ROTATION,
+        occurred_at=utcnow() - timedelta(days=200),
+        detail_json={},
+    )
+    session.add(rotation)
+    await session.commit()
+
+    deleted = await purge_old_audit_events(session, retention_days=90, utility_retention_days=180)
+    await session.commit()
+
+    assert deleted == 1
+    assert (await session.execute(select(AuditEvent))).scalars().all() == []

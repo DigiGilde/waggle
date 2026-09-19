@@ -479,8 +479,23 @@ The `audit_events` SQL table logs:
 
 Source: `backend/waggle/models/audit_event.py:AuditEventType`.
 
-Retention: 90 days (configurable through `WAGGLE_AUDIT_RETENTION_DAYS`). A
-nightly `audit_purge` background loop deletes older rows.
+Retention is per kind of record, and the nightly `audit_purge` loop runs one
+delete per bucket. Which bucket an event type falls in is stated by hand in
+`AUDIT_RETENTION_BUCKET` next to the enum, so a new type cannot inherit a
+window by accident; a test fails while one is unassigned.
+
+- Use of a system utility (`admin_key_rotation`): 180 days
+  (`WAGGLE_AUDIT_UTILITY_RETENTION_DAYS`), covering the six months BIO2
+  8.18.02 asks for.
+- Everything else: 90 days (`WAGGLE_AUDIT_RETENTION_DAYS`).
+
+The 90 days is a risk-based choice under BIO2 8.15.04, not a default we
+inherited: it is long enough to reconstruct the account and token history
+behind an incident reported in the usual weeks-to-months window, while an
+attacker who dwells longer than that shows up in the platform's own logs and
+in Keycloak rather than here - this table holds account-level events for a
+single-tenant app, not network or SIEM telemetry, so keeping it longer adds
+personal data without adding much detection.
 
 `ip_hash` is an HMAC of the client address under `waggle-iphash-v1`, so two
 events from one address correlate without the address being stored. Rows
@@ -503,6 +518,20 @@ one is known, the `origin` bound by the request middleware and the pipeline's
 UTC timestamp. Credentials, tokens and full URLs never appear.
 
 Source: `backend/waggle/security_events.py`.
+
+### Log inventory
+
+Which logs Waggle generates (BIO2 8.15.03), and who enforces their retention:
+
+| Stream | Contains | Retention | Enforced by |
+|---|---|---|---|
+| Pod stdout/stderr - structlog JSON | Request lines (method, path, status, duration, `request_id`, pseudonymous user/session ids), security events, background-loop lines, tracebacks. Redacted per "PII redaction in logging" | Not set by Waggle | Platform (ZAD) - not documented on our side |
+| `audit_events` table | Security-relevant operations per the list above: type, UTC timestamp, `user_id`, `ip_hash`, a small `detail_json` | 90 days, 180 for utility use | App (`audit_purge` loop) |
+| `sync_logs` table | Sync and cleanup diagnostics (counts, outcomes), no message content | 90 days (`WAGGLE_SYNC_LOG_RETENTION_DAYS`) | App (same loop) |
+
+Waggle does not forward to a SIEM and does not manage the platform's log
+storage, rotation or access control; what happens to the pod stream after it
+leaves the container is ZAD's, and is not described here.
 
 ## Further references
 

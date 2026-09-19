@@ -113,6 +113,11 @@ class Settings(BaseSettings):
     # Must be >= 1; 90 days is the default (3 months rolling window).
     audit_retention_days: int = Field(default=90, ge=1)
 
+    # Retention for audit_events rows recording use of a system utility
+    # (admin_key_rotation). BIO2 8.18.02 wants those kept for six months, so
+    # they outlive audit_retention_days. See docs/security.md.
+    audit_utility_retention_days: int = Field(default=180, ge=1)
+
     # Retention for sync_logs rows (sync/cleanup diagnostics; no content, but
     # an unbounded activity trail). Purged in the same nightly loop.
     sync_log_retention_days: int = Field(default=90, ge=1)

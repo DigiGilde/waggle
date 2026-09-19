@@ -271,16 +271,18 @@ async def audit_purge_loop() -> None:
     """
     settings = get_settings()
     retention_days = settings.audit_retention_days
+    utility_days = settings.audit_utility_retention_days
     sync_log_days = settings.sync_log_retention_days
     log.info(
         "audit_purge_loop_started",
         retention_days=retention_days,
+        utility_retention_days=utility_days,
         sync_log_retention_days=sync_log_days,
     )
     while True:
         try:
             async with session_scope() as s:
-                deleted = await purge_old_audit_events(s, retention_days)
+                deleted = await purge_old_audit_events(s, retention_days, utility_days)
                 sync_deleted = await purge_old_sync_logs(s, sync_log_days)
                 await s.commit()
             log.info(
@@ -305,7 +307,9 @@ async def run_audit_purge_once() -> int:
     """Run a single audit purge tick and return the number of rows deleted."""
     settings = get_settings()
     async with session_scope() as s:
-        deleted = await purge_old_audit_events(s, settings.audit_retention_days)
+        deleted = await purge_old_audit_events(
+            s, settings.audit_retention_days, settings.audit_utility_retention_days
+        )
         await s.commit()
     return deleted
 

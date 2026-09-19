@@ -48,6 +48,43 @@ class AuditEventType(StrEnum):
     ADMIN_KEY_ROTATION = "admin_key_rotation"
 
 
+class AuditRetentionBucket(StrEnum):
+    """Which retention window an event type is kept under.
+
+    UTILITY is use of a system utility, which BIO2 8.18.02 wants kept for six
+    months; STANDARD is the risk-based window for everything else (8.15.04).
+    """
+
+    STANDARD = "standard"
+    UTILITY = "utility"
+
+
+# Every member states its bucket by hand: a new event type must decide how long
+# it is kept, and test_audit_retention_buckets fails while it has not.
+AUDIT_RETENTION_BUCKET: dict[AuditEventType, AuditRetentionBucket] = {
+    AuditEventType.DATA_EXPORT: AuditRetentionBucket.STANDARD,
+    AuditEventType.DATA_IMPORT_REPLACE: AuditRetentionBucket.STANDARD,
+    AuditEventType.DATA_IMPORT_MERGE: AuditRetentionBucket.STANDARD,
+    AuditEventType.ACCOUNT_LOGIN: AuditRetentionBucket.STANDARD,
+    AuditEventType.ACCOUNT_LOGOUT: AuditRetentionBucket.STANDARD,
+    AuditEventType.ACCOUNT_DELETED: AuditRetentionBucket.STANDARD,
+    AuditEventType.TERMS_ACCEPTED: AuditRetentionBucket.STANDARD,
+    AuditEventType.MM_TOKEN_CONNECTED: AuditRetentionBucket.STANDARD,
+    AuditEventType.MM_TOKEN_REMOVED: AuditRetentionBucket.STANDARD,
+    AuditEventType.OUTGOING_ATTACHMENT_SENT: AuditRetentionBucket.STANDARD,
+    AuditEventType.OUTGOING_ATTACHMENT_QUOTA: AuditRetentionBucket.STANDARD,
+    AuditEventType.RETENTION_PURGED: AuditRetentionBucket.STANDARD,
+    AuditEventType.LOGIN_FAILED: AuditRetentionBucket.STANDARD,
+    AuditEventType.BACKCHANNEL_LOGOUT: AuditRetentionBucket.STANDARD,
+    AuditEventType.ADMIN_KEY_ROTATION: AuditRetentionBucket.UTILITY,
+}
+
+
+def event_types_in(bucket: AuditRetentionBucket) -> list[AuditEventType]:
+    """The event types kept under `bucket`, for one DELETE per bucket."""
+    return [t for t, b in AUDIT_RETENTION_BUCKET.items() if b is bucket]
+
+
 class AuditEvent(Base):
     __tablename__ = "audit_events"
     __table_args__ = (Index("ix_audit_user_occurred", "user_id", "occurred_at"),)

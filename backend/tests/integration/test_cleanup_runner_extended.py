@@ -585,9 +585,9 @@ async def test_audit_purge_loop_runs_once_and_cancels(
     purge_calls = {"n": 0}
     real_purge = cleanup_runner.purge_old_audit_events
 
-    async def counting_purge(session, retention_days):
+    async def counting_purge(session, retention_days, utility_retention_days):
         purge_calls["n"] += 1
-        return await real_purge(session, retention_days)
+        return await real_purge(session, retention_days, utility_retention_days)
 
     sync_purge_calls = {"n": 0}
     real_sync_purge = cleanup_runner.purge_old_sync_logs
@@ -664,7 +664,7 @@ async def test_audit_purge_loop_swallows_error_and_continues(
 
     boom_calls = {"n": 0}
 
-    async def boom_purge(session, retention_days):
+    async def boom_purge(session, retention_days, utility_retention_days):
         boom_calls["n"] += 1
         raise RuntimeError("purge boom")
 

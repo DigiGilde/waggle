@@ -27,6 +27,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   (`waggle-iphash-v1`) instead of a hash over the raw secret. Existing rows keep
   the old digest and stop correlating; the raw addresses to re-hash them were
   never stored.
+- Audit retention is now per kind of record: use of a system utility is kept
+  180 days (`WAGGLE_AUDIT_UTILITY_RETENTION_DAYS`, BIO2 8.18.02), everything
+  else stays on 90. `docs/security.md` records the reasoning and lists which
+  logs we generate.
 
 ### Under the hood
 
