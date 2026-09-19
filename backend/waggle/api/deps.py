@@ -1,6 +1,7 @@
 """Request-scoped dependencies for FastAPI routes."""
 
 import hashlib
+import hmac
 import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
@@ -16,7 +17,7 @@ from ..auth import (
     verify_session,
 )
 from ..config import Settings, get_settings
-from ..crypto import decrypt_token
+from ..crypto import decrypt_token, ip_hash_key
 from ..db import get_session
 from ..integrations import MattermostClient, client_factory
 from ..models import ConnectedAccount, User
@@ -195,6 +196,10 @@ async def get_mm_client_for_card(
 
 
 def _ip_hash(request: Request, secret_key: str) -> str:
-    """Return a short HMAC-ish hash of the requester's IP, suitable for audit logs."""
+    """Return a short HMAC of the requester's IP, suitable for audit logs.
+
+    Rows predating this carry the old `sha256(ip:secret)` digest and stop
+    correlating: re-hashing would need the raw addresses, which are not stored.
+    """
     ip = request.client.host if request.client else "unknown"
-    return hashlib.sha256(f"{ip}:{secret_key}".encode()).hexdigest()[:32]
+    return hmac.new(ip_hash_key(secret_key), ip.encode(), hashlib.sha256).hexdigest()[:32]

@@ -1,6 +1,6 @@
 """Crypto primitives: HKDF-derived keys for token encryption and cookie signing.
 
-The raw `WAGGLE_SECRET_KEY` is never used directly. Seven domains:
+The raw `WAGGLE_SECRET_KEY` is never used directly. Eight domains:
 - `waggle-fernet-v1` -> Fernet key for token encryption (Mattermost tokens at rest)
 - `waggle-cookie-v1` -> key for itsdangerous.TimedSerializer (session-cookie signing)
 - `waggle-oidc-refresh-v1` -> Fernet key for OIDC refresh/access/id tokens at rest
@@ -8,6 +8,7 @@ The raw `WAGGLE_SECRET_KEY` is never used directly. Seven domains:
 - `waggle-parkedfile-v1` -> Fernet key for parked outgoing attachments at rest
 - `waggle-cardcontent-v1` -> Fernet key for cards.source_data + cards.notes at rest
 - `waggle-outgoing-v1` -> Fernet key for outgoing_posts.content at rest
+- `waggle-iphash-v1` -> HMAC key for the pseudonymous origin marker in audit logs
 
 Domain separation ensures that compromising one domain does not affect the others.
 """
@@ -26,6 +27,7 @@ OIDC_STATE_DOMAIN = b"waggle-oidc-state-v1"
 PARKED_FILE_DOMAIN = b"waggle-parkedfile-v1"
 CARD_CONTENT_DOMAIN = b"waggle-cardcontent-v1"
 OUTGOING_CONTENT_DOMAIN = b"waggle-outgoing-v1"
+IP_HASH_DOMAIN = b"waggle-iphash-v1"
 
 # Application-level HKDF salt. Fixed value (not rotatable) - prevents
 # zero-salt fallback per RFC 5869. Versioned suffix for future bumps.
@@ -84,6 +86,15 @@ def fernet_for_domain(
     derivation should not run once per decrypted cell.
     """
     return _cached_fernet(domain, secret, secret_legacy)
+
+
+@lru_cache(maxsize=4)
+def ip_hash_key(secret: str | bytes) -> bytes:
+    """HMAC key for pseudonymising a client IP in audit rows and log lines.
+
+    Cached because the request middleware derives it on every request.
+    """
+    return _derive_key(_decode_secret(secret), IP_HASH_DOMAIN)
 
 
 def cookie_signing_key(secret: str | bytes) -> bytes:
