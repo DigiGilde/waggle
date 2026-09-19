@@ -139,10 +139,10 @@ export interface paths {
          *     checked, then the id_token's claims on top of that.
          *
          *     On success the user and the OIDC session are created or updated, the signed
-         *     `waggle_session` cookie is set, and the browser is sent to `/welkom` when
-         *     the terms are not yet accepted or to `/` otherwise. That cookie is what a
-         *     client needs: read it out of the browser once and send it with every
-         *     request.
+         *     session cookie is set (`__Host-waggle_session` in production), and the
+         *     browser is sent to `/welkom` when the terms are not yet accepted or to `/`
+         *     otherwise. That cookie is what a client needs: read it out of the browser
+         *     once and send it with every request.
          *
          *     400 on a failed code exchange or a missing id_token, 401 when the id_token
          *     does not validate, 501 without OIDC configured, 503 when the provider's
@@ -2850,9 +2850,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -2865,15 +2863,6 @@ export interface operations {
                     "application/json": components["schemas"]["AccountsResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     create_account_api_accounts_post: {
@@ -2881,9 +2870,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -2918,9 +2905,7 @@ export interface operations {
             path: {
                 account_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -2955,9 +2940,7 @@ export interface operations {
             path: {
                 account_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3095,9 +3078,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3112,15 +3093,6 @@ export interface operations {
                     };
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     me_api_auth_me_get: {
@@ -3128,9 +3100,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3141,15 +3111,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -3165,9 +3126,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3198,9 +3157,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3231,9 +3188,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3264,9 +3219,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3301,9 +3254,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3351,9 +3302,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3384,9 +3333,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3438,9 +3385,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3469,9 +3414,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3502,9 +3445,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3540,9 +3481,7 @@ export interface operations {
                 card_id: string;
                 post_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3596,9 +3535,7 @@ export interface operations {
                 post_id: string;
                 emoji: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3644,9 +3581,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3698,9 +3633,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3733,9 +3666,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3766,9 +3697,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3838,9 +3767,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3853,15 +3780,6 @@ export interface operations {
                     "application/json": components["schemas"]["DraftList"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     delete_account_api_me_delete: {
@@ -3869,9 +3787,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3923,9 +3839,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3958,9 +3872,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4012,9 +3924,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4060,9 +3970,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4117,9 +4025,7 @@ export interface operations {
             path: {
                 user_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4148,9 +4054,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4202,9 +4106,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4256,9 +4158,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4314,9 +4214,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4365,9 +4263,7 @@ export interface operations {
                 card_id: string;
                 post_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4417,9 +4313,7 @@ export interface operations {
             path: {
                 emoji_name: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4454,9 +4348,7 @@ export interface operations {
             path: {
                 file_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4492,9 +4384,7 @@ export interface operations {
                 file_id: string;
                 display_name: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4523,9 +4413,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4575,9 +4463,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4630,9 +4516,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4680,9 +4564,7 @@ export interface operations {
             path: {
                 card_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4711,9 +4593,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4765,9 +4645,7 @@ export interface operations {
             path: {
                 draft_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4798,9 +4676,7 @@ export interface operations {
             path: {
                 draft_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4852,9 +4728,7 @@ export interface operations {
             path: {
                 draft_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4881,9 +4755,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4935,9 +4807,7 @@ export interface operations {
             path: {
                 ref: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4966,9 +4836,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4997,9 +4865,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -5049,9 +4915,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -5064,15 +4928,6 @@ export interface operations {
                     "application/json": components["schemas"]["WipeDoneResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     cancel_scheduled_post_api_scheduled_posts__op_id__delete: {
@@ -5082,9 +4937,7 @@ export interface operations {
             path: {
                 op_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -5113,9 +4966,7 @@ export interface operations {
             path: {
                 op_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -5150,9 +5001,7 @@ export interface operations {
             path: {
                 op_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -5181,9 +5030,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -5196,15 +5043,6 @@ export interface operations {
                     "application/json": components["schemas"]["SettingsRead"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     update_settings_api_settings_put: {
@@ -5212,9 +5050,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -5247,9 +5083,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -5284,9 +5118,7 @@ export interface operations {
             path: {
                 account_id: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -5317,9 +5149,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -5332,15 +5162,6 @@ export interface operations {
                     "application/json": components["schemas"]["SyncStatusResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
         };
     };
     trigger_sync_api_sync__provider__post: {
@@ -5350,9 +5171,7 @@ export interface operations {
             path: {
                 provider: string;
             };
-            cookie?: {
-                waggle_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {

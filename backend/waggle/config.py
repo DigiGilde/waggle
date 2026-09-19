@@ -71,7 +71,8 @@ class Settings(BaseSettings):
     # the dynamic value may only lower this cap, never raise it.
     absolute_max_upload_bytes: int = 200 * 1024 * 1024
     mattermost_base_url: str = "https://digilab.overheid.nl/chat/api/v4"
-    cookie_name: str = "waggle_session"
+    cookie_name_base: str = "waggle_session"
+    oidc_state_cookie_name_base: str = "waggle_oidc_state"
     cookie_max_age: int = 60 * 60 * 24 * 7
     cookie_renewal_threshold_seconds: int = 60 * 60 * 24
     environment: Literal["development", "production", "test"] = "development"
@@ -195,6 +196,25 @@ class Settings(BaseSettings):
     @property
     def cookie_secure(self) -> bool:
         return self.environment == "production"
+
+    def _host_prefixed(self, base: str) -> str:
+        """`__Host-` in production, the bare name elsewhere.
+
+        The prefix stops a sibling on the shared parent domain from planting a
+        cookie of the same name, but it demands `Secure`, which dev over plain
+        HTTP cannot give - hence the name follows the environment.
+        """
+        return f"__Host-{base}" if self.cookie_secure else base
+
+    @property
+    def cookie_name(self) -> str:
+        return self._host_prefixed(self.cookie_name_base)
+
+    @property
+    def oidc_state_cookie_name(self) -> str:
+        """The PKCE-state cookie. Planting this one is login CSRF: the victim
+        finishes the callback into the attacker's account."""
+        return self._host_prefixed(self.oidc_state_cookie_name_base)
 
     @property
     def allowed_origins_list(self) -> list[str]:

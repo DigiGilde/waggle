@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,6 +29,7 @@ from .auth import build_keycloak_end_session_url, get_public_host, limiter
 from .deps import _ip_hash, db_session, settings_dep
 from .problems import Problem, authentication_required, payload_too_large
 from .rate_limits import RATE_LIMITED
+from .session_cookie import clear_session_cookie, read_session_cookie
 
 logger = logging.getLogger(__name__)
 
@@ -40,10 +41,11 @@ PROBLEM_BASE = "/problems"
 
 
 def require_session_problem(
+    request: Request,
     settings: Annotated[Settings, Depends(settings_dep)],
-    session_cookie: Annotated[str | None, Cookie(alias="waggle_session")] = None,
 ) -> dict:
     """Like deps.require_session but raises Problem(401) for problem+json shape."""
+    session_cookie = read_session_cookie(request, settings)
     if not session_cookie:
         raise authentication_required()
     try:
@@ -409,7 +411,7 @@ async def delete_account(
 
     logger.info("account.deleted user_id_prefix=%s", user_id_prefix)
 
-    response.delete_cookie(key=settings.cookie_name, path="/")
+    clear_session_cookie(response, settings)
     response.headers["Cache-Control"] = "no-store"
 
     return {"account_deleted": True, "logout_url": logout_url}

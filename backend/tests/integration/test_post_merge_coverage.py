@@ -314,7 +314,8 @@ async def test_rate_limit_handler_fires_429_in_production(
             # Use HTTPS-flavoured base so the secure-cookie production path
             # accepts requests; ASGITransport doesn't actually do TLS.
             headers={"Origin": "http://localhost:5173"},
-            cookies={"waggle_session": cookie},
+            # Production, so the cookie carries the __Host- prefix.
+            cookies={get_settings().cookie_name: cookie},
         ) as c:
             statuses = []
             for _ in range(7):

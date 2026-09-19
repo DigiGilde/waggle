@@ -33,7 +33,7 @@ def _client(app, *, cookie: str | None = None, origin: str = "http://localhost:5
         transport=ASGITransport(app=app),
         base_url="http://testserver",
         headers=headers,
-        cookies={"waggle_session": cookie} if cookie else None,
+        cookies={get_settings().cookie_name: cookie} if cookie else None,
     )
 
 

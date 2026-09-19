@@ -216,7 +216,8 @@ Source: `backend/waggle/logging_config.py`.
 
 ## Session cookies
 
-`SessionMiddleware` (Starlette) for the PKCE state during the OIDC redirect:
+`SessionMiddleware` (Starlette) for the PKCE state during the OIDC redirect
+(`__Host-waggle_oidc_state` in production, `waggle_oidc_state` in development):
 
 - 10 minute TTL
 - `HttpOnly`, `SameSite=Lax`
@@ -224,12 +225,25 @@ Source: `backend/waggle/logging_config.py`.
   (`WAGGLE_ENVIRONMENT=production`)
 - Signed with `oidc_state_signing_key(secret)` - its own HKDF domain
 
-Post-auth session (`waggle_session`):
+Post-auth session (`__Host-waggle_session` in production, `waggle_session` in
+development, where the prefix's `Secure` requirement cannot be met):
 
 - 7 day sliding TTL (configurable through `WAGGLE_COOKIE_MAX_AGE`), re-signed
   once the cookie is older than a day
 - `HttpOnly`, `SameSite=Lax`, `Secure` in prod
 - itsdangerous `TimedSerializer` with `cookie_signing_key(secret)`
+- `__Host-` in production because Waggle shares `rijksapp.nl` with sibling
+  applications: without it any of them can set a cookie of the same name for
+  the parent domain, and the browser sends both (cookie tossing / forced
+  login). The prefix makes the browser refuse a cookie of that name unless it
+  is `Secure`, `Path=/` and has no `Domain` - all three of which Waggle
+  already satisfied. `WAGGLE_COOKIE_NAME_BASE` names the unprefixed part.
+  The PKCE-state cookie above carries it for the same reason and needs it
+  more: a sibling that plants its own state and verifier there walks the
+  victim through the callback into the attacker's account (login CSRF), so
+  any Mattermost token linked afterwards is stored under the attacker's
+  identity. `SessionMiddleware` already met the other two preconditions
+  (`Path=/` by default, `Domain` never set).
 
 ### Idle-session sweep
 

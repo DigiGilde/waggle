@@ -6,6 +6,14 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Note when rolling out
+
+- **This release logs every user out.** The production session cookie is
+  renamed to `__Host-waggle_session` and the old name is no longer read, so
+  every existing session ends at deploy.
+- `WAGGLE_COOKIE_NAME` is now `WAGGLE_COOKIE_NAME_BASE`; the old variable is
+  ignored, so move a value set there.
+
 ### Menu
 
 - The "Menu" button stays in the header row and scrolls away with it at every
@@ -39,6 +47,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - An hourly `session_purge` loop deletes `oidc_sessions` rows idle longer than
   the session-cookie window, so an abandoned login no longer keeps its
   encrypted Keycloak tokens at rest.
+- The session and PKCE-state cookies carry the `__Host-` prefix in production,
+  so a sibling on the shared parent domain can no longer plant one of the same
+  name. Development keeps the bare name, which plain HTTP forces.
 
 ### Under the hood
 

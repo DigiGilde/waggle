@@ -171,15 +171,17 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     app.add_exception_handler(OSError, _on_disk_full)
 
     # Session middleware for authlib PKCE-state storage during the OIDC login
-    # flow. Distinct from the post-auth `waggle_session` cookie - this one only
-    # holds the transient PKCE verifier + state during the OAuth redirect round-
-    # trip and expires after 10 minutes.
+    # flow. Distinct from the post-auth session cookie - this one only holds the
+    # transient PKCE verifier + state during the OAuth redirect round-trip and
+    # expires after 10 minutes. It carries `__Host-` too: a planted state and
+    # verifier is login CSRF. SessionMiddleware meets the prefix's other two
+    # preconditions already - Path=/ by default, and it never sets Domain.
     from .crypto import oidc_state_signing_key
 
     app.add_middleware(
         SessionMiddleware,
         secret_key=oidc_state_signing_key(settings.secret_key.get_secret_value()).hex(),
-        session_cookie="waggle_oidc_state",
+        session_cookie=settings.oidc_state_cookie_name,
         max_age=600,
         same_site="lax",
         https_only=settings.cookie_secure,

@@ -6,7 +6,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Cookie, Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,6 +24,7 @@ from ..models import ConnectedAccount, User
 from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from ..security_events import log_security_event
+from .session_cookie import read_session_cookie
 
 
 async def db_session() -> AsyncIterator[AsyncSession]:
@@ -36,9 +37,10 @@ def settings_dep() -> Settings:
 
 
 def require_session(
-    session_cookie: str | None = Cookie(default=None, alias="waggle_session"),
+    request: Request,
     settings: Settings = Depends(settings_dep),
 ) -> dict:
+    session_cookie = read_session_cookie(request, settings)
     if not session_cookie:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not authenticated")
     try:
@@ -50,14 +52,14 @@ def require_session(
         )
     except ExpiredSessionError:
         log_security_event(
-            "session_refused", obj="waggle_session", result="refused", reason="expired"
+            "session_refused", obj=settings.cookie_name, result="refused", reason="expired"
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="session expired"
         ) from None
     except InvalidSessionError:
         log_security_event(
-            "session_refused", obj="waggle_session", result="refused", reason="signature"
+            "session_refused", obj=settings.cookie_name, result="refused", reason="signature"
         )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session"

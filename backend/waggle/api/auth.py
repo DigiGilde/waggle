@@ -14,7 +14,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Cookie, Depends, Form, HTTPException, Request, Response, status
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import RedirectResponse
 from slowapi import Limiter
 from sqlalchemy import select
@@ -47,6 +47,7 @@ from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
 from .middleware import verified_session_payload
 from .rate_limits import RATE_LIMITED
+from .session_cookie import clear_session_cookie, read_session_cookie, set_session_cookie
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -224,10 +225,10 @@ async def callback(
     checked, then the id_token's claims on top of that.
 
     On success the user and the OIDC session are created or updated, the signed
-    `waggle_session` cookie is set, and the browser is sent to `/welkom` when
-    the terms are not yet accepted or to `/` otherwise. That cookie is what a
-    client needs: read it out of the browser once and send it with every
-    request.
+    session cookie is set (`__Host-waggle_session` in production), and the
+    browser is sent to `/welkom` when the terms are not yet accepted or to `/`
+    otherwise. That cookie is what a client needs: read it out of the browser
+    once and send it with every request.
 
     400 on a failed code exchange or a missing id_token, 401 when the id_token
     does not validate, 501 without OIDC configured, 503 when the provider's
@@ -313,15 +314,7 @@ async def callback(
     redirect_to = f"{public_host}/welkom" if user.terms_accepted_at is None else public_host or "/"
 
     redirect_response = RedirectResponse(url=redirect_to, status_code=302)
-    redirect_response.set_cookie(
-        key=settings.cookie_name,
-        value=cookie_value,
-        max_age=settings.cookie_max_age,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        path="/",
-    )
+    set_session_cookie(redirect_response, settings, cookie_value)
     return redirect_response
 
 
@@ -371,7 +364,7 @@ async def logout(
             await session.delete(oidc_session)
             await session.commit()
 
-    response.delete_cookie(key=settings.cookie_name, path="/")
+    clear_session_cookie(response, settings)
     return {"logout_url": keycloak_end_session_url}
 
 
@@ -505,18 +498,14 @@ def _maybe_renew_session_cookie(
     age = (datetime.now(UTC) - signed_at).total_seconds()
     if age < settings.cookie_renewal_threshold_seconds:
         return
-    response.set_cookie(
-        key=settings.cookie_name,
-        value=sign_session(
+    set_session_cookie(
+        response,
+        settings,
+        sign_session(
             settings.secret_key.get_secret_value(),
             payload,
             secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
         ),
-        max_age=settings.cookie_max_age,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        path="/",
     )
 
 
@@ -525,7 +514,7 @@ async def me(
     session: Annotated[AsyncSession, Depends(db_session)],
     settings: Annotated[Settings, Depends(settings_dep)],
     response: Response,
-    session_cookie: Annotated[str | None, Cookie(alias="waggle_session")] = None,
+    request: Request,
 ) -> MeResponse:
     """Return the current user's identity.
 
@@ -533,6 +522,7 @@ async def me(
     cookie is the source of truth for login state; upstream revocation is
     signalled via /api/auth/backchannel-logout.
     """
+    session_cookie = read_session_cookie(request, settings)
     if not session_cookie:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="not authenticated")
     try:

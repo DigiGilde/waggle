@@ -89,7 +89,7 @@ async def logged_in_client(client, app_with_session):
     """
     settings = get_settings()
     token = sign_session(settings.secret_key.get_secret_value(), {"sub": "waggle-user"})
-    client.cookies.set("waggle_session", token)
+    client.cookies.set(settings.cookie_name, token)
     yield client
     client.cookies.clear()
 
@@ -159,7 +159,7 @@ async def logged_in_oidc_client(client, oidc_user, oidc_session_for_user) -> Asy
         settings.secret_key.get_secret_value(),
         {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
     )
-    client.cookies.set("waggle_session", token)
+    client.cookies.set(settings.cookie_name, token)
     yield client
     client.cookies.clear()
 

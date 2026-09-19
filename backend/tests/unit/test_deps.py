@@ -17,6 +17,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
+from starlette.requests import Request
 
 from waggle.api.deps import (
     _ip_hash,
@@ -37,10 +38,15 @@ from waggle.models import ConnectedAccount, User
 # ---------------------------------------------------------------------------
 
 
+def _request(cookie: str | None) -> Request:
+    headers = [(b"cookie", f"waggle_session={cookie}".encode())] if cookie else []
+    return Request({"type": "http", "headers": headers})
+
+
 def test_require_session_raises_when_no_cookie() -> None:
     settings = get_settings()
     with pytest.raises(HTTPException) as exc:
-        require_session(session_cookie=None, settings=settings)
+        require_session(_request(None), settings=settings)
     assert exc.value.status_code == 401
     assert "not authenticated" in exc.value.detail.lower()
 
@@ -48,7 +54,7 @@ def test_require_session_raises_when_no_cookie() -> None:
 def test_require_session_rejects_garbage() -> None:
     settings = get_settings()
     with pytest.raises(HTTPException) as exc:
-        require_session(session_cookie="not.a.real.cookie", settings=settings)
+        require_session(_request("not.a.real.cookie"), settings=settings)
     assert exc.value.status_code == 401
 
 
@@ -65,9 +71,10 @@ def test_require_session_rejects_expired(monkeypatch) -> None:
     # not trigger the MultiFernet path in verify helpers.
     s.secret_key_legacy = SecretStr("")
     s.cookie_max_age = -1  # already expired
+    s.cookie_name = "waggle_session"
 
     with pytest.raises(HTTPException) as exc:
-        require_session(session_cookie=cookie, settings=s)
+        require_session(_request(cookie), settings=s)
     assert exc.value.status_code == 401
     assert "expired" in exc.value.detail.lower()
 
@@ -75,7 +82,7 @@ def test_require_session_rejects_expired(monkeypatch) -> None:
 def test_require_session_returns_payload_on_valid_cookie() -> None:
     settings = get_settings()
     cookie = sign_session(settings.secret_key.get_secret_value(), {"user_id": "u-1"})
-    payload = require_session(session_cookie=cookie, settings=settings)
+    payload = require_session(_request(cookie), settings=settings)
     assert payload == {"user_id": "u-1"}
 
 
