@@ -42,7 +42,7 @@ jobs:
   renovate:
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/renovatebot/renovate:44.65.1@sha256:ac5e098ba27931aa82f0cb56313b11263883acac10602a9e72df42c536f44030
+      image: ghcr.io/renovatebot/renovate:44.103.1@sha256:09507c3c518c128403c5932380f393faa2659b8d1b98e95f966a2243294f6836
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}

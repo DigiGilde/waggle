@@ -17,7 +17,7 @@ RUN npm run build
 
 # ---- Stage 2: nginx-unprivileged runtime ----
 # alpine-slim is the smallest official variant (~10MB smaller, fewer packages).
-FROM docker.io/nginxinc/nginx-unprivileged:1.31.5-alpine-slim@sha256:7d289d4f8935051d213bc3ecee3b4fc2d52f97ea5a954273e031054b633e7934 AS runtime
+FROM docker.io/nginxinc/nginx-unprivileged:1.31.5-alpine-slim@sha256:736aa11ab9f9c320825722e411661c64559881e15e77f37137eef168ebe9515c AS runtime
 
 # apk upgrade clears fixed base-OS CVEs that the CI trivy gate blocks. Root is
 # needed only for the upgrade; drop straight back to uid 101 after.
