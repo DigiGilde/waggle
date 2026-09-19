@@ -109,6 +109,14 @@ class Settings(BaseSettings):
     # CIDR of the ingress controller pods.
     forwarded_allow_ips: str = "127.0.0.1"
 
+    # Mounts GET /api/diagnostics/request-meta, which reports the proxy chain of
+    # the caller's own request so an operator can derive the value above.
+    # Temporary measurement scaffolding, on by default because the image pins
+    # WAGGLE_ENVIRONMENT=production and staging runs that same image, so nothing
+    # else would tell the two apart. Goes away with the follow-up that sets
+    # WAGGLE_FORWARDED_ALLOW_IPS. See docs/security.md.
+    request_meta_probe: bool = True
+
     # Retention period for audit_events rows (GDPR / privacy-by-design).
     # Rows older than this many days are purged nightly by the cleanup loop.
     # Must be >= 1; 90 days is the default (3 months rolling window).

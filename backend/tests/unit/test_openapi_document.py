@@ -6,6 +6,7 @@ docstring silently ships an entry that says nothing but its own name. Neither
 fails anything else in the suite.
 """
 
+from tests.conftest import app_with_every_optional_router
 from waggle.api.docs import OPENAPI_TAGS
 from waggle.api.session_cookie import (
     SESSION_SCHEME_NAME,
@@ -13,11 +14,10 @@ from waggle.api.session_cookie import (
     session_cookie_scheme,
 )
 from waggle.config import get_settings
-from waggle.main import create_app
 
 
 def _document() -> dict:
-    return create_app(enable_lifespan=False).openapi()
+    return app_with_every_optional_router().openapi()
 
 
 def _tags_in_use(document: dict) -> set[str]:

@@ -152,6 +152,14 @@ OPENAPI_TAGS: list[dict[str, str]] = [
         "name": "settings",
         "description": "Per-user preferences: sync interval, theme, retention, seen hints.",
     },
+    {
+        "name": "diagnostics",
+        "description": (
+            "An operator's measurements of the deployment, not part of the "
+            "client API. Present only on a deployment that switched the "
+            "matching setting on; absent, and 404, everywhere else."
+        ),
+    },
 ]
 
 # Shipped by the frontend container from frontend/public/. Absent when the
