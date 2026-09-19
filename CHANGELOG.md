@@ -6,6 +6,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+- Fixed: text after an empty nested quote (`>>` on its own line) disappeared
+  from a rendered message. marked is pinned to 18.0.8, the last release
+  without the bug.
+
 ### Note when rolling out
 
 Production pulls its images from `ghcr.io` now. Set `GHCR_NAMESPACE`,

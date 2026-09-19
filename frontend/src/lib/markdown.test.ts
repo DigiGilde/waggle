@@ -209,4 +209,12 @@ describe('renderSafeMarkdown', () => {
     expect(out).toContain(`href="${url}"`);
     expect(out).not.toContain('🎉');
   });
+
+  // marked 18.0.9-18.0.13 drop the paragraph after an empty nested quote.
+  it.each(['>>\ntekst', '>>>\ntekst', '> citaat\n>>\ntekst'])(
+    'keeps the text after an empty nested quote (%j)',
+    (input) => {
+      expect(renderSafeMarkdown(input)).toContain('tekst');
+    },
+  );
 });

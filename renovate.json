@@ -28,6 +28,12 @@
       "groupSlug": "npm"
     },
     {
+      "description": "marked 18.0.9 through 18.0.13 drop the paragraph after an empty nested quote, so it sits exactly on 18.0.8. Its own lane rather than an allowedVersions hold: markdown.test.ts keeps the PR red until a release fixes it, and the rest of the npm group is not blocked meanwhile.",
+      "matchPackageNames": ["marked"],
+      "groupName": "marked",
+      "groupSlug": "marked"
+    },
+    {
       "matchManagers": ["pep621"],
       "rangeStrategy": "bump",
       "groupName": "Python dependencies",
