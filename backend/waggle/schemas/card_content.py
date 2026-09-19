@@ -27,7 +27,7 @@ class CardContent(BaseModel):
     author_avatar_version: int = 0
     channel_display_name: str = ""
     channel_type: str = ""
-    # Team slug for the breadcrumb label; "" for DM/GM channels.
+    # Team display name for the breadcrumb label; "" for DM/GM channels.
     team_name: str = ""
     # ISO 8601, same convention as the thread endpoint.
     posted_at: str = ""

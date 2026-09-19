@@ -82,8 +82,8 @@ def _install_per_server_stubs(monkeypatch, flagged_by_base_url: dict[str, list[s
     monkeypatch.setattr(mm_module.MattermostClient, "get_posts_bulk", fake_get_posts_bulk)
     monkeypatch.setattr(mm_module.MattermostClient, "post_exists", fake_post_exists)
     monkeypatch.setattr(mm_module.MattermostClient, "get_channel", fake_get_channel)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_team_name", fake_team)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_name", fake_team)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_team_slug", fake_team)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_slug", fake_team)
     monkeypatch.setattr(mm_module.MattermostClient, "get_user_short", fake_user_short)
 
 

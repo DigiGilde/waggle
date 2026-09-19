@@ -228,16 +228,16 @@ async def sync_mattermost(
         post_id = post.id
         try:
             channel = await client.get_channel(post.channel_id)
-            team_name = await client.get_team_name(channel.team_id)
+            team_slug = await client.get_team_slug(channel.team_id)
             # DM/GM channels have no team; fall back to the user's default team.
-            if not team_name:
-                team_name = await client.get_my_first_team_name()
+            if not team_slug:
+                team_slug = await client.get_my_first_team_slug()
         except Exception as e:  # noqa: BLE001 - one bad post must not stop the import loop
             msg = _sanitize_error(e)
             result.errors.append(msg)
             log.warning("mm_metadata_fetch_failed", post=post_id, error=msg)
             continue
-        permalink = client.build_permalink(team_name, post_id)
+        permalink = client.build_permalink(team_slug, post_id)
         max_pos += 100
         card = Card(
             user_id=waggle_user_id,

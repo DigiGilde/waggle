@@ -102,7 +102,7 @@ def _install_mm_stubs(
             type="O",
         )
 
-    async def fake_get_team_name(self, team_id, ttl=3600.0):  # type: ignore[no-untyped-def]
+    async def fake_get_team_slug(self, team_id, ttl=3600.0):  # type: ignore[no-untyped-def]
         return "team"
 
     async def fake_first_team(self, ttl=3600.0):  # type: ignore[no-untyped-def]
@@ -113,8 +113,8 @@ def _install_mm_stubs(
     monkeypatch.setattr(mm_module.MattermostClient, "post_exists", fake_post_exists)
     monkeypatch.setattr(mm_module.MattermostClient, "unsave_post", fake_unsave)
     monkeypatch.setattr(mm_module.MattermostClient, "get_channel", fake_get_channel)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_team_name", fake_get_team_name)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_name", fake_first_team)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_team_slug", fake_get_team_slug)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_slug", fake_first_team)
 
 
 def _mk_mm_post(

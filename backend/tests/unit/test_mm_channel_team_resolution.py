@@ -68,9 +68,9 @@ async def test_resolves_display_name_and_team_name_per_channel():
 
     assert got["chan-1"][0].display_name == "Algemeen"
     assert got["chan-1"][0].type == "O"
-    assert got["chan-1"][1] == "kern"
+    assert got["chan-1"][1] == "Kernteam"
     assert got["chan-2"][0].display_name == "Ontwerp"
-    assert got["chan-2"][1] == "studio"
+    assert got["chan-2"][1] == "Studio"
 
 
 @pytest.mark.asyncio
@@ -101,7 +101,7 @@ async def test_a_channel_the_user_left_falls_back_to_a_direct_fetch():
         if path.endswith("/channels/chan-gone"):
             return httpx.Response(200, json=_channel("chan-gone", team="team-z", display="Weg"))
         if path.endswith("/teams/team-z"):
-            return httpx.Response(200, json={"id": "team-z", "name": "oud"})
+            return httpx.Response(200, json={"id": "team-z", "name": "oud", "display_name": "Oud"})
         return await base(request)
 
     transport, seen = _recording_transport(handler)
@@ -109,9 +109,9 @@ async def test_a_channel_the_user_left_falls_back_to_a_direct_fetch():
 
     got = await client.get_channels_with_team_names(["chan-1", "chan-gone"])
 
-    assert got["chan-1"][1] == "kern"
+    assert got["chan-1"][1] == "Kernteam"
     assert got["chan-gone"][0].display_name == "Weg"
-    assert got["chan-gone"][1] == "oud"
+    assert got["chan-gone"][1] == "Oud"
     assert "/channels/chan-gone" in [p for p in seen if p.startswith("/channels/")]
     # The member channel must not also be fetched one-by-one.
     assert "/channels/chan-1" not in seen
@@ -151,7 +151,7 @@ async def test_the_cache_outlives_the_client_instance():
     second = MattermostClient("https://mm.example.org", "tok", transport=transport)
     got = await second.get_channels_with_team_names(["chan-1"])
 
-    assert got["chan-1"][1] == "kern"
+    assert got["chan-1"][1] == "Kernteam"
     assert len(seen) == calls_after_first, f"second client re-fetched: {seen}"
 
 
@@ -208,7 +208,7 @@ async def test_the_whole_listing_is_cached_not_only_what_was_asked_for():
     """One card's channel warms the rest: the next page draws from the same set,
     so a second resolve of a sibling channel must not go back to the server."""
     channels = [_channel(f"chan-{i}", team=f"team-{i}") for i in range(3)]
-    teams = [{"id": f"team-{i}", "name": f"t{i}"} for i in range(3)]
+    teams = [{"id": f"team-{i}", "name": f"t{i}", "display_name": f"Team {i}"} for i in range(3)]
     transport, seen = _recording_transport(_collection_handler(channels, teams))
     client = MattermostClient("https://mm.example.org", "tok", transport=transport)
 
@@ -217,8 +217,8 @@ async def test_the_whole_listing_is_cached_not_only_what_was_asked_for():
 
     got = await client.get_channels_with_team_names(["chan-1", "chan-2"])
 
-    assert got["chan-1"][1] == "t1"
-    assert got["chan-2"][1] == "t2"
+    assert got["chan-1"][1] == "Team 1"
+    assert got["chan-2"][1] == "Team 2"
     assert len(seen) == calls, f"siblings were re-fetched: {seen}"
 
 
@@ -238,12 +238,12 @@ async def test_a_channel_created_after_the_cache_warmed_resolves_at_once():
 
     # The user joins a brand-new channel on a brand-new team.
     channels.append(_channel("chan-new", team="team-new", display="Net gemaakt"))
-    teams.append({"id": "team-new", "name": "nieuw"})
+    teams.append({"id": "team-new", "name": "nieuw", "display_name": "Nieuw Team"})
 
     got = await client.get_channels_with_team_names(["chan-1", "chan-new"])
 
     assert got["chan-new"][0].display_name == "Net gemaakt"
-    assert got["chan-new"][1] == "nieuw"
+    assert got["chan-new"][1] == "Nieuw Team"
     assert len(seen) > warm, "the unknown id did not trigger a fresh listing"
     # Resolved from the listings, not from a per-channel fallback.
     assert not [p for p in seen if p.startswith("/channels/")]
@@ -294,7 +294,7 @@ async def test_the_caches_are_bounded(monkeypatch):
     process from growing by every channel it ever saw."""
     monkeypatch.setattr("waggle.integrations.mattermost._CACHE_MAX_ENTRIES", 2)
     channels = [_channel(f"chan-{i}", team=f"team-{i}") for i in range(3)]
-    teams = [{"id": f"team-{i}", "name": f"t{i}"} for i in range(3)]
+    teams = [{"id": f"team-{i}", "name": f"t{i}", "display_name": f"Team {i}"} for i in range(3)]
     transport, _ = _recording_transport(_collection_handler(channels, teams))
     client = MattermostClient("https://mm.example.org", "tok", transport=transport)
 
@@ -302,12 +302,54 @@ async def test_the_caches_are_bounded(monkeypatch):
 
     # Still correct for this request - the bound drops cache, never an answer.
     assert len(got) == 3
-    assert got["chan-2"][1] == "t2"
+    assert got["chan-2"][1] == "Team 2"
 
-    from waggle.integrations.mattermost import _CHANNEL_CACHE, _TEAM_NAME_CACHE
+    from waggle.integrations.mattermost import _CHANNEL_CACHE, _TEAM_CACHE
 
     assert len(_CHANNEL_CACHE) <= 2
-    assert len(_TEAM_NAME_CACHE) <= 2
+    assert len(_TEAM_CACHE) <= 2
+
+
+@pytest.mark.asyncio
+async def test_a_team_cached_for_a_permalink_still_labels_with_its_display_name():
+    """Sync warms the cache through get_team_slug; the breadcrumb reading that
+    same entry must get the display name, not the slug."""
+    base = _collection_handler([_channel("chan-1", team="team-a")], [])
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/teams/team-a"):
+            return httpx.Response(
+                200,
+                json={
+                    "id": "team-a",
+                    "name": "digitale-overheid",
+                    "display_name": "Digitale Overheid",
+                },
+            )
+        return await base(request)
+
+    transport, _ = _recording_transport(handler)
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+
+    assert await client.get_team_slug("team-a") == "digitale-overheid"
+    got = await client.get_channels_with_team_names(["chan-1"])
+    assert got["chan-1"][1] == "Digitale Overheid"
+    assert await client.get_team_slug("team-a") == "digitale-overheid"
+
+
+@pytest.mark.asyncio
+async def test_a_team_without_a_display_name_is_labelled_with_its_slug():
+    transport, _ = _recording_transport(
+        _collection_handler(
+            [_channel("chan-1", team="team-a")],
+            [{"id": "team-a", "name": "kern", "display_name": ""}],
+        )
+    )
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+
+    got = await client.get_channels_with_team_names(["chan-1"])
+
+    assert got["chan-1"][1] == "kern"
 
 
 @pytest.mark.asyncio

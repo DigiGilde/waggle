@@ -129,7 +129,7 @@ def _install_minimal_stubs(
             type="O",
         )
 
-    async def fake_get_team_name(self, team_id, ttl=3600.0):
+    async def fake_get_team_slug(self, team_id, ttl=3600.0):
         return "team" if team_id else ""
 
     async def fake_first_team(self, ttl=3600.0):
@@ -148,8 +148,8 @@ def _install_minimal_stubs(
     monkeypatch.setattr(mm_module.MattermostClient, "list_flagged_post_ids", fake_list_flagged)
     monkeypatch.setattr(mm_module.MattermostClient, "get_posts_bulk", fake_get_posts_bulk)
     monkeypatch.setattr(mm_module.MattermostClient, "get_channel", fake_get_channel)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_team_name", fake_get_team_name)
-    monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_name", fake_first_team)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_team_slug", fake_get_team_slug)
+    monkeypatch.setattr(mm_module.MattermostClient, "get_my_first_team_slug", fake_first_team)
     monkeypatch.setattr(mm_module.MattermostClient, "post_exists", fake_post_exists)
     monkeypatch.setattr(mm_module.MattermostClient, "unsave_post", fake_unsave)
 

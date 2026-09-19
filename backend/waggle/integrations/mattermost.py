@@ -135,7 +135,8 @@ class MMChannelBrief:
 # is what makes one cache safe for all tenants - nothing user-specific may be
 # added to it.
 _CHANNEL_CACHE: dict[tuple[str, str], tuple[MMChannel, float]] = {}
-_TEAM_NAME_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+# (slug, display_name): the slug builds URLs, the display name is what a user reads.
+_TEAM_CACHE: dict[tuple[str, str], tuple[tuple[str, str], float]] = {}
 
 # The TTL alone never evicts, so bound the size too. Clear-all, not LRU: the
 # refill is two calls.
@@ -146,7 +147,7 @@ def reset_channel_caches() -> None:
     """Drop the cached channel/team labels. Tests need it - the cache outlives
     them and they would inherit each other's answers."""
     _CHANNEL_CACHE.clear()
-    _TEAM_NAME_CACHE.clear()
+    _TEAM_CACHE.clear()
 
 
 # Set by devtools.mattermost_dev, from create_app, when WAGGLE_DEV_MM_MOCK is
@@ -274,7 +275,7 @@ class MattermostClient:
         self._token = token
         self._transport = transport
         self._user_cache: dict[str, tuple[MMUserShort, float]] = {}
-        self._first_team_name: str | None = None
+        self._first_team_slug: str | None = None
         self._first_team_fetched_at: float = 0.0
 
     def _client(self) -> httpx.AsyncClient:
@@ -551,11 +552,19 @@ class MattermostClient:
         self._remember_channel(channel, now)
         return channel
 
-    async def get_team_name(self, team_id: str, ttl: float = 3600.0) -> str:
+    async def get_team_slug(self, team_id: str, ttl: float = 3600.0) -> str:
+        """The team's URL slug (MM's `name`), for permalinks and channel URLs."""
+        return (await self._get_team(team_id, ttl))[0]
+
+    async def get_team_display_name(self, team_id: str, ttl: float = 3600.0) -> str:
+        """The team's label as MM shows it, for anything a user reads."""
+        return (await self._get_team(team_id, ttl))[1]
+
+    async def _get_team(self, team_id: str, ttl: float) -> tuple[str, str]:
         if not team_id:
-            return ""
+            return ("", "")
         now = time()
-        cached = _TEAM_NAME_CACHE.get((self.base_url, team_id))
+        cached = _TEAM_CACHE.get((self.base_url, team_id))
         if cached and (now - cached[1]) < ttl:
             return cached[0]
         async with self._client() as client:
@@ -563,24 +572,28 @@ class MattermostClient:
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             r.raise_for_status()
-            name = r.json().get("name", "")
-        self._remember_team_name(team_id, name, now)
-        return name
+            d = r.json()
+        return self._remember_team(team_id, d.get("name", ""), d.get("display_name", ""), now)
 
     def _remember_channel(self, channel: MMChannel, now: float) -> None:
         if len(_CHANNEL_CACHE) >= _CACHE_MAX_ENTRIES:
             _CHANNEL_CACHE.clear()
         _CHANNEL_CACHE[(self.base_url, channel.id)] = (channel, now)
 
-    def _remember_team_name(self, team_id: str, name: str, now: float) -> None:
-        if len(_TEAM_NAME_CACHE) >= _CACHE_MAX_ENTRIES:
-            _TEAM_NAME_CACHE.clear()
-        _TEAM_NAME_CACHE[(self.base_url, team_id)] = (name, now)
+    def _remember_team(
+        self, team_id: str, slug: str, display_name: str, now: float
+    ) -> tuple[str, str]:
+        if len(_TEAM_CACHE) >= _CACHE_MAX_ENTRIES:
+            _TEAM_CACHE.clear()
+        # MM requires a display name, but a label is never better off blank.
+        team = (slug, display_name or slug)
+        _TEAM_CACHE[(self.base_url, team_id)] = (team, now)
+        return team
 
     async def get_channels_with_team_names(
         self, channel_ids: list[str], ttl: float = 3600.0
     ) -> dict[str, tuple[MMChannel, str]]:
-        """Labels for many channels at once: channel id -> (channel, team slug).
+        """Labels for many channels at once: channel id -> (channel, team display name).
 
         Two round trips regardless of how many channels, because Mattermost has
         no cross-team bulk-by-id route (`POST /teams/{id}/channels/ids` is
@@ -599,7 +612,7 @@ class MattermostClient:
             return {}
         channels = await self._resolve_channels(wanted, ttl)
         team_ids = {c.team_id for c in channels.values() if c.team_id}
-        names = await self._resolve_team_names(team_ids, ttl) if team_ids else {}
+        names = await self._resolve_team_display_names(team_ids, ttl) if team_ids else {}
         return {cid: (ch, names.get(ch.team_id, "")) for cid, ch in channels.items()}
 
     async def _resolve_channels(self, wanted: set[str], ttl: float) -> dict[str, MMChannel]:
@@ -642,29 +655,30 @@ class MattermostClient:
                     raise result
         return out
 
-    async def _resolve_team_names(self, team_ids: set[str], ttl: float) -> dict[str, str]:
+    async def _resolve_team_display_names(self, team_ids: set[str], ttl: float) -> dict[str, str]:
         now = time()
         out: dict[str, str] = {}
         todo: set[str] = set()
         for tid in team_ids:
-            cached = _TEAM_NAME_CACHE.get((self.base_url, tid))
+            cached = _TEAM_CACHE.get((self.base_url, tid))
             if cached and (now - cached[1]) < ttl:
-                out[tid] = cached[0]
+                out[tid] = cached[0][1]
             else:
                 todo.add(tid)
         if not todo:
             return out
 
         for team in await self.list_my_teams():
-            self._remember_team_name(team.id, team.name, now)
+            _, display = self._remember_team(team.id, team.name, team.display_name, now)
             if team.id in todo:
-                out[team.id] = team.name
+                out[team.id] = display
                 todo.discard(team.id)
 
         if todo:
             rest = sorted(todo)
             fetched = await asyncio.gather(
-                *(self.get_team_name(tid, ttl=ttl) for tid in rest), return_exceptions=True
+                *(self.get_team_display_name(tid, ttl=ttl) for tid in rest),
+                return_exceptions=True,
             )
             for tid, result in zip(rest, fetched, strict=True):
                 if isinstance(result, str):
@@ -691,14 +705,14 @@ class MattermostClient:
         self._user_cache[user_id] = (user, now)
         return user
 
-    async def get_my_first_team_name(self, ttl: float = 3600.0) -> str:
+    async def get_my_first_team_slug(self, ttl: float = 3600.0) -> str:
         """First team the user is in — fallback for permalinks of DM/GM channels
         that have no team_id of their own. MM-web UI routes on /{team}/pl/{id}, so a
         valid team path is required; DM routes resolve within that team context.
         """
         now = time()
-        if self._first_team_name and (now - self._first_team_fetched_at) < ttl:
-            return self._first_team_name
+        if self._first_team_slug and (now - self._first_team_fetched_at) < ttl:
+            return self._first_team_slug
         async with self._client() as client:
             r = await client.get("/users/me/teams")
             if r.status_code == 401:
@@ -706,7 +720,7 @@ class MattermostClient:
             r.raise_for_status()
             teams = r.json() or []
             name = teams[0].get("name", "") if teams else ""
-        self._first_team_name = name
+        self._first_team_slug = name
         self._first_team_fetched_at = now
         return name
 
@@ -989,20 +1003,20 @@ class MattermostClient:
             type=d.get("type", "D"),
         )
 
-    def build_permalink(self, team_name: str, post_id: str) -> str:
+    def build_permalink(self, team_slug: str, post_id: str) -> str:
         # base_url is /api/v4; strip to reach the web UI. Without a team (DM/GM)
         # MM web uses /pl/{id} — the resolver picks the correct channel itself.
         web_base = self.base_url.removesuffix("/api/v4")
-        if team_name:
-            return f"{web_base}/{team_name}/pl/{post_id}"
+        if team_slug:
+            return f"{web_base}/{team_slug}/pl/{post_id}"
         return f"{web_base}/pl/{post_id}"
 
-    def build_channel_url(self, team_name: str, channel_name: str) -> str:
+    def build_channel_url(self, team_slug: str, channel_name: str) -> str:
         """The form MM's own "Copy Link" produces, and the only cross-team
         channel reference: `~slug` linkifies against the reader's current team
         only, and there is no team-qualified `~` syntax."""
         web_base = self.base_url.removesuffix("/api/v4")
-        return f"{web_base}/{team_name}/channels/{channel_name}"
+        return f"{web_base}/{team_slug}/channels/{channel_name}"
 
 
 def classify_kind(mime: str) -> str:

@@ -655,8 +655,9 @@ class DevMockMattermostClient(MattermostClient):
             )
         return out
 
-    async def get_team_name(self, team_id: str, ttl: float = 3600.0) -> str:
-        return next((t.name for t in (_TEAM, _TEAM2) if t.id == team_id), _TEAM.name)
+    async def _get_team(self, team_id: str, ttl: float) -> tuple[str, str]:
+        team = next((t for t in (_TEAM, _TEAM2) if t.id == team_id), _TEAM)
+        return team.name, team.display_name
 
     async def get_channel_posts(
         self,

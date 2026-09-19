@@ -154,8 +154,8 @@ async def test_bulk_content_happy_path(
     assert item["author_avatar_version"] == 1700
     assert item["channel_display_name"] == "Town Square"
     assert item["channel_type"] == "O"
-    # The breadcrumb renders the team label from content now that refs drop it.
-    assert item["team_name"] == "dev-team"
+    # The breadcrumb shows the team's display name, never its "dev-team" URL slug.
+    assert item["team_name"] == "Dev"
     assert item["reply_count"] == 2
     assert item["posted_at"].startswith("2023-")
     assert item["attachments"][0]["name"] == "foto.png"
@@ -206,8 +206,8 @@ async def test_bulk_content_team_cache_and_teamless_dm(
     )
     assert r.status_code == 200
     items = r.json()["items"]
-    assert items[str(a.id)]["team_name"] == "dev-team"
-    assert items[str(b.id)]["team_name"] == "dev-team"
+    assert items[str(a.id)]["team_name"] == "Dev"
+    assert items[str(b.id)]["team_name"] == "Dev"
     assert items[str(dm.id)]["team_name"] == ""
     # Three channels, two teams' worth of labels, one listing.
     team_spy.assert_awaited_once()

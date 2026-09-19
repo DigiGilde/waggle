@@ -627,7 +627,7 @@ async def test_the_saved_anchor_never_carries_a_reply_count() -> None:
 
 async def test_bulk_posts_channel_and_team_serve_the_content_endpoint() -> None:
     """Refs-only cards fetch content through get_posts_bulk + get_channel +
-    get_team_name; the preview mock must answer all three in memory."""
+    the team lookups; the preview mock must answer all of them in memory."""
     client = _client()
     posts = await client.get_posts_bulk(["dev-post-1", "dev-post-2"])
     assert set(posts) == {"dev-post-1", "dev-post-2"}
@@ -639,4 +639,5 @@ async def test_bulk_posts_channel_and_team_serve_the_content_endpoint() -> None:
     assert channel is not None
     assert channel.display_name
 
-    assert await client.get_team_name(channel.team_id)
+    assert await client.get_team_slug(channel.team_id) == "dev"
+    assert await client.get_team_display_name(channel.team_id) == "Dev Team"

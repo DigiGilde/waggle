@@ -7,9 +7,9 @@ Covers branches and helpers not exercised by test_mattermost_client.py:
 - get_thread (success, non-dict payload, 401)
 - get_users_by_ids (empty input, list/non-list payload, 401, skip non-dict items, missing/empty id)
 - get_channel (success + cache hit / cache miss after expiry)
-- get_team_name (empty team_id, success + cache, expired cache)
+- get_team_slug / get_team_display_name (empty team_id, success + cache, expired cache)
 - get_user_short (success + cache, fallback display_name)
-- get_my_first_team_name (empty / first team, cache, 401)
+- get_my_first_team_slug (empty / first team, cache, 401)
 - upload_file (413 with non-JSON body, generic >=400)
 - create_post / add_reaction / remove_reaction (>=400 paths)
 - build_permalink (with/without team)
@@ -414,37 +414,38 @@ async def test_get_channel_refreshes_when_cache_expired() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# get_team_name + cache
+# get_team_slug / get_team_display_name + cache
 # --------------------------------------------------------------------------- #
 
 
 @pytest.mark.asyncio
-async def test_get_team_name_returns_empty_when_team_id_empty() -> None:
+async def test_get_team_slug_returns_empty_when_team_id_empty() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("must not hit HTTP when team_id is empty")
 
     client = _make_client(handler)
-    assert await client.get_team_name("") == ""
+    assert await client.get_team_slug("") == ""
+    assert await client.get_team_display_name("") == ""
 
 
 @pytest.mark.asyncio
-async def test_get_team_name_caches() -> None:
+async def test_get_team_slug_and_display_name_share_one_fetch() -> None:
     calls = {"n": 0}
 
     async def handler(request: httpx.Request) -> httpx.Response:
         calls["n"] += 1
-        return httpx.Response(200, json={"id": "t1", "name": "engineering"})
+        return httpx.Response(
+            200, json={"id": "t1", "name": "digitale-overheid", "display_name": "Digitale Overheid"}
+        )
 
     client = _make_client(handler)
-    n1 = await client.get_team_name("t1")
-    n2 = await client.get_team_name("t1")
-    assert n1 == "engineering"
-    assert n2 == "engineering"
+    assert await client.get_team_slug("t1") == "digitale-overheid"
+    assert await client.get_team_display_name("t1") == "Digitale Overheid"
     assert calls["n"] == 1
 
 
 @pytest.mark.asyncio
-async def test_get_team_name_refreshes_when_expired() -> None:
+async def test_get_team_slug_refreshes_when_expired() -> None:
     calls = {"n": 0}
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -452,8 +453,8 @@ async def test_get_team_name_refreshes_when_expired() -> None:
         return httpx.Response(200, json={"id": "t1", "name": "engineering"})
 
     client = _make_client(handler)
-    await client.get_team_name("t1", ttl=0)
-    await client.get_team_name("t1", ttl=0)
+    await client.get_team_slug("t1", ttl=0)
+    await client.get_team_slug("t1", ttl=0)
     assert calls["n"] == 2
 
 
@@ -533,12 +534,12 @@ async def test_get_user_short_refreshes_when_expired() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# get_my_first_team_name
+# get_my_first_team_slug
 # --------------------------------------------------------------------------- #
 
 
 @pytest.mark.asyncio
-async def test_get_my_first_team_name_returns_first_and_caches() -> None:
+async def test_get_my_first_team_slug_returns_first_and_caches() -> None:
     calls = {"n": 0}
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -552,24 +553,24 @@ async def test_get_my_first_team_name_returns_first_and_caches() -> None:
         )
 
     client = _make_client(handler)
-    a = await client.get_my_first_team_name()
-    b = await client.get_my_first_team_name()
+    a = await client.get_my_first_team_slug()
+    b = await client.get_my_first_team_slug()
     assert a == "engineering"
     assert b == "engineering"
     assert calls["n"] == 1
 
 
 @pytest.mark.asyncio
-async def test_get_my_first_team_name_returns_empty_when_no_teams() -> None:
+async def test_get_my_first_team_slug_returns_empty_when_no_teams() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=[])
 
     client = _make_client(handler)
-    assert await client.get_my_first_team_name() == ""
+    assert await client.get_my_first_team_slug() == ""
 
 
 @pytest.mark.asyncio
-async def test_get_my_first_team_name_refreshes_on_expiry() -> None:
+async def test_get_my_first_team_slug_refreshes_on_expiry() -> None:
     calls = {"n": 0}
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -577,29 +578,29 @@ async def test_get_my_first_team_name_refreshes_on_expiry() -> None:
         return httpx.Response(200, json=[{"id": "t1", "name": f"team-{calls['n']}"}])
 
     client = _make_client(handler)
-    a = await client.get_my_first_team_name(ttl=0)
-    b = await client.get_my_first_team_name(ttl=0)
+    a = await client.get_my_first_team_slug(ttl=0)
+    b = await client.get_my_first_team_slug(ttl=0)
     assert a == "team-1"
     assert b == "team-2"
 
 
 @pytest.mark.asyncio
-async def test_get_my_first_team_name_handles_null_body() -> None:
+async def test_get_my_first_team_slug_handles_null_body() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, content=b"null", headers={"content-type": "application/json"})
 
     client = _make_client(handler)
-    assert await client.get_my_first_team_name() == ""
+    assert await client.get_my_first_team_slug() == ""
 
 
 @pytest.mark.asyncio
-async def test_get_my_first_team_name_raises_on_401() -> None:
+async def test_get_my_first_team_slug_raises_on_401() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={})
 
     client = _make_client(handler)
     with pytest.raises(MattermostTokenInvalidError):
-        await client.get_my_first_team_name()
+        await client.get_my_first_team_slug()
 
 
 # --------------------------------------------------------------------------- #

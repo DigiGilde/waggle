@@ -11,6 +11,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The "Menu" button stays in the header row and scrolls away with it at every
   width, without a frame: nothing floats over the page anymore.
 
+### Fixed
+
+- A card showed its team's URL slug ("digitale-overheid") instead of its name
+  ("Digitale Overheid").
+
 ### Under the hood
 
 - CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`
