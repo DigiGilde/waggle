@@ -6,7 +6,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Security, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,7 +24,7 @@ from ..models import ConnectedAccount, User
 from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from ..security_events import log_security_event
-from .session_cookie import read_session_cookie
+from .session_cookie import read_session_cookie, session_cookie_scheme
 
 
 async def db_session() -> AsyncIterator[AsyncSession]:
@@ -39,6 +39,7 @@ def settings_dep() -> Settings:
 def require_session(
     request: Request,
     settings: Settings = Depends(settings_dep),
+    _scheme: Annotated[str | None, Security(session_cookie_scheme)] = None,
 ) -> dict:
     session_cookie = read_session_cookie(request, settings)
     if not session_cookie:

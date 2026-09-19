@@ -39,6 +39,7 @@ from .api.middleware import (
     make_request_context_middleware,
     verified_session_payload,
 )
+from .api.session_cookie import describe_session_cookie
 from .config import API_URL_PREFIX, get_settings, register_dev_personas
 from .integrations import set_client_factory
 from .logging_config import configure_logging
@@ -128,6 +129,9 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
         openapi_url=OPENAPI_URL,
     )
     register_docs(app)
+    # After the app, before the document: the scheme's cookie name follows the
+    # environment, and the routes bound it at import time.
+    describe_session_cookie(settings)
 
     # Rate-limit handler. slowapi types its handler for its specific exception
     # class; starlette's stub demands the generic (Request, Exception) shape.

@@ -5,7 +5,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response, Security
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -29,7 +29,11 @@ from .auth import build_keycloak_end_session_url, get_public_host, limiter
 from .deps import _ip_hash, db_session, settings_dep
 from .problems import Problem, authentication_required, payload_too_large
 from .rate_limits import RATE_LIMITED
-from .session_cookie import clear_session_cookie, read_session_cookie
+from .session_cookie import (
+    clear_session_cookie,
+    read_session_cookie,
+    session_cookie_scheme,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +47,7 @@ PROBLEM_BASE = "/problems"
 def require_session_problem(
     request: Request,
     settings: Annotated[Settings, Depends(settings_dep)],
+    _scheme: Annotated[str | None, Security(session_cookie_scheme)] = None,
 ) -> dict:
     """Like deps.require_session but raises Problem(401) for problem+json shape."""
     session_cookie = read_session_cookie(request, settings)

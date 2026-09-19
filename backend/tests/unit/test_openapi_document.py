@@ -7,6 +7,12 @@ fails anything else in the suite.
 """
 
 from waggle.api.docs import OPENAPI_TAGS
+from waggle.api.session_cookie import (
+    SESSION_SCHEME_NAME,
+    describe_session_cookie,
+    session_cookie_scheme,
+)
+from waggle.config import get_settings
 from waggle.main import create_app
 
 
@@ -58,3 +64,68 @@ def test_every_operation_has_a_description():
         if not operation.get("description")
     ]
     assert undescribed == []
+
+
+# Every operation that needs a session cookie, and the four that do not. The
+# split is the point: a new endpoint that forgets `require_user` lands in the
+# public bucket and fails here, and a genuinely public one has to be named.
+PUBLIC_OPERATIONS = frozenset(
+    {
+        # The redirect out to the identity provider and the redirect back with
+        # the code: both are how a cookie is obtained, so neither can need one.
+        "GET /api/auth/login",
+        "GET /api/auth/callback",
+        # Server-to-server from Keycloak, authenticated by the signed
+        # logout_token in the body rather than by a browser cookie.
+        "POST /api/auth/backchannel-logout",
+        # Drives the dev-login button; mounted only when synthetic auth is on.
+        "GET /api/config",
+    }
+)
+
+
+def _operations_by_security(document: dict) -> tuple[set[str], set[str]]:
+    guarded, public = set(), set()
+    for path, operations in document["paths"].items():
+        for method, operation in operations.items():
+            name = f"{method.upper()} {path}"
+            (guarded if operation.get("security") else public).add(name)
+    return guarded, public
+
+
+def test_the_session_cookie_is_declared_as_a_security_scheme():
+    scheme = _document()["components"]["securitySchemes"][SESSION_SCHEME_NAME]
+
+    assert scheme["type"] == "apiKey"
+    assert scheme["in"] == "cookie"
+    assert scheme["name"] == "waggle_session"
+
+
+def test_the_public_operations_are_exactly_the_ones_named_here():
+    _, public = _operations_by_security(_document())
+
+    assert public == PUBLIC_OPERATIONS
+
+
+def test_every_other_operation_requires_the_session_cookie():
+    document = _document()
+    guarded, _ = _operations_by_security(document)
+
+    assert guarded
+    for path, operations in document["paths"].items():
+        for method, operation in operations.items():
+            if f"{method.upper()} {path}" in PUBLIC_OPERATIONS:
+                continue
+            assert operation["security"] == [{SESSION_SCHEME_NAME: []}], f"{method.upper()} {path}"
+
+
+def test_the_scheme_names_the_cookie_the_environment_actually_sets():
+    # The __Host- prefix is production-only, and the scheme has to follow it or
+    # a generated client reads the wrong cookie name off the document.
+    production = get_settings().model_copy(update={"environment": "production"})
+    try:
+        describe_session_cookie(production)
+        assert session_cookie_scheme.model.name == "__Host-waggle_session"
+    finally:
+        describe_session_cookie(get_settings())
+    assert session_cookie_scheme.model.name == "waggle_session"

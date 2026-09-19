@@ -21,9 +21,11 @@ from pathlib import Path
 _PLACEHOLDER_SECRET = base64.urlsafe_b64encode(b"openapi-dump placeholder key    ").decode()
 
 # The document must not depend on the developer's `.env`: `dev_synthetic_auth`
-# decides whether the dev-only routers are mounted, and `secret_key` is required
-# before the app can be built at all. Both are pinned here so the same input
-# always yields the same document, on a laptop and in CI.
+# decides whether the dev-only routers are mounted, `environment` and
+# `cookie_name_base` decide what the session-cookie security scheme is called,
+# and `secret_key` is required before the app can be built at all. All are
+# pinned here so the same input always yields the same document, on a laptop
+# and in CI.
 _ENV = {
     "WAGGLE_SECRET_KEY": _PLACEHOLDER_SECRET,
     "WAGGLE_ENVIRONMENT": "development",
@@ -32,6 +34,10 @@ _ENV = {
     # 1, not 0: the generated types should cover every route the app can
     # serve, including the dev-only ones.
     "WAGGLE_DEV_SYNTHETIC_AUTH": "1",
+    # The security scheme names the cookie, and the cookie's name is
+    # configurable; without this pin a developer's .env renames it in the
+    # document and the drift gate fires on an unrelated local setting.
+    "WAGGLE_COOKIE_NAME_BASE": "waggle_session",
     "WAGGLE_DEV_ALLOW_INSECURE_BASE_URL": "0",
     "WAGGLE_DEV_MM_MOCK": "0",
 }

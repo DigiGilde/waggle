@@ -34,13 +34,14 @@ the web app, and the API a command-line client would speak.
 **Base path.** Every route lives under `/api`, on the same origin as the web
 app. A deployment routes `/api` here and everything else to the frontend.
 
-**Authentication.** A session cookie (`__Host-waggle_session` in production,
-`waggle_session` in development, where the prefix's `Secure` requirement cannot
-be met), signed by this server and issued
-by the OIDC login flow (`GET /api/auth/login` to the identity provider, back to
-`GET /api/auth/callback`). There is no token endpoint and no API key: a client
-gets the cookie by walking a browser through that redirect, then sends it with
-every request. `GET /api/auth/me` says whose cookie it is.
+**Authentication.** A session cookie, named in the `SessionCookie` security
+scheme and required by every operation that declares it. The cookie carries the
+`__Host-` prefix in production and not in development, where the prefix's
+`Secure` requirement cannot be met, so the scheme names the one this deployment
+sets. It is issued by the OIDC login flow (`GET /api/auth/login` to the identity
+provider, back to `GET /api/auth/callback`); there is no token endpoint and no
+API key, so a client gets the cookie by walking a browser through that redirect.
+`GET /api/auth/me` says whose cookie it is.
 
 **Ownership.** Every row belongs to one user. An id that belongs to someone
 else answers 404 rather than 403, so nothing leaks about what exists.

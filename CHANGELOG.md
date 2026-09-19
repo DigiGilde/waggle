@@ -61,6 +61,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 - CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`
   bump silently: its digest pin now covers actions only, not `node-version`.
+- The session cookie is an OpenAPI security scheme (`SessionCookie`), so a
+  generated client can see that authentication exists. A test asserts which
+  operations are public.
 
 ## [v2026.9.19]
 

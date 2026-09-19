@@ -14,7 +14,16 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    Security,
+    status,
+)
 from fastapi.responses import RedirectResponse
 from slowapi import Limiter
 from sqlalchemy import select
@@ -47,7 +56,12 @@ from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
 from .middleware import verified_session_payload
 from .rate_limits import RATE_LIMITED
-from .session_cookie import clear_session_cookie, read_session_cookie, set_session_cookie
+from .session_cookie import (
+    clear_session_cookie,
+    read_session_cookie,
+    session_cookie_scheme,
+    set_session_cookie,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -515,6 +529,9 @@ async def me(
     settings: Annotated[Settings, Depends(settings_dep)],
     response: Response,
     request: Request,
+    # This one resolves the cookie by hand instead of through require_session,
+    # so the scheme has to be declared here or the operation reads as public.
+    _scheme: Annotated[str | None, Security(session_cookie_scheme)] = None,
 ) -> MeResponse:
     """Return the current user's identity.
 
