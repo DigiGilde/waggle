@@ -169,6 +169,26 @@ a change can be looked at on the platform before a tag makes it production.
 - Enable it by setting the variable `ZAD_STAGING_DEPLOYMENT_NAME` to the
   deployment name. Unset, the job is a no-op, so nothing is deployed until that
   deployment actually exists.
+- **It needs the same hostname layout as production** (WDR-0002): both
+  components on one hostname. That lives in the deployment-layer
+  `publish-on-web` config, which production got by hand at go-live
+  (`domain-format: subdomain`, plus `subdomain`, `base-domain` and `issuer`).
+  The deploy job cannot set it and never touches it, so a fresh deployment
+  falls back to one subdomain per component, and the SPA's `/api/*` calls get
+  the frontend's `index.html` with HTTP 200. Set it once:
+  `zad service config set publish-on-web --target deployment --deployment <name> --set domain-format=subdomain --set subdomain=<sub> --set base-domain=<domain> --set issuer=letsencrypt`.
+  The write replaces the whole document, so send every field.
+- **Components are project-wide**: `backend` and `frontend` serve every
+  deployment, so `zad component update` changes production too. A
+  per-deployment value goes through `zad env set --deployment <name>`.
+- **`WAGGLE_PUBLIC_HOST` needs no setting**: it is an alias to the platform's
+  `$PUBLIC_HOST` (as is `WAGGLE_ALLOWED_ORIGINS`) and follows the deployment's
+  hostname. `zad alias list -c backend` shows it; `zad env list` does not.
+- **Use its own base domain**, `rijksapp.dev`, not the production
+  `rijksapp.nl`. A domain new to the project needs an approval, and until then
+  the deployment stays on the cluster address with the per-component layout.
+- Do not use `clone-from` to copy production: what it copies is undocumented,
+  and at best it is production data.
 - It is **not** production-grade: staging runs whatever last landed on
   `main`, including migrations. Give it its own Postgres, never the production
   one.
