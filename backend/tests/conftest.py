@@ -59,6 +59,34 @@ os.environ["WAGGLE_ALLOWED_ORIGINS"] = "http://localhost:5173,http://testserver"
 os.environ.setdefault("WAGGLE_DEV_SYNTHETIC_AUTH", "1")
 
 
+# The SSRF guard resolves the base_url host and rejects a name that does not
+# resolve, so the suite's stand-in servers (chat.example.com, mm.example, ...)
+# would all be rejected and the run would depend on DNS. Fake the resolver:
+# every name answers with one public address. `localhost` keeps real
+# resolution because tests assert it is refused, and an IP literal never
+# reaches this seam. Unit tests for the guard itself override this again.
+_OFFLINE_RESOLVED_ADDRESS = "93.184.216.34"
+_RESOLVE_FOR_REAL = {"localhost"}
+
+
+def _install_offline_resolver() -> None:
+    import socket
+
+    from waggle import security as _security
+
+    real_getaddrinfo = _security._getaddrinfo
+
+    def _fake_getaddrinfo(host, port, *args, **kwargs):
+        if host in _RESOLVE_FOR_REAL:
+            return real_getaddrinfo(host, port, *args, **kwargs)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (_OFFLINE_RESOLVED_ADDRESS, port or 0))]
+
+    _security._getaddrinfo = _fake_getaddrinfo
+
+
+_install_offline_resolver()
+
+
 @pytest.fixture(scope="session")
 def event_loop():
     loop = asyncio.new_event_loop()

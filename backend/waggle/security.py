@@ -43,16 +43,97 @@ def _log_refusal(host: str | None, reason: str) -> None:
     log_security_event("ssrf_blocked", obj=host or "unknown", result="refused", reason=reason)
 
 
+# Seam for the tests: the suite fakes DNS here rather than reaching the network.
+_getaddrinfo = socket.getaddrinfo
+
+
+def _resolve_host(hostname: str) -> list[str]:
+    """Every address `hostname` resolves to, both families. Raises OSError
+    when the name does not resolve."""
+    infos = _getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+    return [str(info[4][0]) for info in infos]
+
+
+def _host_addresses(hostname: str) -> list[ipaddress.IPv4Address | ipaddress.IPv6Address]:
+    """The addresses a URL host denotes: itself when it is an IP literal,
+    otherwise everything DNS hands back. Raises ValueError when nothing
+    usable comes out, so an unresolvable host is unsafe rather than allowed."""
+    try:
+        return [ipaddress.ip_address(hostname)]
+    except ValueError:
+        pass
+    try:
+        resolved = _resolve_host(hostname)
+    except OSError as exc:
+        _log_refusal(hostname, "unresolvable_host")
+        raise ValueError("base_url hostname does not resolve") from exc
+    addresses = []
+    for raw in resolved:
+        # Scoped v6 literals ("fe80::1%en0") need no stripping: ipaddress
+        # parses and classifies them itself. A malformed one raises, which is
+        # the fail-closed direction.
+        try:
+            addresses.append(ipaddress.ip_address(raw))
+        except ValueError:
+            _log_refusal(hostname, "unusable_address")
+            raise ValueError("base_url hostname resolved to an unusable address") from None
+    if not addresses:
+        _log_refusal(hostname, "unresolvable_host")
+        raise ValueError("base_url hostname does not resolve")
+    return addresses
+
+
+# Ranges the `ipaddress` predicates below miss outright or reject only by
+# accident, so name them rather than depend on whichever CPython we run on.
+_BLOCKED_NETWORKS = (
+    # Carrier-grade NAT (RFC 6598): not private per `ipaddress`, and on
+    # managed Kubernetes it is the neighbouring workload's address space.
+    ipaddress.ip_network("100.64.0.0/10"),
+    # NAT64 (RFC 6052 well-known, RFC 8215 local-use): the low 32 bits are an
+    # IPv4 address the network translates back, private ones included.
+    ipaddress.ip_network("64:ff9b::/96"),
+    ipaddress.ip_network("64:ff9b:1::/48"),
+    # 6to4 (RFC 3056) and Teredo (RFC 4380) wrap an IPv4 address the same way.
+    ipaddress.ip_network("2002::/16"),
+    ipaddress.ip_network("2001::/32"),
+)
+
+
+def _unsafe_reason(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:
+    """Why `addr` is not a public unicast address, or None when it is.
+
+    An IPv4-mapped v6 address is judged on the v4 address it carries:
+    `::ffff:169.254.169.254` is the cloud metadata service, not a public host.
+    """
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+        addr = addr.ipv4_mapped
+    if any(addr.version == net.version and addr in net for net in _BLOCKED_NETWORKS):
+        return "blocked_network"
+    if (
+        addr.is_private
+        or addr.is_loopback
+        or addr.is_link_local
+        or addr.is_multicast
+        or addr.is_reserved
+        or addr.is_unspecified
+    ):
+        return "internal_address"
+    return None
+
+
 def validate_base_url_safe(url: str | None) -> str | None:
     """Validate a Mattermost base_url against SSRF risks.
 
     Returns the URL unchanged if it passes, or None for empty input.
     Raises ValueError when the URL is unsafe: non-HTTPS scheme, missing
-    hostname, or a hostname that resolves to a loopback / RFC1918 /
-    link-local / multicast address.
+    hostname, a hostname that does not resolve, or a host of either family
+    that denotes a loopback / private / link-local / multicast / reserved
+    address or one of `_BLOCKED_NETWORKS`. Every address behind a name is
+    checked, not only the first.
 
-    Hostnames that fail to resolve are accepted; httpx will surface the
-    error at request time.
+    Resolve-then-connect: httpx resolves again when it dials, so a DNS
+    rebinding race remains open. Closing it needs address pinning on the
+    transport.
 
     Refusals are logged, never audited: this also runs per request on a stored
     URL, so rows would be unbounded. The host is logged, the URL is not.
@@ -79,12 +160,9 @@ def validate_base_url_safe(url: str | None) -> str | None:
         _log_refusal(None, "no_hostname")
         raise ValueError("base_url is missing a hostname")
 
-    try:
-        addr = ipaddress.ip_address(socket.gethostbyname(parsed.hostname))
-    except (OSError, ValueError):
-        return url
-
-    if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast:
-        _log_refusal(parsed.hostname, "internal_address")
-        raise ValueError("base_url must not point at an internal/private IP address")
+    for addr in _host_addresses(parsed.hostname):
+        reason = _unsafe_reason(addr)
+        if reason is not None:
+            _log_refusal(parsed.hostname, reason)
+            raise ValueError("base_url must not point at an internal/private IP address")
     return url

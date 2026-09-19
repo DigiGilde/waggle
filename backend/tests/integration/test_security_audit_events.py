@@ -169,3 +169,43 @@ async def test_an_ssrf_refusal_is_logged_with_the_host_and_not_the_url(security_
     line = _events(security_log, "ssrf_blocked")[0]
     assert line["object"] == "127.0.0.1"
     assert line["reason"] == "internal_address"
+
+
+@pytest.mark.parametrize(
+    ("resolved", "reason"),
+    [
+        (["100.64.0.1"], "blocked_network"),
+        (["not-an-address"], "unusable_address"),
+        ([], "unresolvable_host"),
+    ],
+)
+async def test_each_ssrf_refusal_path_logs_its_own_reason(
+    security_log, monkeypatch, resolved: list[str], reason: str
+) -> None:
+    """The reasons the resolution rewrite added, one line each."""
+    from waggle import security
+
+    monkeypatch.setattr(security, "_resolve_host", lambda host: resolved)
+    with pytest.raises(ValueError):
+        security.validate_base_url_safe("https://host.example.com/chat")
+
+    line = _events(security_log, "ssrf_blocked")[0]
+    assert line["object"] == "host.example.com"
+    assert line["reason"] == reason
+
+
+async def test_a_hostname_that_does_not_resolve_is_logged_as_unresolvable(
+    security_log, monkeypatch
+) -> None:
+    import socket
+
+    from waggle import security
+
+    def _boom(*args, **kwargs):
+        raise socket.gaierror("nodename nor servname provided")
+
+    monkeypatch.setattr(security, "_getaddrinfo", _boom)
+    with pytest.raises(ValueError):
+        security.validate_base_url_safe("https://nope.example.invalid/chat")
+
+    assert _events(security_log, "ssrf_blocked")[0]["reason"] == "unresolvable_host"

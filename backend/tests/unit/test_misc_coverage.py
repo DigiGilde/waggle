@@ -80,13 +80,13 @@ def test_allowed_origins_list_strips_whitespace(monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# security: public-host happy path requires a successful gethostbyname.
-# Mock socket.gethostbyname to return a public IP.
+# security: public-host happy path requires a successful resolution.
+# Mock the resolver seam to return a public IP.
 # ---------------------------------------------------------------------------
 
 
 def test_validate_base_url_safe_accepts_resolvable_public_host() -> None:
-    with patch("waggle.security.socket.gethostbyname", return_value="93.184.216.34"):
+    with patch("waggle.security._resolve_host", return_value=["93.184.216.34"]):
         assert validate_base_url_safe("https://chat.example.com/api") == (
             "https://chat.example.com/api"
         )

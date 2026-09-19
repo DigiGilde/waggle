@@ -53,6 +53,14 @@ async def test_create_account_rejects_too_short_token(logged_in_client) -> None:
         "https://10.0.0.1/chat/api/v4",  # RFC1918
         "https://192.168.1.1/chat/api/v4",  # RFC1918
         "https://169.254.169.254/metadata",  # link-local (cloud metadata)
+        # The bypass this route carried until the guard checked both address
+        # families: gethostbyname is IPv4-only, so these raised gaierror and
+        # were accepted as safe. An IP literal never reaches the resolver, so
+        # the offline resolver in conftest cannot flatter these.
+        "https://[::1]/chat/api/v4",  # v6 loopback
+        "https://[fc00::1]/chat/api/v4",  # v6 unique-local
+        "https://[::ffff:169.254.169.254]/metadata",  # v4-mapped cloud metadata
+        "https://100.64.0.1/chat/api/v4",  # carrier-grade NAT
     ],
 )
 async def test_create_account_rejects_ssrf_base_url(logged_in_client, bad_url: str) -> None:
@@ -285,6 +293,21 @@ async def test_update_account_label_only(logged_in_client, monkeypatch) -> None:
     r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={"label": "Mijn server"})
     assert r.status_code == 200
     assert r.json()["label"] == "Mijn server"
+
+
+async def test_update_account_rejects_a_literal_ipv6_base_url(
+    logged_in_client, monkeypatch
+) -> None:
+    """PUT is the second door into the same guard: an account created against
+    a public server must not be movable to a v6 loopback afterwards."""
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij12345", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = created.json()["id"]
+    r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={"base_url": "https://[::1]/"})
+    assert r.status_code == 422
 
 
 async def test_update_account_replace_token(logged_in_client, session, monkeypatch) -> None:

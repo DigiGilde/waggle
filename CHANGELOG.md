@@ -32,6 +32,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   else stays on 90. `docs/security.md` records the reasoning and lists which
   logs we generate.
 
+- The SSRF guard on a Mattermost server URL checks every resolved address of
+  both families, so an IPv6 literal (`https://[::1]/`) no longer slips past.
+  A hostname that does not resolve is refused, and carrier-grade NAT, NAT64,
+  6to4 and Teredo are named explicitly.
+
 ### Under the hood
 
 - CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`
