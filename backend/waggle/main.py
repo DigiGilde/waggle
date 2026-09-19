@@ -37,10 +37,12 @@ from .api.middleware import (
     make_origin_middleware,
     make_rate_limit_headers_middleware,
     make_request_context_middleware,
+    verified_session_payload,
 )
 from .config import API_URL_PREFIX, get_settings, register_dev_personas
 from .integrations import set_client_factory
 from .logging_config import configure_logging
+from .security_events import log_security_event
 from .sync_runner import lifespan
 
 STATIC_DIR_ENV = "WAGGLE_STATIC_DIR"
@@ -138,6 +140,16 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     from slowapi import _rate_limit_exceeded_handler
 
     async def _on_rate_limit(request: Request, exc: Exception) -> Response:
+        # Logged, never audited: a row per refusal would hand the flooder the
+        # writes this limit denies.
+        payload = verified_session_payload(request) or {}
+        log_security_event(
+            "rate_limit_exceeded",
+            obj=request.url.path,
+            result="refused",
+            reason=cast(RateLimitExceeded, exc).detail,
+            actor=payload.get("user_id"),
+        )
         return _rate_limit_exceeded_handler(request, cast(RateLimitExceeded, exc))
 
     app.state.limiter = auth.limiter

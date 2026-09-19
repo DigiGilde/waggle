@@ -281,7 +281,10 @@ def test_log_level_env_knob(configured, expected, monkeypatch):
 async def test_request_context_middleware_binds_and_clears_request_id():
     middleware = make_request_context_middleware()
     request = types.SimpleNamespace(
-        method="POST", url=types.SimpleNamespace(path="/api/cards"), cookies={}
+        method="POST",
+        url=types.SimpleNamespace(path="/api/cards"),
+        cookies={},
+        client=types.SimpleNamespace(host="203.0.113.7"),
     )
     seen: dict = {}
 
@@ -294,12 +297,17 @@ async def test_request_context_middleware_binds_and_clears_request_id():
     assert len(seen["request_id"]) == 12
     assert seen["method"] == "POST"
     assert seen["path"] == "/api/cards"
+    # The pseudonymous origin BIO2 8.15.01 wants on every line of the request.
+    assert len(seen["origin"]) == 32
+    assert "203.0.113.7" not in seen["origin"]
     assert structlog.contextvars.get_contextvars() == {}
 
 
 async def test_request_context_middleware_clears_on_exception():
     middleware = make_request_context_middleware()
-    request = types.SimpleNamespace(method="GET", url=types.SimpleNamespace(path="/api/boom"))
+    request = types.SimpleNamespace(
+        method="GET", url=types.SimpleNamespace(path="/api/boom"), client=None
+    )
 
     async def call_next(_request):
         raise RuntimeError("handler exploded")

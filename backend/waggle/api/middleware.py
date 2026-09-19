@@ -1,6 +1,5 @@
 """Middleware: Origin validation for mutating verbs + security headers."""
 
-import logging
 import math
 import time
 import uuid
@@ -16,8 +15,9 @@ from ..config import API_URL_PREFIX, get_settings
 from ..db import session_scope
 from ..models import OidcSession
 from ..models.base import utcnow
+from ..security_events import log_security_event
+from .deps import _ip_hash
 
-logger = logging.getLogger(__name__)
 log = structlog.get_logger(__name__)
 
 _LAST_SEEN_INTERVAL_SECONDS = 60.0
@@ -72,6 +72,9 @@ def make_request_context_middleware():
     Also emits the pod's own scrubbed request line for API paths (status,
     duration, pseudonymous user/session ids; health probes excepted) and marks
     session liveness on oidc_sessions at most once a minute.
+
+    `origin` (the pseudonymous client address) is bound rather than passed
+    around, so a security line raised inside a service carries it too.
     """
 
     async def request_context_middleware(
@@ -82,6 +85,7 @@ def make_request_context_middleware():
             request_id=uuid.uuid4().hex[:12],
             method=request.method,
             path=request.url.path,
+            origin=_ip_hash(request, get_settings().secret_key.get_secret_value()),
         )
         started = time.perf_counter()
         try:
@@ -189,9 +193,11 @@ def make_origin_middleware(allowed_origins: list[str], *, is_production: bool = 
         if request.method in MUTATING_METHODS and request.url.path not in CSRF_EXEMPT_PATHS:
             sec_fetch_site = request.headers.get("Sec-Fetch-Site")
             if sec_fetch_site == "cross-site":
-                logger.info(
-                    "Blocked mutating request with Sec-Fetch-Site=cross-site (path=%s)",
-                    request.url.path,
+                log_security_event(
+                    "csrf_blocked",
+                    obj=request.url.path,
+                    result="refused",
+                    reason="sec_fetch_site_cross_site",
                 )
                 return Response(status_code=403, content="Cross-site request rejected")
         # Server-to-server endpoints (e.g. Keycloak backchannel-logout) are
@@ -205,6 +211,13 @@ def make_origin_middleware(allowed_origins: list[str], *, is_production: bool = 
                 # Allow missing Origin on same-origin requests (curl, server-side).
                 # Browsers always send Origin for fetch calls; missing = non-browser.
                 if origin is not None and origin not in allowed:
+                    log_security_event(
+                        "csrf_blocked",
+                        obj=request.url.path,
+                        result="refused",
+                        reason="origin_not_allowed",
+                        rejected_origin=origin,
+                    )
                     return JSONResponse(
                         status_code=403,
                         content={"error": f"origin '{origin}' not allowed"},

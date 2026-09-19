@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -37,6 +38,11 @@ from ..integrations.oidc import (
 from ..models import OidcSession, User
 from ..models.audit_event import AuditEventType
 from ..schemas.auth import MeResponse
+from ..security_events import (
+    AUDIT_THROTTLE_WINDOW_SECONDS,
+    audit_throttle_allows,
+    log_security_event,
+)
 from ..services import audit_service, auth_service, oidc_jti_service
 from .deps import _ip_hash, db_session, require_session, settings_dep
 from .middleware import verified_session_payload
@@ -94,6 +100,33 @@ async def _jwks_for_token(settings: Settings, token: str) -> Any | None:
         if refreshed is not None:
             jwks = refreshed
     return jwks
+
+
+async def _login_failed(
+    request: Request,
+    session: AsyncSession,
+    settings: Settings,
+    reason: str,
+    detail: str | None = None,
+) -> None:
+    """Record a refused login: always a log line, at most one row per window.
+
+    No actor: the subject inside an id_token that failed validation is
+    attacker-controlled, and a callback that did not complete has no other.
+    """
+    origin = _ip_hash(request, settings.secret_key.get_secret_value())
+    log_security_event(
+        "login_failed", obj="oidc_callback", result="refused", reason=reason, detail=detail
+    )
+    if not audit_throttle_allows(f"login_failed:{origin}"):
+        return
+    await audit_service.emit_event(
+        session,
+        AuditEventType.LOGIN_FAILED,
+        {"reason": reason, "throttle_window_seconds": int(AUDIT_THROTTLE_WINDOW_SECONDS)},
+        ip_hash=origin,
+    )
+    await session.commit()
 
 
 async def build_keycloak_end_session_url(
@@ -210,7 +243,7 @@ async def callback(
     try:
         token_data = await oauth.keycloak.authorize_access_token(request)
     except Exception as exc:
-        logger.warning("OIDC callback error during token exchange: %s", exc)
+        await _login_failed(request, session, settings, "token_exchange", detail=str(exc))
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"OIDC callback failed: {exc}",
@@ -218,6 +251,7 @@ async def callback(
 
     id_token_str = token_data.get("id_token", "")
     if not id_token_str:
+        await _login_failed(request, session, settings, "no_id_token")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="No id_token in token response",
@@ -225,6 +259,7 @@ async def callback(
 
     jwks = await _jwks_for_token(settings, id_token_str)
     if jwks is None:
+        await _login_failed(request, session, settings, "jwks_unavailable")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="JWKS unavailable - cannot validate id_token",
@@ -234,6 +269,7 @@ async def callback(
     expected_nonce = request.session.pop("nonce", None)
     claims = validate_id_token(id_token_str, jwks, settings, expected_nonce=expected_nonce)
     if claims is None:
+        await _login_failed(request, session, settings, "id_token_invalid")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="id_token validation failed",
@@ -339,6 +375,28 @@ async def logout(
     return {"logout_url": keycloak_end_session_url}
 
 
+def _backchannel_refused(reason: str) -> None:
+    log_security_event("backchannel_logout", obj="logout_token", result="refused", reason=reason)
+
+
+async def _audit_backchannel(
+    session: AsyncSession,
+    *,
+    outcome: str,
+    match: str,
+    deleted: int,
+    user_id: uuid.UUID | None,
+) -> None:
+    """Not throttled: only a token the identity provider signed reaches here."""
+    await audit_service.emit_event(
+        session,
+        AuditEventType.BACKCHANNEL_LOGOUT,
+        {"outcome": outcome, "match": match, "sessions_deleted": deleted},
+        user_id=user_id,
+    )
+    await session.commit()
+
+
 @router.post("/backchannel-logout", responses=RATE_LIMITED)
 @limiter.limit(
     "60/minute",
@@ -370,18 +428,18 @@ async def backchannel_logout(
     # Fetch JWKS - needed for signature validation.
     jwks = await _jwks_for_token(settings, logout_token)
     if jwks is None:
-        logger.warning("backchannel_logout: JWKS unavailable, rejecting token")
+        _backchannel_refused("jwks_unavailable")
         return Response(status_code=400, headers={"Cache-Control": "no-store"})
 
     claims = validate_logout_token(logout_token, jwks, settings)
     if claims is None:
-        logger.warning("backchannel_logout: logout_token validation failed")
+        _backchannel_refused("token_invalid")
         return Response(status_code=400, headers={"Cache-Control": "no-store"})
 
     # Replay protection: each jti may only be processed once.
     jti = claims["jti"]
     if not await oidc_jti_service.check_and_store_jti(session, jti):
-        logger.warning("backchannel_logout: replay detected for jti=%s", jti)
+        _backchannel_refused("jti_replay")
         return Response(status_code=400, headers={"Cache-Control": "no-store"})
 
     sid = claims.get("sid")
@@ -393,12 +451,18 @@ async def backchannel_logout(
         oidc_session = result.scalar_one_or_none()
         if oidc_session is None:
             logger.info("backchannel_logout_no_session sid=%s", sid)
+            await _audit_backchannel(
+                session, outcome="no_session", match="sid", deleted=0, user_id=None
+            )
         else:
+            user_id = oidc_session.user_id
             await session.delete(oidc_session)
-            await session.commit()
+            await _audit_backchannel(
+                session, outcome="processed", match="sid", deleted=1, user_id=user_id
+            )
             logger.info(
                 "backchannel_logout_processed user_id=%s sid=%s",
-                oidc_session.user_id,
+                user_id,
                 sid,
             )
     else:
@@ -410,10 +474,16 @@ async def backchannel_logout(
         result = await session.execute(select(OidcSession).join(User).where(User.oidc_sub == sub))
         sessions_to_delete = result.scalars().all()
         count = len(sessions_to_delete)
+        user_id = sessions_to_delete[0].user_id if count else None
         for s in sessions_to_delete:
             await session.delete(s)
-        if count:
-            await session.commit()
+        await _audit_backchannel(
+            session,
+            outcome="processed" if count else "no_session",
+            match="sub",
+            deleted=count,
+            user_id=user_id,
+        )
         logger.info(
             "backchannel_logout_processed sub=%s deleted=%d sessions",
             sub,

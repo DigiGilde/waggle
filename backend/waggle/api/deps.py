@@ -23,6 +23,7 @@ from ..integrations import MattermostClient, client_factory
 from ..models import ConnectedAccount, User
 from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
+from ..security_events import log_security_event
 
 
 async def db_session() -> AsyncIterator[AsyncSession]:
@@ -48,10 +49,16 @@ def require_session(
             secret_legacy=settings.secret_key_legacy.get_secret_value() or None,
         )
     except ExpiredSessionError:
+        log_security_event(
+            "session_refused", obj="waggle_session", result="refused", reason="expired"
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="session expired"
         ) from None
     except InvalidSessionError:
+        log_security_event(
+            "session_refused", obj="waggle_session", result="refused", reason="signature"
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid session"
         ) from None

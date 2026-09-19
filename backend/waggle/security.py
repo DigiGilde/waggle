@@ -7,6 +7,8 @@ import re
 import socket
 from urllib.parse import urlparse
 
+from .security_events import log_security_event
+
 _API_SUFFIX_RE = re.compile(r"/api/v\d+/?$")
 
 
@@ -37,6 +39,10 @@ def mm_api_base_url(base_url: str) -> str:
     return f"{s}/api/v4"
 
 
+def _log_refusal(host: str | None, reason: str) -> None:
+    log_security_event("ssrf_blocked", obj=host or "unknown", result="refused", reason=reason)
+
+
 def validate_base_url_safe(url: str | None) -> str | None:
     """Validate a Mattermost base_url against SSRF risks.
 
@@ -47,6 +53,9 @@ def validate_base_url_safe(url: str | None) -> str | None:
 
     Hostnames that fail to resolve are accepted; httpx will surface the
     error at request time.
+
+    Refusals are logged, never audited: this also runs per request on a stored
+    URL, so rows would be unbounded. The host is logged, the URL is not.
     """
     if url is None or url == "":
         return None
@@ -59,12 +68,15 @@ def validate_base_url_safe(url: str | None) -> str | None:
 
     if get_settings().dev_allow_insecure_base_url:
         if not parsed.hostname:
+            _log_refusal(None, "no_hostname")
             raise ValueError("base_url is missing a hostname")
         return url
 
     if parsed.scheme != "https":
+        _log_refusal(parsed.hostname, "scheme_not_https")
         raise ValueError("base_url must be an HTTPS URL")
     if not parsed.hostname:
+        _log_refusal(None, "no_hostname")
         raise ValueError("base_url is missing a hostname")
 
     try:
@@ -73,5 +85,6 @@ def validate_base_url_safe(url: str | None) -> str | None:
         return url
 
     if addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_multicast:
+        _log_refusal(parsed.hostname, "internal_address")
         raise ValueError("base_url must not point at an internal/private IP address")
     return url

@@ -926,3 +926,85 @@ async def test_backchannel_logout_sub_no_sessions_idempotent(
                 headers={"Content-Type": "application/x-www-form-urlencoded"},
             )
     assert r.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Audit trail: outcomes of a token the identity provider signed
+# ---------------------------------------------------------------------------
+
+
+async def _logout_audit_rows(session):
+    from waggle.models import AuditEvent
+    from waggle.models.audit_event import AuditEventType
+
+    rows = await session.execute(
+        select(AuditEvent).where(AuditEvent.event_type == AuditEventType.BACKCHANNEL_LOGOUT)
+    )
+    return list(rows.scalars().all())
+
+
+async def _post_logout_token(app, jwks, token: str) -> int:
+    with patch("waggle.api.auth.get_jwks", new_callable=AsyncMock, return_value=jwks):
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as c:
+            r = await c.post(
+                "/api/auth/backchannel-logout",
+                content=f"logout_token={token}",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+    return r.status_code
+
+
+async def test_a_processed_backchannel_logout_is_audited_with_its_user(
+    app_with_session, session, rsa_keys, bl_oidc_session, bl_user, monkeypatch
+):
+    """The one logout an investigation cannot see from the browser's side."""
+    private_jwk, jwks = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    token = _make_logout_token(private_jwk, sid="keycloak-sid-abc", jti="jti-audit-sid-001")
+
+    assert await _post_logout_token(app_with_session, jwks, token) == 200
+
+    rows = await _logout_audit_rows(session)
+    assert len(rows) == 1
+    assert rows[0].user_id == bl_user.id
+    assert rows[0].detail_json == {"outcome": "processed", "match": "sid", "sessions_deleted": 1}
+
+
+async def test_a_backchannel_logout_that_matched_nothing_is_audited_too(
+    app_with_session, session, rsa_keys, monkeypatch
+):
+    private_jwk, jwks = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    token = _make_logout_token(private_jwk, sid="sid-nobody-has", jti="jti-audit-sid-002")
+
+    assert await _post_logout_token(app_with_session, jwks, token) == 200
+
+    rows = await _logout_audit_rows(session)
+    assert len(rows) == 1
+    assert rows[0].user_id is None
+    assert rows[0].detail_json["outcome"] == "no_session"
+
+
+async def test_a_refused_logout_token_is_logged_and_not_audited(
+    app_with_session, session, rsa_keys, rsa_keys_wrong, monkeypatch
+):
+    """Unsigned by the provider means floodable, so it stays out of the table."""
+    from structlog.testing import CapturingLogger
+
+    from waggle import security_events
+
+    _, jwks = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    cap = CapturingLogger()
+    monkeypatch.setattr(security_events, "log", cap)
+    token = _make_logout_token(rsa_keys_wrong, jti="jti-audit-wrong-key-001")
+
+    assert await _post_logout_token(app_with_session, jwks, token) == 400
+
+    assert await _logout_audit_rows(session) == []
+    refusals = [c.kwargs for c in cap.calls if c.args == ("backchannel_logout",)]
+    assert refusals[0]["result"] == "refused"
+    assert refusals[0]["reason"] == "token_invalid"

@@ -51,7 +51,7 @@ infrastructure.
 ### HKDF domain separation
 
 The raw `WAGGLE_SECRET_KEY` is **never** used directly. Every crypto context
-derives its own key through HKDF-SHA256 with a unique domain string. Seven
+derives its own key through HKDF-SHA256 with a unique domain string. Eight
 domains:
 
 | Domain | Use |
@@ -63,6 +63,7 @@ domains:
 | `waggle-parkedfile-v1` | Fernet key for parked outgoing attachments at rest |
 | `waggle-cardcontent-v1` | Fernet key for `cards.source_data` + `cards.notes` at rest |
 | `waggle-outgoing-v1` | Fernet key for `outgoing_posts.content` at rest |
+| `waggle-iphash-v1` | HMAC key for the pseudonymous origin marker in `audit_events.ip_hash` and log lines |
 
 Source: `backend/waggle/crypto.py` - its module docstring carries the same list,
 and that is the one to keep in sync when a domain is added.
@@ -465,11 +466,43 @@ The `audit_events` SQL table logs:
   that hit the quota (`outgoing_attachment_quota`)
 - Automatically cleaned-up rows (`retention_purged`) - only the counts per
   category, no content
+- Refused logins (`login_failed`) - the reason (`token_exchange`,
+  `no_id_token`, `jwks_unavailable`, `id_token_invalid`) and the origin, never
+  an actor: the subject inside an id_token that failed validation is
+  attacker-controlled. Throttled to one row per origin per five minutes; every
+  attempt still reaches the log
+- Back-channel logouts from the identity provider (`backchannel_logout`) -
+  outcome, whether it matched on `sid` or `sub`, and how many sessions it
+  deleted
+- Use of an admin utility (`admin_key_rotation`) - the counts per column family
+  and whether the rotation finished; `user_id` is null, the CLI has no web user
 
-Source: `backend/waggle/models/audit_event.py:VALID_EVENT_TYPES`.
+Source: `backend/waggle/models/audit_event.py:AuditEventType`.
 
 Retention: 90 days (configurable through `WAGGLE_AUDIT_RETENTION_DAYS`). A
 nightly `audit_purge` background loop deletes older rows.
+
+`ip_hash` is an HMAC of the client address under `waggle-iphash-v1`, so two
+events from one address correlate without the address being stored. Rows
+predating that domain carry the older `sha256(ip:secret)` digest and stop
+correlating with newer ones; re-hashing would need the raw addresses, which
+are exactly what is not kept.
+
+### What is logged and not audited
+
+A refusal a caller can produce at will stays in the pod log: a rejected
+`Origin` or `Sec-Fetch-Site` (`csrf_blocked`), a rate-limit hit
+(`rate_limit_exceeded`), a stale or forged session cookie
+(`session_refused`), and an SSRF-blocked server URL (`ssrf_blocked`, host
+only). An audit row per refusal would let an unauthenticated flood write a row
+per request on a tenant table - the denial of service the rate limiter exists
+to prevent.
+
+Each line carries the action, object, result, a short reason, the actor where
+one is known, the `origin` bound by the request middleware and the pipeline's
+UTC timestamp. Credentials, tokens and full URLs never appear.
+
+Source: `backend/waggle/security_events.py`.
 
 ## Further references
 

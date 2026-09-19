@@ -40,6 +40,12 @@ class AuditEventType(StrEnum):
     # System-initiated deletion the user did not ask for. Draft-level churn
     # stays unlogged (self-service), but this one is not the user's action.
     RETENTION_PURGED = "retention_purged"
+    # Failed security events. Only the bounded ones get a row; floodable
+    # refusals are log-only - see waggle/security_events.py.
+    LOGIN_FAILED = "login_failed"
+    BACKCHANNEL_LOGOUT = "backchannel_logout"
+    # Admin CLI, so there is no web user and user_id is null.
+    ADMIN_KEY_ROTATION = "admin_key_rotation"
 
 
 class AuditEvent(Base):
