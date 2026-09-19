@@ -16,6 +16,18 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - A card showed its team's URL slug ("digitale-overheid") instead of its name
   ("Digitale Overheid").
 
+### Security
+
+- Failed security events reach the audit trail: a refused login, the outcome of
+  a back-channel logout, and use of `waggle rotate-keys`.
+- Refusals a caller can repeat at will - a rejected Origin, a rate-limit hit, a
+  stale session cookie, an SSRF-blocked URL - are logged but never audited: a
+  flood must not write a row per request.
+- `audit_events.ip_hash` is now an HMAC under its own HKDF domain
+  (`waggle-iphash-v1`) instead of a hash over the raw secret. Existing rows keep
+  the old digest and stop correlating; the raw addresses to re-hash them were
+  never stored.
+
 ### Under the hood
 
 - CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`

@@ -3,19 +3,29 @@
 Usage:
     waggle generate-secrets      # print WAGGLE_SECRET_KEY=<random>
     waggle rotate-keys --from <old-key> --to <new-key>
+
+Both commands log through the app's structlog pipeline alongside their print()
+output; a rotation also writes an `admin_key_rotation` audit row, because it
+touches every encrypted column in the database.
 """
 
 import argparse
 import asyncio
 import base64
 import secrets
+import sys
 from collections.abc import Sequence
 
+import structlog
 from sqlalchemy import select
+
+log = structlog.get_logger(__name__)
 
 
 def generate_secrets() -> None:
     """Generate a new WAGGLE_SECRET_KEY (32 bytes, base64-url)."""
+    # No audit row: this may run before there is a database.
+    log.info("admin_cli", tool="generate-secrets", result="success")
     raw = secrets.token_bytes(32)
     key = base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
     print(f"WAGGLE_SECRET_KEY={key}")
@@ -32,7 +42,32 @@ def rotate_keys(from_key: str, to_key: str) -> None:
     3. Restart the backend
     4. Remove WAGGLE_SECRET_KEY_LEGACY after the window closes
     """
-    asyncio.run(_rotate_keys_async(from_key, to_key))
+    log.info("admin_cli", tool="rotate-keys", result="started")
+    try:
+        asyncio.run(_rotate_keys_async(from_key, to_key))
+    except Exception as exc:
+        # The success row dies with the rolled-back transaction, so the failure
+        # needs a session of its own.
+        log.exception("admin_cli", tool="rotate-keys", result="failure")
+        asyncio.run(_audit_rotation_failure(type(exc).__name__))
+        raise
+
+
+async def _audit_rotation_failure(reason: str) -> None:
+    from .db import get_session_factory
+    from .models.audit_event import AuditEventType
+    from .services import audit_service
+
+    try:
+        async with get_session_factory()() as session:
+            await audit_service.emit_event(
+                session,
+                AuditEventType.ADMIN_KEY_ROTATION,
+                {"tool": "rotate-keys", "outcome": "failure", "reason": reason},
+            )
+            await session.commit()
+    except Exception:
+        log.exception("admin_cli_audit_failed", tool="rotate-keys")
 
 
 async def _rotate_keys_async(from_key: str, to_key: str) -> None:
@@ -49,7 +84,9 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
     )
     from .db import get_session_factory
     from .models.account import ConnectedAccount
+    from .models.audit_event import AuditEventType
     from .models.oidc_session import OidcSession
+    from .services import audit_service
 
     sm = get_session_factory()
 
@@ -134,8 +171,20 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
                     )
                     re_content += 1
 
+        counts = {
+            "account_tokens": re_account,
+            "oidc_tokens": re_oidc,
+            "content_cells": re_content,
+            "skipped": skipped,
+        }
+        await audit_service.emit_event(
+            session,
+            AuditEventType.ADMIN_KEY_ROTATION,
+            {"tool": "rotate-keys", "outcome": "success", **counts},
+        )
         await session.commit()
 
+    log.info("admin_cli", tool="rotate-keys", result="success", **counts)
     print(
         f"Re-encrypted: {re_account} account-tokens, {re_oidc} oidc-tokens,"
         f" {re_content} content-cells. Skipped (already migrated): {skipped}."
@@ -172,7 +221,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _configure_logging_best_effort() -> None:
+    """Route CLI lines through the app pipeline: stderr, redacted, same shape.
+
+    stderr keeps `waggle generate-secrets >> .env` pasteable, and a failure to
+    configure is tolerated: that command runs before there is a secret to load.
+    """
+    from .logging_config import configure_logging
+
+    try:
+        configure_logging()
+    except Exception as exc:  # noqa: BLE001 - an unloadable config must not block the CLI
+        print(f"WARNING: logging not configured: {exc}", file=sys.stderr)
+
+
 def main(argv: Sequence[str] | None = None) -> None:
+    _configure_logging_best_effort()
     args = build_parser().parse_args(argv)
     if args.command == "generate-secrets":
         generate_secrets()

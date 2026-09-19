@@ -11,6 +11,8 @@ so that `asyncio.run()` inside it doesn't conflict with the test loop.
 import base64
 import secrets
 
+import pytest
+
 from waggle.admin_cli import _rotate_keys_async
 from waggle.crypto import decrypt_oidc_token, decrypt_token, encrypt_oidc_token, encrypt_token
 from waggle.models import ConnectedAccount, OidcSession, User
@@ -253,6 +255,100 @@ def test_rotate_keys_cli_runs_asyncio_entrypoint(monkeypatch):
 
     cli_main(["rotate-keys", "--from", "OLD", "--to", "NEW"])
     assert called == {"from": "OLD", "to": "NEW"}
+
+
+# ---------------------------------------------------------------------------
+# Use of the utility is recorded
+# ---------------------------------------------------------------------------
+
+
+async def _rotation_rows(session):
+    from sqlalchemy import select as sa_select
+
+    from waggle.models import AuditEvent
+    from waggle.models.audit_event import AuditEventType
+
+    rows = await session.execute(
+        sa_select(AuditEvent).where(AuditEvent.event_type == AuditEventType.ADMIN_KEY_ROTATION)
+    )
+    return list(rows.scalars().all())
+
+
+async def test_a_rotation_writes_an_audit_row_with_its_counts(session):
+    import os
+
+    await _rotate_keys_async(os.environ["WAGGLE_SECRET_KEY"], _new_key())
+
+    rows = await _rotation_rows(session)
+    assert len(rows) == 1
+    assert rows[0].user_id is None, "the CLI has no web user to attribute"
+    assert rows[0].detail_json["tool"] == "rotate-keys"
+    assert rows[0].detail_json["outcome"] == "success"
+    assert "account_tokens" in rows[0].detail_json
+
+
+async def test_a_failed_rotation_is_audited_from_a_session_of_its_own(session):
+    """The success row dies with the rolled-back transaction; the failure must not."""
+    from waggle.admin_cli import _audit_rotation_failure
+
+    await _audit_rotation_failure("RuntimeError")
+
+    rows = await _rotation_rows(session)
+    assert len(rows) == 1
+    assert rows[0].detail_json == {
+        "tool": "rotate-keys",
+        "outcome": "failure",
+        "reason": "RuntimeError",
+    }
+
+
+def test_a_crashing_rotation_records_the_failure_and_re_raises(monkeypatch):
+    """The sync wrapper owns the event loop, so the audit hop is stubbed here."""
+    from waggle import admin_cli
+
+    audited: list[str] = []
+
+    async def boom(from_key: str, to_key: str) -> None:
+        raise RuntimeError("halfway through")
+
+    async def record(reason: str) -> None:
+        audited.append(reason)
+
+    monkeypatch.setattr(admin_cli, "_rotate_keys_async", boom)
+    monkeypatch.setattr(admin_cli, "_audit_rotation_failure", record)
+
+    with pytest.raises(RuntimeError, match="halfway through"):
+        admin_cli.rotate_keys("OLD", "NEW")
+
+    assert audited == ["RuntimeError"]
+
+
+def test_the_cli_keeps_stdout_clean_when_logging_cannot_be_configured(monkeypatch, capsys):
+    """`waggle generate-secrets >> .env` must stay pasteable on a fresh checkout."""
+    from waggle import admin_cli
+
+    def unloadable() -> None:
+        raise RuntimeError("no WAGGLE_SECRET_KEY")
+
+    monkeypatch.setattr("waggle.logging_config.configure_logging", unloadable)
+
+    admin_cli.main(["generate-secrets"])
+
+    captured = capsys.readouterr()
+    assert captured.out.startswith("WAGGLE_SECRET_KEY=")
+    assert "no WAGGLE_SECRET_KEY" in captured.err
+
+
+async def test_an_unwritable_failure_row_is_swallowed(monkeypatch):
+    """A dead database must surface as the rotation's error, not the audit's."""
+    from waggle.admin_cli import _audit_rotation_failure
+
+    def no_factory():
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr("waggle.db.get_session_factory", no_factory)
+
+    await _audit_rotation_failure("RuntimeError")  # must not raise
 
 
 def _raw_cards():
