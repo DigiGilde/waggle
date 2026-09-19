@@ -51,7 +51,7 @@ infrastructure.
 ### HKDF domain separation
 
 The raw `WAGGLE_SECRET_KEY` is **never** used directly. Every crypto context
-derives its own key through HKDF-SHA256 with a unique domain string. Eight
+derives its own key through HKDF-SHA256 with a unique domain string. Nine
 domains:
 
 | Domain | Use |
@@ -64,6 +64,7 @@ domains:
 | `waggle-cardcontent-v1` | Fernet key for `cards.source_data` + `cards.notes` at rest |
 | `waggle-outgoing-v1` | Fernet key for `outgoing_posts.content` at rest |
 | `waggle-iphash-v1` | HMAC key for the pseudonymous origin marker in `audit_events.ip_hash` and log lines |
+| `waggle-cachekey-v1` | HMAC key for the per-account channel-label cache scope |
 
 Source: `backend/waggle/crypto.py` - its module docstring carries the same list,
 and that is the one to keep in sync when a domain is added.

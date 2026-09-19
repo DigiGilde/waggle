@@ -130,13 +130,13 @@ class MMChannelBrief:
 
 
 # Process-level, because build_mm_client hands every request a fresh client.
-# Keyed on the server: two linked Mattermost servers hand out ids of the same
-# shape. Holds only fields that are equal for every member of a channel, which
-# is what makes one cache safe for all tenants - nothing user-specific may be
-# added to it.
-_CHANNEL_CACHE: dict[tuple[str, str], tuple[MMChannel, float]] = {}
+# Keyed on (account, server, id): the server because two linked Mattermost
+# servers hand out ids of the same shape, and the account because a shared key
+# would serve a private channel's name to a non-member that passed the id. The
+# account part is an HMAC of the token the entry was fetched with.
+_CHANNEL_CACHE: dict[tuple[str, str, str], tuple[MMChannel, float]] = {}
 # (slug, display_name): the slug builds URLs, the display name is what a user reads.
-_TEAM_CACHE: dict[tuple[str, str], tuple[tuple[str, str], float]] = {}
+_TEAM_CACHE: dict[tuple[str, str, str], tuple[tuple[str, str], float]] = {}
 
 # The TTL alone never evicts, so bound the size too. Clear-all, not LRU: the
 # refill is two calls.
@@ -273,6 +273,11 @@ class MattermostClient:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._token = token
+        # Tenant part of the label-cache key; see _CHANNEL_CACHE.
+        from ..config import get_settings
+        from ..crypto import cache_scope
+
+        self._cache_scope = cache_scope(token, get_settings().secret_key.get_secret_value())
         self._transport = transport
         self._user_cache: dict[str, tuple[MMUserShort, float]] = {}
         self._first_team_slug: str | None = None
@@ -533,7 +538,7 @@ class MattermostClient:
 
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         now = time()
-        cached = _CHANNEL_CACHE.get((self.base_url, channel_id))
+        cached = _CHANNEL_CACHE.get((self._cache_scope, self.base_url, channel_id))
         if cached and (now - cached[1]) < ttl:
             return cached[0]
         async with self._client() as client:
@@ -564,7 +569,7 @@ class MattermostClient:
         if not team_id:
             return ("", "")
         now = time()
-        cached = _TEAM_CACHE.get((self.base_url, team_id))
+        cached = _TEAM_CACHE.get((self._cache_scope, self.base_url, team_id))
         if cached and (now - cached[1]) < ttl:
             return cached[0]
         async with self._client() as client:
@@ -578,7 +583,7 @@ class MattermostClient:
     def _remember_channel(self, channel: MMChannel, now: float) -> None:
         if len(_CHANNEL_CACHE) >= _CACHE_MAX_ENTRIES:
             _CHANNEL_CACHE.clear()
-        _CHANNEL_CACHE[(self.base_url, channel.id)] = (channel, now)
+        _CHANNEL_CACHE[(self._cache_scope, self.base_url, channel.id)] = (channel, now)
 
     def _remember_team(
         self, team_id: str, slug: str, display_name: str, now: float
@@ -587,7 +592,7 @@ class MattermostClient:
             _TEAM_CACHE.clear()
         # MM requires a display name, but a label is never better off blank.
         team = (slug, display_name or slug)
-        _TEAM_CACHE[(self.base_url, team_id)] = (team, now)
+        _TEAM_CACHE[(self._cache_scope, self.base_url, team_id)] = (team, now)
         return team
 
     async def get_channels_with_team_names(
@@ -620,7 +625,7 @@ class MattermostClient:
         out: dict[str, MMChannel] = {}
         todo: set[str] = set()
         for cid in wanted:
-            cached = _CHANNEL_CACHE.get((self.base_url, cid))
+            cached = _CHANNEL_CACHE.get((self._cache_scope, self.base_url, cid))
             if cached and (now - cached[1]) < ttl:
                 out[cid] = cached[0]
             else:
@@ -660,7 +665,7 @@ class MattermostClient:
         out: dict[str, str] = {}
         todo: set[str] = set()
         for tid in team_ids:
-            cached = _TEAM_CACHE.get((self.base_url, tid))
+            cached = _TEAM_CACHE.get((self._cache_scope, self.base_url, tid))
             if cached and (now - cached[1]) < ttl:
                 out[tid] = cached[0][1]
             else:

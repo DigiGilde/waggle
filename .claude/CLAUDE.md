@@ -493,6 +493,7 @@ the one to keep in sync:
 - `waggle-oidc-state-v1` - SessionMiddleware secret for the PKCE-state cookie
 - `waggle-parkedfile-v1` - parked outgoing attachments at rest
 - `waggle-iphash-v1` - HMAC for the pseudonymous origin marker (`ip_hash`)
+- `waggle-cachekey-v1` - HMAC scope for the per-account channel-label cache
 
 ### Cookie security is environment-dependent
 

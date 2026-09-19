@@ -76,3 +76,40 @@ def test_parked_file_key_rotation(secret_key_bytes: bytes) -> None:
         decrypt_parked_file(token, new)
     # ...but new + legacy=old can (rotation-aware read fallback).
     assert decrypt_parked_file(token, new, secret_legacy=old) == data
+
+
+# --- cache scope (waggle-cachekey-v1) ----------------------------------------
+
+
+def test_cache_scope_is_deterministic_and_separates_inputs(secret_key_bytes: bytes) -> None:
+    from waggle.crypto import cache_scope
+
+    secret = secret_key_bytes.decode()
+    assert cache_scope("tok-a", secret) == cache_scope("tok-a", secret)
+    assert cache_scope("tok-a", secret) != cache_scope("tok-b", secret)
+    # Never the input itself, and never a length that hints at it.
+    assert "tok-a" not in cache_scope("tok-a", secret)
+    assert len(cache_scope("tok-a", secret)) == 32
+
+
+def test_cache_scope_is_keyed_not_a_bare_digest(secret_key_bytes: bytes) -> None:
+    """A plain sha256 of a live credential is guessable offline once the
+    ciphertext-shaped value leaks; the HKDF domain is what stops that."""
+    import hashlib
+
+    from waggle.crypto import cache_scope
+
+    scope = cache_scope("tok-a", secret_key_bytes.decode())
+    assert scope != hashlib.sha256(b"tok-a").hexdigest()[:32]
+    # A different secret means a different scope, which a bare digest cannot do.
+    other = "Zm9v" * 16
+    assert cache_scope("tok-a", other) != scope
+
+
+def test_cache_key_domain_is_its_own(secret_key_bytes: bytes) -> None:
+    from waggle.crypto import CACHE_KEY_DOMAIN, _cache_key_hmac_key, _decode_secret, _derive_key
+
+    secret = secret_key_bytes.decode()
+    assert _cache_key_hmac_key(secret) == _derive_key(_decode_secret(secret), CACHE_KEY_DOMAIN)
+    assert _cache_key_hmac_key(secret) != _derive_key(_decode_secret(secret), COOKIE_DOMAIN)
+    assert _cache_key_hmac_key(secret) != _derive_key(_decode_secret(secret), FERNET_DOMAIN)

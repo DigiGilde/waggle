@@ -373,6 +373,49 @@ async def test_get_channel_caches_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_channel_cache_does_not_cross_accounts() -> None:
+    """A private channel's display_name and slug are withheld from non-members,
+    so a second account must not read them out of the first one's cache entry."""
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json={
+                "id": "c1",
+                "name": "secret-hr",
+                "display_name": "Secret HR",
+                "team_id": "t1",
+                "type": "P",
+            },
+        )
+
+    transport = httpx.MockTransport(handler)
+    base = "https://mm.example.org/api/v4"
+    await MattermostClient(base, "tok-a", transport=transport).get_channel("c1")
+    await MattermostClient(base, "tok-b", transport=transport).get_channel("c1")
+    assert calls["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_get_team_cache_does_not_cross_accounts() -> None:
+    calls = {"n": 0}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200, json={"id": "t1", "name": "team-one", "display_name": "Team One"}
+        )
+
+    transport = httpx.MockTransport(handler)
+    base = "https://mm.example.org/api/v4"
+    await MattermostClient(base, "tok-a", transport=transport).get_team_display_name("t1")
+    await MattermostClient(base, "tok-b", transport=transport).get_team_display_name("t1")
+    assert calls["n"] == 2
+
+
+@pytest.mark.asyncio
 async def test_get_channel_raises_token_invalid_on_401() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"message": "unauthorized"})

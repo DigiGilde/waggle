@@ -50,6 +50,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The session and PKCE-state cookies carry the `__Host-` prefix in production,
   so a sibling on the shared parent domain can no longer plant one of the same
   name. Development keeps the bare name, which plain HTTP forces.
+- The channel and team name cache is keyed per account, not only per server: a
+  shared key answered a private channel's name to any caller that reached the
+  cache. The account part is an HMAC under a new `waggle-cachekey-v1` domain.
 
 ### Under the hood
 

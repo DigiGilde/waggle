@@ -1,6 +1,6 @@
 """Crypto primitives: HKDF-derived keys for token encryption and cookie signing.
 
-The raw `WAGGLE_SECRET_KEY` is never used directly. Eight domains:
+The raw `WAGGLE_SECRET_KEY` is never used directly. Nine domains:
 - `waggle-fernet-v1` -> Fernet key for token encryption (Mattermost tokens at rest)
 - `waggle-cookie-v1` -> key for itsdangerous.TimedSerializer (session-cookie signing)
 - `waggle-oidc-refresh-v1` -> Fernet key for OIDC refresh/access/id tokens at rest
@@ -9,11 +9,14 @@ The raw `WAGGLE_SECRET_KEY` is never used directly. Eight domains:
 - `waggle-cardcontent-v1` -> Fernet key for cards.source_data + cards.notes at rest
 - `waggle-outgoing-v1` -> Fernet key for outgoing_posts.content at rest
 - `waggle-iphash-v1` -> HMAC key for the pseudonymous origin marker in audit logs
+- `waggle-cachekey-v1` -> HMAC key for the per-account label-cache scope
 
 Domain separation ensures that compromising one domain does not affect the others.
 """
 
 import base64
+import hashlib
+import hmac
 from functools import lru_cache
 
 from cryptography.fernet import Fernet, MultiFernet
@@ -28,6 +31,7 @@ PARKED_FILE_DOMAIN = b"waggle-parkedfile-v1"
 CARD_CONTENT_DOMAIN = b"waggle-cardcontent-v1"
 OUTGOING_CONTENT_DOMAIN = b"waggle-outgoing-v1"
 IP_HASH_DOMAIN = b"waggle-iphash-v1"
+CACHE_KEY_DOMAIN = b"waggle-cachekey-v1"
 
 # Application-level HKDF salt. Fixed value (not rotatable) - prevents
 # zero-salt fallback per RFC 5869. Versioned suffix for future bumps.
@@ -104,6 +108,20 @@ def cookie_signing_key(secret: str | bytes) -> bytes:
 def oidc_state_signing_key(secret: str | bytes) -> bytes:
     """Derive the SessionMiddleware secret used for the PKCE-state cookie."""
     return _derive_key(_decode_secret(secret), OIDC_STATE_DOMAIN)
+
+
+@lru_cache(maxsize=2)
+def _cache_key_hmac_key(secret: str) -> bytes:
+    return _derive_key(_decode_secret(secret), CACHE_KEY_DOMAIN)
+
+
+def cache_scope(value: str, secret: str) -> str:
+    """A stable, non-reversible label for `value`, for use as a cache key.
+
+    Keyed rather than a bare digest: the input is a live Mattermost token, and
+    a plain hash of a credential invites an offline guess.
+    """
+    return hmac.new(_cache_key_hmac_key(secret), value.encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def encrypt_token(
