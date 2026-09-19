@@ -21,6 +21,7 @@ the deploy is silently skipped.
 - At the end of a link the caret sits against the URL; the open-link badge
   behaves like one character you step over.
 - Fixed: the wrapped lines of a quote line up with its first line again.
+- Fixed: a quote indents the same with or without a space after the `>`.
 
 ### Under the hood
 

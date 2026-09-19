@@ -3,9 +3,9 @@ import { EditorState } from '@codemirror/state';
 import { GFM } from '@lezer/markdown';
 import { describe, expect, it } from 'vitest';
 
-import { quoteLines } from './quoteBar';
+import { type QuoteLine, quoteLines } from './quoteBar';
 
-function lines(doc: string, caret = doc.length): { at: number; flush: boolean }[] {
+function lines(doc: string, caret = doc.length): QuoteLine[] {
   const state = EditorState.create({
     doc,
     selection: { anchor: caret },
@@ -57,16 +57,20 @@ describe('quoteLines', () => {
   it('flushes a line whose marker is hidden', () => {
     // Caret on "klaar", outside the quote.
     expect(lines('> een\n> twee\n\nklaar')).toEqual([
-      { at: 0, flush: true },
-      { at: 6, flush: true },
+      { at: 0, depth: 1, flush: true },
+      { at: 6, depth: 1, flush: true },
     ]);
   });
 
   it('keeps the hanging indent on the line the caret is editing', () => {
     // Caret inside "twee": that line shows its `> ` and must keep the gutter.
     expect(lines('> een\n> twee', 9)).toEqual([
-      { at: 0, flush: true },
-      { at: 6, flush: false },
+      { at: 0, depth: 1, flush: true },
+      { at: 6, depth: 1, flush: false },
     ]);
+  });
+
+  it('indents by depth, not by whether a space follows the marker', () => {
+    expect(lines('>een\n> twee\n\n>> drie\n\nklaar').map((l) => l.depth)).toEqual([1, 1, 2]);
   });
 });

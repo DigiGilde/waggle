@@ -18,9 +18,9 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SRC = resolve(HERE, '..');
 const NLDD = resolve(HERE, '../../node_modules/@nldd/design-system/dist');
 
-const DEFINITION = /(--[a-zA-Z0-9-]+)\s*:/g;
+const DEFINITION = /(--[a-zA-Z0-9_-]+)\s*:/g;
 // Captures the trailing comma so a reference with a fallback can be told apart.
-const REFERENCE = /var\(\s*(--[a-zA-Z0-9-]+)\s*(,)?/g;
+const REFERENCE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*(,)?/g;
 
 function filesUnder(dir: string, exts: string[]): string[] {
   const out: string[] = [];
