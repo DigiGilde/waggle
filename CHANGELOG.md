@@ -6,54 +6,47 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-- Fixed: text after an empty nested quote (`>>` on its own line) disappeared
-  from a rendered message. marked is pinned to 18.0.8, the last release
-  without the bug.
-
-### Note when rolling out
-
-Production pulls its images from `ghcr.io` now. Set `GHCR_NAMESPACE`,
-`GHCR_WRITE_PACKAGE_TOKEN` and `ZAD_STAGING_DEPLOYMENT_NAME` before tagging, or
-the deploy is silently skipped.
+## [v2026.9.19]
 
 ### Composer
 
-- Bold no longer flickers while you type it. A space before the closing `**`
-  moves outside once you leave the word, and making a selection with a trailing
-  space bold leaves that space out.
-- The caret sits on the insertion point instead of over the next letter.
-- At the end of a link the caret sits against the URL; the open-link badge
-  behaves like one character you step over.
-- Fixed: the wrapped lines of a quote line up with its first line again.
-- Fixed: a quote indents the same with or without a space after the `>`.
+- Bold no longer flickers while you type it: a space before the closing `**`
+  moves outside once you leave the word, and bolding a selection leaves a
+  trailing space out.
+- The caret sits on the insertion point instead of over the next letter, and
+  against the URL at the end of a link; the open-link badge is one character
+  you step over.
+- Fixed: quotes line up again. Wrapped lines align with the first, the indent
+  follows the depth with or without a space after `>`, and a quote past the
+  first 3000 characters gets its left bar.
+
+### Fixed
+
+- Text after an empty nested quote (`>>` on its own line) disappeared from a
+  rendered message; marked is pinned to 18.0.8, the last release without it.
+- Video previews play in production again: the nginx CSP had
+  `media-src 'none'`, now `'self'`. A test holds `default.conf` to what the app
+  needs.
 
 ### Under the hood
 
-- Images go to `ghcr.io` too and production deploys from there:
-  code.overheid.nl grants anonymous callers no pull scope, `ghcr.io` does.
-- Both deploy jobs check the images are anonymously pullable first, so a private
-  package fails the release instead of production.
-- A push to `main` deploys to a ZAD staging deployment, on the `:<sha>` image.
-- Fixed: ZAD deploys failed now and then on GitHub's API rate limit; the deploy
-  jobs pin uv for `zad-actions` so it no longer looks up the latest version.
-- Fixed: video previews were blocked in production by `media-src 'none'` in the
-  nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
-  `default.conf` so the production policy no longer drifts unseen from what the
-  app needs.
-- NLDD design system 0.8.90. Field errors moved from `nldd-form-field-error-text`,
-  which the release removes, to `nldd-validation-list`; the inline forms in
-  Instellingen space their fields on NLDD's own 16px rhythm.
-- Fixed: a quote past the first 3000 characters got no left bar, because the
-  editor's syntax tree was read without making sure it reached that far.
-- e2e on CI runs on two workers with a 60s test timeout, which the shared
-  runner needs.
-- Dependency bumps: uv 0.12.10, Renovate 44.65.1, node 24.20 and fresh python,
-  postgres and keycloak digests; backend authlib 1.8, cryptography 50.0.1,
-  pydantic 2.13.5, alembic 1.19.2, ruff 0.16.6, ty 0.0.78; frontend vue 3.5.42,
-  vue-router 5.3.1, marked 18.0.11, dompurify 3.4.14, Playwright 1.63, vitest
-  4.1.11, vite 8.2.2, eslint 10.10.
-- Dependency bumps: node 24.21, nginx-unprivileged 1.31.6; frontend vitest 5,
-  vue 3.5.43, marked 18.0.13, dompurify 3.4.15, @tanstack/vue-query 5.103.
+- Images are published to `ghcr.io` too and ZAD deploys from there, since
+  code.overheid.nl grants anonymous callers no pull scope. Every deploy first
+  checks the images are anonymously pullable.
+- A push to `main` deploys its `:<sha>` image to a ZAD staging deployment.
+- Fixed: ZAD deploys hit GitHub's API rate limit now and then; the deploy jobs
+  pin uv for `zad-actions`.
+- NLDD design system 0.8.90. Field errors moved to `nldd-validation-list`, as
+  `nldd-form-field-error-text` is gone.
+- CI: e2e runs on two workers with a 60s test timeout; backend test output is
+  quieter.
+- Dependency bumps: uv 0.12.17, Renovate 44.103.2, zad-actions 4.2.0, node
+  24.21, nginx-unprivileged 1.31.6 and fresh python, postgres and keycloak
+  digests; backend authlib 1.8, alembic 1.20, cachetools 7.2, uvicorn 0.53,
+  sqlalchemy 2.0.54, cryptography 50.0.1, pydantic 2.13.5, ruff 0.16.8, ty
+  0.0.82; frontend vue 3.5.43, vue-router 5.3.1, @tanstack/vue-query 5.103,
+  dompurify 3.4.15, markdown-it 15.0.2, Playwright 1.63, vitest 5, vite 8.3,
+  eslint 10.11.
 
 ## [v2026.8.17]
 
@@ -1189,7 +1182,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.8.17...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.19...main
+[v2026.9.19]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.19
 [v2026.8.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.17
 [v2026.8.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.16
 [v2026.8.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.15
