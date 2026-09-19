@@ -48,6 +48,8 @@ the deploy is silently skipped.
   pydantic 2.13.5, alembic 1.19.2, ruff 0.16.6, ty 0.0.78; frontend vue 3.5.42,
   vue-router 5.3.1, marked 18.0.11, dompurify 3.4.14, Playwright 1.63, vitest
   4.1.11, vite 8.2.2, eslint 10.10.
+- Dependency bumps: node 24.21, nginx-unprivileged 1.31.6; frontend vitest 5,
+  vue 3.5.43, marked 18.0.13, dompurify 3.4.15, @tanstack/vue-query 5.103.
 
 ## [v2026.8.17]
 

@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1@sha256:ecfaec9ed6d810b56388c508f4121597bfbba70d41a6dfeee4d8cad5f295fc32
 
 # ---- Stage 1: build SPA bundle ----
-FROM docker.io/node:24.20.0-alpine@sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf AS build
+FROM docker.io/node:24.21.0-alpine@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS build
 
 WORKDIR /app
 
@@ -17,7 +17,7 @@ RUN npm run build
 
 # ---- Stage 2: nginx-unprivileged runtime ----
 # alpine-slim is the smallest official variant (~10MB smaller, fewer packages).
-FROM docker.io/nginxinc/nginx-unprivileged:1.31.5-alpine-slim@sha256:736aa11ab9f9c320825722e411661c64559881e15e77f37137eef168ebe9515c AS runtime
+FROM docker.io/nginxinc/nginx-unprivileged:1.31.6-alpine-slim@sha256:dcc9bf9c084901dddbbce305130a7295c5637b6a8fce3e29cf678d86336982e4 AS runtime
 
 # apk upgrade clears fixed base-OS CVEs that the CI trivy gate blocks. Root is
 # needed only for the upgrade; drop straight back to uid 101 after.
