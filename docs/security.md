@@ -581,6 +581,21 @@ Neither audits what it refuses, and the audit throttle no longer keys on the
 origin, so no amount of rotation buys a row. Everything behind a session cookie
 keys on the user and is unaffected.
 
+The rotation is still visible: the row that a window does write carries
+`occurrences_this_process` and `distinct_origins_this_process`, and a high
+distinct count is what a varied header looks like from here. The addresses
+themselves are deliberately not recorded, not even as a sample - the caller
+chooses them, so a stored one could name an uninvolved third party as the
+source. Both counts are per process, so a restart or a second replica counts
+its own; `distinct_origins_capped` says when the count stopped rising at
+64 origins per key.
+
+**Revisit when the router changes.** If the platform starts overwriting or
+appending `X-Forwarded-For`, the derived address becomes trustworthy, and both
+of these could go back: the audit throttle could key on the origin again, and
+the pre-login rate limiter's IP fallback would start to mean something. That
+is the condition, not a plan; the question is with the platform team.
+
 ZAD sets `WAGGLE_FORWARDED_ALLOW_IPS=*` on staging today, against a code
 default of `127.0.0.1`. Neither value recovers a trustworthy address while the
 router behaves this way: uvicorn can only pick an entry out of the header it is

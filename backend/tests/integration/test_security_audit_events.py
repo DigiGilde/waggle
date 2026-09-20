@@ -103,10 +103,24 @@ async def test_a_rotated_origin_still_costs_one_row(
         origin["value"] = "b" * 32
         assert await _failed_callback(app_with_session) == 400
 
-    rows = await _rows(session, AuditEventType.LOGIN_FAILED)
-    assert len(rows) == 1
-    assert rows[0].ip_hash == "a" * 32, "the row still carries an origin, as an indication"
-    assert len(_events(security_log, "login_failed")) == 2
+        rows = await _rows(session, AuditEventType.LOGIN_FAILED)
+        assert len(rows) == 1
+        assert rows[0].ip_hash == "a" * 32, "the row still carries an origin, as an indication"
+        assert rows[0].detail_json["occurrences_this_process"] == 1
+        assert len(_events(security_log, "login_failed")) == 2
+
+        # The next window's row reports what this one suppressed, and how many
+        # origins it came from - the rotation, without the addresses.
+        security_events._last_audited["login_failed:token_exchange"].row_at -= 301
+        origin["value"] = "c" * 32
+        assert await _failed_callback(app_with_session) == 400
+
+    details = [row.detail_json for row in await _rows(session, AuditEventType.LOGIN_FAILED)]
+    assert len(details) == 2
+    latest = max(details, key=lambda d: d["occurrences_this_process"])
+    assert latest["occurrences_this_process"] == 2
+    assert latest["distinct_origins_this_process"] == 2
+    assert latest["distinct_origins_capped"] is False
 
 
 async def test_an_id_token_that_does_not_validate_is_audited_with_its_own_reason(

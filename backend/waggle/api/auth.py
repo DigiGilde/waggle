@@ -51,7 +51,7 @@ from ..models.audit_event import AuditEventType
 from ..schemas.auth import MeResponse
 from ..security_events import (
     AUDIT_THROTTLE_WINDOW_SECONDS,
-    audit_throttle_allows,
+    audit_throttle,
     log_security_event,
 )
 from ..services import audit_service, auth_service, oidc_jti_service
@@ -135,18 +135,26 @@ async def _login_failed(
     origin: the client address is caller-controlled (see docs/security.md), so
     mixing it in would let a rotated header buy a row per attempt - the write
     amplification the throttle exists to stop. The row still carries `ip_hash`
-    as an indication.
+    as an indication, plus the counts the window suppressed: a high
+    `distinct_origins_this_process` is what a rotated header looks like.
     """
     origin = _ip_hash(request, settings.secret_key.get_secret_value())
     log_security_event(
         "login_failed", obj="oidc_callback", result="refused", reason=reason, detail=detail
     )
-    if not audit_throttle_allows(f"login_failed:{reason}"):
+    throttle = audit_throttle(f"login_failed:{reason}", origin=origin)
+    if not throttle.audit:
         return
     await audit_service.emit_event(
         session,
         AuditEventType.LOGIN_FAILED,
-        {"reason": reason, "throttle_window_seconds": int(AUDIT_THROTTLE_WINDOW_SECONDS)},
+        {
+            "reason": reason,
+            "throttle_window_seconds": int(AUDIT_THROTTLE_WINDOW_SECONDS),
+            "occurrences_this_process": throttle.occurrences,
+            "distinct_origins_this_process": throttle.distinct_origins,
+            "distinct_origins_capped": throttle.distinct_origins_capped,
+        },
         ip_hash=origin,
     )
     await session.commit()

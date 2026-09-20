@@ -61,7 +61,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   origin is an indication rather than evidence and the pre-login rate limiter's
   IP fallback can be rotated around. Raised with the platform team.
 - A failed login no longer writes an audit row per attempt: the throttle keys
-  on the reason instead of the client-supplied origin, which was rotatable.
+  on the reason instead of the client-supplied origin, which was rotatable. The
+  row that does get written now carries how many occurrences it stands for and
+  how many distinct origins they came from, per process. The addresses are not
+  recorded: the caller picks them, so one could name an uninvolved third party.
 - `POST /api/auth/backchannel-logout` refuses an implausible token (wrong
   issuer, missing `events`/`jti`, a `nonce`, a stale `iat`, an oversized body)
   and a replayed `jti` before it verifies any signature.
