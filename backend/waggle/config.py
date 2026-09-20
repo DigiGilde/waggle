@@ -130,6 +130,14 @@ class Settings(BaseSettings):
     oidc_jti_cache_maxsize: int = Field(default=10000, ge=1)
     oidc_jti_cache_ttl_seconds: int = Field(default=600, ge=1)
 
+    # Keycloak sends no back-channel logout for a disabled or deleted user, so
+    # the session is re-checked on the request path instead (docs/security.md).
+    # 0 disables it.
+    oidc_revalidate_interval_seconds: int = Field(default=300, ge=0)
+    # An outage is not a refusal: the last good answer stands this long before
+    # requests get a 503.
+    oidc_revalidate_grace_seconds: int = Field(default=86400, ge=0)
+
     # Client authentication method on the Keycloak token endpoint. Only
     # client_secret is implemented; the setting exists so a later migration to
     # private_key_jwt does not need a config change on top of the code change.

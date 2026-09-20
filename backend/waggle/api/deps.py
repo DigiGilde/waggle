@@ -20,7 +20,7 @@ from ..config import Settings, get_settings
 from ..crypto import decrypt_token, ip_hash_key
 from ..db import get_session
 from ..integrations import MattermostClient, client_factory
-from ..models import ConnectedAccount, User
+from ..models import ConnectedAccount, OidcSession, User
 from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
 from ..security_events import log_security_event
@@ -114,8 +114,6 @@ async def require_user(
     # Verify the OIDC session exists and belongs to the claimed user_id.
     # Without this check a forger holding any valid cookie could swap in another
     # user's oidc_session_id and access mixed-state.
-    from ..models import OidcSession
-
     oidc_session = (
         await session.execute(select(OidcSession).where(OidcSession.id == oidc_session_id))
     ).scalar_one_or_none()
@@ -125,11 +123,34 @@ async def require_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="session-user mismatch"
         )
+    await enforce_session_revalidation(oidc_session, settings)
 
     user = (await session.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="user not found")
     return user
+
+
+async def enforce_session_revalidation(oidc_session: OidcSession, settings: Settings) -> None:
+    """Refuse a session Keycloak no longer stands behind.
+
+    The synthetic dev-user never reaches here: it has no OidcSession row, so
+    nothing calls out for it.
+    """
+    from ..services import oidc_revalidation
+
+    try:
+        await oidc_revalidation.revalidate(oidc_session, settings)
+    except oidc_revalidation.SessionRevokedError:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="session ended at the identity provider",
+        ) from None
+    except oidc_revalidation.ProviderUnreachableError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="identity provider unreachable",
+        ) from None
 
 
 async def require_terms_accepted(

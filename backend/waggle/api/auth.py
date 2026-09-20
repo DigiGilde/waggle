@@ -55,7 +55,13 @@ from ..security_events import (
     log_security_event,
 )
 from ..services import audit_service, auth_service, oidc_jti_service
-from .deps import _ip_hash, db_session, require_session, settings_dep
+from .deps import (
+    _ip_hash,
+    db_session,
+    enforce_session_revalidation,
+    require_session,
+    settings_dep,
+)
 from .middleware import verified_session_payload
 from .rate_limits import RATE_LIMITED
 from .session_cookie import (
@@ -565,9 +571,10 @@ async def me(
 ) -> MeResponse:
     """Return the current user's identity.
 
-    We deliberately do not refresh the OIDC access token here. The session-
-    cookie is the source of truth for login state; upstream revocation is
-    signalled via /api/auth/backchannel-logout.
+    The session cookie is what authenticates the request; whether the account
+    behind it still exists at Keycloak is settled by the same throttled
+    revalidation every other route runs (services/oidc_revalidation.py), on top
+    of the push path at /api/auth/backchannel-logout.
     """
     session_cookie = read_session_cookie(request, settings)
     if not session_cookie:
@@ -636,6 +643,7 @@ async def me(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED, detail="session-user mismatch"
         )
+    await enforce_session_revalidation(oidc_session, settings)
 
     extra = {"dry_run": True} if settings.dry_run else {}
     _maybe_renew_session_cookie(response, settings, payload, signed_at)

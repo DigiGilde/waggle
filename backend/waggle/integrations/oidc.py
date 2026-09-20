@@ -611,7 +611,10 @@ def get_oauth(settings: Settings | None = None) -> OAuth | None:
         client_secret=settings.oidc_client_secret.get_secret_value(),
         server_metadata_url=_get_discovery_url(settings),
         client_kwargs={
-            "scope": "openid email profile",
+            # offline_access: a refresh token that outlives SSO Session Max,
+            # so revalidation still has something to ask with. Not granted ->
+            # an ordinary token, and revalidation degrades to cookie-only.
+            "scope": "openid email profile offline_access",
             "code_challenge_method": "S256",
         },
     )

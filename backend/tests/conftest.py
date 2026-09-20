@@ -175,6 +175,17 @@ def _clear_mm_label_caches():
 
 
 @pytest.fixture(autouse=True)
+def _clear_oidc_revalidation_state():
+    """Revalidation throttling is per process, so one test's successful
+    validation would silence the call the next test is asserting on."""
+    from waggle.services.oidc_revalidation import reset_revalidation_state
+
+    reset_revalidation_state()
+    yield
+    reset_revalidation_state()
+
+
+@pytest.fixture(autouse=True)
 def _clear_mm_client_factory():
     """The dev-mock factory is process-level, so a test that installs it would
     hand every later test a fake Mattermost."""

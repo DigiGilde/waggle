@@ -226,9 +226,10 @@ export interface paths {
          * Me
          * @description Return the current user's identity.
          *
-         *     We deliberately do not refresh the OIDC access token here. The session-
-         *     cookie is the source of truth for login state; upstream revocation is
-         *     signalled via /api/auth/backchannel-logout.
+         *     The session cookie is what authenticates the request; whether the account
+         *     behind it still exists at Keycloak is settled by the same throttled
+         *     revalidation every other route runs (services/oidc_revalidation.py), on top
+         *     of the push path at /api/auth/backchannel-logout.
          */
         get: operations["me_api_auth_me_get"];
         put?: never;
