@@ -240,6 +240,31 @@ replicas**, wait until the old pod is gone, then start the new image. Count on
 **no in-place rollback** - there is a `downgrade`, but putting the old image back
 while the new one writes is not possible.
 
+ZAD has no replica count to set. Zero exists only as *disabled* or *sleeping*
+(`replicas = 0 if (is_disabled or is_sleeping) else 1`), and disabling is
+reserved for the platform's own watchers. Sleeping is the one a person can
+reach, through **"Deployment slapen"** on the deployment's page in the
+Operations Manager. The CLI does not have it: `zadctl service sleep-mode` only
+offers `status` and `wake`, because sleeping is a session-authenticated
+admin/owner action.
+
+So the deploy is:
+
+1. `zadctl deployment describe <name>` - do not start a release into a
+   deployment that is already `starting` or unhealthy.
+2. "Deployment slapen" in the Operations Manager, and wait until the old pod is
+   gone. A deployment slept by hand stays asleep until something wakes it: the
+   sweeper only considers the `match` list in its `awake` branch. Take as long
+   as you need here.
+3. Push the tag. The deploy wakes it (`wake_on_rollout`, on the `REDEPLOY`
+   event), the new pod starts, `_ensure_schema()` runs the migration and
+   `wait-for-ready` goes green.
+
+This needs sleep-mode `enabled` for the project; without it no button appears.
+`zadctl service sleep-mode status <name>` answering anything other than "never
+sleeps" means it is on. The `match` list does not gate the button - it only
+selects what the sweeper puts to sleep on a deadline.
+
 A second reason to check: `ALTER TABLE ... TYPE` on a type that needs a rewrite
 takes an `ACCESS EXCLUSIVE` lock, and nothing sets a `lock_timeout`
 (`_run_migrations` in `waggle/sync_runner.py`). During a rolling update it queues
