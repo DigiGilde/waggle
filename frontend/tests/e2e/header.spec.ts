@@ -3,9 +3,9 @@ import { login } from './fixtures/login';
 
 test('header: labeled menu button navigates as SPA, wordmark links home', async ({ page }) => {
   await login(page);
-  await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
-  await expect(page).toHaveTitle('Inbox - Waggle');
+  await page.goto('/nog-te-doen');
+  await expect(page.getByRole('heading', { level: 1, name: 'Nog te doen' })).toBeVisible();
+  await expect(page).toHaveTitle('Nog te doen - Waggle');
 
   // SPA marker: survives client-side navigation, dies on a full reload.
   await page.evaluate(() => { (window as unknown as { __spa: boolean }).__spa = true; });
@@ -18,14 +18,14 @@ test('header: labeled menu button navigates as SPA, wordmark links home', async 
   await expect(page).toHaveTitle('Leeslijst - Waggle');
   expect(await page.evaluate(() => (window as unknown as { __spa?: boolean }).__spa)).toBe(true);
 
-  await page.getByRole('link', { name: 'Waggle, naar de inbox' }).click();
+  await page.getByRole('link', { name: 'Waggle, naar Postvak' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Postvak' })).toBeVisible();
 });
 
 test('menu nav item opens in a new tab on ControlOrMeta-click', async ({ page, context }) => {
   await login(page);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   const popupPromise = context.waitForEvent('page');
   await page.getByRole('menuitem', { name: 'Leeslijst' }).click({ modifiers: ['ControlOrMeta'] });

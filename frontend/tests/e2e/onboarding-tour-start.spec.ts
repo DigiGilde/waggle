@@ -16,7 +16,7 @@ import { login } from './fixtures/login';
 
 const ACCOUNTS_DELAY_MS = 1500;
 
-async function seedInboxCard(page: Page) {
+async function seedTodoCard(page: Page) {
   const now = new Date().toISOString();
   const tag = process.pid;
   const bundle = {
@@ -29,7 +29,7 @@ async function seedInboxCard(page: Page) {
           id: crypto.randomUUID(),
           source: 'mattermost',
           source_id: `e2e-tour-src-${tag}`,
-          track: 'inbox',
+          track: 'todo',
           started_at: null,
           completed_at: null,
           position: 100,
@@ -90,7 +90,7 @@ async function unseeTourOnly(page: Page) {
 test.describe('Onboarding-rondleiding', () => {
   test('start pas als de banners boven de lijst er staan', async ({ page }) => {
     await login(page, { onboarding: true });
-    await seedInboxCard(page);
+    await seedTodoCard(page);
     await unseeTourOnly(page);
 
     await page.route('**/api/accounts', async (route) => {
@@ -98,7 +98,7 @@ test.describe('Onboarding-rondleiding', () => {
       await route.continue();
     });
 
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
 
     // The tour is running exactly while its skip button is up.
     const skip = page.getByRole('button', { name: 'Rondleiding overslaan' });
@@ -121,9 +121,9 @@ test.describe('Onboarding-rondleiding', () => {
 
   test('overleeft een klik naast de coach-mark', async ({ page }) => {
     await login(page, { onboarding: true });
-    await seedInboxCard(page);
+    await seedTodoCard(page);
     await unseeTourOnly(page);
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
 
     await expect(page.getByRole('button', { name: 'Rondleiding overslaan' })).toBeVisible({
       timeout: 15_000,

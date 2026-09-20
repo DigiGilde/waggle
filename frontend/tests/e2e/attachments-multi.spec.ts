@@ -10,7 +10,7 @@ const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const PNG_BUFFER = Buffer.from(PNG_BASE64, 'base64');
 
-// Fake connected-account response so Inbox.vue renders cards instead of EmptyState.
+// Fake connected-account response so NogTeDoen.vue renders cards instead of EmptyState.
 const FAKE_ACCOUNTS = JSON.stringify({
   accounts: [
     {
@@ -75,7 +75,7 @@ function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: st
     id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `post-${opts.id}`,
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     created_at: now,
     updated_at: now,
@@ -213,7 +213,7 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await page.route('**/api/mm/file/**', (route) =>
       route.fulfill({ contentType: 'image/png', body: PNG_BUFFER }),
     );
-    // Mock accounts so the Inbox renders cards instead of the EmptyState welcome screen.
+    // Mock accounts so Nog te doen renders cards instead of the EmptyState welcome screen.
     await page.route('**/api/accounts', (route) =>
       route.fulfill({ contentType: 'application/json', body: FAKE_ACCOUNTS }),
     );
@@ -313,7 +313,7 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
   test('smalle viewport (500x900): kaart heeft geen horizontal-overflow', async ({ page }) => {
     await page.setViewportSize({ width: 500, height: 900 });
     // Navigate again after viewport change so the layout recalculates from scratch.
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     const card = page.locator(`nldd-card[data-card-id="${dbId('narrow')}"]`);
     await expect(card).toBeVisible();
     const overflow = await card.evaluate((el) => el.scrollWidth - el.clientWidth);

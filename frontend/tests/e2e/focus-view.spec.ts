@@ -8,7 +8,13 @@ import { login } from './fixtures/login';
  * stages via the import endpoint so the Focus view actually renders and
  * its section headers / card a11y can be asserted for real.
  */
-async function seedInboxCards(page: import('@playwright/test').Page) {
+function sectionToggle(page: import('@playwright/test').Page, key: string) {
+  // A card action carries the same words as its section header ("Naar doe nu"),
+  // so anchor the toggle on the panel it controls instead of on its name.
+  return page.locator(`button[aria-controls="section-body-${key}"]`);
+}
+
+async function seedTodoCards(page: import('@playwright/test').Page) {
   const now = new Date().toISOString();
   const past = new Date(Date.now() - 3_600_000).toISOString();
   const tag = process.pid;
@@ -16,7 +22,7 @@ async function seedInboxCards(page: import('@playwright/test').Page) {
     id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `e2e-inbox-src-${stage}-${tag}-${n}`,
-    track: 'inbox',
+    track: 'todo',
     started_at: stage === 'doe-nu' ? past : null,
     completed_at: stage === 'voltooid' ? past : null,
     position: n * 100,
@@ -62,8 +68,8 @@ async function seedInboxCards(page: import('@playwright/test').Page) {
 test.describe('Focus-view', () => {
   test('default route toont de vaste Focus-sectieheaders', async ({ page }) => {
     await login(page);
-    await seedInboxCards(page);
-    await page.goto('/');
+    await seedTodoCards(page);
+    await page.goto('/nog-te-doen');
 
     // Cards seeded -> Focus view renders (not EmptyState). Assert the five
     // always-present card-section headers. Section headers are the
@@ -78,44 +84,30 @@ test.describe('Focus-view', () => {
     }
   });
 
-  test('legacy /bord URL redirect naar focus (/)', async ({ page }) => {
+  test('legacy /bord URL redirect naar Nog te doen', async ({ page }) => {
     await login(page);
     await page.goto('/bord');
-    await expect(page).toHaveURL('/');
+    await expect(page).toHaveURL('/nog-te-doen');
   });
 
   test('Doe nu en Nieuw zijn default open, anderen dicht', async ({ page }) => {
     await page.context().clearCookies();
     await page.addInitScript(() => localStorage.clear());
     await login(page);
+    await seedTodoCards(page);
+    await page.goto('/nog-te-doen');
 
-    const doeNu = page.getByRole('button', { name: /Doe nu/i });
-    if (!(await doeNu.isVisible().catch(() => false))) {
-      test.skip();
-    }
-    await expect(doeNu).toHaveAttribute('aria-expanded', 'true');
-    await expect(page.getByRole('button', { name: /Nieuw/i })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    await expect(page.getByRole('button', { name: /^Backlog/i })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    await expect(page.getByRole('button', { name: /Voltooid/i })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
+    await expect(sectionToggle(page, 'doe-nu')).toHaveAttribute('aria-expanded', 'true');
+    await expect(sectionToggle(page, 'nieuw')).toHaveAttribute('aria-expanded', 'true');
+    await expect(sectionToggle(page, 'backlog')).toHaveAttribute('aria-expanded', 'false');
+    await expect(sectionToggle(page, 'voltooid')).toHaveAttribute('aria-expanded', 'false');
   });
 
   test('team-breadcrumb anchor links to channel URL (https or mattermost://)', async ({ page }) => {
     await login(page);
-
-    // Only assert when cards are actually rendered; skip in empty-state.
-    const anyCard = page.locator('article[role="button"]').first();
-    if (!(await anyCard.isVisible().catch(() => false))) {
-      test.skip();
-    }
+    await seedTodoCards(page);
+    await page.goto('/nog-te-doen');
+    await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
 
     // At least one breadcrumb-anchor must point at a channel URL. Scheme
     // depends on the user's "open links in desktop app" preference (default
@@ -126,8 +118,8 @@ test.describe('Focus-view', () => {
 
   test('inbox-kaart heeft role=button + data-card-id + tabindex=0', async ({ page }) => {
     await login(page);
-    await seedInboxCards(page);
-    await page.goto('/');
+    await seedTodoCards(page);
+    await page.goto('/nog-te-doen');
 
     const card = page.locator('nldd-card[data-card-id]').first();
     await expect(card).toBeVisible();
@@ -138,11 +130,10 @@ test.describe('Focus-view', () => {
   test('zoekbalk laat sectie dicht als geen hits in collapsed sectie', async ({ page }) => {
     await page.addInitScript(() => localStorage.clear());
     await login(page);
+    await seedTodoCards(page);
+    await page.goto('/nog-te-doen');
 
-    const doeNu = page.getByRole('button', { name: /Doe nu/i });
-    if (!(await doeNu.isVisible().catch(() => false))) {
-      test.skip();
-    }
+    const doeNu = sectionToggle(page, 'doe-nu');
     // Sluit Doe nu eerst
     await doeNu.click();
     await expect(doeNu).toHaveAttribute('aria-expanded', 'false');

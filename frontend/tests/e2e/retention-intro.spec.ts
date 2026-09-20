@@ -52,7 +52,7 @@ test.describe('Introductiebericht bewaartermijn', () => {
     const banner = page.locator('[data-test="retention-intro"]');
     await expect(banner).toBeVisible();
 
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     await expect(banner).toBeVisible();
     // The body copy renders as supporting-text in the banner's shadow DOM;
     // toContainText pierces open shadow roots.
@@ -82,7 +82,7 @@ test.describe('Introductiebericht bewaartermijn', () => {
     await login(page);
     await resetRetentionIntroState(page);
 
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     const banner = page.locator('[data-test="retention-intro"]');
     await expect(banner).toBeVisible();
 

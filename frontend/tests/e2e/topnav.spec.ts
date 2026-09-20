@@ -17,7 +17,7 @@ test.describe('TopNav', () => {
       await login(page);
       await page.goto(route);
 
-      const wordmark = page.getByRole('link', { name: 'Waggle, naar de inbox' });
+      const wordmark = page.getByRole('link', { name: 'Waggle, naar Postvak' });
       const menu = page.getByRole('button', { name: 'Menu', exact: true });
       await expect(wordmark).toBeVisible();
       await expect(menu).toBeVisible();
@@ -53,7 +53,7 @@ test.describe('TopNav', () => {
 
   test('MmStatusBanner is not sticky (scrolls with document)', async ({ page }) => {
     await login(page);
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
 
     // The dry-run or token-error banner renders as role=status when conditions
     // are met. Check computed style to confirm it is not position:sticky.

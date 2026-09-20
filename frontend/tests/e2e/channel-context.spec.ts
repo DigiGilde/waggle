@@ -209,22 +209,26 @@ async function chrome(dialog: Locator) {
 }
 
 /**
- * The thread group's rule: its own left border, so "one continuous line" is a
- * claim about the box - it spans every row and sits left of all of them.
+ * The thread block: one tinted surface behind the whole group, so "one unit" is
+ * a claim about the box - every row sits inside it, on its ground, with no rule
+ * down its side.
  */
-async function rule(group: Locator) {
+async function block(group: Locator) {
   return group.evaluate((el: HTMLElement) => {
     const style = getComputedStyle(el);
+    const panel = el.closest('[role="group"]') as HTMLElement;
     const rows = [...el.querySelectorAll(':scope > ol > li')] as HTMLElement[];
     const box = el.getBoundingClientRect();
     const first = rows[0].getBoundingClientRect();
     const last = rows[rows.length - 1].getBoundingClientRect();
     return {
-      width: style.borderLeftWidth,
-      style: style.borderLeftStyle,
-      topGap: Math.round(first.top - box.top),
-      bottomGap: Math.round(box.bottom - last.bottom),
-      leftOfRows: first.left > box.left,
+      borderLeftWidth: style.borderLeftWidth,
+      // The rows are transparent so the block's own ground is what shows.
+      rowBackground: getComputedStyle(rows[0]).backgroundColor,
+      darkerThanPanel: style.backgroundColor !== getComputedStyle(panel).backgroundColor,
+      insetTop: Math.round(first.top - box.top),
+      insetBottom: Math.round(box.bottom - last.bottom),
+      insetLeft: Math.round(first.left - box.left),
     };
   });
 }
@@ -400,14 +404,15 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   expect(around[at - 1].text).toContain('kanaalbericht 9');
   expect(around[at + 1].text).toContain('kanaalbericht 11');
 
-  // One rule for the whole group, drawn as its own left border: it starts at the
-  // root and ends at the last row, and it stays out of the message boxes.
-  expect(await rule(group)).toEqual({
-    width: '2px',
-    style: 'solid',
-    topGap: 0,
-    bottomGap: 0,
-    leftOfRows: true,
+  // One block for the whole group: every row inside the block's padding, on its
+  // ground, and no border down the side.
+  expect(await block(group)).toEqual({
+    borderLeftWidth: '0px',
+    rowBackground: 'rgba(0, 0, 0, 0)',
+    darkerThanPanel: true,
+    insetTop: 8,
+    insetBottom: 8,
+    insetLeft: 8,
   });
 
   // Opening the fold nests the replies under their root, in place.
@@ -424,13 +429,14 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   expect(opened[1]).toEqual({ indented: true, text: expect.stringContaining('eerste antwoord') });
   expect(opened[2]).toEqual({ indented: true, text: expect.stringContaining('tweede antwoord') });
   expect(opened[3].text).toContain('2 antwoorden');
-  // The rule grew with the group instead of breaking into bars.
-  expect(await rule(group)).toEqual({
-    width: '2px',
-    style: 'solid',
-    topGap: 0,
-    bottomGap: 0,
-    leftOfRows: true,
+  // The block grew with the group instead of breaking into one box per row.
+  expect(await block(group)).toEqual({
+    borderLeftWidth: '0px',
+    rowBackground: 'rgba(0, 0, 0, 0)',
+    darkerThanPanel: true,
+    insetTop: 8,
+    insetBottom: 8,
+    insetLeft: 8,
   });
 
   // And folding it back leaves the minimal shape again.

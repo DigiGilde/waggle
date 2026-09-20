@@ -26,7 +26,7 @@ const ROUTES = [
 test.describe('skip link', () => {
   test('tabbing reveals the skip link and Enter moves focus into main', async ({ page }) => {
     await login(page);
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
 
     await page.locator('main').waitFor();
 

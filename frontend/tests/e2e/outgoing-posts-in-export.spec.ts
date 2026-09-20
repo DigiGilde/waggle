@@ -38,7 +38,7 @@ test('plain export contains outgoing_posts array with seeded draft', async ({
           id: bundleCardId,
           source: 'mattermost',
           source_id: sourceId,
-          track: 'inbox',
+          track: 'todo',
           started_at: pastDate,
           completed_at: null,
           position: 200,

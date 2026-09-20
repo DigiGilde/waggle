@@ -39,7 +39,7 @@ test.describe('Security tests', () => {
     const loginRes = await page.request.post('/api/auth/login');
     expect(loginRes.ok()).toBe(true);
 
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     await page.waitForLoadState('networkidle');
 
     const cookieString = await page.evaluate(() => document.cookie);

@@ -255,7 +255,7 @@ test('in the new-message composer ~ works without a target and @ does not', asyn
     await route.fulfill({ json: { users: [], channels: [] } });
   });
 
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
   await page.keyboard.press('c');
   const dialog = page.locator('nldd-window');
   await expect(dialog).toContainText('Nieuw bericht');

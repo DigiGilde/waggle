@@ -33,7 +33,7 @@ async function importCard(page: Page, sourceId: string, message: string): Promis
           id: crypto.randomUUID(),
           source: 'mattermost',
           source_id: sourceId,
-          track: 'inbox',
+          track: 'todo',
           started_at: pastDate,
           completed_at: null,
           position: 100,
@@ -109,7 +109,7 @@ test.describe("Overzichtspagina's", () => {
 
     await row.click();
 
-    // The modal opens on the page itself; the URL must not jump to the inbox.
+    // The modal opens on the page itself; the URL must not jump to Nog te doen.
     const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL(/\/concept-berichten$/);
@@ -158,7 +158,7 @@ test.describe("Overzichtspagina's", () => {
 
     // The whole row body is clickable; the reply text sits inside it.
     await page.getByText(scheduledContent).click();
-    // The modal opens on the page itself; the URL must not jump to the inbox.
+    // The modal opens on the page itself; the URL must not jump to Nog te doen.
     const outboxDialog = page.locator('nldd-window');
     await expect(outboxDialog).toBeVisible();
     await expect(page).toHaveURL(/\/uitgaande-post$/);
@@ -181,7 +181,7 @@ test.describe("Overzichtspagina's", () => {
     await expect(page.getByRole('heading', { name: 'Notitie' }).first()).toBeVisible();
 
     await noteRow.click();
-    // The modal opens on the page itself; the URL must not jump to the inbox.
+    // The modal opens on the page itself; the URL must not jump to Nog te doen.
     const dialog = page.locator('nldd-window');
     await expect(dialog).toBeVisible();
     await expect(page).toHaveURL(/\/notities$/);

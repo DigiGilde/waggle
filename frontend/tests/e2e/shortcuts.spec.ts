@@ -27,7 +27,7 @@ async function seedNieuwCards(page: Page, tag: string, count: number): Promise<s
     id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `e2e-shortcuts-${tag}-${n}`,
-    track: 'inbox',
+    track: 'todo',
     started_at: null,
     completed_at: null,
     position: base + n,
@@ -102,7 +102,7 @@ async function seedDoeNuCards(page: Page, tag: string, count: number): Promise<s
     id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `e2e-shortcuts-${tag}-${n}`,
-    track: 'inbox',
+    track: 'todo',
     started_at: now,
     completed_at: null,
     // Gap of 100 (the house convention - see "DnD: position renumbering" in
@@ -179,19 +179,22 @@ function shortcutsCheckbox(page: Page) {
 
 test('g-chords navigate between screens', async ({ page }) => {
   await login(page);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
   await page.keyboard.press('g');
   await page.keyboard.press('l');
   await expect(page).toHaveURL(/\/leeslijst$/);
   await page.keyboard.press('g');
-  await page.keyboard.press('i');
+  await page.keyboard.press('t');
+  await expect(page).toHaveURL(/\/nog-te-doen$/);
+  await page.keyboard.press('g');
+  await page.keyboard.press('p');
   await expect(page).toHaveURL(/\/$/);
 });
 
 test('j and k walk the card list', async ({ page }) => {
   await login(page);
   const [firstId, secondId] = await seedNieuwCards(page, `jk-${test.info().workerIndex}`, 2);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const first = page.locator(`nldd-card[data-card-id="${firstId}"]`);
   const second = page.locator(`nldd-card[data-card-id="${secondId}"]`);
@@ -208,7 +211,7 @@ test('j and k walk the card list', async ({ page }) => {
 
 test('? lists the registry-driven shortcut overview', async ({ page }) => {
   await login(page);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
   await page.keyboard.press('?');
 
   // Modal.vue wraps <nldd-window>; house pattern is to address it directly
@@ -216,7 +219,7 @@ test('? lists the registry-driven shortcut overview', async ({ page }) => {
   const dialog = page.locator('nldd-window');
   await expect(dialog).toBeVisible();
   // Rows the old hardcoded dialog never had, now driven by the SHORTCUTS registry.
-  await expect(dialog).toContainText('Naar Leeslijst');
+  await expect(dialog).toContainText('Naar leeslijst');
   await expect(dialog).toContainText('Openen in Mattermost');
   // Grab mode is gone; the move gesture is Alt+arrow.
   await expect(dialog).toContainText('Kaart omhoog verplaatsen');
@@ -236,7 +239,7 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
   // Positive control: with shortcuts on, 'c' really does open the composer.
   // Without this, the later "'c' does nothing" assertion could pass for the
   // wrong reason (e.g. a broken selector) and nobody would notice.
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
   await page.keyboard.press('c');
   const composer = page.locator('nldd-window');
   await expect(composer).toContainText('Nieuw bericht');
@@ -262,7 +265,7 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
     const settingsGet = page.waitForResponse(
       (r) => r.url().includes('/api/settings') && r.request().method() === 'GET' && r.ok(),
     );
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     await settingsGet;
 
     await page.keyboard.press('c');
@@ -270,7 +273,7 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
 
     await page.keyboard.press('g');
     await page.keyboard.press('l');
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/nog-te-doen$/);
 
     const first = page.locator(`nldd-card[data-card-id="${firstId}"]`);
     const second = page.locator(`nldd-card[data-card-id="${secondId}"]`);
@@ -299,7 +302,7 @@ test('Space scrolls the page instead of grabbing a card, even in a sortable sect
   // Enough cards that "Doe nu" overflows the viewport, so a real page-scroll
   // has somewhere to go.
   const seeded = await seedDoeNuCards(page, tag, 20);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
   // "Doe nu" sorts by position desc and the worker-scoped DB may carry cards
@@ -327,7 +330,7 @@ test('Alt+ArrowDown moves a card and the debounced commit survives a reload', as
   await login(page);
   const tag = `move-${test.info().workerIndex}`;
   const seeded = await seedDoeNuCards(page, tag, 3);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
   // Same reasoning as the Space test: this batch is the top slice, and its
@@ -372,7 +375,7 @@ test('Alt+J moves a card down, same as Alt+ArrowDown', async ({ page }) => {
   await login(page);
   const tag = `letter-move-${test.info().workerIndex}`;
   const seeded = await seedDoeNuCards(page, tag, 3);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
   const before = (await doeNuCardIds(page)).slice(0, seeded.length);
@@ -396,7 +399,7 @@ test('Alt+ArrowUp and Alt+ArrowDown both keep the moved card focused', async ({
   await login(page);
   const tag = `focus-${test.info().workerIndex}`;
   const seeded = await seedDoeNuCards(page, tag, 3);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
   const before = (await doeNuCardIds(page)).slice(0, seeded.length);
@@ -431,7 +434,7 @@ test('Alt+ArrowDown scrolls the page to keep the moved card in view', async ({
   // bottom of the viewport unless the page scrolls along - this is the bug:
   // moving up scrolled (as a side effect of refocusing), moving down did not.
   const seeded = await seedDoeNuCards(page, tag, 20);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
   const before = (await doeNuCardIds(page)).slice(0, seeded.length);
@@ -462,7 +465,7 @@ test('j on a freshly loaded list focuses the first card', async ({ page }) => {
   await login(page);
   const tag = `cold-${test.info().workerIndex}`;
   await seedDoeNuCards(page, tag, 2);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
 
   // Read DOM order rather than the seed's creation order: "Doe nu" sorts by
@@ -499,7 +502,7 @@ test('v completes the focused card, then z undoes it within the toast window', a
   // nu" sorts by position desc, so the higher n (seeded[1]) renders on top
   // and focusAdjacentCard's idx+1 preference lands on seeded[0] below it.
   const [belowCardId, cardId] = await seedDoeNuCards(page, tag, 2);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const doeNu = page.locator('section[aria-label="Doe nu"]');
   const card = doeNu.locator(`nldd-card[data-card-id="${cardId}"]`);
@@ -536,7 +539,7 @@ test('d and l move the focused card between inbox sections, and z undoes each', 
   await login(page);
   const tag = `dl-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const nieuw = page.locator('section[aria-label="Nieuw"]');
   const doeNu = page.locator('section[aria-label="Doe nu"]');
@@ -587,7 +590,7 @@ test('w moves the focused card to the reading list', async ({ page }) => {
   await login(page);
   const tag = `w-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -608,7 +611,7 @@ test('r opens the card ready to reply, with real keyboard focus in the editor', 
   await login(page);
   const tag = `r-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -652,7 +655,7 @@ test('opening a card by click does not steal focus into the reply editor', async
   await login(page);
   const tag = `openclick-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -683,7 +686,7 @@ async function seedLastNieuwCards(page: Page, tag: string): Promise<[string, str
     id: crypto.randomUUID(),
     source: 'mattermost',
     source_id: `e2e-shortcuts-${tag}-${n}`,
-    track: 'inbox',
+    track: 'todo',
     started_at: null,
     completed_at: null,
     position: base + n,
@@ -742,7 +745,7 @@ test('j inside the open card steps to the next one without closing the modal', a
   // group we are about to step through. Doe nu cards are already viewed, so
   // opening one leaves the group - and the group's next id - untouched.
   const [, cardId] = await seedDoeNuCards(page, tag, 2);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const top = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(top).toBeVisible();
@@ -770,7 +773,7 @@ test('v completes the open card and lands on the next one', async ({ page }) => 
   // Same DOM-order caveat as the list-level 'v' test above: "Doe nu" sorts
   // by position desc, so seeded[1] (higher position) renders on top.
   const [, cardId] = await seedDoeNuCards(page, tag, 2);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const top = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(top).toBeVisible();
@@ -792,7 +795,7 @@ test('d acts on the open card and stays on it', async ({ page }) => {
   await login(page);
   const tag = `open-d-${test.info().workerIndex}`;
   const [firstId] = await seedNieuwCards(page, tag, 2);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const first = page.locator(`nldd-card[data-card-id="${firstId}"]`);
   await expect(first).toBeVisible();
@@ -816,7 +819,7 @@ test('an advancing action on the last card of a section closes the modal', async
   await login(page);
   const tag = `open-last-${test.info().workerIndex}`;
   const [, secondId] = await seedLastNieuwCards(page, tag);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const second = page.locator(`nldd-card[data-card-id="${secondId}"]`);
   await expect(second).toBeVisible();
@@ -837,7 +840,7 @@ test('r focuses the reply editor from inside the already-open card', async ({ pa
   await login(page);
   const tag = `open-r-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -864,7 +867,7 @@ test('b opens the bubble popover with focus inside it', async ({ page }) => {
   await login(page);
   const tag = `b-${test.info().workerIndex}`;
   const [cardId] = await seedNieuwCards(page, tag, 1);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -906,7 +909,7 @@ async function seedLongNieuwCard(page: Page, tag: string, message: string): Prom
         id: crypto.randomUUID(),
         source: 'mattermost',
         source_id: `e2e-shortcuts-${tag}-1`,
-        track: 'inbox',
+        track: 'todo',
         started_at: null,
         completed_at: null,
         position: 1_900_000,
@@ -953,7 +956,7 @@ test('b on a long open card scrolls the bubble popover into view', async ({ page
     (_, i) => `- Regel ${i + 1} met genoeg tekst om de kaart te laten scrollen.`,
   ).join('\n');
   const cardId = await seedLongNieuwCard(page, tag, longMessage);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
   await expect(card).toBeVisible();
@@ -978,7 +981,7 @@ test('b on a list card scrolled out of view scrolls the bubble popover into view
   await login(page);
   const tag = `b-list-scroll-${test.info().workerIndex}`;
   const seeded = await seedNieuwCards(page, tag, 40);
-  await page.goto('/');
+  await page.goto('/nog-te-doen');
 
   const first = page.locator(`nldd-card[data-card-id="${seeded[0]}"]`);
   await expect(first).toBeVisible();

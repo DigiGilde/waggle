@@ -44,7 +44,7 @@ test('schedule-expired post becomes failed after import and API confirms cancell
           id: bundleCardId,
           source: 'mattermost',
           source_id: sourceId,
-          track: 'inbox',
+          track: 'todo',
           started_at: pastDate,
           completed_at: null,
           position: 100,

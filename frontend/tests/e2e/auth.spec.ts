@@ -2,7 +2,7 @@ import { expect, test } from './fixtures/stack';
 
 test.describe('Authenticatie', () => {
   test('onbeschermde route stuurt door naar login', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     await expect(page).toHaveURL(/\/inloggen$/);
     await expect(page.getByRole('heading', { name: 'Waggle' })).toBeVisible();
   });
@@ -49,7 +49,7 @@ test.describe('Authenticatie', () => {
     const res = await page.request.post('/api/auth/login');
     expect(res.ok()).toBe(true);
 
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     // Router guard may redirect to /welkom when terms not yet accepted.
     await page.waitForLoadState('networkidle');
 
@@ -77,7 +77,7 @@ test.describe('Authenticatie', () => {
 
     // After logout, the session cookie should be cleared. Navigating to a
     // protected route must now redirect to /inloggen.
-    await page.goto('/');
+    await page.goto('/nog-te-doen');
     await expect(page).toHaveURL(/\/inloggen$/);
 
     // Navigating again confirms the redirect is persistent (not a one-shot).

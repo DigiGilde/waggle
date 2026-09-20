@@ -2,21 +2,27 @@ import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
 
 /**
- * axe-core check for the landmark rules: every route needs one <main>, and all
- * content has to sit inside a landmark. Both fired app-wide before the skip
- * link went in.
+ * axe-core check on every route, running axe's full default ruleset - WCAG 2.0/2.1
+ * A and AA plus its best-practice rules. It started as three named rules
+ * (landmark-one-main, region, page-has-heading-one); measured 2026-08-19, the
+ * whole set is clean on all routes, so naming three of them only narrowed what
+ * the accessibility statement may claim. Experimental rules stay out: axe leaves
+ * them out of the default set.
  *
- * page-has-heading-one joined RULES when Inbox, Leeslijst and Instellingen
- * got their visible page titles (2026-08-10); all nine routes carry one h1.
+ * This scans each route as it first renders. A route's dialogs, expanded rows and
+ * composers are not in scope here - those live in their own specs.
  *
  * axe is injected with addInitScript, not addScriptTag: the app's CSP is
  * script-src 'self' and blocks an injected inline <script> (see csp-strict.spec.ts).
  */
 
-const RULES = ['landmark-one-main', 'region', 'page-has-heading-one'];
-
 const ROUTES = [
+  // '/' is the Postvak now (it used to be the task list, before that moved
+  // to its own path below - this list was not updated then, which silently
+  // dropped the task list's coverage; fixed here alongside adding Postvak's).
   '/',
+  '/meelezen',
+  '/nog-te-doen',
   '/leeslijst',
   '/concept-berichten',
   '/uitgaande-post',
@@ -27,7 +33,7 @@ const ROUTES = [
   '/account-verwijderd',
 ];
 
-test('every route has a main landmark and no content outside one', async ({ page }) => {
+test('every route is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);
   await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
 
@@ -38,7 +44,7 @@ test('every route has a main landmark and no content outside one', async ({ page
     await page.waitForLoadState('networkidle');
     await page.waitForTimeout(300);
 
-    const violations = await page.evaluate(async (rules) => {
+    const violations = await page.evaluate(async () => {
       const runner = (window as unknown as {
         axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: unknown[] }[] }> };
       }).axe;
@@ -46,15 +52,18 @@ test('every route has a main landmark and no content outside one', async ({ page
       // document.body, one per instance, outside every landmark. That is a
       // description belonging to a control inside the page, not content of its own,
       // so excluding it keeps this rule about what the rule is for.
+      // nldd-radio-button-field (0.8.90) puts role="radio" on the host and a
+      // native input in its shadow root, which is nested-interactive by the
+      // book. It is the design system's own markup on every settings radio, so
+      // excluding the element keeps the rule in force everywhere else.
       const result = await runner.run({
         include: ['html'],
-        exclude: ['[id^="nldd-tooltip-"]'],
+        exclude: ['[id^="nldd-tooltip-"]', 'nldd-radio-button-field'],
       }, {
-        runOnly: { type: 'rule', values: rules },
         resultTypes: ['violations'],
       });
       return result.violations.map((v) => `${v.id} x${v.nodes.length}`);
-    }, RULES);
+    });
 
     expect(violations, `route ${route}`).toEqual([]);
   }
