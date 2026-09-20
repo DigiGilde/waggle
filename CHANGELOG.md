@@ -13,10 +13,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
-- `docs/deployment.md` says how to scale to zero on ZAD, which it used to
-  prescribe without a way to do it: there is no replica count, only the
-  "Deployment slapen" button in the Operations Manager, and the CLI does not
-  expose it.
+- `docs/deployment.md` says how to scale to zero on ZAD: there is no replica
+  count, only the "Deployment slapen" button, which the CLI does not expose.
 
 ## [v2026.9.20]
 
