@@ -36,6 +36,8 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0006](0006-nldd-text-editor-engine.md) | The composer edits markdown source, on nldd-text-editor | Accepted | 2026-08-10 |
 | [0007](0007-card-bound-outgoing-post-route.md) | A card-bound outgoing post derives its route from its card | Accepted | 2026-08-16 |
 | [0008](0008-rijkssans-is-not-ours-to-ship.md) | Waggle does not ship RijksSans | Accepted | 2026-08-18 |
+| [0009](0009-session-revalidation-not-a-ceiling.md) | A session is re-checked at Keycloak, not capped by a clock | Accepted | 2026-09-20 |
+| [0010](0010-client-address-is-not-evidence.md) | The client address is an indication, not evidence | Accepted | 2026-09-20 |
 
 ## Candidates not yet written
 
@@ -46,4 +48,3 @@ would earn a record if someone reconstructs the reasoning:
 - OIDC only; no local password authentication.
 - No type scale of its own - sizes come from NLDD (#181).
 - `nldd-app-view` not adopted.
-- RijksSans stripped from the bundle on licence grounds.
