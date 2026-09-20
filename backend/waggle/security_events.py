@@ -37,6 +37,10 @@ def audit_throttle_allows(
     """True at most once per key per window (default 5 minutes).
 
     Every occurrence is still logged; the row is only an index into that log.
+
+    The key must come from a closed set the caller cannot widen. Mixing in
+    anything client-controlled (the derived client address above all) turns the
+    throttle into a row per attempt.
     """
     now = time.monotonic()
     last = _last_audited.get(key)

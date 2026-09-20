@@ -88,6 +88,27 @@ async def test_a_repeated_failure_from_one_origin_costs_one_row_and_two_lines(
     assert len(_events(security_log, "login_failed")) == 2
 
 
+async def test_a_rotated_origin_still_costs_one_row(
+    app_with_session, session, security_log
+) -> None:
+    """The throttle key must not widen with the client address.
+
+    The router in front of the pod forwards a client-supplied
+    `X-Forwarded-For` unchanged, so an origin in the key would be one row per
+    attempt - the write the throttle exists to prevent.
+    """
+    origin = {"value": "a" * 32}
+    with patch("waggle.api.auth._ip_hash", new=lambda *a, **kw: origin["value"]):
+        assert await _failed_callback(app_with_session) == 400
+        origin["value"] = "b" * 32
+        assert await _failed_callback(app_with_session) == 400
+
+    rows = await _rows(session, AuditEventType.LOGIN_FAILED)
+    assert len(rows) == 1
+    assert rows[0].ip_hash == "a" * 32, "the row still carries an origin, as an indication"
+    assert len(_events(security_log, "login_failed")) == 2
+
+
 async def test_an_id_token_that_does_not_validate_is_audited_with_its_own_reason(
     app_with_session, session
 ) -> None:
