@@ -57,6 +57,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   (Instellingen, off by default) groups by team instead.
 - A message is drawn by the same component a card uses, attachments and all,
   and one you wrote yourself no longer counts as unread.
+- Without a linked Mattermost account the Postvak and Meelezen now show the
+  "Welkom bij Waggle" block instead of a one-line hint: `/` is the Postvak, so
+  it is the first thing a new account sees. Its text no longer says "bewaarde
+  berichten", which described only Nog te doen.
 
 ### Pagina: Nog te doen
 

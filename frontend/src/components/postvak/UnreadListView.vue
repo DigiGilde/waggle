@@ -3,7 +3,6 @@
 // expand behaviour, loading/empty/error states - only the filtered rows and
 // the empty-state text differ per page (see Postvak.vue / Meelezen.vue).
 import { computed, nextTick, ref, useId, watch } from 'vue';
-import { RouterLink } from 'vue-router';
 
 import {
   isRateLimited,
@@ -18,6 +17,7 @@ import { isEditableTarget } from '../../lib/editableTarget';
 import { listNeedsIconSlot } from '../../lib/postvakRowIcon';
 import { loadServerTab, saveServerTab } from '../../lib/serverTab';
 import { groupRowsByTeam } from '../../lib/postvakTeamBlocks';
+import EmptyState from '../cards/EmptyState.vue';
 import PostvakRow from './PostvakRow.vue';
 
 const SKELETON_ROWS = 3;
@@ -245,11 +245,8 @@ watch(
     ref="bodyRef"
     @keydown="onTreeKey"
   >
-    <p v-if="unread.hasNoAccount" :class="$style.hint">
-      Geen Mattermost-account gekoppeld.
-      <RouterLink to="/instellingen">Verbind er een</RouterLink>
-      om ongelezen berichten te zien.
-    </p>
+    <!-- "/" is the Postvak, so this is the first thing a new account sees. -->
+    <EmptyState v-if="unread.hasNoAccount" />
 
     <nldd-banner
       v-else-if="unread.isAllFailed"
@@ -350,10 +347,6 @@ watch(
    against the heading. */
 .body {
   margin-block-start: var(--primitives-space-16);
-}
-
-.hint {
-  color: var(--semantics-content-secondary-color);
 }
 
 .tabs {

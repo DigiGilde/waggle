@@ -11,6 +11,8 @@ vi.mock('../composer/MessageEditor.vue', async () => ({
 
 vi.mock('vue-router', () => ({
   RouterLink: { name: 'RouterLink', props: ['to'], template: '<a><slot /></a>' },
+  // EmptyState routes to /instellingen from its button.
+  useRouter: () => ({ push: vi.fn() }),
 }));
 
 const groupByTeam = ref(false);
@@ -108,10 +110,13 @@ describe('UnreadListView', () => {
     expect(broken.find('nldd-banner').exists()).toBe(true);
   });
 
-  it('shows a distinct message and no critical banner when there is no linked account', () => {
+  it('welcomes a visitor with no linked account, instead of an empty list', () => {
     const wrapper = mountView(state({ isLoading: false, hasNoAccount: true, rows: [] }));
 
-    expect(wrapper.text()).toContain('Geen Mattermost-account gekoppeld');
+    // The copy lives in attributes on the NLDD host, not in the DOM text.
+    const dialog = wrapper.find('nldd-inline-dialog');
+    expect(dialog.exists()).toBe(true);
+    expect(dialog.attributes('text')).toBe('Welkom bij Waggle');
     expect(wrapper.find('nldd-banner').exists()).toBe(false);
     expect(wrapper.find('nldd-list').exists()).toBe(false);
   });

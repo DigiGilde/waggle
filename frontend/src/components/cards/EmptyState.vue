@@ -1,5 +1,6 @@
 <!--
-  Empty state shown when the focus view has no cards (no Mattermost connection yet).
+  Empty state for a page that has nothing to show without a Mattermost
+  connection: the Postvak (which is also "/"), Meelezen and Nog te doen.
 -->
 <script setup lang="ts">
 import { useRouter } from 'vue-router';
@@ -14,7 +15,7 @@ const router = useRouter();
       size="lg"
       :heading-level="2"
       text="Welkom bij Waggle"
-      supporting-text="Koppel Mattermost om je bewaarde berichten hier te verzamelen en verwerken."
+      supporting-text="Koppel Mattermost om je berichten hier te verzamelen en verwerken."
     >
       <nldd-button
         slot="actions"
