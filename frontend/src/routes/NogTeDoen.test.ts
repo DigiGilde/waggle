@@ -87,14 +87,14 @@ vi.mock('../components/cards/CardDetailsModal.vue', () => ({
 }));
 
 vi.mock('../components/cards/cardListConfig', () => ({
-  inboxCardListConfig: {},
+  nogTeDoenCardListConfig: {},
 }));
 
 import * as hooks from '../api/hooks';
 import * as hintComposable from '../composables/useHint';
 import * as selectedCardComposable from '../composables/useSelectedCard';
 import type { Card } from '../types/api';
-import Inbox from './Inbox.vue';
+import NogTeDoen from './NogTeDoen.vue';
 
 function makeCard(overrides: Partial<Card> = {}): Card {
   return {
@@ -102,7 +102,7 @@ function makeCard(overrides: Partial<Card> = {}): Card {
     account_id: null,
     source: 'mattermost',
     source_id: 'post-1',
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: '2026-01-01T00:00:00Z',
     completed_at: null,
@@ -122,7 +122,7 @@ function makeCard(overrides: Partial<Card> = {}): Card {
   };
 }
 
-describe('Inbox tour state-machine', () => {
+describe('NogTeDoen tour state-machine', () => {
   const dismiss = vi.fn();
   const openCard = vi.fn();
   let selectedCard: ReturnType<typeof ref<Card | null>>;
@@ -173,7 +173,7 @@ describe('Inbox tour state-machine', () => {
   });
 
   it('walks the steps: section -> actions -> row', async () => {
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
     // The tour starts at the section step; there is no menu step anymore.
     expect(list.props('sectionHintActive')).toBe(true);            // step 2
@@ -188,7 +188,7 @@ describe('Inbox tour state-machine', () => {
   // 'ignored' is what NLDD reports for a click beside the callout: it neither
   // ends the tour nor moves it on, it puts the same step back on screen.
   it('a click beside the callout keeps the tour on its step', async () => {
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
     list.vm.$emit('sectionHintClose', 'ignored');
     await wrapper.vm.$nextTick();
@@ -207,7 +207,7 @@ describe('Inbox tour state-machine', () => {
       active: computed(() => false),
       dismiss,
     });
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
     for (let i = 0; i < 4; i++) {
       list.vm.$emit('rowHintClose', 'dismissed');
@@ -220,7 +220,7 @@ describe('Inbox tour state-machine', () => {
   // Steps 4-7 only render inside the card, so a card opened by the user on a list
   // step left the tour invisible with the skip button still floating.
   it('follows the user into a card and back out', async () => {
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
     expect(list.props('sectionHintActive')).toBe(true);
 
@@ -238,7 +238,7 @@ describe('Inbox tour state-machine', () => {
   });
 
   it('the skip button ends the tour', async () => {
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     wrapper.findComponent({ name: 'SkipTourButton' }).vm.$emit('skip');
     await wrapper.vm.$nextTick();
     expect(dismiss).toHaveBeenCalledOnce();
@@ -251,7 +251,7 @@ describe('Inbox tour state-machine', () => {
     ['me', () => mePending],
   ])('holds the tour while the %s query is still pending', async (_name, pending) => {
     pending().value = true;
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     const list = wrapper.findComponent({ name: 'CardListView' });
     expect(list.props('sectionHintActive')).toBe(false);
     // The demo card stays out of the list too, so nothing reshuffles on start.
@@ -264,9 +264,9 @@ describe('Inbox tour state-machine', () => {
   });
 
   it('renders the page title as the only h1', () => {
-    const wrapper = mount(Inbox);
+    const wrapper = mount(NogTeDoen);
     const h1 = wrapper.findAll('h1');
     expect(h1.length).toBe(1);
-    expect(h1[0].text()).toBe('Inbox');
+    expect(h1[0].text()).toBe('Nog te doen');
   });
 });

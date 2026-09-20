@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { partitionInboxSections } from './inboxSections';
+import { partitionTodoSections } from './nogTeDoenSections';
 import type { Card } from '../types/api';
 
 // Minimal stub - we only care about the fields the partition reads.
@@ -8,7 +8,7 @@ function makeCard(overrides: Partial<Card> & { id: string }): Card {
   return {
     source: 'mattermost',
     source_id: 'src-' + overrides.id,
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: null,
     completed_at: null,
@@ -43,7 +43,7 @@ const NOW_MS = Date.parse('2026-04-26T12:00:00Z');
 const PAST = '2026-04-25T00:00:00Z';
 const FUTURE = '2026-05-01T00:00:00Z';
 
-describe('partitionInboxSections', () => {
+describe('partitionTodoSections', () => {
   it('regel 1: completed_at overschrijft alles (zelfs bubble-future + viewed_at=null)', () => {
     const card = makeCard({
       id: 'a',
@@ -51,7 +51,7 @@ describe('partitionInboxSections', () => {
       bubble_up_at: FUTURE,
       viewed_at: null,
     });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.voltooid).toEqual([card]);
     expect(out.bubbleUp).toEqual([]);
     expect(out.nieuw).toEqual([]);
@@ -59,7 +59,7 @@ describe('partitionInboxSections', () => {
 
   it('regel 2: bubble-future wint over started_at en backlog', () => {
     const card = makeCard({ id: 'b', started_at: PAST, bubble_up_at: FUTURE });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.bubbleUp).toEqual([card]);
     expect(out.doeNu).toEqual([]);
   });
@@ -70,7 +70,7 @@ describe('partitionInboxSections', () => {
       bubble_up_at: PAST,
       viewed_at: '2026-04-25T00:00:00Z',
     });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.doeNu).toEqual([card]);
     expect(out.backlog).toEqual([]);
     expect(out.bubbleUp).toEqual([]);
@@ -78,7 +78,7 @@ describe('partitionInboxSections', () => {
 
   it('regel 4: started_at != null zonder bubble valt in Doe nu', () => {
     const card = makeCard({ id: 'd', started_at: PAST });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.doeNu).toEqual([card]);
     expect(out.nieuw).toEqual([]);
     expect(out.backlog).toEqual([]);
@@ -86,26 +86,26 @@ describe('partitionInboxSections', () => {
 
   it('bubble_up_at <= now AND started_at != null valt in Doe nu', () => {
     const card = makeCard({ id: 'd2', started_at: PAST, bubble_up_at: PAST });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.doeNu).toEqual([card]);
   });
 
   it('regel 5: started_at == null + viewed_at == null valt in Nieuw', () => {
     const card = makeCard({ id: 'e', viewed_at: null });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.nieuw).toEqual([card]);
     expect(out.backlog).toEqual([]);
   });
 
   it('regel 6: started_at == null + viewed_at != null valt in Backlog', () => {
     const card = makeCard({ id: 'f', viewed_at: PAST });
-    const out = partitionInboxSections([card], NOW_MS);
+    const out = partitionTodoSections([card], NOW_MS);
     expect(out.backlog).toEqual([card]);
     expect(out.nieuw).toEqual([]);
   });
 
   it('lege input geeft 5 lege arrays', () => {
-    const out = partitionInboxSections([], NOW_MS);
+    const out = partitionTodoSections([], NOW_MS);
     expect(out).toEqual({
       doeNu: [],
       nieuw: [],
@@ -124,7 +124,7 @@ describe('partitionInboxSections', () => {
       makeCard({ id: '5', bubble_up_at: FUTURE }),
       makeCard({ id: '6', bubble_up_at: PAST }),
     ];
-    const out = partitionInboxSections(cards, NOW_MS);
+    const out = partitionTodoSections(cards, NOW_MS);
     const total =
       out.doeNu.length
       + out.nieuw.length
@@ -139,7 +139,7 @@ describe('partitionInboxSections', () => {
       makeCard({ id: 'low', started_at: PAST, position: 100 }),
       makeCard({ id: 'high', started_at: PAST, position: 300 }),
     ];
-    const out = partitionInboxSections(cards, NOW_MS);
+    const out = partitionTodoSections(cards, NOW_MS);
     expect(out.doeNu.map((c) => c.id)).toEqual(['high', 'low']);
   });
 
@@ -148,7 +148,7 @@ describe('partitionInboxSections', () => {
       makeCard({ id: 'later', bubble_up_at: '2026-05-10T00:00:00Z' }),
       makeCard({ id: 'sooner', bubble_up_at: '2026-05-01T00:00:00Z' }),
     ];
-    const out = partitionInboxSections(cards, NOW_MS);
+    const out = partitionTodoSections(cards, NOW_MS);
     expect(out.bubbleUp.map((c) => c.id)).toEqual(['sooner', 'later']);
   });
 
@@ -157,7 +157,7 @@ describe('partitionInboxSections', () => {
       makeCard({ id: 'old', completed_at: PAST, updated_at: '2026-04-20T00:00:00Z' }),
       makeCard({ id: 'recent', completed_at: PAST, updated_at: '2026-04-25T00:00:00Z' }),
     ];
-    const out = partitionInboxSections(cards, NOW_MS);
+    const out = partitionTodoSections(cards, NOW_MS);
     expect(out.voltooid.map((c) => c.id)).toEqual(['recent', 'old']);
   });
 });

@@ -123,6 +123,13 @@ export interface UseCardKeyboardNavOptions {
   /** Data attribute used to find cards, e.g. "data-card-id". */
   cardAttr?: string;
   /**
+   * Where focus lands on a unit the arrows moved to. The default takes the
+   * first focusable inside it, which is what a card wants. A unit that is
+   * itself the target - the Postvak's messages, which carry `tabindex="-1"`
+   * so they stay out of the Tab order - returns itself here.
+   */
+  focusTarget?: (unit: HTMLElement) => HTMLElement;
+  /**
    * Current structure of groups. Each group = one section (focus or reading-list).
    * Order determines Tab-jump between groups. Cards within a group determine
    * arrow-nav order.
@@ -149,6 +156,7 @@ export function useCardKeyboardNav({
   containerRef,
   cardAttr = 'data-card-id',
   getGroups,
+  focusTarget = (unit) => getFocusableWithin(unit)[0] ?? unit,
 }: UseCardKeyboardNavOptions) {
   // Use a closure ref pattern: keep a stable reference to the latest getGroups
   // so we don't re-add the listener on every groups change.
@@ -216,10 +224,7 @@ export function useCardKeyboardNav({
       if (!targetEl) return;
       e.preventDefault();
       e.stopPropagation();
-      // targetEl is the wrapper with [data-card-id]. Focus the first focusable
-      // WITHIN (including targetEl itself if it matches).
-      const focusables = getFocusableWithin(targetEl);
-      (focusables[0] ?? targetEl).focus();
+      focusTarget(targetEl).focus();
       return;
     }
 
@@ -234,8 +239,7 @@ export function useCardKeyboardNav({
       if (!targetEl) return;
       e.preventDefault();
       e.stopPropagation();
-      const focusables = getFocusableWithin(targetEl);
-      (focusables[0] ?? targetEl).focus();
+      focusTarget(targetEl).focus();
       return;
     }
 

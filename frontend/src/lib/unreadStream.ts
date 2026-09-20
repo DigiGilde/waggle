@@ -1,0 +1,199 @@
+/**
+ * One channel row, one chronological stream - and one button, several cursors.
+ *
+ * Mattermost keeps a channel and the threads inside it in separate ledgers,
+ * each with its own read cursor. The reader sees one conversation, so the two
+ * are woven together here, at the presentation boundary; the cursors stay
+ * apart, because they really are apart.
+ *
+ * The two primitives have opposite semantics, and both are load-bearing:
+ * `set_post_unread` makes the post it names the FIRST UNREAD one, so a channel
+ * write names the oldest post the user never saw. `mark_thread_read` assigns
+ * `LastViewed` inclusively, so a thread write names the newest reply the user
+ * did see. They must not be made consistent.
+ *
+ * Two functions, and only one of them touches read state: `buildStream` is
+ * presentation and knows nothing about cursors, `planCursors` is where every
+ * cursor write is decided, per ledger and bounded by what was in the viewport.
+ */
+import type { ThreadMessage } from '../types/api';
+
+/** One source of messages with one read cursor behind it. */
+export interface StreamSource {
+  /** null for the channel itself, the thread's root post id otherwise. */
+  threadId: string | null;
+  /** The thread's own message, drawn above its replies. Never one of `messages`. */
+  root: ThreadMessage | null;
+  /** Oldest first. For a thread source: its replies, without the root. */
+  messages: ThreadMessage[];
+  /** Which of `messages` are unread in this source's own ledger. */
+  unreadIds: readonly string[];
+}
+
+interface StreamItem {
+  msg: ThreadMessage;
+  unread: boolean;
+}
+
+/** One block of the stream: a run of channel messages, or a whole thread. */
+export interface StreamGroup {
+  key: string;
+  threadId: string | null;
+  /** The thread's own message, drawn above its replies as context. */
+  root: ThreadMessage | null;
+  /** Replies between the root and the first unread one. Context the reader
+   *  asks for: they are not part of `items`, so they are never counted as seen
+   *  and cannot move a cursor. */
+  earlier: ThreadMessage[];
+  items: StreamItem[];
+}
+
+interface Entry {
+  at: number;
+  /** post_id of the entry's anchor, for the tie-break. */
+  sortId: string;
+  group: StreamGroup;
+}
+
+/**
+ * The channel's messages in time order, with each thread woven in as one block.
+ *
+ * A thread appears exactly once, at the time of its oldest unread reply: the
+ * reader meets it where it became news, and reads it whole instead of meeting
+ * the same subject three times over. Everything else keeps its own timestamp,
+ * so the channel itself still reads chronologically.
+ *
+ * The replies before that first unread one are the block's `earlier`, not its
+ * items - already-read history that the block offers rather than shows.
+ */
+export function buildStream(sources: StreamSource[]): StreamGroup[] {
+  const entries: Entry[] = [];
+
+  for (const source of sources) {
+    const unread = new Set(source.unreadIds);
+    if (source.threadId === null) {
+      for (const msg of source.messages) {
+        entries.push({
+          at: Date.parse(msg.posted_at),
+          sortId: msg.post_id,
+          group: {
+            key: `channel-${msg.post_id}`,
+            threadId: null,
+            root: null,
+            earlier: [],
+            items: [{ msg, unread: unread.has(msg.post_id) }],
+          },
+        });
+      }
+      continue;
+    }
+
+    // A thread the row carries but nothing is unread in reads whole, from its
+    // oldest reply: there is no unread one to anchor it to.
+    const found = source.messages.findIndex((m) => unread.has(m.post_id));
+    const from = found < 0 ? 0 : found;
+    const anchor = source.messages[from];
+    if (!anchor) continue;
+    entries.push({
+      at: Date.parse(anchor.posted_at),
+      sortId: anchor.post_id,
+      group: {
+        key: `${source.threadId}-${anchor.post_id}`,
+        threadId: source.threadId,
+        root: source.root,
+        earlier: source.messages.slice(0, from),
+        items: source.messages
+          .slice(from)
+          .map((msg) => ({ msg, unread: unread.has(msg.post_id) })),
+      },
+    });
+  }
+
+  // post_id as the tie-break: Mattermost timestamps are whole milliseconds and
+  // two messages can share one, which would otherwise reorder between renders.
+  entries.sort((a, b) => a.at - b.at || (a.sortId < b.sortId ? -1 : 1));
+
+  const groups: StreamGroup[] = [];
+  for (const entry of entries) {
+    const last = groups.at(-1);
+    if (last && last.threadId === null && entry.group.threadId === null) {
+      last.items.push(...entry.group.items);
+      continue;
+    }
+    groups.push(entry.group);
+  }
+  return groups;
+}
+
+interface ThreadCursorWrite {
+  threadId: string;
+  /** ms epoch of the newest reply the user saw in this thread. */
+  timestampMs: number;
+}
+
+interface CursorPlan {
+  /** The oldest channel post never seen: what `set_post_unread` is given. */
+  channelPostId: string | null;
+  /** Every loaded channel post was seen, which no post id can express. */
+  channelAllSeen: boolean;
+  /** The newest channel post that was seen. Bounds the write when the loaded
+   *  window may not reach the end of the channel, so `channelAllSeen` says
+   *  nothing about the messages behind it. */
+  channelNewestSeenId: string | null;
+  threads: ThreadCursorWrite[];
+  /** Unread messages, in any ledger, that were never in the viewport. */
+  unseenCount: number;
+  hasSeen: boolean;
+}
+
+function lastSeenIndex(messages: ThreadMessage[], seen: ReadonlySet<string>): number {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    if (seen.has(messages[i]!.post_id)) return i;
+  }
+  return -1;
+}
+
+/**
+ * What each cursor may be moved to, given what was actually in the viewport.
+ *
+ * Each source is bounded by its own last seen message. Bounding the channel by
+ * a seen thread reply - or the other way round - would mark a message read
+ * that nobody looked at, silently and on every Mattermost client.
+ */
+export function planCursors(sources: StreamSource[], seen: ReadonlySet<string>): CursorPlan {
+  const plan: CursorPlan = {
+    channelPostId: null,
+    channelAllSeen: false,
+    channelNewestSeenId: null,
+    threads: [],
+    unseenCount: 0,
+    hasSeen: false,
+  };
+
+  for (const source of sources) {
+    const at = lastSeenIndex(source.messages, seen);
+    const unread = new Set(source.unreadIds);
+    plan.unseenCount += source.messages
+      .slice(at + 1)
+      .filter((m) => unread.has(m.post_id)).length;
+    if (at < 0) continue;
+
+    if (source.threadId === null) {
+      // Read history above the first unread post is context the reader asked
+      // for: naming a post up there would drag the cursor back.
+      const firstUnread = source.messages.findIndex((m) => unread.has(m.post_id));
+      if (firstUnread < 0 || at < firstUnread) continue;
+      plan.hasSeen = true;
+      plan.channelPostId = source.messages[at + 1]?.post_id ?? null;
+      plan.channelAllSeen = at === source.messages.length - 1;
+      plan.channelNewestSeenId = source.messages[at]!.post_id;
+      continue;
+    }
+    plan.hasSeen = true;
+    plan.threads.push({
+      threadId: source.threadId,
+      timestampMs: Date.parse(source.messages[at]!.posted_at),
+    });
+  }
+  return plan;
+}

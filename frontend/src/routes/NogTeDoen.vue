@@ -13,12 +13,12 @@ import PageShell from '../components/PageShell.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import TopNav from '../components/topnav/TopNav.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
-import { inboxCardListConfig } from '../components/cards/cardListConfig';
+import { nogTeDoenCardListConfig } from '../components/cards/cardListConfig';
 import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
 
 // Lazy-load the modal: defers CodeMirror and the rest of the composer stack
 // until the user actually opens a card. Trims about half of the
-// initial-paint JS for both Inbox and ReadingList routes.
+// initial-paint JS for both NogTeDoen and ReadingList routes.
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );
@@ -31,7 +31,7 @@ const readingList = useReadingList();
 const accounts = useAccounts();
 const me = useMe();
 
-// One content query for everything this page renders: the inbox cards plus the
+// One content query for everything this page renders: the todo cards plus the
 // reading-list ones ProblemsSection shows context for.
 const cardContent = useCardsContent(computed(() => [
   ...(cards.data.value?.items ?? []),
@@ -159,7 +159,7 @@ function onStepClose(reason: string) {
       <TopNav :show-search="!cards.isLoading.value && hasCards" />
     </template>
     <nldd-title :size="3" class="page-column">
-      <h1>Inbox</h1>
+      <h1>Nog te doen</h1>
     </nldd-title>
     <SkipTourButton v-if="tourRunning" @skip="endTour(false)" />
     <RetentionIntroBanner />
@@ -175,7 +175,7 @@ function onStepClose(reason: string) {
       :completed-total="completedTotal"
       :context-cards="readingList.data.value?.items ?? []"
       :content="cardContent"
-      :config="inboxCardListConfig"
+      :config="nogTeDoenCardListConfig"
       :section-hint-active="sectionHintActive"
       :actions-hint-active="actionsHintActive"
       :row-hint-active="rowHintActive"

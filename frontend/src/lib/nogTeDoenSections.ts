@@ -1,15 +1,15 @@
 import type { Card } from '../types/api';
 
-/** Section-keys for the Inbox-route, used as collapse-state map keys. */
-export type InboxSectionKey =
+/** Section-keys for the Nog te doen route, used as collapse-state map keys. */
+export type TodoSectionKey =
   | 'doe-nu'
   | 'nieuw'
   | 'backlog'
   | 'bubble-up'
   | 'voltooid';
 
-/** Default open/closed state for Inbox-sections on first load. */
-export const INBOX_SECTION_DEFAULTS: Record<InboxSectionKey, boolean> = {
+/** Default open/closed state for Nog te doen sections on first load. */
+export const TODO_SECTION_DEFAULTS: Record<TodoSectionKey, boolean> = {
   'doe-nu': true,
   nieuw: true,
   backlog: false,
@@ -26,7 +26,7 @@ export interface FocusSections {
 }
 
 /**
- * Partition inbox cards into the five Focus-view sections.
+ * Partition todo cards into the five Focus-view sections.
  *
  * Precedence rules (first match wins):
  * 1. completed_at != null -> voltooid
@@ -43,11 +43,11 @@ export interface FocusSections {
  * - nieuw: input order
  *
  * @param cards Input list (typically result of useCards()). Reading-list
- *              cards are not expected here; the API filters by track=inbox.
+ *              cards are not expected here; the API filters by track=todo.
  * @param nowMs Current timestamp in ms (Date.now() at call site). Pass as
  *              parameter so tests can pin time without mocking globals.
  */
-export function partitionInboxSections(cards: Card[], nowMs: number): FocusSections {
+export function partitionTodoSections(cards: Card[], nowMs: number): FocusSections {
   const out: FocusSections = {
     doeNu: [],
     nieuw: [],
