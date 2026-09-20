@@ -60,6 +60,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   passes a client-supplied `X-Forwarded-For` through unchanged, so the audit
   origin is an indication rather than evidence and the pre-login rate limiter's
   IP fallback can be rotated around. Raised with the platform team.
+- A failed login no longer writes an audit row per attempt: the throttle keys
+  on the reason instead of the client-supplied origin, which was rotatable.
+- `POST /api/auth/backchannel-logout` refuses an implausible token (wrong
+  issuer, missing `events`/`jti`, a `nonce`, a stale `iat`, an oversized body)
+  and a replayed `jti` before it verifies any signature.
 
 ### Under the hood
 

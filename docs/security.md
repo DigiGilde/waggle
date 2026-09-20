@@ -568,6 +568,19 @@ per request; the limiter keys on the authenticated user everywhere a session
 cookie verifies, so this is bounded to the cookie-less endpoints (see "Rate
 limiting" above).
 
+What the pre-login limits are worth, then, is best effort: they slow a single
+caller down and nothing more while the router behaves this way. What actually
+bounds the two cookie-less endpoints is the work they refuse to do. `GET
+/api/auth/callback` resolves the state against the `waggle_oidc_state` cookie
+before anything leaves the pod, so a callback without one fails locally and
+never reaches Keycloak. `POST /api/auth/backchannel-logout` checks the token's
+issuer, `events`, `jti`, absent `nonce`, `iat` and size unverified, and refuses
+an already-seen `jti`, before spending a signature verification; past that
+point only the provider's signature and the replay table let a request through.
+Neither audits what it refuses, and the audit throttle no longer keys on the
+origin, so no amount of rotation buys a row. Everything behind a session cookie
+keys on the user and is unaffected.
+
 ZAD sets `WAGGLE_FORWARDED_ALLOW_IPS=*` on staging today, against a code
 default of `127.0.0.1`. Neither value recovers a trustworthy address while the
 router behaves this way: uvicorn can only pick an entry out of the header it is
