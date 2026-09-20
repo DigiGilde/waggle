@@ -1,4 +1,4 @@
-# Waggle — project instructions for Claude
+# Waggle - project instructions for Claude
 
 Waggle is a Mattermost-centric "personal command centre" that bundles saved
 Mattermost messages into a Focus view + reading list. The public v1 is
@@ -393,13 +393,13 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 `upgrade head` in the FastAPI lifespan and bootstraps the synthetic dev user when
 `WAGGLE_DEV_SYNTHETIC_AUTH=1`.
 
-- `waggle/api/` — FastAPI routers
-- `waggle/integrations/mattermost.py` — MM client
-- `waggle/services/` — sync_service, card_service, account_service, settings_service,
+- `waggle/api/` - FastAPI routers
+- `waggle/integrations/mattermost.py` - MM client
+- `waggle/services/` - sync_service, card_service, account_service, settings_service,
   outgoing_post_service, outgoing_files, cleanup_runner, scheduled_runner
-- `waggle/models/` — SQLAlchemy models
-- `waggle/schemas/` — Pydantic request/response schemas (account, card, outgoing_post, settings)
-- `backend/devtools/dev_seed.py` — dev-only seed, DELIBERATELY outside the
+- `waggle/models/` - SQLAlchemy models
+- `waggle/schemas/` - Pydantic request/response schemas (account, card, outgoing_post, settings)
+- `backend/devtools/dev_seed.py` - dev-only seed, DELIBERATELY outside the
   `waggle` package (it does not ship in the prod image; app code never imports it)
 
 ## Git and PR conventions
@@ -408,9 +408,9 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   CHANGELOG are in English (see "Language conventions" above).
 - **PR titles**: plain descriptive names, no conventional-commits prefix
   (`feat:`, `fix:`, etc.). No library, no semver automation, no changelog
-  tooling — a prefix adds nothing and misleads when one PR bundles several kinds
+  tooling - a prefix adds nothing and misleads when one PR bundles several kinds
   of change.
-  - Yes: `Security hardening — review N1-N4 + downloadable attachments`
+  - Yes: `Security hardening - review N1-N4 + downloadable attachments`
   - No: `feat: security hardening …`
 - **Commit messages**: conventional prefixes are allowed but not required. One
   commit per logical change.
@@ -507,7 +507,7 @@ All mutating verbs (POST/PUT/PATCH/DELETE) check `Origin` against
 `WAGGLE_ALLOWED_ORIGINS`. See `backend/waggle/api/middleware.py`. Fetch calls in
 the frontend set `Origin` automatically; CSRF via `<form>` or `<img>` sends a
 different one. When adding API endpoints: the middleware picks up new routes on
-its own — no extra setup.
+its own - no extra setup.
 
 ### Rate limiting: per user, IP as fallback
 
@@ -821,10 +821,8 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 ## Open items
 
-See the [Forgejo issues](https://code.overheid.nl/robbertbos/waggle/issues) for
-the tracked v1.x backlog — sync-flow edge cases (B3–B6), security hardening (L2,
-L8), missing tests, Alembic migrations, bundle-size optimization and deploy
-artifacts.
+The [Forgejo issues](https://code.overheid.nl/robbertbos/waggle/issues) are the
+list. Do not restate it here: a second copy goes stale and nobody notices.
 
 ## Not in scope for v1
 
