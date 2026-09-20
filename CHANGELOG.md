@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.20]
+
 ### Note when rolling out
 
 - **This release logs every user out.** The production session cookie is
@@ -13,7 +15,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   every existing session ends at deploy.
 - `WAGGLE_COOKIE_NAME` is now `WAGGLE_COOKIE_NAME_BASE`; the old variable is
   ignored, so move a value set there.
-
 - **Not rolling-safe.** The migration renames the `track` value `inbox` to
   `todo`; during a rolling deploy the old pod still writes `inbox` into a
   column that no longer accepts it. Scale the backend to zero replicas, let
@@ -80,7 +81,18 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   refuses a name that does not resolve) or an unreadable token now takes the
   backoff-retry path instead of settling as "geen Mattermost-account
   gekoppeld"; an unreadable token used to leave the row stuck in "sending"
-  until a restart failed it.
+  until a restart failed it. A send that does run out of retries now names
+  which of the two it was, instead of always blaming an unreachable server.
+- A permalink to a DM or group message pointed at `/pl/{id}`, which is not a
+  route - Mattermost read "pl" as a team name and showed its team-not-found
+  page. It goes through `/_redirect/pl/{id}` now.
+- The composer toolbar no longer drops the emoji button onto a second row. Its
+  overflow breakpoints were narrower than the buttons actually measure, so the
+  Postvak's inline composer (600px of toolbar, 610px of buttons) wrapped instead
+  of collapsing a group; the numbers are now measured, per toolbar variant.
+- Two Postvak rows from different Mattermost accounts could share a `kind-id`
+  key, which gave Vue duplicate keys and lit up two rows at once during the
+  tour. A row's identity now leads with its account id.
 
 ### Security
 
@@ -103,7 +115,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   180 days (`WAGGLE_AUDIT_UTILITY_RETENTION_DAYS`, BIO2 8.18.02), everything
   else stays on 90. `docs/security.md` records the reasoning and lists which
   logs we generate.
-
 - The SSRF guard on a Mattermost server URL checks every resolved address of
   both families, so an IPv6 literal (`https://[::1]/`) no longer slips past.
   A hostname that does not resolve is refused, and carrier-grade NAT, NAT64,
@@ -146,9 +157,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   pinned mirror that sat eight minor releases behind `pyproject.toml` - CI
   lints with the version `just lint` uses. Renovate's pre-commit manager is
   opted into, so the remaining hook pins stop freezing.
-- Fixed: a permalink to a DM or group message pointed at `/pl/{id}`, which is
-  not a route - Mattermost read "pl" as a team name and showed its
-  team-not-found page. It goes through `/_redirect/pl/{id}` now.
+- A released `## [vX]` changelog section is frozen: CI compares every tagged
+  section against `git show <tag>:CHANGELOG.md` and fails on a difference. The
+  Forgejo release is generated at tag time, so an edit afterwards left the
+  published notes and the file disagreeing with no warning anywhere.
 - Fixed: the `release-scripts` CI job failed whenever a second run checked out
   the workspace mid-test. The section tests read a snapshot of `CHANGELOG.md`
   instead of the file under them, and the retry that papered over it is gone.
@@ -164,11 +176,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The session cookie is an OpenAPI security scheme (`SessionCookie`), so a
   generated client can see that authentication exists. A test asserts which
   operations are public.
-
-- The composer toolbar no longer drops the emoji button onto a second row. Its
-  overflow breakpoints were narrower than the buttons actually measure, so the
-  Postvak's inline composer (600px of toolbar, 610px of buttons) wrapped instead
-  of collapsing a group; the numbers are now measured, per toolbar variant.
 - The axe-core e2e gate now runs the full default ruleset (WCAG 2.0/2.1 A and
   AA plus best practice) on every route, instead of three named rules. Measured
   clean on all of them; the narrower set was hiding what it did not check.
@@ -209,13 +216,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Postvak rows for a DM or group conversation carry the participants' user ids,
   so the page can draw their avatars. They come from the lookups the row's name
   already needed, at no extra Mattermost call.
-- Fixed: two Postvak rows from different Mattermost accounts could share a
-  `kind-id` key, which gave Vue duplicate keys and lit up two rows at once
-  during the tour. A row's identity now leads with its account id.
-- Fixed: video previews were blocked in production by `media-src 'none'` in the
-  nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
-  `default.conf` so the production policy no longer drifts unseen from what the
-  app needs.
 
 ## [v2026.9.19]
 
@@ -1393,7 +1393,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.19...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.20...main
+[v2026.9.20]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.20
 [v2026.9.19]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.19
 [v2026.8.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.17
 [v2026.8.16]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.16

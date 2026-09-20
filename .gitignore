@@ -31,8 +31,8 @@ frontend/coverage/
 
 # Local dev
 .env
-.env.prod
-.env.local
+.env.*
+!.env.example
 data/
 backups/
 *.db
