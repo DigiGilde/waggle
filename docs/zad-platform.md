@@ -94,9 +94,12 @@ itself, through:
 
 Our nginx container sets these headers too (8 of them, with a stricter CSP).
 **That is fine**: the browser honours the strictest value, and a double HSTS set
-is harmless. For a double CSP the first one set wins per RFC, so order matters -
-our nginx container sets them directly in its response, which takes precedence
-over backend middleware.
+is harmless. Two CSP headers do not compete: each policy is enforced on its own
+and a request is blocked as soon as any one of them blocks it, so what applies
+is the intersection. Order is irrelevant and ours does not take precedence, so
+a directive the platform narrows stays narrow however wide we set it. A blocked
+resource therefore has to be checked against both policies, not only against
+`containers/frontend/default.conf`.
 
 No question for the Digi Gilde team; our headers work alongside theirs.
 
