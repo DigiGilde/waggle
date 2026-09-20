@@ -55,6 +55,14 @@ _TRANSIENT_EXHAUSTED_DETAIL = (
     "Mattermost was tijdelijk niet bereikbaar; na meerdere pogingen niet verzonden."
 )
 
+# Same path, different cause: the server was reachable, its stored token was not
+# readable. Saying "tijdelijk niet bereikbaar" would send the user looking at
+# Mattermost instead of at the koppeling.
+_ACCOUNT_UNREADABLE_DETAIL = (
+    "De opgeslagen Mattermost-koppeling kon niet worden gelezen; "
+    "koppel de server opnieuw in Instellingen."
+)
+
 # Transport failures where the request may have reached MM but the response was
 # lost (timeout or reset after send). A backoff retry lands outside MM's ~30s
 # pending_post_id dedupe window and could double-post, so these settle as failed
@@ -91,7 +99,15 @@ class _ClientUnavailableError(Exception):
     stays terminal. A refused base_url is usually a DNS blip (the SSRF guard
     refuses a name that does not resolve) and an unreadable token can be a key
     rotation mid-flight; neither reached Mattermost, so a retry cannot double-post.
+
+    `exhausted_detail` is what the user reads if the retries run out, so it has
+    to name the cause the raise site knows about - the default blames the
+    connection, which is wrong for a token that would not decrypt.
     """
+
+    def __init__(self, message: str, *, exhausted_detail: str = _TRANSIENT_EXHAUSTED_DETAIL):
+        super().__init__(message)
+        self.exhausted_detail = exhausted_detail
 
 
 # ---------- Phase 1: claim due rows ----------------------------------------
@@ -163,7 +179,9 @@ async def _process_due_rows() -> None:
                 client_or_none = await _build_mm_client_for_row(op_ids[0], secret)
             except _ClientUnavailableError as exc:
                 for op_id in op_ids:
-                    await _settle_retry(op_id, _sanitize_error(exc))
+                    await _settle_retry(
+                        op_id, _sanitize_error(exc), exhausted_detail=exc.exhausted_detail
+                    )
                 return
             if client_or_none is None:
                 # No usable account - mark these rows failed.
@@ -236,7 +254,9 @@ async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostC
         )
     # Broad on purpose: fernet and the key decoding raise from two libraries.
     except Exception as exc:
-        raise _ClientUnavailableError("token could not be decrypted") from exc
+        raise _ClientUnavailableError(
+            "token could not be decrypted", exhausted_detail=_ACCOUNT_UNREADABLE_DETAIL
+        ) from exc
     return MattermostClient(base_url, token)
 
 
@@ -640,7 +660,9 @@ async def _settle_mm_error(op_id: uuid.UUID, exc: MattermostError) -> None:
         await _settle_retry(op_id, _sanitize_error(exc))
 
 
-async def _settle_retry(op_id: uuid.UUID, error: str) -> None:
+async def _settle_retry(
+    op_id: uuid.UUID, error: str, *, exhausted_detail: str = _TRANSIENT_EXHAUSTED_DETAIL
+) -> None:
     """Bump attempt counter; backoff into the future or mark failed if exhausted."""
     async with session_scope() as s:
         op = await s.get(OutgoingPost, op_id)
@@ -652,7 +674,7 @@ async def _settle_retry(op_id: uuid.UUID, error: str) -> None:
         if op.sending_attempts >= MAX_ATTEMPTS:
             op.state = OutgoingState.FAILED
             op.cancellation_reason = CancellationReason.MM_FAILURE
-            op.cancellation_detail = _TRANSIENT_EXHAUSTED_DETAIL
+            op.cancellation_detail = exhausted_detail
         else:
             backoff = BACKOFF_MINUTES[min(op.sending_attempts - 1, len(BACKOFF_MINUTES) - 1)]
             op.state = OutgoingState.SCHEDULED

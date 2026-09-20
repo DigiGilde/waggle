@@ -360,6 +360,55 @@ async def test_a_refused_base_url_reschedules_the_row_instead_of_failing_it(
     assert op.cancellation_detail is None
 
 
+async def test_an_unreadable_token_that_runs_out_of_retries_says_so(
+    shared_session,
+    user_id,
+) -> None:
+    """The exhaustion reason has to name the cause the raise site knew about.
+
+    "Mattermost was tijdelijk niet bereikbaar" would send the user to look at
+    Mattermost, while the server was reachable and the koppeling is what needs
+    redoing. Seeded one attempt short so a single tick exhausts it.
+    """
+    account = await _seed_account(shared_session, user_id)
+    account.token_encrypted = b"not-a-fernet-token"
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card, sending_attempts=scheduled_runner.MAX_ATTEMPTS - 1)
+    await shared_session.commit()
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_detail == scheduled_runner._ACCOUNT_UNREADABLE_DETAIL
+
+
+async def test_an_unreachable_server_that_runs_out_of_retries_blames_the_connection(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """The other raise site keeps the default: here the connection really is
+    what failed, so the two reasons must not collapse into one."""
+    from waggle.services import scheduled_runner as sr
+
+    def _raise(_url):
+        raise ValueError("does not resolve")
+
+    monkeypatch.setattr(sr, "validate_base_url_safe", _raise)
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card, sending_attempts=sr.MAX_ATTEMPTS - 1)
+    await shared_session.commit()
+
+    await sr.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_detail == sr._TRANSIENT_EXHAUSTED_DETAIL
+
+
 async def test_a_row_without_an_account_still_fails_terminally(
     shared_session,
     user_id,
