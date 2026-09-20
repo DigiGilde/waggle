@@ -14,6 +14,54 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - `WAGGLE_COOKIE_NAME` is now `WAGGLE_COOKIE_NAME_BASE`; the old variable is
   ignored, so move a value set there.
 
+- **Not rolling-safe.** The migration renames the `track` value `inbox` to
+  `todo`; during a rolling deploy the old pod still writes `inbox` into a
+  column that no longer accepts it. Scale the backend to zero replicas, let
+  the migration run, then start the new image. There is no in-place rollback.
+
+### Pagina: Postvak
+
+- `/` is now the Postvak: your unread Mattermost channels, one row per channel,
+  the threads inside it counted in. Channels you only follow along with go to
+  "Meelezen" (`/meelezen`, `g m`), between "Nog te doen" and "Leeslijst".
+- A row expands into one chronological stream, opening at your first unread
+  message; a thread is one darker block with its replies indented. "Toon
+  eerdere berichten" pages back through read history up to 200, and further
+  unread messages load as you reach the end.
+- Reading marks nothing read. "Tot hier gelezen" covers only what passed the
+  viewport, bounds the channel and each thread on their own, says what it
+  leaves ("3 blijven ongelezen") and can be undone. There is no "alles
+  markeren als gelezen".
+- Hover or focus a message for its action bar. "Antwoord" opens the card
+  composer inline - formatting, bijlagen, @-mentions, thread or channel,
+  scheduling - and the emoji button reacts straight away. Neither makes a card:
+  a reply shows up in "Uitgaande post" and nowhere else.
+- The message menu puts it on a list ("Doe nu", "Backlog", "Bubble up" with a
+  time, or the leeslijst) or opens it in Mattermost. Listing it saves it in
+  Mattermost too, and reuses the card it already had, including a finished one.
+- By keyboard: `j`/`k` walk the rows and everything an open row shows, `r`
+  answers the focused message, `m` opens it in Mattermost, Escape closes the
+  reply field. `→`/`←` step into and out of a row too long to walk. The
+  shortcut list is regrouped by what has focus rather than by page.
+- A Meelezen channel you are named in also appears in the Postvak while the
+  mention is unread, and stays in Meelezen too.
+- Every channel lands in the Postvak; one you muted in Mattermost starts in
+  Meelezen. The row's menu ("Berichten afleveren in") moves it either way, and
+  resetting hands the choice back to your Mattermost sidebar.
+- A row names its team beside the channel, with the team's logo or its
+  initials: every Mattermost team has a Town Square, so the channel name alone
+  identifies nothing.
+- With more than one linked server both pages get a tab bar: "Alle servers",
+  which groups rows per server, plus one tab per server with its unread count,
+  remembered per browser. "Groepeer Postvak en Meelezen per team"
+  (Instellingen, off by default) groups by team instead.
+- A message is drawn by the same component a card uses, attachments and all,
+  and one you wrote yourself no longer counts as unread.
+
+### Pagina: Nog te doen
+
+- The Inbox is now called "Nog te doen" and lives at `/nog-te-doen`.
+
 ### Menu
 
 - The "Menu" button stays in the header row and scrolls away with it at every
@@ -77,9 +125,15 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- Fixed: a permalink to a DM or group message pointed at `/pl/{id}`, which is
+  not a route - Mattermost read "pl" as a team name and showed its
+  team-not-found page. It goes through `/_redirect/pl/{id}` now.
 - Fixed: the `release-scripts` CI job failed whenever a second run checked out
   the workspace mid-test. The section tests read a snapshot of `CHANGELOG.md`
   instead of the file under them, and the retry that papered over it is gone.
+- Scheduling a message is 120 an hour rather than 30, on the card route and the
+  Postvak one alike, and a thread's messages 120 a minute: expanding one row
+  spends a request per thread in it.
 - Renovate keeps marked behind dashboard approval while
   [markedjs/marked#4098](https://github.com/markedjs/marked/issues/4098) is
   open: every new release stays listed there, without a weekly PR that our own
@@ -89,6 +143,58 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - The session cookie is an OpenAPI security scheme (`SessionCookie`), so a
   generated client can see that authentication exists. A test asserts which
   operations are public.
+
+- The composer toolbar no longer drops the emoji button onto a second row. Its
+  overflow breakpoints were narrower than the buttons actually measure, so the
+  Postvak's inline composer (600px of toolbar, 610px of buttons) wrapped instead
+  of collapsing a group; the numbers are now measured, per toolbar variant.
+- The axe-core e2e gate now runs the full default ruleset (WCAG 2.0/2.1 A and
+  AA plus best practice) on every route, instead of three named rules. Measured
+  clean on all of them; the narrower set was hiding what it did not check.
+- `GET /api/mm/team-image/{team_id}` proxies a team logo with the stored token,
+  like the avatar route, but only for a team you are in. A team without a logo
+  answers 404, never a placeholder: the caller needs the error to fall back to
+  initials.
+- `POST /api/mm/reactions` and `DELETE /api/mm/reactions/{post_id}/{emoji}`
+  react to a message without a card: account-scoped, with the same
+  membership-before-lookup check as the rest of the Postvak.
+- `POST /api/mm/reply` and `POST /api/mm/reply/scheduled` send a Postvak reply
+  now or later, without a card. The thread root travels on the outgoing row in a
+  new nullable `root_id`, which is what a scheduled reply needs at fire time; a
+  card row still resolves its root from the card. See WDR-0011.
+- New `/api/mm/unread` endpoints back the Postvak: one row per unread channel,
+  carrying the threads inside it, their counts and its sidebar-seeded priority,
+  the unread window of a channel or thread, and the two bounded read-cursor
+  writes. A channel id in a
+  request is checked against the caller's own memberships before any lookup;
+  rendering never marks anything read.
+- The Postvak listing reuses the composer's 300-second per-account cache for the
+  team list, sidebar categories and group names: a poll costs 10 Mattermost
+  calls instead of 36 for a five-team account, which keeps a shared MM rate
+  limit out of reach.
+- `POST /api/cards/from-post` promotes a message. It saves the post in
+  Mattermost before inserting the card, because an active card outside the
+  saved list is auto-completed by the next sync run, and unsaves again when the
+  insert fails. On conflict the existing card is revived rather than left
+  alone: a no-op would strand another saved post on every repeat promote.
+- A Mattermost card leaving "Voltooid" is saved in Mattermost again, which
+  closes a gap that predates the Postvak: completing a card unsaves it, so
+  dragging it back out left Waggle showing work whose source side was gone.
+- `PUT` and `DELETE /api/mm/unread/triage` store and clear a per-channel triage
+  override in the new `triage_rules` table. Absence of a row is meaningful, so a
+  rule is only ever written where the user disagreed with the sidebar;
+  resolution reads channel rule, team rule, sidebar seed, feed. The rules
+  travel in the export bundle.
+- Postvak rows for a DM or group conversation carry the participants' user ids,
+  so the page can draw their avatars. They come from the lookups the row's name
+  already needed, at no extra Mattermost call.
+- Fixed: two Postvak rows from different Mattermost accounts could share a
+  `kind-id` key, which gave Vue duplicate keys and lit up two rows at once
+  during the tour. A row's identity now leads with its account id.
+- Fixed: video previews were blocked in production by `media-src 'none'` in the
+  nginx CSP; it is now `'self'`, like every other attachment byte. A test reads
+  `default.conf` so the production policy no longer drifts unseen from what the
+  app needs.
 
 ## [v2026.9.19]
 

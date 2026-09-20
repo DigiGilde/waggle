@@ -38,6 +38,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0008](0008-rijkssans-is-not-ours-to-ship.md) | Waggle does not ship RijksSans | Accepted | 2026-08-18 |
 | [0009](0009-session-revalidation-not-a-ceiling.md) | A session is re-checked at Keycloak, not capped by a clock | Accepted | 2026-09-20 |
 | [0010](0010-client-address-is-not-evidence.md) | The client address is an indication, not evidence | Accepted | 2026-09-20 |
+| [0011](0011-card-less-reply-stores-its-thread-root.md) | A card-less reply stores its own thread root | Accepted | 2026-08-18 |
 
 ## Candidates not yet written
 
