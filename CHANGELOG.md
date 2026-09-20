@@ -59,6 +59,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- Renovate keeps marked behind dashboard approval while
+  [markedjs/marked#4098](https://github.com/markedjs/marked/issues/4098) is
+  open: every new release stays listed there, without a weekly PR that our own
+  regression test is only going to fail.
 - CI runs on node 24, like the frontend image. Renovate dropped the `setup-node`
   bump silently: its digest pin now covers actions only, not `node-version`.
 - The session cookie is an OpenAPI security scheme (`SessionCookie`), so a

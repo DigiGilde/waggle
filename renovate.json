@@ -28,10 +28,11 @@
       "groupSlug": "npm"
     },
     {
-      "description": "marked 18.0.9 through 18.0.13 drop the paragraph after an empty nested quote, so it sits exactly on 18.0.8. Its own lane rather than an allowedVersions hold: markdown.test.ts keeps the PR red until a release fixes it, and the rest of the npm group is not blocked meanwhile.",
+      "description": "marked 18.0.9 and up drop the paragraph after an empty nested quote (markedjs/marked#4098, still open), so it sits exactly on 18.0.8. Its own lane behind dashboard approval rather than an allowedVersions hold: the dashboard keeps listing the newest release, so the block cannot outlive its reason, while no weekly PR arrives that markdown.test.ts is only going to fail. Tick the box once a release carries the fix.",
       "matchPackageNames": ["marked"],
       "groupName": "marked",
-      "groupSlug": "marked"
+      "groupSlug": "marked",
+      "dependencyDashboardApproval": true
     },
     {
       "matchManagers": ["pep621"],
