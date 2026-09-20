@@ -352,9 +352,17 @@ jobs:
   release-scripts:
     # Guards the release-workflow helper scripts (.forgejo/scripts) so a broken
     # changelog-extractor or tag-validator is caught here, not on a tag push.
+    # Full history and tags: changelog-frozen.sh compares every released
+    # section against the file as it stood at that tag.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Check released CHANGELOG sections against their tags
+        run: bash .forgejo/scripts/changelog-frozen.sh
 
       - name: Run release-script tests
         # Deterministic locally, but the runner occasionally reads an empty

@@ -101,4 +101,97 @@ check "assert-newest rejects an older tag"    fail bash -c "cd '$tmp' && bash '$
 check "assert-newest fails on empty input"    fail bash -c "cd '$tmp' && bash '$N'"
 rm -rf "$tmp"
 
+# changelog-frozen.sh: tested in a throwaway repo with a fabricated tag, so it
+# doesn't depend on real CHANGELOG.md history (which carries one known,
+# reviewed exception - see the script's own header). A section that changed
+# after its tag must fail; an untouched one must pass.
+F="$(pwd)/.forgejo/scripts/changelog-frozen.sh"
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  cat > CHANGELOG.md <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+## [v2000.1.1]
+
+- Original note.
+EOF
+  git add CHANGELOG.md
+  git commit -q -m seed
+  git tag v2000.1.1
+)
+check "changelog-frozen passes when nothing changed after the tag" \
+  pass bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE= bash '$F'"
+
+# Grow the already-tagged section without moving the tag - the drift this
+# script exists to catch (found for real at v2026.8.11: two commits landed
+# under an already-tagged '## [v2026.8.7]' instead of Unreleased).
+(
+  cd "$tmp"
+  cat >> CHANGELOG.md <<'EOF'
+- A commit that landed after the tag but under its heading.
+EOF
+  git add CHANGELOG.md
+  git commit -q -m "drift: grow an already-tagged section"
+)
+check "changelog-frozen fails when a tagged section grows after its tag" \
+  fail bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE= bash '$F'"
+rm -rf "$tmp"
+
+# A version heading with no matching tag at all (e.g. a checkout that never
+# fetched tags) must not pass by finding nothing to compare - that is the
+# same silence this gate exists to catch, reproduced inside the gate itself.
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  cat > CHANGELOG.md <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+## [v2000.1.1]
+
+- Untagged note.
+EOF
+  git add CHANGELOG.md
+  git commit -q -m seed
+)
+check "changelog-frozen refuses to pass when zero tags are found" \
+  fail bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE= bash '$F'"
+rm -rf "$tmp"
+
+# The baseline exempts what was tagged before it and nothing else: the same
+# drifted repository passes when the baseline reaches the tag, and still fails
+# when it does not.
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  printf '# Changelog\n\n## [Unreleased]\n\n## [v2000.1.1]\n\n- Original note.\n' > CHANGELOG.md
+  git add CHANGELOG.md
+  git commit -q -m seed
+  git tag v2000.1.1
+  printf -- '- Drift under an already-tagged heading.\n' >> CHANGELOG.md
+  git add CHANGELOG.md
+  git commit -q -m drift
+)
+baseline="$(cd "$tmp" && git rev-parse HEAD)"
+check "changelog-frozen exempts a tag reachable from the baseline" \
+  pass bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE='$baseline' bash '$F'"
+check "changelog-frozen ignores a baseline this checkout does not have" \
+  fail bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE=0000000 bash '$F'"
+rm -rf "$tmp"
+
+check "changelog-frozen passes on this repo's real CHANGELOG.md" pass bash "$F"
+
 exit $fail
