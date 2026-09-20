@@ -22,7 +22,7 @@ const { setTheme } = useTheme();
 const showSaving = useDelayedFlag(toRef(props, 'pending'));
 
 // Which field the running save belongs to, so the notice can sit beside it.
-type FieldKey = 'sync' | 'theme' | 'links' | 'shortcuts';
+type FieldKey = 'sync' | 'theme' | 'links' | 'shortcuts' | 'teamGroups';
 const savingField = ref<FieldKey | null>(null);
 
 function busyOn(field: FieldKey) {
@@ -79,6 +79,13 @@ function saveShortcutsEnabled(e: Event) {
   savingField.value = 'shortcuts';
   props.onChange({ shortcuts_enabled: checked });
   setShortcutsEnabled(checked);
+}
+
+function saveGroupUnreadByTeam(e: Event) {
+  const ce = e as CustomEvent<{ checked: boolean }>;
+  const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? false;
+  savingField.value = 'teamGroups';
+  props.onChange({ group_unread_by_team: checked });
 }
 </script>
 
@@ -167,6 +174,17 @@ function saveShortcutsEnabled(e: Event) {
       />
       <SaveStatus :busy="busyOn('shortcuts')" :paused="pausedOn('shortcuts')" />
       <nldd-form-field-help-text>Losse letters zoals j, k en g-combinaties. Pijltjes, Tab, Enter en Esc werken altijd. Het overzicht staat onder Sneltoetsen in het menu.</nldd-form-field-help-text>
+    </nldd-form-field>
+
+    <nldd-form-field>
+      <nldd-checkbox-field
+        :key="`team-groups-${value.group_unread_by_team}`"
+        label="Groepeer Postvak en Meelezen per team"
+        :checked="value.group_unread_by_team || undefined"
+        @change="saveGroupUnreadByTeam"
+      />
+      <SaveStatus :busy="busyOn('teamGroups')" :paused="pausedOn('teamGroups')" />
+      <nldd-form-field-help-text>Elk team krijgt een eigen kopje. Directe en groepsberichten staan samen onderaan.</nldd-form-field-help-text>
     </nldd-form-field>
 
     <!-- The button is the point: this panel saves on change, so re-picking the

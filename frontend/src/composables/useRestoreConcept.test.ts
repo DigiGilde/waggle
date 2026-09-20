@@ -82,6 +82,14 @@ describe('useRestoreConcept', () => {
     expect(mutateMock).not.toHaveBeenCalled();
   });
 
+  // A card-less Postvak reply answers a thread (WDR-0011); a new-message
+  // concept would post it loose in the channel.
+  it('ignores a card-less reply - it is not a new message', () => {
+    const { restore } = useRestoreConcept();
+    restore(makePost({ card_id: null, root_id: 'root-1' }));
+    expect(mutateMock).not.toHaveBeenCalled();
+  });
+
   it('is pending while the create runs and refuses a second restore', () => {
     const { restore, restoreState } = useRestoreConcept();
     const post = makePost();

@@ -2,7 +2,7 @@ import { reactive, watch } from 'vue';
 
 /**
  * Single shared collapse-state store for all section-headers across the
- * app. Inbox-route, ReadingList-route and the Uitgaande-post overview all
+ * app. NogTeDoen-route, ReadingList-route and the Uitgaande-post overview all
  * register their own keys with defaults via useSectionCollapseState() and
  * read/write through the same reactive map.
  *

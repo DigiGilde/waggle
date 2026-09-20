@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
+import { cardReplyTarget } from './replyTarget';
 import SendButton from './SendButton.vue';
 import { setShortcutsEnabled } from '../../lib/shortcuts';
 
@@ -134,10 +135,10 @@ let uploadImpl: (f: File) => Promise<unknown> = async () => ({
   mime: 'text/plain',
 });
 
-const createScheduledMutate = vi.fn();
+const createScheduledMutateAsync = vi.fn();
 const cancelScheduledMutate = vi.fn();
 vi.mock('../../api/outgoingPosts', () => ({
-  useCreateScheduled: () => ({ mutate: createScheduledMutate, isPending: { value: false } }),
+  useCreateScheduled: () => ({ mutateAsync: createScheduledMutateAsync, isPending: { value: false } }),
   useCancelScheduled: () => ({ mutate: cancelScheduledMutate }),
   useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: deleteDraftMutateAsync }),
   useDraft: () => ({
@@ -159,6 +160,25 @@ import {
   _resetDelayedDiscardForTests,
 } from '../../lib/delayedDiscard';
 import { _resetToastsForTests, useToastList } from '../../components/toast/useToast';
+
+// Every mount answers a card, built the way CardDetailsModal builds it.
+function cardTarget(
+  cardId: string,
+  extra: {
+    card?: import('../../types/api').Card | null;
+    cardContent?: import('../../types/api').CardContent | null;
+    track?: 'todo' | 'reading_list';
+    accountId?: string | null;
+  } = {},
+) {
+  return cardReplyTarget({
+    cardId,
+    card: () => extra.card ?? null,
+    cardContent: () => extra.cardContent ?? null,
+    track: extra.track ?? (extra.card?.track as 'todo' | 'reading_list' | undefined),
+    accountId: extra.accountId ?? null,
+  });
+}
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -182,7 +202,7 @@ describe('ReplyComposer', () => {
     });
     replyMutateAsync.mockReset().mockResolvedValue({ post_id: 'p-x', created_at: 1 });
     deleteDraftMutateAsync.mockReset().mockResolvedValue(undefined);
-    createScheduledMutate.mockReset();
+    createScheduledMutateAsync.mockReset().mockResolvedValue({});
     cancelScheduledMutate.mockReset();
     patchCardMutate.mockReset();
     cancelCleanupMutateAsync.mockReset();
@@ -209,7 +229,7 @@ describe('ReplyComposer', () => {
     capturedMentions = null;
     const { plugins } = createWrapper();
     mount(ReplyComposer, {
-      props: { cardId: 'c-1', accountId: 'acc-1' },
+      props: { target: cardTarget('c-1', { accountId: 'acc-1' }) },
       global: { plugins },
     });
     expect(typeof capturedMentions?.fetch).toBe('function');
@@ -224,7 +244,7 @@ describe('ReplyComposer', () => {
     const chainFocusSpy = vi.spyOn(fakeEditor, 'focus');
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
     (wrapper.vm as unknown as { focus: () => void }).focus();
@@ -234,7 +254,7 @@ describe('ReplyComposer', () => {
   it('renders with a disabled Send button when empty', () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
     // Primary send button text is "Verzend"
@@ -251,7 +271,7 @@ describe('ReplyComposer', () => {
   it('enables Send once user types content', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
     await typeIntoEditor(wrapper, 'hallo');
@@ -262,7 +282,7 @@ describe('ReplyComposer', () => {
   it('Ctrl/Cmd+Shift+Enter opens the schedule popover from inside the editor', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
     await typeIntoEditor(wrapper, 'hallo');
@@ -283,7 +303,7 @@ describe('ReplyComposer', () => {
     setShortcutsEnabled(false);
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
     await typeIntoEditor(wrapper, 'hallo');
@@ -303,7 +323,7 @@ describe('ReplyComposer', () => {
   it('Ctrl/Cmd+Enter still sends, even with the schedule combination also wired', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
     await typeIntoEditor(wrapper, 'hallo');
@@ -320,7 +340,7 @@ describe('ReplyComposer', () => {
   it('shows read-preview after successful send', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
 
@@ -337,7 +357,7 @@ describe('ReplyComposer', () => {
   it('drops the server draft after an immediate reply', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
 
@@ -355,7 +375,7 @@ describe('ReplyComposer', () => {
     };
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
 
@@ -390,7 +410,7 @@ describe('ReplyComposer', () => {
   it('clicking nieuw antwoord resets the composer', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
 
@@ -416,7 +436,7 @@ describe('ReplyComposer', () => {
     // debounce timers for c-1 fire during the wait below.
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-resurrect' },
+      props: { target: cardTarget('c-resurrect') },
       global: { plugins },
     });
 
@@ -444,7 +464,7 @@ describe('ReplyComposer', () => {
       .mockResolvedValue({ post_id: 'p-x', created_at: 1 });
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-1' },
+      props: { target: cardTarget('c-1') },
       global: { plugins },
     });
 
@@ -476,7 +496,7 @@ describe('ReplyComposer', () => {
   it('carries no discard button of its own', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-no-discard' },
+      props: { target: cardTarget('c-no-discard') },
       global: { plugins },
     });
 
@@ -489,7 +509,7 @@ describe('ReplyComposer', () => {
     vi.useFakeTimers();
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-discard-typing' },
+      props: { target: cardTarget('c-discard-typing') },
       global: { plugins },
     });
 
@@ -503,6 +523,7 @@ describe('ReplyComposer', () => {
 
     // Without the cancel the timer would delete the row the text just went into.
     expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+    expect(deleteDraftMutate).not.toHaveBeenCalled();
     const editor = wrapper.find('[data-testid="mock-editor"]').element as HTMLTextAreaElement;
     expect(editor.value).toBe('toch niet');
   });
@@ -510,7 +531,7 @@ describe('ReplyComposer', () => {
   it('emptying the reply cleans the concept up after the window, without a toast', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-empty' },
+      props: { target: cardTarget('c-empty') },
       global: { plugins },
     });
 
@@ -525,15 +546,16 @@ describe('ReplyComposer', () => {
     // Silent: the user is mid-edit and did not ask for a message.
     expect(useToastList().value).toEqual([]);
     expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+    expect(deleteDraftMutate).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
-    expect(deleteDraftMutateAsync).toHaveBeenCalledWith('c-empty');
+    expect(deleteDraftMutate).toHaveBeenCalledWith('c-empty');
   });
 
   it('typing again inside that window keeps the concept', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-empty-undo' },
+      props: { target: cardTarget('c-empty-undo') },
       global: { plugins },
     });
 
@@ -547,12 +569,14 @@ describe('ReplyComposer', () => {
     await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS * 2);
 
     expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+
+    expect(deleteDraftMutate).not.toHaveBeenCalled();
   });
 
   it('does not schedule a cleanup for the row a send already deleted', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-empty-after-send' },
+      props: { target: cardTarget('c-empty-after-send') },
       global: { plugins },
     });
 
@@ -568,7 +592,8 @@ describe('ReplyComposer', () => {
     // The send clears the editor and deletes the row itself; the empty editor
     // must not read as "the user emptied this" and queue a second delete.
     await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
-    expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
+    // Once, by the send itself - not a second time by the empty-editor watcher.
+    expect(deleteDraftMutate).toHaveBeenCalledTimes(1);
   });
 
   it('does not seed a concept that is inside its discard-undo window', async () => {
@@ -580,7 +605,7 @@ describe('ReplyComposer', () => {
 
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
-      props: { cardId: 'c-discard-seed' },
+      props: { target: cardTarget('c-discard-seed') },
       global: { plugins },
     });
     await flushPromises();
@@ -591,15 +616,14 @@ describe('ReplyComposer', () => {
     expect(editor.value).toBe('');
   });
 
-  // Closes the Task 6 finding: the panel's radios only flip the native
-  // DOM element until a parent adopts `update:destination`. These prove the
-  // round trip by asserting the value the composer actually SENDS, not
-  // merely that the prop on SendButton updated.
+  // The panel's radios only flip the native DOM element until a parent adopts
+  // `update:destination`, so these assert the value the composer actually
+  // SENDS rather than the prop on SendButton.
   describe('destination', () => {
     it('sends to the thread by default', async () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -614,7 +638,7 @@ describe('ReplyComposer', () => {
     it('sends to the channel once picked', async () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -631,7 +655,7 @@ describe('ReplyComposer', () => {
     it('carries the destination into a scheduled post', async () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -641,16 +665,15 @@ describe('ReplyComposer', () => {
         abortOnThreadChange: false,
         markCardDoneOnSend: false,
       });
-      expect(createScheduledMutate).toHaveBeenCalledWith(
+      expect(createScheduledMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({ destination: 'channel' }),
-        expect.anything(),
       );
     });
 
     it('resets the destination after a send', async () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -666,12 +689,9 @@ describe('ReplyComposer', () => {
     });
 
     it('resets the destination after a successful schedule', async () => {
-      createScheduledMutate.mockImplementation((_args, opts) => {
-        (opts as { onSuccess?: () => void })?.onSuccess?.();
-      });
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -688,8 +708,7 @@ describe('ReplyComposer', () => {
     it('labels the channel option from the content, and disables it without one', async () => {
       const { plugins } = createWrapper();
       const withCard = mount(ReplyComposer, {
-        props: {
-          cardId: 'c-1',
+        props: { target: cardTarget('c-1', {
           card: {
             id: 'c-1',
             source: 'mattermost',
@@ -699,7 +718,7 @@ describe('ReplyComposer', () => {
             channel_type: 'O',
             channel_display_name: 'Algemeen',
           } as unknown as import('../../types/api').CardContent,
-        },
+        }) },
         global: { plugins },
       });
       expect(withCard.findComponent(SendButton).props('channelTarget')).toEqual({
@@ -710,14 +729,13 @@ describe('ReplyComposer', () => {
       // Without the content the card's own slug still names the channel, so
       // the option never goes unlabelled while the query is in flight.
       const loading = mount(ReplyComposer, {
-        props: {
-          cardId: 'c-1b',
+        props: { target: cardTarget('c-1b', {
           card: {
             id: 'c-1b',
             source: 'mattermost',
             source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: 'algemeen' },
           } as unknown as import('../../types/api').Card,
-        },
+        }) },
         global: { plugins },
       });
       expect(loading.findComponent(SendButton).props('channelTarget')).toEqual({
@@ -726,7 +744,7 @@ describe('ReplyComposer', () => {
       });
 
       const withoutCard = mount(ReplyComposer, {
-        props: { cardId: 'c-2' },
+        props: { target: cardTarget('c-2') },
         global: { plugins },
       });
       expect(withoutCard.findComponent(SendButton).props('channelTarget')).toBe(null);
@@ -735,11 +753,10 @@ describe('ReplyComposer', () => {
     it('disables the channel option for a non-Mattermost card', () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: {
-          cardId: 'c-3',
+        props: { target: cardTarget('c-3', {
           card: { id: 'c-3', source: 'other', source_data: null } as unknown as
             import('../../types/api').Card,
-        },
+        }) },
         global: { plugins },
       });
       expect(wrapper.findComponent(SendButton).props('channelTarget')).toBe(null);
@@ -751,14 +768,13 @@ describe('ReplyComposer', () => {
     it('disables the channel option for a card with a slug but no channel id', () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: {
-          cardId: 'c-4',
+        props: { target: cardTarget('c-4', {
           card: {
             id: 'c-4',
             source: 'mattermost',
             source_data: { channel_id: '', channel_type: 'O', channel_name: 'algemeen' },
           } as unknown as import('../../types/api').Card,
-        },
+        }) },
         global: { plugins },
       });
       expect(wrapper.findComponent(SendButton).props('channelTarget')).toBe(null);
@@ -767,14 +783,13 @@ describe('ReplyComposer', () => {
     it('offers the channel option for a card with an id but no name yet', () => {
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: {
-          cardId: 'c-5',
+        props: { target: cardTarget('c-5', {
           card: {
             id: 'c-5',
             source: 'mattermost',
             source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: '' },
           } as unknown as import('../../types/api').Card,
-        },
+        }) },
         global: { plugins },
       });
       expect(wrapper.findComponent(SendButton).props('channelTarget')).toEqual({
@@ -791,7 +806,7 @@ describe('ReplyComposer', () => {
       replyMutateAsync.mockRejectedValueOnce(new Error('boom'));
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -803,12 +818,10 @@ describe('ReplyComposer', () => {
     });
 
     it('keeps the channel choice after a failed schedule', async () => {
-      createScheduledMutate.mockImplementation((_args, opts) => {
-        (opts as { onError?: (err: unknown) => void })?.onError?.(new Error('boom'));
-      });
+      createScheduledMutateAsync.mockRejectedValueOnce(new Error('boom'));
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await typeIntoEditor(wrapper, 'hallo');
@@ -831,8 +844,7 @@ describe('ReplyComposer', () => {
       });
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: {
-          cardId: 'c-1',
+        props: { target: cardTarget('c-1', {
           card: {
             id: 'c-1',
             source: 'mattermost',
@@ -843,7 +855,7 @@ describe('ReplyComposer', () => {
               channel_display_name: 'Algemeen',
             },
           } as unknown as import('../../types/api').Card,
-        },
+        }) },
         global: { plugins },
       });
       await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
@@ -863,7 +875,7 @@ describe('ReplyComposer', () => {
       });
       const { plugins } = createWrapper();
       const wrapper = mount(ReplyComposer, {
-        props: { cardId: 'c-1' },
+        props: { target: cardTarget('c-1') },
         global: { plugins },
       });
       await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
@@ -885,7 +897,7 @@ describe('ReplyComposer', () => {
       return {
         id: 'c-1',
         source: 'mattermost',
-        track: 'inbox',
+        track: 'todo',
         completed_at: null,
         source_data: { channel_id: 'ch1', channel_type: 'O', channel_name: 'algemeen' },
         ...over,
@@ -895,7 +907,7 @@ describe('ReplyComposer', () => {
     function mountWithCard(card: import('../../types/api').Card | null = mattermostCard()) {
       const { plugins } = createWrapper();
       return mount(ReplyComposer, {
-        props: { cardId: 'c-1', card },
+        props: { target: cardTarget('c-1', { card }) },
         global: { plugins },
       });
     }
@@ -991,9 +1003,8 @@ describe('ReplyComposer', () => {
         markCardDoneOnSend: true,
       });
 
-      expect(createScheduledMutate).toHaveBeenCalledWith(
+      expect(createScheduledMutateAsync).toHaveBeenCalledWith(
         expect.objectContaining({ markCardDoneOnSend: true }),
-        expect.anything(),
       );
     });
 
@@ -1007,9 +1018,6 @@ describe('ReplyComposer', () => {
     });
 
     it('unticks the box after a successful schedule', async () => {
-      createScheduledMutate.mockImplementation((_args, opts) => {
-        (opts as { onSuccess?: () => void })?.onSuccess?.();
-      });
       const wrapper = mountWithCard();
       await typeIntoEditor(wrapper, 'hallo');
       await wrapper.findComponent(SendButton).vm.$emit('update:markDoneOnSend', true);
@@ -1032,9 +1040,7 @@ describe('ReplyComposer', () => {
     });
 
     it('keeps the tick after a failed schedule', async () => {
-      createScheduledMutate.mockImplementation((_args, opts) => {
-        (opts as { onError?: (err: unknown) => void })?.onError?.(new Error('boom'));
-      });
+      createScheduledMutateAsync.mockRejectedValueOnce(new Error('boom'));
       const wrapper = mountWithCard();
       await typeIntoEditor(wrapper, 'hallo');
       await wrapper.findComponent(SendButton).vm.$emit('update:markDoneOnSend', true);

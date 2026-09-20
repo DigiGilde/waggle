@@ -8,6 +8,7 @@ import { VueQueryPlugin } from '@tanstack/vue-query';
 // component; a subpath can define several tags (./menu -> nldd-menu, -item, -divider). nlddImports.test.ts guards it.
 import '@nldd/design-system/activity-indicator';
 import '@nldd/design-system/avatar';
+import '@nldd/design-system/badge';
 import '@nldd/design-system/banner';
 import '@nldd/design-system/box';
 import '@nldd/design-system/button';
@@ -25,6 +26,7 @@ import '@nldd/design-system/icon-button';
 import '@nldd/design-system/inline-dialog';
 import '@nldd/design-system/just-in-time-education';
 import '@nldd/design-system/keyboard-shortcut';
+import '@nldd/design-system/list';
 import '@nldd/design-system/menu';
 import '@nldd/design-system/modal-dialog';
 import '@nldd/design-system/page';
@@ -36,6 +38,7 @@ import '@nldd/design-system/segmented-control';
 import '@nldd/design-system/simple-section';
 import '@nldd/design-system/skip-link';
 import '@nldd/design-system/spacer';
+import '@nldd/design-system/tab-bar';
 import '@nldd/design-system/tag';
 import '@nldd/design-system/text-field';
 import '@nldd/design-system/time-field';
@@ -65,15 +68,17 @@ const routes: RouteRecordRaw[] = [
   { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue'), meta: { title: 'Inloggen' } },
   { path: '/account-verwijderd', name: 'account-deleted', component: () => import('./routes/AccountVerwijderd.vue'), meta: { title: 'Account verwijderd' } },
   { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, title: 'Welkom' } },
-  { path: '/', name: 'inbox', component: () => import('./routes/Inbox.vue'), meta: { requiresAuth: true, title: 'Inbox' } },
+  { path: '/nog-te-doen', name: 'nog-te-doen', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Nog te doen' } },
   { path: '/leeslijst', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Leeslijst' } },
   { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
   { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
   { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true, title: 'Notities' } },
-  // Legacy /bord URLs redirect to focus (route was removed).
-  { path: '/bord', redirect: '/' },
+  // Legacy /bord URLs redirect to the task list (route was removed).
+  { path: '/bord', redirect: '/nog-te-doen' },
   { path: '/instellingen', name: 'settings', component: () => import('./routes/Settings.vue'), meta: { requiresAuth: true, title: 'Instellingen' } },
   { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true, title: 'Voorwaarden' } },
+  { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
+  { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
@@ -81,7 +86,7 @@ const router = createRouter({
   history: createWebHistory(),
   routes,
   // Start every navigation at the top; restore the prior position on
-  // browser back/forward. Without this, scrolling the inbox then opening
+  // browser back/forward. Without this, scrolling the todo list then opening
   // settings leaves you scrolled down.
   scrollBehavior(_to, _from, savedPosition) {
     return savedPosition ?? { top: 0 };
@@ -90,7 +95,8 @@ const router = createRouter({
 
 // Auth guard: redirect to /inloggen if not authenticated;
 // redirect to /welkom if authenticated but terms not yet accepted.
-// /welkom only exists to accept the terms: once accepted it redirects home.
+// /welkom only exists to accept the terms: once accepted it redirects home
+// to the Postvak, which is also where the first-run tour now lives.
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth) return true;
   try {
@@ -100,7 +106,7 @@ router.beforeEach(async (to) => {
     );
     if (!me.authenticated) return { name: 'login' };
     if (!me.terms_accepted && to.name !== 'welkom') return { name: 'welkom' };
-    if (me.terms_accepted && to.name === 'welkom') return { name: 'inbox' };
+    if (me.terms_accepted && to.name === 'welkom') return { name: 'postvak' };
     return true;
   } catch {
     return { name: 'login' };

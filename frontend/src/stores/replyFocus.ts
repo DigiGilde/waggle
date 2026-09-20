@@ -1,5 +1,5 @@
 // One-shot signal so 'r' can ask the card-detail modal to focus its reply
-// editor once it mounts. CardDetailsModal is opened by the route (Inbox,
+// editor once it mounts. CardDetailsModal is opened by the route (NogTeDoen,
 // ReadingList, Notities) via useSelectedCard, not by the card row itself, so
 // there is no direct handle to pass a "focus me" instruction through -
 // same reason useComposer.ts carries a module-level ref instead of a prop.

@@ -32,6 +32,7 @@ import {
 } from '../../lib/nestedTimeline';
 import { centerInScrollport, scrollParent } from '../../lib/scrollport';
 import type { ThreadMessage } from '../../types/api';
+import { cardReactionTarget } from '../composer/reactionTarget';
 import ImageLightbox from './ImageLightbox.vue';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 import MessageItem from './MessageItem.vue';
@@ -246,7 +247,7 @@ const {
 
 // What every row is handed, so the three lists that render one cannot drift.
 const itemProps = computed(() => ({
-  cardId: props.cardId,
+  target: cardReactionTarget(props.cardId),
   accountId: props.accountId,
   mentions: mentions.value,
   currentUser: currentUser.value,
@@ -452,9 +453,9 @@ function afterLoad(
               @open-image="openImage"
             />
 
-            <!-- The thread as one element: the rule down its side is drawn on
-                 this row, and the row that folds its replies away belongs
-                 inside it. -->
+            <!-- The thread as one element: the tinted block is drawn on this
+                 row, and the row that folds its replies away belongs inside
+                 it. -->
             <li
               v-else
               :class="$style.group"
@@ -559,14 +560,19 @@ function afterLoad(
   gap: var(--primitives-space-12);
 }
 
-/* One rule for the whole thread, root included: the group is a real element, so
-   the line is a single border rather than a bar per row. It sits in the panel's
-   own padding, left of every message box - on a box border it would read as the
-   saved message's marker. */
+/* The whole thread, root included, on one tinted ground: the group is a real
+   element, so the block is a single surface rather than a bar per row, and the
+   replies' own indent carries the hierarchy without a rule down its side. */
 .group {
-  border-left: 2px solid var(--semantics-dividers-color);
-  padding-left: var(--primitives-space-6);
-  margin-left: calc(-1 * var(--primitives-space-8));
+  background: var(--semantics-surfaces-tinted-background-color);
+  border-radius: var(--primitives-corner-radius-sm);
+  padding: var(--primitives-space-8);
+}
+
+/* MessageItem paints its own base background, which would hide the block. The
+   saved message keeps its ring, which is what marks it on a tinted ground. */
+.group li {
+  background: transparent;
 }
 
 /* Between the root and the replies it stands for, as its own row. */

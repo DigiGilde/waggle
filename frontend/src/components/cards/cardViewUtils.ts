@@ -27,12 +27,19 @@ export function formatFileSize(bytes: number | null | undefined): string {
 
 /**
  * 2-letter initials for an avatar fallback. "John Doe" -> "JD",
- * "Cher" -> "CH", missing/empty -> "?". Used by CardView + ReadingListRow.
+ * "Cher" -> "CH", missing/empty -> "?".
+ *
+ * `words` picks which two words supply the letters: "Noor de Vries" is "NV"
+ * under 'ends' and "ND" under 'first-two'.
  */
-export function initials(name: string | undefined | null): string {
+export function initials(
+  name: string | undefined | null,
+  words: 'ends' | 'first-two' = 'ends',
+): string {
   if (!name) return '?';
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return ((parts[0][0] ?? '') + (parts[parts.length - 1][0] ?? '')).toUpperCase();
+  const second = words === 'ends' ? parts[parts.length - 1] : parts[1];
+  return ((parts[0][0] ?? '') + (second[0] ?? '')).toUpperCase();
 }

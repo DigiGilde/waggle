@@ -1,4 +1,4 @@
-import { flushPromises, mount, type DOMWrapper } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import ShortcutHelp from './ShortcutHelp.vue';
@@ -21,8 +21,19 @@ afterEach(() => {
 // A row's keys live as the `keys` attribute of one or more nldd-keyboard-shortcut
 // elements (the component keeps them in its shadow DOM, so wrapper.text() cannot
 // see them - see the CSS-module class caveat in the "marks inactive" test).
+/**
+ * The label cell of a row. Matched on its first text node, not on text():
+ * a scope tag ("(alleen kaarten)") or the "(uit)" marker sits in a nested
+ * span, and text() concatenates those without the separating space.
+ */
+function labelCell(wrapper: ReturnType<typeof mount>, label: string) {
+  return wrapper
+    .findAll('span')
+    .find((s) => (s.element.firstChild?.textContent ?? '').trim() === label);
+}
+
 function keysSpanFor(wrapper: ReturnType<typeof mount>, expectedLabelText: string): HTMLElement {
-  const labelSpan = wrapper.findAll('span').find((s) => s.text() === expectedLabelText);
+  const labelSpan = labelCell(wrapper, expectedLabelText);
   expect(labelSpan, `no row found for label text: ${expectedLabelText}`).toBeTruthy();
   return labelSpan!.element.previousElementSibling as HTMLElement;
 }
@@ -110,7 +121,7 @@ describe('ShortcutHelp', () => {
       expect(wrapper.text(), `missing label: ${s.label}`).toContain(s.label);
     }
     // A chord renders its prefix.
-    expect(wrapper.text()).toContain('Naar Leeslijst');
+    expect(wrapper.text()).toContain('Naar leeslijst');
     expect(wrapper.findAll('nldd-keyboard-shortcut').some((el) => el.attributes('keys') === 'g')).toBe(true);
 
     wrapper.unmount();
@@ -125,7 +136,7 @@ describe('ShortcutHelp', () => {
     const wrapper = mount(ShortcutHelp, { attachTo: document.body });
 
     // Alias: down-arrow/j ("either key").
-    const aliasKeys = keysSpanFor(wrapper, 'Volgende kaart');
+    const aliasKeys = keysSpanFor(wrapper, 'Volgende kaart of bericht');
     expect(keysAttrs(aliasKeys)).toEqual(['↓', 'j']);
     expect(seps(aliasKeys)).toEqual(['of']);
 
@@ -134,10 +145,25 @@ describe('ShortcutHelp', () => {
     expect(keysAttrs(comboKeys)).toEqual([`${modifierKey()}+Enter`]);
     expect(seps(comboKeys)).toEqual([]);
 
-    // Chord: g then i ("press in sequence").
-    const chordKeys = keysSpanFor(wrapper, 'Naar Inbox');
-    expect(keysAttrs(chordKeys)).toEqual(['g', 'i']);
+    // Chord: g then p ("press in sequence").
+    const chordKeys = keysSpanFor(wrapper, 'Naar postvak');
+    expect(keysAttrs(chordKeys)).toEqual(['g', 'p']);
     expect(seps(chordKeys)).toEqual(['daarna']);
+
+    wrapper.unmount();
+  });
+
+  // The scope tag sits in a nested span after the label. Its leading space is
+  // interpolated rather than written as text, because the compiler's
+  // whitespace condensing drops a plain one ahead of an interpolation - and
+  // then the row reads "Bubble up plannen(alleen ...)".
+  it('separates a scope tag from its label with a space', () => {
+    useShortcutHelp().open();
+    const wrapper = mount(ShortcutHelp, { attachTo: document.body });
+
+    const cell = labelCell(wrapper, 'Bubble up plannen');
+    expect(cell).toBeTruthy();
+    expect(cell!.element.textContent).toBe('Bubble up plannen (alleen Nog te doen en Leeslijst)');
 
     wrapper.unmount();
   });
@@ -171,8 +197,8 @@ describe('ShortcutHelp', () => {
     useShortcutHelp().open();
     const wrapper = mount(ShortcutHelp, { attachTo: document.body });
 
-    const deadLabel = wrapper.findAll('span').find((s) => s.text() === 'Voltooien / als gelezen markeren (uit)');
-    const aliveLabel = wrapper.findAll('span').find((s) => s.text() === 'Kaart openen');
+    const deadLabel = labelCell(wrapper, 'Voltooien / als gelezen markeren');
+    const aliveLabel = labelCell(wrapper, 'Kaart openen, of een rij in- en uitklappen');
     expect(deadLabel).toBeTruthy();
     expect(aliveLabel).toBeTruthy();
     const extra = deadLabel!.classes().filter((c) => !aliveLabel!.classes().includes(c));
@@ -186,8 +212,8 @@ describe('ShortcutHelp', () => {
     useShortcutHelp().open();
     const wrapper = mount(ShortcutHelp, { attachTo: document.body });
 
-    for (const label of ['Kaart openen', 'Kaart omhoog verplaatsen', 'Bericht verzenden']) {
-      const labelSpan = wrapper.findAll('span').find((s) => s.text() === label) as DOMWrapper<Element>;
+    for (const label of ['Kaart openen, of een rij in- en uitklappen', 'Kaart omhoog verplaatsen', 'Bericht verzenden']) {
+      const labelSpan = labelCell(wrapper, label);
       expect(labelSpan, `row for "${label}"`).toBeTruthy();
     }
 
@@ -203,7 +229,7 @@ describe('ShortcutHelp', () => {
     const wrapper = mount(ShortcutHelp, { attachTo: document.body });
 
     // Label stays alive: pressing the row is still possible via the arrow.
-    const label = wrapper.findAll('span').find((s) => s.text() === 'Volgende kaart');
+    const label = labelCell(wrapper, 'Volgende kaart of bericht');
     expect(label, 'label for "Volgende kaart" should not carry (uit)').toBeTruthy();
 
     // Only the 'j' badge is marked dead, not '↓'.
@@ -257,23 +283,27 @@ describe('ShortcutHelp', () => {
     { label: 'Deze sneltoetsen tonen', rowDead: true, deadGroups: [] },
     { label: 'Laatste statuswijziging ongedaan maken', rowDead: true, deadGroups: [] },
     { label: 'Sluiten', rowDead: false, deadGroups: [] },
-    { label: 'Naar Inbox', rowDead: true, deadGroups: [] },
-    { label: 'Naar Leeslijst', rowDead: true, deadGroups: [] },
-    { label: 'Naar Concepten', rowDead: true, deadGroups: [] },
-    { label: 'Naar Uitgaande post', rowDead: true, deadGroups: [] },
-    { label: 'Naar Notities', rowDead: true, deadGroups: [] },
-    { label: 'Naar Instellingen', rowDead: true, deadGroups: [] },
+    { label: 'Naar postvak', rowDead: true, deadGroups: [] },
+    { label: 'Naar nog te doen', rowDead: true, deadGroups: [] },
+    { label: 'Naar meelezen', rowDead: true, deadGroups: [] },
+    { label: 'Naar leeslijst', rowDead: true, deadGroups: [] },
+    { label: 'Naar concepten', rowDead: true, deadGroups: [] },
+    { label: 'Naar uitgaande post', rowDead: true, deadGroups: [] },
+    { label: 'Naar notities', rowDead: true, deadGroups: [] },
+    { label: 'Naar instellingen', rowDead: true, deadGroups: [] },
     { label: 'Openen in Mattermost', rowDead: true, deadGroups: [] },
     { label: 'Voltooien / als gelezen markeren', rowDead: true, deadGroups: [] },
     { label: 'Naar doe nu / nog te lezen', rowDead: true, deadGroups: [] },
     { label: 'Naar backlog', rowDead: true, deadGroups: [] },
     { label: 'Bubble up plannen', rowDead: true, deadGroups: [] },
     { label: 'Verplaats naar andere lijst', rowDead: true, deadGroups: [] },
-    { label: 'Beantwoorden', rowDead: true, deadGroups: [] },
-    { label: 'Volgende kaart', rowDead: false, deadGroups: [1] }, // ↓ alive, j dead
-    { label: 'Vorige kaart', rowDead: false, deadGroups: [1] }, // ↑ alive, k dead
-    { label: 'Eerste/laatste kaart van de sectie', rowDead: false, deadGroups: [] },
-    { label: 'Kaart openen', rowDead: false, deadGroups: [] },
+    { label: 'Beantwoorden (kaart of bericht)', rowDead: true, deadGroups: [] },
+    { label: 'Volgende kaart of bericht', rowDead: false, deadGroups: [1] }, // ↓ alive, j dead
+    { label: 'Vorige kaart of bericht', rowDead: false, deadGroups: [1] }, // ↑ alive, k dead
+    { label: 'Eerste/laatste van de sectie', rowDead: false, deadGroups: [] },
+    { label: 'Meteen naar het eerste bericht van een rij', rowDead: false, deadGroups: [] },
+    { label: 'Terug naar de rij zelf', rowDead: false, deadGroups: [] },
+    { label: 'Kaart openen, of een rij in- en uitklappen', rowDead: false, deadGroups: [] },
     { label: 'Kaart omhoog verplaatsen', rowDead: false, deadGroups: [1] }, // Alt+↑ alive, Alt+k dead
     { label: 'Kaart omlaag verplaatsen', rowDead: false, deadGroups: [1] }, // Alt+↓ alive, Alt+j dead
     { label: 'Volgende kaart (blijft open)', rowDead: true, deadGroups: [] },

@@ -8,7 +8,7 @@ const accountsRef = ref<{ accounts: AccountStatusResponse[] } | undefined>(undef
 const meRef = ref<
   { authenticated: boolean; dry_run?: boolean; terms_accepted?: boolean } | undefined
 >(undefined);
-const routePath = ref<string>('/');
+const routePath = ref<string>('/nog-te-doen');
 
 vi.mock('../api/hooks', () => ({
   useAccounts: () => ({
@@ -54,7 +54,7 @@ describe('MmStatusBanner', () => {
   beforeEach(() => {
     accountsRef.value = undefined;
     meRef.value = { authenticated: true };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
   });
 
   afterEach(() => {
@@ -72,9 +72,9 @@ describe('MmStatusBanner', () => {
     expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
 
-  it('renders expired-message on Focus when MM status is "expired"', () => {
+  it('renders expired-message on Nog te doen when MM status is "expired"', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banner = wrapper.find('[role="status"]');
     expect(banner.exists()).toBe(true);
@@ -110,7 +110,7 @@ describe('MmStatusBanner', () => {
     // authenticated, terms accepted, zero connected Mattermost servers.
     meRef.value = { authenticated: true, terms_accepted: true };
     accountsRef.value = { accounts: [] };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banner = wrapper.find('[role="status"]');
     expect(banner.exists()).toBe(true);
@@ -121,7 +121,7 @@ describe('MmStatusBanner', () => {
   it('hides the no-server banner while terms are not yet accepted', () => {
     meRef.value = { authenticated: true, terms_accepted: false };
     accountsRef.value = { accounts: [] };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     expect(wrapper.find('[role="status"]').exists()).toBe(false);
   });
@@ -143,7 +143,7 @@ describe('MmStatusBanner', () => {
         mkAccount({ id: 'a2', label: 'Privé', status: 'expired' }),
       ],
     };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banner = wrapper.find('[role="status"]');
     expect(banner.exists()).toBe(true);
@@ -153,7 +153,7 @@ describe('MmStatusBanner', () => {
 
   it('keeps the single-server wording when only one server is connected', () => {
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banner = wrapper.find('[role="status"]');
     expect(banner.text()).toMatch(/verlopen/i);
@@ -163,7 +163,7 @@ describe('MmStatusBanner', () => {
   it('renders both banners stacked when DRY_RUN and MM status both apply', () => {
     meRef.value = { authenticated: true, dry_run: true };
     accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };
-    routePath.value = '/';
+    routePath.value = '/nog-te-doen';
     const wrapper = mount(MmStatusBanner);
     const banners = wrapper.findAll('[role="status"]');
     expect(banners).toHaveLength(2);

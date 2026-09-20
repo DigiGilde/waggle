@@ -2,10 +2,17 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import SendButton from './SendButton.vue';
+import { SCHEDULE_ONLY } from './replyTarget';
+
+const CARD_OPTIONS = {
+  destination: true,
+  abortOnThreadChange: true,
+  completion: 'voltooid',
+} as const;
 
 function mountButton(props: Record<string, unknown> = {}) {
   return mount(SendButton, {
-    props: { onSend: vi.fn(), onSchedule: vi.fn(), ...props },
+    props: { onSend: vi.fn(), onSchedule: vi.fn(), options: CARD_OPTIONS, ...props },
     attachTo: document.body,
   });
 }
@@ -70,13 +77,13 @@ describe('SendButton', () => {
   });
 
   it('opens the panel without a destination block for a new message', async () => {
-    const w = mountButton({ newMessage: true });
+    const w = mountButton({ options: SCHEDULE_ONLY });
     await w.find('button[aria-haspopup="dialog"]').trigger('click');
     expect(dialogLabels()).toEqual(['Plannen']);
   });
 
   it('keeps the primary label unchanged for a new message', () => {
-    const w = mountButton({ newMessage: true, destination: 'channel' });
+    const w = mountButton({ options: SCHEDULE_ONLY, destination: 'channel' });
     expect(w.text()).toContain('Verzend');
     expect(w.text()).not.toContain('Verzend in kanaal');
   });

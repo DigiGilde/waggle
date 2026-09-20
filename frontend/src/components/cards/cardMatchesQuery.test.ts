@@ -9,7 +9,7 @@ function makeCard(overrides: Partial<Card> = {}): Card {
     account_id: null,
     source: 'mattermost',
     source_id: 'post-1',
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: null,
     completed_at: null,

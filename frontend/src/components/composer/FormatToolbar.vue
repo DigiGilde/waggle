@@ -22,6 +22,7 @@ import {
   PRIMARY_FORMAT_ITEMS,
   type BlockLevel,
 } from './composerCommands';
+import { menuItemValue } from '../../lib/nlddMenu';
 import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
 
 /** FORMAT_ITEMS keys -> the keys the editor reports in its state.active. */
@@ -160,13 +161,13 @@ function onFormat(key: string): void {
 // is why neither handler below hides anything.
 
 function onHeadingSelect(e: Event): void {
-  const value = (e.target as HTMLElement | null)?.getAttribute('value');
-  if (value === null || value === undefined) return;
+  const value = menuItemValue(e);
+  if (value === null) return;
   props.editor?.setHeading(Number(value) as BlockLevel);
 }
 
 function onMoreSelect(e: Event): void {
-  const value = (e.target as HTMLElement | null)?.getAttribute('value');
+  const value = menuItemValue(e);
   if (!value) return;
   if (value === 'todo') {
     toggleTodo();
@@ -188,7 +189,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    :class="$style.toolbar"
+    :class="[$style.toolbar, notesMarks ? $style.vNotes : $style.vPlain]"
     role="toolbar"
     aria-label="Opmaak"
   >
@@ -484,25 +485,58 @@ onBeforeUnmount(() => {
 
 /* The widths below are the space the toolbar itself has (container =
    .composer-toolbar-slot in base.css), not the footer's: the send button is
-   already subtracted. */
+   already subtracted.
+
+   Each number is the measured width the inline set needs plus a few px, so a
+   group leaves before its last button can wrap. Measured in Chromium:
+
+     set                        .vPlain   .vNotes
+     everything                   610px     644px
+     minus insert                 534px     602px
+     minus insert + block         283px     350px
+     minus insert + block + marks 217px     217px
+
+   Two scales because the notes editor swaps the paperclip for underline and
+   highlight, which puts it ~35px wider at every step. Keeping one scale would
+   collapse the block group of a reply composer 70px early - visible as a wide
+   toolbar holding three buttons.
+
+   Selectors are variant-scoped (specificity 0,2,0) so they beat the generic
+   rules above regardless of source order. */
 
 /* Step 1: insert group -> menu */
-@container composer (max-width: 576px) {
-  .iInsert { display: none; }
-  .mInsert { display: block; }
-  .moreWrap { display: inline-flex; align-items: center; }
+@container composer (max-width: 616px) {
+  .vPlain .iInsert { display: none; }
+  .vPlain .mInsert { display: block; }
+  .vPlain .moreWrap { display: inline-flex; align-items: center; }
 }
+@container composer (max-width: 652px) {
+  .vNotes .iInsert { display: none; }
+  .vNotes .mInsert { display: block; }
+  .vNotes .moreWrap { display: inline-flex; align-items: center; }
+}
+
 /* Step 2: + block group -> menu */
-@container composer (max-width: 456px) {
-  .iBlock { display: none; }
-  .mBlock,
-  .dInsert { display: block; }
-  .moreWrap { display: inline-flex; align-items: center; }
+@container composer (max-width: 544px) {
+  .vPlain .iBlock { display: none; }
+  .vPlain .mBlock,
+  .vPlain .dInsert { display: block; }
 }
+@container composer (max-width: 612px) {
+  .vNotes .iBlock { display: none; }
+  .vNotes .mBlock,
+  .vNotes .dInsert { display: block; }
+}
+
 /* Step 3: + extra marks -> menu (only Paragraaf, vet, cursief stay inline) */
-@container composer (max-width: 336px) {
-  .iMarks { display: none; }
-  .mMarks,
-  .dBlock { display: block; }
+@container composer (max-width: 296px) {
+  .vPlain .iMarks { display: none; }
+  .vPlain .mMarks,
+  .vPlain .dBlock { display: block; }
+}
+@container composer (max-width: 364px) {
+  .vNotes .iMarks { display: none; }
+  .vNotes .mMarks,
+  .vNotes .dBlock { display: block; }
 }
 </style>

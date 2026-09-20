@@ -19,7 +19,7 @@ import { PANEL_ICON } from '../../lib/cardIcons';
 import { channelTargetFromContent, channelTargetParts } from '../../lib/channelLabel';
 import { isEditableTarget } from '../../lib/editableTarget';
 import { renderSafeMarkdown } from '../../lib/markdown';
-import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
+import { mmAvatarUrl, mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { shortcutsEnabled } from '../../lib/shortcuts';
 import { undoLatest } from '../../lib/statusToast';
 import { consumeReplyFocus } from '../../stores/replyFocus';
@@ -33,7 +33,9 @@ import Modal from '../Modal.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import NotesEditor from './NotesEditor.vue';
 import ReactionBar from '../composer/ReactionBar.vue';
+import { cardReactionTarget } from '../composer/reactionTarget';
 import ReplyComposer from '../composer/ReplyComposer.vue';
+import { cardReplyTarget } from '../composer/replyTarget';
 import CardActions from './CardActions.vue';
 import ChannelContextView from './ChannelContextView.vue';
 import Hint from '../hints/Hint.vue';
@@ -43,7 +45,7 @@ import MentionProfilePopover from './MentionProfilePopover.vue';
 const props = defineProps<{
   card: Card;
   onClose: () => void;
-  /** Steps 4-7 of the inbox tour live in here. Absent outside the tour. */
+  /** Steps 4-7 of the todo tour live in here. Absent outside the tour. */
   tourStep?: number;
 }>();
 
@@ -153,6 +155,18 @@ const serverBadge = useAccountBadge(() => props.card);
 const contentLookup = useCardsContent(computed(() => [props.card.id]));
 const content = computed(() => contentLookup.value.content(props.card.id));
 const contentMissing = computed(() => contentLookup.value.isMissing(props.card.id));
+
+// What the reply composer answers. Rebuilt per card, and the composer is keyed
+// on the same id so it picks the new one up.
+const replyTarget = computed(() =>
+  cardReplyTarget({
+    cardId: props.card.id,
+    card: () => props.card,
+    cardContent: () => content.value,
+    track: props.card.track,
+    accountId: props.card.account_id,
+  }),
+);
 const bodyPlaceholder = computed(() => cardBodyPlaceholder(contentLookup.value));
 
 // The header is a breadcrumb, not a title, so the dialog needs a name of its own:
@@ -369,7 +383,7 @@ watch(
         <nldd-avatar
           size="24"
           :src="content.author_id && card.account_id
-            ? `/api/mm/avatar/${content.author_id}?v=${content.author_avatar_version ?? ''}&account_id=${card.account_id}`
+            ? mmAvatarUrl(content.author_id, card.account_id, content.author_avatar_version)
             : undefined"
           :name="authorName"
           :initials="initials(authorName)"
@@ -438,7 +452,7 @@ watch(
 
         <div :class="$style.reactionBarWrap">
           <ReactionBar
-            :card-id="card.id"
+            :target="cardReactionTarget(card.id)"
             :post-id="card.source_id"
             :reactions="savedPostReactions"
             :account-id="card.account_id"
@@ -546,11 +560,7 @@ watch(
           <ReplyComposer
             :key="card.id"
             ref="replyComposerRef"
-            :card="card"
-            :card-content="content"
-            :card-id="card.id"
-            :card-track="card.track"
-            :account-id="card.account_id"
+            :target="replyTarget"
             :disabled="demo"
             :hint-active="tourStepInDialog === 7"
             hint-text="Nu of later versturen"

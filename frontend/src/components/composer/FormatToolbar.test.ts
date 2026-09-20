@@ -119,6 +119,18 @@ describe('FormatToolbar', () => {
   // In the browser the element is upgraded and takes the property path
   // (measured: attribute null, property false) - so this asserts the binding,
   // not the rendered state.
+  // The two breakpoint scales in the stylesheet hang off this class; the widths
+  // themselves need real layout and are covered in composer-toolbar-overflow.spec.ts.
+  it('marks the toolbar with the variant its overflow breakpoints key on', () => {
+    const plain = mount(FormatToolbar, { props: { editor: fakeEditor() } });
+    const notes = mount(FormatToolbar, { props: { editor: fakeEditor(), notesMarks: true } });
+    const cls = (w: ReturnType<typeof mount>) =>
+      w.get('[role="toolbar"]').classes().filter((c) => /vPlain|vNotes/.test(c));
+    expect(cls(plain)).toHaveLength(1);
+    expect(cls(notes)).toHaveLength(1);
+    expect(cls(plain)).not.toEqual(cls(notes));
+  });
+
   it('disables the editor-driven buttons until the element is up', () => {
     const w = mount(FormatToolbar, { props: { editor: null, onAttach: () => {} } });
     expect(buttons(w, 'fmt-bold')[0].attributes('disabled')).toBe('true');

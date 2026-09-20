@@ -15,7 +15,7 @@ function makeRouter() {
   return createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', name: 'inbox', component: Blank },
+      { path: '/nog-te-doen', name: 'nog-te-doen', component: Blank },
       { path: '/leeslijst', name: 'reading-list', component: Blank },
     ],
   });

@@ -52,7 +52,7 @@ describe('ReactionBar', () => {
 
   it('renders existing reactions with counts', () => {
     const wrapper = mountBar({
-      cardId: 'c-1',
+      target: { kind: 'card', cardId: 'c-1' } as const,
       postId: 'p-1',
       reactions: [
         { emoji: 'thumbsup', count: 2, mine: false },
@@ -70,7 +70,7 @@ describe('ReactionBar', () => {
       json: async () => ({ emoji: 'thumbsup', count: 3, mine: true }),
     });
     const wrapper = mountBar({
-      cardId: 'c-1',
+      target: { kind: 'card', cardId: 'c-1' } as const,
       postId: 'p-1',
       reactions: [
         { emoji: 'thumbsup', count: 2, mine: false },
@@ -91,7 +91,7 @@ describe('ReactionBar', () => {
       json: async () => ({ emoji: 'thumbsup', count: 3, mine: true }),
     });
     const wrapper = mountBar({
-      cardId: 'c-1',
+      target: { kind: 'card', cardId: 'c-1' } as const,
       postId: 'p-1',
       reactions: [{ emoji: 'thumbsup', count: 2, mine: false }],
     });
@@ -103,7 +103,7 @@ describe('ReactionBar', () => {
   it('click on mine badge decrements + calls DELETE', async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, status: 204 });
     const wrapper = mountBar({
-      cardId: 'c-1',
+      target: { kind: 'card', cardId: 'c-1' } as const,
       postId: 'p-1',
       reactions: [{ emoji: 'thumbsup', count: 1, mine: true }],
     });
@@ -125,7 +125,7 @@ describe('ReactionBar', () => {
       json: async () => ({ detail: 'boom' }),
     });
     const wrapper = mountBar({
-      cardId: 'c-1',
+      target: { kind: 'card', cardId: 'c-1' } as const,
       postId: 'p-1',
       reactions: [{ emoji: 'thumbsup', count: 2, mine: false }],
     });
@@ -138,7 +138,7 @@ describe('ReactionBar', () => {
   });
 
   const withReactors = {
-    cardId: 'c-1',
+    target: { kind: 'card', cardId: 'c-1' } as const,
     postId: 'p-1',
     accountId: 'acc-1',
     reactions: [
@@ -205,7 +205,7 @@ describe('ReactionBar', () => {
 
   it('does not open a popover when the group has no reactors', async () => {
     const wrapper = mountBar({
-      cardId: 'c-1',
+      target: { kind: 'card', cardId: 'c-1' } as const,
       postId: 'p-1',
       reactions: [{ emoji: 'tada', count: 1, mine: false }],
     });
@@ -217,7 +217,7 @@ describe('ReactionBar', () => {
 
   it('renders a custom emoji reaction as an <img> to the proxy', () => {
     const wrapper = mountBar({
-      cardId: 'c-1', postId: 'p-1', accountId: 'acc-1',
+      target: { kind: 'card', cardId: 'c-1' } as const, postId: 'p-1', accountId: 'acc-1',
       reactions: [{ emoji: 'partyparrot', count: 2, mine: false, reactors: [] }],
     });
     const img = wrapper.find('img');
@@ -228,7 +228,7 @@ describe('ReactionBar', () => {
 
   it('falls back to :name: text when the custom emoji image errors', async () => {
     const wrapper = mountBar({
-      cardId: 'c-1', postId: 'p-1', accountId: 'acc-1',
+      target: { kind: 'card', cardId: 'c-1' } as const, postId: 'p-1', accountId: 'acc-1',
       reactions: [{ emoji: 'partyparrot', count: 1, mine: false, reactors: [] }],
     });
     await wrapper.find('img').trigger('error');
@@ -238,7 +238,7 @@ describe('ReactionBar', () => {
 
   it('still renders a standard emoji as a glyph (no img)', () => {
     const wrapper = mountBar({
-      cardId: 'c-1', postId: 'p-1', accountId: 'acc-1',
+      target: { kind: 'card', cardId: 'c-1' } as const, postId: 'p-1', accountId: 'acc-1',
       reactions: [{ emoji: 'thumbsup', count: 1, mine: false, reactors: [] }],
     });
     expect(wrapper.find('img').exists()).toBe(false);

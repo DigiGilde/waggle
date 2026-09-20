@@ -249,7 +249,7 @@ export interface paths {
         };
         /**
          * List Cards
-         * @description The inbox: cards on the `inbox` track, ordered by `position`.
+         * @description Cards on the `todo` track, ordered by `position`.
          *
          *     Without `stage` that is every unfinished card plus the fifty most recently
          *     completed ones. `stage` narrows to one column: `nieuw` (not looked at yet),
@@ -266,6 +266,44 @@ export interface paths {
         get: operations["list_cards_api_cards_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cards/from-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Promote Post To Card
+         * @description Promote an unread Mattermost message onto "Nog te doen" or the leeslijst.
+         *
+         *     `track=todo` needs a `stage` (`doe-nu` or `backlog`); `track=reading_list`
+         *     takes none. `bubble_up_at` is optional, task-list only, and must be in the
+         *     future - the card hides until then and surfaces at `doe-nu` after. The
+         *     message is saved in Mattermost as part of this, because an active card
+         *     that is not in your saved list is auto-completed by the next sync run.
+         *
+         *     A message that already has a card reuses that card and puts it where you
+         *     just asked for, including when it was finished - `created` is false and
+         *     `card.id` names it, so the UI can say the message was already somewhere.
+         *     A revival answers 200; a fresh card answers 201.
+         *
+         *     400 when the post is not in the named channel, 401 when the linked token no
+         *     longer works, 404 when the account is not yours or you are not in that
+         *     channel, 422 on an id that is not a Mattermost id, a track and stage that
+         *     do not go together, or a `bubble_up_at` that is not in the future, 503
+         *     while the server runs with `WAGGLE_DRY_RUN=1`.
+         *     Rate limit: 30/minute.
+         */
+        post: operations["promote_post_to_card_api_cards_from_post_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -325,7 +363,7 @@ export interface paths {
          *     That distinction is the whole point of this route: `completed_at: null`
          *     reopens a card, while omitting it leaves it finished.
          *
-         *     `track` moves the card between the inbox and the reading list, and
+         *     `track` moves the card between todo and the reading list, and
          *     `position` orders it within its column. Positions are integers spaced 100
          *     apart; to drop a card between two others send the midpoint, and the server
          *     renumbers the column when the gaps run out.
@@ -599,7 +637,7 @@ export interface paths {
          *
          *     400 on a time in the past, an empty message or a ref that is not yours;
          *     404 when the card is not yours; 409 with `destination=channel` on a card
-         *     whose channel is unknown. Rate limit: 30/hour.
+         *     whose channel is unknown. Rate limit: 120/hour.
          */
         post: operations["create_scheduled_post_api_cards__card_id__scheduled_posts_post"];
         delete?: never;
@@ -1133,6 +1171,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/reactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Postvak Reaction
+         * @description React to an unread Mattermost message with an emoji.
+         *
+         *     Account-scoped, so no card is needed and none is made: reacting is the
+         *     cheap acknowledgement, and it leaves nothing behind in Waggle. The reaction
+         *     is recorded as your own Mattermost user.
+         *
+         *     The response only confirms the write arrived; it carries no count. Re-read
+         *     the row's messages for the new totals.
+         *
+         *     400 when the post is not in this channel, 401 when the linked token no
+         *     longer works, 404 when the account is not yours or you are not in this
+         *     channel, 422 on an id or emoji name that is not shaped like one, 502 when
+         *     Mattermost cannot be reached, 503 while the server runs with
+         *     `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+         */
+        post: operations["add_postvak_reaction_api_mm_reactions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/reactions/{post_id}/{emoji}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Postvak Reaction
+         * @description Take back one of your own reactions. 204, no body.
+         *
+         *     Same checks as adding one. Mattermost only ever removes a reaction of the
+         *     calling user, so this cannot clear somebody else's.
+         *
+         *     Rate limit: 60/minute.
+         */
+        delete: operations["remove_postvak_reaction_api_mm_reactions__post_id___emoji__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/reply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Postvak Reply
+         * @description Reply to an unread Mattermost message, right now.
+         *
+         *     Sent under your own Mattermost token, into the thread of the message named by
+         *     `post_id` - a message that is not itself a reply starts its own thread.
+         *     Nothing is saved in Mattermost and no card is created: the reply is recorded
+         *     as a sent row in Uitgaande post, and `outgoing_id` names it. `file_refs` are
+         *     refs from `POST /api/outgoing-files`, uploaded as part of the send.
+         *
+         *     Answers the new post's id, its channel, the thread root it landed in and the
+         *     moment it was created, in milliseconds.
+         *
+         *     400 for an empty message, a post that is not in this channel or a ref that is
+         *     not yours; 401 when the linked token no longer works; 403 until the terms are
+         *     accepted; 404 when the account is not yours or you are not in this channel;
+         *     422 on an id that is not a Mattermost id; 503 while the server runs with
+         *     `WAGGLE_DRY_RUN=1`. Rate limit: 30/minute.
+         */
+        post: operations["create_postvak_reply_api_mm_reply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/reply/scheduled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Schedule Postvak Reply
+         * @description Queue a reply to an unread Mattermost message for later.
+         *
+         *     The thread is resolved and stored now, because at fire time there is no card
+         *     to resolve it from. The channel is checked against Mattermost now too, so a
+         *     channel you cannot post in fails here rather than in hours.
+         *
+         *     With `abort_on_thread_change` that same thread is snapshotted now and the
+         *     send is abandoned if the conversation moved on - a new or edited reply, or an
+         *     edit of the message being answered. Best effort: a snapshot that fails leaves
+         *     the reply scheduled without the guard.
+         *
+         *     400 on an empty message, a post that is not in this channel, a time in the
+         *     past or a ref that is not yours; 401 when the linked token no longer works;
+         *     403 until the terms are accepted; 404 when the account is not yours or you
+         *     are not in this channel; 422 on an id that is not a Mattermost id.
+         *     Rate limit: 120/hour.
+         */
+        post: operations["schedule_postvak_reply_api_mm_reply_scheduled_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/targets": {
         parameters: {
             query?: never;
@@ -1155,6 +1321,43 @@ export interface paths {
          *     Rate limit: 60/minute.
          */
         get: operations["mm_targets_api_mm_targets_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/team-image/{team_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Team Image
+         * @description A Mattermost team's icon, fetched with the stored token.
+         *
+         *     Same shape as the avatar route, one upstream path along: `account_id` says
+         *     which linked server to ask, and the bytes come back with a private one-day
+         *     cache. The team is checked against the caller's own memberships first, the
+         *     way the triage endpoint checks a team scope - a team icon is not public.
+         *
+         *     Unlike a user, a team without an icon gets no generated image from
+         *     Mattermost: the upstream answers 404 and so does this. That is the normal
+         *     case rather than an error, and it has to stay an error *status* - a
+         *     placeholder image would load, and `nldd-avatar` only falls back to initials
+         *     when its `src` fails.
+         *
+         *     401 when the linked token no longer works, 404 when you are not in the team
+         *     or it has no icon, 422 on an id that is not a Mattermost id, 502 when
+         *     Mattermost fails or answers with something that is not an image.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_team_image_api_mm_team_image__team_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1190,6 +1393,250 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Unread
+         * @description Everything unread on one linked server, as one row per channel.
+         *
+         *     A row carries its counts, its mention count, whether it is muted, the
+         *     priority seeded from the Mattermost sidebar plus where that came from, and
+         *     the ids of the threads inside it that still have unread replies. Its count
+         *     is the channel's own unread plus those threads', because the reader sees one
+         *     stream. A muted channel keeps only its mentions, which is what Mattermost
+         *     itself shows. `threads` is empty when Collapsed Reply Threads is off for
+         *     this user - with it off, replies are already inside the channel counts.
+         *
+         *     Nothing here moves a read cursor. 401 when the linked token no longer works,
+         *     404 when the account is not yours, 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_unread_api_mm_unread_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/channels/{channel_id}/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Unread Channel Posts
+         * @description The unread messages of one channel, and only those by default.
+         *
+         *     The Postvak promises unread messages, so `limit_before` defaults to 0 and
+         *     read context is opt-in through "Toon eerdere berichten". `has_earlier` says
+         *     whether Mattermost has anything before the oldest message returned.
+         *     `unread_post_ids` names the messages that are really unread; everything else
+         *     in `messages` is context. Mattermost's unread endpoint answers with the most
+         *     recent page of read history when there is nothing unread, so with a count of
+         *     zero it is not called at all and the window comes back empty.
+         *
+         *     Shaped exactly like the thread and channel-context endpoints, so one client
+         *     component renders all three. 401 when the linked token no longer works, 404
+         *     when the account is not yours or you are not in this channel, 422 on an id
+         *     that is not a Mattermost id, 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_unread_channel_posts_api_mm_unread_channels__channel_id__posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/channels/{channel_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mm Unread Channel Read
+         * @description Move this channel's read cursor to the oldest post you have not seen.
+         *
+         *     `post_id` becomes the first unread post, so it names the message just past
+         *     the last one you read, not the last one itself. Bounded on purpose: the
+         *     cursor lands on that post, not on the server's clock, so a mention that
+         *     arrived while you were reading survives. The previous cursor comes back,
+         *     which is what an undo needs.
+         *
+         *     400 when the post is not in this channel, 401 when the linked token no
+         *     longer works, 404 when the account is not yours or you are not in this
+         *     channel, 422 on an id that is not a Mattermost id, 502 when Mattermost
+         *     cannot be reached.
+         *
+         *     Rate limit: 30/minute.
+         */
+        post: operations["mm_unread_channel_read_api_mm_unread_channels__channel_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/channels/{channel_id}/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mm Unread Channel Read All
+         * @description Mark the whole channel read, unbounded - the primitive `/read` exists to
+         *     avoid. It moves the cursor to Mattermost's clock, not to a post the caller
+         *     named, so it can silently swallow a mention that arrives mid-call.
+         *
+         *     Correct for exactly two callers: the "everything already loaded has been
+         *     seen" case, after re-verifying against Mattermost, and the user's explicit
+         *     mark-all-read action. Never a fallback for a caller that cannot name a
+         *     post - that is a caller-side decision, not something this endpoint should
+         *     paper over.
+         *
+         *     401 when the linked token no longer works, 404 when the account is not
+         *     yours or you are not in this channel, 422 on an id that is not a
+         *     Mattermost id, 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 30/minute.
+         */
+        post: operations["mm_unread_channel_read_all_api_mm_unread_channels__channel_id__read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/threads/{thread_id}/posts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Unread Thread Posts
+         * @description One thread's posts, with its unread replies named.
+         *
+         *     `channel_id` is the channel the thread lives in, as the listing gives it:
+         *     it is what makes the membership check possible before the thread is fetched,
+         *     and a thread from another channel is refused with 400.
+         *
+         *     The split is computed against the thread's own read cursor with Collapsed
+         *     Reply Threads on, and against the channel's otherwise.
+         *
+         *     401 when the linked token no longer works, 404 when the account is not yours
+         *     or you are not in that channel, 422 on an id that is not a Mattermost id,
+         *     502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 120/minute - a row spends one request per thread when it expands.
+         */
+        get: operations["mm_unread_thread_posts_api_mm_unread_threads__thread_id__posts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/threads/{thread_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mm Unread Thread Read
+         * @description Move a thread's read cursor to the timestamp of the newest reply you saw.
+         *
+         *     The same bounded write as the channel one, and it answers with the cursor's
+         *     previous position for undo. `channel_id` names the thread's channel, checked
+         *     against your memberships first and then against the thread itself.
+         *
+         *     400 when the thread is not in that channel or the account is in no team
+         *     (Mattermost scopes thread reads by team), 401 when the linked token no longer
+         *     works, 404 when the account is not yours or you are not in that channel, 422
+         *     on an id that is not a Mattermost id, 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 30/minute.
+         */
+        post: operations["mm_unread_thread_read_api_mm_unread_threads__thread_id__read_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mm Unread Set Triage
+         * @description Put a channel in the Postvak or in Meelezen yourself.
+         *
+         *     The Postvak seeds that split from your Mattermost sidebar; this is how you
+         *     disagree with it. The rule outranks the seed from here on, so reorganising
+         *     the sidebar no longer moves this channel - `DELETE` hands it back.
+         *
+         *     `scope` is `channel` today. `team` is accepted and stored, and resolution
+         *     already reads it, but nothing in the app writes one yet.
+         *
+         *     401 when the linked token no longer works, 404 when the account is not
+         *     yours or you are not in that channel or team, 422 on an id that is not a
+         *     Mattermost id, 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
+        put: operations["mm_unread_set_triage_api_mm_unread_triage_put"];
+        post?: never;
+        /**
+         * Mm Unread Clear Triage
+         * @description Drop your override and let the Mattermost sidebar decide again.
+         *
+         *     Membership is deliberately not checked: a channel you have left is exactly
+         *     one you want to be able to clean up. Nothing is asked of Mattermost, so
+         *     this works while it is unreachable too. Idempotent - `cleared` is false
+         *     when there was nothing there.
+         *
+         *     404 when the account is not yours, 422 on an id that is not a Mattermost
+         *     id. Rate limit: 60/minute.
+         */
+        delete: operations["mm_unread_clear_triage_api_mm_unread_triage_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1351,7 +1798,7 @@ export interface paths {
          *
          *     400 on a bad target, an empty message, a time in the past or a ref that is
          *     not yours; 401 when the linked token no longer works; 403 until the terms
-         *     are accepted; 502 when Mattermost cannot be reached. Rate limit: 30/hour.
+         *     are accepted; 502 when Mattermost cannot be reached. Rate limit: 120/hour.
          */
         post: operations["create_new_message_scheduled_post_api_scheduled_posts_post"];
         delete?: never;
@@ -1909,7 +2356,7 @@ export interface components {
          * CardTrack
          * @enum {string}
          */
-        CardTrack: "inbox" | "reading_list";
+        CardTrack: "todo" | "reading_list";
         /** ChannelCandidate */
         ChannelCandidate: {
             /** Display Name */
@@ -1964,6 +2411,41 @@ export interface components {
              * @default
              */
             q: string;
+        };
+        /** ChannelReadAllRequest */
+        ChannelReadAllRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+        };
+        /**
+         * ChannelReadAllResponse
+         * @description The unbounded write: everything in the channel, up to Mattermost's clock.
+         */
+        ChannelReadAllResponse: {
+            /** Channel Id */
+            channel_id: string;
+            /** Previous Last Viewed At */
+            previous_last_viewed_at: number;
+        };
+        /** ChannelReadRequest */
+        ChannelReadRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Post Id */
+            post_id: string;
+        };
+        /** ChannelReadResponse */
+        ChannelReadResponse: {
+            /** Channel Id */
+            channel_id: string;
+            /** Previous Last Viewed At */
+            previous_last_viewed_at: number;
         };
         /**
          * ChannelType
@@ -2350,6 +2832,140 @@ export interface components {
             team_ids?: string[];
         };
         /**
+         * PostvakReaction
+         * @description `emoji` is a Mattermost emoji name (`+1`), not the character.
+         */
+        PostvakReaction: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
+            /** Emoji */
+            emoji: string;
+            /** Post Id */
+            post_id: string;
+        };
+        /** PostvakReactionResponse */
+        PostvakReactionResponse: {
+            /** Emoji */
+            emoji: string;
+        };
+        /**
+         * PostvakReply
+         * @description A reply to one unread message. `post_id` is the message being answered,
+         *     not the thread root: the root is derived from it, so a client cannot aim a
+         *     reply at a thread it never saw. `extra` is forbidden so a card-only flag
+         *     (mark_card_done_on_send) is a loud 422 rather than a silent no-op - there is
+         *     no card here to complete.
+         */
+        PostvakReply: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
+            /** File Refs */
+            file_refs?: string[];
+            /** Idempotency Key */
+            idempotency_key?: string | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Post Id */
+            post_id: string;
+        };
+        /** PostvakReplyResponse */
+        PostvakReplyResponse: {
+            /** Channel Id */
+            channel_id: string;
+            /** Created At */
+            created_at: number;
+            /**
+             * Outgoing Id
+             * Format: uuid
+             */
+            outgoing_id: string;
+            /** Post Id */
+            post_id: string;
+            /** Root Id */
+            root_id: string;
+        };
+        /** PostvakReplyScheduled */
+        PostvakReplyScheduled: {
+            /**
+             * Abort On Thread Change
+             * @default false
+             */
+            abort_on_thread_change: boolean;
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
+            /** File Refs */
+            file_refs?: string[];
+            /** Idempotency Key */
+            idempotency_key?: string | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Post Id */
+            post_id: string;
+            /**
+             * Scheduled At
+             * Format: date-time
+             */
+            scheduled_at: string;
+            /**
+             * Sequence
+             * @default 0
+             */
+            sequence: number;
+        };
+        /**
+         * PromoteRequest
+         * @description Promote one Mattermost message to a card, with its destination.
+         *
+         *     `stage` belongs to the task list and only to it: the reading list has one
+         *     place to arrive, so a stage there is a caller that thinks it is somewhere
+         *     else and gets a 422 rather than a silently ignored field. `bubble_up_at`
+         *     is the same restriction: a future time to hide the card at, task list
+         *     only, and it must actually be in the future.
+         */
+        PromoteRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Bubble Up At */
+            bubble_up_at?: string | null;
+            /** Channel Id */
+            channel_id: string;
+            /** Post Id */
+            post_id: string;
+            /** Stage */
+            stage?: ("doe-nu" | "backlog") | null;
+            track: components["schemas"]["CardTrack"];
+        };
+        /** PromoteResponse */
+        PromoteResponse: {
+            card: components["schemas"]["CardRead"];
+            /** Created */
+            created: boolean;
+        };
+        /**
          * RateLimitExceededResponse
          * @description Body of a 429, as slowapi writes it.
          */
@@ -2516,6 +3132,8 @@ export interface components {
             last_error: string | null;
             /** Mark Card Done On Send */
             mark_card_done_on_send: boolean;
+            /** Root Id */
+            root_id?: string | null;
             /** Scheduled At */
             scheduled_at: string | null;
             /** Sending Attempts */
@@ -2541,6 +3159,8 @@ export interface components {
         };
         /** SettingsPatch */
         SettingsPatch: {
+            /** Group Unread By Team */
+            group_unread_by_team?: boolean | null;
             /** Last Seen Release */
             last_seen_release?: string | null;
             /** Open Links In Desktop App */
@@ -2555,6 +3175,8 @@ export interface components {
         };
         /** SettingsRead */
         SettingsRead: {
+            /** Group Unread By Team */
+            group_unread_by_team: boolean;
             /** Hints Seen */
             hints_seen: string[];
             /** Last Seen Release */
@@ -2695,6 +3317,21 @@ export interface components {
              */
             reply_count: number;
         };
+        /**
+         * ThreadPostsResponse
+         * @description One thread's posts, with the unread replies named.
+         */
+        ThreadPostsResponse: {
+            /** Channel Id */
+            channel_id: string;
+            current_user: components["schemas"]["ThreadReactor"];
+            /** Messages */
+            messages: components["schemas"]["ThreadMessage"][];
+            /** Thread Id */
+            thread_id: string;
+            /** Unread Post Ids */
+            unread_post_ids: string[];
+        };
         /** ThreadReactionGroup */
         ThreadReactionGroup: {
             /** Count */
@@ -2725,6 +3362,23 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** ThreadReadRequest */
+        ThreadReadRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
+            /** Timestamp */
+            timestamp: number;
+        };
+        /** ThreadReadResponse */
+        ThreadReadResponse: {
+            /** Previous Last Viewed At */
+            previous_last_viewed_at: number;
+        };
         /** ThreadResponse */
         ThreadResponse: {
             current_user: components["schemas"]["ThreadReactor"];
@@ -2734,6 +3388,130 @@ export interface components {
             root_post_id: string;
             /** Saved Post Id */
             saved_post_id: string;
+        };
+        /**
+         * TriagePriority
+         * @enum {string}
+         */
+        TriagePriority: "top" | "feed";
+        /** TriageRuleCleared */
+        TriageRuleCleared: {
+            /** Cleared */
+            cleared: boolean;
+        };
+        /**
+         * TriageRuleRead
+         * @description One stored override. Absence of a row is the sidebar deciding, so there
+         *     is nothing to read for a channel the user never touched.
+         */
+        TriageRuleRead: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            priority: components["schemas"]["TriagePriority"];
+            scope: components["schemas"]["TriageScope"];
+            /** Scope Id */
+            scope_id: string;
+        };
+        /** TriageRuleRequest */
+        TriageRuleRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            priority: components["schemas"]["TriagePriority"];
+            scope: components["schemas"]["TriageScope"];
+            /** Scope Id */
+            scope_id: string;
+        };
+        /**
+         * TriageScope
+         * @enum {string}
+         */
+        TriageScope: "team" | "channel";
+        /** UnreadList */
+        UnreadList: {
+            /** Items */
+            items: components["schemas"]["UnreadRow"][];
+        };
+        /**
+         * UnreadPostsResponse
+         * @description The unread window of one channel, with the read context around it.
+         */
+        UnreadPostsResponse: {
+            /** Channel Id */
+            channel_id: string;
+            current_user: components["schemas"]["ThreadReactor"];
+            /** Has Earlier */
+            has_earlier: boolean;
+            /** Messages */
+            messages: components["schemas"]["ThreadMessage"][];
+            /** Unread Count */
+            unread_count: number;
+            /** Unread Post Ids */
+            unread_post_ids: string[];
+        };
+        /**
+         * UnreadRow
+         * @description One row of the Postvak: one channel, threads inside it included.
+         */
+        UnreadRow: {
+            /** Channel Id */
+            channel_id: string;
+            /** Channel Type */
+            channel_type: string;
+            /** Display Name */
+            display_name: string;
+            /** Last Activity At */
+            last_activity_at: number;
+            /** Mention Count */
+            mention_count: number;
+            /** Muted */
+            muted: boolean;
+            /**
+             * Participant Ids
+             * @default []
+             */
+            participant_ids: string[];
+            /**
+             * Priority
+             * @enum {string}
+             */
+            priority: "top" | "feed";
+            /**
+             * Priority Source
+             * @enum {string}
+             */
+            priority_source: "channel_rule" | "team_rule" | "sidebar" | "default";
+            /** Team Display Name */
+            team_display_name?: string | null;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name?: string | null;
+            /**
+             * Threads
+             * @default []
+             */
+            threads: components["schemas"]["UnreadThread"][];
+            /** Unread Count */
+            unread_count: number;
+        };
+        /**
+         * UnreadThread
+         * @description A thread inside the row's channel that still has unread replies.
+         *
+         *     Mattermost keeps thread read state in its own ledger, with its own cursor,
+         *     so a thread stays a separate source here - the client weaves the two into
+         *     one stream, and moves each cursor separately. Its counts fold into the
+         *     row's own totals and do not travel: one row, one number.
+         */
+        UnreadThread: {
+            /** Id */
+            id: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -2787,6 +3565,10 @@ export type CardTrack = components['schemas']['CardTrack'];
 export type ChannelCandidate = components['schemas']['ChannelCandidate'];
 export type ChannelContextResponse = components['schemas']['ChannelContextResponse'];
 export type ChannelMentionQuery = components['schemas']['ChannelMentionQuery'];
+export type ChannelReadAllRequest = components['schemas']['ChannelReadAllRequest'];
+export type ChannelReadAllResponse = components['schemas']['ChannelReadAllResponse'];
+export type ChannelReadRequest = components['schemas']['ChannelReadRequest'];
+export type ChannelReadResponse = components['schemas']['ChannelReadResponse'];
 export type ChannelType = components['schemas']['ChannelType'];
 export type ConfigResponse = components['schemas']['ConfigResponse'];
 export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
@@ -2815,6 +3597,13 @@ export type OutgoingFileUpload = components['schemas']['OutgoingFileUpload'];
 export type OutgoingState = components['schemas']['OutgoingState'];
 export type OutgoingStateCounts = components['schemas']['OutgoingStateCounts'];
 export type PeopleSearchRequest = components['schemas']['PeopleSearchRequest'];
+export type PostvakReaction = components['schemas']['PostvakReaction'];
+export type PostvakReactionResponse = components['schemas']['PostvakReactionResponse'];
+export type PostvakReply = components['schemas']['PostvakReply'];
+export type PostvakReplyResponse = components['schemas']['PostvakReplyResponse'];
+export type PostvakReplyScheduled = components['schemas']['PostvakReplyScheduled'];
+export type PromoteRequest = components['schemas']['PromoteRequest'];
+export type PromoteResponse = components['schemas']['PromoteResponse'];
 export type RateLimitExceededResponse = components['schemas']['RateLimitExceededResponse'];
 export type ReplacedCounts = components['schemas']['ReplacedCounts'];
 export type ReplyRequest = components['schemas']['ReplyRequest'];
@@ -2839,9 +3628,21 @@ export type TargetList = components['schemas']['TargetList'];
 export type Theme = components['schemas']['Theme'];
 export type ThreadAttachment = components['schemas']['ThreadAttachment'];
 export type ThreadMessage = components['schemas']['ThreadMessage'];
+export type ThreadPostsResponse = components['schemas']['ThreadPostsResponse'];
 export type ThreadReactionGroup = components['schemas']['ThreadReactionGroup'];
 export type ThreadReactor = components['schemas']['ThreadReactor'];
+export type ThreadReadRequest = components['schemas']['ThreadReadRequest'];
+export type ThreadReadResponse = components['schemas']['ThreadReadResponse'];
 export type ThreadResponse = components['schemas']['ThreadResponse'];
+export type TriagePriority = components['schemas']['TriagePriority'];
+export type TriageRuleCleared = components['schemas']['TriageRuleCleared'];
+export type TriageRuleRead = components['schemas']['TriageRuleRead'];
+export type TriageRuleRequest = components['schemas']['TriageRuleRequest'];
+export type TriageScope = components['schemas']['TriageScope'];
+export type UnreadList = components['schemas']['UnreadList'];
+export type UnreadPostsResponse = components['schemas']['UnreadPostsResponse'];
+export type UnreadRow = components['schemas']['UnreadRow'];
+export type UnreadThread = components['schemas']['UnreadThread'];
 export type ValidationError = components['schemas']['ValidationError'];
 export type WipeDoneResponse = components['schemas']['WipeDoneResponse'];
 export type $defs = Record<string, never>;
@@ -3147,6 +3948,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    promote_post_to_card_api_cards_from_post_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromoteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromoteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -4509,6 +5360,206 @@ export interface operations {
             };
         };
     };
+    add_postvak_reaction_api_mm_reactions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostvakReaction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostvakReactionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    remove_postvak_reaction_api_mm_reactions__post_id___emoji__delete: {
+        parameters: {
+            query: {
+                account_id: string;
+                channel_id: string;
+            };
+            header?: never;
+            path: {
+                post_id: string;
+                emoji: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    create_postvak_reply_api_mm_reply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostvakReply"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostvakReplyResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    schedule_postvak_reply_api_mm_reply_scheduled_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostvakReplyScheduled"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledPostRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
     mm_targets_api_mm_targets_get: {
         parameters: {
             query: {
@@ -4528,6 +5579,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TargetList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_team_image_api_mm_team_image__team_id__get: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -4585,6 +5686,413 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mm_unread_api_mm_unread_get: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_channel_posts_api_mm_unread_channels__channel_id__posts_get: {
+        parameters: {
+            query: {
+                account_id: string;
+                limit_before?: number;
+                limit_after?: number;
+            };
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadPostsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_channel_read_api_mm_unread_channels__channel_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_channel_read_all_api_mm_unread_channels__channel_id__read_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelReadAllRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelReadAllResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_thread_posts_api_mm_unread_threads__thread_id__posts_get: {
+        parameters: {
+            query: {
+                account_id: string;
+                channel_id: string;
+            };
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadPostsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_thread_read_api_mm_unread_threads__thread_id__read_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThreadReadRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_set_triage_api_mm_unread_triage_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriageRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageRuleRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_clear_triage_api_mm_unread_triage_delete: {
+        parameters: {
+            query: {
+                account_id: string;
+                scope: components["schemas"]["TriageScope"];
+                scope_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageRuleCleared"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

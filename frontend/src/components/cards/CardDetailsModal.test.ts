@@ -52,12 +52,14 @@ const replyComposerDestination = ref<'thread' | 'channel'>('thread');
 vi.mock('../composer/ReplyComposer.vue', () => ({
   default: defineComponent({
     name: 'ReplyComposer',
-    props: ['cardId', 'cardTrack', 'accountId', 'disabled', 'hintActive', 'hintText', 'hintSupportingText'],
+    props: ['target', 'disabled', 'hintActive', 'hintText', 'hintSupportingText'],
     setup(props, { expose }) {
-      replyComposerMounts.push(props.cardId);
+      // The target's key is `card:<id>`; the tests track the card itself.
+      const cardId = (props.target as { key: string }).key.replace(/^card:/, '');
+      replyComposerMounts.push(cardId);
       expose({ focus: replyComposerFocusSpy, destination: replyComposerDestination });
       return () =>
-        h('div', { 'data-testid': 'reply-composer', 'data-card-id': props.cardId }, [
+        h('div', { 'data-testid': 'reply-composer', 'data-card-id': cardId }, [
           h('textarea', { 'data-testid': 'reply-input' }),
         ]);
     },
@@ -162,7 +164,7 @@ function makeCard(
     account_id: 'acc-1',
     source: 'mattermost',
     source_id: 'p1',
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: null,
     completed_at: null,
@@ -329,7 +331,7 @@ describe('CardDetailsModal per-card state on step (fix round 1)', () => {
     replyComposerFocusSpy.mockClear();
   });
 
-  // The route (Inbox.vue/ReadingList.vue) reacts to the emitted 'step' by
+  // The route (NogTeDoen.vue/ReadingList.vue) reacts to the emitted 'step' by
   // calling openCard(id), which changes the `card` prop on the SAME modal
   // instance (no :key on CardDetailsModal itself). This helper does that
   // swap directly, the same way the real route would after `@step="openCard"`.

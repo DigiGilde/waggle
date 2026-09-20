@@ -1,39 +1,27 @@
 <!--
   Reply composer - Markdown editor + file uploads + draft sync + scheduled send.
   Orchestrates MarkdownEditor, SendButton, SavedIndicator, ScheduledStrip.
+
+  What it answers is a `ReplyTarget` (see replyTarget.ts): a saved card, or a
+  bare Mattermost post in the Postvak. Everything card-shaped - the concept
+  mirror, the queued-post strip, "markeer als voltooid" - is a capability the
+  target either offers or does not, so there is one composer here and no branch
+  on which surface it is drawn in.
 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { useQueryClient } from '@tanstack/vue-query';
 
-import { useCancelCleanup, useCreateReply, usePatchCard } from '../../api/hooks';
-import { useCancelScheduled, useCreateScheduled, useDeleteDraft } from '../../api/outgoingPosts';
-import { api } from '../../api/client';
-import type {
-  Card,
-  CardContent,
-  ChannelCandidate,
-  ChannelSource,
-  MentionCandidate,
-  MentionCandidatesResponse,
-  MentionSource,
-  OutgoingDestination,
-} from '../../types/api';
-import { channelTargetFromContent, type ChannelTarget } from '../../lib/channelLabel';
-import { scheduleCleanupToast } from '../../lib/cleanupToast';
-import {
-  cancelDelayedDiscard,
-  discardKeyFor,
-  scheduleDelayedDiscard,
-} from '../../lib/delayedDiscard';
+import { useCancelScheduled } from '../../api/outgoingPosts';
+import type { OutgoingDestination } from '../../types/api';
+import { cancelDelayedDiscard, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
 import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pendingDrafts';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useReplyDraft } from '../../composables/useReplyDraft';
-import { useServerDraftSync } from '../../composables/useServerDraftSync';
 import type { ScheduledPost } from '../../types/api';
+import type { ReplyTarget } from './replyTarget';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
 import SendButton from './SendButton.vue';
@@ -45,23 +33,14 @@ import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
 type State = 'idle' | 'typing' | 'sending' | 'sent';
 
 export interface ReplyComposerProps {
-  cardId: string;
+  /** What is being answered. Read once, in setup: give the component a `:key`
+   *  so a different target gets a fresh instance. */
+  target: ReplyTarget;
   disabled?: boolean;
-  /** When the card is on the reading-list, the schedule-popover swaps
-   * 'voltooid' wording for 'gelezen' on the auto-complete checkbox. */
-  cardTrack?: 'inbox' | 'reading_list';
-  /** MM account of the card; threaded to the mention autocomplete so it can
-   * load candidate avatars via the account-scoped proxy. */
-  accountId?: string | null;
   /** Tour coach-mark on the send button (the tour explains sending from here). */
   hintActive?: boolean;
   hintText?: string;
   hintSupportingText?: string;
-  /** Only used to label the channel option; null disables it, with a reason. */
-  card?: Card | null;
-  /** That card's live content: the channel kind and display name live there,
-   *  not on the card. Absent while it loads, or when the post is gone. */
-  cardContent?: CardContent | null;
 }
 
 interface SentSnapshot {
@@ -71,9 +50,12 @@ interface SentSnapshot {
 }
 
 const props = defineProps<ReplyComposerProps>();
-const emit = defineEmits<{ hintClose: [reason: string] }>();
+const emit = defineEmits<{ hintClose: [reason: string]; sent: []; scheduled: [] }>();
 
-const draft = useReplyDraft(props.cardId);
+// Read once: the capabilities are wired in setup, so a new target needs a new
+// instance (every call site keys the component).
+const target = props.target;
+const draft = useReplyDraft(target.key);
 // Attachment core (uploads + doneRefs/uploadingCount/erroredFiles + the
 // aria-live attachmentStatus), shared with ComposeOverlay. doneRefs also feeds
 // the draft sync so a bijlage survives a reload.
@@ -99,77 +81,24 @@ const destination = ref<OutgoingDestination>('thread');
 // live here rather than inside the panel that only draws them.
 const markDoneOnSend = ref(false);
 
-// Gated on channel_id, not on the slug: the id is what the backend posts to
-// (409 without one), and the slug is only ever a label. A card can have one
-// without the other.
-const channelTarget = computed<ChannelTarget | null>(() => {
-  if (props.card?.source !== 'mattermost') return null;
-  const sd = props.card.source_data;
-  if (!sd.channel_id) return null;
-  return (
-    channelTargetFromContent(props.cardContent, sd.channel_name) ?? { kind: 'channel', name: '' }
-  );
-});
+const channelTarget = computed(() => target.channelTarget());
 
-const { mutateAsync } = useCreateReply();
-const patchCard = usePatchCard();
-const cancelCleanup = useCancelCleanup();
-const createScheduled = useCreateScheduled();
+const { mentions, channels } = target.useTypeahead();
+const sender = target.useSender();
 const cancelScheduled = useCancelScheduled();
-const deleteDraft = useDeleteDraft();
 
-// @-mention autocomplete. Resolve through the query-cache so repeated `@`
-// triggers in one session (1s staleTime) skip extra MM round-trips.
-const queryClient = useQueryClient();
-async function fetchMentionCandidates(query: string): Promise<MentionCandidate[]> {
-  const res = await queryClient.fetchQuery({
-    queryKey: ['mention-candidates', props.cardId, query] as const,
-    queryFn: () =>
-      api.post<MentionCandidatesResponse>(
-        `/api/mm/cards/${props.cardId}/mention-candidates`,
-        { q: query },
-        { skipAuthRedirect: true },
-      ),
-    staleTime: 1_000,
-    retry: false,
-  });
-  return res.users;
-}
+// Declared before the draft store: its seed watcher is immediate, so the
+// callbacks below can run during setup. The same string the Concepten list
+// keys a card's concept with, so a discard started there is taken back here.
+const discardKey = target.key;
 
-// Mentions are scoped to the card's own channel.
-const mentions = computed<MentionSource>(() => ({
-  fetch: fetchMentionCandidates,
-  accountId: props.accountId ?? null,
-}));
-
-async function fetchChannelCandidates(query: string): Promise<ChannelCandidate[]> {
-  const res = await queryClient.fetchQuery({
-    queryKey: ['channel-candidates', props.cardId, query] as const,
-    queryFn: () =>
-      api.post<MentionCandidatesResponse>(
-        `/api/mm/cards/${props.cardId}/mention-candidates`,
-        { q: query, kind: 'channel' },
-        { skipAuthRedirect: true },
-      ),
-    staleTime: 1_000,
-    retry: false,
-  });
-  return res.channels;
-}
-
-const channels = computed<ChannelSource>(() => ({ fetch: fetchChannelCandidates }));
-
-// Declared before draftSync: its seed watcher is immediate, so the callbacks
-// below can run during setup.
-const discardKey = discardKeyFor({ id: props.cardId, card_id: props.cardId });
-
-// Mirror typed text to server draft endpoint (500ms debounce). On mount it
-// also loads any existing server-side draft into the editor when local is
-// empty - covers the cross-device "type at home, finish at work" flow.
-const draftSync = useServerDraftSync(
-  props.cardId,
-  draft.text,
-  (loaded) => {
+// Mirror typed text to the target's own store (500ms debounce; server-side for
+// a card). On mount it also loads any stored draft into the editor when local
+// is empty - the cross-device "type at home, finish at work" flow.
+const draftStore = target.useDraftStore({
+  text: draft.text,
+  fileRefs: doneRefs,
+  onTextLoaded: (loaded) => {
     // Reopening the card inside the discard-undo window would otherwise seed the
     // concept that is on its way out, and the timer would then delete it (plus
     // its attachments) from under the user.
@@ -177,12 +106,11 @@ const draftSync = useServerDraftSync(
     draft.setText(loaded);
     if (loaded.trim()) state.value = 'typing';
   },
-  doneRefs,
-  (loadedFiles) => {
+  onFilesLoaded: (loadedFiles) => {
     if (isDraftDiscarding(discardKey)) return;
     seedDone(loadedFiles);
   },
-);
+});
 
 const isSending = computed(() => state.value === 'sending');
 const canSend = computed(
@@ -195,8 +123,8 @@ const canSend = computed(
 
 // One idempotency key per logical reply, reused when the user retries the same
 // content after a failure; changing the text or the attachments starts a new
-// logical message. Keyed per card, so it survives a modal close/reopen.
-const attemptId = `card:${props.cardId}`;
+// logical message. Keyed per target, so it survives a modal close/reopen.
+const attemptId = target.key;
 watch(doneRefs, () => clearAttemptKey(attemptId));
 
 // Set by the send and schedule paths, which delete the row themselves. Without
@@ -218,15 +146,16 @@ watch([() => draft.text.value, doneRefs], ([text, refs]) => {
     return;
   }
   if (draftConsumed) return;
-  // Nothing was ever stored for this card, so there is nothing to clean up.
-  if (!draftSync.savedAt.value) return;
+  // Nothing was ever stored for this target, so there is nothing to clean up.
+  // A target that keeps no stored concept never gets past this line.
+  if (!draftStore.savedAt.value) return;
   // Stop the debounced PUT before it writes an empty body onto the row we are
   // about to delete.
-  draftSync.markConsumed();
+  draftStore.markConsumed();
   scheduleDelayedDiscard({
     key: discardKey,
     silent: true,
-    fire: () => deleteDraft.mutateAsync(props.cardId),
+    fire: async () => draftStore.discard(),
   });
 });
 
@@ -238,24 +167,8 @@ function handleTextChange(next: string): void {
   }
 }
 
-// The same two calls CardActions' Voltooi/Gelezen button makes, so the undo
-// window and the Mattermost unsave behind it behave identically. The card is
-// read now rather than snapshotted at send time: it may have been completed
-// by hand during the undo window, and a second cleanup would retract a saved
-// flag the user did not ask to lose.
-function completeCardAfterSend(): void {
-  const card = props.card;
-  if (!card || card.completed_at !== null) return;
-  patchCard.mutate({ id: card.id, completed_at: new Date().toISOString() });
-  scheduleCleanupToast({
-    card,
-    message: card.track === 'reading_list' ? 'Gelezen' : 'Voltooid',
-    cancel: (id) => cancelCleanup.mutateAsync(id),
-  });
-}
-
 function handleSend(): void {
-  if (sendingGuard || createScheduled.isPending.value) return;
+  if (sendingGuard || sender.isScheduling.value) return;
   if (state.value !== 'typing') return;
   if (!draft.text.value.trim()) return;
   if (files.value.some((f) => f.status !== 'done')) return;
@@ -276,11 +189,10 @@ function handleSend(): void {
   const snapshotMarkDone = markDoneOnSend.value;
 
   scheduleDelayedSend({
-    key: props.cardId,
+    key: target.key,
     message: 'Bericht verzonden',
     fire: async () => {
-      await mutateAsync({
-        cardId: props.cardId,
+      await sender.send({
         message: snapshotText,
         fileRefs: attachments.map((a) => a.ref),
         idempotencyKey: attemptKey,
@@ -292,15 +204,16 @@ function handleSend(): void {
       // The reply consumed the draft; stop the draft sync before clearing so the
       // debounced PUT cannot resurrect the row we are about to delete.
       draftConsumed = true;
-      draftSync.markConsumed();
+      draftStore.markConsumed();
       draft.clear();
       destination.value = 'thread';
       // Inside fire and after the await: an undone send never reaches here, and
       // a failed one throws before it, so neither completes the card.
-      if (snapshotMarkDone) completeCardAfterSend();
+      if (snapshotMarkDone) sender.complete();
       markDoneOnSend.value = false;
-      deleteDraft.mutate(props.cardId);
+      draftStore.discard();
       sendingGuard = false;
+      emit('sent');
     },
     onCancel: () => {
       sendingGuard = false;
@@ -315,7 +228,7 @@ function handleSend(): void {
 }
 
 function handleNewReply(): void {
-  cancelDelayedSend(props.cardId);
+  cancelDelayedSend(target.key);
   sendingGuard = false;
   lastSent.value = null;
   draft.setText('');
@@ -328,44 +241,41 @@ function handleSchedule(args: {
   abortOnThreadChange: boolean;
   markCardDoneOnSend: boolean;
 }): void {
-  if (sendingGuard || createScheduled.isPending.value) return;
+  if (sendingGuard || sender.isScheduling.value) return;
   if (!draft.text.value.trim()) return;
-  createScheduled.mutate(
-    {
-      cardId: props.cardId,
-      content: draft.text.value,
+  sender
+    .schedule({
+      message: draft.text.value,
       scheduledAt: args.iso,
       abortOnThreadChange: args.abortOnThreadChange,
-      markCardDoneOnSend: args.markCardDoneOnSend,
+      markDoneOnSend: args.markCardDoneOnSend,
       fileRefs: [...doneRefs.value],
       idempotencyKey: attemptKeyFor(attemptId),
       destination: destination.value,
-    },
-    {
-      onSuccess: () => {
-        // Clear composer; the strip above will show the new entry. The refs are now
-        // owned by the scheduled row, so drop the chips WITHOUT deleting them (clear,
-        // not removeFile) and drop the server draft so they do not rehydrate on reload.
-        cancelDelayedSend(props.cardId);
-        sendingGuard = false;
-        clearAttemptKey(attemptId);
-        // Stop the draft sync before clearing so the debounced PUT cannot
-        // resurrect the row we are about to delete.
-        draftConsumed = true;
-        draftSync.markConsumed();
-        draft.setText('');
-        clear();
-        destination.value = 'thread';
-        markDoneOnSend.value = false;
-        deleteDraft.mutate(props.cardId);
-        state.value = 'idle';
-        errorMsg.value = null;
-      },
-      onError: (err) => {
-        errorMsg.value = (err as Error).message || 'Inplannen mislukt';
-      },
-    },
-  );
+    })
+    .then(() => {
+      // Clear composer; the strip above will show the new entry. The refs are now
+      // owned by the scheduled row, so drop the chips WITHOUT deleting them (clear,
+      // not removeFile) and drop the stored draft so they do not rehydrate on reload.
+      cancelDelayedSend(target.key);
+      sendingGuard = false;
+      clearAttemptKey(attemptId);
+      // Stop the draft sync before clearing so the debounced PUT cannot
+      // resurrect the row we are about to delete.
+      draftConsumed = true;
+      draftStore.markConsumed();
+      draft.setText('');
+      clear();
+      destination.value = 'thread';
+      markDoneOnSend.value = false;
+      draftStore.discard();
+      state.value = 'idle';
+      errorMsg.value = null;
+      emit('scheduled');
+    })
+    .catch((err: unknown) => {
+      errorMsg.value = (err as Error).message || 'Inplannen mislukt';
+    });
 }
 
 /**
@@ -526,8 +436,8 @@ function openScheduleFromShortcut(): void {
       :disabled="isSending || disabled"
       :mentions="mentions"
       :channels="channels"
-      accessible-label="Antwoord"
-      placeholder="Reageer op dit bericht..."
+      :accessible-label="target.accessibleLabel"
+      :placeholder="target.placeholder"
       @change="handleTextChange"
       @submit="handleSend"
       :on-attach="handleFilePick"
@@ -535,8 +445,11 @@ function openScheduleFromShortcut(): void {
     >
       <template #above>
         <AttachmentDropOverlay v-if="isDraggingFile" />
+        <!-- Only a card has a per-target queue to draw; a Postvak reply shows
+             its queued entry in Uitgaande post. -->
         <ScheduledStrip
-          :card-id="cardId"
+          v-if="target.queueCardId"
+          :card-id="target.queueCardId"
           @edit="handleEdit"
         />
       </template>
@@ -566,7 +479,7 @@ function openScheduleFromShortcut(): void {
         </div>
       </template>
       <template #actions>
-        <SavedIndicator :error="draftSync.error.value" />
+        <SavedIndicator :error="draftStore.error.value" />
         <Hint
           :active="!!hintActive"
           :text="hintText ?? ''"
@@ -578,9 +491,9 @@ function openScheduleFromShortcut(): void {
             ref="sendButtonRef"
             :on-send="handleSend"
             :on-schedule="handleSchedule"
-            :disabled="!canSend || isSending || createScheduled.isPending.value"
+            :disabled="!canSend || isSending || sender.isScheduling.value"
             :is-sending="isSending"
-            :card-completion-style="cardTrack === 'reading_list' ? 'gelezen' : 'voltooid'"
+            :options="target.options"
             :destination="destination"
             :channel-target="channelTarget"
             :mark-done-on-send="markDoneOnSend"

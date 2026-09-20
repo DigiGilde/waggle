@@ -29,7 +29,7 @@ export function buildOnboardingCard(now: Date): Card {
     account_id: null,
     source: 'mattermost',
     source_id: ONBOARDING_CARD_ID,
-    track: 'inbox',
+    track: 'todo',
     position: 0,
     started_at: ts,
     completed_at: null,

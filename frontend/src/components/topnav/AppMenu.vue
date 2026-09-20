@@ -91,10 +91,26 @@ function onNavKey(e: KeyboardEvent) {
     />
     <nldd-menu-divider />
     <nldd-menu-item
-      value="inbox"
-      text="Inbox"
-      :icon="TRACK_ICON.inbox"
+      value="postvak"
+      text="Postvak"
+      :icon="OVERVIEW_ICON.postvak"
       href="/"
+      @click="onNavClick"
+      @keydown="onNavKey"
+    />
+    <nldd-menu-item
+      value="nog-te-doen"
+      text="Nog te doen"
+      :icon="TRACK_ICON.todo"
+      href="/nog-te-doen"
+      @click="onNavClick"
+      @keydown="onNavKey"
+    />
+    <nldd-menu-item
+      value="meelezen"
+      text="Meelezen"
+      :icon="OVERVIEW_ICON.meelezen"
+      href="/meelezen"
       @click="onNavClick"
       @keydown="onNavKey"
     />

@@ -20,7 +20,7 @@ import { isOverlayOpen } from '../stores/overlayHost';
 import { useSearchOverlay } from '../stores/searchOverlay';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 
-export type ShortcutGroup = 'algemeen' | 'navigatie' | 'lijst' | 'kaart' | 'editor';
+export type ShortcutGroup = 'algemeen' | 'navigatie' | 'item' | 'kaart' | 'editor';
 
 export interface ShortcutContext {
   router: Router;
@@ -49,6 +49,10 @@ export interface ShortcutDef {
   relation?: 'alias' | 'combo';
   label: string;
   group: ShortcutGroup;
+  /** Where this key does something, when that is narrower than its group. The
+   *  help dialog prints it beside the label, so one row can say "cards only"
+   *  without a group of its own. Absent = everywhere the group applies. */
+  appliesTo?: 'kaart' | 'postvak';
   /** Documented in the help dialog only; the binding lives elsewhere. */
   helpOnly?: boolean;
   /** Return false when the shortcut does not apply here (event not consumed). */
@@ -113,11 +117,17 @@ function goTo(name: string) {
   };
 }
 
-/** Open the focused card's own "Open in Mattermost" link (see CardRow.vue). */
+/**
+ * Open the focused item's own "Open in Mattermost" link - a card's (CardRow)
+ * or, in the Postvak, the focused message's (MessagePromoteMenu). The message
+ * is looked up first: it sits inside a row that is itself a card-id element,
+ * so searching the row would hand back its first message rather than the one
+ * with focus.
+ */
 function openFocusedCardInMattermost(): boolean | void {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) return false;
-  const card = active.closest('[data-card-id]');
+  const card = active.closest('[data-post-id]') ?? active.closest('[data-card-id]');
   const href = card?.querySelector('[data-mm-open]')?.getAttribute('href');
   if (!href) return false;
   if (href.startsWith('mattermost:')) window.location.assign(href);
@@ -132,30 +142,35 @@ export const SHORTCUTS: ShortcutDef[] = [
   { keys: ['z'], label: 'Laatste statuswijziging ongedaan maken', group: 'algemeen', run: () => undoLatest() },
   { keys: ['Esc'], label: 'Sluiten', group: 'algemeen', helpOnly: true },
   // -- navigatie (g-chords) --------------------------------------------------
-  { keys: ['i'], chord: 'g', label: 'Naar Inbox', group: 'navigatie', run: goTo('inbox') },
-  { keys: ['l'], chord: 'g', label: 'Naar Leeslijst', group: 'navigatie', run: goTo('reading-list') },
-  { keys: ['c'], chord: 'g', label: 'Naar Concepten', group: 'navigatie', run: goTo('drafts') },
-  { keys: ['u'], chord: 'g', label: 'Naar Uitgaande post', group: 'navigatie', run: goTo('outbox') },
-  { keys: ['n'], chord: 'g', label: 'Naar Notities', group: 'navigatie', run: goTo('notes') },
-  { keys: ['s'], chord: 'g', label: 'Naar Instellingen', group: 'navigatie', run: goTo('settings') },
-  // -- kaartenlijst ----------------------------------------------------------
-  { keys: ['m'], label: 'Openen in Mattermost', group: 'lijst', run: openFocusedCardInMattermost },
-  { keys: ['v'], label: 'Voltooien / als gelezen markeren', group: 'lijst', run: () => runAction('v') },
-  { keys: ['d'], label: 'Naar doe nu / nog te lezen', group: 'lijst', run: () => runAction('d') },
-  { keys: ['l'], label: 'Naar backlog', group: 'lijst', run: () => runAction('l') },
-  { keys: ['b'], label: 'Bubble up plannen', group: 'lijst', run: () => runOpenBubblePopover() },
-  { keys: ['w'], label: 'Verplaats naar andere lijst', group: 'lijst', run: () => runSwitchTrack() },
-  { keys: ['r'], label: 'Beantwoorden', group: 'lijst', run: () => runOpenForReply() },
-  { keys: ['↓', 'j'], relation: 'alias', label: 'Volgende kaart', group: 'lijst', helpOnly: true },
-  { keys: ['↑', 'k'], relation: 'alias', label: 'Vorige kaart', group: 'lijst', helpOnly: true },
-  { keys: ['Home', 'End'], relation: 'alias', label: 'Eerste/laatste kaart van de sectie', group: 'lijst', helpOnly: true },
-  { keys: ['Enter'], label: 'Kaart openen', group: 'lijst', helpOnly: true },
+  { keys: ['p'], chord: 'g', label: 'Naar postvak', group: 'navigatie', run: goTo('postvak') },
+  { keys: ['t'], chord: 'g', label: 'Naar nog te doen', group: 'navigatie', run: goTo('nog-te-doen') },
+  { keys: ['m'], chord: 'g', label: 'Naar meelezen', group: 'navigatie', run: goTo('meelezen') },
+  { keys: ['l'], chord: 'g', label: 'Naar leeslijst', group: 'navigatie', run: goTo('reading-list') },
+  { keys: ['c'], chord: 'g', label: 'Naar concepten', group: 'navigatie', run: goTo('drafts') },
+  { keys: ['u'], chord: 'g', label: 'Naar uitgaande post', group: 'navigatie', run: goTo('outbox') },
+  { keys: ['n'], chord: 'g', label: 'Naar notities', group: 'navigatie', run: goTo('notes') },
+  { keys: ['s'], chord: 'g', label: 'Naar instellingen', group: 'navigatie', run: goTo('settings') },
+  { keys: ['↓', 'j'], relation: 'alias', label: 'Volgende kaart of bericht', group: 'navigatie', helpOnly: true },
+  { keys: ['↑', 'k'], relation: 'alias', label: 'Vorige kaart of bericht', group: 'navigatie', helpOnly: true },
+  { keys: ['→'], label: 'Meteen naar het eerste bericht van een rij', group: 'navigatie', appliesTo: 'postvak', helpOnly: true },
+  { keys: ['←'], label: 'Terug naar de rij zelf', group: 'navigatie', appliesTo: 'postvak', helpOnly: true },
+  { keys: ['Home', 'End'], relation: 'alias', label: 'Eerste/laatste van de sectie', group: 'navigatie', helpOnly: true },
+  { keys: ['Enter'], label: 'Kaart openen, of een rij in- en uitklappen', group: 'navigatie', helpOnly: true },
+  // -- op het item met focus -------------------------------------------------
+  { keys: ['m'], label: 'Openen in Mattermost', group: 'item', run: openFocusedCardInMattermost },
+  { keys: ['v'], label: 'Voltooien / als gelezen markeren', group: 'item', appliesTo: 'kaart', run: () => runAction('v') },
+  { keys: ['d'], label: 'Naar doe nu / nog te lezen', group: 'item', appliesTo: 'kaart', run: () => runAction('d') },
+  { keys: ['l'], label: 'Naar backlog', group: 'item', appliesTo: 'kaart', run: () => runAction('l') },
+  { keys: ['b'], label: 'Bubble up plannen', group: 'item', appliesTo: 'kaart', run: () => runOpenBubblePopover() },
+  { keys: ['w'], label: 'Verplaats naar andere lijst', group: 'item', appliesTo: 'kaart', run: () => runSwitchTrack() },
+  { keys: ['r'], label: 'Beantwoorden (kaart of bericht)', group: 'item', run: () => runOpenForReply() },
   {
     keys: [],
     keyGroups: [[altKey(), '↑'], [altKey(), 'k']],
     relation: 'combo',
     label: 'Kaart omhoog verplaatsen',
-    group: 'lijst',
+    group: 'item',
+    appliesTo: 'kaart',
     helpOnly: true,
   },
   {
@@ -163,7 +178,8 @@ export const SHORTCUTS: ShortcutDef[] = [
     keyGroups: [[altKey(), '↓'], [altKey(), 'j']],
     relation: 'combo',
     label: 'Kaart omlaag verplaatsen',
-    group: 'lijst',
+    group: 'item',
+    appliesTo: 'kaart',
     helpOnly: true,
   },
   // -- geopende kaart ---------------------------------------------------------
@@ -200,8 +216,8 @@ export const SHORTCUTS: ShortcutDef[] = [
 // binding. Returns false (via focusFirstCardColdStart) when a card already
 // has focus, leaving that keydown to the container's own listener.
 const COLD_START: ShortcutDef[] = [
-  { keys: ['j'], label: '', group: 'lijst', run: focusFirstCardColdStart },
-  { keys: ['k'], label: '', group: 'lijst', run: focusFirstCardColdStart },
+  { keys: ['j'], label: '', group: 'item', run: focusFirstCardColdStart },
+  { keys: ['k'], label: '', group: 'item', run: focusFirstCardColdStart },
 ];
 
 const runtime = [...SHORTCUTS.filter((s) => !s.helpOnly && s.run), ...COLD_START];

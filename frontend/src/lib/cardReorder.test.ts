@@ -8,7 +8,7 @@ function makeCard(id: string, position: number): Card {
     id,
     source: 'mattermost',
     source_id: id,
-    track: 'inbox',
+    track: 'todo',
     position,
     started_at: null,
     completed_at: null,

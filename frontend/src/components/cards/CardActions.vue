@@ -1,8 +1,8 @@
 <!--
   Card action buttons: status row + action row.
 
-  Status row mirrors the precedence used by partitionInboxSections() so the
-  active button matches the section the card visually lives in. Inbox cards
+  Status row mirrors the precedence used by partitionTodoSections() so the
+  active button matches the section the card visually lives in. Todo cards
   get Doe nu / Nieuw / Backlog / Bubble-up / Voltooid; reading-list cards
   get Ongelezen / Bubble-up / Gelezen. Action row holds the notes toggle
   plus the track-switch button at the end.
@@ -32,12 +32,12 @@ const cancelCleanup = useCancelCleanup();
 const isReadingList = computed(() => props.card.track === 'reading_list');
 const isCompleted = computed(() => props.card.completed_at !== null);
 
-// Active status for inbox cards. Mirrors partitionInboxSections() precedence
+// Active status for todo cards. Mirrors partitionTodoSections() precedence
 // minus the modal-specific Nieuw caveat: viewed_at is set the moment the user
 // opens the modal, so Nieuw is normally inactive here -- the button exists
 // as a "mark as new again" reset.
-type InboxStage = 'nieuw' | 'backlog' | 'doe-nu' | 'bubble-up' | 'voltooid';
-const activeStage = computed<InboxStage>(() => {
+type TodoStage = 'nieuw' | 'backlog' | 'doe-nu' | 'bubble-up' | 'voltooid';
+const activeStage = computed<TodoStage>(() => {
   if (props.card.completed_at !== null) return 'voltooid';
   const bubbleMs = props.card.bubble_up_at ? Date.parse(props.card.bubble_up_at) : null;
   if (bubbleMs !== null && bubbleMs > Date.now()) return 'bubble-up';
@@ -72,7 +72,7 @@ function completeWithCleanup() {
   props.onCompleted?.();
 }
 
-function setStage(stage: Exclude<InboxStage, 'bubble-up'>) {
+function setStage(stage: Exclude<TodoStage, 'bubble-up'>) {
   if (stage === 'nieuw') {
     patch.mutate({
       id: props.card.id,
@@ -112,8 +112,8 @@ function moveToReadingList() {
   patch.mutate({ id: props.card.id, track: 'reading_list', completed_at: null, started_at: null });
 }
 
-function returnToInbox() {
-  patch.mutate({ id: props.card.id, track: 'inbox', completed_at: null });
+function returnToTodo() {
+  patch.mutate({ id: props.card.id, track: 'todo', completed_at: null });
 }
 
 // ---------------------------------------------------------------------------
@@ -159,7 +159,7 @@ function runComplete(): boolean {
   return true;
 }
 
-// 'l': inbox only, mirrors the Backlog button's own disabled state.
+// 'l': todo only, mirrors the Backlog button's own disabled state.
 function runBacklog(): boolean {
   if (isReadingList.value || activeStage.value === 'backlog') return false;
   const before = snapshotStatus();
@@ -175,7 +175,7 @@ function runBacklog(): boolean {
   return true;
 }
 
-// 'd': inbox cards go to "Doe nu". Reading-list cards have no "Doe nu"
+// 'd': todo cards go to "Doe nu". Reading-list cards have no "Doe nu"
 // button - mirror the "Ongelezen" button instead (same as the list's own
 // 'd', which pops a read reading-list card back to unread).
 function runDoeNu(): boolean {
@@ -213,9 +213,9 @@ function runSwitchTrack(): boolean {
   };
   const toReadingList = !isReadingList.value;
   if (toReadingList) moveToReadingList();
-  else returnToInbox();
+  else returnToTodo();
   showStatusToast({
-    message: toReadingList ? 'Naar leeslijst' : 'Naar inbox',
+    message: toReadingList ? 'Naar leeslijst' : 'Naar Nog te doen',
     undo: () => patch.mutate({
       id: before.id, track: before.track, started_at: before.started_at, completed_at: before.completed_at,
     }),
@@ -269,7 +269,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
 
 <template>
   <div :class="$style.actions">
-    <!-- Status row: inbox cards. 5 stages mirror partitionInboxSections. -->
+    <!-- Status row: todo cards. 5 stages mirror partitionTodoSections. -->
     <div v-if="!isReadingList" :class="$style.section">
       <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
@@ -378,9 +378,9 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           type="button"
           :class="$style.btn"
           :disabled="patch.isPending.value"
-          @click="returnToInbox"
+          @click="returnToTodo"
         >
-          <nldd-icon :name="TRACK_ICON.inbox" size="16" /> Verplaats naar inbox
+          <nldd-icon :name="TRACK_ICON.todo" size="16" /> Verplaats naar Nog te doen
         </button>
       </div>
     </div>

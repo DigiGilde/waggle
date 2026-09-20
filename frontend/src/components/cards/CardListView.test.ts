@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CardListView from './CardListView.vue';
-import { inboxCardListConfig } from './cardListConfig';
+import { nogTeDoenCardListConfig } from './cardListConfig';
 import type { CardContentLookup } from '../../api/cardContent';
 import type { Card } from '../../types/api';
 import { resetSectionCollapseState } from '../../stores/sectionCollapseState';
@@ -80,9 +80,9 @@ function makeCard(overrides: Partial<Card> = {}): Card {
     account_id: null,
     source: 'mattermost',
     source_id: 'post-1',
-    track: 'inbox',
+    track: 'todo',
     position: 100,
-    // started_at set -> partitionInboxSections puts it in doe-nu (first cards section)
+    // started_at set -> partitionTodoSections puts it in doe-nu (first cards section)
     started_at: '2026-01-01T00:00:00Z',
     completed_at: null,
     bubble_up_at: null,
@@ -120,7 +120,7 @@ describe('CardListView tour hint', () => {
         cards: [makeCard()],
         contextCards: [],
         content: lookup,
-        config: inboxCardListConfig,
+        config: nogTeDoenCardListConfig,
         sectionHintActive: true,
       },
     });
@@ -133,7 +133,7 @@ describe('CardListView tour hint', () => {
         cards: [makeCard()],
         contextCards: [],
         content: lookup,
-        config: inboxCardListConfig,
+        config: nogTeDoenCardListConfig,
         sectionHintActive: false,
       },
     });
@@ -150,7 +150,7 @@ describe('CardListView tour hint', () => {
         cards: [card],
         contextCards: [],
         content: lookup,
-        config: inboxCardListConfig,
+        config: nogTeDoenCardListConfig,
         sectionHintActive: true,
       },
     });
@@ -166,7 +166,7 @@ describe('CardListView tour hint', () => {
         cards: [makeCard({ started_at: '2026-01-01T00:00:00Z' })],
         contextCards: [],
         content: lookup,
-        config: inboxCardListConfig,
+        config: nogTeDoenCardListConfig,
         actionsHintActive: true,
       },
     });

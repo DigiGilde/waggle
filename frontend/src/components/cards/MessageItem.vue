@@ -1,32 +1,51 @@
 <!-- One rendered Mattermost message: avatar, meta, body, attachments, reactions. -->
 <script setup lang="ts">
+import { ref } from 'vue';
+
 import { renderSafeMarkdown } from '../../lib/markdown';
 import type { MentionMap } from '../../lib/mentions';
+import { mmAvatarUrl } from '../../lib/mmLinks';
+import { formatRelative } from '../../lib/timeFormat';
 import type { Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
 import { attachmentKind } from '../attachments/AttachmentPreview.vue';
+import { initials } from './cardViewUtils';
 import ReactionBar from '../composer/ReactionBar.vue';
+import type { ReactionTarget } from '../composer/reactionTarget';
 
 const props = defineProps<{
   msg: ThreadMessage;
-  cardId: string;
+  /** Where a reaction is written: a card's post and a Postvak message take
+   *  different routes, and the bar below only knows this object. */
+  target: ReactionTarget;
   accountId: string | null;
   mentions: MentionMap;
   currentUser: Reactor | null;
   indented?: boolean;
+  /** The caller offers an add-reaction control of its own (the Postvak's
+   *  floating action bar), so this message's own inline one stays off. */
+  hideAddReaction?: boolean;
+  /** The Postvak stream dates every message relatively, so a thread's own
+   *  message may not arrive in the card view's absolute notation beside it. */
+  relativeTime?: boolean;
+  /** Newer than the reader's cursor in the Postvak stream. No frame of its own:
+   *  read history there is on request, so nothing marks where it ends. */
+  unread?: boolean;
+  /** Makes the message a keyboard-navigation unit in the Postvak stream. It
+   *  gets `tabindex="-1"`: reachable with the arrows, never a Tab stop, so the
+   *  tab order through a row stays header -> menu -> the actions per message. */
+  navId?: string;
 }>();
 
 const emit = defineEmits<{ openImage: [src: string, alt: string] }>();
 
-function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((p) => p[0]?.toUpperCase() ?? '')
-    .join('');
-}
+const reactionBar = ref<{ toggle: (emoji: string) => void } | null>(null);
+
+/** The caller's own add-reaction control writes through this message's bar, so
+ *  both routes end up in one row. */
+defineExpose({ toggleReaction: (emoji: string) => reactionBar.value?.toggle(emoji) });
 
 function formatPosted(postedAt: string): string {
+  if (props.relativeTime) return formatRelative(postedAt);
   return new Date(postedAt).toLocaleString('nl-NL', {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -56,13 +75,19 @@ function fileUrl(id: string): string {
     :data-post-id="msg.post_id"
     :data-saved="msg.is_saved ? 'true' : undefined"
     :data-indented="indented ? 'true' : undefined"
-    :aria-current="msg.is_saved ? 'true' : undefined"
+    :data-unread="unread ? 'true' : undefined"
+    :data-nav-id="navId"
+    :tabindex="navId ? -1 : undefined"
+    :aria-current="msg.is_saved || unread ? 'true' : undefined"
   >
+    <!-- A floating action bar the caller brings; it overlays this corner, which
+         is what the position rule below is for. -->
+    <slot name="actions" />
     <div :class="$style.avatarCol">
       <nldd-avatar
         size="32"
         :src="msg.author_id && accountId
-          ? `/api/mm/avatar/${msg.author_id}?v=${msg.author_avatar_version ?? ''}&account_id=${accountId}`
+          ? mmAvatarUrl(msg.author_id, accountId, msg.author_avatar_version)
           : undefined"
         :name="authorName()"
         :initials="initials(authorName())"
@@ -105,11 +130,13 @@ function fileUrl(id: string): string {
       </div>
       <div :class="$style.reactionBarWrap">
         <ReactionBar
-          :card-id="cardId"
+          ref="reactionBar"
+          :target="target"
           :post-id="msg.post_id"
           :reactions="msg.reactions ?? []"
           :account-id="accountId"
           :current-user="currentUser"
+          :hide-add="hideAddReaction"
         />
       </div>
     </div>
@@ -118,6 +145,8 @@ function fileUrl(id: string): string {
 
 <style module>
 .message {
+  /* An action bar the caller slots in overlays this corner. */
+  position: relative;
   display: grid;
   grid-template-columns: 32px 1fr;
   gap: var(--primitives-space-8) var(--primitives-space-12);
@@ -127,6 +156,10 @@ function fileUrl(id: string): string {
   border: 1px solid transparent;
 }
 
+/* The saved message singled out inside its context on a card, rather than the
+   context being cut away. An unread message in the Postvak stream gets no
+   frame: the row opens at the first unread one, so everything below is new.
+   The inset ring is what makes the frame read at 1px on a tinted surface. */
 .messageSaved {
   background: var(--semantics-surfaces-tinted-background-color);
   border-color: var(--semantics-links-color);

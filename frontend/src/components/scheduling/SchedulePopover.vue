@@ -8,9 +8,13 @@
   #group-before, inside TimePresetPicker's "Inplannen" group together with the
   presets that commit a schedule.
 
+  `options` says which of the three the surface can honour, and one it cannot
+  is not drawn rather than drawn and ignored: a new message has no thread and
+  no card, and a Postvak reply has no card to take a thread baseline from.
+
   The completion-label depends on the card's status: reading-list cards say
   "gelezen" (matches the user's "Markeer als gelezen" affordance there);
-  inbox cards say "voltooid".
+  todo cards say "voltooid".
 
   The completion box is owned by the composer, not here: it rides along on the
   "Verzend" button too, which this panel does not draw, and it resets per
@@ -24,6 +28,7 @@
 import { ref, computed, useId, watch } from 'vue';
 
 import { channelTargetParts, type ChannelTarget } from '../../lib/channelLabel';
+import type { ReplyScheduleOptions } from '../composer/replyTarget';
 import { schedulePresets } from '../../lib/scheduledTime';
 import type { OutgoingDestination } from '../../types/api';
 import TimePresetPicker from './TimePresetPicker.vue';
@@ -31,13 +36,10 @@ import TimePresetPicker from './TimePresetPicker.vue';
 export interface SchedulePopoverProps {
   /** Anchor relative to the trigger. Default: below-right (chevron dropdown). */
   anchor?: 'above' | 'below-right';
-  /** Determines the wording of the completion-checkbox. */
-  cardCompletionStyle?: 'voltooid' | 'gelezen';
+  /** Which options this surface can honour; the rest is not drawn. */
+  options: ReplyScheduleOptions;
   /** Trigger element to exclude from outside-click detection. */
   triggerRef?: HTMLElement | null;
-  /** New-message composer: there is no thread and no card, so hide the two
-   * card-only options and offer only time selection. */
-  newMessage?: boolean;
   /** Where the message lands. Owned by the parent so it resets per compose. */
   destination?: OutgoingDestination;
   /** Null when the card has no channel; the channel option is then disabled. */
@@ -49,8 +51,6 @@ export interface SchedulePopoverProps {
 
 const props = withDefaults(defineProps<SchedulePopoverProps>(), {
   anchor: 'below-right',
-  cardCompletionStyle: 'voltooid',
-  newMessage: false,
   destination: 'thread',
   channelTarget: null,
   markDoneOnSend: false,
@@ -69,7 +69,9 @@ const groupName = useId();
 const headingId = useId();
 
 /** A channel post has no thread to watch, so abort-on-change cannot apply. */
-const channelDestination = computed(() => !props.newMessage && props.destination === 'channel');
+const channelDestination = computed(
+  () => props.options.destination && props.destination === 'channel',
+);
 
 // Sentence-initial: capitalise the lead ("in kanaal" -> "In kanaal"); the name
 // itself renders in <strong> in the template, not blue - blue is the link
@@ -96,7 +98,7 @@ function handleSelect(iso: string) {
 }
 
 const completionLabel = computed(() =>
-  props.cardCompletionStyle === 'gelezen'
+  props.options.completion === 'gelezen'
     ? 'Markeer kaart als gelezen na verzenden'
     : 'Markeer kaart als voltooid na verzenden',
 );
@@ -110,16 +112,17 @@ const completionLabel = computed(() =>
     submit-label="Klaarzetten"
     pick-custom-label="Zelf kiezen…"
     :trigger-ref="triggerRef"
-    :dialog-label="newMessage ? 'Plannen' : 'Bestemming en planning'"
-    :group-label="newMessage ? undefined : 'Inplannen'"
+    :dialog-label="options.destination ? 'Bestemming en planning' : 'Plannen'"
+    :group-label="options.destination ? 'Inplannen' : undefined"
     @select="handleSelect"
     @close="emit('close')"
   >
     <template
-      v-if="!newMessage"
+      v-if="options.destination || options.completion"
       #before
     >
       <div
+        v-if="options.destination"
         role="group"
         :aria-labelledby="headingId"
         :class="$style.group"
@@ -155,7 +158,10 @@ const completionLabel = computed(() =>
           </small>
         </label>
       </div>
-      <label :class="[$style.optionLabel, $style.afterGroup]">
+      <label
+        v-if="options.completion"
+        :class="[$style.optionLabel, $style.afterGroup]"
+      >
         <input
           type="checkbox"
           :checked="markDoneOnSend"
@@ -166,7 +172,7 @@ const completionLabel = computed(() =>
     </template>
 
     <template
-      v-if="!newMessage"
+      v-if="options.abortOnThreadChange"
       #group-before
     >
       <div :class="$style.options">

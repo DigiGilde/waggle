@@ -11,7 +11,7 @@ function makeCard(id: string, channelId: string): Card {
     account_id: 'acc-1',
     source: 'mattermost',
     source_id: `post-${id}`,
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: null,
     completed_at: null,

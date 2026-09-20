@@ -15,10 +15,17 @@ const { isOpen, close } = useShortcutHelp();
 const GROUPS: { key: ShortcutGroup; heading: string | null }[] = [
   { key: 'algemeen', heading: null },
   { key: 'navigatie', heading: 'Navigatie' },
-  { key: 'lijst', heading: 'Kaartenlijst' },
-  { key: 'kaart', heading: 'Geopende kaart' },
-  { key: 'editor', heading: 'Nieuwe berichten en antwoorden' },
+  { key: 'item', heading: 'Op het item met focus' },
+  { key: 'kaart', heading: 'In een geopende kaart' },
+  { key: 'editor', heading: 'In een tekstveld' },
 ];
+
+// Where a row works, when that is narrower than its group: printed beside the
+// label so one row can say it without earning a group of its own.
+const SCOPE_LABEL: Record<'kaart' | 'postvak', string> = {
+  kaart: '(alleen Nog te doen en Leeslijst)',
+  postvak: '(alleen Postvak en Meelezen)',
+};
 
 function rowsFor(group: ShortcutGroup): ShortcutDef[] {
   return SHORTCUTS.filter((s) => s.group === group);
@@ -102,8 +109,14 @@ function groupDead(group: string[]): boolean {
               > (uit)</span>
             </template>
           </span>
+          <!-- The space before the scope tag is interpolated: written as plain
+               text ahead of an interpolation, the compiler's whitespace
+               condensing eats it and the row reads "plannen(alleen ...)". The
+               "(uit)" tag below is static text, which keeps its space. -->
           <span :class="rowDead(s) && $style.dead">
             {{ s.label }}<span
+              v-if="s.appliesTo"
+            >{{ ' ' }}{{ SCOPE_LABEL[s.appliesTo] }}</span><span
               v-if="rowDead(s)"
               :class="$style.deadTag"
             > (uit)</span>

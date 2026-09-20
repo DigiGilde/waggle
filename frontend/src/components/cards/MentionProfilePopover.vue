@@ -9,6 +9,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 import type { ResolvedMention } from '../../lib/mentions';
+import { mmAvatarUrl } from '../../lib/mmLinks';
 import { initials } from './cardViewUtils';
 
 const props = defineProps<{
@@ -77,7 +78,7 @@ onBeforeUnmount(() => {
         <nldd-avatar
           size="44"
           :src="user.userId && accountId
-            ? `/api/mm/avatar/${user.userId}?v=${user.avatarVersion || ''}&account_id=${accountId}`
+            ? mmAvatarUrl(user.userId, accountId, user.avatarVersion)
             : undefined"
           :name="user.displayName || user.username"
           :initials="initials(user.displayName || user.username)"

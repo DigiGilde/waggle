@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { mmSchemeFor, parseMmLinks, toMmUrl } from './mmLinks';
+import { mmAvatarUrl, mmSchemeFor, parseMmLinks, postPermalink, toMmUrl } from './mmLinks';
 import type { MattermostSourceData } from '../types/api';
 
 describe('mmSchemeFor', () => {
@@ -116,5 +116,50 @@ describe('parseMmLinks', () => {
       channelUrl: 'mattermost://example.org/apps/chat/myteam/channels/general',
       teamUrl: 'mattermost://example.org/apps/chat/myteam',
     });
+  });
+});
+
+describe('postPermalink', () => {
+  it('builds the documented team form', () => {
+    expect(postPermalink('https://mm.example.org/api/v4', 'rijk', 'p1')).toBe(
+      'https://mm.example.org/rijk/pl/p1',
+    );
+  });
+
+  // A DM and a group message belong to no team. `/pl/{id}` is NOT a route:
+  // Mattermost's web client reads the first path segment as a team name, finds
+  // no team called "pl" and shows its team-not-found error. `/_redirect/pl/{id}`
+  // is the route added for this - it resolves the post and rewrites the URL.
+  it('routes a team-less message through /_redirect', () => {
+    expect(postPermalink('https://mm.example.org/api/v4', null, 'p1')).toBe(
+      'https://mm.example.org/_redirect/pl/p1',
+    );
+  });
+
+  it('keeps a subpath-mounted server intact', () => {
+    expect(postPermalink('https://example.org/chat/api/v4', 'rijk', 'p1')).toBe(
+      'https://example.org/chat/rijk/pl/p1',
+    );
+  });
+
+  it('is null without a server or a post', () => {
+    expect(postPermalink(null, 'rijk', 'p1')).toBeNull();
+    expect(postPermalink('https://mm.example.org/api/v4', 'rijk', '')).toBeNull();
+  });
+});
+
+describe('mmAvatarUrl', () => {
+  it('carries the version as the cache key when there is one', () => {
+    expect(mmAvatarUrl('u1', 'a1', 7)).toBe('/api/mm/avatar/u1?v=7&account_id=a1');
+  });
+
+  // An empty `v=` busts no cache and only splits it, so it is left out.
+  it('omits the version where the caller has none', () => {
+    expect(mmAvatarUrl('u1', 'a1')).toBe('/api/mm/avatar/u1?account_id=a1');
+    expect(mmAvatarUrl('u1', 'a1', null)).toBe('/api/mm/avatar/u1?account_id=a1');
+  });
+
+  it('encodes both ids', () => {
+    expect(mmAvatarUrl('u/1', 'a 1')).toBe('/api/mm/avatar/u%2F1?account_id=a%201');
   });
 });

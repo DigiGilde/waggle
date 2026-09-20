@@ -19,13 +19,15 @@ const NLDD_TAGS = [
   'nldd-code-viewer',
   'nldd-toolbar', 'nldd-toolbar-item', 'nldd-toolbar-title',
   'nldd-page', 'nldd-page-sections', 'nldd-card', 'nldd-container', 'nldd-box',
-  'nldd-list', 'nldd-list-item', 'nldd-cells', 'nldd-menu', 'nldd-tooltip',
+  'nldd-list', 'nldd-list-item', 'nldd-cells', 'nldd-cell', 'nldd-text-cell',
+  'nldd-menu', 'nldd-menu-item', 'nldd-tooltip',
   'nldd-icon', 'nldd-title', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',
   'nldd-keyboard-shortcut',
   'nldd-avatar',
-  'nldd-banner', 'nldd-form-field-help-text', 'nldd-activity-indicator',
+  'nldd-banner', 'nldd-form-field-help-text', 'nldd-form-field-error-text',
+  'nldd-activity-indicator',
   'nldd-validation-list', 'nldd-validation-item',
-  'nldd-skip-link',
+  'nldd-skip-link', 'nldd-tab-bar', 'nldd-tab-bar-item',
 ];
 
 class NlddStub extends HTMLElement {}

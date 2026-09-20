@@ -50,7 +50,7 @@ describe('TopNav header', () => {
     const wrapper = mountTopNav();
     const brand = wrapper.findComponent(RouterLinkStub);
     expect(brand.props('to')).toBe('/');
-    expect(brand.attributes('aria-label')).toBe('Waggle, naar de inbox');
+    expect(brand.attributes('aria-label')).toBe('Waggle, naar Postvak');
   });
 
   it('renders a labeled Menu button without a disclosure chevron', () => {

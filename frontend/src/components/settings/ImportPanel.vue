@@ -12,6 +12,7 @@ const SETTING_LABELS: Record<string, string> = {
   theme: 'Thema',
   open_links_in_desktop_app: 'Open links in desktop-app',
   shortcuts_enabled: 'Sneltoetsen',
+  group_unread_by_team: 'Postvak per team',
 };
 
 function settingLabel(key: string): string {

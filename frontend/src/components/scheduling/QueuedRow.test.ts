@@ -39,7 +39,7 @@ function makeCard(overrides: Partial<Card> = {}): Card {
     account_id: 'acc-1',
     source: 'mattermost',
     source_id: 'p1',
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: null,
     completed_at: null,
@@ -348,6 +348,32 @@ describe('QueuedRow new-message rows', () => {
       props: { post: makeNewMessagePost({ state: 'sent' }), card: null },
     });
     expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
+  });
+
+  // A Postvak reply has no card and still answers a thread: `root_id` is what
+  // says so (WDR-0011). Without reading it the row reads as a loose channel
+  // message and offers to turn a reply into a new-message concept.
+  it('a card-less reply reads as a reply, not as a new message', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makeNewMessagePost({ root_id: 'root-1', state: 'failed' }),
+        card: null,
+      },
+    });
+    expect(wrapper.text()).toContain('Antwoord');
+    expect(wrapper.text()).not.toContain('Bericht in');
+    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
+    expect(labelledBtn(wrapper, 'Opnieuw')).toBeUndefined();
+  });
+
+  it('a card-less reply aimed at the channel says the channel', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makeNewMessagePost({ root_id: 'root-1', destination: 'channel' }),
+        card: null,
+      },
+    });
+    expect(wrapper.text()).toContain('Bericht in kanaal Town Square');
   });
 
   it('clicking the restore button emits restore', async () => {

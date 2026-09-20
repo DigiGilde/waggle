@@ -6,7 +6,7 @@ import {
   isOnboardingCard,
   ONBOARDING_CARD_ID,
 } from './onboardingCard';
-import { partitionInboxSections } from './inboxSections';
+import { partitionTodoSections } from './nogTeDoenSections';
 import { nestThreadInChannel, timelineRows } from './nestedTimeline';
 
 const NOW = new Date('2026-07-11T12:00:00Z');
@@ -14,7 +14,7 @@ const NOW = new Date('2026-07-11T12:00:00Z');
 describe('onboardingCard', () => {
   it('lands in "doe-nu", where the tour explains the sections', () => {
     const card = buildOnboardingCard(NOW);
-    const sections = partitionInboxSections([card], NOW.getTime());
+    const sections = partitionTodoSections([card], NOW.getTime());
 
     expect(sections.doeNu).toEqual([card]);
     expect(sections.nieuw).toEqual([]);

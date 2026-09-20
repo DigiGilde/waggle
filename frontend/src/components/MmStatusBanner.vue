@@ -4,7 +4,7 @@ import { useRoute, RouterLink } from 'vue-router';
 
 import { useAccounts, useMe } from '../api/hooks';
 
-const ROUTES_WITH_BANNER = new Set(['/', '/leeslijst']);
+const ROUTES_WITH_BANNER = new Set(['/', '/meelezen', '/nog-te-doen', '/leeslijst']);
 
 const accounts = useAccounts();
 const me = useMe();

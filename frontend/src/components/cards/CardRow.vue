@@ -19,7 +19,7 @@ import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { useMmSourceMeta } from '../../composables/useMmSourceMeta';
-import { mmSchemeFor } from '../../lib/mmLinks';
+import { mmAvatarUrl, mmSchemeFor } from '../../lib/mmLinks';
 import { formatRelative, formatUntil } from '../../lib/timeFormat';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import BubbleMenuButton from './BubbleMenuButton.vue';
@@ -138,11 +138,11 @@ const buckets = computed((): CardRowBuckets => ({
 }));
 
 // ---------------------------------------------------------------------------
-// Inbox-only status pills
+// Todo-only status pills
 // ---------------------------------------------------------------------------
 
 const showBubbledUpPill = computed(() => {
-  if (props.config.statusPills !== 'inbox' || contentLoading.value) return false;
+  if (props.config.statusPills !== 'todo' || contentLoading.value) return false;
   if (!props.card.bubble_up_at) return false;
   const bubbledAt = new Date(props.card.bubble_up_at).getTime();
   if (bubbledAt > Date.now()) return false;
@@ -153,7 +153,7 @@ const showBubbledUpPill = computed(() => {
 });
 
 const cleanupFailed = computed(() =>
-  props.config.statusPills === 'inbox' && props.card.cleanup_status === 'failed',
+  props.config.statusPills === 'todo' && props.card.cleanup_status === 'failed',
 );
 
 // ---------------------------------------------------------------------------
@@ -283,9 +283,9 @@ interface TrackSnapshot {
   completed_at: string | null;
 }
 
-// 'w': follows CardActions.vue's moveToReadingList/returnToInbox (the modal's
+// 'w': follows CardActions.vue's moveToReadingList/returnToTodo (the modal's
 // track-switch button), not config.quickActions - it is deliberately always
-// available, unlike the inbox's "Naar leeslijst" quick action (isNew only).
+// available, unlike the todo view's "Naar leeslijst" quick action (isNew only).
 function switchTrack(): boolean {
   if (isDemo.value) return false;
   const before: TrackSnapshot = {
@@ -299,10 +299,10 @@ function switchTrack(): boolean {
       id: props.card.id, track: 'reading_list', completed_at: null, started_at: null,
     });
   } else {
-    patch.mutate({ id: props.card.id, track: 'inbox', completed_at: null });
+    patch.mutate({ id: props.card.id, track: 'todo', completed_at: null });
   }
   showStatusToast({
-    message: toReadingList ? 'Naar leeslijst' : 'Naar inbox',
+    message: toReadingList ? 'Naar leeslijst' : 'Naar Nog te doen',
     undo: () => patch.mutate({
       id: props.card.id,
       track: before.track,
@@ -438,7 +438,7 @@ const ariaLabel = computed(() =>
 const isDemo = computed(() => isOnboardingCard(props.card));
 
 const isDimmed = computed(() => {
-  if (props.config.bodyStyleVariant === 'inbox') return isCompleted.value;
+  if (props.config.bodyStyleVariant === 'todo') return isCompleted.value;
   return isRead.value;
 });
 </script>
@@ -452,7 +452,7 @@ const isDimmed = computed(() => {
     @close="emit('rowHintClose', $event)"
   >
   <CardShell
-    :class="isDimmed ? (config.bodyStyleVariant === 'inbox' ? $style.completed : $style.rowRead) : ''"
+    :class="isDimmed ? (config.bodyStyleVariant === 'todo' ? $style.completed : $style.rowRead) : ''"
     :is-dragging="isDragging"
     :data-card-id="card.id"
     tabindex="0"
@@ -467,9 +467,9 @@ const isDimmed = computed(() => {
     @focusout="onCardFocusOut"
   >
     <!-- ------------------------------------------------------------------ -->
-    <!-- INBOX VARIANT                                                        -->
+    <!-- TODO VARIANT                                                        -->
     <!-- ------------------------------------------------------------------ -->
-    <template v-if="config.bodyStyleVariant === 'inbox'">
+    <template v-if="config.bodyStyleVariant === 'todo'">
       <header :class="$style.headerRow">
         <span :class="$style.sourceLabel">
           <MmSourceBreadcrumb
@@ -540,7 +540,7 @@ const isDimmed = computed(() => {
           <nldd-avatar
             size="20"
             :src="meta.authorId && card.account_id
-              ? `/api/mm/avatar/${meta.authorId}?v=${cardContent.author_avatar_version ?? ''}&account_id=${card.account_id}`
+              ? mmAvatarUrl(meta.authorId, card.account_id, cardContent.author_avatar_version)
               : undefined"
             :name="meta.author"
             :initials="initials(meta.author)"
@@ -684,7 +684,7 @@ const isDimmed = computed(() => {
           <nldd-avatar
             size="20"
             :src="meta.authorId && card.account_id
-              ? `/api/mm/avatar/${meta.authorId}?v=${cardContent.author_avatar_version ?? ''}&account_id=${card.account_id}`
+              ? mmAvatarUrl(meta.authorId, card.account_id, cardContent.author_avatar_version)
               : undefined"
             :name="meta.author"
             :initials="initials(meta.author)"
@@ -756,7 +756,7 @@ const isDimmed = computed(() => {
 </template>
 
 <style module>
-/* ---- Inbox variant ---- */
+/* ---- Todo variant ---- */
 
 .completed { opacity: 0.6; }
 

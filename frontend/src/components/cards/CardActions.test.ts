@@ -30,7 +30,7 @@ import CardActions from './CardActions.vue';
 const mkCard = (o: Partial<Card> = {}): Card =>
   ({
     id: 'c1',
-    track: 'inbox',
+    track: 'todo',
     source: 'mattermost',
     completed_at: null,
     started_at: null,
@@ -97,7 +97,7 @@ describe('CardActions channel-context toggle', () => {
 
 // The keyboard-facing exposed methods CardDetailsModal calls for v/l/d/w/b.
 // Each wraps the same mutation as the matching button (setStage/
-// setReadingStage/moveToReadingList/returnToInbox) - these tests exercise
+// setReadingStage/moveToReadingList/returnToTodo) - these tests exercise
 // the added undo toast and the guard that mirrors the button's own disabled
 // state, using the real statusToast/toast modules (like CardRow.test.ts)
 // rather than a mock, so undoLatest is exercised for real.
@@ -111,7 +111,7 @@ describe('CardActions keyboard shortcuts', () => {
     _resetToastsForTests();
   });
 
-  it('runComplete completes an inbox card without calling onCompleted', () => {
+  it('runComplete completes a todo card without calling onCompleted', () => {
     const { w, onCompleted } = mountActions(mkCard());
     const ok = (w.vm as unknown as { runComplete: () => boolean }).runComplete();
     expect(ok).toBe(true);
@@ -143,7 +143,7 @@ describe('CardActions keyboard shortcuts', () => {
     });
   });
 
-  it('runBacklog is a no-op for a reading-list card (inbox only)', () => {
+  it('runBacklog is a no-op for a reading-list card (todo only)', () => {
     const { w } = mountActions(mkCard({ track: 'reading_list' }));
     const ok = (w.vm as unknown as { runBacklog: () => boolean }).runBacklog();
     expect(ok).toBe(false);
@@ -184,7 +184,7 @@ describe('CardActions keyboard shortcuts', () => {
     expect(patchMutate).not.toHaveBeenCalled();
   });
 
-  it('runSwitchTrack (inbox -> reading list) shows a "Naar leeslijst" toast whose undo restores track/started_at/completed_at', () => {
+  it('runSwitchTrack (todo -> reading list) shows a "Naar leeslijst" toast whose undo restores track/started_at/completed_at', () => {
     const card = mkCard({ started_at: '2026-04-27T00:00:00Z' });
     const { w } = mountActions(card);
     const ok = (w.vm as unknown as { runSwitchTrack: () => boolean }).runSwitchTrack();
@@ -195,15 +195,15 @@ describe('CardActions keyboard shortcuts', () => {
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
-      id: 'c1', track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+      id: 'c1', track: 'todo', started_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
   });
 
-  it('runSwitchTrack (reading list -> inbox) shows a "Naar inbox" toast', () => {
+  it('runSwitchTrack (reading list -> todo) shows a "Naar Nog te doen" toast', () => {
     const { w } = mountActions(mkCard({ track: 'reading_list' }));
     const ok = (w.vm as unknown as { runSwitchTrack: () => boolean }).runSwitchTrack();
     expect(ok).toBe(true);
-    expect(useToastList().value[0]).toMatchObject({ message: 'Naar inbox' });
+    expect(useToastList().value[0]).toMatchObject({ message: 'Naar Nog te doen' });
   });
 
   it('runOpenBubble opens the popover and the confirm callback fires (with an undo toast) once a time is selected', async () => {
@@ -252,7 +252,7 @@ describe('CardActions keyboard shortcuts', () => {
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
-      id: 'a', track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+      id: 'a', track: 'todo', started_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
   });
 

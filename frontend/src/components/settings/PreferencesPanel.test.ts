@@ -42,8 +42,8 @@ describe('PreferencesPanel', () => {
   it('keeps a live region per field, mounted before any text arrives', () => {
     const { wrapper } = mountPanel();
     const regions = wrapper.findAll('[role="status"]');
-    // One per field: Sync-interval, Thema, links, Sneltoetsen.
-    expect(regions).toHaveLength(4);
+    // One per field: Sync-interval, Thema, links, Sneltoetsen, per team.
+    expect(regions).toHaveLength(5);
     regions.forEach((r) => expect(r.text()).toBe(''));
   });
 
@@ -199,5 +199,31 @@ describe('PreferencesPanel', () => {
     // moves on a successful PUT - so the revert lands back on true.
     await wrapper.setProps({ failed: true });
     expect(shortcutsEnabled.value).toBe(true);
+  });
+
+  describe('group by team', () => {
+    const LABEL = 'nldd-checkbox-field[label="Groepeer Postvak en Meelezen per team"]';
+
+    it('is off by default, without a "false" attribute NLDD would read as checked', () => {
+      const { wrapper } = mountPanel();
+      expect(wrapper.get(LABEL).attributes('checked')).toBeUndefined();
+    });
+
+    it('shows the stored value', () => {
+      const wrapper = mount(PreferencesPanel, {
+        props: {
+          value: { ...SETTINGS, group_unread_by_team: true },
+          onChange: vi.fn(), onRetry: vi.fn(),
+          pending: false, paused: false, failed: false,
+        },
+      });
+      expect(wrapper.get(LABEL).attributes('checked')).toBeDefined();
+    });
+
+    it('saves group_unread_by_team through the settings write', () => {
+      const { wrapper, onChange } = mountPanel();
+      wrapper.get(LABEL).element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }));
+      expect(onChange).toHaveBeenCalledWith({ group_unread_by_team: true });
+    });
   });
 });

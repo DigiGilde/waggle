@@ -25,7 +25,7 @@ export interface CardActionRunner {
    * Unlike `run`, this never mutates and never advances focus - the popover
    * owns the interaction from here. */
   openBubblePopover: () => boolean;
-  /** 'w': moves the card to the other track (inbox <-> reading list), the
+  /** 'w': moves the card to the other track (todo <-> reading list), the
    * one shortcut that follows the card-detail modal rather than a row
    * button - see cardActionBridge's module doc. */
   switchTrack: () => boolean;
@@ -46,7 +46,7 @@ export function unregisterCardActionRunner(runner: CardActionRunner): void {
 }
 
 // Each shortcut name maps to the CardRowQuickAction key(s) it can trigger -
-// one per list config, since inbox and reading-list name the same gesture
+// one per list config, since todo and reading-list name the same gesture
 // differently ('complete' vs 'toggle-read'). Extend this map (and
 // CardActionName) when a new letter needs a card action; the dispatcher
 // itself never needs to know the underlying key.

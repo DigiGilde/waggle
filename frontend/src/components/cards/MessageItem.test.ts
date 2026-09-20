@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 
 import MessageItem from './MessageItem.vue';
+import { cardReactionTarget } from '../composer/reactionTarget';
 import type { ThreadMessage } from '../../types/api';
 
 function msg(over: Partial<ThreadMessage> = {}): ThreadMessage {
@@ -25,7 +26,7 @@ function mountItem(over: Partial<ThreadMessage> = {}, indented = false) {
   return mount(MessageItem, {
     props: {
       msg: msg(over),
-      cardId: 'card-1',
+      target: cardReactionTarget('card-1'),
       accountId: 'acct-1',
       mentions: {},
       currentUser: null,
@@ -49,6 +50,28 @@ describe('MessageItem', () => {
   it('marks the saved message so consumers can scroll to it', () => {
     expect(mountItem({ is_saved: true }).attributes('data-saved')).toBe('true');
     expect(mountItem({ is_saved: false }).attributes('data-saved')).toBeUndefined();
+  });
+
+  // The Postvak names its unread messages without framing them: read history
+  // there is on request, so nothing marks where it ends.
+  it('marks an unread message without giving it a frame', () => {
+    const plain = mountItem();
+    const unread = mount(MessageItem, {
+      props: {
+        msg: msg(),
+        target: cardReactionTarget('card-1'),
+        accountId: 'acct-1',
+        mentions: {},
+        currentUser: null,
+        unread: true,
+      },
+      global: { plugins: [VueQueryPlugin] },
+    });
+
+    expect(unread.attributes('data-unread')).toBe('true');
+    expect(unread.attributes('aria-current')).toBe('true');
+    expect(plain.attributes('data-unread')).toBeUndefined();
+    expect(unread.classes().sort()).toEqual(plain.classes().sort());
   });
 
   it('falls back to the username when there is no display name', () => {
@@ -80,5 +103,28 @@ describe('MessageItem', () => {
     const indented = mountItem({}, true);
     const extra = indented.classes().filter((c) => !plain.classes().includes(c));
     expect(extra).toHaveLength(1);
+  });
+});
+
+describe('the timestamp notation', () => {
+  // The Postvak stream dates everything relatively; a thread's own message
+  // arriving in the card view's absolute notation read as a second style
+  // three lines apart.
+  it('follows relativeTime when the surrounding stream asks for it', () => {
+    const props = {
+      msg: msg(),
+      target: cardReactionTarget('card-1'),
+      accountId: 'acct-1',
+      mentions: {},
+      currentUser: null,
+    };
+    const global = { plugins: [VueQueryPlugin] };
+
+    const absolute = mount(MessageItem, { props, global });
+    const relative = mount(MessageItem, { props: { ...props, relativeTime: true }, global });
+
+    expect(absolute.text()).toContain('2026');
+    expect(relative.text()).not.toContain('2026');
+    expect(relative.text()).toContain('geleden');
   });
 });

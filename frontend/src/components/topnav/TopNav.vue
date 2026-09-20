@@ -14,7 +14,7 @@ defineProps<{
     <RouterLink
       to="/"
       :class="$style.brand"
-      aria-label="Waggle, naar de inbox"
+      aria-label="Waggle, naar Postvak"
     >
       <span :class="$style.logo" aria-hidden="true">W</span>
       <span :class="$style.wordmark" aria-hidden="true">aggle</span>

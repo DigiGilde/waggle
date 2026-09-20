@@ -82,9 +82,14 @@ const snippet = computed(() =>
   props.post.content.slice(0, 120) + (props.post.content.length > 120 ? '…' : ''),
 );
 
-// A new-message row is a new message composed outside any saved card: no thread to
-// open, so it shows its stored target instead of card context.
-const isNewMessage = computed(() => props.post.card_id === null);
+// Three kinds of row, and card_id alone tells only two of them apart. A
+// card-less row that carries a thread root is a Postvak reply (WDR-0011): no
+// card to open, but an answer all the same.
+const hasCard = computed(() => props.post.card_id !== null);
+const isCardLessReply = computed(() => !hasCard.value && !!props.post.root_id);
+// A new-message row is composed outside any saved card and answers nothing, so
+// it shows its stored target instead of card context.
+const isNewMessage = computed(() => !hasCard.value && !isCardLessReply.value);
 
 // A card row whose reply was aimed at the channel lands there, not in the thread.
 const toChannel = computed(() => props.post.destination === 'channel');
@@ -112,7 +117,10 @@ const channelLabel = computed(() => channelTargetLabel(cardTarget.value));
 const ownContentLabel = computed(() => {
   if (isNewMessage.value) return 'Bericht';
   if (!toChannel.value) return 'Antwoord';
-  const parts = channelTargetParts(cardTarget.value);
+  // A card-less reply routes on its own stored channel; a card row on its card.
+  const parts = channelTargetParts(
+    hasCard.value ? cardTarget.value : channelTargetFromPost(props.post),
+  );
   if (!parts) return 'Bericht in het kanaal';
   return parts.name ? `Bericht ${parts.lead} ${parts.name}` : `Bericht ${parts.lead}`;
 });
@@ -163,12 +171,12 @@ const hasContext = computed(() =>
          descendants for assistive tech and the Antwoord heading would
          disappear. -->
     <div
-      :class="[$style.bodyCol, { [$style.clickable]: !isNewMessage }]"
-      @click="!isNewMessage && emit('openCard')"
+      :class="[$style.bodyCol, { [$style.clickable]: hasCard }]"
+      @click="hasCard && emit('openCard')"
     >
-      <!-- New-message new message: no card to open, just its stored target. -->
+      <!-- No card to open: the stored target is all the context there is. -->
       <span
-        v-if="isNewMessage"
+        v-if="!hasCard"
         :class="$style.context"
       >
         <span :class="$style.channel">{{ targetLabel }}</span>
@@ -216,7 +224,7 @@ const hasContext = computed(() =>
       <span v-if="isSending" :class="$style.muted">Wordt nu verzonden...</span>
       <template v-if="isPending">
         <nldd-icon-button
-          v-if="!isNewMessage"
+          v-if="hasCard"
           size="sm"
           variant="neutral-transparent"
           icon="pencil"
@@ -240,7 +248,7 @@ const hasContext = computed(() =>
         />
       </template>
       <nldd-tooltip
-        v-if="canRetry && !isNewMessage"
+        v-if="canRetry && hasCard"
         text="Laad de tekst terug in de composer om opnieuw in te plannen"
       >
         <button

@@ -10,6 +10,7 @@
 import { computed, onMounted, ref } from 'vue';
 
 import type { Reactor } from '../../types/api';
+import { mmAvatarUrl } from '../../lib/mmLinks';
 import { reactorLabel, sortReactorsMineFirst } from '../../lib/reactors';
 import { initials } from './cardViewUtils';
 
@@ -55,7 +56,7 @@ onMounted(() => {
         <nldd-avatar
           size="24"
           :src="r.user_id && accountId
-            ? `/api/mm/avatar/${r.user_id}?v=${r.avatar_version ?? ''}&account_id=${accountId}`
+            ? mmAvatarUrl(r.user_id, accountId, r.avatar_version)
             : undefined"
           :name="reactorLabel(r)"
           :initials="initials(reactorLabel(r))"

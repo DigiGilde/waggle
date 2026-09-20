@@ -713,7 +713,6 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
                 :disabled="!canSend || createScheduled.isPending.value"
                 :schedule-disabled-reason="sendDisabledReason"
                 :is-sending="sendMessage.isPending.value || createScheduled.isPending.value"
-                new-message
               />
             </template>
           </MessageEditor>

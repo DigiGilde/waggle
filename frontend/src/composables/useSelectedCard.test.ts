@@ -18,7 +18,7 @@ function makeCard(id: string): Card {
     account_id: null,
     source: 'mattermost',
     source_id: `post-${id}`,
-    track: 'inbox',
+    track: 'todo',
     position: 100,
     started_at: null,
     completed_at: '2026-01-01T00:00:00Z',

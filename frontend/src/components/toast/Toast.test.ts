@@ -163,4 +163,41 @@ describe('Toast', () => {
     vi.advanceTimersByTime(2000);
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
+
+  // WCAG 2.2.1: a toast someone is reading must not vanish under them.
+  it('pauses the auto-dismiss while the pointer is over the toast', async () => {
+    const onDismiss = vi.fn();
+    const wrapper = mount(Toast, {
+      props: { toast: { id: 'a', message: 'x', durationMs: 1000 }, onDismiss },
+    });
+
+    vi.advanceTimersByTime(800);
+    await wrapper.trigger('mouseenter');
+    vi.advanceTimersByTime(10_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    await wrapper.trigger('mouseleave');
+    vi.advanceTimersByTime(199);
+    expect(onDismiss).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onDismiss).toHaveBeenCalledWith('a');
+  });
+
+  it('pauses the auto-dismiss while focus is inside the toast', async () => {
+    const onDismiss = vi.fn();
+    const wrapper = mount(Toast, {
+      props: { toast: { id: 'a', message: 'x', durationMs: 1000 }, onDismiss },
+      attachTo: document.body,
+    });
+
+    vi.advanceTimersByTime(900);
+    await wrapper.trigger('focusin');
+    vi.advanceTimersByTime(10_000);
+    expect(onDismiss).not.toHaveBeenCalled();
+
+    await wrapper.trigger('focusout', { relatedTarget: document.body });
+    vi.advanceTimersByTime(100);
+    expect(onDismiss).toHaveBeenCalledWith('a');
+    wrapper.unmount();
+  });
 });

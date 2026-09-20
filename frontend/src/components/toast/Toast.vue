@@ -8,17 +8,63 @@ const props = defineProps<{
   onDismiss: (id: string) => void;
 }>();
 
+// CSS variable drives the countdown-bar animation duration.
+// Set via setProperty to comply with strict CSP (style-src 'none').
+const toastRef = useTemplateRef<HTMLDivElement>('toastRef');
+const countdownRef = useTemplateRef<HTMLDivElement>('countdownRef');
+
 let timerId: ReturnType<typeof window.setTimeout> | undefined;
+// setTimeout has no native pause, so the remaining time is tracked by hand:
+// on pause, subtract the elapsed time; on resume, schedule a new timer for
+// what's left (WCAG 2.2.1 - a hovered or focused toast must not vanish).
+let remainingMs = 0;
+let startedAt = 0;
+let toastPaused = false;
+
+function armTimer(ms: number): void {
+  clearTimeout(timerId);
+  remainingMs = ms;
+  startedAt = Date.now();
+  timerId = window.setTimeout(() => props.onDismiss(props.toast.id), ms);
+}
 
 // watchEffect re-runs whenever toast.durationMs changes, clearing the
 // previous timer first - matching the React useEffect([durationMs]) pattern.
 watchEffect(() => {
-  clearTimeout(timerId);
-  const { id, durationMs } = props.toast;
+  toastPaused = false;
+  const { durationMs } = props.toast;
   if (durationMs && durationMs > 0) {
-    timerId = window.setTimeout(() => props.onDismiss(id), durationMs);
+    armTimer(durationMs);
+  } else {
+    clearTimeout(timerId);
+    timerId = undefined;
   }
 });
+
+function pause(): void {
+  if (toastPaused || timerId === undefined) return;
+  toastPaused = true;
+  clearTimeout(timerId);
+  timerId = undefined;
+  remainingMs -= Date.now() - startedAt;
+}
+
+function resume(): void {
+  if (!toastPaused) return;
+  toastPaused = false;
+  if (remainingMs > 0) {
+    armTimer(remainingMs);
+  } else {
+    props.onDismiss(props.toast.id);
+  }
+}
+
+// focusout fires on every focus move within the toast too; only resume once
+// focus actually leaves it (relatedTarget outside, or nowhere - Escape/blur).
+function handleFocusOut(e: FocusEvent): void {
+  const next = e.relatedTarget as Node | null;
+  if (!next || !toastRef.value?.contains(next)) resume();
+}
 
 onUnmounted(() => clearTimeout(timerId));
 
@@ -34,11 +80,6 @@ function handleDismiss() {
   timerId = undefined;
   props.onDismiss(props.toast.id);
 }
-
-// CSS variable drives the countdown-bar animation duration.
-// Set via setProperty to comply with strict CSP (style-src 'none').
-const toastRef = useTemplateRef<HTMLDivElement>('toastRef');
-const countdownRef = useTemplateRef<HTMLDivElement>('countdownRef');
 
 watchEffect(() => {
   // Reading props.toast (not just its fields) ties this to the same
@@ -83,6 +124,10 @@ const variantIcon = computed<string | null>(() =>
     :class="[$style.toast, toast.variant && $style[`variant-${toast.variant}`]]"
     role="status"
     aria-live="polite"
+    @mouseenter="pause"
+    @mouseleave="resume"
+    @focusin="pause"
+    @focusout="handleFocusOut"
   >
     <div :class="$style.body">
       <nldd-icon
@@ -192,6 +237,13 @@ const variantIcon = computed<string | null>(() =>
   transform-origin: left center;
   animation: shrink linear forwards;
   animation-duration: var(--toast-duration, 10000ms);
+}
+
+/* Visual half of the pause: freezes the bar wherever it is. The JS timer is
+   paused separately, on the same hover/focus-within condition. */
+.toast:hover .countdownFill,
+.toast:focus-within .countdownFill {
+  animation-play-state: paused;
 }
 
 @keyframes shrink {

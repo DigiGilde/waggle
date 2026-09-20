@@ -18,6 +18,7 @@ import { computed, ref } from 'vue';
 import { shortcutHint } from '../../lib/platform';
 import type { ChannelTarget } from '../../lib/channelLabel';
 import type { OutgoingDestination } from '../../types/api';
+import { SCHEDULE_ONLY, type ReplyScheduleOptions } from './replyTarget';
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
 
 export interface SendButtonProps {
@@ -30,10 +31,9 @@ export interface SendButtonProps {
   disabled?: boolean;
   scheduleDisabledReason?: string;
   isSending?: boolean;
-  /** Forwarded to SchedulePopover - 'gelezen' for reading-list cards. */
-  cardCompletionStyle?: 'voltooid' | 'gelezen';
-  /** New-message composer: hide the card-only options in the schedule popover. */
-  newMessage?: boolean;
+  /** Which options the panel may draw. The default is the new-message case:
+   *  nothing but the presets. */
+  options?: ReplyScheduleOptions;
   /** Where the message lands. Owned by the parent so it resets per compose. */
   destination?: OutgoingDestination;
   /** The card's channel/dm/group target; null disables the channel option. */
@@ -46,6 +46,7 @@ export interface SendButtonProps {
 const props = withDefaults(defineProps<SendButtonProps>(), {
   destination: 'thread',
   markDoneOnSend: false,
+  options: () => SCHEDULE_ONLY,
 });
 
 const emit = defineEmits<{
@@ -88,7 +89,9 @@ function handleSchedule(args: {
 
 const primaryLabel = computed(() => {
   if (props.isSending) return 'Verzenden…';
-  return !props.newMessage && props.destination === 'channel' ? 'Verzend in kanaal' : 'Verzend';
+  return props.options.destination && props.destination === 'channel'
+    ? 'Verzend in kanaal'
+    : 'Verzend';
 });
 </script>
 
@@ -111,7 +114,7 @@ const primaryLabel = computed(() => {
         type="button"
         :class="$style.chevron"
         :aria-disabled="disabled || !!scheduleDisabledReason"
-        :aria-label="newMessage ? 'Inplannen voor later' : 'Bestemming en planning'"
+        :aria-label="options.destination ? 'Bestemming en planning' : 'Inplannen voor later'"
         aria-haspopup="dialog"
         :aria-expanded="showMenu"
         @click="onChevronClick"
@@ -122,8 +125,7 @@ const primaryLabel = computed(() => {
     <SchedulePopover
       v-if="showMenu"
       anchor="below-right"
-      :card-completion-style="cardCompletionStyle"
-      :new-message="newMessage"
+      :options="options"
       :destination="destination"
       :channel-target="channelTarget ?? null"
       :mark-done-on-send="markDoneOnSend"

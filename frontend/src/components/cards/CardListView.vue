@@ -22,7 +22,7 @@ import {
 
 const props = defineProps<{
   cards: Card[];
-  /** Extra cards used only for ProblemsSection context lookup (inbox only). */
+  /** Extra cards used only for ProblemsSection context lookup (todo only). */
   contextCards?: Card[];
   /** Live message payload for every card on this page (see api/cardContent). */
   content: CardContentLookup;
@@ -64,7 +64,7 @@ const { open } = collapseState;
 const query = ref('');
 const preSearchSnapshot = ref<Record<string, boolean> | null>(null);
 
-// Snapshot/restore open state around search - inbox only (searchExpand config).
+// Snapshot/restore open state around search - todo only (searchExpand config).
 watch(query, (q) => {
   if (!props.config.searchExpand) return;
   if (q) {
@@ -114,7 +114,7 @@ const cardsById = computed(() => {
   for (const section of cardSectionDefs.value) {
     for (const c of section.pick(partitioned.value)) m.set(c.id, c);
   }
-  // Context cards (reading-list items in inbox) for ProblemsSection lookup.
+  // Context cards (reading-list items in the todo list) for ProblemsSection lookup.
   for (const c of (props.contextCards ?? [])) m.set(c.id, c);
   return m;
 });
@@ -128,7 +128,7 @@ const problemPosts = computed(() =>
 );
 
 // ---------------------------------------------------------------------------
-// Search auto-expand (inbox only)
+// Search auto-expand (todo only)
 // ---------------------------------------------------------------------------
 
 watch([query, partitioned] as const, ([q]) => {

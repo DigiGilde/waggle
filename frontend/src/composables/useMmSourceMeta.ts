@@ -25,7 +25,7 @@ export interface MmSourceMeta {
 
 /**
  * Single source of truth for "one card -> display fields", shared between the
- * inbox and reading-list rows. Refs (channel name, permalink, thread) come off
+ * todo and reading-list rows. Refs (channel name, permalink, thread) come off
  * the card; author, team and timestamp come from the content query, so they
  * are empty until it lands.
  *

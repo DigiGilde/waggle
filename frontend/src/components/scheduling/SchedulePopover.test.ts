@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import SchedulePopover from './SchedulePopover.vue';
+import { SCHEDULE_ONLY } from '../composer/replyTarget';
 import { isOverlayOpen } from '../../stores/overlayHost';
 
 // TimePresetPicker teleports to <body>, so everything is queried through the
@@ -48,9 +49,19 @@ function radios(): HTMLInputElement[] {
   return Array.from(panel().querySelectorAll<HTMLInputElement>('input[type="radio"]'));
 }
 
+const CARD_OPTIONS = {
+  destination: true,
+  abortOnThreadChange: true,
+  completion: 'voltooid',
+} as const;
+
 function mountPopover(props: Record<string, unknown> = {}) {
   return mount(SchedulePopover, {
-    props: { channelTarget: { kind: 'channel', name: 'algemeen' }, ...props },
+    props: {
+      channelTarget: { kind: 'channel', name: 'algemeen' },
+      options: CARD_OPTIONS,
+      ...props,
+    },
     attachTo: document.body,
   });
 }
@@ -172,7 +183,7 @@ describe('SchedulePopover', () => {
   });
 
   it('says "gelezen" for a reading-list card', () => {
-    mountPopover({ cardCompletionStyle: 'gelezen' });
+    mountPopover({ options: { ...CARD_OPTIONS, completion: 'gelezen' } });
     expect(panel().textContent).toContain('Markeer kaart als gelezen na verzenden');
   });
 
@@ -230,7 +241,7 @@ describe('SchedulePopover', () => {
   });
 
   it('offers no destination for a new message, which has no thread', () => {
-    mountPopover({ newMessage: true });
+    mountPopover({ options: SCHEDULE_ONLY });
     expect(radios()).toHaveLength(0);
     expect(panel().textContent).not.toContain('Bestemming');
     expect(panel().getAttribute('aria-label')).toBe('Plannen');

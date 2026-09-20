@@ -3,30 +3,44 @@
   add-reaction button that opens the EmojiPicker. Optimistic updates with
   rollback on server error.
   Hover/focus on a badge opens ReactorPopover listing who reacted.
+
+  One bar for both routes: a card's post writes through the card-scoped
+  endpoint, a Postvak message through the account-scoped one, and `target`
+  decides which. The rendering, the optimistic update and the rollback are the
+  same either way - see reactionTarget.ts for why the routes differ at all.
 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
 
 import { useAddReaction, useRemoveReaction } from '../../api/hooks';
+import { useAddPostvakReaction, useRemovePostvakReaction } from '../../api/unread';
 import { customEmojiImageUrl, emojiFromName } from '../../lib/emojiLookup';
 import { buildSelfReactor } from '../../lib/reactors';
+import { toastBus } from '../toast';
 import type { Reactor, ReactionGroup } from '../../types/api';
 import ReactorPopover from '../cards/ReactorPopover.vue';
 import EmojiPicker from './EmojiPicker.vue';
+import type { ReactionTarget } from './reactionTarget';
 
 export type { ReactionGroup };
 
 const props = defineProps<{
-  cardId: string;
+  /** Where the write goes. Required, and one object rather than a set of
+   *  optional ids: a half-filled target is then a type error. */
+  target: ReactionTarget;
   postId: string;
   reactions: ReactionGroup[];
   accountId?: string | null;
   currentUser?: Reactor | null;
   disabled?: boolean;
+  /** The caller already offers an add-reaction control of its own (the Postvak's
+   *  floating action bar does), so this bar only shows what is already there. */
+  hideAdd?: boolean;
 }>();
 
 const local = ref<ReactionGroup[]>(props.reactions);
 const pickerOpen = ref(false);
+const addButton = ref<HTMLButtonElement | null>(null);
 const emojiErrors = reactive(new Set<string>());
 watch(() => props.accountId, () => emojiErrors.clear());
 
@@ -43,8 +57,13 @@ watch(
   },
 );
 
-const { mutate: addReaction } = useAddReaction();
-const { mutate: removeReaction } = useRemoveReaction();
+const { mutate: addCardReaction } = useAddReaction();
+const { mutate: removeCardReaction } = useRemoveReaction();
+const { mutate: addPostvakReaction } = useAddPostvakReaction();
+const { mutate: removePostvakReaction } = useRemovePostvakReaction();
+
+/** What a screen reader gets: the badge count alone changes silently. */
+const announcement = ref('');
 
 // --- reactor popover (hover/focus driven) ---
 const popoverId = useId();
@@ -134,19 +153,45 @@ function handleToggle(emoji: string) {
   const existing = local.value.find((r) => r.emoji === emoji);
   const willBeMine = !existing?.mine;
   apply(emoji, willBeMine);
-  const mutate = willBeMine ? addReaction : removeReaction;
+  announcement.value = `Reactie ${emoji} ${willBeMine ? 'toegevoegd' : 'verwijderd'}`;
+
+  const onError = () => {
+    apply(emoji, !willBeMine);
+    announcement.value = `Reactie ${emoji} is mislukt`;
+    toastBus.add({ message: `Reageren met ${emoji} is mislukt.`, durationMs: 4000 });
+  };
+
+  const target = props.target;
+  if (target.kind === 'card') {
+    const mutate = willBeMine ? addCardReaction : removeCardReaction;
+    mutate({ cardId: target.cardId, postId: props.postId, emoji }, { onError });
+    return;
+  }
+  const mutate = willBeMine ? addPostvakReaction : removePostvakReaction;
   mutate(
-    { cardId: props.cardId, postId: props.postId, emoji },
     {
-      onError: () => {
-        apply(emoji, !willBeMine);
-      },
+      accountId: target.accountId,
+      channelId: target.channelId,
+      postId: props.postId,
+      emoji,
     },
+    { onError },
   );
 }
 
-function handlePickerSelect(e: { name: string }) {
+/** Closing hands focus back to the button that opened the picker: without it a
+ *  keyboard user lands on <body> and starts over. */
+function closePicker() {
   pickerOpen.value = false;
+  addButton.value?.focus();
+}
+
+/** The caller's own add control (see `hideAdd`) writes through the same
+ *  optimistic state as a badge click: one reaction row, one truth about it. */
+defineExpose({ toggle: (emoji: string) => handleToggle(emoji) });
+
+function handlePickerSelect(e: { name: string }) {
+  closePicker();
   handleToggle(e.name);
 }
 </script>
@@ -180,11 +225,16 @@ function handlePickerSelect(e: { name: string }) {
       <span v-else :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
       <span :class="$style.count">{{ r.count }}</span>
     </button>
-    <nldd-tooltip text="Voeg reactie toe">
+    <nldd-tooltip
+      v-if="!hideAdd"
+      text="Voeg reactie toe"
+    >
       <button
+        ref="addButton"
         type="button"
         :class="$style.addBtn"
         aria-label="Voeg reactie toe"
+        :aria-expanded="pickerOpen"
         :disabled="disabled"
         @click="pickerOpen = !pickerOpen"
       >
@@ -194,8 +244,16 @@ function handlePickerSelect(e: { name: string }) {
     <EmojiPicker
       v-if="pickerOpen"
       @select="handlePickerSelect"
-      @close="pickerOpen = false"
+      @close="closePicker"
     />
+    <!-- The badge count changes without a word otherwise, and the picker takes
+         the focus away from anything that could carry the change. -->
+    <span
+      class="visually-hidden"
+      role="status"
+      aria-live="polite"
+      >{{ announcement }}</span
+    >
     <ReactorPopover
       v-if="popoverVisible && activeGroup && activeAnchor"
       :id="popoverId"

@@ -65,7 +65,7 @@ vi.mock('../../composables/useImageLightbox', () => ({
 import * as hooks from '../../api/hooks';
 import CardRow from './CardRow.vue';
 import {
-  inboxCardRowConfig, notesCardRowConfig, readingListCardRowConfig, type CardRowConfig,
+  todoCardRowConfig, notesCardRowConfig, readingListCardRowConfig, type CardRowConfig,
 } from './cardListConfig';
 
 function makeSourceData(overrides: Partial<MattermostSourceData> = {}): MattermostSourceData {
@@ -271,7 +271,7 @@ describe('CardRow content states', () => {
     } as unknown as ReturnType<typeof hooks.useAccounts>);
   });
 
-  function mountWith(content: CardContent | null | undefined, config = inboxCardRowConfig) {
+  function mountWith(content: CardContent | null | undefined, config = todoCardRowConfig) {
     return mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
@@ -332,7 +332,7 @@ describe('CardRow content states', () => {
     card.bubble_up_at = '2026-04-27T00:00:00Z';
     const mount_ = (content: CardContent | undefined) => mount(CardRow, {
       props: {
-        card, config: inboxCardRowConfig, content: makeLookup({ content }),
+        card, config: todoCardRowConfig, content: makeLookup({ content }),
         onOpen: () => {}, subKind: 'bubble' as const,
       },
     });
@@ -365,7 +365,7 @@ describe('CardRow content states', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
-        config: inboxCardRowConfig,
+        config: todoCardRowConfig,
         content: makeLookup({ content: undefined, isError: true }),
         onOpen: () => {},
       },
@@ -384,7 +384,7 @@ describe('CardRow content states', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
-        config: inboxCardRowConfig,
+        config: todoCardRowConfig,
         content: makeLookup({ content: undefined, isPaused: true }),
         onOpen: () => {},
       },
@@ -422,7 +422,7 @@ describe('CardRow content states', () => {
     const wrapper = mount(CardRow, {
       props: {
         card: makeCard(makeSourceData()),
-        config: inboxCardRowConfig,
+        config: todoCardRowConfig,
         content: makeLookup({ content: null }),
         onOpen: () => {},
       },
@@ -505,7 +505,7 @@ describe('CardRow hint anchors', () => {
       props: {
         card: makeCard(makeSourceData()),
         content: makeLookup(),
-        config: inboxCardRowConfig,
+        config: todoCardRowConfig,
         onOpen: () => {},
         actionsHintActive: true,
       },
@@ -655,7 +655,7 @@ describe('CardRow note block (config.showNotes)', () => {
   it('does not render the note when config.showNotes is false, even with a note present (inbox)', () => {
     const card = { ...makeCard(makeSourceData()), notes: 'Even nakijken morgen' };
     const wrapper = mount(CardRow, {
-      props: { card, config: inboxCardRowConfig, content: makeLookup(), onOpen: () => {} },
+      props: { card, config: todoCardRowConfig, content: makeLookup(), onOpen: () => {} },
     });
     expect(wrapper.text()).not.toContain('Even nakijken morgen');
   });
@@ -719,7 +719,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"v" runs the same mutation the Voltooi button runs, and shows the undo toast', async () => {
     const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('v')).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith(
@@ -735,7 +735,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
   it('does nothing, and does not consume the key, when the action is not shown on this card', () => {
     // completed_at already set: the inbox 'complete' quick action's show() is false here.
     const card = cardWithId('inbox-done', { completed_at: '2026-04-27T00:00:00Z' });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('v')).toBe(false);
     expect(patchMutate).not.toHaveBeenCalled();
@@ -746,7 +746,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     const container = document.createElement('div');
     document.body.appendChild(container);
     mount(CardRow, {
-      props: { card, config: inboxCardRowConfig, content: makeLookup(), onOpen: () => {} },
+      props: { card, config: todoCardRowConfig, content: makeLookup(), onOpen: () => {} },
       attachTo: container,
     });
     // Deliberately not focused: mounting alone must not register a runner.
@@ -757,7 +757,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('stops acting once focus leaves the card (focusout to nothing, like a blur to body)', () => {
     const card = cardWithId('blur-me', { completed_at: null });
-    const { el } = mountFocused(card, inboxCardRowConfig);
+    const { el } = mountFocused(card, todoCardRowConfig);
 
     expect(runAction('v')).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith(expect.objectContaining({ id: 'blur-me' }));
@@ -776,8 +776,8 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     const cardA = cardWithId('row-a', { completed_at: null });
     const cardB = cardWithId('row-b', { completed_at: null });
 
-    mountFocused(cardA, inboxCardRowConfig);
-    const { el: elB } = mountFocused(cardB, inboxCardRowConfig);
+    mountFocused(cardA, todoCardRowConfig);
+    const { el: elB } = mountFocused(cardB, todoCardRowConfig);
     // Focusing B registers it as the active runner; A is no longer focused.
     elB.focus();
 
@@ -788,7 +788,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('after the focused row unmounts, "v" does nothing rather than acting on a stale row', () => {
     const card = cardWithId('doomed', { completed_at: null });
-    const { wrapper } = mountFocused(card, inboxCardRowConfig);
+    const { wrapper } = mountFocused(card, todoCardRowConfig);
 
     wrapper.unmount();
 
@@ -817,7 +817,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"d" runs to-doe-nu on a new inbox card', () => {
     const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('d')).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith(
@@ -827,7 +827,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"d" does nothing on an inbox card already in Doe nu', () => {
     const card = cardWithId('inbox-doe-nu', { started_at: '2026-04-27T00:00:00Z', completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('d')).toBe(false);
     expect(patchMutate).not.toHaveBeenCalled();
@@ -861,7 +861,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"l" runs to-backlog-new on a new inbox card', () => {
     const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(true);
     expect(markViewedMutate).toHaveBeenCalledWith('inbox-new');
@@ -870,7 +870,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"l" runs to-backlog-other on a Doe-nu inbox card', () => {
     const card = cardWithId('inbox-doe-nu', { started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
@@ -880,7 +880,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"l" does nothing on an inbox card already in Backlog', () => {
     const card = cardWithId('inbox-backlog', { started_at: null, viewed_at: '2026-04-27T00:00:00Z', completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(false);
     expect(patchMutate).not.toHaveBeenCalled();
@@ -897,7 +897,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"b" opens the card\'s bubble-up popover and does not mutate', () => {
     const card = cardWithId('inbox-1', { completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runOpenBubblePopover()).toBe(true);
     expect(bubbleMenuOpen).toHaveBeenCalledOnce();
@@ -911,9 +911,9 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   it('"w" moves an inbox card to the reading list, resetting started_at/completed_at', () => {
     const card = cardWithId('inbox-1', {
-      track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+      track: 'todo', started_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runSwitchTrack()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
@@ -928,15 +928,15 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     mountFocused(card, readingListCardRowConfig);
 
     expect(runSwitchTrack()).toBe(true);
-    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-1', track: 'inbox', completed_at: null });
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-1', track: 'todo', completed_at: null });
   });
 
   it('"w" works on an inbox card even when the "Naar leeslijst" quick action is not shown (not Nieuw)', () => {
     // to-reading-list.show() is isNew only; this card is Doe nu.
     const card = cardWithId('inbox-doe-nu', {
-      track: 'inbox', started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null,
+      track: 'todo', started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runSwitchTrack()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
@@ -947,7 +947,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
   it('"r" opens the card, requests reply focus for it, and does not mutate', () => {
     const card = cardWithId('inbox-1', { completed_at: null });
     const onOpen = vi.fn();
-    mountFocused(card, inboxCardRowConfig, onOpen);
+    mountFocused(card, todoCardRowConfig, onOpen);
 
     expect(runOpenForReply()).toBe(true);
     expect(onOpen).toHaveBeenCalledOnce();
@@ -979,7 +979,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     // guard stays for the day a second source returns.
     const card = cardWithId('inbox-1', { source: 'github' as Card['source'] });
     const onOpen = vi.fn();
-    mountFocused(card, inboxCardRowConfig, onOpen);
+    mountFocused(card, todoCardRowConfig, onOpen);
 
     expect(runOpenForReply()).toBe(false);
     expect(onOpen).not.toHaveBeenCalled();
@@ -1045,7 +1045,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     const card = cardWithId('inbox-new', {
       started_at: null, viewed_at: null, completed_at: null, bubble_up_at: null,
     });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('d')).toBe(true);
     const toasts = useToastList().value;
@@ -1089,7 +1089,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
 
   it('"l" to-backlog-new shows a "Naar backlog" toast whose undo clears viewed_at back through the patch endpoint', () => {
     const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(true);
     const toasts = useToastList().value;
@@ -1106,7 +1106,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     const card = cardWithId('inbox-doe-nu', {
       started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(true);
     const toasts = useToastList().value;
@@ -1122,7 +1122,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
 
   it('"v" (complete) does not get a second toast on top of its own - the message stays "Voltooid"', async () => {
     const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runAction('v')).toBe(true);
     await vi.waitFor(() => {
@@ -1149,7 +1149,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
   // card, and clicking it sets completed_at without touching bubble_up_at.
   it('"b" shows no toast - the popover owns the interaction, nothing has changed yet', () => {
     const card = cardWithId('inbox-1', { completed_at: null });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runOpenBubblePopover()).toBe(true);
     expect(useToastList().value).toHaveLength(0);
@@ -1157,9 +1157,9 @@ describe('CardRow keyboard action bridge - undo toast', () => {
 
   it('"w" shows a "Naar leeslijst" toast whose undo restores track/started_at/completed_at', () => {
     const card = cardWithId('inbox-1', {
-      track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+      track: 'todo', started_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
-    mountFocused(card, inboxCardRowConfig);
+    mountFocused(card, todoCardRowConfig);
 
     expect(runSwitchTrack()).toBe(true);
     const toasts = useToastList().value;
@@ -1169,11 +1169,11 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({
-      id: 'inbox-1', track: 'inbox', started_at: '2026-04-27T00:00:00Z', completed_at: null,
+      id: 'inbox-1', track: 'todo', started_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
   });
 
-  it('"w" shows a "Naar inbox" toast whose undo restores the reading-list track', () => {
+  it('"w" shows a "Naar Nog te doen" toast whose undo restores the reading-list track', () => {
     const card = cardWithId('rl-1', {
       track: 'reading_list', started_at: null, completed_at: '2026-04-27T00:00:00Z',
     });
@@ -1182,7 +1182,7 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     expect(runSwitchTrack()).toBe(true);
     const toasts = useToastList().value;
     expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar inbox', actionLabel: 'Ongedaan maken' });
+    expect(toasts[0]).toMatchObject({ message: 'Naar Nog te doen', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -1261,7 +1261,7 @@ describe('CardRow keyboard action bridge - focus advance', () => {
 
   it('after "v" on the middle of three cards, focus lands on what is now the next card', () => {
     const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, completed_at: null }));
-    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    const wrapper = mountGroup(cards, todoCardRowConfig);
     elFor('b').focus();
 
     runAction('v');
@@ -1272,7 +1272,7 @@ describe('CardRow keyboard action bridge - focus advance', () => {
 
   it('after "v" on the last of three cards, focus lands on the previous one', () => {
     const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, completed_at: null }));
-    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    const wrapper = mountGroup(cards, todoCardRowConfig);
     elFor('c').focus();
 
     runAction('v');
@@ -1283,7 +1283,7 @@ describe('CardRow keyboard action bridge - focus advance', () => {
 
   it('with one card left, "v" does not throw and leaves focus where it can', () => {
     const cards = [{ ...makeCard(makeSourceData()), id: 'only', completed_at: null }];
-    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    const wrapper = mountGroup(cards, todoCardRowConfig);
     elFor('only').focus();
 
     expect(() => runAction('v')).not.toThrow();
@@ -1292,8 +1292,8 @@ describe('CardRow keyboard action bridge - focus advance', () => {
   });
 
   it('after "w" on the middle of three cards, focus lands on what is now the next card', () => {
-    const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, track: 'inbox' as const, completed_at: null }));
-    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, track: 'todo' as const, completed_at: null }));
+    const wrapper = mountGroup(cards, todoCardRowConfig);
     elFor('b').focus();
 
     runSwitchTrack();
@@ -1304,7 +1304,7 @@ describe('CardRow keyboard action bridge - focus advance', () => {
 
   it('"b" does not advance focus - the popover owns the interaction', () => {
     const cards = ['a', 'b', 'c'].map((id) => ({ ...makeCard(makeSourceData()), id, completed_at: null }));
-    const wrapper = mountGroup(cards, inboxCardRowConfig);
+    const wrapper = mountGroup(cards, todoCardRowConfig);
     elFor('b').focus();
 
     runOpenBubblePopover();

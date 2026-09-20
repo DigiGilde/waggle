@@ -6,6 +6,7 @@ import { ref, watch } from 'vue';
 
 import type { MentionCandidate } from '../../../types/api';
 import { initials } from '../../cards/cardViewUtils';
+import { mmAvatarUrl } from '../../../lib/mmLinks';
 import styles from './MentionDropdown.module.css';
 
 const props = defineProps<{
@@ -26,8 +27,7 @@ watch(
 );
 
 function avatarSrc(item: MentionCandidate): string {
-  const v = item.avatar_version ? String(item.avatar_version) : '';
-  return `/api/mm/avatar/${item.id}?v=${v}&account_id=${props.accountId}`;
+  return mmAvatarUrl(item.id, props.accountId, item.avatar_version);
 }
 </script>
 

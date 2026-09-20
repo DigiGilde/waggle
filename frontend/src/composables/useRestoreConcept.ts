@@ -51,8 +51,9 @@ export function useRestoreConcept() {
   }
 
   function restore(post: ScheduledPost): void {
-    // Card rows retry via their card draft; and never restore the same row twice.
-    if (post.card_id !== null || restoreState(post.id) !== 'idle') return;
+    // Card rows retry via their card draft, and a card-less reply answers a
+    // thread rather than being a new message; never restore the same row twice.
+    if (post.card_id !== null || post.root_id || restoreState(post.id) !== 'idle') return;
     pendingIds.value = withId(pendingIds.value, post.id);
     createDraft.mutate(
       {

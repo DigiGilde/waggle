@@ -1,10 +1,10 @@
 import type { Card, CardContent, ScheduledPost } from '../../types/api';
 import type { PatchCardArgs } from '../../api/hooks';
 import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
-import { INBOX_SECTION_DEFAULTS } from '../../lib/inboxSections';
+import { TODO_SECTION_DEFAULTS } from '../../lib/nogTeDoenSections';
 
 // ---------------------------------------------------------------------------
-// Shared card-matching predicate (identical for inbox and reading-list)
+// Shared card-matching predicate (identical for todo and reading-list)
 // ---------------------------------------------------------------------------
 
 /**
@@ -89,13 +89,13 @@ export interface CardRowConfig {
   ariaLabel: (m: { author: string; channel: string }) => string;
   markViewedOnOpen: boolean;
   bodyClamp: 'none' | 'measure';
-  bodyStyleVariant: 'inbox' | 'reading-list';
-  statusPills: 'inbox' | 'none';
+  bodyStyleVariant: 'todo' | 'reading-list';
+  statusPills: 'todo' | 'none';
   attachments: boolean;
   metaDate: CardRowMetaDate;
   quickActions: CardRowQuickAction[];
   sourceIconSize: 'sm' | 'md';
-  /** 'anchor-and-button': clicking the card shell opens the card (inbox behavior).
+  /** 'anchor-and-button': clicking the card shell opens the card (todo behavior).
    *  'anchor-only': only anchor/button elements open the card (reading-list). */
   openGuard: 'anchor-only' | 'anchor-and-button';
   /** Render the card's own note under the body (the Notities overview). */
@@ -142,10 +142,10 @@ export interface CardListViewConfig {
 }
 
 // ---------------------------------------------------------------------------
-// Inbox quick-actions
+// Todo quick-actions
 // ---------------------------------------------------------------------------
 
-const inboxQuickActions: CardRowQuickAction[] = [
+const todoQuickActions: CardRowQuickAction[] = [
   {
     key: 'to-doe-nu',
     icon: STAGE_ICON['doe-nu'],
@@ -250,16 +250,16 @@ const readingListQuickActions: CardRowQuickAction[] = [
 // Concrete row configs
 // ---------------------------------------------------------------------------
 
-export const inboxCardRowConfig: CardRowConfig = {
+export const todoCardRowConfig: CardRowConfig = {
   role: 'button',
   ariaLabel: ({ author }) => `Mattermost bericht van ${author}`,
   markViewedOnOpen: true,
   bodyClamp: 'none',
-  bodyStyleVariant: 'inbox',
-  statusPills: 'inbox',
+  bodyStyleVariant: 'todo',
+  statusPills: 'todo',
   attachments: true,
   metaDate: { kind: 'posted' },
-  quickActions: inboxQuickActions,
+  quickActions: todoQuickActions,
   sourceIconSize: 'sm',
   openGuard: 'anchor-and-button',
   showNotes: false,
@@ -281,7 +281,7 @@ export const readingListCardRowConfig: CardRowConfig = {
 };
 
 // Notities mixes both tracks; the reading-list variant fits both because it
-// does not mark-viewed on open and has no inbox-only pills. Quick actions are
+// does not mark-viewed on open and has no todo-only pills. Quick actions are
 // dropped: their labels are track-specific and half the page would get the
 // wrong verb.
 export const notesCardRowConfig: CardRowConfig = {
@@ -292,13 +292,13 @@ export const notesCardRowConfig: CardRowConfig = {
 };
 
 // ---------------------------------------------------------------------------
-// Inbox section-builder + config
+// Nog te doen section-builder + config
 // ---------------------------------------------------------------------------
 
-import { partitionInboxSections } from '../../lib/inboxSections';
+import { partitionTodoSections } from '../../lib/nogTeDoenSections';
 
-function buildInboxSections(filtered: Card[], nowMs: number): Record<string, Card[]> {
-  const s = partitionInboxSections(filtered, nowMs);
+function buildTodoSections(filtered: Card[], nowMs: number): Record<string, Card[]> {
+  const s = partitionTodoSections(filtered, nowMs);
   return {
     'doe-nu': s.doeNu,
     'nieuw': s.nieuw,
@@ -308,7 +308,7 @@ function buildInboxSections(filtered: Card[], nowMs: number): Record<string, Car
   };
 }
 
-export const inboxCardListConfig: CardListViewConfig = {
+export const nogTeDoenCardListConfig: CardListViewConfig = {
   hintSectionKey: 'doe-nu',
   sections: [
     { kind: 'problems' },
@@ -359,13 +359,13 @@ export const inboxCardListConfig: CardListViewConfig = {
       countFromTotal: true,
     },
   ],
-  collapseDefaults: INBOX_SECTION_DEFAULTS,
-  buildSections: buildInboxSections,
+  collapseDefaults: TODO_SECTION_DEFAULTS,
+  buildSections: buildTodoSections,
   scheduledScope: 'all',
   searchExpand: true,
-  rowConfig: inboxCardRowConfig,
+  rowConfig: todoCardRowConfig,
   searchPlaceholder: 'Zoek op bericht, auteur, kanaal...',
-  searchLabel: 'Zoeken in inbox',
+  searchLabel: 'Zoeken in nog te doen',
 };
 
 // ---------------------------------------------------------------------------

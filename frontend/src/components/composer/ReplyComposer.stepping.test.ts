@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, h, ref } from 'vue';
 
 import ReplyComposer from './ReplyComposer.vue';
+import { cardReplyTarget } from './replyTarget';
 import SendButton from './SendButton.vue';
 
 // The editor -> a bare textarea. Mocked for the same reason the other composer
@@ -130,7 +131,14 @@ const Host = defineComponent({
     return { cardId };
   },
   render() {
-    return h(ReplyComposer, { key: this.cardId, cardId: this.cardId });
+    return h(ReplyComposer, {
+      key: this.cardId,
+      target: cardReplyTarget({
+        cardId: this.cardId,
+        card: () => null,
+        cardContent: () => null,
+      }),
+    });
   },
 });
 
@@ -176,7 +184,7 @@ describe('ReplyComposer stepping (keyed remount on card change)', () => {
     await flushPromises();
 
     // The undo window elapses while the user is already looking at B.
-    await __firePending('card-A');
+    await __firePending('card:card-A');
     await flushPromises();
 
     expect(replyMutateAsync).toHaveBeenCalledTimes(1);

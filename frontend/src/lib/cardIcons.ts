@@ -11,7 +11,7 @@
 export const STAGE_ICON = {
   'doe-nu': 'flag',
   nieuw: 'sparkles',
-  // Not 'inbox' (TRACK_ICON.inbox owns it, and both sit in one card menu) and
+  // Not 'clipboard' (TRACK_ICON.todo owns it, and both sit in one card menu) and
   // not 'rectangle-stack', which at 16px is the same lidded box as file-box two
   // rows below. The composer's task-list button shares this glyph, but the two
   // never appear together.
@@ -24,7 +24,7 @@ export const STAGE_ICON = {
 
 /** Which list a card lives in: nav items and the track-switch buttons. */
 export const TRACK_ICON = {
-  inbox: 'inbox',
+  todo: 'clipboard',
   reading_list: 'book',
 } as const;
 
@@ -44,6 +44,10 @@ export const OVERVIEW_ICON = {
   outbox: 'paper-plane',
   notes: 'file-text-pencil',
   terms: 'file-text-badge-check-mark',
+  // Freed by moving the task list to clipboard (see TRACK_ICON.todo above).
+  postvak: 'inbox',
+  // Binoculars, not bell: you scan Meelezen, you do not read it.
+  meelezen: 'binoculars',
 } as const;
 
 /** The two panels a card can expand over its message: the channel around it
