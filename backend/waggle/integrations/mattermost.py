@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from time import time
 from typing import Any, cast
@@ -183,6 +183,11 @@ _TEAM_CACHE: dict[tuple[str, str, str], tuple[tuple[str, str], float]] = {}
 # The TTL alone never evicts, so bound the size too. Clear-all, not LRU: the
 # refill is two calls.
 _CACHE_MAX_ENTRIES = 20_000
+
+# Mattermost's own maximum per_page for channel_members; the cap bounds the walk
+# on a server that serves a full page forever.
+_MEMBERSHIP_PAGE = 200
+_MEMBERSHIP_MAX_PAGES = 50
 
 
 def reset_channel_caches() -> None:
@@ -1053,42 +1058,64 @@ class MattermostClient:
     # ---- Postvak: unread channels/threads, sidebar, read-cursor writes --------
 
     async def list_my_channel_memberships(self) -> list[MMChannelMembership]:
-        """Every channel_member row for the current user, cross-team, one call
+        """Every channel_member row for the current user, cross-team
         (GET /users/me/channel_members). Unlike list_my_channel_members, keeps
-        the unread counts and mute state, not just last_viewed_at."""
-        async with self._client() as client:
-            r = await client.get("/users/me/channel_members")
-            if r.status_code == 401:
-                raise MattermostTokenInvalidError("unauthorized")
-            if r.status_code >= 400:
-                raise MattermostError(
-                    f"channel memberships failed: HTTP {r.status_code}",
-                    status_code=r.status_code,
-                )
-            raw = r.json() or []
+        the unread counts and mute state, not just last_viewed_at.
+
+        Paged: this endpoint serves 60 rows without an explicit per_page, and a
+        membership that does not arrive drops its channel from the Postvak
+        entirely. The walk also stops on a page that adds nothing new, because
+        a sibling endpoint (/users/me/channels) ignores paging and serves the
+        full list for every page - a short-page check alone never terminates
+        against that.
+        """
         out: list[MMChannelMembership] = []
-        for m in raw if isinstance(raw, list) else []:
+        seen: set[str] = set()
+        async with self._client() as client:
+            for page in range(_MEMBERSHIP_MAX_PAGES):
+                r = await client.get(
+                    "/users/me/channel_members",
+                    params={"page": str(page), "per_page": str(_MEMBERSHIP_PAGE)},
+                )
+                if r.status_code == 401:
+                    raise MattermostTokenInvalidError("unauthorized")
+                if r.status_code >= 400:
+                    raise MattermostError(
+                        f"channel memberships failed: HTTP {r.status_code}",
+                        status_code=r.status_code,
+                    )
+                raw = r.json() or []
+                rows = raw if isinstance(raw, list) else []
+                before = len(seen)
+                out.extend(self._parse_memberships(rows, seen))
+                if len(rows) < _MEMBERSHIP_PAGE or len(seen) == before:
+                    break
+        return out
+
+    @staticmethod
+    def _parse_memberships(rows: list[Any], seen: set[str]) -> Iterator[MMChannelMembership]:
+        for m in rows:
             if not isinstance(m, dict):
                 continue
             cid = m.get("channel_id")
             if not isinstance(cid, str) or not cid:
                 continue
+            if cid in seen:
+                continue
+            seen.add(cid)
             notify_props = m.get("notify_props")
             mark_unread = (
                 notify_props.get("mark_unread") if isinstance(notify_props, dict) else None
             )
-            out.append(
-                MMChannelMembership(
-                    channel_id=cid,
-                    msg_count=int(m.get("msg_count") or 0),
-                    msg_count_root=int(m.get("msg_count_root") or 0),
-                    mention_count=int(m.get("mention_count") or 0),
-                    mention_count_root=int(m.get("mention_count_root") or 0),
-                    last_viewed_at_ms=int(m.get("last_viewed_at") or 0),
-                    muted=mark_unread == "mention",
-                )
+            yield MMChannelMembership(
+                channel_id=cid,
+                msg_count=int(m.get("msg_count") or 0),
+                msg_count_root=int(m.get("msg_count_root") or 0),
+                mention_count=int(m.get("mention_count") or 0),
+                mention_count_root=int(m.get("mention_count_root") or 0),
+                last_viewed_at_ms=int(m.get("last_viewed_at") or 0),
+                muted=mark_unread == "mention",
             )
-        return out
 
     async def get_unread_posts(
         self,

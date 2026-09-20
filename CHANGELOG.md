@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Postvak
+
+- Fixed: an empty Postvak for anyone in more than 60 channels. Mattermost
+  pages `/users/me/channel_members`, and the client read only the first page.
+
 ### Under the hood
 
 - `docs/deployment.md` says how to scale to zero on ZAD, which it used to

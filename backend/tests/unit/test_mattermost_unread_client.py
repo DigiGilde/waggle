@@ -67,7 +67,9 @@ async def test_list_my_channel_memberships_parses_counts_and_mute() -> None:
     members = await _make_client(handler).list_my_channel_memberships()
 
     assert captured["method"] == "GET"
-    assert captured["url"] == "https://mm.example.org/api/v4/users/me/channel_members"
+    assert captured["url"] == (
+        "https://mm.example.org/api/v4/users/me/channel_members?page=0&per_page=200"
+    )
     assert members == [
         MMChannelMembership(
             channel_id="c1",
@@ -115,6 +117,62 @@ async def test_list_my_channel_memberships_non_list_body() -> None:
         return httpx.Response(200, json={})
 
     assert await _make_client(handler).list_my_channel_memberships() == []
+
+
+@pytest.mark.asyncio
+async def test_list_my_channel_memberships_walks_every_page() -> None:
+    """Mattermost pages this endpoint at 60 by default; a user in more channels
+    than one page silently loses the rest, and with it their whole Postvak."""
+    rows = [{"channel_id": f"c{i}"} for i in range(250)]
+    pages: list[tuple[str, str]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params.get("page", "0"))
+        per_page = int(request.url.params.get("per_page", "60"))
+        pages.append((request.url.params.get("page", ""), request.url.params.get("per_page", "")))
+        start = page * per_page
+        return httpx.Response(200, json=rows[start : start + per_page])
+
+    members = await _make_client(handler).list_my_channel_memberships()
+
+    assert [m.channel_id for m in members] == [r["channel_id"] for r in rows]
+    assert len(pages) > 1
+
+
+@pytest.mark.asyncio
+async def test_list_my_channel_memberships_stops_when_paging_is_ignored() -> None:
+    """Measured on a live server: /users/me/channels serves the full list
+    whatever page you ask for. A walker that only stops on a short page would
+    never terminate against that."""
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, json=[{"channel_id": f"c{i}"} for i in range(250)])
+
+    members = await _make_client(handler).list_my_channel_memberships()
+
+    assert len({m.channel_id for m in members}) == 250
+    assert calls <= 3
+
+
+@pytest.mark.asyncio
+async def test_list_my_channel_memberships_stops_at_the_page_cap() -> None:
+    """A server that keeps serving full pages of fresh rows must not be able to
+    hold the poll open indefinitely."""
+    calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        page = int(request.url.params.get("page", "0"))
+        return httpx.Response(200, json=[{"channel_id": f"p{page}c{i}"} for i in range(200)])
+
+    members = await _make_client(handler).list_my_channel_memberships()
+
+    assert calls == 50
+    assert len(members) == 50 * 200
 
 
 @pytest.mark.asyncio
