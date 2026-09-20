@@ -247,12 +247,14 @@ async def test_build_mm_client_returns_none_for_meta_without_base_url(
     assert client is None
 
 
-async def test_build_mm_client_returns_none_for_unsafe_base_url(
+async def test_build_mm_client_raises_when_the_base_url_is_refused(
     shared_session,
     user_id,
     monkeypatch,
 ) -> None:
-    """validate_base_url_safe raises ValueError -> None."""
+    """A refused base_url is not "no account": the SSRF guard also refuses a
+    hostname that does not resolve, which is a DNS blip and not a verdict on
+    the stored URL. It raises so the caller can retry."""
     from waggle.services import scheduled_runner as sr
 
     def _raise(_url):
@@ -266,8 +268,28 @@ async def test_build_mm_client_returns_none_for_unsafe_base_url(
     await shared_session.commit()
 
     secret = os.environ["WAGGLE_SECRET_KEY"]
-    client = await sr._build_mm_client_for_row(op.id, secret)
-    assert client is None
+    with pytest.raises(sr._ClientUnavailableError):
+        await sr._build_mm_client_for_row(op.id, secret)
+
+
+async def test_build_mm_client_raises_when_the_token_cannot_be_decrypted(
+    shared_session,
+    user_id,
+) -> None:
+    """An unreadable token can be a key rotation mid-flight. Before, the raw
+    fernet error escaped into asyncio.gather and left the row in 'sending'
+    until a restart failed it."""
+    from waggle.services import scheduled_runner as sr
+
+    account = await _seed_account(shared_session, user_id)
+    account.token_encrypted = b"not-a-fernet-token"
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    secret = os.environ["WAGGLE_SECRET_KEY"]
+    with pytest.raises(sr._ClientUnavailableError):
+        await sr._build_mm_client_for_row(op.id, secret)
 
 
 async def test_build_mm_client_returns_none_when_account_status_not_ok(
@@ -305,6 +327,56 @@ async def test_build_mm_client_returns_dev_mock_when_installed(
     secret = os.environ["WAGGLE_SECRET_KEY"]
     client = await sr._build_mm_client_for_row(op.id, secret)
     assert isinstance(client, DevMockMattermostClient)
+
+
+async def test_a_refused_base_url_reschedules_the_row_instead_of_failing_it(
+    shared_session,
+    user_id,
+    monkeypatch,
+) -> None:
+    """The whole point: tomorrow's post survives a DNS hiccup at tick time.
+
+    Nothing reached Mattermost, so a retry cannot double-post - unlike the
+    ambiguous transport errors, which stay terminal on purpose.
+    """
+    from waggle.services import scheduled_runner as sr
+
+    def _raise(_url):
+        raise ValueError("does not resolve")
+
+    monkeypatch.setattr(sr, "validate_base_url_safe", _raise)
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    await shared_session.commit()
+
+    await sr.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED
+    assert op.sending_attempts == 1
+    assert op.scheduled_at > datetime.now(UTC)
+    assert op.cancellation_detail is None
+
+
+async def test_a_row_without_an_account_still_fails_terminally(
+    shared_session,
+    user_id,
+) -> None:
+    """The other branch stays as it was: no account_id is a property of the row,
+    not of the network, so retrying it would only delay the same outcome."""
+    card_account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=card_account.id)
+    op = await _seed_op(shared_session, card, account_id=None)
+    await shared_session.commit()
+
+    await scheduled_runner.run_one_tick()
+
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.FAILED
+    assert op.cancellation_detail == "geen Mattermost-account gekoppeld"
+    assert op.cancellation_reason == CancellationReason.TOKEN_EXPIRED
 
 
 # ---------- _group_rows_by_target ------------------------------------------

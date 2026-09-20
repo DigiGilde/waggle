@@ -84,6 +84,16 @@ MAX_PARALLEL_CARDS = 4
 _scheduled_lock = asyncio.Lock()
 
 
+class _ClientUnavailableError(Exception):
+    """The row's client could not be built *right now* - retry, do not settle.
+
+    Distinct from "no usable account", which is a property of the stored row and
+    stays terminal. A refused base_url is usually a DNS blip (the SSRF guard
+    refuses a name that does not resolve) and an unreadable token can be a key
+    rotation mid-flight; neither reached Mattermost, so a retry cannot double-post.
+    """
+
+
 # ---------- Phase 1: claim due rows ----------------------------------------
 
 
@@ -149,7 +159,12 @@ async def _process_due_rows() -> None:
     ) -> None:
         _user_id, card_id, _account_id, _channel_id = target
         async with sem:
-            client_or_none = await _build_mm_client_for_row(op_ids[0], secret)
+            try:
+                client_or_none = await _build_mm_client_for_row(op_ids[0], secret)
+            except _ClientUnavailableError as exc:
+                for op_id in op_ids:
+                    await _settle_retry(op_id, _sanitize_error(exc))
+                return
             if client_or_none is None:
                 # No usable account - mark these rows failed.
                 for op_id in op_ids:
@@ -170,7 +185,12 @@ async def _process_due_rows() -> None:
 
 
 async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostClient | None:
-    """Return a MattermostClient for the row's own account, or None if unavailable.
+    """Return a MattermostClient for the row's own account.
+
+    Two ways to not get one, and they settle differently: None means the row has
+    no usable account (no row, no account_id, an account that is gone, not OK or
+    has no base_url) and is terminal, while _ClientUnavailableError means the
+    account is fine but the client could not be built this tick.
 
     Identity comes from the row, never from the card. The card is not what we are
     sending, and a new message will not have one at all. The composite FK on
@@ -206,13 +226,17 @@ async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostC
         return None
     try:
         validate_base_url_safe(base_url)
-    except ValueError:
-        return None
-    token = crypto.decrypt_token(
-        account.token_encrypted,
-        secret,
-        secret_legacy=get_settings().secret_key_legacy.get_secret_value() or None,
-    )
+    except ValueError as exc:
+        raise _ClientUnavailableError(f"base_url refused: {exc}") from exc
+    try:
+        token = crypto.decrypt_token(
+            account.token_encrypted,
+            secret,
+            secret_legacy=get_settings().secret_key_legacy.get_secret_value() or None,
+        )
+    # Broad on purpose: fernet and the key decoding raise from two libraries.
+    except Exception as exc:
+        raise _ClientUnavailableError("token could not be decrypted") from exc
     return MattermostClient(base_url, token)
 
 

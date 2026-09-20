@@ -75,6 +75,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 - A card showed its team's URL slug ("digitale-overheid") instead of its name
   ("Digitale Overheid").
+- A scheduled message no longer fails for good when its Mattermost server
+  cannot be reached at send time. A refused base_url (the SSRF guard also
+  refuses a name that does not resolve) or an unreadable token now takes the
+  backoff-retry path instead of settling as "geen Mattermost-account
+  gekoppeld"; an unreadable token used to leave the row stuck in "sending"
+  until a restart failed it.
 
 ### Security
 
