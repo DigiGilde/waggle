@@ -125,6 +125,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- The ruff pre-commit hooks run `uv run --project backend ruff` instead of a
+  pinned mirror that sat eight minor releases behind `pyproject.toml` - CI
+  lints with the version `just lint` uses. Renovate's pre-commit manager is
+  opted into, so the remaining hook pins stop freezing.
 - Fixed: a permalink to a DM or group message pointed at `/pl/{id}`, which is
   not a route - Mattermost read "pl" as a team name and showed its
   team-not-found page. It goes through `/_redirect/pl/{id}` now.
