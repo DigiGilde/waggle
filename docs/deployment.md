@@ -519,12 +519,36 @@ safe:
 
 | Item | Default | Rationale |
 |---|---|---|
-| `WAGGLE_FORWARDED_ALLOW_IPS` | `*` | HAProxy sets `X-Forwarded-For` correctly by default |
+| `WAGGLE_FORWARDED_ALLOW_IPS` | `*` | Measured 2026-09-20: the router forwards a client-supplied `X-Forwarded-For` unchanged, so no value recovers a trustworthy address. See [security.md](security.md) |
 | `WAGGLE_OIDC_REQUIRED_ACR` | `` (empty) | ZAD issues no `acr` claim - check disabled |
 | `WAGGLE_OIDC_CLIENT_AUTH_METHOD` | `client_secret_basic` | Platform constraint; see [WDR-0001](wdr/0001-oauth-client-authentication.md) |
+| `WAGGLE_OIDC_REVALIDATE_INTERVAL_SECONDS` | `300` | How often a live session is re-checked at Keycloak; 0 disables it. See [security.md](security.md) |
+| `WAGGLE_OIDC_REVALIDATE_GRACE_SECONDS` | `86400` | How long a session survives a Keycloak outage before requests get a 503 |
 | Redirect URIs | wildcards through the Operations Manager UI template | Standard ZAD practice |
 | Security headers | our nginx + ZAD's HAProxy combined | The browser honours the strictest; redundant but harmless |
 | HSTS preload | our value gets through | The ZAD HAProxy sets the same value |
+
+### Keycloak client: logout settings
+
+Per environment, on the client in the ZAD Keycloak (Clients -> waggle -> Settings):
+
+| Field | Value | Why |
+|---|---|---|
+| Front channel logout | Off | While it is on, Keycloak skips back-channel logout for the client entirely, whatever the URL says |
+| Backchannel logout URL | `https://<host>/api/auth/backchannel-logout` | Empty means Keycloak never calls us and `POST /api/auth/backchannel-logout` is dead code |
+| Backchannel logout session required | On | Puts `sid` in the logout token, which is what matches the exact `oidc_sessions` row |
+| Backchannel logout revoke offline sessions | Off | Only adds a `revoke_offline_access` event to the token; we do not act on it, and deleting our own row is what ends the session |
+| Admin URL | empty | With no back-channel URL, Keycloak would fall back to this one in its own pre-OIDC format, which we do not speak |
+
+Staging and production are separate clients, so each carries its own host. Both
+were set this way on 2026-09-20, and the back-channel path was verified on
+staging the same day: a sign-out from the Keycloak console ends the Waggle
+session at once.
+
+Test it: log in, sign the session out from Users -> Sessions in the Keycloak
+console, and refresh. You should land on the login page at once rather than
+after the cookie goes idle; the attempt shows up as a `backchannel_logout`
+audit event.
 
 ### Order of work
 

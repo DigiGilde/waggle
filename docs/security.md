@@ -264,6 +264,65 @@ development, where the prefix's `Secure` requirement cannot be met):
   identity. `SessionMiddleware` already met the other two preconditions
   (`Path=/` by default, `Domain` never set).
 
+### What bounds a live session
+
+Three things, in order of how fast they bite:
+
+1. **Revalidation against Keycloak** - every `WAGGLE_OIDC_REVALIDATE_INTERVAL_SECONDS`
+   (default 300) the request path presents the stored refresh token to the token
+   endpoint once per session. Keycloak checks there what no cookie can: that the
+   user still exists, is still enabled, and that the session was not revoked.
+   `invalid_grant` deletes the `oidc_sessions` row and refuses the request, so the
+   browser lands on the login page.
+2. **The 7-day sliding cookie window** above, plus the idle-session sweep below.
+3. **Back-channel logout**, immediate but only on an explicit sign-out.
+
+The pull path exists because the push path does not cover everything: Keycloak
+sends a back-channel logout when a session ends, and stays silent when an admin
+disables or deletes a user. Without revalidation such an account keeps working
+until its cookie goes idle.
+
+Login asks for `offline_access` alongside `openid email profile`, so the stored
+refresh token is an offline token: not subject to SSO Session Max (10 hours), with
+a 30-day idle window. Consent is off on the Waggle client, so this adds no consent
+screen - there is no step to look for. It is an optional client scope: a provider
+that does not grant it returns an ordinary token, and the session then degrades to
+cookie-only, which is what every session was before this existed.
+
+**Cutting a user off, from Keycloak.** Verified against Keycloak 26 docs and
+source on 2026-09-20, because the obvious button is not the one that works:
+
+| Action | Effect on a Waggle session |
+|---|---|
+| Users -> Enabled off | Next revalidation gets `invalid_grant` ("User disabled"), so gone within the interval. The broadest and simplest |
+| User -> Consents -> Revoke | Revokes the offline token for this client only (`revokeOfflineToken`), so revalidation trips on the same call |
+| Realm settings -> Sessions -> Revocation, push | Invalidates every token issued before that moment, offline ones included. For a wider incident |
+| User -> Sessions -> Sign out | Ends the Waggle session through back-channel logout, but leaves the offline token valid at Keycloak: `UserResource.logout()` walks only online sessions |
+| Waiting for the SSO session to expire | Nothing. An offline session has its own idle window and outlives SSO Session Idle and Max |
+
+"Keycloak says no" and "Keycloak cannot be reached" are deliberately not the same
+answer. A network error, a timeout or a 5xx is tolerated for
+`WAGGLE_OIDC_REVALIDATE_GRACE_SECONDS` (default 24 hours) from the first failure,
+logged as a security event, and only then refused with a 503 - the session row is
+never deleted on an outage. A day rather than minutes because the alternative is
+worse on both counts: before this check existed a session outlived a closed account
+by the cookie's seven days, and a short window would take Waggle down with the
+identity provider. The cost is that someone who can cut the pod off from Keycloak
+can stretch a revoked session by that long. While Keycloak is failing, an attempt runs at most every 15
+seconds, so an outage does not cost every request its 5-second timeout.
+
+A successful revalidation writes nothing. This realm has Revoke Refresh Token off,
+so the stored token stays the valid one, and the fresh access token would only ever
+serve a revocation at logout, where revoking the refresh token ends the session
+anyway. The last-validated timestamp is per process, like the jti cache: a second
+replica asks on its own schedule, one call per interval per replica.
+
+The synthetic dev-user (`WAGGLE_DEV_SYNTHETIC_AUTH=1`) has no `oidc_sessions` row
+and never reaches this path.
+
+Source: `backend/waggle/services/oidc_revalidation.py`, hooked in at
+`api/deps.py:require_user` and `api/auth.py:me`.
+
 ### Idle-session sweep
 
 An hourly `session_purge` loop deletes `oidc_sessions` rows that have been idle
@@ -610,6 +669,12 @@ A refusal a caller can produce at will stays in the pod log: a rejected
 only). An audit row per refusal would let an unauthenticated flood write a row
 per request on a tenant table - the denial of service the rate limiter exists
 to prevent.
+
+Session revalidation logs on the same terms: `session_revoked` when Keycloak
+refuses the refresh token, `oidc_revalidation` (result `degraded`) while
+Keycloak cannot be reached. Neither gets a row - the first is already visible
+as the session disappearing, the second is an availability signal, not a
+security-relevant operation.
 
 Each line carries the action, object, result, a short reason, the actor where
 one is known, the `origin` bound by the request middleware and the pipeline's

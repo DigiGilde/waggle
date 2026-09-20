@@ -26,6 +26,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Security
 
+- A live session is re-checked at Keycloak every five minutes
+  (`WAGGLE_OIDC_REVALIDATE_INTERVAL_SECONDS`), so a disabled or deleted user
+  loses access without waiting for the cookie to go idle - Keycloak sends no
+  back-channel logout for that. Login now asks for `offline_access`. A Keycloak
+  outage is tolerated for a day (`WAGGLE_OIDC_REVALIDATE_GRACE_SECONDS`) and
+  never ends a session.
 - Failed security events reach the audit trail: a refused login, the outcome of
   a back-channel logout, and use of `waggle rotate-keys`.
 - Refusals a caller can repeat at will - a rejected Origin, a rate-limit hit, a
