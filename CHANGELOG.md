@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.21]
+
 ### Postvak
 
 - Fixed: an empty Postvak for anyone in more than 60 channels. Mattermost
@@ -1403,7 +1405,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.20...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.21...main
+[v2026.9.21]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.21
 [v2026.9.20]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.20
 [v2026.9.19]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.19
 [v2026.8.17]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.8.17
