@@ -129,6 +129,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   `type: ignore`), `T10`, `RSE`, `ISC004`, `PERF` and `FURB`. Fifteen findings,
   one of them real - a `.replace("Z", "+00:00")` that `fromisoformat` handles
   by itself - and no rule suppressed to get there.
+- Fixed: the `JS SCA (npm audit)` job went red on about 2% of all runs, because
+  npm does not retry the POST its audit endpoint needs. It retries now, unless
+  npm actually returned a report - a finding still fails on the spot.
 - The ruff pre-commit hooks run `uv run --project backend ruff` instead of a
   pinned mirror that sat eight minor releases behind `pyproject.toml` - CI
   lints with the version `just lint` uses. Renovate's pre-commit manager is

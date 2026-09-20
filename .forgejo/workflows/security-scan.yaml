@@ -76,7 +76,25 @@ jobs:
       - name: npm ci
         run: cd frontend && npm ci --no-audit --no-fund
       - name: npm audit
-        run: cd frontend && npm audit --audit-level=high --production
+        # npm never retries a POST and the audit endpoint is one, so a single
+        # registry hiccup is a hard red. Exit 1 means both "finding" and "never
+        # reached the registry"; only the report itself tells them apart.
+        run: |
+          set -uo pipefail
+          cd frontend
+          for attempt in 1 2 3; do
+            report="$(npm audit --audit-level=high --omit=dev --json)" && status=0 || status=$?
+            if printf '%s' "$report" | grep -q '"auditReportVersion"'; then
+              printf '%s\n' "$report"
+              exit "$status"
+            fi
+            printf 'attempt %s did not reach the registry:\n%s\n' "$attempt" "$report"
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 10))
+            fi
+          done
+          echo "npm audit could not reach the registry in 3 attempts"
+          exit 1
 
   fs-scan:
     name: Filesystem scan (trivy fs)
