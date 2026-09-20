@@ -408,7 +408,7 @@ async def test_send_now_moves_scheduled_at_into_past(
     r = await logged_in_client.post(f"/api/scheduled-posts/{op_id}/send-now")
     assert r.status_code == 200
     payload = r.json()
-    parsed = datetime.fromisoformat(payload["scheduled_at"].replace("Z", "+00:00"))
+    parsed = datetime.fromisoformat(payload["scheduled_at"])
     assert parsed <= datetime.now(UTC)
 
 

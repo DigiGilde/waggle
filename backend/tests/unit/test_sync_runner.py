@@ -208,7 +208,7 @@ async def test_sync_one_account_propagates_cancelled_error(session, user_id, mon
     account = await _seed_account_for_runner(session, user_id)
 
     async def cancel_sync(*_a, **_k):
-        raise asyncio.CancelledError()
+        raise asyncio.CancelledError
 
     from waggle.services import sync_service
 
@@ -259,7 +259,7 @@ async def test_sync_tick_loop_dispatches_due_then_cancels(session, user_id, monk
     # Patch asyncio.sleep ONLY on the sync_runner module's view, not globally,
     # to avoid breaking SQLAlchemy / pytest-asyncio's own use of it.
     async def fake_sleep(_s: float) -> None:
-        raise asyncio.CancelledError()
+        raise asyncio.CancelledError
 
     monkeypatch.setattr(sync_runner.asyncio, "sleep", fake_sleep)
 
@@ -280,7 +280,7 @@ async def test_sync_tick_loop_exception_then_cancel(monkeypatch) -> None:
     monkeypatch.setattr(account_service, "list_due_accounts", boom_due)
 
     async def fake_sleep(_s):
-        raise asyncio.CancelledError()
+        raise asyncio.CancelledError
 
     monkeypatch.setattr(sync_runner.asyncio, "sleep", fake_sleep)
 
@@ -294,7 +294,7 @@ async def test_sync_tick_loop_cancelled_in_body(monkeypatch) -> None:
     from waggle.services import account_service
 
     async def cancel_due(_s):
-        raise asyncio.CancelledError()
+        raise asyncio.CancelledError
 
     monkeypatch.setattr(account_service, "list_due_accounts", cancel_due)
 
@@ -308,7 +308,7 @@ async def test_sync_tick_loop_no_due_accounts_then_cancel(session, monkeypatch) 
 
     async def fake_sleep(_s):
         sleeps["count"] += 1
-        raise asyncio.CancelledError()
+        raise asyncio.CancelledError
 
     monkeypatch.setattr(sync_runner.asyncio, "sleep", fake_sleep)
 
@@ -328,7 +328,7 @@ async def test_sync_tick_loop_cancelled_in_sleep(monkeypatch) -> None:
     monkeypatch.setattr(account_service, "list_due_accounts", empty_due)
 
     async def fake_sleep(_s):
-        raise asyncio.CancelledError()
+        raise asyncio.CancelledError
 
     monkeypatch.setattr(sync_runner.asyncio, "sleep", fake_sleep)
 

@@ -107,6 +107,13 @@ select = [
     "PT",              # pytest conventions
     "RET",             # return-statement smells
     "PTH",             # prefer pathlib
+    "PLE",             # pylint errors (await outside async, broken format strings)
+    "PGH",             # no bare noqa / bare type: ignore
+    "T10",             # no leftover breakpoint()/pdb
+    "RSE",             # raise Exception, not Exception()
+    "ISC004",          # implicit concat inside a collection - reads as a missing comma
+    "PERF",            # loop-to-comprehension performance
+    "FURB",            # modernisation (same family as DTZ)
 ]
 ignore = [
     "B008",            # Depends() in function defaults — FastAPI idiom

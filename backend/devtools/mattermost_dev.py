@@ -387,30 +387,40 @@ VARIANT_POST_ID_PREFIX = "dev-variant-"
 _VARIANT_CARDS: dict[str, tuple[str, str]] = {
     "root-many": (
         "Variant 1 - bewaard bericht is de start van een thread",
-        "In het kanaalvenster staat dit bericht op zijn eigen plek in het kanaal,"
-        " omkaderd, met daaronder een rij '{folded} antwoorden'. Die rij klapt de"
-        " antwoorden ingesprongen open en weer dicht.",
+        (
+            "In het kanaalvenster staat dit bericht op zijn eigen plek in het kanaal,"
+            " omkaderd, met daaronder een rij '{folded} antwoorden'. Die rij klapt de"
+            " antwoorden ingesprongen open en weer dicht."
+        ),
     ),
     "reply-many": (
         "Variant 2 - bewaard bericht is een antwoord tussen meer antwoorden",
-        "Het kanaalvenster toont eerst de threadstart, daaronder dit antwoord"
-        " (ingesprongen en omkaderd), en dan een rij '{folded} andere antwoorden'"
-        " voor de rest van de thread.",
+        (
+            "Het kanaalvenster toont eerst de threadstart, daaronder dit antwoord"
+            " (ingesprongen en omkaderd), en dan een rij '{folded} andere antwoorden'"
+            " voor de rest van de thread."
+        ),
     ),
     "root-one": (
         "Variant 3 - bewaard bericht is de start van een thread met een enkel antwoord",
-        "Hetzelfde als variant 1, maar met een thread van precies een antwoord:"
-        " de rij eronder staat in het enkelvoud, '{folded} antwoord'.",
+        (
+            "Hetzelfde als variant 1, maar met een thread van precies een antwoord:"
+            " de rij eronder staat in het enkelvoud, '{folded} antwoord'."
+        ),
     ),
     "reply-only": (
         "Variant 4 - bewaard bericht is het enige antwoord in de thread",
-        "Er valt niets weg te klappen, dus er is geen rij: de threadstart en dit"
-        " antwoord staan allebei in beeld, meer is de thread niet.",
+        (
+            "Er valt niets weg te klappen, dus er is geen rij: de threadstart en dit"
+            " antwoord staan allebei in beeld, meer is de thread niet."
+        ),
     ),
     "no-thread": (
         "Variant 5 - bewaard bericht heeft geen thread",
-        "Een gewoon kanaalvenster: geen groep, geen inspringing en geen rij. De"
-        " knop 'Toon de thread' ontbreekt hier, want er is niets om te tonen.",
+        (
+            "Een gewoon kanaalvenster: geen groep, geen inspringing en geen rij. De"
+            " knop 'Toon de thread' ontbreekt hier, want er is niets om te tonen."
+        ),
     ),
 }
 

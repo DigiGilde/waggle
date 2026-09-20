@@ -60,15 +60,15 @@ def _limited_operations() -> list[LimitedOperation]:
         seen.add(name)
         assert ctx.include_in_schema, f"{name} is rate-limited but hidden from the docs"
         rendered = [_render_limit(limit) for limit in limits]
-        for method in sorted(set(ctx.methods) - {"HEAD", "OPTIONS"}):
-            found.append(
-                LimitedOperation(
-                    ctx.path,
-                    method,
-                    spec["paths"][ctx.path][method.lower()],
-                    rendered,
-                )
+        found.extend(
+            LimitedOperation(
+                ctx.path,
+                method,
+                spec["paths"][ctx.path][method.lower()],
+                rendered,
             )
+            for method in sorted(set(ctx.methods) - {"HEAD", "OPTIONS"})
+        )
     missing = set(limiter._route_limits) - seen
     assert not missing, f"limited endpoints absent from the app: {sorted(missing)}"
     return found

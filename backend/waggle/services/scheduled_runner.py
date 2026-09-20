@@ -111,12 +111,10 @@ async def _claim_due_rows() -> list[uuid.UUID]:
             .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
         )
         due_ids = list((await s.execute(q)).scalars().all())
-        claimed: list[uuid.UUID] = []
-        for op_id in due_ids:
-            if await _try_claim(s, op_id):
-                claimed.append(op_id)
-        # session_scope commits on context exit.
-    return claimed
+        # The filter writes: _try_claim is the conditional UPDATE. Returning from
+        # inside the block is fine - session_scope commits on context exit, which
+        # runs before the caller sees the value.
+        return [op_id for op_id in due_ids if await _try_claim(s, op_id)]
 
 
 async def _try_claim(s, op_id: uuid.UUID) -> bool:
