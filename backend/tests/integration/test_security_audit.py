@@ -281,9 +281,9 @@ async def test_me_export_rejects_mismatched_oidc_session(client, session) -> Non
     )
     client.cookies.set("waggle_session", forged)
     r = await client.post("/api/me/export", json={"encrypt": False})
-    assert (
-        r.status_code == 401
-    ), f"expected 401 for mismatched oidc_session_id in me route, got {r.status_code}: {r.text}"
+    assert r.status_code == 401, (
+        f"expected 401 for mismatched oidc_session_id in me route, got {r.status_code}: {r.text}"
+    )
     client.cookies.clear()
 
 

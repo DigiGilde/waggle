@@ -180,9 +180,9 @@ async def test_get_other_users_scheduled_posts_returns_empty(
     """
     noor_card = two_users_with_data["noor_card"]
     r = await sam_client.get(f"/api/cards/{noor_card.id}/scheduled-posts")
-    assert (
-        r.status_code == 404
-    ), f"GET /api/cards/<noor>/scheduled-posts expected 404, got {r.status_code}: {r.text}"
+    assert r.status_code == 404, (
+        f"GET /api/cards/<noor>/scheduled-posts expected 404, got {r.status_code}: {r.text}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -214,9 +214,9 @@ async def test_cookie_signed_with_wrong_secret_returns_401(client, two_users_wit
     )
     client.cookies.set("waggle_session", forged)
     r = await client.get("/api/cards")
-    assert (
-        r.status_code == 401
-    ), f"expected 401 for wrong-secret cookie, got {r.status_code}: {r.text}"
+    assert r.status_code == 401, (
+        f"expected 401 for wrong-secret cookie, got {r.status_code}: {r.text}"
+    )
     client.cookies.clear()
 
 
@@ -252,9 +252,9 @@ async def test_cookie_with_mismatched_user_id_and_session_returns_401(
     )
     client.cookies.set("waggle_session", forged)
     r = await client.get("/api/cards")
-    assert (
-        r.status_code == 401
-    ), f"expected 401 for mismatched session id, got {r.status_code}: {r.text}"
+    assert r.status_code == 401, (
+        f"expected 401 for mismatched session id, got {r.status_code}: {r.text}"
+    )
     client.cookies.clear()
 
 
@@ -293,6 +293,6 @@ async def test_get_settings_returns_own_settings_not_other_users(
     r = await sam_client.get("/api/settings")
     assert r.status_code == 200, f"unexpected status {r.status_code}: {r.text}"
     body = r.json()
-    assert (
-        body["theme"] != "light"
-    ), f"sam must not receive noor's theme='light'; got theme={body['theme']!r}"
+    assert body["theme"] != "light", (
+        f"sam must not receive noor's theme='light'; got theme={body['theme']!r}"
+    )

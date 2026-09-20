@@ -76,7 +76,7 @@ def test_redact_text_is_not_quadratic_on_long_tokenless_lines():
     """Regression: an unbounded [\\w-]* prefix before "token" backtracked
     quadratically; a 100KB attacker-controlled request line took ~45s per
     record. The bounded prefix must stay in linear territory."""
-    line = f'GET /{"a" * 100_000} HTTP/1.1'
+    line = f"GET /{'a' * 100_000} HTTP/1.1"
     start = time.perf_counter()
     assert _redact_text(line) == line
     assert time.perf_counter() - start < 2.0
@@ -170,8 +170,7 @@ def test_uvicorn_access_log_propagates_and_is_redacted(pipeline_output):
     assert access.handlers == []
     assert access.propagate is True
     access.warning(
-        '203.0.113.7 - "GET /api/auth/callback?code=oidc-code-secret&state=st-secret '
-        'HTTP/1.1" 302'
+        '203.0.113.7 - "GET /api/auth/callback?code=oidc-code-secret&state=st-secret HTTP/1.1" 302'
     )
     out = pipeline_output.getvalue()
     assert "oidc-code-secret" not in out

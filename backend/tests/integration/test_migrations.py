@@ -23,14 +23,14 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy import inspect, text
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-
-from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
 from alembic.util import sqla_compat
+from sqlalchemy import inspect, text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from alembic import command
 from tests.conftest import test_schema_name as _schema_name
 from waggle.config import get_settings
 from waggle.models import Base
@@ -810,9 +810,9 @@ def test_downgrade_deletes_new_message_rows_but_keeps_card_rows(migration_url):
     # relative step means a different revision as soon as one lands on top of it.
     command.downgrade(cfg, _COMPOSITE_FKS)
     remaining = asyncio.run(surviving_ids())
-    assert remaining == {
-        _id("op-card")
-    }, "downgrade must drop the new-message row, keep the card row"
+    assert remaining == {_id("op-card")}, (
+        "downgrade must drop the new-message row, keep the card row"
+    )
 
 
 def _settings_table(id_type: Any = _UUID) -> sa.TableClause:

@@ -289,9 +289,9 @@ async def test_tick_marks_running_before_calling_mm(shared_session, user_id, mon
 
     await cleanup_runner.run_one_tick()
 
-    assert observed == [
-        "running"
-    ], "card should be marked running before MM call so cancel can race-guard"
+    assert observed == ["running"], (
+        "card should be marked running before MM call so cancel can race-guard"
+    )
 
 
 async def test_tick_handles_404_as_success(shared_session, user_id, monkeypatch) -> None:
