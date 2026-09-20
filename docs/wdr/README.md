@@ -35,6 +35,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0005](0005-nldd-a-la-carte-imports.md) | NLDD imported per component, not through the barrel | Accepted | 2026-08-09 |
 | [0006](0006-nldd-text-editor-engine.md) | The composer edits markdown source, on nldd-text-editor | Accepted | 2026-08-10 |
 | [0007](0007-card-bound-outgoing-post-route.md) | A card-bound outgoing post derives its route from its card | Accepted | 2026-08-16 |
+| [0008](0008-rijkssans-is-not-ours-to-ship.md) | Waggle does not ship RijksSans | Accepted | 2026-08-18 |
 
 ## Candidates not yet written
 
