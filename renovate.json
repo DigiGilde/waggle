@@ -8,6 +8,10 @@
   "constraints": {
     "npm": ">=11"
   },
+  "pre-commit": {
+    "description": "Renovate's pre-commit manager is disabled by default (still beta), so .pre-commit-config.yaml was invisible to it and every mirror rev froze where it was first written. Opt in so the remaining pinned repos (pre-commit-hooks, gitleaks) move with the rest.",
+    "enabled": true
+  },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "labels": ["dependencies", "security"]

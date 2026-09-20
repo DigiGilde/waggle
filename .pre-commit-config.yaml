@@ -24,13 +24,24 @@ repos:
       - id: mixed-line-ending
         exclude: ^frontend/public/redoc\.standalone\.js(\.LICENSE\.txt)?$
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.6
+  # ruff runs from backend/pyproject.toml, not from a second pinned rev here:
+  # the hook version is invisible to Renovate (its pre-commit manager is opt-in
+  # and beta), so a mirror rev freezes while the declared floor moves on, and
+  # the frozen one is the gate. --force-exclude keeps extend-exclude honoured
+  # now that pre-commit passes the filenames explicitly.
+  - repo: local
     hooks:
       - id: ruff
-        args: [--fix]
+        name: ruff
+        entry: uv run --project backend ruff check --fix --force-exclude
+        language: system
+        types_or: [python, pyi]
         files: ^backend/
       - id: ruff-format
+        name: ruff-format
+        entry: uv run --project backend ruff format --force-exclude
+        language: system
+        types_or: [python, pyi]
         files: ^backend/
 
   - repo: local
