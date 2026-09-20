@@ -70,7 +70,7 @@ async def test_a_successful_request_says_how_much_budget_is_left(
         auth_api.limiter.reset()
 
     card = await _seed_card(
-        session, user_id, source="mattermost", track="inbox", started_at=datetime.now(UTC)
+        session, user_id, source="mattermost", track="todo", started_at=datetime.now(UTC)
     )
     # Completing the card opens the undo window that cancel-cleanup needs; it
     # answers 410 outside it.

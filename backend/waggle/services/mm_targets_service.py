@@ -1,28 +1,37 @@
-"""Target & people lookups for the new-message composer.
+"""Target & people lookups for the new-message composer, plus the Postvak legs.
 
 Composes the MattermostClient primitives into the lean `Target` whitelist the
 frontend picker consumes, orders channels by recency, and caches the target list
 per (user_id, account_id). The owner check is the caller's (the endpoint resolves
 the account via get_mm_client_for_card, which 404s a wrong owner) and happens
 BEFORE any cache read, so a cache hit is never the path that skips authorization.
+
+The same entry also holds what the Postvak needs and cannot afford to re-fetch
+every 30 seconds: the caller's teams, their sidebar categories and the
+participant names of group conversations. None of the three changes between
+polls, and a second cache on a shorter timer is what this one exists to avoid.
 """
 
 from __future__ import annotations
 
 import asyncio
-import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import monotonic
 
 from cachetools import TTLCache
 
-from ..integrations.mattermost import MattermostClient, user_avatar_version, user_display_name
+from ..integrations.mattermost import (
+    MattermostClient,
+    MMSidebarCategory,
+    MMTeam,
+    user_avatar_version,
+    user_display_name,
+)
+from ..mm_ids import MM_ID_RE
 from ..models.outgoing_post import ChannelType
 from ..schemas.mm_targets import Target
 
-# Mattermost ids (channel/user/team) are 26-char lowercase alphanumerics.
-_MM_ID_RE = re.compile(r"^[a-z0-9]{26}$")
 # A DM person is checked against at most this many of the caller's teams before
 # giving up - bounds the fan-out of is_team_member calls at submit-time.
 _DM_TEAM_CHECK_MAX = 5
@@ -34,6 +43,10 @@ _MAX_TARGETS = 500
 _PEOPLE_TEAM_FANOUT = 5
 _PEOPLE_PER_TEAM = 20
 _PEOPLE_MERGED = 25
+_CATEGORY_FANOUT = 5
+_GROUP_FANOUT = 5
+_GROUP_MEMBER_PAGE = 20
+_GROUP_NAMES = 5
 
 
 @dataclass(frozen=True)
@@ -47,10 +60,45 @@ class _CachedTarget:
     team_name: str  # "" for D/G, or an O/P channel whose team is unknown
 
 
-_cache: TTLCache[tuple[uuid.UUID, uuid.UUID], list[_CachedTarget]] = TTLCache(
-    maxsize=_MAXSIZE, ttl=_TTL
-)
+@dataclass(frozen=True)
+class PostvakContext:
+    """The Postvak legs that do not move between polls."""
+
+    teams: list[MMTeam]
+    categories: list[MMSidebarCategory]
+
+
+@dataclass(frozen=True)
+class GroupBrief:
+    """What a group conversation is called, and who is in it. The names are
+    joined for the row's title; the ids draw the avatars."""
+
+    label: str
+    participant_ids: tuple[str, ...]
+
+
+@dataclass
+class _CachedAccount:
+    """One entry per (user_id, account_id). Every half fills lazily, so the
+    composer never pays for the Postvak legs and the Postvak never pays for the
+    target list."""
+
+    targets: list[_CachedTarget] | None = None
+    postvak: PostvakContext | None = None
+    groups: dict[str, GroupBrief] = field(default_factory=dict)
+
+
+_cache: TTLCache[tuple[uuid.UUID, uuid.UUID], _CachedAccount] = TTLCache(maxsize=_MAXSIZE, ttl=_TTL)
 _last_refresh: dict[tuple[uuid.UUID, uuid.UUID], float] = {}
+
+
+def _entry(user_id: uuid.UUID, account_id: uuid.UUID) -> _CachedAccount:
+    key = (user_id, account_id)
+    entry = _cache.get(key)
+    if entry is None:
+        entry = _CachedAccount()
+        _cache[key] = entry
+    return entry
 
 
 def invalidate(user_id: uuid.UUID) -> None:
@@ -176,17 +224,77 @@ async def _get_cached(
         if now - _last_refresh.get(key, 0.0) >= _REFRESH_COOLDOWN:
             force = True
             _last_refresh[key] = now
-    if not force and key in _cache:
-        return _cache[key]
-    targets = await _fetch_targets(client, user_id)
-    _cache[key] = targets
-    return targets
+    entry = _entry(user_id, account_id)
+    if not force and entry.targets is not None:
+        return entry.targets
+    entry.targets = await _fetch_targets(client, user_id)
+    # Deliberately no re-insert: that would restart the TTL of the whole entry,
+    # and the Postvak legs in it were not refreshed. They would then outlive the
+    # 300 seconds their own docstring promises, seeded from a stale sidebar.
+    return entry.targets
 
 
 async def get_targets(
     client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID, *, refresh: bool
 ) -> list[Target]:
     return [c.target for c in await _get_cached(client, user_id, account_id, refresh=refresh)]
+
+
+# ---------- Postvak legs: teams, sidebar categories, group names ------------
+
+
+async def get_postvak_context(
+    client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID, *, my_id: str
+) -> PostvakContext:
+    """The caller's teams plus their sidebar categories, cached for the same
+    300 seconds as the target list. The Postvak polls every 30, and neither the
+    team list nor the sidebar changes at that rate. The owner check is the
+    caller's and runs before this, exactly as for get_targets."""
+    entry = _entry(user_id, account_id)
+    if entry.postvak is not None:
+        return entry.postvak
+
+    teams = await client.list_my_teams()
+    sem = asyncio.Semaphore(_CATEGORY_FANOUT)
+
+    async def _leg(team_id: str) -> list[MMSidebarCategory]:
+        async with sem:
+            return await client.list_sidebar_categories(my_id, team_id)
+
+    legs = await asyncio.gather(*[_leg(t.id) for t in teams])
+    entry.postvak = PostvakContext(teams=teams, categories=[c for cats in legs for c in cats])
+    return entry.postvak
+
+
+async def get_group_briefs(
+    client: MattermostClient,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    *,
+    my_id: str,
+    channel_ids: list[str],
+) -> dict[str, GroupBrief]:
+    """Participants of group conversations, whose own name is a hash.
+    One MM call per group channel, so it is cached per channel: a Postvak poll
+    otherwise repeats the whole fan-out every 30 seconds. The ids come from the
+    same member list the names do, so an avatar costs no second call."""
+    entry = _entry(user_id, account_id)
+    missing = [cid for cid in channel_ids if cid not in entry.groups]
+    if missing:
+        sem = asyncio.Semaphore(_GROUP_FANOUT)
+
+        async def _leg(channel_id: str) -> tuple[str, GroupBrief]:
+            async with sem:
+                members = await client.list_channel_members(channel_id, limit=_GROUP_MEMBER_PAGE)
+            others = [m for m in members if m.id != my_id][:_GROUP_NAMES]
+            return channel_id, GroupBrief(
+                label=", ".join(m.display_name for m in others),
+                participant_ids=tuple(m.id for m in others),
+            )
+
+        for cid, brief in await asyncio.gather(*[_leg(c) for c in missing]):
+            entry.groups[cid] = brief
+    return {cid: entry.groups[cid] for cid in channel_ids}
 
 
 @dataclass(frozen=True)
@@ -325,7 +433,7 @@ async def resolve_target(
     create_direct_channel write on the live server, which read-only mode forbids.
     A channel target stays fully resolvable (read-only)."""
     if channel_id is not None:
-        if not _MM_ID_RE.match(channel_id):
+        if not MM_ID_RE.match(channel_id):
             raise TargetValidationError("ongeldig kanaal-id")
         match = await _find_channel_target(client, user_id, account_id, channel_id)
         if match is None:
@@ -340,7 +448,7 @@ async def resolve_target(
 
     # DM: the person must share a team with the caller (MM would reject a DM
     # otherwise, and RestrictDirectMessage='team' makes it a real gate).
-    if not dm_user_id or not _MM_ID_RE.match(dm_user_id):
+    if not dm_user_id or not MM_ID_RE.match(dm_user_id):
         raise TargetValidationError("ongeldige persoon")
     if dry_run:
         raise TargetValidationError(

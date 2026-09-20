@@ -93,6 +93,13 @@ class OutgoingPost(Base):
             "NOT (card_id IS NOT NULL AND channel_id IS NOT NULL)",
             name="ck_outgoing_route_is_card_or_channel",
         ),
+        # root_id is the card-less reply's whole memory of its thread. A card row
+        # resolves its root from the card at send time and must not carry a second,
+        # older answer to the same question.
+        CheckConstraint(
+            "root_id IS NULL OR card_id IS NULL",
+            name="ck_outgoing_root_is_card_less",
+        ),
         # A row's card belongs to that row's owner, and so does the account whose
         # token sends it. The tick-loop runs outside the request path and has no
         # require_user guard rail; these constraints are the isolation. They also
@@ -142,10 +149,16 @@ class OutgoingPost(Base):
     channel_type: Mapped[ChannelType | None] = mapped_column(
         enum_column(ChannelType, name="ck_outgoing_posts_channel_type", length=2), nullable=True
     )
+    # The thread a card-less reply belongs to, resolved when the reply was
+    # composed. A card row leaves this NULL and resolves its root from the card at
+    # send time; a scheduled Postvak reply has no card to resolve from hours later,
+    # which is why the root is stored rather than looked up (see WDR-0011). NULL on
+    # a card-less row means a plain new message, at channel level.
+    root_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Where a card's reply lands. 'channel' skips thread-root resolution and
     # posts at channel level, the path a card-less row already takes. Meaningless
-    # on a card-less row, which always posts at channel level; the runner does not
-    # read it there.
+    # on a card-less row, whose thread (if any) is root_id above; the runner does
+    # not read it there.
     destination: Mapped[OutgoingDestination] = mapped_column(
         enum_column(OutgoingDestination, name="ck_outgoing_posts_destination", length=8),
         nullable=False,

@@ -12,18 +12,28 @@ from typing import Annotated
 from urllib.parse import quote, unquote
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..crypto import decrypt_token
+from ..mm_ids import MM_ID_PATTERN
 from ..models import ConnectedAccount, User
-from ..models.account import AccountStatus
 from ..security import mm_api_base_url, validate_base_url_safe
-from .deps import db_session, require_user, settings_dep
+from .auth import limiter
+from .deps import (
+    db_session,
+    mm_account_or_404,
+    mm_client_for_account,
+    require_user,
+    settings_dep,
+)
+from .mm_shared import map_mm_errors
+from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/mm", tags=["mattermost"])
+
+MmIdPath = Annotated[str, Path(pattern=MM_ID_PATTERN)]
 
 _AVATAR_CACHE_SECONDS = 86400
 # MM file ids are immutable so staleness is no concern; the hour is a privacy
@@ -110,21 +120,8 @@ _HTML_PREVIEW_CSP = (
 )
 
 
-async def _require_mm_account(
-    session: AsyncSession, settings: Settings, user_id: uuid.UUID, account_id: uuid.UUID
-) -> tuple[str, str]:
-    """Return (base_url, decrypted_token) for the given MM account, or raise.
-
-    account_id scopes the proxy to one server-instance so a multi-server
-    user always fetches avatars/files via the right token.
-    """
-    q = select(ConnectedAccount).where(
-        ConnectedAccount.id == account_id,
-        ConnectedAccount.user_id == user_id,
-    )
-    account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != AccountStatus.OK:
-        raise HTTPException(status_code=404, detail="mattermost not linked")
+def _mm_endpoint(account: ConnectedAccount, settings: Settings) -> tuple[str, str]:
+    """(base_url, decrypted_token) for an already-resolved MM account."""
     base_url = mm_api_base_url(account.base_url) if account.base_url else ""
     if not base_url:
         raise HTTPException(status_code=500, detail="base_url missing")
@@ -135,6 +132,17 @@ async def _require_mm_account(
         raise HTTPException(status_code=500, detail="base_url invalid") from exc
     token = decrypt_token(account.token_encrypted, settings.secret_key.get_secret_value())
     return base_url, token
+
+
+async def _require_mm_account(
+    session: AsyncSession, settings: Settings, user_id: uuid.UUID, account_id: uuid.UUID
+) -> tuple[str, str]:
+    """The same pair for a route that has only the account id.
+
+    account_id scopes the proxy to one server-instance so a multi-server
+    user always fetches avatars/files via the right token.
+    """
+    return _mm_endpoint(await mm_account_or_404(session, user_id, account_id), settings)
 
 
 def _make_http_client(base_url: str, token: str, timeout: float) -> httpx.AsyncClient:
@@ -277,6 +285,79 @@ async def mm_avatar(
         headers={
             "Cache-Control": f"private, max-age={_AVATAR_CACHE_SECONDS}",
         },
+    )
+
+
+@router.get("/team-image/{team_id}", responses=RATE_LIMITED)
+@limiter.limit("60/minute")
+async def mm_team_image(
+    request: Request,
+    team_id: MmIdPath,
+    account_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Response:
+    """A Mattermost team's icon, fetched with the stored token.
+
+    Same shape as the avatar route, one upstream path along: `account_id` says
+    which linked server to ask, and the bytes come back with a private one-day
+    cache. The team is checked against the caller's own memberships first, the
+    way the triage endpoint checks a team scope - a team icon is not public.
+
+    Unlike a user, a team without an icon gets no generated image from
+    Mattermost: the upstream answers 404 and so does this. That is the normal
+    case rather than an error, and it has to stay an error *status* - a
+    placeholder image would load, and `nldd-avatar` only falls back to initials
+    when its `src` fails.
+
+    401 when the linked token no longer works, 404 when you are not in the team
+    or it has no icon, 422 on an id that is not a Mattermost id, 502 when
+    Mattermost fails or answers with something that is not an image.
+
+    Rate limit: 60/minute.
+    """
+    account = await mm_account_or_404(session, user.id, account_id)
+    async with map_mm_errors():
+        mm_client = mm_client_for_account(account, settings)
+        if team_id not in {t.id for t in await mm_client.list_my_teams()}:
+            # 404, never 403: confirming that a team exists is itself the leak.
+            raise HTTPException(status_code=404, detail="team not found")
+
+    base_url, token = _mm_endpoint(account, settings)
+
+    if _server_is_failing(base_url):
+        raise HTTPException(status_code=502, detail="mattermost unreachable")
+
+    try:
+        async with _make_http_client(base_url, token, _AVATAR_TIMEOUT_SECONDS) as client:
+            r = await client.get(f"/teams/{team_id}/image")
+            if r.status_code == 401:
+                raise HTTPException(status_code=401, detail="token invalid")
+            if r.status_code == 404:
+                raise HTTPException(status_code=404, detail="team image not found")
+            r.raise_for_status()
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code >= 500:
+            _remember_server_failure(base_url)
+        raise HTTPException(status_code=502, detail="mattermost error") from None
+    except httpx.RequestError:
+        _remember_server_failure(base_url)
+        raise HTTPException(status_code=502, detail="mattermost unreachable") from None
+
+    content_type = r.headers.get("content-type", "image/png").split(";")[0].strip().lower()
+    if content_type not in _RASTER_IMAGE_MIMES:
+        # Same reasoning as the avatar route: api4 sets image/png on this route,
+        # so anything else came from something in front of Mattermost.
+        _remember_server_failure(base_url)
+        raise HTTPException(status_code=502, detail="mattermost error")
+
+    return Response(
+        content=r.content,
+        media_type=content_type,
+        headers={"Cache-Control": f"private, max-age={_AVATAR_CACHE_SECONDS}"},
     )
 
 

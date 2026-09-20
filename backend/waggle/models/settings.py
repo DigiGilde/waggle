@@ -70,6 +70,9 @@ class SettingsRow(Base):
     shortcuts_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="1"
     )
+    group_unread_by_team: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="0"
+    )
     # Reassign a new list to mutate: SQLAlchemy does not track in-place changes to
     # a JSON column, so .append() is silently lost.
     hints_seen: Mapped[list[str]] = mapped_column(

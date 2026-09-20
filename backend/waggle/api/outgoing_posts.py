@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config import Settings, get_settings
 from ..crypto import decrypt_token
 from ..integrations import MattermostClient, MattermostError, MattermostTokenInvalidError
-from ..mm_errors import RECONNECT_REQUIRED_DETAIL, permanent_mm_detail
+from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error, refuse_dry_run
 from ..models import Card, ConnectedAccount, User
 from ..models.account import AccountProvider, AccountStatus
 from ..models.audit_event import AuditEventType
@@ -142,6 +142,7 @@ def _serialize_scheduled(op) -> ScheduledPostRead:
         channel_display_name=op.channel_display_name,
         team_display_name=op.team_display_name,
         destination=op.destination,
+        root_id=op.root_id,
         state=op.state,
         content=op.content,
         scheduled_at=op.scheduled_at,
@@ -262,7 +263,7 @@ async def list_drafts(
     tags=["scheduled-posts"],
     responses=RATE_LIMITED,
 )
-@limiter.limit("30/hour")
+@limiter.limit("120/hour")
 async def create_scheduled_post(
     request: Request,
     card_id: uuid.UUID,
@@ -284,7 +285,7 @@ async def create_scheduled_post(
 
     400 on a time in the past, an empty message or a ref that is not yours;
     404 when the card is not yours; 409 with `destination=channel` on a card
-    whose channel is unknown. Rate limit: 30/hour.
+    whose channel is unknown. Rate limit: 120/hour.
     """
     if not body.content.strip() and not body.file_refs:
         raise HTTPException(
@@ -397,19 +398,6 @@ async def _verify_account_owned(
         raise HTTPException(status_code=400, detail="Dit account is niet gevonden.")
 
 
-def _http_from_mm_error(exc: MattermostError) -> HTTPException:
-    """A permanent MM rejection (400/403/404/413) surfaces as that same 4xx with a
-    clear Dutch reason; everything else (5xx, timeouts, no status) is a 502 upstream
-    error. Shared by the resolve and direct-send paths so a rejection reads the same."""
-    status = exc.status_code
-    detail = permanent_mm_detail(status)
-    if status is None or detail is None:
-        return HTTPException(
-            status_code=502, detail=f"Mattermost gaf een fout terug ({type(exc).__name__})."
-        )
-    return HTTPException(status_code=status, detail=detail)
-
-
 async def _resolve_target_or_http(
     client: MattermostClient,
     user_id: uuid.UUID,
@@ -433,7 +421,7 @@ async def _resolve_target_or_http(
     except MattermostTokenInvalidError as exc:
         raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from exc
     except MattermostError as exc:
-        raise _http_from_mm_error(exc) from exc
+        raise http_from_mm_error(exc) from exc
 
 
 @router.get("/new-message-draft/{draft_id}", tags=["drafts"])
@@ -593,7 +581,7 @@ async def _validate_and_resolve(
     tags=["scheduled-posts"],
     responses=RATE_LIMITED,
 )
-@limiter.limit("30/hour")
+@limiter.limit("120/hour")
 async def create_new_message_scheduled_post(
     request: Request,
     body: NewMessageScheduledCreate,
@@ -613,7 +601,7 @@ async def create_new_message_scheduled_post(
 
     400 on a bad target, an empty message, a time in the past or a ref that is
     not yours; 401 when the linked token no longer works; 403 until the terms
-    are accepted; 502 when Mattermost cannot be reached. Rate limit: 30/hour.
+    are accepted; 502 when Mattermost cannot be reached. Rate limit: 120/hour.
     """
     _client, target = await _validate_and_resolve(body, user, session, settings)
     try:
@@ -668,14 +656,7 @@ async def create_message(
     else upstream; 503 while the server runs with `WAGGLE_DRY_RUN=1`.
     Rate limit: 30/minute.
     """
-    if get_settings().dry_run:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "De server staat in read-only-modus (WAGGLE_DRY_RUN=1). "
-                "Schrijfacties naar Mattermost zijn uitgeschakeld."
-            ),
-        )
+    refuse_dry_run(settings)
     client, target = await _validate_and_resolve(body, user, session, settings)
     try:
         files = ops._file_entries_from_refs(body.file_refs, user.id)
@@ -700,7 +681,7 @@ async def create_message(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except MattermostError as exc:
-        raise _http_from_mm_error(exc) from exc
+        raise http_from_mm_error(exc) from exc
     if files:
         await audit_service.emit_event(
             session,
@@ -738,7 +719,16 @@ async def _maybe_build_mm_client(
 
 
 async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | None:
-    """Resolve the card's thread root and snapshot reply ids + update_at.
+    """Resolve the card's thread root and snapshot it. See `snapshot_thread`."""
+    sd = card.source_data or {}
+    root_id = card.thread_root_id or sd.get("thread_root_id") or card.source_id
+    if not root_id:
+        return None
+    return await snapshot_thread(mm, root_id)
+
+
+async def snapshot_thread(mm: MattermostClient, root_id: str) -> dict | None:
+    """Snapshot a thread's root and its replies: ids + update_at.
 
     The runner (`scheduled_runner._detect_thread_change`) compares this
     snapshot to the live thread on tick-time. Shape:
@@ -748,11 +738,11 @@ async def _snapshot_thread_baseline(mm: MattermostClient, card: Card) -> dict | 
         "reply_ids": list[str],            # in MM's reported order
         "reply_update_at_ms": list[int],   # parallel to reply_ids
       }
+
+    A card names its root through its source; a Postvak reply, which has no
+    card, names it through the root it stored when it was composed. Both end
+    up here so the two paths cannot drift on what "changed" means.
     """
-    sd = card.source_data or {}
-    root_id = card.thread_root_id or sd.get("thread_root_id") or card.source_id
-    if not root_id:
-        return None
     thread = await mm.get_thread(root_id)
     posts = thread.get("posts") or {}
     order = thread.get("order") or list(posts.keys())

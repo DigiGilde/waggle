@@ -27,7 +27,7 @@ async def _seed_card(
         account_id=account_id,
         source=source,
         source_id="p-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data=source_data if source_data is not None else {"channel_id": "chan-1"},
     )

@@ -20,7 +20,7 @@ async def _make_card(session, user_id: str, source_id: str = "p-ret", **kwargs) 
         user_id=user_id,
         source="mattermost",
         source_id=source_id,
-        track="inbox",
+        track="todo",
         position=100,
         source_data={},
         **kwargs,

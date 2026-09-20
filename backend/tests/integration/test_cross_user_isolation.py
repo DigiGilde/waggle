@@ -94,7 +94,7 @@ async def test_patch_card_cannot_modify_other_users_card(session, alice, bob):
     # Verify bob's card is unchanged
     refetched = await card_service.get_card(session, bob.id, bob_card.id)
     assert refetched is not None
-    assert refetched.track == "inbox", "bob's card should be unchanged"
+    assert refetched.track == "todo", "bob's card should be unchanged"
 
 
 @pytest.mark.asyncio
@@ -107,7 +107,7 @@ async def test_renumber_only_affects_own_user(session, alice, bob):
                 user_id=alice.id,
                 source="mattermost",
                 source_id=f"a-{i}",
-                track="inbox",
+                track="todo",
                 position=100 + i,
             )
         )
@@ -116,26 +116,24 @@ async def test_renumber_only_affects_own_user(session, alice, bob):
                 user_id=bob.id,
                 source="mattermost",
                 source_id=f"b-{i}",
-                track="inbox",
+                track="todo",
                 position=100 + i,
             )
         )
     await session.flush()
 
     # alice triggers renumber
-    await card_service.renumber_column_if_needed(session, alice.id, "inbox")
+    await card_service.renumber_column_if_needed(session, alice.id, "todo")
 
     # alice's cards renumbered to 100, 200, 300
     alice_q = (
-        select(Card).where(Card.user_id == alice.id, Card.track == "inbox").order_by(Card.position)
+        select(Card).where(Card.user_id == alice.id, Card.track == "todo").order_by(Card.position)
     )
     alice_positions = [c.position for c in (await session.execute(alice_q)).scalars().all()]
     assert alice_positions == [100, 200, 300]
 
     # bob's cards still at 100, 101, 102
-    bob_q = (
-        select(Card).where(Card.user_id == bob.id, Card.track == "inbox").order_by(Card.position)
-    )
+    bob_q = select(Card).where(Card.user_id == bob.id, Card.track == "todo").order_by(Card.position)
     bob_positions = [c.position for c in (await session.execute(bob_q)).scalars().all()]
     assert bob_positions == [100, 101, 102], "bob's cards should be unaffected"
 

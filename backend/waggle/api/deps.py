@@ -196,6 +196,33 @@ def build_mm_client(account: ConnectedAccount, settings: Settings) -> Mattermost
     return MattermostClient(mm_api_base_url(account.base_url), token)
 
 
+async def mm_account_or_404(
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID | None
+) -> ConnectedAccount:
+    """The caller's own linked account, or 404. One query, so a route that needs
+    both a client and the raw row does not go to the database twice."""
+    if not account_id:
+        raise HTTPException(status_code=404, detail="mattermost not linked")
+    q = select(ConnectedAccount).where(
+        ConnectedAccount.id == account_id,
+        ConnectedAccount.user_id == user_id,
+    )
+    account = (await session.execute(q)).scalar_one_or_none()
+    if account is None or account.status != AccountStatus.OK:
+        raise HTTPException(status_code=404, detail="mattermost not linked")
+    return account
+
+
+def mm_client_for_account(
+    account: ConnectedAccount, settings: Settings, *, saved_root_id: str | None = None
+) -> MattermostClient:
+    """`saved_root_id` is read by the dev mock only; the real client ignores it."""
+    factory = client_factory()
+    if factory is not None:
+        return factory(saved_root_id=saved_root_id)
+    return build_mm_client(account, settings)
+
+
 async def get_mm_client_for_card(
     session: AsyncSession,
     settings: Settings,
@@ -211,19 +238,8 @@ async def get_mm_client_for_card(
 
     `saved_root_id` is read by the dev mock only; the real client ignores it.
     """
-    if not account_id:
-        raise HTTPException(status_code=404, detail="mattermost not linked")
-    q = select(ConnectedAccount).where(
-        ConnectedAccount.id == account_id,
-        ConnectedAccount.user_id == user_id,
-    )
-    account = (await session.execute(q)).scalar_one_or_none()
-    if account is None or account.status != AccountStatus.OK:
-        raise HTTPException(status_code=404, detail="mattermost not linked")
-    factory = client_factory()
-    if factory is not None:
-        return factory(saved_root_id=saved_root_id)
-    return build_mm_client(account, settings)
+    account = await mm_account_or_404(session, user_id, account_id)
+    return mm_client_for_account(account, settings, saved_root_id=saved_root_id)
 
 
 def _ip_hash(request: Request, secret_key: str) -> str:

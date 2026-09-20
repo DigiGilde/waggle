@@ -109,7 +109,7 @@ async def _seed_pending_card(
         account_id=account_id,
         source="mattermost",
         source_id=source_id,
-        track="inbox",
+        track="todo",
         completed_at=_dt.now(UTC),
         position=100,
         cleanup_status=cleanup_status,

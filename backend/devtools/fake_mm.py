@@ -22,7 +22,8 @@ from typing import Any
 
 from fastapi import FastAPI, Request, Response
 
-from devtools.fake_files import declared_size, fixture_for
+from devtools.fake_files import declared_size, fixture_for, png_bytes
+from devtools.mattermost_dev import dev_teams
 
 _PORT = 18065
 
@@ -281,17 +282,31 @@ async def unsave(user_id: str, body: list[dict[str, Any]]) -> dict[str, bool]:
     return {"status": True}
 
 
-# 1x1 transparent PNG so avatar requests render something valid.
-_PNG = bytes.fromhex(
-    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4"
-    "890000000d49444154789c6300010000050001"
-    "0d0a2db40000000049454e44ae426082"
-)
+# Like the team icons below: only some people carry a photo, so a preview shows
+# both a real image and nldd-avatar's initials fallback. Serving every user the
+# same 1x1 transparent PNG made every avatar load successfully and render as
+# nothing, which reads as a bug in the app rather than an empty fixture.
+def _has_photo(user_id: str) -> bool:
+    return sum(user_id.encode()) % 3 == 0
 
 
 @app.get("/api/v4/users/{user_id}/image")
 async def avatar(user_id: str) -> Response:
-    return Response(content=_PNG, media_type="image/png")
+    if not _has_photo(user_id):
+        return Response(status_code=404)
+    return Response(content=png_bytes(user_id, width=64, height=64), media_type="image/png")
+
+
+# Only the first team carries an icon, so a preview shows both an image and the
+# initials fallback. Mattermost 404s a team without one, which is not an error.
+_TEAM_IMAGE_IDS = {dev_teams()[0].id, _TEAM["id"]}
+
+
+@app.get("/api/v4/teams/{team_id}/image")
+async def team_image(team_id: str) -> Response:
+    if team_id not in _TEAM_IMAGE_IDS:
+        return Response(status_code=404)
+    return Response(content=png_bytes(team_id, width=64, height=64), media_type="image/png")
 
 
 _RANGE_RE = re.compile(r"^bytes=(\d+)-(\d*)$")

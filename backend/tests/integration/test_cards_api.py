@@ -10,7 +10,7 @@ async def _seed_card(session, user_id, **overrides) -> Card:
     defaults = {
         "source": "mattermost",
         "source_id": "post-1",
-        "track": "inbox",
+        "track": "todo",
         "position": 100,
         "source_data": {"message": "hello", "channel_name": "dev"},
     }
@@ -195,7 +195,7 @@ async def test_list_cards_filter_by_stage_voltooid(session, user_id, logged_in_c
 
 async def test_list_cards_excludes_reading_list(session, user_id, logged_in_client) -> None:
     """Board default hides reading_list cards - they belong on /reading-list."""
-    await _seed_card(session, user_id, source_id="a", track="inbox")
+    await _seed_card(session, user_id, source_id="a", track="todo")
     await _seed_card(session, user_id, source_id="b", track="reading_list")
     r = await logged_in_client.get("/api/cards")
     body = r.json()
@@ -206,7 +206,7 @@ async def test_list_cards_excludes_reading_list(session, user_id, logged_in_clie
 async def test_reading_list_endpoint_returns_only_reading_list(
     session, user_id, logged_in_client
 ) -> None:
-    await _seed_card(session, user_id, source_id="a", track="inbox")
+    await _seed_card(session, user_id, source_id="a", track="todo")
     await _seed_card(session, user_id, source_id="b", track="reading_list")
     await _seed_card(session, user_id, source_id="c", track="reading_list")
     r = await logged_in_client.get("/api/cards/reading-list")
@@ -263,16 +263,16 @@ async def test_patch_completed_set_and_clear(session, user_id, logged_in_client)
     assert r.json()["completed_at"] is None
 
 
-async def test_patch_from_reading_list_to_inbox_clears_completed(
+async def test_patch_from_reading_list_to_todo_clears_completed(
     session, user_id, logged_in_client
 ) -> None:
-    """Card back to inbox -> completed_at is cleared (fresh start)."""
+    """Card back to todo -> completed_at is cleared (fresh start)."""
     from datetime import UTC, datetime
 
     card = await _seed_card(session, user_id, track="reading_list", completed_at=datetime.now(UTC))
-    r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"track": "inbox"})
+    r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"track": "todo"})
     body = r.json()
-    assert body["track"] == "inbox"
+    assert body["track"] == "todo"
     assert body["completed_at"] is None
 
 
@@ -304,7 +304,7 @@ async def test_retry_cleanup_resets_failed_state(session, user_id, logged_in_cli
         session,
         user_id,
         source="mattermost",
-        track="inbox",
+        track="todo",
         completed_at=datetime.now(UTC),
         cleanup_status="failed",
         cleanup_attempts=3,
@@ -323,10 +323,10 @@ async def test_retry_cleanup_resets_failed_state(session, user_id, logged_in_cli
 async def test_patch_to_completed_sets_cleanup_scheduled_at(
     session, user_id, logged_in_client
 ) -> None:
-    """completed_at on an MM inbox card schedules cleanup with the 10s undo window."""
+    """completed_at on an MM todo card schedules cleanup with the 10s undo window."""
     from datetime import UTC, datetime
 
-    card = await _seed_card(session, user_id, source="mattermost", track="inbox")
+    card = await _seed_card(session, user_id, source="mattermost", track="todo")
     before = datetime.now(UTC)
     now = datetime.now(UTC).isoformat()
     r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"completed_at": now})
@@ -346,7 +346,7 @@ async def test_cancel_cleanup_during_window_restores_state(
     from datetime import UTC, datetime
 
     card = await _seed_card(
-        session, user_id, source="mattermost", track="inbox", started_at=datetime.now(UTC)
+        session, user_id, source="mattermost", track="todo", started_at=datetime.now(UTC)
     )
     now = datetime.now(UTC).isoformat()
     r1 = await logged_in_client.patch(f"/api/cards/{card.id}", json={"completed_at": now})
@@ -370,7 +370,7 @@ async def test_cancel_cleanup_after_window_returns_410(session, user_id, logged_
         session,
         user_id,
         source="mattermost",
-        track="inbox",
+        track="todo",
         completed_at=datetime.now(UTC),
         cleanup_status="pending",
         cleanup_scheduled_at=datetime.now(UTC) - timedelta(seconds=1),
@@ -387,7 +387,7 @@ async def test_cancel_cleanup_when_running_returns_410(session, user_id, logged_
         session,
         user_id,
         source="mattermost",
-        track="inbox",
+        track="todo",
         completed_at=datetime.now(UTC),
         cleanup_status="running",
     )
@@ -425,7 +425,7 @@ async def test_move_out_of_completed_clears_scheduled(session, user_id, logged_i
     from datetime import UTC, datetime
 
     card = await _seed_card(
-        session, user_id, source="mattermost", track="inbox", started_at=datetime.now(UTC)
+        session, user_id, source="mattermost", track="todo", started_at=datetime.now(UTC)
     )
     now = datetime.now(UTC).isoformat()
     r1 = await logged_in_client.patch(f"/api/cards/{card.id}", json={"completed_at": now})

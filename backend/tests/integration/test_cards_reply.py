@@ -47,7 +47,7 @@ async def _seed_card(session, user_id: str, account: ConnectedAccount | None = N
         account_id=account.id if account is not None else None,
         source="mattermost",
         source_id="p-1",
-        track="inbox",
+        track="todo",
         position=100,
         thread_root_id="root-post",  # so create_reply does not fetch a thread
         source_data={"channel_id": "chan-1", "message": "hi"},
@@ -86,7 +86,7 @@ async def test_reply_happy_path_caches_thread_root(
         account_id=account.id,
         source="mattermost",
         source_id="p-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1"},
     )

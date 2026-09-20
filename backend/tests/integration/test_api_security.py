@@ -75,7 +75,7 @@ async def two_users_with_data(session):
         account_id=noor_account.id,
         source="mattermost",
         source_id="noor-only",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"author_username": "noor"},
         notes="private to noor",
@@ -157,7 +157,7 @@ async def test_patch_other_users_card_returns_404(sam_client, two_users_with_dat
         await session.execute(select(Card).where(Card.id == noor_card.id))
     ).scalar_one_or_none()
     assert refetched is not None
-    assert refetched.track == "inbox", "noor's card should be unchanged after sam's patch attempt"
+    assert refetched.track == "todo", "noor's card should be unchanged after sam's patch attempt"
 
 
 @pytest.mark.asyncio

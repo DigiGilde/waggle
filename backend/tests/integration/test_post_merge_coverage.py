@@ -233,7 +233,7 @@ async def test_perform_import_with_no_outer_transaction(session, user_id) -> Non
         b'{"mode":"merge","bundle":{"format_version":1,'
         b'"exported_at":"2026-05-08T16:00:00+00:00","encrypted":false,'
         b'"data":{"cards":[{"id":"11111111-2222-3333-4444-555555555555","source":"mattermost",'
-        b'"source_id":"post-no-tx","track":"inbox","position":100,'
+        b'"source_id":"post-no-tx","track":"todo","position":100,'
         b'"created_at":"2026-05-08T16:00:00+00:00",'
         b'"updated_at":"2026-05-08T16:00:00+00:00",'
         b'"source_data":{"post_id":"post-no-tx"}}],'

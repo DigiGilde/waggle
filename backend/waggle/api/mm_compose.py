@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..integrations.mattermost import MattermostTokenInvalidError
+from ..mm_ids import MM_ID_RE
 from ..models import User
 from ..schemas.mm_targets import TargetList
 from ..services import mm_targets_service
@@ -31,7 +32,6 @@ router = APIRouter(prefix="/mm", tags=["mattermost"])
 _QUERY_PATTERN = re.compile(r"^[\w.\-+@ ]*$")
 _MAX_QUERY_LEN = 64
 _MIN_QUERY_LEN = 2
-_TEAM_ID_PATTERN = re.compile(r"^[a-z0-9]{26}$")
 _MAX_TEAM_IDS = 10
 
 
@@ -114,7 +114,7 @@ async def mm_people(
     if len(q) < _MIN_QUERY_LEN:
         raise HTTPException(status_code=400, detail="zoekterm is te kort (minimaal 2 tekens)")
 
-    tids = [t for t in body.team_ids if _TEAM_ID_PATTERN.match(t)][:_MAX_TEAM_IDS]
+    tids = [t for t in body.team_ids if MM_ID_RE.match(t)][:_MAX_TEAM_IDS]
 
     account_id = body.account_id
 

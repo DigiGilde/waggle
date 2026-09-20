@@ -63,7 +63,7 @@ async def _seed_card(session, user_id: str, sid: str = "p-ext") -> Card:
         account_id=await _account_id_for(session, user_id),
         source="mattermost",
         source_id=sid,
-        track="inbox",
+        track="todo",
         position=10,
         source_data={"channel_id": "c1"},
     )
@@ -356,7 +356,7 @@ async def test_create_scheduled_abort_no_root_id_no_baseline(
         account_id=account.id,
         source="mattermost",
         source_id="",
-        track="inbox",
+        track="todo",
         position=10,
         source_data={},
     )
@@ -447,7 +447,7 @@ async def test_create_scheduled_thread_root_from_source_data(
         account_id=account.id,
         source="mattermost",
         source_id="",
-        track="inbox",
+        track="todo",
         position=10,
         source_data={"channel_id": "c1", "thread_root_id": "fallback-root"},
     )
@@ -639,7 +639,7 @@ async def test_other_users_scheduled_post_appears_404(
         user_id=other.id,
         source="mattermost",
         source_id="other-card",
-        track="inbox",
+        track="todo",
         position=1,
         source_data={"channel_id": "c"},
     )
@@ -1090,7 +1090,7 @@ async def _mallory_card(session, oidc_user) -> Card:
         account_id=account.id,
         source="mattermost",
         source_id="p-mallory",
-        track="inbox",
+        track="todo",
         position=10,
         source_data={"channel_id": "c-mallory"},
     )

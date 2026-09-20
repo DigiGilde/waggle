@@ -18,7 +18,7 @@ def schemas() -> dict:
 
 
 def test_card_track_enum_is_lowercase_values(schemas) -> None:
-    assert schemas["CardTrack"]["enum"] == ["inbox", "reading_list"]
+    assert schemas["CardTrack"]["enum"] == ["todo", "reading_list"]
 
 
 def test_card_read_track_field_is_a_track_enum_ref(schemas) -> None:

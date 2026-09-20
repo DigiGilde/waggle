@@ -446,6 +446,9 @@ def _card_row(
     now: datetime,
     *,
     plaintext_content: bool = False,
+    # "inbox" is the pre-rename value: it stays the default because most
+    # callers seed at a historical checkpoint that predates the rename.
+    track: str = "inbox",
 ) -> dict[str, Any]:
     return {
         "id": _id(card_id),
@@ -453,7 +456,7 @@ def _card_row(
         "account_id": _id(account_id),
         "source": "mattermost",
         "source_id": f"p-{card_id}",
-        "track": "inbox",
+        "track": track,
         "position": 100,
         "cleanup_status": "not_applicable",
         "cleanup_attempts": 0,
@@ -514,7 +517,9 @@ def test_the_migrated_schema_actually_accepts_and_rejects_rows(migration_url):
                 await conn.execute(users.insert(), _user_row("u-b", now))
                 await conn.execute(accounts.insert(), _account_row("a", now))
                 await conn.execute(accounts.insert(), _account_row("b", now))
-                await conn.execute(cards.insert(), _card_row("card-a", "u-a", "acc-a", now))
+                await conn.execute(
+                    cards.insert(), _card_row("card-a", "u-a", "acc-a", now, track="todo")
+                )
 
                 await conn.execute(
                     outgoing.insert(), _post_row("op-ok", "u-a", "card-a", "acc-a", now)
@@ -763,7 +768,9 @@ def test_downgrade_deletes_new_message_rows_but_keeps_card_rows(migration_url):
             async with engine.begin() as conn:
                 await conn.execute(users.insert(), _user_row("u-a", now))
                 await conn.execute(accounts.insert(), _account_row("a", now))
-                await conn.execute(cards.insert(), _card_row("card-a", "u-a", "acc-a", now))
+                await conn.execute(
+                    cards.insert(), _card_row("card-a", "u-a", "acc-a", now, track="todo")
+                )
                 await conn.execute(
                     op.insert(),
                     _cl_row(
@@ -1001,7 +1008,7 @@ async def _check_constraint_defs(url: str) -> dict[str, str]:
 def test_the_migrated_schema_carries_every_enum_check_constraint(migration_url):
     """The value lists are enforced by the database, not only by the models.
 
-    Eleven of these come from `enum_column()`, which yields a *type-bound*
+    Thirteen of these come from `enum_column()`, which yields a *type-bound*
     CheckConstraint. Alembic filters exactly those out of its autogenerate
     comparison, so `test_migrated_schema_matches_the_models` above stays green
     with none of them in any revision - measured, not assumed. A catalog query
@@ -1010,6 +1017,10 @@ def test_the_migrated_schema_carries_every_enum_check_constraint(migration_url):
     command.upgrade(_alembic_config(), "head")
 
     present = set(asyncio.run(_check_constraint_defs(migration_url)))
+
+    # Named outright as well as derived: the pair the triage_rules revision has
+    # to carry itself, and the reason that revision is hand-written.
+    assert {"ck_triage_rules_scope", "ck_triage_rules_priority"} <= present
 
     missing = _declared_check_names() - present
     assert not missing, f"the migrated schema is missing check constraints: {sorted(missing)}"

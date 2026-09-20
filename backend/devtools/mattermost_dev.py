@@ -20,9 +20,11 @@ contract between the two, and dev-seed builds its cards from the same table.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import functools
 import inspect
 import os
+import re
 import time
 import uuid
 from collections.abc import Callable, Coroutine
@@ -32,9 +34,12 @@ from waggle.integrations.mattermost import (
     MattermostClient,
     MMChannel,
     MMChannelBrief,
+    MMChannelMembership,
     MMFileUploaded,
     MMPost,
+    MMSidebarCategory,
     MMTeam,
+    MMThreadSummary,
     MMUser,
     MMUserAutocomplete,
     MMUserShort,
@@ -44,8 +49,8 @@ from waggle.integrations.mattermost import (
 
 def _mmid(seed: str) -> str:
     """A stable, valid Mattermost-style id (26 lowercase alphanumerics) from a
-    short seed. Submit-time validation (mm_targets_service's `_MM_ID_RE`) rejects
-    anything else, so the mock's channels/people must use the real id shape or a
+    short seed. Submit-time validation (`mm_ids.MM_ID_RE`) rejects anything
+    else, so the mock's channels/people must use the real id shape or a
     schedule/send fails with "ongeldig kanaal-id"."""
     return (seed + "x" * 26)[:26]
 
@@ -59,8 +64,10 @@ def _mmid(seed: str) -> str:
 TIMELINE_CHANNEL_ID = _mmid("devtown")
 
 _ME = MMUser(id=_mmid("devme"), username="me", display_name="Ik (dev)")
-_TEAM = MMTeam(id=_mmid("devteam"), name="dev", display_name="Dev Team")
-_TEAM2 = MMTeam(id=_mmid("devteam2"), name="ops", display_name="Ops Team")
+# Slug and display name differ on purpose: a row that shows the slug instead of
+# the display name is then visible at a glance, not only in an assertion.
+_TEAM = MMTeam(id=_mmid("devteam"), name="dev", display_name="Digitale Overheid")
+_TEAM2 = MMTeam(id=_mmid("devteam2"), name="ops", display_name="Beheer en Operatie")
 
 _PEOPLE = [
     MMUserAutocomplete(id=_mmid("devsam"), username="sam", display_name="Sam Vega"),
@@ -109,7 +116,14 @@ _TIMELINE_REACTIONS: dict[int, tuple[str, ...]] = {
 # Channel posts other than the card's own root that have replies, so the window
 # can show a count on a neighbour and unfold it. Index 5 is excluded: that is
 # the card's own thread root.
-_TIMELINE_REPLIES: dict[int, int] = {3: 2, 9: 4}
+_TIMELINE_REPLIES: dict[int, int] = {3: 2, 9: 4, 10: 3}
+
+# The step between a neighbour thread's replies. Threads 9 and 10 deliberately
+# use different ones: their replies then interleave in time, which is the one
+# case a Postvak row's single stream can get wrong (a run that regroups instead
+# of staying chronological).
+_NEIGHBOUR_REPLY_STEP_MS: dict[int, int] = {10: 45_000}
+_NEIGHBOUR_REPLY_STEP_DEFAULT_MS = 30_000
 
 # Both slots are folded away unless the saved message is one of them, so these
 # are the reactions and files that only a collapse row reveals.
@@ -131,16 +145,18 @@ def _metadata(
     md: dict[str, Any] = {}
     if file is not None:
         md["files"] = [file]
-    if emojis:
-        md["reactions"] = [
-            {
-                "user_id": _REACTORS[i % len(_REACTORS)],
-                "post_id": post_id,
-                "emoji_name": name,
-                "create_at": create_at + i,
-            }
-            for i, name in enumerate(emojis)
-        ]
+    reactions = [
+        {
+            "user_id": _REACTORS[i % len(_REACTORS)],
+            "post_id": post_id,
+            "emoji_name": name,
+            "create_at": create_at + i,
+        }
+        for i, name in enumerate(emojis)
+    ]
+    reactions += _reaction_state.get(post_id, [])
+    if reactions:
+        md["reactions"] = reactions
     return md
 
 
@@ -171,11 +187,52 @@ _SHORT_MESSAGES = (
 )
 
 
+# A dev-seed post id may carry a "-chN" suffix (see channel_tagged_post_id)
+# naming which _CHANNELS entry it belongs to; content selection below must
+# read the id underneath that tag, or every card in the same channel would
+# collapse onto one content pattern.
+_CHANNEL_SUFFIX_RE = re.compile(r"-ch(\d+)$")
+
+
 def _card_slot(post_id: str) -> int:
     """A stable number per post id; its trailing digits when it has them, so
     consecutive seeded cards do not all look alike."""
-    digits = "".join(c for c in post_id[-4:] if c.isdigit())
+    base = _CHANNEL_SUFFIX_RE.sub("", post_id)
+    digits = "".join(c for c in base[-4:] if c.isdigit())
     return int(digits) if digits else sum(post_id.encode())
+
+
+def _foreign_post_channel(post_id: str) -> str:
+    """The channel a foreign (card-owned) post id names via its "-chN" tag;
+    Town Square for an untagged id or an out-of-range index."""
+    m = _CHANNEL_SUFFIX_RE.search(post_id)
+    if m:
+        idx = int(m.group(1))
+        if 0 <= idx < len(_CHANNELS):
+            return _CHANNELS[idx].id
+    return _CHANNELS[0].id
+
+
+def dev_channels() -> tuple[MMChannelBrief, ...]:
+    """The mock's fixed channel set, so dev-seed can spread cards across it
+    without reaching into this module's private list."""
+    return tuple(_CHANNELS)
+
+
+def dev_teams() -> tuple[MMTeam, ...]:
+    """The mock's teams, so fake-mm can serve an icon for one of them without
+    reaching into this module's private names."""
+    return (_TEAM, _TEAM2)
+
+
+def channel_tagged_post_id(post_id: str, channel_id: str) -> str:
+    """Tag `post_id` with `channel_id`'s position in the mock's channel list,
+    so a foreign anchor resolves to that channel instead of the Town Square
+    default. `channel_id` outside the mock's set leaves `post_id` untouched."""
+    for idx, c in enumerate(_CHANNELS):
+        if c.id == channel_id:
+            return f"{post_id}-ch{idx}"
+    return post_id
 
 
 def _saved_post_message(post_id: str) -> str:
@@ -236,7 +293,10 @@ def _timeline_post(index: int, channel_id: str) -> dict[str, Any]:
         "metadata": _metadata(
             post_id, create_at, _TIMELINE_FILES.get(index), _TIMELINE_REACTIONS.get(index, ())
         ),
-        "reply_count": _TIMELINE_REPLIES.get(index, 0),
+        # Neighbour threads only exist for Town Square (see
+        # _timeline_neighbour_thread, which always roots them there): a
+        # non-Town-Square window must not offer an unfold it cannot serve.
+        "reply_count": _TIMELINE_REPLIES.get(index, 0) if channel_id == _CHANNELS[0].id else 0,
     }
 
 
@@ -274,7 +334,8 @@ def _timeline_neighbour_thread(post_id: str) -> dict[str, Any] | None:
         posts = [root]
         for pos in range(1, replies + 1):
             rid = _mmid(f"devnb{index}x{pos}")
-            create_at = root["create_at"] + pos * 30_000
+            step = _NEIGHBOUR_REPLY_STEP_MS.get(index, _NEIGHBOUR_REPLY_STEP_DEFAULT_MS)
+            create_at = root["create_at"] + pos * step
             posts.append(
                 {
                     "id": rid,
@@ -286,13 +347,24 @@ def _timeline_neighbour_thread(post_id: str) -> dict[str, Any] | None:
                     "metadata": _metadata(rid, create_at, None, ()),
                 }
             )
-        return _post_list(posts)
+        return _post_list([*posts, *_created_replies(root["id"])])
     return None
 
 
 def _post_list(posts: list[dict[str, Any]]) -> dict[str, Any]:
     """A PostList in MM's own shape: `order` names the window, `posts` keys it."""
     return {"order": [p["id"] for p in posts], "posts": {p["id"]: p for p in posts}}
+
+
+def _created_replies(root_id: str) -> list[dict[str, Any]]:
+    """Posts this process created under `root_id`, oldest last. Both thread
+    paths need them: get_thread returns early for a timeline neighbour, and a
+    merge in only one of the two made a sent reply come back from one kind of
+    thread and vanish from the other."""
+    return sorted(
+        (p for p in _created_posts.values() if p["root_id"] == root_id),
+        key=lambda p: p["create_at"],
+    )
 
 
 # The thread shapes a tester has to be able to reach, as (replies, saved_pos):
@@ -376,6 +448,10 @@ def _variant_slug(post_id: str) -> str | None:
     return slug if slug in CONTEXT_VARIANTS else None
 
 
+# total_msg_count(_root) feed unread_service.unread_count; a value equal to
+# the matching _INITIAL_MEMBERSHIPS entry below means "fully read" - that is
+# the point for Random/dev-frontend/Koffiehoek/pro-zeearend/ops-incidenten,
+# so the Postvak also has channels that do NOT produce a row.
 _CHANNELS = [
     MMChannelBrief(
         id=TIMELINE_CHANNEL_ID,
@@ -384,6 +460,8 @@ _CHANNELS = [
         name="town-square",
         team_id=_TEAM.id,
         last_post_at=5000,
+        total_msg_count=120,
+        total_msg_count_root=90,
     ),
     MMChannelBrief(
         id=_mmid("devrandom"),
@@ -392,6 +470,8 @@ _CHANNELS = [
         name="random",
         team_id=_TEAM.id,
         last_post_at=4000,
+        total_msg_count=50,
+        total_msg_count_root=40,
     ),
     MMChannelBrief(
         id=_mmid("devproject"),
@@ -400,6 +480,8 @@ _CHANNELS = [
         name="project-x",
         team_id=_TEAM.id,
         last_post_at=3000,
+        total_msg_count=25,
+        total_msg_count_root=20,
     ),
     MMChannelBrief(
         id=_mmid("devnoordm"),
@@ -408,6 +490,18 @@ _CHANNELS = [
         name=f"{_ME.id}__{_PEOPLE[1].id}",
         team_id="",
         last_post_at=4500,
+        total_msg_count=8,
+        total_msg_count_root=8,
+    ),
+    MMChannelBrief(
+        id=_mmid("devgroep"),
+        type="G",
+        display_name="",
+        name="devgroepchat0123456789abcdef",
+        team_id="",
+        last_post_at=4200,
+        total_msg_count=12,
+        total_msg_count_root=10,
     ),
     # `dev-` and `pro-` slugs share a prefix on purpose: two characters have to
     # narrow the typeahead instead of jumping straight to one hit.
@@ -418,6 +512,8 @@ _CHANNELS = [
         name="design",
         team_id=_TEAM.id,
         last_post_at=6000,
+        total_msg_count=15,
+        total_msg_count_root=12,
     ),
     MMChannelBrief(
         id=_mmid("devfrontend"),
@@ -426,6 +522,8 @@ _CHANNELS = [
         name="dev-frontend",
         team_id=_TEAM.id,
         last_post_at=7000,
+        total_msg_count=10,
+        total_msg_count_root=10,
     ),
     MMChannelBrief(
         id=_mmid("devbackend"),
@@ -434,6 +532,8 @@ _CHANNELS = [
         name="dev-backend",
         team_id=_TEAM.id,
         last_post_at=6500,
+        total_msg_count=18,
+        total_msg_count_root=15,
     ),
     MMChannelBrief(
         id=_mmid("devincidenten"),
@@ -442,6 +542,8 @@ _CHANNELS = [
         name="incidenten",
         team_id=_TEAM.id,
         last_post_at=8000,
+        total_msg_count=40,
+        total_msg_count_root=35,
     ),
     MMChannelBrief(
         id=_mmid("devaankond"),
@@ -450,6 +552,8 @@ _CHANNELS = [
         name="aankondigingen",
         team_id=_TEAM.id,
         last_post_at=2000,
+        total_msg_count=30,
+        total_msg_count_root=25,
     ),
     MMChannelBrief(
         id=_mmid("devkoffie"),
@@ -458,6 +562,8 @@ _CHANNELS = [
         name="koffiehoek",
         team_id=_TEAM.id,
         last_post_at=1000,
+        total_msg_count=5,
+        total_msg_count_root=5,
     ),
     MMChannelBrief(
         id=_mmid("devzeearend"),
@@ -466,6 +572,8 @@ _CHANNELS = [
         name="pro-zeearend",
         team_id=_TEAM.id,
         last_post_at=3500,
+        total_msg_count=22,
+        total_msg_count_root=18,
     ),
     MMChannelBrief(
         id=_mmid("devhavik"),
@@ -474,6 +582,8 @@ _CHANNELS = [
         name="pro-havik",
         team_id=_TEAM.id,
         last_post_at=3200,
+        total_msg_count=14,
+        total_msg_count_root=11,
     ),
     MMChannelBrief(
         id=_mmid("devopsalg"),
@@ -482,6 +592,11 @@ _CHANNELS = [
         name="ops-algemeen",
         team_id=_TEAM2.id,
         last_post_at=9000,
+        # 45 unread against a membership of 25: deeper than the window
+        # (limit_after=30), so this is the channel whose loaded messages stop
+        # before its newest ones do.
+        total_msg_count=78,
+        total_msg_count_root=70,
     ),
     MMChannelBrief(
         id=_mmid("devopsinc"),
@@ -490,8 +605,379 @@ _CHANNELS = [
         name="ops-incidenten",
         team_id=_TEAM2.id,
         last_post_at=8500,
+        total_msg_count=9,
+        total_msg_count_root=9,
     ),
 ]
+
+# channel_id -> (msg_count, msg_count_root, mention_count, mention_count_root,
+# last_viewed_at_ms, muted). The current-user's channel_member row, before any
+# write endpoint touches it. A count below the channel's own total_msg_count*
+# is what makes unread_service see something unread; equal counts mean read.
+# Aankondigingen is muted with a real total/count gap *and* a mention: that is
+# unread_service.mention_count's whole point (mute zeroes unread, never
+# mentions) and the only way the preview can show it.
+_INITIAL_MEMBERSHIPS: dict[str, MMChannelMembership] = {
+    TIMELINE_CHANNEL_ID: MMChannelMembership(
+        channel_id=TIMELINE_CHANNEL_ID,
+        msg_count=100,
+        msg_count_root=85,
+        mention_count=2,
+        mention_count_root=1,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devrandom"): MMChannelMembership(
+        channel_id=_mmid("devrandom"),
+        msg_count=50,
+        msg_count_root=40,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devproject"): MMChannelMembership(
+        channel_id=_mmid("devproject"),
+        msg_count=20,
+        msg_count_root=17,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devnoordm"): MMChannelMembership(
+        channel_id=_mmid("devnoordm"),
+        msg_count=5,
+        msg_count_root=5,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devgroep"): MMChannelMembership(
+        channel_id=_mmid("devgroep"),
+        msg_count=8,
+        msg_count_root=6,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devdesign"): MMChannelMembership(
+        channel_id=_mmid("devdesign"),
+        msg_count=10,
+        msg_count_root=8,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devfrontend"): MMChannelMembership(
+        channel_id=_mmid("devfrontend"),
+        msg_count=10,
+        msg_count_root=10,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devbackend"): MMChannelMembership(
+        channel_id=_mmid("devbackend"),
+        msg_count=15,
+        msg_count_root=12,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devincidenten"): MMChannelMembership(
+        channel_id=_mmid("devincidenten"),
+        msg_count=39,
+        msg_count_root=34,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devaankond"): MMChannelMembership(
+        channel_id=_mmid("devaankond"),
+        msg_count=20,
+        msg_count_root=15,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=True,
+    ),
+    _mmid("devkoffie"): MMChannelMembership(
+        channel_id=_mmid("devkoffie"),
+        msg_count=5,
+        msg_count_root=5,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devzeearend"): MMChannelMembership(
+        channel_id=_mmid("devzeearend"),
+        msg_count=22,
+        msg_count_root=18,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devhavik"): MMChannelMembership(
+        channel_id=_mmid("devhavik"),
+        msg_count=10,
+        msg_count_root=8,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devopsalg"): MMChannelMembership(
+        channel_id=_mmid("devopsalg"),
+        msg_count=30,
+        msg_count_root=25,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+    _mmid("devopsinc"): MMChannelMembership(
+        channel_id=_mmid("devopsinc"),
+        msg_count=9,
+        msg_count_root=9,
+        mention_count=0,
+        mention_count_root=0,
+        last_viewed_at_ms=_TIMELINE_BASE_MS,
+        muted=False,
+    ),
+}
+
+# Sidebar categories per team. Favorites and direct_messages seed "top"
+# priority (unread_service.seed_priority); the "channels" category and a
+# *muted* custom category both seed "feed" - the muted one on purpose, to
+# show that a favourite-shaped category does not win over its own mute.
+_CATEGORIES: dict[str, tuple[MMSidebarCategory, ...]] = {
+    _TEAM.id: (
+        MMSidebarCategory(
+            id=_mmid("catfav"),
+            type="favorites",
+            display_name="Favorieten",
+            muted=False,
+            channel_ids=(TIMELINE_CHANNEL_ID, _mmid("devdesign")),
+        ),
+        MMSidebarCategory(
+            id=_mmid("catdms"),
+            type="direct_messages",
+            display_name="Directe berichten",
+            muted=False,
+            channel_ids=(_mmid("devnoordm"), _mmid("devgroep")),
+        ),
+        MMSidebarCategory(
+            id=_mmid("catchan"),
+            type="channels",
+            display_name="Kanalen",
+            muted=False,
+            channel_ids=(
+                _mmid("devrandom"),
+                _mmid("devfrontend"),
+                _mmid("devbackend"),
+                _mmid("devaankond"),
+                _mmid("devkoffie"),
+            ),
+        ),
+        MMSidebarCategory(
+            id=_mmid("catproj"),
+            type="custom",
+            display_name="Projecten",
+            muted=True,
+            channel_ids=(
+                _mmid("devproject"),
+                _mmid("devincidenten"),
+                _mmid("devzeearend"),
+                _mmid("devhavik"),
+            ),
+        ),
+    ),
+    _TEAM2.id: (
+        MMSidebarCategory(
+            id=_mmid("catops"),
+            type="channels",
+            display_name="Kanalen",
+            muted=False,
+            channel_ids=(_mmid("devopsalg"), _mmid("devopsinc")),
+        ),
+    ),
+}
+
+# Two unread threads in ONE channel, rooted on the channel-window neighbours at
+# _TIMELINE_REPLIES[9] and [10] so get_thread already knows how to serve them -
+# list_unread_threads only has to say which of their replies are new.
+#
+# Their replies interleave (30s steps against 45s ones, see
+# _NEIGHBOUR_REPLY_STEP_MS) and both fall inside the channel's own unread
+# window, so a preview really shows the case one row per channel has to get
+# right: A, A, B, A, B woven through the channel messages.
+_INITIAL_THREADS: tuple[MMThreadSummary, ...] = (
+    MMThreadSummary(
+        id=_timeline_post_id(9),
+        reply_count=4,
+        last_reply_at_ms=_TIMELINE_BASE_MS + 9 * _TIMELINE_STEP_MS + 4 * 30_000,
+        # After two replies, so the two the summary calls unread are the two
+        # the thread endpoint really splits off.
+        last_viewed_at_ms=_TIMELINE_BASE_MS + 9 * _TIMELINE_STEP_MS + 2 * 30_000,
+        unread_replies=2,
+        unread_mentions=1,
+        is_urgent=False,
+        channel_id=TIMELINE_CHANNEL_ID,
+    ),
+    MMThreadSummary(
+        id=_timeline_post_id(10),
+        reply_count=3,
+        last_reply_at_ms=_TIMELINE_BASE_MS + 10 * _TIMELINE_STEP_MS + 3 * 45_000,
+        last_viewed_at_ms=_TIMELINE_BASE_MS + 10 * _TIMELINE_STEP_MS,
+        unread_replies=3,
+        unread_mentions=0,
+        is_urgent=False,
+        channel_id=TIMELINE_CHANNEL_ID,
+    ),
+)
+
+# Mutable, process-wide: the four write endpoints (set_post_unread,
+# mark_channel_read, mark_thread_read) mutate these so a preview session sees
+# its own "Klaar tot hier" clicks reflected on the next GET. A fresh
+# DevMockMattermostClient is built per request (see install()), so this state
+# cannot live on the instance.
+_membership_state: dict[str, MMChannelMembership] = dict(_INITIAL_MEMBERSHIPS)
+_thread_state: list[MMThreadSummary] = list(_INITIAL_THREADS)
+# Reactions the preview session itself made, per post id. Same reason as the
+# two above: they have to survive the next GET to be worth looking at.
+_reaction_state: dict[str, list[dict[str, Any]]] = {}
+
+# Saved (flagged) posts per user, so promoting from the Postvak round-trips.
+_saved_state: dict[str, set[str]] = {}
+
+# Posts create_post has actually written, keyed by id. Same reason as the
+# state above: a reply sent in the preview must come back from a later
+# get_thread/get_unread_posts/get_post, not vanish into the void.
+_created_posts: dict[str, dict[str, Any]] = {}
+
+
+def reset_dev_mock_state() -> None:
+    """Restore the mutable channel/thread state to its seed values. Tests
+    need this - the module-level dicts outlive any one test."""
+    global _membership_state, _thread_state
+    _membership_state = dict(_INITIAL_MEMBERSHIPS)
+    _thread_state = list(_INITIAL_THREADS)
+    _reaction_state.clear()
+    _created_posts.clear()
+
+
+def _channel_by_id(channel_id: str) -> MMChannelBrief | None:
+    return next((c for c in _CHANNELS if c.id == channel_id), None)
+
+
+# Ids for the synthetic posts get_unread_posts hands back around a channel's
+# read cursor: "devu<channel index><n|p><offset from the cursor>". n/p keeps
+# the offset's sign out of the numeric run, so _parse_unread_post_id can read
+# it back with a plain regex instead of guessing where a minus sign went.
+_UNREAD_POST_RE = re.compile(r"^devu(\d+)([np])(\d+)")
+
+
+def _unread_post_id(channel_id: str, pos: int) -> str:
+    idx = next(i for i, c in enumerate(_CHANNELS) if c.id == channel_id)
+    return _mmid(f"devu{idx}{'n' if pos < 0 else 'p'}{abs(pos)}")
+
+
+def _parse_unread_post_id(post_id: str) -> tuple[str, int] | None:
+    """Decode a get_unread_posts-synthesized id back to (channel_id, pos).
+    None for any other id - a real timeline/card id, or garbage a caller
+    passed by hand."""
+    m = _UNREAD_POST_RE.match(post_id)
+    if m is None:
+        return None
+    idx = int(m.group(1))
+    if idx >= len(_CHANNELS):
+        return None
+    pos = int(m.group(3))
+    return _CHANNELS[idx].id, (-pos if m.group(2) == "n" else pos)
+
+
+# An attachment every few messages, so the Postvak shows one without having to
+# be talked into it: the stream drew no attachments at all for a while and the
+# mock had none to catch it with.
+_UNREAD_FILES: dict[int, dict[str, Any]] = {2: _IMAGE_FILE, 3: _PDF_FILE}
+
+
+def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, Any]:
+    """One synthetic post at `pos` steps from the channel's read cursor:
+    negative is already-read context, positive is still unread."""
+    post_id = _unread_post_id(channel_id, pos)
+    state = "nog niet gelezen" if pos > 0 else "al gelezen"
+    return {
+        "id": post_id,
+        "channel_id": channel_id,
+        "user_id": _PEOPLE[abs(pos) % len(_PEOPLE)].id,
+        "message": f"Postvak dev-bericht {pos} ({state}) in dit kanaal",
+        "create_at": create_at,
+        "root_id": "",
+        "metadata": _metadata(post_id, create_at, _UNREAD_FILES.get(pos), ()),
+        "reply_count": 0,
+    }
+
+
+# Deep enough that "Toon eerdere berichten" appears and can page more than
+# once: at three, the window already held every read message there was.
+_READ_HISTORY_DEPTH = 120
+
+
+def _synthetic_unread_posts(
+    channel_id: str,
+    member: MMChannelMembership,
+    channel: MMChannelBrief,
+    *,
+    limit_before: int,
+    limit_after: int,
+) -> list[dict[str, Any]]:
+    """Posts around the read cursor, oldest first: a little already-read
+    context, then the posts unread_service says are still unread."""
+    context_n = min(limit_before, _READ_HISTORY_DEPTH)
+    unread_n = min(max(channel.total_msg_count_root - member.msg_count_root, 0), limit_after)
+    posts = [
+        _make_unread_post(channel_id, -i, member.last_viewed_at_ms - i * 60_000)
+        for i in range(context_n, 0, -1)
+    ]
+    posts += [
+        _make_unread_post(channel_id, i, member.last_viewed_at_ms + i * 60_000)
+        for i in range(1, unread_n + 1)
+    ]
+    return posts
+
+
+def _apply_read_progress(channel_id: str, read_through: int) -> None:
+    """Catch a channel's cursor up by `read_through` synthetic unread posts
+    (a no-op at 0): fewer posts stay unread and the cursor moves forward.
+    Close enough to set_post_unread's real effect for a preview to show that
+    pressing "Klaar tot hier" did something.
+
+    `channel_id` must be one `_parse_unread_post_id` returned - that already
+    checked it against _CHANNELS, so the lookups below cannot miss."""
+    if read_through <= 0:
+        return
+    member = _membership_state[channel_id]
+    channel = next(c for c in _CHANNELS if c.id == channel_id)
+    unread_root = max(channel.total_msg_count_root - member.msg_count_root, 0)
+    unread_all = max(channel.total_msg_count - member.msg_count, 0)
+    delta_root = min(read_through, unread_root)
+    delta_all = min(read_through, unread_all)
+    _membership_state[channel_id] = dataclasses.replace(
+        member,
+        msg_count=member.msg_count + delta_all,
+        msg_count_root=member.msg_count_root + delta_root,
+        last_viewed_at_ms=member.last_viewed_at_ms + max(delta_root, delta_all, 1) * 60_000,
+    )
 
 
 # Pretend round-trip latency per Mattermost call: without it the mock answers in
@@ -549,6 +1035,96 @@ class DevMockMattermostClient(MattermostClient):
 
     async def list_my_channel_members(self) -> dict[str, int]:
         return {c.id: c.last_post_at for c in _CHANNELS}
+
+    # ---- Postvak: unread channels/threads, sidebar, read-cursor writes ----
+
+    async def list_my_channel_memberships(self) -> list[MMChannelMembership]:
+        return list(_membership_state.values())
+
+    async def get_unread_posts(
+        self,
+        user_id: str,
+        channel_id: str,
+        *,
+        limit_before: int = 30,
+        limit_after: int = 30,
+    ) -> dict[str, Any]:
+        member = _membership_state.get(channel_id)
+        channel = _channel_by_id(channel_id)
+        if member is None or channel is None:
+            return _post_list([])
+        posts = _synthetic_unread_posts(
+            channel_id, member, channel, limit_before=limit_before, limit_after=limit_after
+        )
+        created = sorted(
+            (
+                p
+                for p in _created_posts.values()
+                if p["channel_id"] == channel_id and not p["root_id"]
+            ),
+            key=lambda p: p["create_at"],
+        )
+        page = _post_list([*posts, *created])
+        context_n = min(limit_before, _READ_HISTORY_DEPTH)
+        if posts and context_n < _READ_HISTORY_DEPTH:
+            page["prev_post_id"] = _unread_post_id(channel_id, -(context_n + 1))
+        return page
+
+    async def list_unread_threads(
+        self, user_id: str, team_id: str
+    ) -> tuple[list[MMThreadSummary], int]:
+        # Only Town Square's neighbour thread exists (see _INITIAL_THREADS);
+        # every other team answers as if it has none.
+        if team_id != _TEAM.id:
+            return [], 0
+        unread = [t for t in _thread_state if t.unread_replies or t.unread_mentions]
+        return unread, len(unread)
+
+    async def list_sidebar_categories(self, user_id: str, team_id: str) -> list[MMSidebarCategory]:
+        return list(_CATEGORIES.get(team_id, ()))
+
+    async def set_post_unread(self, user_id: str, post_id: str) -> None:
+        parsed = _parse_unread_post_id(post_id)
+        if parsed is None:
+            return
+        channel_id, pos = parsed
+        _apply_read_progress(channel_id, max(pos, 0))
+
+    async def mark_channel_read(self, user_id: str, channel_id: str) -> None:
+        member = _membership_state.get(channel_id)
+        if member is None:
+            return
+        channel = _channel_by_id(channel_id)
+        _membership_state[channel_id] = dataclasses.replace(
+            member,
+            msg_count=channel.total_msg_count if channel else member.msg_count,
+            msg_count_root=channel.total_msg_count_root if channel else member.msg_count_root,
+            mention_count=0,
+            mention_count_root=0,
+            last_viewed_at_ms=int(time.time() * 1000),
+        )
+
+    async def mark_thread_read(
+        self, user_id: str, team_id: str, thread_id: str, timestamp_ms: int
+    ) -> None:
+        for i, t in enumerate(_thread_state):
+            if t.id == thread_id:
+                _thread_state[i] = dataclasses.replace(
+                    t, unread_replies=0, unread_mentions=0, last_viewed_at_ms=timestamp_ms
+                )
+                return
+
+    async def get_collapsed_threads_setting(self) -> str:
+        # Always on: the preview's server always supports CRT, so the thread
+        # row and priority machinery always has something to show.
+        return "always_on"
+
+    async def get_user_preference(self, user_id: str, category: str, name: str) -> str | None:
+        # Never actually consulted while get_collapsed_threads_setting says
+        # "always_on" (see unread_service.resolve_crt_enabled); answered
+        # anyway so a direct call does not fall through to the unroutable
+        # base client.
+        return "on"
 
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         # An unknown id falls back to the timeline channel, so a card whose
@@ -615,8 +1191,11 @@ class DevMockMattermostClient(MattermostClient):
     def _anchor_post(self, post_id: str) -> dict[str, Any]:
         # A card's saved post id comes from dev-seed or an import, so it is not on
         # the timeline; it gets the anchor slot and keeps its own id. Body and
-        # author come from the id: a refs-only card carries neither.
-        post = {**_timeline_post(_timeline_index(post_id), _CHANNELS[0].id), "id": post_id}
+        # author come from the id: a refs-only card carries neither. A tagged id
+        # (see channel_tagged_post_id) names its own channel; an untagged one
+        # (or a real timeline id) defaults to Town Square.
+        channel_id = _foreign_post_channel(post_id) if _is_foreign(post_id) else _CHANNELS[0].id
+        post = {**_timeline_post(_timeline_index(post_id), channel_id), "id": post_id}
         if _is_foreign(post_id):
             post["message"] = _saved_post_message(post_id)
             post["user_id"] = _saved_post_author(post_id)
@@ -631,7 +1210,45 @@ class DevMockMattermostClient(MattermostClient):
         return post
 
     async def get_post(self, post_id: str) -> dict[str, Any]:
+        # mm_unread_channel_read verifies the post's channel before moving the
+        # cursor: a get_unread_posts id must resolve here to its real channel,
+        # or "Klaar tot hier" 400s on every channel but Town Square.
+        created = _created_posts.get(post_id)
+        if created is not None:
+            return created
+        parsed = _parse_unread_post_id(post_id)
+        if parsed is not None:
+            channel_id, pos = parsed
+            member = _membership_state[channel_id]
+            return _make_unread_post(channel_id, pos, member.last_viewed_at_ms + pos * 60_000)
         return self._anchor_post(post_id)
+
+    async def add_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
+        stored = _reaction_state.setdefault(post_id, [])
+        if not any(r["user_id"] == user_id and r["emoji_name"] == emoji_name for r in stored):
+            stored.append(
+                {
+                    "user_id": user_id,
+                    "post_id": post_id,
+                    "emoji_name": emoji_name,
+                    "create_at": _TIMELINE_BASE_MS,
+                }
+            )
+
+    async def remove_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
+        stored = _reaction_state.get(post_id, [])
+        _reaction_state[post_id] = [
+            r for r in stored if not (r["user_id"] == user_id and r["emoji_name"] == emoji_name)
+        ]
+
+    async def save_post(self, user_id: str, post_id: str) -> None:
+        _saved_state.setdefault(user_id, set()).add(post_id)
+
+    async def unsave_post(self, user_id: str, post_id: str) -> None:
+        _saved_state.get(user_id, set()).discard(post_id)
+
+    async def list_flagged_post_ids(self, user_id: str) -> list[str]:
+        return sorted(_saved_state.get(user_id, set()))
 
     async def get_posts_bulk(self, post_ids: list[str]) -> dict[str, MMPost]:
         # Refs-only cards fetch their content here; synthesize a stable post
@@ -702,6 +1319,9 @@ class DevMockMattermostClient(MattermostClient):
             root = _timeline_post(_THREAD_ROOT_INDEX, _CHANNELS[0].id)
         else:
             root = self._anchor_post(post_id)
+        # Replies inherit the root's channel: mm_context_thread rejects a
+        # thread whose posts disagree on channel_id (expect_channel_id).
+        channel_id = str(root.get("channel_id") or _CHANNELS[0].id)
         replies = []
         for pos in range(1, reply_count + 1):
             slot_id = post_id if pos == anchor_pos else _thread_slot_id(pos)
@@ -709,7 +1329,7 @@ class DevMockMattermostClient(MattermostClient):
             replies.append(
                 {
                     "id": slot_id,
-                    "channel_id": _CHANNELS[0].id,
+                    "channel_id": channel_id,
                     "user_id": _PEOPLE[pos % len(_PEOPLE)].id,
                     "message": _thread_slot_message(pos, anchor_pos, post_id),
                     "create_at": create_at,
@@ -722,7 +1342,7 @@ class DevMockMattermostClient(MattermostClient):
                     ),
                 }
             )
-        return _post_list([root, *replies])
+        return _post_list([root, *replies, *_created_replies(str(root["id"]))])
 
     async def create_direct_channel(self, my_user_id: str, other_user_id: str) -> MMChannel:
         return MMChannel(
@@ -742,12 +1362,23 @@ class DevMockMattermostClient(MattermostClient):
         file_ids: list[str] | None = None,
         pending_post_id: str | None = None,
     ) -> MMPost:
+        post_id = f"dev-post-{uuid.uuid4().hex[:8]}"
+        create_at = int(time.time() * 1000)
+        _created_posts[post_id] = {
+            "id": post_id,
+            "channel_id": channel_id,
+            "user_id": _ME.id,
+            "message": message,
+            "create_at": create_at,
+            "root_id": root_id or "",
+            "metadata": _metadata(post_id, create_at, None, ()),
+        }
         return MMPost(
-            id=f"dev-post-{uuid.uuid4().hex[:8]}",
+            id=post_id,
             channel_id=channel_id,
             user_id=_ME.id,
             message=message,
-            create_at_ms=int(time.time() * 1000),
+            create_at_ms=create_at,
             root_id=root_id,
         )
 

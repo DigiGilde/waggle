@@ -34,7 +34,7 @@ async def _make_card(session, user_id: str, source_id: str = "p-unit") -> Card:
         user_id=user_id,
         source="mattermost",
         source_id=source_id,
-        track="inbox",
+        track="todo",
         position=10,
         source_data={"channel_id": "c1"},
     )

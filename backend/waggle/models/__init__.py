@@ -7,6 +7,7 @@ from .oidc_session import OidcSession
 from .outgoing_post import OutgoingPost
 from .settings import SettingsRow
 from .sync_log import SyncLog
+from .triage_rule import TriageRule
 from .user import User
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "OutgoingPost",
     "SettingsRow",
     "SyncLog",
+    "TriageRule",
     "User",
 ]

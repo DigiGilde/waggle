@@ -43,7 +43,7 @@ async def _seed_card(session, user_id: str, *, account_id: str | None, **sd: Any
         account_id=account_id,
         source="mattermost",
         source_id="p-anchor",
-        track="inbox",
+        track="todo",
         position=100,
         source_data=source_data,
     )
@@ -166,7 +166,7 @@ async def test_a_non_mattermost_card_is_a_400(logged_in_client, session, user_id
         account_id=None,
         source="manual",
         source_id="x",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={},
     )

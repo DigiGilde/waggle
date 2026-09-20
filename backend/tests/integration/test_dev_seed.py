@@ -5,8 +5,10 @@ import pytest
 from devtools.dev_seed import _assert_safe_target, _seed_into
 from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
+    TIMELINE_CHANNEL_ID,
     VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
+    dev_channels,
 )
 from waggle.config import DEV_SYNTHETIC_OIDC_SUB
 from waggle.models import Card, ConnectedAccount, OutgoingPost, User
@@ -77,7 +79,7 @@ def test_guard_refuses_unknown_scheme():
 async def test_seed_into_happy_path(session):
     counts = await _seed_into(session)
     assert counts["reading_list"] >= 80
-    assert counts["inbox"] >= 30
+    assert counts["todo"] >= 30
     assert counts["accounts"] == 1
 
     from sqlalchemy.future import select
@@ -144,7 +146,7 @@ async def test_seed_into_adds_reply_cards_for_the_is_reply_branch(session):
     plain = [c for c in replies if c not in variants.values()]
 
     assert len(plain) == 1
-    assert plain[0].track == "inbox"
+    assert plain[0].track == "todo"
     assert {slug for slug, c in variants.items() if c in replies} == {
         slug for slug, (_, saved_pos) in CONTEXT_VARIANTS.items() if saved_pos
     }
@@ -155,9 +157,78 @@ async def test_seed_into_adds_one_card_per_channel_context_variant(session):
     variants = _variant_cards(await _primary_cards(session))
 
     assert set(variants) == set(CONTEXT_VARIANTS)
-    assert all(c.track == "inbox" for c in variants.values())
+    assert all(c.track == "todo" for c in variants.values())
     # contextAvailable is Boolean(channel_id): without one there is no panel to try.
     assert all(c.source_data["channel_id"] for c in variants.values())
+
+
+# --- Cards spread across channels ---------------------------------------------
+#
+# A card pinned to one channel_id is what the Postvak (grouped per channel and
+# per thread) cannot demonstrate with more than one row - see the module
+# docstring commit this fixes.
+
+
+async def test_seed_into_spreads_cards_across_more_than_one_channel(session):
+    await _seed_into(session)
+    cards = await _primary_cards(session)
+    non_special = [
+        c
+        for c in cards
+        if not str(c.source_data.get("post_id", "")).startswith(VARIANT_POST_ID_PREFIX)
+        and c.source_data.get("thread_root_id") is None
+    ]
+
+    channel_ids = {c.source_data["channel_id"] for c in non_special}
+    assert len(channel_ids) > 1
+    # Every channel used is one the mock actually knows, or the card's window
+    # would 404 against a channel the mock cannot serve.
+    known = {c.id for c in dev_channels()}
+    assert channel_ids <= known
+
+
+async def test_a_spread_cards_post_id_resolves_to_its_own_channel_in_the_mock(session):
+    """The mock must serve get_post/get_thread for a card's channel, not
+    always Town Square, or mm_context_thread's expect_channel_id check 400s
+    on every card outside Town Square."""
+    await _seed_into(session)
+    cards = await _primary_cards(session)
+    non_town_square = [
+        c
+        for c in cards
+        if c.source_data.get("channel_id")
+        and c.source_data["channel_id"] != TIMELINE_CHANNEL_ID
+        and c.source_data.get("thread_root_id") is None
+    ]
+    assert non_town_square
+
+    client = DevMockMattermostClient()
+    card = non_town_square[0]
+    post = await client.get_post(card.source_data["post_id"])
+    assert post["channel_id"] == card.source_data["channel_id"]
+
+    thread = await client.get_thread(card.source_data["post_id"])
+    assert all(p["channel_id"] == card.source_data["channel_id"] for p in thread["posts"].values())
+
+
+async def test_the_reply_card_and_variant_cards_stay_pinned_to_town_square(session):
+    """Their thread mechanics only work rooted on Town Square's neighbour
+    post (see DevMockMattermostClient._thread_shape); spreading them across
+    channels would break the very thing they exist to demonstrate."""
+    await _seed_into(session)
+    cards = await _primary_cards(session)
+
+    plain_reply = [
+        c
+        for c in cards
+        if c.source_data.get("thread_root_id")
+        and not str(c.source_data.get("post_id", "")).startswith(VARIANT_POST_ID_PREFIX)
+    ]
+    variants = _variant_cards(cards)
+
+    assert plain_reply
+    assert all(c.source_data["channel_id"] == TIMELINE_CHANNEL_ID for c in plain_reply)
+    assert all(c.source_data["channel_id"] == TIMELINE_CHANNEL_ID for c in variants.values())
 
 
 @pytest.mark.parametrize("slug", list(CONTEXT_VARIANTS))
@@ -205,7 +276,7 @@ async def test_seed_into_idempotent(session):
     assert user_after.id == uid_before
 
     assert counts1["reading_list"] == counts2["reading_list"]
-    assert counts1["inbox"] == counts2["inbox"]
+    assert counts1["todo"] == counts2["todo"]
 
 
 async def test_seed_into_leaves_other_user_untouched(session):
@@ -224,7 +295,7 @@ async def test_seed_into_leaves_other_user_untouched(session):
         user_id=other.id,
         source="mattermost",
         source_id="other-card-001",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"message": "other user card"},
     )

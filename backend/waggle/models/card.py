@@ -32,7 +32,7 @@ class CardSource(StrEnum):
 
 
 class CardTrack(StrEnum):
-    INBOX = "inbox"
+    TODO = "todo"
     READING_LIST = "reading_list"
 
 
@@ -67,7 +67,7 @@ class Card(Base):
     track: Mapped[CardTrack] = mapped_column(
         enum_column(CardTrack, name="ck_cards_track", length=16),
         nullable=False,
-        default=CardTrack.INBOX,
+        default=CardTrack.TODO,
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     # Timestamps that drive section placement (all nullable = not yet in that state).
@@ -110,7 +110,7 @@ class Card(Base):
     def stage(self) -> str:
         """Derived human-readable stage label. For logging/debug only, not persisted."""
         if self.completed_at is not None:
-            return "voltooid" if self.track == CardTrack.INBOX else "gelezen"
+            return "voltooid" if self.track == CardTrack.TODO else "gelezen"
         if self.bubble_up_at is not None and self.bubble_up_at > utcnow():
             return "bubble-up"
         if self.track == CardTrack.READING_LIST:

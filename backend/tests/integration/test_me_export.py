@@ -21,7 +21,7 @@ async def _seed_minimal_state(session, user_id: str) -> None:
             user_id=user_id,
             source="mattermost",
             source_id="post-1",
-            track="inbox",
+            track="todo",
             started_at=now,
             position=100,
             source_data={"channel_id": "ch1"},

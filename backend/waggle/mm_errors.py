@@ -8,6 +8,11 @@ opaque 502.
 
 from __future__ import annotations
 
+from fastapi import HTTPException
+
+from .config import Settings
+from .integrations.mattermost import MattermostError
+
 # Shown whenever a stored token stops being accepted. One constant, because three
 # endpoints raise it and a user who reads it in two places should not get two
 # different instructions.
@@ -35,3 +40,33 @@ def permanent_mm_detail(status_code: int | None) -> str | None:
     if status_code in PERMANENT_MM_STATUSES:
         return PERMANENT_MM_DETAIL[status_code]
     return None
+
+
+def http_from_mm_error(exc: MattermostError) -> HTTPException:
+    """A permanent MM rejection (400/403/404/413) surfaces as that same 4xx with a
+    clear Dutch reason; everything else (5xx, timeouts, no status) is a 502 upstream
+    error. Shared by every path that talks to Mattermost on a user's behalf, so a
+    rejection reads the same wherever it surfaces."""
+    status = exc.status_code
+    detail = permanent_mm_detail(status)
+    if status is None or detail is None:
+        return HTTPException(
+            status_code=502, detail=f"Mattermost gaf een fout terug ({type(exc).__name__})."
+        )
+    return HTTPException(status_code=status, detail=detail)
+
+
+def refuse_dry_run(settings: Settings) -> None:
+    """503 on every write to Mattermost while the server runs read-only.
+
+    One helper, one wording: seven endpoints refuse the same way, and a user who
+    hits two of them should not read two different explanations.
+    """
+    if settings.dry_run:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "De server staat in read-only-modus (WAGGLE_DRY_RUN=1). "
+                "Schrijfacties naar Mattermost zijn uitgeschakeld."
+            ),
+        )

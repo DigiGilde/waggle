@@ -268,10 +268,10 @@ async def _process_one(
 ) -> None:
     """Run abort-check, file uploads, post-create for a single claimed row.
 
-    A card row takes its channel from the card; a new-message row (card_id is None)
-    from the row itself, and it has no thread to reply into, so the root-resolution
-    step is skipped. A channel-destined card row skips it too: it posts alongside the
-    thread, not into it.
+    A card row takes its channel from the card and resolves its thread root there; a
+    card-less row takes both from itself, including the root a Postvak reply stored
+    when it was composed. A channel-destined card row resolves no root at all: it
+    posts alongside the thread, not into it.
     """
     # Re-load fresh so we see the latest attempts/error counters.
     async with session_scope() as s:
@@ -286,6 +286,7 @@ async def _process_one(
         baseline = op.thread_baseline
         attempts = op.sending_attempts
         destination = op.destination
+        stored_root_id = op.root_id
         if card_id is not None:
             card = await s.get(Card, card_id)
             if card is None:
@@ -302,9 +303,14 @@ async def _process_one(
             await _settle_failed(op_id, "kaart mist kanaal-id", CancellationReason.MM_FAILURE)
             return
 
-    # Abort-on-thread-change: compare baseline to live thread. A channel-destined row
-    # is not going into that thread, so a change there must not cancel it.
-    if abort_on_change and baseline is not None and destination is OutgoingDestination.THREAD:
+    # Abort-on-thread-change: compare baseline to live thread. Only for a row that
+    # is actually going into the thread it watched - a card row says so through
+    # destination, a card-less one through the root it stored, and a row landing at
+    # channel level must not be cancelled by a thread it is not joining.
+    targets_thread = (
+        destination is OutgoingDestination.THREAD if card_id is not None else bool(stored_root_id)
+    )
+    if abort_on_change and baseline is not None and targets_thread:
         try:
             changed = await _detect_thread_change(client, baseline)
         except MattermostTokenInvalidError:
@@ -339,9 +345,10 @@ async def _process_one(
         return
     await _persist_files_memo(op_id, files)
 
-    # Resolve thread root and create the post. Only a thread-destined card row
-    # is a reply; everything else posts at channel level.
-    root_id: str | None = None
+    # Resolve thread root and create the post. A thread-destined card row asks the
+    # card for its root; a card-less row was given one when it was composed, and
+    # has nothing left to ask hours later. Everything else posts at channel level.
+    root_id: str | None = stored_root_id
     if card_id is not None and destination is OutgoingDestination.THREAD:
         try:
             root_id = await _resolve_thread_root_for_send(client, card_id)
@@ -383,7 +390,7 @@ async def _process_one(
         return
 
     # Success.
-    await _settle_sent(op_id, post.id, post.update_at_ms, files, row_user_id)
+    await _settle_sent(op_id, post.id, post.update_at_ms, files, row_user_id, root_id)
     log.info("scheduled_post_sent", op_id=op_id, post_id=post.id, attempt=attempts + 1)
 
 
@@ -406,10 +413,11 @@ async def _settle_sent(
     sent_update_at_ms: int,
     files: list[dict[str, Any]],
     user_id: uuid.UUID,
+    root_id: str | None = None,
 ) -> None:
     """Mark sent + clean up local files + optionally complete the card.
 
-    Also patches thread_baseline of peer scheduled posts on the same card so
+    Also patches thread_baseline of peer scheduled posts in the same thread so
     that abort_on_thread_change does not cancel them just because this post
     added a reply they didn't see at scheduling time. See
     `_patch_peer_baselines_after_send`.
@@ -436,13 +444,15 @@ async def _settle_sent(
                 {"count": att_count, "mode": "scheduled", "post_id": sent_post_id},
                 user_id=user_id,
             )
-        # A new-message send has no peers on a card. Skipping this also avoids the query
-        # degrading to an unscoped card_id IS NULL match that would touch other users'
-        # new-message rows.
-        if card_id is not None:
+        # A card-less row has no card to group peers by, so its peers are the
+        # user's own scheduled replies into the same thread. A row that went to
+        # channel level joined no thread and has no peers to patch.
+        if card_id is not None or root_id:
             await _patch_peer_baselines_after_send(
                 s,
+                user_id=user_id,
                 card_id=card_id,
+                root_id=root_id,
                 sent_op_id=op_id,
                 sent_post_id=sent_post_id,
                 sent_update_at_ms=sent_update_at_ms,
@@ -464,7 +474,9 @@ async def _settle_sent(
 async def _patch_peer_baselines_after_send(
     session,
     *,
-    card_id: uuid.UUID,
+    user_id: uuid.UUID,
+    card_id: uuid.UUID | None,
+    root_id: str | None,
     sent_op_id: uuid.UUID,
     sent_post_id: str,
     sent_update_at_ms: int,
@@ -472,19 +484,25 @@ async def _patch_peer_baselines_after_send(
     """Append the just-sent post to peer baselines so they don't see it as a
     new external reply.
 
-    A user can schedule multiple posts on the same card. When the first one
-    fires, the live thread gains its reply. The second post's baseline still
-    reflects the pre-send thread, so its abort_on_thread_change check would
-    detect "1 nieuwe reactie sinds inplannen" and cancel - even though the
-    "new" reply is one we just posted ourselves on this card's behalf.
+    A user can schedule several posts into one thread - on the same card, or as
+    several Postvak replies. When the first one fires, the live thread gains its
+    reply. The second post's baseline still reflects the pre-send thread, so its
+    abort_on_thread_change check would detect "1 nieuwe reactie sinds inplannen"
+    and cancel - even though the "new" reply is one we just posted ourselves.
 
-    Patch peers (state in scheduled/sending, abort_on_thread_change=true,
-    thread_baseline pointing at the same root) by extending reply_ids and
-    reply_update_at_ms with the new post.
+    Peers are the card's other rows, or - for a card-less row, which has no card
+    to group by - this user's other rows into the same thread root. Both are then
+    filtered on the baseline actually watching the root we posted into, so a peer
+    on another thread is left alone.
     """
+    scope = (
+        OutgoingPost.card_id == card_id
+        if card_id is not None
+        else and_(OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_(None))
+    )
     q = select(OutgoingPost).where(
         and_(
-            OutgoingPost.card_id == card_id,
+            scope,
             OutgoingPost.id != sent_op_id,
             OutgoingPost.state.in_((OutgoingState.SCHEDULED, OutgoingState.SENDING)),
             OutgoingPost.abort_on_thread_change.is_(True),
@@ -494,6 +512,8 @@ async def _patch_peer_baselines_after_send(
     peers = list((await session.execute(q)).scalars().all())
     for peer in peers:
         baseline = dict(peer.thread_baseline or {})
+        if root_id and baseline.get("root_post_id") != root_id:
+            continue
         reply_ids = list(baseline.get("reply_ids") or [])
         reply_updates = list(baseline.get("reply_update_at_ms") or [])
         if sent_post_id in reply_ids:

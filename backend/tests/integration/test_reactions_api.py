@@ -15,7 +15,7 @@ async def _seed_card(session, user_id: str, *, account_id: str | None = None) ->
         account_id=account_id,
         source="mattermost",
         source_id="p-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1"},
     )
@@ -125,7 +125,7 @@ async def test_add_reaction_when_card_has_no_channel_id_returns_403(
         account_id=acct.id,
         source="mattermost",
         source_id="p-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={},
     )

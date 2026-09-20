@@ -784,3 +784,185 @@ async def test_custom_emoji_image_hop_404(logged_in_client, session, user_id, mo
     r = await logged_in_client.get(f"/api/mm/emoji/name/partyparrot?account_id={acct.id}")
     assert r.status_code == 404
     assert r.json()["detail"] == "emoji not found"
+
+
+# ---------------------------------------------------------------------------
+# team image: the avatar route's shape, plus a membership check in front of it
+# ---------------------------------------------------------------------------
+
+TEAM_MINE = "team" + "0" * 22
+TEAM_THEIRS = "other" + "0" * 21
+
+
+def _patch_teams(monkeypatch, team_ids: list[str]) -> None:
+    """The membership check the route runs before it spends a token."""
+    from waggle.integrations import mattermost as mm
+    from waggle.integrations.mattermost import MMTeam
+
+    async def list_my_teams(self, ttl: float = 300.0) -> list[MMTeam]:
+        return [MMTeam(id=t, name=t, display_name=t) for t in team_ids]
+
+    monkeypatch.setattr(mm.MattermostClient, "list_my_teams", list_my_teams)
+
+
+async def test_team_image_returns_the_bytes_with_a_private_day_cache(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, content=b"png", headers={"content-type": "image/png"})
+
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r.status_code == 200
+    assert r.content == b"png"
+    assert captured["url"].endswith(f"/teams/{TEAM_MINE}/image")
+    assert r.headers["cache-control"] == "private, max-age=86400"
+
+
+async def test_team_image_refuses_a_team_the_caller_is_not_in(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """404, never 403, and no upstream call: the image of a team you are not in
+    is not yours to see, and confirming it exists is itself the leak."""
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(200, content=b"png", headers={"content-type": "image/png"})
+
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_THEIRS}?account_id={acct.id}")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "team not found"
+    assert calls == []
+
+
+async def test_team_image_rejects_a_malformed_team_id(logged_in_client, session, user_id) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.get(f"/api/mm/team-image/{'a' * 33}?account_id={acct.id}")
+    assert r.status_code == 422
+
+
+async def test_team_image_returns_404_when_no_mm_account(logged_in_client) -> None:
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={uuid.uuid4()}")
+    assert r.status_code == 404
+
+
+async def test_team_image_404s_for_a_team_without_an_icon(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """The normal case, not an error: Mattermost generates no default team icon.
+    It has to stay an error STATUS - a placeholder image would load, and
+    nldd-avatar only falls back to initials when its src fails."""
+    acct = await _seed_mm_account(session, user_id)
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, lambda request: httpx.Response(404, content=b""))
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r.status_code == 404
+    assert r.json()["detail"] == "team image not found"
+    assert not r.headers["content-type"].startswith("image/")
+
+
+async def test_team_image_returns_401_when_upstream_token_invalid(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, lambda request: httpx.Response(401, content=b""))
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r.status_code == 401
+    assert r.json()["detail"] == "token invalid"
+
+
+async def test_team_image_returns_502_on_an_upstream_5xx_and_remembers_the_outage(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        return httpx.Response(500, content=b"upstream burned down")
+
+    _patch_teams(monkeypatch, [TEAM_MINE, TEAM_THEIRS])
+    _patch_upstream(monkeypatch, handler)
+    first = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert first.status_code == 502
+    assert b"upstream burned down" not in first.content
+
+    # The remembered outage answers the next one without an upstream call.
+    second = await logged_in_client.get(f"/api/mm/team-image/{TEAM_THEIRS}?account_id={acct.id}")
+    assert second.status_code == 502
+    assert second.json()["detail"] == "mattermost unreachable"
+    assert len(calls) == 1
+
+
+async def test_team_image_returns_502_when_the_server_is_unreachable(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route to host")
+
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r.status_code == 502
+    assert r.json()["detail"] == "mattermost unreachable"
+
+
+async def test_a_team_image_4xx_does_not_mark_the_whole_server_as_failing(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A 403 is about this one request, not about the server. Tripping the
+    breaker on it would make every later avatar on that host fail for a minute,
+    for every user of it."""
+    from waggle.api.mm_avatar import _FAILING_SERVERS
+
+    acct = await _seed_mm_account(session, user_id)
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(403, json={"message": "no"})
+
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, handler)
+    _FAILING_SERVERS.clear()
+
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r.status_code == 502
+    assert not _FAILING_SERVERS
+
+    # The next request still reaches Mattermost rather than being short-circuited.
+    r2 = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r2.status_code == 502
+    assert calls == 2
+
+
+async def test_team_image_returns_502_when_something_other_than_mattermost_answers(
+    logged_in_client, session, user_id, monkeypatch
+) -> None:
+    """A login wall answers 200 with HTML. Serving those bytes on would render
+    as a broken disc rather than as the team's initials."""
+    acct = await _seed_mm_account(session, user_id)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, content=b"<html>Please sign in</html>", headers={"content-type": "text/html"}
+        )
+
+    _patch_teams(monkeypatch, [TEAM_MINE])
+    _patch_upstream(monkeypatch, handler)
+    r = await logged_in_client.get(f"/api/mm/team-image/{TEAM_MINE}?account_id={acct.id}")
+    assert r.status_code == 502
+    assert r.json()["detail"] == "mattermost error"

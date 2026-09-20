@@ -147,7 +147,7 @@ async def _seed_card(
         account_id=account_id,
         source="mattermost",
         source_id=source_id,
-        track="inbox",
+        track="todo",
         position=100,
         thread_root_id=thread_root_id,
         source_data=source_data if source_data is not None else {"channel_id": "chan-1"},
@@ -1133,7 +1133,9 @@ async def test_patch_peer_baselines_idempotent_when_post_id_already_present(
     async with session_scope() as s:
         await scheduled_runner._patch_peer_baselines_after_send(
             s,
+            user_id=user_id,
             card_id=card.id,
+            root_id="root-1",
             sent_op_id=sender.id,
             sent_post_id="already-there",
             sent_update_at_ms=999,
@@ -1171,8 +1173,8 @@ async def test_mark_card_done_reading_list_already_completed(shared_session, use
     assert card.completed_at == already
 
 
-async def test_mark_card_done_inbox_already_completed(shared_session, user_id) -> None:
-    """Cover line 402: inbox card already completed - early-return, no
+async def test_mark_card_done_todo_already_completed(shared_session, user_id) -> None:
+    """Cover line 402: todo card already completed - early-return, no
     cleanup-status mutation."""
     from waggle.models.base import utcnow
 

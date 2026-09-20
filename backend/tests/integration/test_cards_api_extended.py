@@ -70,7 +70,7 @@ async def _seed_mm_card(
         "account_id": account_id,
         "source": "mattermost",
         "source_id": source_id,
-        "track": "inbox",
+        "track": "todo",
         "position": 100,
         "source_data": data,
     }
@@ -110,7 +110,7 @@ async def test_patch_track_change_triggers_renumber(
     session, user_id, logged_in_client: AsyncClient
 ) -> None:
     """A successful patch with body.track sets calls renumber_column_if_needed."""
-    card = await _seed_mm_card(session, user_id, source_id="t-1", track="inbox")
+    card = await _seed_mm_card(session, user_id, source_id="t-1", track="todo")
     r = await logged_in_client.patch(f"/api/cards/{card.id}", json={"track": "reading_list"})
     assert r.status_code == 200
     assert r.json()["track"] == "reading_list"
@@ -125,8 +125,8 @@ async def test_patch_position_triggers_renumber(
     every move. Without this the column keeps its gap of 1 and every later
     move into that slot lands one card too far.
     """
-    a = await _seed_mm_card(session, user_id, source_id="p-1", track="inbox", position=100)
-    b = await _seed_mm_card(session, user_id, source_id="p-2", track="inbox", position=300)
+    a = await _seed_mm_card(session, user_id, source_id="p-1", track="todo", position=100)
+    b = await _seed_mm_card(session, user_id, source_id="p-2", track="todo", position=300)
     await _seed_mm_card(session, user_id, source_id="p-3", track="reading_list", position=100)
     await _seed_mm_card(session, user_id, source_id="p-4", track="reading_list", position=101)
 
@@ -149,7 +149,7 @@ async def test_patch_position_triggers_renumber(
     # carries no track, so it has to come from the stored card.
     assert by_source["p-3"] == 100
     assert by_source["p-4"] == 101
-    assert a.track == "inbox"
+    assert a.track == "todo"
 
 
 # ---------------------------------------------------------------------------

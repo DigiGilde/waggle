@@ -9,11 +9,13 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import Settings, get_settings
+from ..config import Settings
 from ..integrations.mattermost import (
     MattermostClient,
     MattermostTokenInvalidError,
 )
+from ..mm_errors import refuse_dry_run
+from ..mm_ids import MM_EMOJI_NAME_PATTERN
 from ..models import Card, User
 from ..models.card import CardSource
 from .auth import limiter
@@ -22,10 +24,9 @@ from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/cards", tags=["messages"])
 
-# MM emoji-name charset: alphanumeric + `_`, `+`, `-`. Enforced both on the
-# POST body and the DELETE path segment to prevent path-traversal via the
-# URL that the MM client builds.
-_EMOJI_NAME_PATTERN = r"^[A-Za-z0-9_+-]+$"
+# Enforced both on the POST body and the DELETE path segment to prevent
+# path-traversal via the URL that the MM client builds.
+_EMOJI_NAME_PATTERN = MM_EMOJI_NAME_PATTERN
 
 
 class AddReactionRequest(BaseModel):
@@ -93,14 +94,7 @@ async def add_reaction(
     longer works, 404 when the card is not yours, 503 while the server runs
     with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
     """
-    if get_settings().dry_run:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
-                "Mattermost write operations are disabled."
-            ),
-        )
+    refuse_dry_run(settings)
     card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
     mm = await get_mm_client_for_card(session, settings, waggle_user.id, card.account_id)
     await _assert_post_in_card_channel(mm, card, post_id)
@@ -140,14 +134,7 @@ async def remove_reaction(
 
     Rate limit: 60/minute; 503 while the server runs with `WAGGLE_DRY_RUN=1`.
     """
-    if get_settings().dry_run:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "Backend is in read-only mode (WAGGLE_DRY_RUN=1). "
-                "Mattermost write operations are disabled."
-            ),
-        )
+    refuse_dry_run(settings)
     card = await _load_mm_card_or_404(session, card_id, waggle_user.id)
     mm = await get_mm_client_for_card(session, settings, waggle_user.id, card.account_id)
     await _assert_post_in_card_channel(mm, card, post_id)

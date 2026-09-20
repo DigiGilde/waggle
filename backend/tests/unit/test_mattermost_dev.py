@@ -18,6 +18,7 @@ import pytest
 from devtools.mattermost_dev import (
     _ANCHOR_INDEX,
     _CHANNELS,
+    _INITIAL_MEMBERSHIPS,
     _ME,
     _PEOPLE,
     _TEAM,
@@ -25,14 +26,30 @@ from devtools.mattermost_dev import (
     _THREAD_ROOT_INDEX,
     _TIMELINE_LEN,
     CONTEXT_VARIANTS,
+    TIMELINE_CHANNEL_ID,
     VARIANT_POST_ID_PREFIX,
     DevMockMattermostClient,
     _timeline_post,
     _timeline_post_id,
+    channel_tagged_post_id,
+    dev_channels,
+    reset_dev_mock_state,
     variant_card_fields,
 )
 from waggle.models.outgoing_post import ChannelType
 from waggle.services import mm_targets_service
+from waggle.services.unread_service import mention_count, unread_count
+
+
+@pytest.fixture(autouse=True)
+def _dev_mock_state():
+    """The channel/thread state the Postvak write endpoints mutate is
+    process-wide (see reset_dev_mock_state's docstring): without a reset a
+    test order dependency would leak "Klaar tot hier" clicks between tests."""
+    reset_dev_mock_state()
+    yield
+    reset_dev_mock_state()
+
 
 # A card's saved post id comes from dev-seed or an import, so it is never one of
 # the timeline's own ids - that is the case the mock has to survive.
@@ -77,7 +94,9 @@ async def test_verify_token_returns_the_fixed_dev_user() -> None:
 
 async def test_list_my_teams_returns_both_dev_teams() -> None:
     teams = await _client().list_my_teams()
-    assert [t.display_name for t in teams] == ["Dev Team", "Ops Team"]
+    assert [t.display_name for t in teams] == ["Digitale Overheid", "Beheer en Operatie"]
+    # A display name equal to its slug would hide a display-name bug in the UI.
+    assert all(t.display_name != t.name for t in teams)
 
 
 async def test_list_my_channels_returns_the_fixed_channel_set() -> None:
@@ -640,4 +659,390 @@ async def test_bulk_posts_channel_and_team_serve_the_content_endpoint() -> None:
     assert channel.display_name
 
     assert await client.get_team_slug(channel.team_id) == "dev"
-    assert await client.get_team_display_name(channel.team_id) == "Dev Team"
+    assert await client.get_team_display_name(channel.team_id) == "Digitale Overheid"
+
+
+# --- Postvak: channel variety, unread state, sidebar, read-cursor writes -----
+
+
+def _by_name(slug: str):
+    return next(c for c in _CHANNELS if c.name == slug)
+
+
+_RANDOM = _by_name("random")
+_PROJECT_X = _by_name("project-x")
+_AANKOND = _by_name("aankondigingen")
+_DESIGN = _by_name("design")
+
+
+async def test_the_channel_set_has_every_deviation_the_postvak_draws() -> None:
+    """lock-closed (private), person (DM), person-2 (group), speaker-slash
+    (muted) all need at least one channel to render, or the row list looks
+    the same as before this fixture was widened."""
+    types = {c.type for c in _CHANNELS}
+    assert {"O", "P", "D", "G"} <= types
+    assert any(m.muted for m in _INITIAL_MEMBERSHIPS.values())
+    assert len({c.team_id for c in _CHANNELS if c.team_id}) == 2
+
+
+async def test_dev_channels_mirrors_the_channel_set() -> None:
+    assert dev_channels() == tuple(_CHANNELS)
+
+
+async def test_list_my_channel_memberships_covers_every_channel() -> None:
+    memberships = await _client().list_my_channel_memberships()
+    assert {m.channel_id for m in memberships} == {c.id for c in _CHANNELS}
+
+
+async def test_a_muted_channel_zeroes_unread_but_not_mentions() -> None:
+    """The asymmetry unread_service.mention_count exists for: mute hides the
+    unread count, never a mention."""
+    channel = _AANKOND
+    member = next(
+        m for m in await _client().list_my_channel_memberships() if m.channel_id == channel.id
+    )
+    assert member.muted
+    assert unread_count(channel, member, crt=True) == 0
+    assert mention_count(member, crt=True) > 0
+
+
+async def test_an_unmuted_channel_with_a_gap_reads_as_unread() -> None:
+    channel = _PROJECT_X
+    member = next(
+        m for m in await _client().list_my_channel_memberships() if m.channel_id == channel.id
+    )
+    assert not member.muted
+    assert unread_count(channel, member, crt=True) > 0
+
+
+async def test_a_fully_read_channel_has_no_gap() -> None:
+    channel = _RANDOM
+    member = next(
+        m for m in await _client().list_my_channel_memberships() if m.channel_id == channel.id
+    )
+    assert unread_count(channel, member, crt=True) == 0
+    assert mention_count(member, crt=False) == 0
+
+
+async def test_get_collapsed_threads_setting_is_always_on() -> None:
+    assert await _client().get_collapsed_threads_setting() == "always_on"
+
+
+async def test_get_user_preference_answers_something_rather_than_hitting_http() -> None:
+    assert await _client().get_user_preference(_ME.id, "display", "collapsed_reply_threads") == "on"
+
+
+async def test_list_sidebar_categories_differs_per_team() -> None:
+    client = _client()
+    dev_cats = await client.list_sidebar_categories(_ME.id, _TEAM.id)
+    ops_cats = await client.list_sidebar_categories(_ME.id, _TEAM2.id)
+
+    assert {c.type for c in dev_cats} >= {"favorites", "direct_messages", "channels", "custom"}
+    assert ops_cats
+    assert TIMELINE_CHANNEL_ID not in {cid for c in ops_cats for cid in c.channel_ids}
+
+
+async def test_list_sidebar_categories_of_an_unknown_team_is_empty() -> None:
+    assert await _client().list_sidebar_categories(_ME.id, "unknown-teamxxxxxxxxxxxxxxx") == []
+
+
+async def test_a_muted_category_still_seeds_feed_priority() -> None:
+    """seed_priority reads categories[*].muted, and the mock's Projecten
+    category is the only muted one: it is what makes Meelezen non-empty."""
+    from waggle.services.unread_service import seed_priority
+
+    cats = await _client().list_sidebar_categories(_ME.id, _TEAM.id)
+    assert seed_priority(cats, _PROJECT_X.id) == "feed"
+    assert seed_priority(cats, TIMELINE_CHANNEL_ID) == "top"
+
+
+async def test_list_unread_threads_reports_two_threads_in_one_channel() -> None:
+    """Both live in Town Square, and their replies interleave in time: that is
+    the case a Postvak row's single stream has to weave rather than regroup."""
+    threads, total = await _client().list_unread_threads(_ME.id, _TEAM.id)
+    assert total == len(threads) == 2
+    assert {t.channel_id for t in threads} == {TIMELINE_CHANNEL_ID}
+    assert all(t.unread_replies > 0 for t in threads)
+
+
+async def test_list_unread_threads_of_another_team_is_empty() -> None:
+    threads, total = await _client().list_unread_threads(_ME.id, _TEAM2.id)
+    assert threads == []
+    assert total == 0
+
+
+async def test_get_unread_posts_returns_context_and_unread_posts_in_order() -> None:
+    page = await _client().get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=5, limit_after=5)
+    posts = [page["posts"][pid] for pid in page["order"]]
+
+    assert posts
+    assert all(p["channel_id"] == _PROJECT_X.id for p in posts)
+    times = [p["create_at"] for p in posts]
+    assert times == sorted(times)
+
+
+async def test_get_unread_posts_honours_limit_after() -> None:
+    wide = await _client().get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=0, limit_after=100)
+    narrow = await _client().get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=0, limit_after=1)
+    assert len(narrow["order"]) <= 1
+    assert len(narrow["order"]) <= len(wide["order"])
+
+
+async def test_get_unread_posts_names_a_prev_post_until_the_history_runs_out() -> None:
+    shallow = await _client().get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=0, limit_after=5)
+    deep = await _client().get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=200, limit_after=5)
+
+    assert shallow["prev_post_id"]
+    assert shallow["prev_post_id"] not in shallow["order"]
+    assert "prev_post_id" not in deep
+
+
+async def test_get_unread_posts_of_an_unknown_channel_is_empty() -> None:
+    page = await _client().get_unread_posts(_ME.id, "unknown-channelxxxxxxxxxxxx")
+    assert page == {"order": [], "posts": {}}
+
+
+async def test_get_post_resolves_a_synthetic_unread_post_to_its_channel() -> None:
+    page = await _client().get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=1, limit_after=1)
+    post_id = page["order"][-1]
+    fetched = await _client().get_post(post_id)
+    assert fetched["channel_id"] == _PROJECT_X.id
+    assert fetched["id"] == post_id
+
+
+async def test_get_post_of_an_unread_id_with_an_out_of_range_channel_index_falls_back() -> None:
+    """The "devu<idx>..." shape matches but idx names no real channel - a
+    stale id from a shrunk _CHANNELS list should not crash the mock."""
+    post = await _client().get_post("devu999p5xxxxxxxxxxxxxxxxx")
+    assert post["channel_id"] == TIMELINE_CHANNEL_ID
+
+
+async def test_set_post_unread_catches_the_channel_up_to_that_post() -> None:
+    client = _client()
+    before = next(
+        m for m in await client.list_my_channel_memberships() if m.channel_id == _PROJECT_X.id
+    )
+    page = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=0, limit_after=1)
+    post_id = page["order"][0]
+
+    await client.set_post_unread(_ME.id, post_id)
+
+    after = next(
+        m for m in await client.list_my_channel_memberships() if m.channel_id == _PROJECT_X.id
+    )
+    assert after.msg_count_root > before.msg_count_root
+    assert after.last_viewed_at_ms > before.last_viewed_at_ms
+
+
+async def test_set_post_unread_on_an_unrecognised_post_id_is_a_no_op() -> None:
+    client = _client()
+    before = await client.list_my_channel_memberships()
+    await client.set_post_unread(_ME.id, "not-a-mock-post-id")
+    assert await client.list_my_channel_memberships() == before
+
+
+async def test_set_post_unread_on_an_already_read_context_post_is_a_no_op() -> None:
+    """A context (already-read) post has a negative offset from the cursor;
+    set_post_unread clamps that to 0 progress rather than reading backwards."""
+    client = _client()
+    before = await client.list_my_channel_memberships()
+    page = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=1, limit_after=0)
+    context_post_id = page["order"][0]
+
+    await client.set_post_unread(_ME.id, context_post_id)
+
+    assert await client.list_my_channel_memberships() == before
+
+
+async def test_mark_channel_read_fully_catches_up_and_clears_mentions() -> None:
+    client = _client()
+    await client.mark_channel_read(_ME.id, _AANKOND.id)
+
+    member = next(
+        m for m in await client.list_my_channel_memberships() if m.channel_id == _AANKOND.id
+    )
+    assert member.msg_count == _AANKOND.total_msg_count
+    assert member.msg_count_root == _AANKOND.total_msg_count_root
+    assert member.mention_count == 0
+    assert member.mention_count_root == 0
+
+
+async def test_mark_channel_read_of_an_unknown_channel_is_a_no_op() -> None:
+    client = _client()
+    before = await client.list_my_channel_memberships()
+    await client.mark_channel_read(_ME.id, "unknown-channelxxxxxxxxxxxx")
+    assert await client.list_my_channel_memberships() == before
+
+
+async def test_mark_thread_read_clears_the_known_thread() -> None:
+    client = _client()
+    threads, _ = await client.list_unread_threads(_ME.id, _TEAM.id)
+    thread_id = threads[0].id
+
+    await client.mark_thread_read(_ME.id, _TEAM.id, thread_id, 123456)
+
+    threads_after, total = await client.list_unread_threads(_ME.id, _TEAM.id)
+    # The other thread in the same channel keeps its own cursor: one write
+    # clears one ledger.
+    assert thread_id not in {t.id for t in threads_after}
+    assert total == len(threads) - 1
+
+
+async def test_mark_thread_read_of_an_unknown_thread_is_a_no_op() -> None:
+    client = _client()
+    before, _ = await client.list_unread_threads(_ME.id, _TEAM.id)
+    await client.mark_thread_read(_ME.id, _TEAM.id, "unknown-threadxxxxxxxxxxxxx", 1)
+    after, _ = await client.list_unread_threads(_ME.id, _TEAM.id)
+    assert after == before
+
+
+async def test_the_write_endpoints_carry_the_latency_decorator_too() -> None:
+    """_with_latency wraps every coroutine the class defines - a new write
+    method that forgot to be async, or was added after the decorator ran,
+    would silently skip the loading-state knob."""
+    for name in (
+        "list_my_channel_memberships",
+        "get_unread_posts",
+        "list_unread_threads",
+        "list_sidebar_categories",
+        "set_post_unread",
+        "mark_channel_read",
+        "mark_thread_read",
+        "get_collapsed_threads_setting",
+        "get_user_preference",
+    ):
+        fn = getattr(DevMockMattermostClient, name)
+        assert fn.__wrapped__ is not None
+
+
+# --- Cards spread across channels: post-id channel tagging -------------------
+
+
+async def test_channel_tagged_post_id_round_trips_through_get_post() -> None:
+    client = _client()
+    tagged = channel_tagged_post_id("dev-seed-post-0007", _DESIGN.id)
+    assert tagged != "dev-seed-post-0007"
+
+    post = await client.get_post(tagged)
+    assert post["channel_id"] == _DESIGN.id
+
+
+async def test_channel_tagged_post_id_of_an_unknown_channel_is_unchanged() -> None:
+    assert channel_tagged_post_id("dev-seed-post-0007", "unknown-channelxxxxxxxxxxxx") == (
+        "dev-seed-post-0007"
+    )
+
+
+async def test_an_out_of_range_channel_tag_falls_back_to_town_square() -> None:
+    post = await _client().get_post("dev-seed-post-0007-ch999")
+    assert post["channel_id"] == TIMELINE_CHANNEL_ID
+
+
+async def test_a_channel_tag_does_not_change_the_cards_content_variety() -> None:
+    """_card_slot must read the id underneath the "-chN" tag, or every card
+    seeded into the same channel would collapse onto one content pattern."""
+    plain = await _client().get_post("dev-seed-post-0042")
+    tagged = await _client().get_post(channel_tagged_post_id("dev-seed-post-0042", _DESIGN.id))
+    assert plain["message"] == tagged["message"]
+    assert plain["user_id"] == tagged["user_id"]
+
+
+async def test_a_non_town_square_channel_window_never_offers_a_neighbour_thread() -> None:
+    """Neighbour threads are only ever rooted on Town Square (see
+    _timeline_neighbour_thread); offering one from another channel's window
+    would 400 on expect_channel_id."""
+    page = await _client().get_channel_posts(_DESIGN.id, per_page=_TIMELINE_LEN)
+    assert all(p.get("reply_count", 0) == 0 for p in page["posts"].values())
+
+
+async def test_a_spread_cards_thread_replies_share_its_own_channel() -> None:
+    tagged = channel_tagged_post_id("dev-seed-post-0099", _DESIGN.id)
+    thread = await _client().get_thread(tagged)
+    assert all(p["channel_id"] == _DESIGN.id for p in thread["posts"].values())
+
+
+# ------------------------------------------------------------ create_post ----
+
+
+async def test_a_reply_comes_back_from_get_thread_last_and_in_time_order() -> None:
+    client = _client()
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    root_id = thread["order"][0]
+
+    first = await client.create_post(channel_id=TIMELINE_CHANNEL_ID, message="een", root_id=root_id)
+    second = await client.create_post(
+        channel_id=TIMELINE_CHANNEL_ID, message="twee", root_id=root_id
+    )
+
+    refetched = await client.get_thread(_FOREIGN_ANCHOR)
+    assert refetched["order"][-2:] == [first.id, second.id]
+    assert refetched["posts"][first.id]["message"] == "een"
+    assert refetched["posts"][second.id]["root_id"] == root_id
+
+
+async def test_a_channel_reply_does_not_leak_into_an_unrelated_thread() -> None:
+    client = _client()
+    await client.create_post(
+        channel_id=TIMELINE_CHANNEL_ID, message="elders", root_id="someother-root-idxxxxxxxxxxx"
+    )
+    thread = await client.get_thread(_FOREIGN_ANCHOR)
+    assert "elders" not in [p["message"] for p in thread["posts"].values()]
+
+
+async def test_a_root_post_comes_back_from_get_unread_posts_in_its_channel() -> None:
+    client = _client()
+    posted = await client.create_post(channel_id=_PROJECT_X.id, message="nieuw kanaalbericht")
+
+    page = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=1, limit_after=1)
+
+    assert page["order"][-1] == posted.id
+    assert page["posts"][posted.id]["message"] == "nieuw kanaalbericht"
+
+
+async def test_a_root_post_does_not_leak_into_another_channels_unread_posts() -> None:
+    client = _client()
+    await client.create_post(channel_id=_PROJECT_X.id, message="niet hier")
+
+    page = await client.get_unread_posts(_ME.id, _DESIGN.id, limit_before=1, limit_after=1)
+
+    assert "niet hier" not in [p["message"] for p in page["posts"].values()]
+
+
+async def test_get_post_returns_a_created_post_by_id() -> None:
+    client = _client()
+    posted = await client.create_post(channel_id=_PROJECT_X.id, message="terug te vinden")
+
+    fetched = await client.get_post(posted.id)
+
+    assert fetched["message"] == "terug te vinden"
+    assert fetched["channel_id"] == _PROJECT_X.id
+
+
+async def test_reset_dev_mock_state_forgets_created_posts() -> None:
+    client = _client()
+    posted = await client.create_post(channel_id=_PROJECT_X.id, message="wordt gewist")
+
+    reset_dev_mock_state()
+
+    page = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=1, limit_after=1)
+    assert posted.id not in page["posts"]
+
+
+async def test_a_reply_comes_back_from_a_timeline_neighbour_thread_too() -> None:
+    """get_thread returns early for these, so a merge written on the other path
+    alone made a sent reply come back from one kind of thread and vanish from
+    the other - which is what the Postvak's own threads are."""
+    from devtools.mattermost_dev import _timeline_post_id
+
+    client = _client()
+    root_id = _timeline_post_id(9)
+    before = await client.get_thread(root_id)
+
+    posted = await client.create_post(
+        channel_id=_CHANNELS[0].id, message="antwoord in een buurdraadje", root_id=root_id
+    )
+
+    after = await client.get_thread(root_id)
+    assert posted.id not in before["posts"]
+    assert after["posts"][posted.id]["message"] == "antwoord in een buurdraadje"
+    assert after["order"][-1] == posted.id

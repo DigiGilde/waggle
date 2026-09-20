@@ -203,13 +203,13 @@ async def sync_mattermost(
             result.errors.append(msg)
             log.warning("mm_bulk_fetch_failed", error=msg)
 
-    # Determine max position in inbox for this user.
+    # Determine max position in todo for this user.
     max_pos_q = (
         select(Card.position)
         .where(
             Card.user_id == waggle_user_id,
             Card.source == CardSource.MATTERMOST,
-            Card.track == CardTrack.INBOX,
+            Card.track == CardTrack.TODO,
         )
         .order_by(Card.position.desc())
         .limit(1)
@@ -244,7 +244,7 @@ async def sync_mattermost(
             account_id=account.id,
             source=CardSource.MATTERMOST,
             source_id=post_id,
-            track=CardTrack.INBOX,
+            track=CardTrack.TODO,
             position=max_pos,
             source_data=_mm_card_source_data(post, channel, permalink),
         )
@@ -352,7 +352,7 @@ async def retry_cleanup(
     q = select(Card).where(
         Card.account_id == account.id,
         Card.source == CardSource.MATTERMOST,
-        Card.track == CardTrack.INBOX,
+        Card.track == CardTrack.TODO,
         Card.completed_at.isnot(None),
         Card.cleanup_status.in_([CardCleanupStatus.PENDING, CardCleanupStatus.FAILED]),
         Card.cleanup_attempts < 8,

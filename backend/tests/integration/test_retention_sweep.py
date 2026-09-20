@@ -77,7 +77,7 @@ def _card(user_id: str, source_id: str, completed_at: datetime) -> Card:
         user_id=user_id,
         source="mattermost",
         source_id=source_id,
-        track="inbox",
+        track="todo",
         position=100,
         source_data={},
         completed_at=completed_at,

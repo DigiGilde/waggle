@@ -11,7 +11,9 @@ from ..models.settings import Theme
 
 RETENTION_HINT_KEY = "hint.retention.v1"
 
-KNOWN_HINT_KEYS = frozenset({"hint.token.v1", "hint.inbox-tour.v1", RETENTION_HINT_KEY})
+KNOWN_HINT_KEYS = frozenset(
+    {"hint.token.v1", "hint.inbox-tour.v1", "hint.postvak-tour.v1", RETENTION_HINT_KEY}
+)
 
 
 class _Keep:
@@ -45,6 +47,7 @@ async def update_settings(
     open_links_in_desktop_app: bool | None = None,
     shortcuts_enabled: bool | None = None,
     last_seen_release: str | None = None,
+    group_unread_by_team: bool | None = None,
     retention_finished_posts_days: int | _Keep | None = KEEP,
     retention_completed_cards_days: int | _Keep | None = KEEP,
 ) -> SettingsRow:
@@ -59,6 +62,8 @@ async def update_settings(
         row.shortcuts_enabled = shortcuts_enabled
     if last_seen_release is not None:
         row.last_seen_release = last_seen_release
+    if group_unread_by_team is not None:
+        row.group_unread_by_team = group_unread_by_team
     if not isinstance(retention_finished_posts_days, _Keep):
         row.retention_finished_posts_days = retention_finished_posts_days
     if not isinstance(retention_completed_cards_days, _Keep):

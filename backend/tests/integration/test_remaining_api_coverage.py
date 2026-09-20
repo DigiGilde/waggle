@@ -142,7 +142,7 @@ async def _seed_mm(session, user_id: str, *, post_id: str = "p-1") -> Card:
         account_id=acc.id,
         source="mattermost",
         source_id=post_id,
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"post_id": post_id},
     )
@@ -158,7 +158,7 @@ async def test_thread_card_missing_post_id_returns_400(logged_in_client, session
         account_id=acc.id,
         source="mattermost",
         source_id="p1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={},  # no post_id
     )
@@ -848,7 +848,7 @@ async def test_add_reaction_blocks_in_dry_run_mode(
             account_id=acc.id,
             source="mattermost",
             source_id="root-1",
-            track="inbox",
+            track="todo",
             position=100,
             source_data={"post_id": "root-1"},
         )
@@ -881,7 +881,7 @@ async def test_remove_reaction_blocks_in_dry_run_mode(
             account_id=acc.id,
             source="mattermost",
             source_id="root-1",
-            track="inbox",
+            track="todo",
             position=100,
             source_data={"post_id": "root-1"},
         )
@@ -909,7 +909,7 @@ async def test_add_reaction_rejects_post_in_different_channel(
         account_id=acc.id,
         source="mattermost",
         source_id="root-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1"},
     )
@@ -939,7 +939,7 @@ async def test_add_reaction_token_invalid_returns_401(
         account_id=acc.id,
         source="mattermost",
         source_id="root-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1"},
     )
@@ -977,7 +977,7 @@ async def test_remove_reaction_token_invalid_returns_401(
         account_id=acc.id,
         source="mattermost",
         source_id="root-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1"},
     )
@@ -1016,7 +1016,7 @@ async def test_add_reaction_400_when_card_not_mattermost(
         user_id=user_id,
         source="legacy",
         source_id="x",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"title": "x"},
     )

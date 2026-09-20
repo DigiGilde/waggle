@@ -21,6 +21,7 @@ def to_read(row: SettingsRow) -> SettingsRead:
         theme=row.theme,
         open_links_in_desktop_app=row.open_links_in_desktop_app,
         shortcuts_enabled=row.shortcuts_enabled,
+        group_unread_by_team=row.group_unread_by_team,
         hints_seen=row.hints_seen,
         last_seen_release=row.last_seen_release,
         retention_finished_posts_days=cast(RetentionDays | None, row.retention_finished_posts_days),
@@ -90,6 +91,7 @@ async def update_settings(
         body.open_links_in_desktop_app,
         body.shortcuts_enabled,
         body.last_seen_release,
+        group_unread_by_team=body.group_unread_by_team,
         retention_finished_posts_days=(
             body.retention_finished_posts_days
             if "retention_finished_posts_days" in supplied

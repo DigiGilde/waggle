@@ -22,7 +22,7 @@ def _make_card_dict(**overrides):
         "id": str(_CARD_ID),
         "source": "mattermost",
         "source_id": "post-1",
-        "track": "inbox",
+        "track": "todo",
         "position": 200,
         "bubble_up_at": None,
         "viewed_at": None,
@@ -97,6 +97,23 @@ def test_card_record_rejects_invalid_track() -> None:
         CardRecord.model_validate(card)
 
 
+def test_card_record_accepts_the_pre_todo_inbox_track() -> None:
+    """Bundles exported before the inbox -> todo rename must keep parsing."""
+    from waggle.models.card import CardTrack
+
+    card = _make_card_dict(track="inbox")
+    record = CardRecord.model_validate(card)
+    assert record.track is CardTrack.TODO
+
+
+def test_card_record_accepts_the_current_todo_track() -> None:
+    from waggle.models.card import CardTrack
+
+    card = _make_card_dict(track="todo")
+    record = CardRecord.model_validate(card)
+    assert record.track is CardTrack.TODO
+
+
 def test_card_record_rejects_invalid_source() -> None:
     card = _make_card_dict(source="github")
     with pytest.raises(ValidationError):
@@ -143,6 +160,12 @@ def test_settings_record_reads_explicit_shortcuts_enabled() -> None:
     s["shortcuts_enabled"] = False
     record = SettingsRecord.model_validate(s)
     assert record.shortcuts_enabled is False
+
+
+def test_settings_record_defaults_group_unread_by_team_off_when_missing() -> None:
+    s = _make_settings_dict()
+    assert "group_unread_by_team" not in s
+    assert SettingsRecord.model_validate(s).group_unread_by_team is False
 
 
 def _make_outgoing_post_dict(**overrides):

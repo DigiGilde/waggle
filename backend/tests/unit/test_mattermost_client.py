@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -600,3 +602,53 @@ async def test_get_client_config_raises_on_server_error():
     )
     with pytest.raises(httpx.HTTPStatusError):
         await client.get_client_config()
+
+
+@pytest.mark.asyncio
+async def test_save_post_puts_the_flagged_preference():
+    """Promoting saves the post first, so this is the write the whole
+    save-before-insert ordering rests on: PUT /users/{id}/preferences with the
+    flagged_post category, the same shape unsave_post deletes."""
+    captured: dict = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"status": "OK"})
+
+    transport = httpx.MockTransport(handler)
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+
+    await client.save_post("u-1", "post-1")
+
+    assert captured["method"] == "PUT"
+    assert captured["path"] == "/users/u-1/preferences"
+    assert captured["body"] == [
+        {"user_id": "u-1", "category": "flagged_post", "name": "post-1", "value": "true"}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_save_post_raises_on_401():
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, json={"message": "unauthorized"})
+
+    transport = httpx.MockTransport(handler)
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    with pytest.raises(MattermostTokenInvalidError):
+        await client.save_post("u-1", "post-1")
+
+
+@pytest.mark.asyncio
+async def test_save_post_raises_on_500():
+    """A failed save must not read as a saved post: the card insert that
+    follows would then stand alone and be auto-completed by the next sync."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"message": "server error"})
+
+    transport = httpx.MockTransport(handler)
+    client = MattermostClient("https://mm.example.org", "tok", transport=transport)
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.save_post("u-1", "post-1")

@@ -1,4 +1,4 @@
-"""Export-side service: read cards + settings + outgoing_posts, build PlainBundle.
+"""Export-side service: cards + settings + outgoing_posts + triage rules.
 
 Deliberately excludes runtime-only state (cleanup_*, thread_root_id),
 auth-bound data (connected_accounts), and re-generatable state (sync_logs,
@@ -17,7 +17,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import Card, OutgoingPost
+from ..models import Card, OutgoingPost, TriageRule
 from ..models.outgoing_post import OutgoingState
 from ..schemas.portable_data import (
     BundleData,
@@ -25,6 +25,7 @@ from ..schemas.portable_data import (
     OutgoingPostRecord,
     PlainBundle,
     SettingsRecord,
+    TriageRuleRecord,
 )
 from . import settings_service
 
@@ -80,6 +81,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
                 "id": p.id,
                 "card_id": p.card_id,
                 "destination": p.destination,
+                "root_id": p.root_id,
                 "channel_id": p.channel_id,
                 "channel_type": p.channel_type,
                 "channel_display_name": p.channel_display_name,
@@ -99,6 +101,28 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
         for p in outgoing_rows
     ]
 
+    # Triage overrides: user-authored preference, so they travel. account_id
+    # does not - see TriageRuleRecord.
+    triage_rows = (
+        (
+            await session.execute(
+                select(TriageRule)
+                .where(TriageRule.user_id == user_id)
+                .order_by(TriageRule.created_at, TriageRule.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    triage_records = [
+        TriageRuleRecord(
+            scope=r.scope,
+            scope_id=r.scope_id,
+            priority=r.priority,
+        )
+        for r in triage_rows
+    ]
+
     settings_row = await settings_service.get_settings_row(session, user_id)
 
     settings_record = SettingsRecord(
@@ -106,6 +130,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
         theme=settings_row.theme,
         open_links_in_desktop_app=settings_row.open_links_in_desktop_app,
         shortcuts_enabled=settings_row.shortcuts_enabled,
+        group_unread_by_team=settings_row.group_unread_by_team,
     )
 
     return PlainBundle(
@@ -115,5 +140,6 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
             cards=card_records,
             settings=settings_record,
             outgoing_posts=outgoing_records,
+            triage_rules=triage_records,
         ),
     )

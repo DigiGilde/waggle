@@ -27,7 +27,7 @@ async def test_card_roundtrip_preserves_source_data(session: AsyncSession) -> No
         user_id=user.id,
         source="mattermost",
         source_id="post-abc",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"message": "hello", "channel_name": "dev", "nested": {"k": "v"}},
     )
@@ -38,7 +38,7 @@ async def test_card_roundtrip_preserves_source_data(session: AsyncSession) -> No
     fetched = result.scalar_one()
     assert fetched.source_data["message"] == "hello"
     assert fetched.source_data["nested"]["k"] == "v"
-    assert fetched.track == "inbox"
+    assert fetched.track == "todo"
     assert fetched.user_id == user.id
 
 
@@ -68,7 +68,7 @@ async def test_card_source_unique_constraint(session: AsyncSession) -> None:
             account_id=acc.id,
             source="mattermost",
             source_id="post-1",
-            track="inbox",
+            track="todo",
             position=100,
         )
     )
@@ -79,7 +79,7 @@ async def test_card_source_unique_constraint(session: AsyncSession) -> None:
             account_id=acc.id,
             source="mattermost",
             source_id="post-1",
-            track="inbox",
+            track="todo",
             position=200,
         )
     )
@@ -99,7 +99,7 @@ async def test_card_same_source_id_different_servers_allowed(session: AsyncSessi
             account_id=acc_a.id,
             source="mattermost",
             source_id="x",
-            track="inbox",
+            track="todo",
             position=100,
         )
     )
@@ -109,7 +109,7 @@ async def test_card_same_source_id_different_servers_allowed(session: AsyncSessi
             account_id=acc_b.id,
             source="mattermost",
             source_id="x",
-            track="inbox",
+            track="todo",
             position=100,
         )
     )
@@ -128,7 +128,7 @@ async def test_card_same_source_id_different_source_allowed(session: AsyncSessio
             account_id=acc.id,
             source="legacy",
             source_id="x",
-            track="inbox",
+            track="todo",
             position=100,
         )
     )
@@ -138,7 +138,7 @@ async def test_card_same_source_id_different_source_allowed(session: AsyncSessio
             account_id=acc.id,
             source="mattermost",
             source_id="x",
-            track="inbox",
+            track="todo",
             position=100,
         )
     )
@@ -261,7 +261,7 @@ async def test_sync_log_autoincrement(session: AsyncSession) -> None:
 
 async def test_card_thread_root_id_defaults_to_none(session: AsyncSession) -> None:
     user = await _seed_user(session)
-    c = Card(user_id=user.id, source="mattermost", source_id="p-1", track="inbox", position=100)
+    c = Card(user_id=user.id, source="mattermost", source_id="p-1", track="todo", position=100)
     session.add(c)
     await session.commit()
     await session.refresh(c)

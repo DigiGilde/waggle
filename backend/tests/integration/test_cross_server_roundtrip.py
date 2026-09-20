@@ -37,7 +37,7 @@ async def test_encrypted_bundle_imports_on_different_secret_key_server(
                     "id": str(uuid.uuid4()),
                     "source": "mattermost",
                     "source_id": "post-cross-1",
-                    "track": "inbox",
+                    "track": "todo",
                     "started_at": datetime.now(UTC).isoformat(),
                     "position": 100,
                     "source_data": {"channel_id": "ch1"},

@@ -1,12 +1,19 @@
 """Mattermost API client (async, httpx).
 
 Endpoints based on the Mattermost v4 REST API:
-- GET /users/me                                — verify token, user info
-- GET /users/{user_id}/preferences/{category}  — list preferences (flagged_post)
-- POST /posts/ids                              — bulk-fetch posts
-- GET /channels/{channel_id}                   — channel metadata
-- GET /teams/{team_id}                         — team metadata
-- POST /users/{user_id}/preferences/delete     — delete preferences (unsave)
+- GET /users/me                                - verify token, user info
+- GET /users/{user_id}/preferences/{category}  - list preferences (flagged_post)
+- POST /posts/ids                              - bulk-fetch posts
+- GET /channels/{channel_id}                   - channel metadata
+- GET /teams/{team_id}                         - team metadata
+- PUT /users/{user_id}/preferences             - write preferences (save)
+- POST /users/{user_id}/preferences/delete     - delete preferences (unsave)
+- GET /users/me/channel_members                - channel memberships + unread counts
+- GET .../channels/{channel_id}/posts/unread   - posts around the first unread
+- GET /users/{id}/teams/{team_id}/threads      - unread threads (CRT)
+- GET .../channels/categories                  - sidebar categories
+- POST .../posts/{post_id}/set_unread          - move the channel read cursor
+- PUT .../threads/{thread_id}/read/{timestamp} - move a thread's read cursor
 """
 
 from __future__ import annotations
@@ -54,7 +61,7 @@ class MMUser:
 @dataclass
 class MMFile:
     """Attachment metadata as available in MM post metadata.files[].
-    Only fields we use frontend-side — rest is ignored."""
+    Only fields we use frontend-side - rest is ignored."""
 
     id: str
     name: str
@@ -114,10 +121,10 @@ class MMTeam:
 @dataclass
 class MMChannelBrief:
     """A channel the current user belongs to, lean enough for the target picker.
-    `last_post_at`/`last_viewed_at` (ms epoch) drive ordering; `delete_at` > 0
-    means archived (filtered out). team_id is empty for D/G channels; the
-    denormalised names are MM plain text (interpolate `{{ }}` only, never markdown
-    or into an attribute)."""
+    `last_post_at` (ms epoch) drives ordering; `delete_at` > 0 means archived
+    (filtered out). team_id is empty for D/G channels; the denormalised names
+    are MM plain text (interpolate `{{ }}` only, never markdown or into an
+    attribute)."""
 
     id: str
     type: str  # O|P|D|G
@@ -125,8 +132,43 @@ class MMChannelBrief:
     name: str
     team_id: str
     last_post_at: int = 0
-    last_viewed_at: int = 0
     delete_at: int = 0
+    total_msg_count: int = 0
+    total_msg_count_root: int = 0
+
+
+@dataclass(frozen=True)
+class MMChannelMembership:
+    """A channel_member row for the current user, GET /users/me/channel_members."""
+
+    channel_id: str
+    msg_count: int
+    msg_count_root: int
+    mention_count: int
+    mention_count_root: int
+    last_viewed_at_ms: int
+    muted: bool  # notify_props.mark_unread == "mention"
+
+
+@dataclass(frozen=True)
+class MMThreadSummary:
+    id: str  # the root post id
+    reply_count: int
+    last_reply_at_ms: int
+    last_viewed_at_ms: int
+    unread_replies: int
+    unread_mentions: int
+    is_urgent: bool
+    channel_id: str  # from the embedded post
+
+
+@dataclass(frozen=True)
+class MMSidebarCategory:
+    id: str
+    type: str  # channels | custom | direct_messages | favorites
+    display_name: str
+    muted: bool
+    channel_ids: tuple[str, ...]
 
 
 # Process-level, because build_mm_client hands every request a fresh client.
@@ -226,6 +268,51 @@ def _parse_channel_brief(item: object) -> MMChannelBrief | None:
         team_id=c.get("team_id") or "",
         last_post_at=int(c.get("last_post_at") or 0),
         delete_at=int(c.get("delete_at") or 0),
+        total_msg_count=int(c.get("total_msg_count") or 0),
+        total_msg_count_root=int(c.get("total_msg_count_root") or 0),
+    )
+
+
+def _parse_thread_summary(item: object) -> MMThreadSummary | None:
+    """Parse one MM ThreadResponse dict into MMThreadSummary; None if malformed/idless."""
+    if not isinstance(item, dict):
+        return None
+    t = cast("dict[str, Any]", item)
+    tid = t.get("id")
+    if not isinstance(tid, str) or not tid:
+        return None
+    post = t.get("post")
+    channel_id = post.get("channel_id", "") if isinstance(post, dict) else ""
+    return MMThreadSummary(
+        id=tid,
+        reply_count=int(t.get("reply_count") or 0),
+        last_reply_at_ms=int(t.get("last_reply_at") or 0),
+        last_viewed_at_ms=int(t.get("last_viewed_at") or 0),
+        unread_replies=int(t.get("unread_replies") or 0),
+        unread_mentions=int(t.get("unread_mentions") or 0),
+        is_urgent=bool(t.get("is_urgent") or False),
+        channel_id=channel_id,
+    )
+
+
+def _parse_sidebar_category(item: object) -> MMSidebarCategory | None:
+    """Parse one MM SidebarCategoryWithChannels dict; None if malformed/idless."""
+    if not isinstance(item, dict):
+        return None
+    c = cast("dict[str, Any]", item)
+    cid = c.get("id")
+    if not isinstance(cid, str) or not cid:
+        return None
+    channel_ids = c.get("channel_ids")
+    ids = (
+        tuple(x for x in channel_ids if isinstance(x, str)) if isinstance(channel_ids, list) else ()
+    )
+    return MMSidebarCategory(
+        id=cid,
+        type=c.get("type", ""),
+        display_name=c.get("display_name", ""),
+        muted=bool(c.get("muted") or False),
+        channel_ids=ids,
     )
 
 
@@ -338,7 +425,7 @@ class MattermostClient:
         )
 
     async def list_flagged_post_ids(self, user_id: str) -> list[str]:
-        # MM v4: GET /users/{user_id}/preferences/{category} — no /category/ in the path.
+        # MM v4: GET /users/{user_id}/preferences/{category} - no /category/ in the path.
         async with self._client() as client:
             r = await client.get(f"/users/{user_id}/preferences/flagged_post")
             if r.status_code == 401:
@@ -358,7 +445,7 @@ class MattermostClient:
             data = r.json() or {}
             # MM v4 /posts/ids returns a flat array of Post objects (max 1000
             # ids; unreadable posts silently omitted). Some forks answered a
-            # PostList {"order": [...], "posts": {id: post}} — support both.
+            # PostList {"order": [...], "posts": {id: post}} - support both.
             if isinstance(data, dict):
                 posts_map = data.get("posts") or {}
                 iterable = list(posts_map.values())
@@ -487,7 +574,7 @@ class MattermostClient:
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             if r.status_code >= 400:
-                # Do not embed r.text — the body may contain server internals.
+                # Do not embed r.text - the body may contain server internals.
                 raise MattermostError(f"user search failed: HTTP {r.status_code}")
             return _parse_mm_users(r.json())[:limit]
 
@@ -711,7 +798,7 @@ class MattermostClient:
         return user
 
     async def get_my_first_team_slug(self, ttl: float = 3600.0) -> str:
-        """First team the user is in — fallback for permalinks of DM/GM channels
+        """First team the user is in - fallback for permalinks of DM/GM channels
         that have no team_id of their own. MM-web UI routes on /{team}/pl/{id}, so a
         valid team path is required; DM routes resolve within that team context.
         """
@@ -728,6 +815,26 @@ class MattermostClient:
         self._first_team_slug = name
         self._first_team_fetched_at = now
         return name
+
+    async def save_post(self, user_id: str, post_id: str) -> None:
+        """Save (flag) a post = write a flagged_post preference.
+
+        Idempotent on Mattermost's side: PUT /preferences upserts, so saving an
+        already-saved post is a no-op rather than an error.
+        """
+        body: list[dict[str, Any]] = [
+            {
+                "user_id": user_id,
+                "category": "flagged_post",
+                "name": post_id,
+                "value": "true",
+            }
+        ]
+        async with self._client() as client:
+            r = await client.put(f"/users/{user_id}/preferences", json=body)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            r.raise_for_status()
 
     async def unsave_post(self, user_id: str, post_id: str) -> None:
         """Delete a flagged_post preference = unsave.
@@ -756,7 +863,7 @@ class MattermostClient:
     async def post_exists(self, post_id: str) -> bool:
         """Return True if the post exists (200), False if it was deleted (404).
 
-        Any other status (401, 5xx, network errors) raises — callers should
+        Any other status (401, 5xx, network errors) raises - callers should
         not interpret those as "deleted" since the post could still exist.
         """
         async with self._client() as client:
@@ -841,7 +948,7 @@ class MattermostClient:
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             if r.status_code >= 400:
-                # Do not embed r.text — see upload_file for rationale.
+                # Do not embed r.text - see upload_file for rationale.
                 raise MattermostError(
                     f"create_post failed: HTTP {r.status_code}", status_code=r.status_code
                 )
@@ -865,7 +972,7 @@ class MattermostClient:
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             if r.status_code >= 400:
-                # Do not embed r.text — see upload_file for rationale.
+                # Do not embed r.text - see upload_file for rationale.
                 raise MattermostError(f"add_reaction failed: HTTP {r.status_code}")
 
     async def remove_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
@@ -874,7 +981,7 @@ class MattermostClient:
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             if r.status_code not in (200, 204):
-                # Do not embed r.text — see upload_file for rationale.
+                # Do not embed r.text - see upload_file for rationale.
                 raise MattermostError(f"remove_reaction failed: HTTP {r.status_code}")
 
     # ---- New-message composer: target & people lookups, DM resolution ----------
@@ -943,6 +1050,227 @@ class MattermostClient:
                 out[cid] = int(m.get("last_viewed_at") or 0)
         return out
 
+    # ---- Postvak: unread channels/threads, sidebar, read-cursor writes --------
+
+    async def list_my_channel_memberships(self) -> list[MMChannelMembership]:
+        """Every channel_member row for the current user, cross-team, one call
+        (GET /users/me/channel_members). Unlike list_my_channel_members, keeps
+        the unread counts and mute state, not just last_viewed_at."""
+        async with self._client() as client:
+            r = await client.get("/users/me/channel_members")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"channel memberships failed: HTTP {r.status_code}",
+                    status_code=r.status_code,
+                )
+            raw = r.json() or []
+        out: list[MMChannelMembership] = []
+        for m in raw if isinstance(raw, list) else []:
+            if not isinstance(m, dict):
+                continue
+            cid = m.get("channel_id")
+            if not isinstance(cid, str) or not cid:
+                continue
+            notify_props = m.get("notify_props")
+            mark_unread = (
+                notify_props.get("mark_unread") if isinstance(notify_props, dict) else None
+            )
+            out.append(
+                MMChannelMembership(
+                    channel_id=cid,
+                    msg_count=int(m.get("msg_count") or 0),
+                    msg_count_root=int(m.get("msg_count_root") or 0),
+                    mention_count=int(m.get("mention_count") or 0),
+                    mention_count_root=int(m.get("mention_count_root") or 0),
+                    last_viewed_at_ms=int(m.get("last_viewed_at") or 0),
+                    muted=mark_unread == "mention",
+                )
+            )
+        return out
+
+    async def get_unread_posts(
+        self,
+        user_id: str,
+        channel_id: str,
+        *,
+        limit_before: int = 30,
+        limit_after: int = 30,
+    ) -> dict[str, Any]:
+        """Posts around the first unread post in a channel
+        (GET /users/{user_id}/channels/{channel_id}/posts/unread).
+
+        Returns the raw MM PostList {order, posts}, like get_channel_posts /
+        get_thread - the caller shapes it. MM bounds limit_before to 0-200 and
+        limit_after to 1-200; those bounds are enforced server-side, not here.
+        """
+        params = {"limit_before": str(limit_before), "limit_after": str(limit_after)}
+        async with self._client() as client:
+            r = await client.get(
+                f"/users/{user_id}/channels/{channel_id}/posts/unread", params=params
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"get unread posts failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            data = r.json()
+            if not isinstance(data, dict):
+                return {"order": [], "posts": {}}
+            return data
+
+    async def list_unread_threads(
+        self, user_id: str, team_id: str
+    ) -> tuple[list[MMThreadSummary], int]:
+        """Unread root-level threads for a team
+        (GET /users/{user_id}/teams/{team_id}/threads?unread=true).
+
+        Returns (threads, total_unread_threads). unread/before/after/excludeDirect
+        are accepted by this endpoint but not documented in the published
+        OpenAPI - unread=true is the only one this method needs.
+        """
+        async with self._client() as client:
+            r = await client.get(
+                f"/users/{user_id}/teams/{team_id}/threads", params={"unread": "true"}
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"list unread threads failed: HTTP {r.status_code}",
+                    status_code=r.status_code,
+                )
+            data = r.json()
+            if not isinstance(data, dict):
+                return [], 0
+        threads: list[MMThreadSummary] = []
+        for t in data.get("threads") or []:
+            parsed = _parse_thread_summary(t)
+            if parsed is not None:
+                threads.append(parsed)
+        return threads, int(data.get("total_unread_threads") or 0)
+
+    async def list_sidebar_categories(self, user_id: str, team_id: str) -> list[MMSidebarCategory]:
+        """A user's channel sidebar categories for a team
+        (GET /users/{user_id}/teams/{team_id}/channels/categories)."""
+        async with self._client() as client:
+            r = await client.get(f"/users/{user_id}/teams/{team_id}/channels/categories")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"list sidebar categories failed: HTTP {r.status_code}",
+                    status_code=r.status_code,
+                )
+            data = r.json()
+            if not isinstance(data, dict):
+                return []
+        out: list[MMSidebarCategory] = []
+        for c in data.get("categories") or []:
+            parsed = _parse_sidebar_category(c)
+            if parsed is not None:
+                out.append(parsed)
+        return out
+
+    async def set_post_unread(self, user_id: str, post_id: str) -> None:
+        """Mark everything from `post_id` onward as unread
+        (POST /users/{user_id}/posts/{post_id}/set_unread).
+
+        The published OpenAPI has no requestBody for this endpoint, but the
+        handler reads collapsed_threads_supported from it. We support CRT -
+        Postvak shows threads as their own rows - so true is not a lie.
+        """
+        async with self._client() as client:
+            r = await client.post(
+                f"/users/{user_id}/posts/{post_id}/set_unread",
+                json={"collapsed_threads_supported": True},
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text - see upload_file for rationale.
+                raise MattermostError(
+                    f"set unread failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+
+    async def mark_channel_read(self, user_id: str, channel_id: str) -> None:
+        """Mark a whole channel read, unbounded - the watermark lands on the
+        server's clock, not on a named post (POST /channels/members/{user_id}/view).
+
+        `prev_channel_id` is left out: it only affects which channel MM treats
+        as "switched from" for its own view-history bookkeeping, nothing this
+        client depends on.
+        """
+        async with self._client() as client:
+            r = await client.post(
+                f"/channels/members/{user_id}/view",
+                json={"channel_id": channel_id, "collapsed_threads_supported": True},
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text - see upload_file for rationale.
+                raise MattermostError(
+                    f"mark channel read failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+
+    async def mark_thread_read(
+        self, user_id: str, team_id: str, thread_id: str, timestamp_ms: int
+    ) -> None:
+        """Move a thread's read cursor
+        (PUT /users/{user_id}/teams/{team_id}/threads/{thread_id}/read/{timestamp})."""
+        async with self._client() as client:
+            r = await client.put(
+                f"/users/{user_id}/teams/{team_id}/threads/{thread_id}/read/{timestamp_ms}"
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text - see upload_file for rationale.
+                raise MattermostError(
+                    f"mark thread read failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+
+    async def get_collapsed_threads_setting(self) -> str:
+        """The server's CollapsedThreads client-config value
+        (GET /config/client?format=old, key "CollapsedThreads").
+
+        Absent on an older server that predates CRT - treated as always_on,
+        matching the current server default rather than the absent-key default.
+        """
+        async with self._client() as client:
+            r = await client.get("/config/client", params={"format": "old"})
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"get client config failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            data = r.json()
+        if not isinstance(data, dict):
+            return "always_on"
+        return str(data.get("CollapsedThreads") or "always_on")
+
+    async def get_user_preference(self, user_id: str, category: str, name: str) -> str | None:
+        """A single user preference value
+        (GET /users/{id}/preferences/{category}/{name}). None when unset (404)."""
+        async with self._client() as client:
+            r = await client.get(f"/users/{user_id}/preferences/{category}/{name}")
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code == 404:
+                return None
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"get user preference failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            data = r.json()
+            if not isinstance(data, dict):
+                return None
+            return data.get("value")
+
     async def search_people(
         self, query: str, *, team_id: str | None = None, limit: int = 20
     ) -> list[MMUserAutocomplete]:
@@ -1009,12 +1337,19 @@ class MattermostClient:
         )
 
     def build_permalink(self, team_slug: str, post_id: str) -> str:
-        # base_url is /api/v4; strip to reach the web UI. Without a team (DM/GM)
-        # MM web uses /pl/{id} — the resolver picks the correct channel itself.
+        """The web-UI link to one post. `base_url` is /api/v4; strip that.
+
+        Without a team (DM/GM) the link goes through `/_redirect/pl/{id}`, the
+        route MM added in 5.16 for exactly this: it lands on the reader's last
+        visited team and the permalink view then resolves the post itself and
+        rewrites the URL. A bare `/pl/{id}` is NOT a route - the web client's
+        router reads the first segment as a team name, finds no team called
+        "pl", and shows `/error?type=team_not_found`.
+        """
         web_base = self.base_url.removesuffix("/api/v4")
         if team_slug:
             return f"{web_base}/{team_slug}/pl/{post_id}"
-        return f"{web_base}/pl/{post_id}"
+        return f"{web_base}/_redirect/pl/{post_id}"
 
     def build_channel_url(self, team_slug: str, channel_name: str) -> str:
         """The form MM's own "Copy Link" produces, and the only cross-team

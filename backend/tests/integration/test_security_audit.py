@@ -77,7 +77,7 @@ async def _make_mm_card(
         account_id=account_id,
         source="mattermost",
         source_id=source_id,
-        track="inbox",
+        track="todo",
         position=100,
         source_data={
             "post_id": source_id,

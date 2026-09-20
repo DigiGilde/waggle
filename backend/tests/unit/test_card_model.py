@@ -20,7 +20,7 @@ def _make_card(**kwargs) -> Card:
         "user_id": "u-1",
         "source": "mattermost",
         "source_id": "p-1",
-        "track": "inbox",
+        "track": "todo",
         "position": 100,
         "source_data": {},
     }
@@ -28,8 +28,8 @@ def _make_card(**kwargs) -> Card:
     return Card(**base)
 
 
-def test_stage_completed_inbox_is_voltooid() -> None:
-    card = _make_card(track="inbox", completed_at=utcnow())
+def test_stage_completed_todo_is_voltooid() -> None:
+    card = _make_card(track="todo", completed_at=utcnow())
     assert card.stage == "voltooid"
 
 
@@ -41,7 +41,7 @@ def test_stage_completed_reading_list_is_gelezen() -> None:
 def test_stage_future_bubble_up_returns_bubble_up() -> None:
     """Bubble-up takes precedence over track/started_at when in the future."""
     future = utcnow() + timedelta(hours=2)
-    card = _make_card(track="inbox", bubble_up_at=future, started_at=utcnow())
+    card = _make_card(track="todo", bubble_up_at=future, started_at=utcnow())
     assert card.stage == "bubble-up"
 
 
@@ -49,7 +49,7 @@ def test_stage_past_bubble_up_falls_through() -> None:
     """An expired bubble_up_at must NOT mask the underlying classification."""
     past = utcnow() - timedelta(hours=1)
     # No started_at, no viewed_at -> 'nieuw'.
-    card = _make_card(track="inbox", bubble_up_at=past)
+    card = _make_card(track="todo", bubble_up_at=past)
     assert card.stage == "nieuw"
 
 
@@ -58,16 +58,16 @@ def test_stage_reading_list_unread_is_ongelezen() -> None:
     assert card.stage == "ongelezen"
 
 
-def test_stage_started_inbox_is_doe_nu() -> None:
-    card = _make_card(track="inbox", started_at=utcnow())
+def test_stage_started_todo_is_doe_nu() -> None:
+    card = _make_card(track="todo", started_at=utcnow())
     assert card.stage == "doe-nu"
 
 
-def test_stage_unviewed_inbox_is_nieuw() -> None:
-    card = _make_card(track="inbox")  # nothing set
+def test_stage_unviewed_todo_is_nieuw() -> None:
+    card = _make_card(track="todo")  # nothing set
     assert card.stage == "nieuw"
 
 
 def test_stage_viewed_but_not_started_is_backlog() -> None:
-    card = _make_card(track="inbox", viewed_at=utcnow())
+    card = _make_card(track="todo", viewed_at=utcnow())
     assert card.stage == "backlog"

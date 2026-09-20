@@ -9,24 +9,30 @@ interpolated value. Not "Kaart niet gevonden." - a label with a stop after it
 is neither a sentence nor a label.
 """
 
+import contextlib
 import uuid
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import BaseModel, Field
+import structlog
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..config import MAX_FILE_REFS, Settings, get_settings
+from ..coercion import as_str
+from ..config import MAX_FILE_REFS, Settings
 from ..integrations.mattermost import (
     MattermostClient,
+    MattermostError,
     MattermostTokenInvalidError,
 )
-from ..mm_errors import RECONNECT_REQUIRED_DETAIL
+from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error, refuse_dry_run
+from ..mm_ids import MM_ID_PATTERN
 from ..models import Card, User
 from ..models.audit_event import AuditEventType
-from ..models.card import CardSource
+from ..models.card import CardSource, CardTrack
 from ..models.outgoing_post import OutgoingDestination
+from ..schemas._types import UtcDatetime
 from ..schemas.card import CardList, CardPatch, CardRead, NotesUpdate
 from ..services import audit_service, card_service
 from ..services import outgoing_post_service as ops
@@ -40,6 +46,8 @@ from .deps import (
     settings_dep,
 )
 from .rate_limits import RATE_LIMITED
+
+log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/cards", tags=["cards"])
 
@@ -69,6 +77,44 @@ class ReplyResponse(BaseModel):
     created_at: int
 
 
+class PromoteRequest(BaseModel):
+    """Promote one Mattermost message to a card, with its destination.
+
+    `stage` belongs to the task list and only to it: the reading list has one
+    place to arrive, so a stage there is a caller that thinks it is somewhere
+    else and gets a 422 rather than a silently ignored field. `bubble_up_at`
+    is the same restriction: a future time to hide the card at, task list
+    only, and it must actually be in the future.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: uuid.UUID
+    channel_id: Annotated[str, Field(pattern=MM_ID_PATTERN)]
+    post_id: Annotated[str, Field(pattern=MM_ID_PATTERN)]
+    track: CardTrack
+    stage: Literal["doe-nu", "backlog"] | None = None
+    bubble_up_at: UtcDatetime | None = None
+
+    @model_validator(mode="after")
+    def _stage_belongs_to_the_task_list(self) -> Self:
+        if self.track == CardTrack.TODO and self.stage is None:
+            raise ValueError("kies 'doe-nu' of 'backlog' voor de takenlijst")
+        if self.track == CardTrack.READING_LIST and self.stage is not None:
+            raise ValueError("de leeslijst kent geen stadium")
+        if self.track == CardTrack.READING_LIST and self.bubble_up_at is not None:
+            raise ValueError("de leeslijst kent geen bubble-up")
+        if self.bubble_up_at is not None and self.bubble_up_at <= datetime.now(UTC):
+            raise ValueError("bubble_up_at moet in de toekomst liggen")
+        return self
+
+
+class PromoteResponse(BaseModel):
+    card: CardRead
+    # False when a card for this post already existed and was revived.
+    created: bool
+
+
 @router.get("")
 async def list_cards(
     user: Annotated[User, Depends(require_terms_accepted)],
@@ -86,7 +132,7 @@ async def list_cards(
         ),
     ] = None,
 ) -> CardList:
-    """The inbox: cards on the `inbox` track, ordered by `position`.
+    """Cards on the `todo` track, ordered by `position`.
 
     Without `stage` that is every unfinished card plus the fifty most recently
     completed ones. `stage` narrows to one column: `nieuw` (not looked at yet),
@@ -152,12 +198,30 @@ async def read_card(
     return CardRead.from_card(card)
 
 
+async def _resave_in_mattermost(
+    session: AsyncSession, settings: Settings, user: User, card: Card
+) -> None:
+    """Save the card's post again, because the card just became active.
+
+    Failure is logged and swallowed: the user moved a card and that move has to
+    land. The two sides stay diverged until the next promote or a manual save,
+    which is the state this hook improves on rather than guarantees away.
+    """
+    try:
+        mm = await get_mm_client_for_card(session, settings, user.id, card.account_id)
+        me = await mm.verify_token()
+        await mm.save_post(as_str(me.id), card.source_id)
+    except Exception as exc:  # noqa: BLE001 - a failed save must not fail the move
+        log.warning("card_resave_failed", card_id=str(card.id), error=type(exc).__name__)
+
+
 @router.patch("/{card_id}")
 async def patch_card(
     card_id: uuid.UUID,
     body: CardPatch,
     user: Annotated[User, Depends(require_user)],
     session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
 ) -> CardRead:
     # model_fields_set contains all fields explicitly present in the request
     # (including fields explicitly set to None) — required to distinguish
@@ -168,7 +232,7 @@ async def patch_card(
     That distinction is the whole point of this route: `completed_at: null`
     reopens a card, while omitting it leaves it finished.
 
-    `track` moves the card between the inbox and the reading list, and
+    `track` moves the card between todo and the reading list, and
     `position` orders it within its column. Positions are integers spaced 100
     apart; to drop a card between two others send the midpoint, and the server
     renumbers the column when the gaps run out.
@@ -187,6 +251,7 @@ async def patch_card(
         card_id,
         body.track,
         body.position,
+        on_resurrect=lambda c: _resave_in_mattermost(session, settings, user, c),
         started_at_set=started_at_set,
         new_started_at=body.started_at,
         completed_at_set=completed_at_set,
@@ -344,14 +409,7 @@ async def create_reply(
     404 when the card is not yours; 409 when the card records no channel;
     503 while the server runs with `WAGGLE_DRY_RUN=1`. Rate limit: 30/minute.
     """
-    if get_settings().dry_run:
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                "De server staat in read-only-modus (WAGGLE_DRY_RUN=1). "
-                "Schrijfacties naar Mattermost zijn uitgeschakeld."
-            ),
-        )
+    refuse_dry_run(settings)
 
     card = await session.get(Card, card_id)
     if card is None or card.user_id != user.id:
@@ -419,3 +477,116 @@ async def create_reply(
     await session.commit()
 
     return ReplyResponse(post_id=post.id, created_at=post.create_at_ms)
+
+
+async def _post_refs(
+    mm: MattermostClient, channel_id: str, post_id: str, post: dict
+) -> tuple[dict, str]:
+    """The refs a card stores for one post, plus its resolved thread root.
+
+    Same shape as sync writes (`sync_service._mm_card_source_data`): routing
+    ids only, no message and no author.
+    """
+    channel = await mm.get_channel(channel_id)
+    team_slug = await mm.get_team_slug(channel.team_id)
+    if not team_slug:
+        # A DM or group channel has no team, and the web UI still routes on one.
+        team_slug = await mm.get_my_first_team_slug()
+    root_id = as_str(post.get("root_id")) or post_id
+    return {
+        "post_id": post_id,
+        "channel_id": channel_id,
+        "channel_name": channel.name,
+        "permalink": mm.build_permalink(team_slug, post_id),
+        "thread_root_id": root_id,
+    }, root_id
+
+
+@router.post("/from-post", status_code=201, responses=RATE_LIMITED)
+@limiter.limit("30/minute")
+async def promote_post_to_card(
+    request: Request,
+    response: Response,
+    payload: PromoteRequest,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> PromoteResponse:
+    """Promote an unread Mattermost message onto "Nog te doen" or the leeslijst.
+
+    `track=todo` needs a `stage` (`doe-nu` or `backlog`); `track=reading_list`
+    takes none. `bubble_up_at` is optional, task-list only, and must be in the
+    future - the card hides until then and surfaces at `doe-nu` after. The
+    message is saved in Mattermost as part of this, because an active card
+    that is not in your saved list is auto-completed by the next sync run.
+
+    A message that already has a card reuses that card and puts it where you
+    just asked for, including when it was finished - `created` is false and
+    `card.id` names it, so the UI can say the message was already somewhere.
+    A revival answers 200; a fresh card answers 201.
+
+    400 when the post is not in the named channel, 401 when the linked token no
+    longer works, 404 when the account is not yours or you are not in that
+    channel, 422 on an id that is not a Mattermost id, a track and stage that
+    do not go together, or a `bubble_up_at` that is not in the future, 503
+    while the server runs with `WAGGLE_DRY_RUN=1`.
+    Rate limit: 30/minute.
+    """
+    refuse_dry_run(settings)
+    mm = await get_mm_client_for_card(session, settings, user.id, payload.account_id)
+
+    try:
+        memberships = {m.channel_id for m in await mm.list_my_channel_memberships()}
+        # Before any other lookup: a caller must not be able to name a channel
+        # it is not in, and the post lookup would answer for it. 404, never 403.
+        if payload.channel_id not in memberships:
+            raise HTTPException(status_code=404, detail="Dit kanaal is niet gevonden.")
+        post = await mm.get_post(payload.post_id)
+        if as_str(post.get("channel_id")) != payload.channel_id:
+            raise HTTPException(status_code=400, detail="Dit bericht hoort niet bij dit kanaal.")
+        source_data, root_id = await _post_refs(mm, payload.channel_id, payload.post_id, post)
+        me = await mm.verify_token()
+    except MattermostTokenInvalidError as exc:
+        raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from exc
+    except MattermostError as exc:
+        raise http_from_mm_error(exc) from exc
+
+    existing = await card_service._card_for_post(
+        session, user.id, payload.account_id, payload.post_id
+    )
+    # Save first, then insert: a card outside the flagged set is auto-completed
+    # by the very next sync run as `externally_unsaved`, so the reverse order
+    # loses the promote silently.
+    try:
+        await mm.save_post(as_str(me.id), payload.post_id)
+    except MattermostTokenInvalidError as exc:
+        raise HTTPException(status_code=401, detail=RECONNECT_REQUIRED_DETAIL) from exc
+    except MattermostError as exc:
+        raise http_from_mm_error(exc) from exc
+
+    try:
+        card, created = await card_service.promote_post(
+            session,
+            user.id,
+            account_id=payload.account_id,
+            post_id=payload.post_id,
+            source_data=source_data,
+            thread_root_id=root_id,
+            track=payload.track,
+            stage=payload.stage,
+            bubble_up_at=payload.bubble_up_at,
+        )
+        await session.commit()
+    except BaseException:
+        await session.rollback()
+        # Compensate only for a save this call made: a card that was already
+        # there owns its own save, and unsaving it would leave it active and
+        # unsaved - the exact divergence this ordering exists to prevent.
+        if existing is None:
+            with contextlib.suppress(Exception):
+                await mm.unsave_post(as_str(me.id), payload.post_id)
+        raise
+
+    if not created:
+        response.status_code = 200
+    return PromoteResponse(card=CardRead.from_card(card), created=created)

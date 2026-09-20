@@ -18,7 +18,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..api import problems
-from ..models import Card, ConnectedAccount, OutgoingPost
+from ..models import Card, ConnectedAccount, OutgoingPost, TriageRule
 from ..models.account import AccountProvider
 from ..models.audit_event import AuditEventType
 from ..models.outgoing_post import (
@@ -273,6 +273,11 @@ async def compute_diff(
             current_settings.shortcuts_enabled,
             bundle_settings.shortcuts_enabled,
         ),
+        (
+            "group_unread_by_team",
+            current_settings.group_unread_by_team,
+            bundle_settings.group_unread_by_team,
+        ),
     ]
     for key, current, in_bundle in pairs:
         if current != in_bundle:
@@ -344,11 +349,13 @@ async def perform_import(
             # even though ON DELETE CASCADE would handle it via the FK.
             await session.execute(delete(OutgoingPost).where(OutgoingPost.user_id == user_id))
             await session.execute(delete(Card).where(Card.user_id == user_id))
+            await session.execute(delete(TriageRule).where(TriageRule.user_id == user_id))
             await _apply_replace_settings(session, user_id, plain_bundle.data.settings)
         card_id_map = await _insert_new_cards(session, user_id, plain_bundle, mode=request.mode)
         await _insert_outgoing_posts(
             session, user_id, plain_bundle, mode=request.mode, card_id_map=card_id_map
         )
+        await _insert_triage_rules(session, user_id, plain_bundle)
         await _expire_overdue_scheduled_posts(session, user_id)
         if request.apply_settings:
             await _apply_settings_partial(
@@ -450,6 +457,44 @@ async def _insert_new_cards(
             )
         )
     return card_id_map
+
+
+async def _insert_triage_rules(
+    session: AsyncSession, user_id: uuid.UUID, bundle: PlainBundle
+) -> None:
+    """Attach the bundle's Postvak overrides to the user's Mattermost server.
+
+    Dropped rather than guessed when zero or several servers are connected: a
+    26-character channel id names a different channel on each one, so the same
+    rule would move an unrelated channel. Existing rules win, like merge keeps
+    existing card data, which also keeps the unique constraint out of it.
+    """
+    account_id = await _single_mm_account_id(session, user_id)
+    if account_id is None:
+        return
+    existing = {
+        (scope, scope_id)
+        for scope, scope_id in (
+            await session.execute(
+                select(TriageRule.scope, TriageRule.scope_id).where(
+                    TriageRule.user_id == user_id, TriageRule.account_id == account_id
+                )
+            )
+        ).all()
+    }
+    for record in bundle.data.triage_rules:
+        if (record.scope, record.scope_id) in existing:
+            continue
+        existing.add((record.scope, record.scope_id))
+        session.add(
+            TriageRule(
+                user_id=user_id,
+                account_id=account_id,
+                scope=record.scope,
+                scope_id=record.scope_id,
+                priority=record.priority,
+            )
+        )
 
 
 def _norm_dt(dt: datetime | None) -> str | None:
@@ -663,6 +708,7 @@ async def _insert_outgoing_posts(
                 team_display_name=record.team_display_name,
                 dm_user_id=record.dm_user_id,
                 dm_display_name=record.dm_display_name,
+                root_id=record.root_id,
                 state=state,
                 content=record.content,
                 scheduled_at=record.scheduled_at,
@@ -715,6 +761,7 @@ async def _apply_replace_settings(
     row.theme = Theme(settings.theme)
     row.open_links_in_desktop_app = settings.open_links_in_desktop_app
     row.shortcuts_enabled = settings.shortcuts_enabled
+    row.group_unread_by_team = settings.group_unread_by_team
 
 
 async def _apply_settings_partial(
@@ -733,6 +780,8 @@ async def _apply_settings_partial(
         row.open_links_in_desktop_app = settings.open_links_in_desktop_app
     if "shortcuts_enabled" in keys:
         row.shortcuts_enabled = settings.shortcuts_enabled
+    if "group_unread_by_team" in keys:
+        row.group_unread_by_team = settings.group_unread_by_team
 
 
 def _audit_detail(diff: ImportResponse, mode: str) -> dict:

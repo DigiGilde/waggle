@@ -398,12 +398,19 @@ async def create_scheduled_new_message(
     file_refs: list[str],
     sequence: int,
     idempotency_key: str | None,
+    root_id: str | None = None,
+    abort_on_thread_change: bool = False,
+    thread_baseline: dict[str, Any] | None = None,
 ) -> OutgoingPost:
     """Create a new-message scheduled post. The caller (endpoint) has already
     validated the target and resolved a DM person to a real channel_id, so the
     row satisfies ck_outgoing_sendable_has_route on insert. Idempotency dedupe is
     on (user_id, idempotency_key), before the scheduled_at check so a boundary retry
-    returns the existing row instead of tripping "in the past" on wall-clock drift."""
+    returns the existing row instead of tripping "in the past" on wall-clock drift.
+
+    `root_id` turns the row into a reply in that thread: the Postvak resolves the
+    root now, because at fire time there is no card to resolve it from, and it is
+    also what `thread_baseline` was snapshotted from."""
     if idempotency_key:
         existing = await _find_by_idempotency(session, user_id, idempotency_key)
         if existing is not None:
@@ -419,10 +426,13 @@ async def create_scheduled_new_message(
         channel_type=ChannelType(channel_type) if channel_type is not None else None,
         channel_display_name=channel_display_name,
         team_display_name=team_display_name,
+        root_id=root_id,
         state=OutgoingState.SCHEDULED,
         content=content,
         scheduled_at=_ensure_utc(scheduled_at),
         sequence=sequence,
+        abort_on_thread_change=abort_on_thread_change,
+        thread_baseline=thread_baseline,
         files=file_entries,
         idempotency_key=idempotency_key,
     )
@@ -436,6 +446,54 @@ async def create_scheduled_new_message(
             if existing is not None:
                 return existing
         raise
+    return op
+
+
+async def record_sent_message(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    account_id: uuid.UUID,
+    channel_id: str,
+    channel_type: str | None,
+    channel_display_name: str | None,
+    team_display_name: str | None,
+    content: str,
+    files: list[dict[str, Any]],
+    sent_post_id: str,
+    root_id: str | None = None,
+    idempotency_key: str | None = None,
+) -> OutgoingPost:
+    """Record a card-less message that has already left, as a `sent` row.
+
+    A reply from the Postvak leaves no card, so this row is the only place it is
+    ever visible afterwards. Written after the Mattermost create returns, so a
+    failed send records nothing - the caller reports the failure instead.
+
+    `scheduled_at` is stamped with the send moment rather than left NULL: the
+    outbox orders on it, and "when it went out" is the honest answer for a
+    message that was never queued.
+    """
+    now = utcnow()
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        account_id=account_id,
+        channel_id=channel_id,
+        channel_type=ChannelType(channel_type) if channel_type is not None else None,
+        channel_display_name=channel_display_name,
+        team_display_name=team_display_name,
+        root_id=root_id,
+        state=OutgoingState.SENT,
+        content=content,
+        scheduled_at=now,
+        sent_at=now,
+        sent_post_id=sent_post_id,
+        files=files,
+        idempotency_key=idempotency_key,
+    )
+    session.add(op)
+    await session.flush()
     return op
 
 

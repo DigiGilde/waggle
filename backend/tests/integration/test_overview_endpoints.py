@@ -15,7 +15,7 @@ async def _seed_card(
     source_id: str,
     notes: str = "",
     completed_at: datetime | None = None,
-    track: str = "inbox",
+    track: str = "todo",
 ) -> Card:
     card = Card(
         user_id=user_id,
@@ -193,7 +193,7 @@ async def test_cards_has_notes_filter_excludes_whitespace_only_notes(
 async def test_cards_has_notes_includes_reading_list_track(
     logged_in_client, session, user_id
 ) -> None:
-    """Notities must show every noted card, not just inbox ones: the
+    """Notities must show every noted card, not just todo ones: the
     retention sweep (purge_completed_cards) spares noted cards on both
     tracks, so a noted reading-list card needs an overview too."""
     await _seed_card(

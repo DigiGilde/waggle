@@ -28,7 +28,7 @@ async def _seed_card(
         account_id=account_id,
         source=source,
         source_id="p-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1"},
     )

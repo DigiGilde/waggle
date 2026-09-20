@@ -74,6 +74,10 @@ class ScheduledPostRead(BaseModel):
     channel_display_name: str | None = None
     team_display_name: str | None = None
     destination: OutgoingDestination = OutgoingDestination.THREAD
+    # Set on a card-less reply only: the thread it goes into. It is what makes a
+    # Postvak reply readable as a reply in the outbox rather than as a loose
+    # channel message; `destination` answers the same question for a card row.
+    root_id: str | None = None
     state: OutgoingState
     content: str
     scheduled_at: UtcDatetime | None

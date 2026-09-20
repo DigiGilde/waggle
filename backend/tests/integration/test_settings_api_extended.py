@@ -20,6 +20,7 @@ async def test_read_settings_returns_settings_read_shape(logged_in_client) -> No
         "theme",
         "open_links_in_desktop_app",
         "shortcuts_enabled",
+        "group_unread_by_team",
         "hints_seen",
         "last_seen_release",
         "retention_finished_posts_days",
@@ -47,6 +48,7 @@ async def test_update_settings_returns_settings_read_shape(logged_in_client) -> 
         "theme",
         "open_links_in_desktop_app",
         "shortcuts_enabled",
+        "group_unread_by_team",
         "hints_seen",
         "last_seen_release",
         "retention_finished_posts_days",
@@ -74,3 +76,16 @@ async def test_settings_endpoints_require_auth(client) -> None:
     assert r1.status_code == 401
     r2 = await client.put("/api/settings", json={"theme": "dark"})
     assert r2.status_code == 401
+
+
+async def test_group_unread_by_team_defaults_off_and_persists(logged_in_client) -> None:
+    r = await logged_in_client.get("/api/settings")
+    assert r.json()["group_unread_by_team"] is False
+
+    r = await logged_in_client.put("/api/settings", json={"group_unread_by_team": True})
+    assert r.json()["group_unread_by_team"] is True
+
+    r = await logged_in_client.put("/api/settings", json={"theme": "dark"})
+    assert r.json()["group_unread_by_team"] is True
+    r = await logged_in_client.get("/api/settings")
+    assert r.json()["group_unread_by_team"] is True

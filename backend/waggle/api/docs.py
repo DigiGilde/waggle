@@ -27,7 +27,7 @@ OPENAPI_URL = f"{API_URL_PREFIX}/openapi.json"
 DOCS_URL = f"{API_URL_PREFIX}/docs"
 
 API_DESCRIPTION = """
-Waggle turns messages you saved in Mattermost into cards: an inbox for what
+Waggle turns messages you saved in Mattermost into cards: a todo list for what
 you are working on and a reading list for the rest. This is the HTTP API behind
 the web app, and the API a command-line client would speak.
 

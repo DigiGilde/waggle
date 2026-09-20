@@ -1,10 +1,12 @@
 """Card service - list, patch, mark-viewed."""
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Card
@@ -26,7 +28,7 @@ async def list_cards(
 ) -> tuple[list[Card], int, bool]:
     """Return (items, total, has_more).
 
-    Default (no stage): all non-completed inbox cards + 50 most recent completed.
+    Default (no stage): all non-completed todo cards + 50 most recent completed.
     stage='voltooid': paginated by completed_at desc.
     stage='doe-nu': started_at IS NOT NULL AND completed_at IS NULL.
     stage='backlog': started_at IS NULL AND completed_at IS NULL AND viewed_at IS NOT NULL.
@@ -63,7 +65,7 @@ async def list_cards(
             .where(
                 Card.user_id == user_id,
                 Card.completed_at.isnot(None),
-                Card.track == CardTrack.INBOX,
+                Card.track == CardTrack.TODO,
                 Card.source == CardSource.MATTERMOST,
             )
         )
@@ -73,7 +75,7 @@ async def list_cards(
             .where(
                 Card.user_id == user_id,
                 Card.completed_at.isnot(None),
-                Card.track == CardTrack.INBOX,
+                Card.track == CardTrack.TODO,
                 Card.source == CardSource.MATTERMOST,
             )
             .order_by(Card.completed_at.desc(), Card.id)
@@ -88,7 +90,7 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == CardTrack.INBOX,
+                Card.track == CardTrack.TODO,
                 Card.started_at.isnot(None),
                 Card.completed_at.is_(None),
                 Card.source == CardSource.MATTERMOST,
@@ -103,7 +105,7 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == CardTrack.INBOX,
+                Card.track == CardTrack.TODO,
                 Card.started_at.is_(None),
                 Card.completed_at.is_(None),
                 Card.viewed_at.isnot(None),
@@ -119,7 +121,7 @@ async def list_cards(
             select(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == CardTrack.INBOX,
+                Card.track == CardTrack.TODO,
                 Card.started_at.is_(None),
                 Card.completed_at.is_(None),
                 Card.viewed_at.is_(None),
@@ -130,13 +132,13 @@ async def list_cards(
         items = list((await session.execute(q)).scalars().all())
         return items, len(items), False
 
-    # Default: all active inbox cards + latest 50 completed. Reading-list lives on its
+    # Default: all active todo cards + latest 50 completed. Reading-list lives on its
     # own page, so it is intentionally excluded from the focus default.
     active_q = (
         select(Card)
         .where(
             Card.user_id == user_id,
-            Card.track == CardTrack.INBOX,
+            Card.track == CardTrack.TODO,
             Card.completed_at.is_(None),
             Card.source == CardSource.MATTERMOST,
         )
@@ -148,7 +150,7 @@ async def list_cards(
         select(Card)
         .where(
             Card.user_id == user_id,
-            Card.track == CardTrack.INBOX,
+            Card.track == CardTrack.TODO,
             Card.completed_at.isnot(None),
             Card.source == CardSource.MATTERMOST,
         )
@@ -163,7 +165,7 @@ async def list_cards(
             .select_from(Card)
             .where(
                 Card.user_id == user_id,
-                Card.track == CardTrack.INBOX,
+                Card.track == CardTrack.TODO,
                 Card.completed_at.isnot(None),
                 Card.source == CardSource.MATTERMOST,
             )
@@ -201,6 +203,141 @@ async def list_reading_list(
     return list((await session.execute(q)).scalars().all())
 
 
+PromoteStage = Literal["doe-nu", "backlog"] | None
+
+
+async def _card_for_post(
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID, post_id: str
+) -> Card | None:
+    q = select(Card).where(
+        Card.user_id == user_id,
+        Card.account_id == account_id,
+        Card.source == CardSource.MATTERMOST,
+        Card.source_id == post_id,
+    )
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def _next_position(session: AsyncSession, user_id: uuid.UUID, track: CardTrack) -> int:
+    q = (
+        select(Card.position)
+        .where(
+            Card.user_id == user_id,
+            Card.source == CardSource.MATTERMOST,
+            Card.track == track,
+        )
+        .order_by(Card.position.desc())
+        .limit(1)
+    )
+    return ((await session.execute(q)).scalar_one_or_none() or 0) + 100
+
+
+def _apply_destination(
+    card: Card,
+    track: CardTrack,
+    stage: PromoteStage,
+    now: datetime,
+    bubble_up_at: datetime | None = None,
+) -> None:
+    """Where the promoted card lands. `stage` is only meaningful on the task
+    list; the reading list has one place to arrive."""
+    card.track = track
+    card.completed_at = None
+    if track == CardTrack.READING_LIST:
+        card.started_at = None
+        card.bubble_up_at = None
+        return
+    card.started_at = now if stage == "doe-nu" else None
+    if card.viewed_at is None:
+        # Backlog is "seen, not started"; without this the card reads as Nieuw.
+        card.viewed_at = now
+    if bubble_up_at is not None:
+        card.bubble_up_at = bubble_up_at
+
+
+async def promote_post(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    account_id: uuid.UUID,
+    post_id: str,
+    source_data: dict[str, Any],
+    thread_root_id: str,
+    track: CardTrack,
+    stage: PromoteStage,
+    bubble_up_at: datetime | None = None,
+) -> tuple[Card, bool]:
+    """Turn one Mattermost post into an active card; return (card, created).
+
+    The caller saves the post in Mattermost *before* calling this, because an
+    active card outside the flagged set is auto-completed by the next sync run
+    as `externally_unsaved`.
+
+    An existing card for this post is revived rather than left alone: it is
+    typically a completed one, which sync skips forever and the cleanup queue
+    never revisits, so a no-op would strand the save the caller just made.
+    """
+    now = utcnow()
+    existing = await _card_for_post(session, user_id, account_id, post_id)
+    if existing is not None:
+        _revive(existing, source_data, thread_root_id, track, stage, now, bubble_up_at)
+        await session.flush()
+        return existing, False
+
+    card = Card(
+        user_id=user_id,
+        account_id=account_id,
+        source=CardSource.MATTERMOST,
+        source_id=post_id,
+        track=track,
+        position=await _next_position(session, user_id, track),
+        source_data=source_data,
+        thread_root_id=thread_root_id,
+    )
+    _apply_destination(card, track, stage, now, bubble_up_at)
+    try:
+        async with session.begin_nested():
+            session.add(card)
+            await session.flush()
+    except IntegrityError:
+        # Two promotes of the same post at once: ux_cards_source_account settles
+        # it and the loser revives the winner's row.
+        winner = await _card_for_post(session, user_id, account_id, post_id)
+        if winner is None:
+            raise
+        _revive(winner, source_data, thread_root_id, track, stage, now, bubble_up_at)
+        await session.flush()
+        return winner, False
+    return card, True
+
+
+def _revive(
+    card: Card,
+    source_data: dict[str, Any],
+    thread_root_id: str,
+    track: CardTrack,
+    stage: PromoteStage,
+    now: datetime,
+    bubble_up_at: datetime | None = None,
+) -> None:
+    """Bring a card back to active and put it where the user just asked for.
+
+    The refs are rewritten from the fresh fetch, which also drops the
+    `auto_done_reason` sync wrote when it auto-completed the card - stale the
+    moment the card is active again.
+    """
+    card.source_data = source_data
+    card.thread_root_id = thread_root_id
+    _apply_destination(card, track, stage, now, bubble_up_at)
+    card.cleanup_undo_state = None
+    card.cleanup_status = CardCleanupStatus.NOT_APPLICABLE
+    card.cleanup_attempts = 0
+    card.cleanup_last_attempt_at = None
+    card.cleanup_last_error = None
+    card.cleanup_scheduled_at = None
+    card.updated_at = now
+
+
 async def get_card(session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID) -> Card | None:
     """Fetch a card by id, scoped to user_id. Returns None if not found or
     belongs to a different user (callers treat both cases as 404)."""
@@ -215,6 +352,7 @@ async def patch_card(
     new_track: str | None = None,
     new_position: int | None = None,
     *,
+    on_resurrect: Callable[[Card], Awaitable[None]] | None = None,
     started_at_set: bool = False,
     new_started_at: datetime | None = None,
     completed_at_set: bool = False,
@@ -228,6 +366,10 @@ async def patch_card(
 
     Tri-state semantics: `<field>_set=False` means leave unchanged;
     `<field>_set=True` with None means clear; with datetime means set.
+
+    `on_resurrect` is called when a Mattermost card leaves `completed`, which
+    is the moment it becomes active again and therefore has to be a saved
+    Mattermost post once more (see the caller in api/cards.py).
     """
     card = await get_card(session, user_id, card_id)
     if card is None:
@@ -252,12 +394,12 @@ async def patch_card(
 
     scheduled = utcnow() + timedelta(seconds=CLEANUP_UNDO_WINDOW_SECONDS)
 
-    # When an MM inbox card transitions to completed -> queue cleanup.
+    # When an MM todo card transitions to completed -> queue cleanup.
     if (
         completed_at_set
         and new_completed_at is not None
         and was_not_completed
-        and card.track == CardTrack.INBOX
+        and card.track == CardTrack.TODO
         and card.source == CardSource.MATTERMOST
     ):
         # Snapshot state before setting completed_at (track/started_at already updated).
@@ -296,15 +438,15 @@ async def patch_card(
     if completed_at_set and new_completed_at is not None and was_not_completed:
         card.bubble_up_at = None
 
-    # Track change inbox -> reading_list: clear started_at (no 'Doe nu' on reading list).
+    # Track change todo -> reading_list: clear started_at (no 'Doe nu' on reading list).
     if new_track == "reading_list":
         card.started_at = None
         card.bubble_up_at = None
 
-    # Track change reading_list -> inbox: clear completed_at (start fresh).
-    if new_track == "inbox" and card.completed_at is not None:
+    # Track change reading_list -> todo: clear completed_at (start fresh).
+    if new_track == "todo" and card.completed_at is not None:
         card.completed_at = None
-        # Clear any stale cleanup state when moving back to inbox.
+        # Clear any stale cleanup state when moving back to todo.
         data = dict(card.source_data or {})
         if data.pop("auto_done_reason", None):
             card.source_data = data
@@ -315,7 +457,7 @@ async def patch_card(
             card.cleanup_last_attempt_at = None
             card.cleanup_last_error = None
 
-    # Moving out of completed (inbox): remove auto_done_reason + cancel pending cleanup.
+    # Moving out of completed (todo): remove auto_done_reason + cancel pending cleanup.
     if was_completed and completed_at_set and new_completed_at is None:
         data = dict(card.source_data or {})
         if data.pop("auto_done_reason", None):
@@ -326,6 +468,17 @@ async def patch_card(
             card.cleanup_attempts = 0
             card.cleanup_last_attempt_at = None
             card.cleanup_last_error = None
+
+    # An active card must be a saved MM post, or the next sync run
+    # auto-completes it as externally_unsaved. Both branches above can clear
+    # completed_at, so the hook sits after them rather than inside one.
+    if (
+        was_completed
+        and card.completed_at is None
+        and card.source == CardSource.MATTERMOST
+        and on_resurrect is not None
+    ):
+        await on_resurrect(card)
 
     card.updated_at = utcnow()
     await session.flush()
@@ -366,14 +519,14 @@ async def cancel_cleanup(
         # Reading-list "marked as read" cancel: flip back to unread.
         card.completed_at = None
     else:
-        # Inbox card cancel: restore track + started_at, clear completed_at.
+        # Todo card cancel: restore track + started_at, clear completed_at.
         pre_started_raw = snap.get("started_at")
         # The snapshot is JSON, so a bare assignment would put an unchecked
         # string in an enum column and fail the CHECK on flush, not here.
         try:
-            card.track = CardTrack(snap.get("track", CardTrack.INBOX))
+            card.track = CardTrack(snap.get("track", CardTrack.TODO))
         except ValueError:
-            card.track = CardTrack.INBOX
+            card.track = CardTrack.TODO
         if pre_started_raw:
             try:
                 card.started_at = datetime.fromisoformat(pre_started_raw)
@@ -398,14 +551,14 @@ async def retry_cleanup(
     session: AsyncSession, user_id: uuid.UUID, card_id: uuid.UUID
 ) -> Card | None:
     """Reset cleanup_status to pending so the next sync retries.
-    Only operates on completed MM inbox cards. No effect otherwise."""
+    Only operates on completed MM todo cards. No effect otherwise."""
     card = await get_card(session, user_id, card_id)
     if card is None:
         return None
     if (
         card.source != CardSource.MATTERMOST
         or card.completed_at is None
-        or card.track != CardTrack.INBOX
+        or card.track != CardTrack.TODO
     ):
         return card
     card.cleanup_status = CardCleanupStatus.PENDING

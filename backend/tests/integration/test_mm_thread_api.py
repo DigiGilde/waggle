@@ -33,7 +33,7 @@ async def _seed_mm_card(
         account_id=account_id,
         source="mattermost",
         source_id=post_id,
-        track="inbox",
+        track="todo",
         position=100,
         source_data={
             "post_id": post_id,
@@ -437,7 +437,7 @@ async def test_thread_rejects_non_mm_card(logged_in_client, session, user_id) ->
         user_id=account.user_id,
         source="legacy",
         source_id="legacy-1",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"title": "x"},
     )

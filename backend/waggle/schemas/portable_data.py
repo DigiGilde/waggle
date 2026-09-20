@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..models.card import CardSource, CardTrack
 from ..models.outgoing_post import ChannelType, OutgoingDestination, OutgoingState
 from ..models.settings import Theme
+from ..models.triage_rule import TriagePriority, TriageScope
 from ._types import UtcDatetime
 from .card import CardSourceData
 
@@ -44,6 +45,12 @@ class CardRecord(BaseModel):
     created_at: UtcDatetime
     updated_at: UtcDatetime
 
+    @field_validator("track", mode="before")
+    @classmethod
+    def _accept_the_pre_todo_track(cls, v: object) -> object:
+        # Bundles exported before the inbox -> todo rename.
+        return "todo" if v == "inbox" else v
+
 
 class SettingsRecord(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -54,6 +61,7 @@ class SettingsRecord(BaseModel):
     # Default True matches the column default, so a bundle exported before this
     # field existed imports as "shortcuts on" rather than silently off.
     shortcuts_enabled: bool = True
+    group_unread_by_team: bool = False
 
 
 class OutgoingPostRecord(BaseModel):
@@ -79,6 +87,9 @@ class OutgoingPostRecord(BaseModel):
     # Default THREAD so a bundle exported before this field existed (a card-bound
     # row had no other destination) imports unchanged.
     destination: OutgoingDestination = OutgoingDestination.THREAD
+    # The thread a card-less reply belongs to. Without it an imported Postvak
+    # reply would fire as a loose channel message.
+    root_id: str | None = Field(default=None, max_length=64)
     channel_id: str | None = Field(default=None, max_length=64)
     channel_type: ChannelType | None = None
     channel_display_name: str | None = Field(default=None, max_length=255)
@@ -107,6 +118,19 @@ class OutgoingPostRecord(BaseModel):
         return v
 
 
+class TriageRuleRecord(BaseModel):
+    """One Postvak override. `account_id` is deliberately absent: bundles carry
+    no connected accounts, so an imported rule routes through the user's single
+    Mattermost server exactly as an imported card does."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    scope: TriageScope
+    # A Mattermost channel or team id.
+    scope_id: str = Field(max_length=26)
+    priority: TriagePriority
+
+
 class BundleData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -114,6 +138,8 @@ class BundleData(BaseModel):
     settings: SettingsRecord
     # default_factory=list keeps older bundles (without outgoing_posts) parseable.
     outgoing_posts: list[OutgoingPostRecord] = Field(default_factory=list)
+    # Same reason: a bundle exported before triage overrides existed carries none.
+    triage_rules: list[TriageRuleRecord] = Field(default_factory=list)
 
 
 class PlainBundle(BaseModel):

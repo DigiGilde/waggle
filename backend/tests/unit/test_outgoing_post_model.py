@@ -33,7 +33,7 @@ async def _seed_card(session) -> Card:
         user_id=user.id,
         source="mattermost",
         source_id=f"p-{id(session)}-{_user_counter}",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "chan-1", "message": "hi"},
     )

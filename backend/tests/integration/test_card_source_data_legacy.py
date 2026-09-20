@@ -67,9 +67,10 @@ def _pre_refs_shape() -> dict:
 
 
 def _dev_seed_shape() -> dict:
-    from devtools.dev_seed import _mm_source_data
+    from devtools.dev_seed import _CHANNELS, _mm_source_data
 
-    return _mm_source_data(1, "dev")
+    channel, _, channel_id = _CHANNELS[0]
+    return _mm_source_data(1, channel, channel_id)
 
 
 def _dm_shape() -> dict:
@@ -93,7 +94,7 @@ async def _seed(session, user_id, source_data: dict) -> Card:
         user_id=user_id,
         source="mattermost",
         source_id="post-abc",
-        track="inbox",
+        track="todo",
         position=100,
         source_data=source_data,
         created_at=now,
@@ -175,7 +176,7 @@ def _bundle_with_source_data(source_data: dict) -> dict:
                     "id": str(uuid.uuid4()),
                     "source": "mattermost",
                     "source_id": "post-imported",
-                    "track": "inbox",
+                    "track": "todo",
                     "position": 100,
                     "source_data": source_data,
                     "notes": "",

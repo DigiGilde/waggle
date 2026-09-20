@@ -28,7 +28,7 @@ from .rate_limits import RATE_LIMITED
 router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 
-def _ordered_posts(page: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+def ordered_posts(page: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
     """Posts named by `order`, in that order.
 
     `posts` is padded by MM with unrelated thread members, so `order` is the
@@ -129,8 +129,8 @@ async def mm_context(
             status_code=502, detail=f"mattermost error: {type(e).__name__}"
         ) from None
 
-    before_posts = _ordered_posts(before_page)
-    after_posts = _ordered_posts(after_page)
+    before_posts = ordered_posts(before_page)
+    after_posts = ordered_posts(after_page)
     collected = [*before_posts, *after_posts]
     if anchor:
         collected.append((saved_post_id, anchor))

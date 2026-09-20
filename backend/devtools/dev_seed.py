@@ -21,7 +21,8 @@ from sqlalchemy.future import select
 
 from devtools.mattermost_dev import (
     CONTEXT_VARIANTS,
-    TIMELINE_CHANNEL_ID,
+    channel_tagged_post_id,
+    dev_channels,
     variant_card_fields,
 )
 from waggle.config import DEV_SYNTHETIC_EMAIL, DEV_SYNTHETIC_OIDC_SUB, get_settings
@@ -88,30 +89,31 @@ def _post_id(n: int) -> str:
     return f"dev-seed-post-{n:04d}"
 
 
-def _mm_source_data(n: int, channel: str) -> dict:
+def _mm_source_data(n: int, channel: str, channel_id: str) -> dict:
     """Refs only, the same keys production writes. Body, author, timestamp and
-    attachments come from Mattermost per request - locally the dev mock."""
+    attachments come from Mattermost per request - locally the dev mock.
+
+    `channel_id` picks one of the mock's fixed channels; channel_tagged_post_id
+    encodes which one into post_id, so the mock's get_post/get_thread resolve
+    to that same channel instead of always answering with Town Square (see
+    devtools.mattermost_dev._foreign_post_channel).
+    """
     post_id = _post_id(n)
     return {
-        "post_id": post_id,
-        # The dev mock (WAGGLE_DEV_MM_MOCK=1) stamps every synthetic timeline/
-        # thread post with this one channel id regardless of which channel a
-        # card names for display; a card's own invented id here would fail
-        # mm_context_thread's expect_channel_id check on every request.
-        "channel_id": TIMELINE_CHANNEL_ID,
+        "post_id": channel_tagged_post_id(post_id, channel_id),
+        "channel_id": channel_id,
         "channel_name": channel,
         "permalink": f"https://chat.localhost/dev-team/pl/{post_id}",
         "thread_root_id": None,
     }
 
 
-_CHANNELS = [
-    ("town-square", "Town Square"),
-    ("dev-team", "Dev Team"),
-    ("random", "Random"),
-    ("aankondigingen", "Aankondigingen"),
-    ("koffiehoek", "Koffiehoek"),
-]
+# Every public/private channel the mock knows, so cards land spread across
+# channels and both teams rather than pinned to one - the Postvak groups by
+# channel and thread, and one channel is one row no matter how many cards.
+# DMs and the group channel are excluded: a card's "channel_name" reads as a
+# label like "#dev-frontend", which a DM/group channel has no fixed name for.
+_CHANNELS = [(c.name, c.display_name, c.id) for c in dev_channels() if c.type in ("O", "P")]
 
 # Server root for the seeded MM account. Points at a local fake-mm so seeded
 # attachments (and avatars) resolve in a preview. Requires the backend to run
@@ -157,8 +159,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
 
     # Reading-list cards: ~45 unread, ~15 bubble-up, ~25 read = 85 total
     for _i in range(45):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -176,8 +178,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for bub_i in range(15):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -195,8 +197,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for read_i in range(25):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
@@ -213,17 +215,17 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         cards.append(card)
         n += 1
 
-    # Inbox cards: ~8 new, ~7 doe-nu, ~7 backlog, ~6 voltooid, ~4 bubble-up,
+    # Todo cards: ~8 new, ~7 doe-nu, ~7 backlog, ~6 voltooid, ~4 bubble-up,
     # + 1 thread-reply below = 33 total
     for new_i in range(8):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track=CardTrack.INBOX,
+            track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=None,
             completed_at=None,
@@ -237,14 +239,14 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for doe_i in range(7):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track=CardTrack.INBOX,
+            track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=now - timedelta(hours=doe_i + 2),
             completed_at=None,
@@ -258,14 +260,14 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for back_i in range(7):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track=CardTrack.INBOX,
+            track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=None,
             completed_at=None,
@@ -279,14 +281,14 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for done_i in range(6):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track=CardTrack.INBOX,
+            track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=now - timedelta(days=done_i + 2),
             completed_at=now - timedelta(days=done_i + 1),
@@ -300,14 +302,14 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         n += 1
 
     for bbup_i in range(4):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        sd = _mm_source_data(n, ch)
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        sd = _mm_source_data(n, ch, cid)
         card = Card(
             id=uuid.uuid4(),
             user_id=uid,
             source="mattermost",
             source_id=f"dev-seed-{n}",
-            track=CardTrack.INBOX,
+            track=CardTrack.TODO,
             position=(n + 1) * 100,
             started_at=None,
             completed_at=None,
@@ -326,15 +328,18 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # reply with replies of its own would read as another root-with-replies
     # card, which already exists above. Low position sorts it first in
     # "Nieuw" (that section keeps input/position order, ascending).
-    ch, _ = _CHANNELS[0]
-    sd = _mm_source_data(n, ch)
+    # Pinned to Town Square (index 0): the mock only serves a reply card's
+    # own thread rooted there (see DevMockMattermostClient._thread_shape),
+    # regardless of which channel the card claims.
+    ch, _, cid = _CHANNELS[0]
+    sd = _mm_source_data(n, ch, cid)
     sd["thread_root_id"] = _post_id(9000)
     reply_card = Card(
         id=uuid.uuid4(),
         user_id=uid,
         source="mattermost",
         source_id=f"dev-seed-{n}",
-        track="inbox",
+        track="todo",
         position=50,
         started_at=None,
         completed_at=None,
@@ -353,8 +358,8 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # a saved message, not a placeholder.
     _reading_unread = [c for c in cards if c.track == "reading_list" and c.completed_at is None]
     _reading_read = [c for c in cards if c.track == "reading_list" and c.completed_at is not None]
-    _inbox_open = [c for c in cards if c.track == "inbox" and c.completed_at is None]
-    _inbox_done = [c for c in cards if c.track == "inbox" and c.completed_at is not None]
+    _todo_open = [c for c in cards if c.track == "todo" and c.completed_at is None]
+    _todo_done = [c for c in cards if c.track == "todo" and c.completed_at is not None]
     _notes: list[tuple[Card, str]] = [
         (_reading_unread[20], "Nog navragen bij Sanne of dit al in de sprintplanning staat."),
         (_reading_unread[30], "Handig voorbeeld voor de volgende onboarding-sessie."),
@@ -362,9 +367,9 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
             _reading_read[3],
             "Antwoord van Amira over de deadline - bewaren voor het jaarverslag.",
         ),
-        (_inbox_open[9], "Actiepunt: deze week nog oppakken."),
-        (_inbox_open[16], "Navragen bij Tariq of de fix al live staat."),
-        (_inbox_done[2], "Referentie voor de volgende architectuurdiscussie."),
+        (_todo_open[9], "Actiepunt: deze week nog oppakken."),
+        (_todo_open[16], "Navragen bij Tariq of de fix al live staat."),
+        (_todo_done[2], "Referentie voor de volgende architectuurdiscussie."),
     ]
     for card, note in _notes:
         card.notes = note
@@ -373,8 +378,10 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # they shift nothing. Positions well under the reply card's 50 keep the set
     # together at the top of "Nieuw".
     for var_i, slug in enumerate(CONTEXT_VARIANTS):
-        ch, _ = _CHANNELS[0]
-        sd = _mm_source_data(n, ch)
+        # Town Square, same reason as the reply card above: variant_card_fields
+        # roots the thread there via CONTEXT_VARIANTS/_THREAD_ROOT_INDEX.
+        ch, _, cid = _CHANNELS[0]
+        sd = _mm_source_data(n, ch, cid)
         fields = variant_card_fields(slug)
         sd.update(fields)
         sd["permalink"] = f"https://chat.localhost/dev-team/pl/{fields['post_id']}"
@@ -384,7 +391,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
                 user_id=uid,
                 source="mattermost",
                 source_id=f"dev-seed-{n}",
-                track=CardTrack.INBOX,
+                track=CardTrack.TODO,
                 position=(var_i + 1) * 5,
                 started_at=None,
                 completed_at=None,
@@ -422,14 +429,14 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
         session.add(card)
     await session.flush()
 
-    # OutgoingPost rows on inbox cards
-    inbox_cards = [c for c in cards if c.track == "inbox"]
+    # OutgoingPost rows on todo cards
+    todo_cards = [c for c in cards if c.track == "todo"]
 
     ikey_base = str(uuid.uuid4())[:8]
 
     op_scheduled1 = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[0].id,
+        card_id=todo_cards[0].id,
         state=OutgoingState.SCHEDULED,
         content="Geplande reactie 1.",
         scheduled_at=now + timedelta(hours=2),
@@ -437,7 +444,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_scheduled2 = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[1].id,
+        card_id=todo_cards[1].id,
         state=OutgoingState.SCHEDULED,
         content="Geplande reactie 2.",
         scheduled_at=now + timedelta(hours=4),
@@ -445,7 +452,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_sending = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[2].id,
+        card_id=todo_cards[2].id,
         state=OutgoingState.SENDING,
         content="Verstuur nu.",
         scheduled_at=now - timedelta(minutes=1),
@@ -455,7 +462,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_failed1 = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[3].id,
+        card_id=todo_cards[3].id,
         state=OutgoingState.FAILED,
         content="Mislukte reactie.",
         scheduled_at=now - timedelta(hours=1),
@@ -466,7 +473,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_failed2 = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[4].id,
+        card_id=todo_cards[4].id,
         state=OutgoingState.FAILED,
         content="Nog een mislukte reactie.",
         scheduled_at=now - timedelta(hours=2),
@@ -477,7 +484,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_cancelled = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[5].id,
+        card_id=todo_cards[5].id,
         state=OutgoingState.CANCELLED,
         content="Geannuleerde reactie.",
         scheduled_at=now - timedelta(hours=3),
@@ -486,7 +493,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_draft = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[6].id,
+        card_id=todo_cards[6].id,
         state=OutgoingState.DRAFT,
         content="Concept-reactie.",
         scheduled_at=None,
@@ -499,7 +506,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     # that column would otherwise overwrite whatever we set at insert time.
     op_draft2 = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[7].id,
+        card_id=todo_cards[7].id,
         state=OutgoingState.DRAFT,
         content="Nog even checken of de link naar het document klopt voor ik dit verstuur.",
         scheduled_at=None,
@@ -508,7 +515,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
     )
     op_sent = OutgoingPost(
         user_id=uid,
-        card_id=inbox_cards[8].id,
+        card_id=todo_cards[8].id,
         state=OutgoingState.SENT,
         content="Dank voor de update, ik neem het mee naar het teamoverleg.",
         scheduled_at=now - timedelta(days=1, hours=2),
@@ -537,7 +544,7 @@ async def _seed_into(session: AsyncSession) -> dict[str, int]:
 
     return {
         "reading_list": sum(1 for c in cards if c.track == "reading_list"),
-        "inbox": sum(1 for c in cards if c.track == "inbox"),
+        "todo": sum(1 for c in cards if c.track == "todo"),
         "accounts": 1,
         "outgoing_posts": 9,
     }
@@ -549,7 +556,7 @@ async def _seed_persona(
     oidc_sub: str,
     email: str,
     reading: int,
-    inbox: int,
+    todo: int,
     with_account: bool,
 ) -> dict[str, int]:
     """Seed a secondary dev persona with a modest, distinct card volume so
@@ -596,9 +603,9 @@ async def _seed_persona(
         await session.flush()
         account_id = account.id
 
-    for n in range(reading + inbox):
-        ch, _ = _CHANNELS[n % len(_CHANNELS)]
-        track = "reading_list" if n < reading else "inbox"
+    for n in range(reading + todo):
+        ch, _, cid = _CHANNELS[n % len(_CHANNELS)]
+        track = "reading_list" if n < reading else "todo"
         session.add(
             Card(
                 id=uuid.uuid4(),
@@ -610,16 +617,16 @@ async def _seed_persona(
                 position=(n + 1) * 100,
                 created_at=now - timedelta(days=n % 14),
                 updated_at=now - timedelta(hours=n % 24),
-                source_data=_mm_source_data(n, ch),
+                source_data=_mm_source_data(n, ch, cid),
             )
         )
     await session.flush()
-    return {"reading_list": reading, "inbox": inbox, "accounts": 1 if with_account else 0}
+    return {"reading_list": reading, "todo": todo, "accounts": 1 if with_account else 0}
 
 
 # Secondary personas with distinct volumes; the primary (Sam) is seeded
 # richly by _seed_into. Explicit so there is no registry-lookup fallback
-# branch. (oidc_sub, email, reading, inbox, with_account).
+# branch. (oidc_sub, email, reading, todo, with_account).
 _SECONDARY_SEED: list[tuple[str, str, int, int, bool]] = [
     ("dev-synthetic-noor", "noor@waggle.local", 12, 6, True),
     ("dev-synthetic-alex", "alex@waggle.local", 0, 0, False),
@@ -725,19 +732,19 @@ async def _dev_seed_async() -> None:
             await session.execute(select(User).where(User.oidc_sub == DEV_SYNTHETIC_OIDC_SUB))
         ).scalar_one()
         await _age_primary_drafts(session, primary.id)
-        for oidc_sub, email, reading, inbox, with_account in _SECONDARY_SEED:
+        for oidc_sub, email, reading, todo, with_account in _SECONDARY_SEED:
             await _seed_persona(
                 session,
                 oidc_sub=oidc_sub,
                 email=email,
                 reading=reading,
-                inbox=inbox,
+                todo=todo,
                 with_account=with_account,
             )
 
     print(
         f"Dev seed complete: reading_list={counts['reading_list']},"
-        f" inbox={counts['inbox']},"
+        f" todo={counts['todo']},"
         f" accounts={counts['accounts'] + 1} (Sam has 2 servers;"
         f" {moved} cards on the 2nd 'Community-server'),"
         f" outgoing_posts={counts['outgoing_posts']}"

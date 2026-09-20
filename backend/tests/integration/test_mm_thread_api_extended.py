@@ -61,7 +61,7 @@ async def _seed_mm_card(
         account_id=account_id,
         source="mattermost",
         source_id=post_id,
-        track="inbox",
+        track="todo",
         position=100,
         source_data={
             "post_id": post_id,
@@ -87,7 +87,7 @@ async def _seed_mm_card_without_post_id(
         account_id=account_id,
         source="mattermost",
         source_id="legacy-row",
-        track="inbox",
+        track="todo",
         position=100,
         source_data={"channel_id": "c1"},  # no post_id
     )

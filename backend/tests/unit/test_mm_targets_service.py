@@ -5,6 +5,7 @@ invalidate, and the people fan-out (team validation, dedupe, cap)."""
 from __future__ import annotations
 
 import pytest
+from cachetools import TTLCache
 
 from waggle.integrations.mattermost import (
     MMChannel,
@@ -75,6 +76,10 @@ class _FakeClient:
     async def list_my_teams(self):
         self._tick("list_my_teams")
         return self.teams
+
+    async def list_sidebar_categories(self, user_id, team_id):
+        self._tick("list_sidebar_categories")
+        return []
 
     async def list_my_channels(self):
         self._tick("list_my_channels")
@@ -197,6 +202,40 @@ async def test_get_targets_caches_and_refresh_cooldown() -> None:
     cooled = await svc.get_targets(client, "me", "acc-1", refresh=True)
     assert {t.channel_id for t in cooled} == {"c1", "c2"}
     assert client.calls["list_my_channels"] == 2
+
+
+@pytest.mark.asyncio
+async def test_a_forced_target_refresh_does_not_extend_the_postvak_legs() -> None:
+    """The two halves of an entry expire on their own clock.
+
+    A forced ?refresh=1 fetches targets only. Re-inserting the entry to buy them
+    a fresh TTL would carry the untouched Postvak legs along, so the sidebar seed
+    could stay cached far past the 300 seconds its docstring promises.
+    """
+    clock = {"t": 0.0}
+    monkeypatch_cache = TTLCache(maxsize=10, ttl=svc._TTL, timer=lambda: clock["t"])
+    original_cache, original_clock = svc._cache, svc.monotonic
+    svc._cache = monkeypatch_cache
+    svc.monotonic = lambda: clock["t"]
+    try:
+        client = _FakeClient(
+            me="me",
+            teams=[MMTeam(id="t1", name="dev", display_name="Dev Team")],
+            channels=[_chan("c1", "O", display="One", team="t1", last_post=1)],
+        )
+        await svc.get_postvak_context(client, "me", "acc-1", my_id="me")
+        await svc.get_targets(client, "me", "acc-1", refresh=False)
+        assert client.calls["list_my_teams"] == 2  # one per leg
+
+        clock["t"] = svc._TTL - 10
+        await svc.get_targets(client, "me", "acc-1", refresh=True)
+
+        # Past the entry's own TTL: the legs the refresh did not touch are gone.
+        clock["t"] = svc._TTL + 10
+        await svc.get_postvak_context(client, "me", "acc-1", my_id="me")
+        assert client.calls["list_my_teams"] == 4
+    finally:
+        svc._cache, svc.monotonic = original_cache, original_clock
 
 
 @pytest.mark.asyncio

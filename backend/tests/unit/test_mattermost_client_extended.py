@@ -772,10 +772,14 @@ def test_build_permalink_strips_api_v4_and_uses_team() -> None:
     assert client.build_permalink("eng", "p1") == "https://mm.example.org/eng/pl/p1"
 
 
-def test_build_permalink_without_team_uses_pl_route() -> None:
+def test_build_permalink_without_team_goes_through_the_redirect_route() -> None:
+    """A DM and a group message have no team slug. `/pl/{id}` is not a route:
+    the web client reads the first segment as a team name and lands on
+    `/error?type=team_not_found`. `/_redirect/pl/{id}` is the one MM added for
+    this case, and it resolves the post itself."""
     transport = httpx.MockTransport(lambda r: httpx.Response(500))
     client = MattermostClient("https://mm.example.org/api/v4", "tok", transport=transport)
-    assert client.build_permalink("", "p1") == "https://mm.example.org/pl/p1"
+    assert client.build_permalink("", "p1") == "https://mm.example.org/_redirect/pl/p1"
 
 
 def test_build_permalink_when_base_url_has_no_api_suffix() -> None:

@@ -30,7 +30,7 @@ async def _add_card(
         "user_id": user_id,
         "source": "mattermost",
         "source_id": source_id,
-        "track": "inbox",
+        "track": "todo",
         "position": 100,
         "source_data": {},
     }
@@ -130,7 +130,7 @@ async def test_list_cards_voltooid_default_limit_is_50(session: AsyncSession, us
     assert has_more is False
 
 
-async def test_list_cards_doe_nu_only_started_inbox(session: AsyncSession, user_id: str) -> None:
+async def test_list_cards_doe_nu_only_started_todo(session: AsyncSession, user_id: str) -> None:
     now = utcnow()
     await _add_card(session, user_id, source_id="started", started_at=now)
     await _add_card(session, user_id, source_id="not-started")
@@ -257,13 +257,13 @@ async def test_get_card_cross_user_returns_none(session: AsyncSession, user_id: 
 
 
 async def test_patch_card_unknown_returns_none(session: AsyncSession, user_id: str) -> None:
-    assert await card_service.patch_card(session, user_id, uuid.uuid4(), new_track="inbox") is None
+    assert await card_service.patch_card(session, user_id, uuid.uuid4(), new_track="todo") is None
 
 
 async def test_patch_card_track_and_position(session: AsyncSession, user_id: str) -> None:
     card = await _add_card(session, user_id, source_id="p1")
     updated = await card_service.patch_card(
-        session, user_id, card.id, new_track="inbox", new_position=500
+        session, user_id, card.id, new_track="todo", new_position=500
     )
     assert updated is not None
     assert updated.position == 500
@@ -290,15 +290,13 @@ async def test_patch_card_viewed_at_set_and_clear(session: AsyncSession, user_id
     assert card.viewed_at is None
 
 
-async def test_patch_card_inbox_complete_queues_cleanup(
-    session: AsyncSession, user_id: str
-) -> None:
+async def test_patch_card_todo_complete_queues_cleanup(session: AsyncSession, user_id: str) -> None:
     card = await _add_card(
         session,
         user_id,
         source_id="p3",
         source="mattermost",
-        track="inbox",
+        track="todo",
         started_at=utcnow(),
     )
     now = utcnow()
@@ -313,7 +311,7 @@ async def test_patch_card_inbox_complete_queues_cleanup(
     assert updated.cleanup_status == "pending"
     assert updated.cleanup_scheduled_at is not None
     snap = updated.cleanup_undo_state
-    assert snap["track"] == "inbox"
+    assert snap["track"] == "todo"
     assert snap["started_at"] is not None
     # Bubble cleared on completion.
     assert updated.bubble_up_at is None
@@ -329,7 +327,7 @@ async def test_cleanup_undo_state_round_trips_as_a_dict(
         user_id,
         source_id="round-trip-1",
         source="mattermost",
-        track="inbox",
+        track="todo",
         started_at=utcnow(),
     )
     updated = await card_service.patch_card(
@@ -345,7 +343,7 @@ async def test_cleanup_undo_state_round_trips_as_a_dict(
     session.expire(updated)
     await session.refresh(updated)
     assert isinstance(updated.cleanup_undo_state, dict)
-    assert updated.cleanup_undo_state["track"] == "inbox"
+    assert updated.cleanup_undo_state["track"] == "todo"
 
 
 async def test_patch_card_reading_list_mark_read_queues_cleanup(
@@ -378,7 +376,7 @@ async def test_patch_card_track_to_reading_list_clears_started_and_bubble(
         session,
         user_id,
         source_id="rl-2",
-        track="inbox",
+        track="todo",
         started_at=utcnow(),
         bubble_up_at=utcnow() + timedelta(hours=1),
     )
@@ -388,7 +386,7 @@ async def test_patch_card_track_to_reading_list_clears_started_and_bubble(
     assert updated.bubble_up_at is None
 
 
-async def test_patch_card_track_back_to_inbox_clears_completed_and_cleanup(
+async def test_patch_card_track_back_to_todo_clears_completed_and_cleanup(
     session: AsyncSession, user_id: str
 ) -> None:
     card = await _add_card(
@@ -404,8 +402,8 @@ async def test_patch_card_track_back_to_inbox_clears_completed_and_cleanup(
         cleanup_last_attempt_at=utcnow(),
         source_data={"auto_done_reason": "channel-archived"},
     )
-    updated = await card_service.patch_card(session, user_id, card.id, new_track="inbox")
-    assert updated.track == "inbox"
+    updated = await card_service.patch_card(session, user_id, card.id, new_track="todo")
+    assert updated.track == "todo"
     assert updated.completed_at is None
     assert updated.cleanup_status == "not_applicable"
     assert updated.cleanup_attempts == 0
@@ -415,7 +413,7 @@ async def test_patch_card_track_back_to_inbox_clears_completed_and_cleanup(
     assert "auto_done_reason" not in updated.source_data
 
 
-async def test_patch_card_track_back_to_inbox_no_auto_done_reason_no_data_change(
+async def test_patch_card_track_back_to_todo_no_auto_done_reason_no_data_change(
     session: AsyncSession, user_id: str
 ) -> None:
     """If source_data has no auto_done_reason key, source_data is left untouched."""
@@ -427,11 +425,11 @@ async def test_patch_card_track_back_to_inbox_no_auto_done_reason_no_data_change
         completed_at=utcnow(),
         source_data={"channel_id": "chan-1"},
     )
-    updated = await card_service.patch_card(session, user_id, card.id, new_track="inbox")
+    updated = await card_service.patch_card(session, user_id, card.id, new_track="todo")
     assert updated.source_data == {"channel_id": "chan-1"}
 
 
-async def test_patch_card_track_back_to_inbox_with_no_pending_cleanup(
+async def test_patch_card_track_back_to_todo_with_no_pending_cleanup(
     session: AsyncSession, user_id: str
 ) -> None:
     """The 'cleanup_status == pending' guard is skipped when status is not pending."""
@@ -443,19 +441,19 @@ async def test_patch_card_track_back_to_inbox_with_no_pending_cleanup(
         completed_at=utcnow(),
         cleanup_status="not_applicable",
     )
-    updated = await card_service.patch_card(session, user_id, card.id, new_track="inbox")
+    updated = await card_service.patch_card(session, user_id, card.id, new_track="todo")
     assert updated.cleanup_status == "not_applicable"
 
 
-async def test_patch_card_unmark_completed_inbox_clears_cleanup(
+async def test_patch_card_unmark_completed_todo_clears_cleanup(
     session: AsyncSession, user_id: str
 ) -> None:
-    """Unmarking a completed inbox card removes auto_done_reason + pending cleanup."""
+    """Unmarking a completed todo card removes auto_done_reason + pending cleanup."""
     card = await _add_card(
         session,
         user_id,
         source_id="unmark-1",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
@@ -488,7 +486,7 @@ async def test_patch_card_unmark_completed_no_auto_done_no_pending(
         session,
         user_id,
         source_id="unmark-2",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="succeeded",
         source_data={"channel_id": "c1"},
@@ -515,11 +513,11 @@ async def test_patch_card_bubble_up_set_only(session: AsyncSession, user_id: str
     assert updated.bubble_up_at is not None
 
 
-async def test_patch_card_no_cleanup_for_non_mattermost_inbox_completion(
+async def test_patch_card_no_cleanup_for_non_mattermost_todo_completion(
     session: AsyncSession, user_id: str
 ) -> None:
     """A non-mattermost row completing must NOT enter the cleanup queue."""
-    card = await _add_card(session, user_id, source_id="gh-1", source="github", track="inbox")
+    card = await _add_card(session, user_id, source_id="gh-1", source="github", track="todo")
     updated = await card_service.patch_card(
         session,
         user_id,
@@ -586,16 +584,16 @@ async def test_cancel_cleanup_no_scheduled_at_returns_expired(
     assert result == "expired"
 
 
-async def test_cancel_cleanup_inbox_restores_track_and_started_at(
+async def test_cancel_cleanup_todo_restores_track_and_started_at(
     session: AsyncSession, user_id: str
 ) -> None:
     started = datetime.now(UTC) - timedelta(minutes=5)
-    snap = {"track": "inbox", "started_at": started.isoformat()}
+    snap = {"track": "todo", "started_at": started.isoformat()}
     card = await _add_card(
         session,
         user_id,
         source_id="cc-4",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
@@ -612,15 +610,15 @@ async def test_cancel_cleanup_inbox_restores_track_and_started_at(
     assert result.cleanup_undo_state is None
 
 
-async def test_cancel_cleanup_inbox_invalid_started_iso_falls_back_to_none(
+async def test_cancel_cleanup_todo_invalid_started_iso_falls_back_to_none(
     session: AsyncSession, user_id: str
 ) -> None:
-    snap = {"track": "inbox", "started_at": "not-an-iso-string"}
+    snap = {"track": "todo", "started_at": "not-an-iso-string"}
     card = await _add_card(
         session,
         user_id,
         source_id="cc-6",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
@@ -634,12 +632,12 @@ async def test_cancel_cleanup_inbox_invalid_started_iso_falls_back_to_none(
 async def test_cancel_cleanup_no_undo_state_uses_defaults(
     session: AsyncSession, user_id: str
 ) -> None:
-    """Empty cleanup_undo_state -> snap={} -> track defaults to 'inbox', started_at None."""
+    """Empty cleanup_undo_state -> snap={} -> track defaults to 'todo', started_at None."""
     card = await _add_card(
         session,
         user_id,
         source_id="cc-7",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
@@ -647,7 +645,7 @@ async def test_cancel_cleanup_no_undo_state_uses_defaults(
     )
     result = await card_service.cancel_cleanup(session, user_id, card.id)
     assert isinstance(result, Card)
-    assert result.track == "inbox"
+    assert result.track == "todo"
     assert result.started_at is None
 
 
@@ -655,12 +653,12 @@ async def test_cancel_cleanup_started_at_empty_string_branch(
     session: AsyncSession, user_id: str
 ) -> None:
     """started_at present but empty -> falsy branch keeps started_at None."""
-    snap = {"track": "inbox", "started_at": ""}
+    snap = {"track": "todo", "started_at": ""}
     card = await _add_card(
         session,
         user_id,
         source_id="cc-9",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
@@ -747,7 +745,7 @@ async def test_retry_cleanup_resets_state(session: AsyncSession, user_id: str) -
         user_id,
         source_id="r4",
         source="mattermost",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="failed",
         cleanup_attempts=3,
@@ -802,17 +800,17 @@ async def test_mark_viewed_sets_then_no_op(session: AsyncSession, user_id: str) 
 
 async def test_renumber_no_op_for_zero_or_one_card(session: AsyncSession, user_id: str) -> None:
     # Zero rows - nothing to renumber.
-    await card_service.renumber_column_if_needed(session, user_id, "inbox")
+    await card_service.renumber_column_if_needed(session, user_id, "todo")
     # One row - len < 2 short-circuits.
     await _add_card(session, user_id, source_id="solo", position=42)
-    await card_service.renumber_column_if_needed(session, user_id, "inbox")
+    await card_service.renumber_column_if_needed(session, user_id, "todo")
 
 
 async def test_renumber_no_op_when_well_spaced(session: AsyncSession, user_id: str) -> None:
     """spread <= 1_000_000 and min_gap >= 2 -> the for-loop is skipped."""
     await _add_card(session, user_id, source_id="a", position=100)
     await _add_card(session, user_id, source_id="b", position=200)
-    await card_service.renumber_column_if_needed(session, user_id, "inbox")
+    await card_service.renumber_column_if_needed(session, user_id, "todo")
     # Positions unchanged.
     from sqlalchemy import select
 
@@ -820,7 +818,7 @@ async def test_renumber_no_op_when_well_spaced(session: AsyncSession, user_id: s
         (
             await session.execute(
                 select(Card)
-                .where(Card.user_id == user_id, Card.track == "inbox")
+                .where(Card.user_id == user_id, Card.track == "todo")
                 .order_by(Card.position)
             )
         )
@@ -833,14 +831,14 @@ async def test_renumber_no_op_when_well_spaced(session: AsyncSession, user_id: s
 async def test_renumber_repacks_when_min_gap_too_small(session: AsyncSession, user_id: str) -> None:
     await _add_card(session, user_id, source_id="a", position=100)
     await _add_card(session, user_id, source_id="b", position=101)  # gap = 1 < 2
-    await card_service.renumber_column_if_needed(session, user_id, "inbox")
+    await card_service.renumber_column_if_needed(session, user_id, "todo")
     from sqlalchemy import select
 
     rows = list(
         (
             await session.execute(
                 select(Card)
-                .where(Card.user_id == user_id, Card.track == "inbox")
+                .where(Card.user_id == user_id, Card.track == "todo")
                 .order_by(Card.position)
             )
         )
@@ -854,14 +852,14 @@ async def test_renumber_repacks_when_spread_too_large(session: AsyncSession, use
     await _add_card(session, user_id, source_id="a", position=100)
     await _add_card(session, user_id, source_id="b", position=200)
     await _add_card(session, user_id, source_id="c", position=2_000_000)
-    await card_service.renumber_column_if_needed(session, user_id, "inbox")
+    await card_service.renumber_column_if_needed(session, user_id, "todo")
     from sqlalchemy import select
 
     rows = list(
         (
             await session.execute(
                 select(Card)
-                .where(Card.user_id == user_id, Card.track == "inbox")
+                .where(Card.user_id == user_id, Card.track == "todo")
                 .order_by(Card.position)
             )
         )
@@ -875,7 +873,7 @@ async def test_renumber_repacks_when_spread_too_large(session: AsyncSession, use
 _ = pytest
 
 
-async def test_cancel_cleanup_unknown_track_in_snapshot_falls_back_to_inbox(
+async def test_cancel_cleanup_unknown_track_in_snapshot_falls_back_to_todo(
     session: AsyncSession, user_id: str
 ) -> None:
     """The snapshot is JSON, so its track is unchecked until it reaches the column.
@@ -888,7 +886,7 @@ async def test_cancel_cleanup_unknown_track_in_snapshot_falls_back_to_inbox(
         session,
         user_id,
         source_id="cc-bogus-track",
-        track="inbox",
+        track="todo",
         completed_at=utcnow(),
         cleanup_status="pending",
         cleanup_scheduled_at=utcnow() + timedelta(seconds=10),
@@ -896,6 +894,6 @@ async def test_cancel_cleanup_unknown_track_in_snapshot_falls_back_to_inbox(
     )
     result = await card_service.cancel_cleanup(session, user_id, card.id)
     assert isinstance(result, Card)
-    assert result.track == "inbox"
+    assert result.track == "todo"
     # The CHECK is what a bare assignment would have tripped, so flush here.
     await session.flush()
