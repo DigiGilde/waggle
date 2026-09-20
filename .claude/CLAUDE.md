@@ -564,6 +564,21 @@ inert affordance in production.
 - **Permalink -> app URL**: replace `https://host/team/pl/post_id` with
   `mattermost://host/team/pl/post_id` to open the desktop app. Helpers
   `toMmUrl()` + `mmLinkScheme()` in `frontend/src/lib/mmLinks.ts`.
+- **A channel-wide mention does not count in a muted channel.** `@all`,
+  `@channel` and `@here` land in the same mention map as a personal one and go
+  through one `IncrementMentionCount`, so by default they do raise
+  `mention_count`. But `MentionKeywords.AddUser` drops them when the member has
+  `ignore_channel_mentions == "on"`, or is muted (`mark_unread == "mention"`)
+  with `ignore_channel_mentions` still `"default"` - which is the default pair.
+  A direct `@you` sits outside that branch and always counts. `@here` also
+  needs the user to be `online`. Waggle passes `member.mention_count` straight
+  through (`unread_service.mention_count`), so it inherits all of this:
+  a muted channel seeds Meelezen, and an `@all` there will not lift a message
+  into the Postvak. Say "bij naam genoemd" in UI copy, never "genoemd".
+  The OpenAPI cannot settle this - `mention_count` has no description,
+  `mention_count_root` is absent from the schema, and `ignore_channel_mentions`
+  is missing from `ChannelNotifyProps`. Read the server source (verified
+  against `mattermost/mattermost` at `80a0d4d`).
 
 ## OIDC gotchas
 
