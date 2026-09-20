@@ -300,6 +300,14 @@ source on 2026-09-20, because the obvious button is not the one that works:
 | User -> Sessions -> Sign out | Ends the Waggle session through back-channel logout, but leaves the offline token valid at Keycloak: `UserResource.logout()` walks only online sessions |
 | Waiting for the SSO session to expire | Nothing. An offline session has its own idle window and outlives SSO Session Idle and Max |
 
+All of these are actions in the ZAD realm. A disable at SSO-Rijk itself does not
+reach us: the realm brokers SSO-Rijk over SAML and imports the user locally, and
+the refresh grant reads that local `enabled` flag without ever asking upstream
+(`TokenManager.validateToken`). `syncMode: FORCE` only re-applies mapped
+attributes during an interactive login, and account status is not one of them.
+Someone whose central account is closed can no longer log in, but an existing
+session keeps working until its cookie goes idle. Raised with the platform team.
+
 "Keycloak says no" and "Keycloak cannot be reached" are deliberately not the same
 answer. A network error, a timeout or a 5xx is tolerated for
 `WAGGLE_OIDC_REVALIDATE_GRACE_SECONDS` (default 24 hours) from the first failure,
