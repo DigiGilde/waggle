@@ -424,6 +424,68 @@ _LOGOUT_TOKEN_MAX_AGE_SECONDS = 120
 _BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
 
 
+# A Keycloak logout token sits well under 2 KB; the cap only keeps an
+# attacker from making us base64-decode an arbitrary body.
+LOGOUT_TOKEN_MAX_CHARS = 8192
+# RFC 9101 type for a logout token; Keycloak still mints plain "JWT".
+_LOGOUT_TOKEN_TYPES = {"jwt", "logout+jwt"}
+
+
+def _unverified_segment(token: str, index: int) -> dict[str, Any] | None:
+    try:
+        segment = token.split(".")[index]
+        padded = segment + "=" * (-len(segment) % 4)
+        decoded = json.loads(base64.urlsafe_b64decode(padded))
+    except (ValueError, TypeError, IndexError):
+        return None
+    return decoded if isinstance(decoded, dict) else None
+
+
+def logout_token_prefilter(token: str, settings: Settings) -> str | None:
+    """Return a refusal reason for a logout token not worth verifying, else None.
+
+    Reads the JWT without checking its signature, so it may only narrow what
+    reaches `validate_logout_token` - never stand in for it. Its job is to keep
+    an unauthenticated caller from spending a public-key verification (and a
+    JWKS fetch) per request on a token that cannot pass anyway.
+    """
+    if len(token) > LOGOUT_TOKEN_MAX_CHARS:
+        return "oversized"
+    header = _unverified_segment(token, 0)
+    claims = _unverified_segment(token, 1)
+    if header is None or claims is None or token.count(".") != 2:
+        return "malformed"
+
+    typ = header.get("typ")
+    if typ is not None and (not isinstance(typ, str) or typ.lower() not in _LOGOUT_TOKEN_TYPES):
+        return "typ"
+    if header.get("alg") not in _ALLOWED_SIGNING_ALGORITHMS:
+        return "alg"
+
+    if claims.get("iss") != settings.oidc_issuer:
+        return "iss"
+    iat = claims.get("iat")
+    if not isinstance(iat, int | float) or time.time() - iat > _LOGOUT_TOKEN_MAX_AGE_SECONDS:
+        return "iat"
+    if not claims.get("jti") or not isinstance(claims.get("jti"), str):
+        return "jti"
+    if "nonce" in claims:
+        return "nonce"
+    events = claims.get("events")
+    if not isinstance(events, dict) or _BACKCHANNEL_LOGOUT_EVENT not in events:
+        return "events"
+    return None
+
+
+def unverified_logout_token_jti(token: str) -> str | None:
+    """The `jti` as the token claims it, for a replay check before verification."""
+    claims = _unverified_segment(token, 1)
+    if claims is None:
+        return None
+    jti = claims.get("jti")
+    return jti if isinstance(jti, str) and jti else None
+
+
 def validate_logout_token(
     token: str,
     jwks: Any,

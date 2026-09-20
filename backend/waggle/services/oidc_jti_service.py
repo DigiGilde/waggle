@@ -43,6 +43,16 @@ async def check_and_store_jti(session: AsyncSession, jti: str) -> bool:
     return True
 
 
+async def jti_already_seen(session: AsyncSession, jti: str) -> bool:
+    """True when this jti was already processed. Read-only on purpose.
+
+    Used before signature verification, so it must not record anything: storing
+    an unverified jti would let a caller pre-burn the id of a logout token the
+    provider has yet to send.
+    """
+    return await session.get(OidcLogoutJti, jti) is not None
+
+
 async def purge_old_logout_jtis(session: AsyncSession) -> int:
     """Delete jti-rows older than JTI_RETENTION_SECONDS, return count removed."""
     cutoff = utcnow() - timedelta(seconds=JTI_RETENTION_SECONDS)

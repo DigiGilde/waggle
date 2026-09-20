@@ -887,6 +887,29 @@ def test_validate_logout_token_neither_sub_nor_sid(rsa_keys):
     assert result is None
 
 
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"iss": "https://evil.example.com/realms/x"},
+        {"include_nonce": True},
+        {"events": {"http://example.com/other-event": {}}},
+        {"events": "not-a-dict"},
+        {"iat": int(time.time()) - 200},
+    ],
+)
+def test_validate_logout_token_enforces_its_rules_itself(rsa_keys, kwargs):
+    """The pre-filter refuses these first; the real check must not lean on it."""
+    from unittest.mock import MagicMock
+
+    from waggle.integrations.oidc import validate_logout_token
+
+    private_jwk, jwks = rsa_keys
+    mock_settings = MagicMock(oidc_issuer=ISSUER, oidc_client_id=CLIENT_ID)
+
+    token = _make_logout_token(private_jwk, jti="jti-validate-rules", **kwargs)
+    assert validate_logout_token(token, jwks, mock_settings) is None
+
+
 # ---------------------------------------------------------------------------
 # sub path: no sessions found for user (count == 0)
 # ---------------------------------------------------------------------------
@@ -1008,3 +1031,156 @@ async def test_a_refused_logout_token_is_logged_and_not_audited(
     refusals = [c.kwargs for c in cap.calls if c.args == ("backchannel_logout",)]
     assert refusals[0]["result"] == "refused"
     assert refusals[0]["reason"] == "token_invalid"
+
+
+# ---------------------------------------------------------------------------
+# The cheap pre-filter: junk must not reach a signature verification
+# ---------------------------------------------------------------------------
+
+
+async def _post_refused_without_verifying(app, token: str) -> tuple[int, str]:
+    """Post a token with the verification path spied on; reaching it fails."""
+    from structlog.testing import CapturingLogger
+
+    from waggle import security_events
+
+    cap = CapturingLogger()
+    with (
+        patch.object(security_events, "log", cap),
+        patch(
+            "waggle.api.auth.validate_logout_token",
+            side_effect=AssertionError("signature verification reached"),
+        ),
+        patch(
+            "waggle.api.auth.get_jwks",
+            new_callable=AsyncMock,
+            side_effect=AssertionError("JWKS fetch reached"),
+        ),
+    ):
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as c:
+            r = await c.post(
+                "/api/auth/backchannel-logout",
+                content=f"logout_token={token}",
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+            )
+    refusals = [c.kwargs for c in cap.calls if c.args == ("backchannel_logout",)]
+    return r.status_code, refusals[0]["reason"]
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"iss": "https://evil.example.com/realms/x"}, "prefilter_iss"),
+        ({"events": {"http://example.com/other-event": {}}}, "prefilter_events"),
+        ({"events": "not-a-dict"}, "prefilter_events"),
+        ({"jti": ""}, "prefilter_jti"),
+        ({"include_nonce": True}, "prefilter_nonce"),
+        ({"iat": int(time.time()) - 200}, "prefilter_iat"),
+    ],
+)
+async def test_an_implausible_logout_token_never_reaches_verification(
+    app_with_session, rsa_keys, monkeypatch, kwargs, expected
+):
+    private_jwk, _ = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    token = _make_logout_token(private_jwk, **kwargs)
+
+    assert await _post_refused_without_verifying(app_with_session, token) == (400, expected)
+
+
+@pytest.mark.parametrize(
+    ("token", "expected"),
+    [
+        ("x" * 9000, "prefilter_oversized"),
+        ("not-a-jwt", "prefilter_malformed"),
+        ("aGVhZGVy.aGVhZGVy.sig", "prefilter_malformed"),
+    ],
+)
+async def test_a_malformed_logout_token_never_reaches_verification(
+    app_with_session, monkeypatch, token, expected
+):
+    _override_oidc_settings(app_with_session, monkeypatch)
+
+    assert await _post_refused_without_verifying(app_with_session, token) == (400, expected)
+
+
+async def test_a_logout_token_with_a_foreign_typ_or_alg_never_reaches_verification(
+    app_with_session, rsa_keys, monkeypatch
+):
+    import base64
+    import json
+
+    private_jwk, _ = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    header, payload, signature = _make_logout_token(private_jwk).split(".")
+
+    def _rewritten(**changes) -> str:
+        decoded = json.loads(base64.urlsafe_b64decode(header + "=" * (-len(header) % 4)))
+        decoded.update(changes)
+        raw = base64.urlsafe_b64encode(json.dumps(decoded).encode()).rstrip(b"=").decode()
+        return f"{raw}.{payload}.{signature}"
+
+    assert await _post_refused_without_verifying(app_with_session, _rewritten(typ="at+jwt")) == (
+        400,
+        "prefilter_typ",
+    )
+    assert await _post_refused_without_verifying(app_with_session, _rewritten(alg="none")) == (
+        400,
+        "prefilter_alg",
+    )
+
+
+async def test_a_replayed_jti_is_refused_before_verification(
+    app_with_session, session, rsa_keys, monkeypatch
+):
+    """The replay table is a DB read, far cheaper than a signature check."""
+    from waggle.models import OidcLogoutJti
+
+    private_jwk, _ = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    session.add(OidcLogoutJti(jti="jti-seen-before-001", processed_at=utcnow()))
+    await session.flush()
+    token = _make_logout_token(private_jwk, jti="jti-seen-before-001")
+
+    assert await _post_refused_without_verifying(app_with_session, token) == (400, "jti_replay")
+
+
+async def test_a_jti_lost_to_a_concurrent_insert_is_still_refused(
+    app_with_session, session, rsa_keys, bl_oidc_session, monkeypatch
+):
+    """Between the early read and the write another replica may have stored it.
+
+    Staged by blinding the early read: the insert then hits the primary key,
+    which is what actually settles a race.
+    """
+    from waggle.models import OidcLogoutJti
+
+    private_jwk, jwks = rsa_keys
+    _override_oidc_settings(app_with_session, monkeypatch)
+    session.add(OidcLogoutJti(jti="jti-race-001", processed_at=utcnow()))
+    await session.flush()
+    token = _make_logout_token(private_jwk, jti="jti-race-001")
+
+    with patch(
+        "waggle.api.auth.oidc_jti_service.jti_already_seen",
+        new_callable=AsyncMock,
+        return_value=False,
+    ):
+        assert await _post_logout_token(app_with_session, jwks, token) == 400
+
+
+def test_the_prefilter_lets_a_genuine_token_through(rsa_keys):
+    from unittest.mock import MagicMock
+
+    from waggle.integrations.oidc import logout_token_prefilter, unverified_logout_token_jti
+
+    private_jwk, _ = rsa_keys
+    settings = MagicMock(oidc_issuer=ISSUER)
+    token = _make_logout_token(private_jwk, jti="jti-prefilter-ok-001")
+
+    assert logout_token_prefilter(token, settings) is None
+    assert unverified_logout_token_jti(token) == "jti-prefilter-ok-001"
+    assert unverified_logout_token_jti("not-a-jwt") is None

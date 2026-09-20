@@ -41,6 +41,8 @@ from ..integrations.oidc import (
     get_jwks,
     get_oauth,
     jwks_missing_token_kid,
+    logout_token_prefilter,
+    unverified_logout_token_jti,
     validate_id_token,
     validate_logout_token,
 )
@@ -128,12 +130,18 @@ async def _login_failed(
 
     No actor: the subject inside an id_token that failed validation is
     attacker-controlled, and a callback that did not complete has no other.
+
+    The throttle key is the reason, a closed set, and deliberately not the
+    origin: the client address is caller-controlled (see docs/security.md), so
+    mixing it in would let a rotated header buy a row per attempt - the write
+    amplification the throttle exists to stop. The row still carries `ip_hash`
+    as an indication.
     """
     origin = _ip_hash(request, settings.secret_key.get_secret_value())
     log_security_event(
         "login_failed", obj="oidc_callback", result="refused", reason=reason, detail=detail
     )
-    if not audit_throttle_allows(f"login_failed:{origin}"):
+    if not audit_throttle_allows(f"login_failed:{reason}"):
         return
     await audit_service.emit_event(
         session,
@@ -432,6 +440,20 @@ async def backchannel_logout(
     Rate limit: 60/minute, production only.
     Spec: https://openid.net/specs/openid-connect-backchannel-1_0.html
     """
+    # Cheap refusals first: this endpoint is unauthenticated and its rate limit
+    # keys on a client-controlled address (see docs/security.md), so nothing but
+    # this bounds how often a caller can ask for a signature verification.
+    prefilter_reason = logout_token_prefilter(logout_token, settings)
+    if prefilter_reason is not None:
+        _backchannel_refused(f"prefilter_{prefilter_reason}")
+        return Response(status_code=400, headers={"Cache-Control": "no-store"})
+
+    unverified_jti = unverified_logout_token_jti(logout_token)
+    assert unverified_jti is not None  # noqa: S101 - the prefilter requires a jti
+    if await oidc_jti_service.jti_already_seen(session, unverified_jti):
+        _backchannel_refused("jti_replay")
+        return Response(status_code=400, headers={"Cache-Control": "no-store"})
+
     # Fetch JWKS - needed for signature validation.
     jwks = await _jwks_for_token(settings, logout_token)
     if jwks is None:
