@@ -40,9 +40,6 @@ _ENV = {
     "WAGGLE_COOKIE_NAME_BASE": "waggle_session",
     "WAGGLE_DEV_ALLOW_INSECURE_BASE_URL": "0",
     "WAGGLE_DEV_MM_MOCK": "0",
-    # 0, unlike the default: the dev-only routes above are pinned in because
-    # the frontend calls them, and nothing calls the probe.
-    "WAGGLE_REQUEST_META_PROBE": "0",
 }
 
 

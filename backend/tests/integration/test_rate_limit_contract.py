@@ -11,9 +11,9 @@ import pytest
 from fastapi import routing
 from slowapi.wrappers import Limit
 
-from tests.conftest import app_with_every_optional_router
 from waggle.api import auth as auth_api
 from waggle.api.rate_limits import RATE_LIMITED
+from waggle.main import create_app
 
 
 class LimitedOperation(NamedTuple):
@@ -39,7 +39,7 @@ def _limited_operations() -> list[LimitedOperation]:
     placeholders rather than the routes themselves; `iter_route_contexts` is
     what flattens them back out.
     """
-    app = app_with_every_optional_router()
+    app = create_app(enable_lifespan=False)
     limiter = auth_api.limiter
     assert not limiter._dynamic_route_limits, (
         "a callable @limiter.limit has no fixed number to check; declare its "

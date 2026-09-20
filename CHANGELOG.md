@@ -56,6 +56,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Outbound URLs no longer reach the pod log: `httpx` and `httpcore` log at
   `WARNING`, and an HTTP error is sanitised before it is logged and redacted
   in the traceback.
+- `docs/security.md` records what the client address is worth: the ZAD router
+  passes a client-supplied `X-Forwarded-For` through unchanged, so the audit
+  origin is an indication rather than evidence and the pre-login rate limiter's
+  IP fallback can be rotated around. Raised with the platform team.
 
 ### Under the hood
 

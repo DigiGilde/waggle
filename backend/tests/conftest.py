@@ -225,27 +225,3 @@ async def fk_checks_disabled(session):
         yield
     finally:
         await session.execute(text("SET session_replication_role = 'origin'"))
-
-
-def app_with_every_optional_router():
-    """`create_app` with the flag-gated routers mounted.
-
-    A test that describes the OpenAPI document has to see every operation the
-    app can serve, not only the ones this environment happens to mount, or a
-    route behind a flag ships undescribed. Restores the environment afterwards
-    and drops the cached Settings with it.
-    """
-    from waggle.config import get_settings
-    from waggle.main import create_app
-
-    previous = os.environ.get("WAGGLE_REQUEST_META_PROBE")
-    os.environ["WAGGLE_REQUEST_META_PROBE"] = "1"
-    get_settings.cache_clear()
-    try:
-        return create_app(enable_lifespan=False)
-    finally:
-        if previous is None:
-            del os.environ["WAGGLE_REQUEST_META_PROBE"]
-        else:
-            os.environ["WAGGLE_REQUEST_META_PROBE"] = previous
-        get_settings.cache_clear()

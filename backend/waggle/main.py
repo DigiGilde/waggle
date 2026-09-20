@@ -29,7 +29,6 @@ from .api import (
     mm_thread,
     outgoing_posts,
     reactions,
-    request_meta,
     settings_api,
     sync,
 )
@@ -270,11 +269,6 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     api.include_router(reactions.router)
     api.include_router(outgoing_posts.router)
     api.include_router(me.router)
-    # Operator probe, on by default and absent (404, not 403) once switched
-    # off. Unlike the dev flags above it is not vetoed in production: the proxy
-    # chain it measures is a production fact. See request_meta.py.
-    if settings.request_meta_probe:
-        api.include_router(request_meta.router)
     app.include_router(api)
 
     # Static frontend — only if WAGGLE_STATIC_DIR is set and exists.

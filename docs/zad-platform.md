@@ -26,10 +26,6 @@ backend (no direct pod-IP access from other namespaces).
 This matters because the rate limiter falls back to the client IP for cookie-less
 endpoints. Trust the wrong hop and every such request shares one bucket.
 
-Until that is confirmed, the chain can be measured from the deployment itself
-with `WAGGLE_REQUEST_META_PROBE`: see [security.md](security.md), "Deriving the
-trusted-proxy configuration".
-
 **Open question:**
 > Which CIDR range do your HAProxy router pods have on odcn-production? And does
 > your NetworkPolicy guarantee that `waggle-backend` is only reachable through

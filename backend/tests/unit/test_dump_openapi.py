@@ -51,20 +51,3 @@ def test_build_document_returns_the_app_schema(monkeypatch):
     # included, so the environment build_document ran under is what is left to
     # assert on.
     assert os.environ["WAGGLE_DEV_SYNTHETIC_AUTH"] == "1"
-
-
-def test_the_request_meta_probe_stays_out_of_the_document(monkeypatch):
-    """The generated frontend types must not depend on a developer's `.env`.
-
-    The probe is a normal env var, unlike the dev flags, so an environment that
-    switches it on would otherwise add an operation here that no client calls.
-    """
-    for key, value in dump_openapi._ENV.items():
-        monkeypatch.setenv(key, value)
-    monkeypatch.setenv("WAGGLE_REQUEST_META_PROBE", "1")
-    get_settings.cache_clear()
-
-    document = dump_openapi.build_document()
-    get_settings.cache_clear()
-
-    assert "/api/diagnostics/request-meta" not in document["paths"]

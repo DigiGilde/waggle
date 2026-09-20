@@ -553,57 +553,25 @@ predating that domain carry the older `sha256(ip:secret)` digest and stop
 correlating with newer ones; re-hashing would need the raw addresses, which
 are exactly what is not kept.
 
-### Deriving the trusted-proxy configuration
+### The client address is not verified
 
-**The address that hash is taken over is only as good as
-`WAGGLE_FORWARDED_ALLOW_IPS`.** uvicorn replaces `request.client` from
-`X-Forwarded-For` only when the socket peer falls inside that list. Trust too
-little and every row carries the ingress address, identical for every user and
-with nothing in the data to notice it by; trust too much and a caller dictates
-its own origin. The same setting decides the rate limiter's IP fallback, for
-the same reason (see "Rate limiting" above).
+Measured on the ZAD staging deployment on 2026-09-20: the router in front of
+the pod forwards a client-supplied `X-Forwarded-For` unchanged and appends
+nothing of its own, so the real client address never reaches the chain. The
+address Waggle derives, and therefore hashes into `ip_hash`, is whatever the
+caller put in that header.
 
-**The correct value for the ZAD router is unknown today.** The default is
-`127.0.0.1` (the Containerfile), the pragmatic go-live default is `*`
-([zad-platform.md](zad-platform.md) §1), and the router CIDR is still an open
-question with the platform team. Until they confirm it, measure it.
+Two consequences. The audit origin is an indication, not evidence: rows that
+correlate may be one client, or one client rotating a header. And the
+pre-login rate limiter's IP fallback can be sidestepped by varying the header
+per request; the limiter keys on the authenticated user everywhere a session
+cookie verifies, so this is bounded to the cookie-less endpoints (see "Rate
+limiting" above).
 
-**`GET /api/diagnostics/request-meta` ships on by default.** It is temporary
-measurement scaffolding: the image pins `WAGGLE_ENVIRONMENT=production` and the
-staging deployment runs that same image, so no environment check would mount it
-where we want to read it. `WAGGLE_REQUEST_META_PROBE=0` takes it out, and the
-follow-up that sets `WAGGLE_FORWARDED_ALLOW_IPS` removes it altogether. On the
-deployment to read:
-
-1. Log in normally and call `GET /api/diagnostics/request-meta` with the
-   session cookie. It answers 401 without one.
-2. Read the answer. `x_forwarded_for_chain` is every hop the request passed, in
-   order: the real client first, each proxy appended after it. `client_ip` is
-   what Waggle currently hashes.
-3. Derive the value. uvicorn walks the chain from the right and takes the first
-   address that is *not* trusted, so `--forwarded-allow-ips` has to cover the
-   socket peer plus every hop to the right of the client - one entry per proxy
-   the chain shows beyond the client itself. A chain of `<client>, <router>`
-   seen from a peer `<router>` means trusting that one router address or its
-   CIDR; a longer chain means the whole tail.
-4. Set `WAGGLE_FORWARDED_ALLOW_IPS` to that, call the endpoint once more, and
-   check `client_ip` is now the real client address rather than the ingress.
-
-A staging reading only transfers if staging and production sit behind the same
-ingress with the same number of hops. That is the assumption, not something we
-verified - confirm it with the platform team, or repeat the measurement in
-production.
-
-Leaving it on is not the plan: it hands any logged-in user a description of the
-request path in front of the pod. It returns only the caller's own request - no
-stored data, no other user, no secret, and a fixed list of fields rather than
-whatever headers happen to arrive - which is what makes shipping it for one
-release acceptable, not a reason to keep it. Switch it off with
-`WAGGLE_REQUEST_META_PROBE=0` (the Operations Manager UI, or `zad env set
---deployment <name>` - per deployment, because components are project-wide, see
-[deployment.md](deployment.md)) if the measurement has to wait.
-
-Source: `backend/waggle/api/request_meta.py`.
+ZAD sets `WAGGLE_FORWARDED_ALLOW_IPS=*` on staging today, against a code
+default of `127.0.0.1`. Neither value recovers a trustworthy address while the
+router behaves this way: uvicorn can only pick an entry out of the header it is
+given. Raised with the platform team.
 
 ### What is logged and not audited
 
@@ -628,7 +596,7 @@ Which logs Waggle generates (BIO2 8.15.03), and who enforces their retention:
 | Stream | Contains | Retention | Enforced by |
 |---|---|---|---|
 | Pod stdout/stderr - structlog JSON | Request lines (method, path, status, duration, `request_id`, pseudonymous user/session ids), security events, background-loop lines, tracebacks. Redacted per "PII redaction in logging" | Not set by Waggle | Platform (ZAD) - not documented on our side |
-| `audit_events` table | Security-relevant operations per the list above: type, UTC timestamp, `user_id`, `ip_hash` (worth only as much as the trusted-proxy config, see above), a small `detail_json` | 90 days, 180 for utility use | App (`audit_purge` loop) |
+| `audit_events` table | Security-relevant operations per the list above: type, UTC timestamp, `user_id`, `ip_hash` (client-controlled, see above), a small `detail_json` | 90 days, 180 for utility use | App (`audit_purge` loop) |
 | `sync_logs` table | Sync and cleanup diagnostics (counts, outcomes), no message content | 90 days (`WAGGLE_SYNC_LOG_RETENTION_DAYS`) | App (same loop) |
 
 Waggle does not forward to a SIEM and does not manage the platform's log

@@ -31,16 +31,6 @@ def test_cookie_insecure_in_development() -> None:
         os.environ["WAGGLE_ENVIRONMENT"] = "test"
 
 
-def test_request_meta_probe_is_on_unless_switched_off(monkeypatch) -> None:
-    """The image pins WAGGLE_ENVIRONMENT=production for staging too, so the
-    default cannot depend on it; an operator turns the probe off by hand."""
-    monkeypatch.delenv("WAGGLE_REQUEST_META_PROBE", raising=False)
-    assert Settings().request_meta_probe is True
-
-    monkeypatch.setenv("WAGGLE_REQUEST_META_PROBE", "0")
-    assert Settings().request_meta_probe is False
-
-
 def test_allowed_origins_parsing() -> None:
     os.environ["WAGGLE_ALLOWED_ORIGINS"] = "https://a.example.com,https://b.example.com,"
     try:

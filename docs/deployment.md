@@ -276,7 +276,6 @@ Env vars (ZAD injects the marked ones automatically through service binding):
 | `WAGGLE_ALLOWED_ORIGINS` | `${PUBLIC_HOST}` | Us |
 | `WAGGLE_ENVIRONMENT` | `production` | Containerfile default |
 | `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR of the ZAD ingress controller pods | **Us - see [zad-platform.md](zad-platform.md) §1** |
-| `WAGGLE_REQUEST_META_PROBE` | Temporary measurement scaffolding, **on by default** so the deployment can be read (the image pins `WAGGLE_ENVIRONMENT=production` for staging too, so nothing else could mount it there). `0` takes it out; it is removed once the value above is set. See [security.md](security.md), "Deriving the trusted-proxy configuration" | Us (temporarily) |
 | `WAGGLE_DRY_RUN` | `0` for production (not the Containerfile default `1`). Note: the retention sweep deliberately also runs with `1`, so a dry-run environment cleans up old messages and cards too | Us |
 | `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Ceiling on parked attachments per user; default 1 GB | Us (only set it if you want to deviate) |
 | `WAGGLE_AUDIT_RETENTION_DAYS` | Retention of `audit_events` in days; default 90. The nightly `audit_purge` loop deletes older rows | Us (only set it if you want to deviate) |
