@@ -63,6 +63,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
+- Fixed: the `release-scripts` CI job failed whenever a second run checked out
+  the workspace mid-test. The section tests read a snapshot of `CHANGELOG.md`
+  instead of the file under them, and the retry that papered over it is gone.
 - Renovate keeps marked behind dashboard approval while
   [markedjs/marked#4098](https://github.com/markedjs/marked/issues/4098) is
   open: every new release stays listed there, without a weekly PR that our own

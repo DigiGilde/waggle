@@ -365,16 +365,4 @@ jobs:
         run: bash .forgejo/scripts/changelog-frozen.sh
 
       - name: Run release-script tests
-        # Deterministic locally, but the runner occasionally reads an empty
-        # changelog section mid-test. Retry (a real regression fails every
-        # attempt) and dump the changelog state on a failure to keep it visible.
-        run: |
-          for attempt in 1 2 3; do
-            if bash .forgejo/scripts/test-release-scripts.sh; then
-              exit 0
-            fi
-            echo "::warning::release-script tests failed (attempt ${attempt}/3)"
-            echo "CHANGELOG.md: $(wc -l < CHANGELOG.md) lines, first line: $(head -n1 CHANGELOG.md)"
-            sleep 3
-          done
-          exit 1
+        run: bash .forgejo/scripts/test-release-scripts.sh

@@ -27,21 +27,34 @@ check "validate rejects empty input"  fail bash "$V"
 
 C=.forgejo/scripts/changelog-section.sh
 
-check "changelog finds v2026.5.18"        pass bash "$C" v2026.5.18
-check "changelog finds v2026.5.12"        pass bash "$C" v2026.5.12
-check "changelog fails on unknown tag"    fail bash "$C" v2099.1.1
-check "changelog fails on empty input"    fail bash "$C"
+# The section tests read a snapshot, not the checkout: a second job on the same
+# runner re-checks-out CHANGELOG.md mid-run, and the read then comes back empty.
+snapshot="$(mktemp -d)/CHANGELOG.md"
+for _ in 1 2 3 4 5; do
+  cp CHANGELOG.md "$snapshot" 2>/dev/null
+  [[ -s "$snapshot" ]] && break
+  sleep 1
+done
+if [[ ! -s "$snapshot" ]]; then
+  echo "FAIL - could not snapshot CHANGELOG.md"; exit 1
+fi
+CS=(env "CHANGELOG_FILE=$snapshot" bash "$C")
+
+check "changelog finds v2026.5.18"        pass "${CS[@]}" v2026.5.18
+check "changelog finds v2026.5.12"        pass "${CS[@]}" v2026.5.12
+check "changelog fails on unknown tag"    fail "${CS[@]}" v2099.1.1
+check "changelog fails on empty input"    fail "${CS[@]}"
 
 # `command grep` bypasses a shell function/alias `grep` (some dev shells shadow
 # it), so these asserts are deterministic in CI and locally.
 
 # Content assert: the v2026.5.18 section is non-empty and has no header line.
-if bash "$C" v2026.5.18 | command grep -q '[^[:space:]]'; then
+if "${CS[@]}" v2026.5.18 | command grep -q '[^[:space:]]'; then
   echo "ok   - v2026.5.18 section is non-empty"
 else
   echo "FAIL - v2026.5.18 section is empty"; fail=1
 fi
-if bash "$C" v2026.5.18 | command grep -q '^## '; then
+if "${CS[@]}" v2026.5.18 | command grep -q '^## '; then
   echo "FAIL - v2026.5.18 section contains a ##-header (not allowed)"; fail=1
 else
   echo "ok   - v2026.5.18 section has no ##-header"
@@ -49,7 +62,7 @@ fi
 
 # The LAST section (v2026.5.12) runs to EOF; the reference-link block at the
 # bottom of CHANGELOG.md must NOT leak into the notes.
-if bash "$C" v2026.5.12 | command grep -qE '^\[[^]]+\]: '; then
+if "${CS[@]}" v2026.5.12 | command grep -qE '^\[[^]]+\]: '; then
   echo "FAIL - v2026.5.12 section contains reference-link lines (not allowed)"; fail=1
 else
   echo "ok   - v2026.5.12 section has no reference-link lines"
@@ -192,6 +205,7 @@ check "changelog-frozen ignores a baseline this checkout does not have" \
   fail bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE=0000000 bash '$F'"
 rm -rf "$tmp"
 
-check "changelog-frozen passes on this repo's real CHANGELOG.md" pass bash "$F"
+check "changelog-frozen passes on this repo's real CHANGELOG.md" \
+  pass env "CHANGELOG_FILE=$snapshot" bash "$F"
 
 exit $fail
