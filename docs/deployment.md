@@ -358,6 +358,31 @@ Order of precedence (lowest -> highest):
 So: set all vars from the table above with the real production values, and the
 Containerfile defaults become irrelevant.
 
+## Exit strategy
+
+Nothing here binds Waggle to this platform.
+
+The container images (`waggle-backend`, `waggle-frontend`) are standard OCI
+images that run on any Kubernetes-like platform, the schema is plain Alembic
+migrations with no CloudNativePG-specific SQL, and the env-var contract in
+"Operations Manager UI - services" above is what any orchestrator has to
+supply. The deploy itself is code, not clicks: `release-and-deploy.yaml` calls
+`zad-actions/deploy` against the ZAD API with the components and their images
+in the workflow, so another target means another deploy step, not a
+reconstruction from this document. ZAD is itself an open-source orchestrator
+on Kubernetes and can be run elsewhere.
+
+What lives outside the repository is the per-environment wiring: the project
+and deployment identifiers, the API key and the registry namespace are Forgejo
+variables and secrets.
+
+The platform makes database and file backups, and they can also be triggered
+by hand. Those exports load into any Postgres 17 of the same schema and any
+volume of the same layout - `alembic upgrade head` brings an empty database to
+the schema the dump expects, so restoring elsewhere is a restore, not a
+conversion. The one step this repository cannot take on its own is getting the
+export out: that is a request to the platform team.
+
 ## Persistent volume for runtime data
 
 **Without this volume all parked attachments disappear on every deploy**, and
