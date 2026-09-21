@@ -27,7 +27,9 @@ async def resolve_crt_enabled(client: MattermostClient, mm_user_id: str) -> bool
     if config == "always_on":
         return True
 
-    preference = await client.get_user_preference(mm_user_id, "display", "collapsed_reply_threads")
+    preference = await client.get_user_preference(
+        mm_user_id, "display_settings", "collapsed_reply_threads"
+    )
     if config == "default_on":
         return preference is None or preference == "on"
     # default_off (and any other value): only an explicit "on" enables it.

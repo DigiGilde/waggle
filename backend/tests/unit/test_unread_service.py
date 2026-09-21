@@ -85,7 +85,9 @@ async def test_crt_default_on_stays_on_when_preference_unset() -> None:
     result = await resolve_crt_enabled(client, "u1")
 
     assert result is True
-    client.get_user_preference.assert_awaited_once_with("u1", "display", "collapsed_reply_threads")
+    client.get_user_preference.assert_awaited_once_with(
+        "u1", "display_settings", "collapsed_reply_threads"
+    )
 
 
 @pytest.mark.asyncio
@@ -108,7 +110,9 @@ async def test_crt_default_off_stays_off_when_preference_unset() -> None:
     result = await resolve_crt_enabled(client, "u1")
 
     assert result is False
-    client.get_user_preference.assert_awaited_once_with("u1", "display", "collapsed_reply_threads")
+    client.get_user_preference.assert_awaited_once_with(
+        "u1", "display_settings", "collapsed_reply_threads"
+    )
 
 
 @pytest.mark.asyncio

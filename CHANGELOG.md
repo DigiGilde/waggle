@@ -11,6 +11,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Fixed: an expanded row listed thread replies as new channel messages. With
   Collapsed Reply Threads on, the channel window now asks Mattermost for root
   posts only; replies stay with their thread.
+- Fixed: a Collapsed Reply Threads setting changed in Mattermost was never
+  read; Waggle asked for it at a route that does not exist and fell back to
+  the server default.
 
 ## [v2026.9.21]
 

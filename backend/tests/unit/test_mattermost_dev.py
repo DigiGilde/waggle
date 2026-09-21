@@ -729,7 +729,10 @@ async def test_get_collapsed_threads_setting_is_always_on() -> None:
 
 
 async def test_get_user_preference_answers_something_rather_than_hitting_http() -> None:
-    assert await _client().get_user_preference(_ME.id, "display", "collapsed_reply_threads") == "on"
+    assert (
+        await _client().get_user_preference(_ME.id, "display_settings", "collapsed_reply_threads")
+        == "on"
+    )
 
 
 async def test_list_sidebar_categories_differs_per_team() -> None:

@@ -602,22 +602,23 @@ async def test_get_user_preference_returns_value_when_present() -> None:
         return httpx.Response(200, json={"value": "true"})
 
     value = await _make_client(handler).get_user_preference(
-        "u1", "display", "collapsed_reply_threads"
+        "u1", "display_settings", "collapsed_reply_threads"
     )
 
     assert captured["method"] == "GET"
     assert captured["url"] == (
-        "https://mm.example.org/api/v4/users/u1/preferences/display/collapsed_reply_threads"
+        "https://mm.example.org/api/v4/users/u1/preferences/display_settings/name/"
+        "collapsed_reply_threads"
     )
     assert value == "true"
 
 
 @pytest.mark.asyncio
-async def test_get_user_preference_404_returns_none() -> None:
+async def test_get_user_preference_unset_400_returns_none() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404)
+        return httpx.Response(400, json={"id": "app.preference.get.app_error"})
 
-    value = await _make_client(handler).get_user_preference("u1", "display", "missing_pref")
+    value = await _make_client(handler).get_user_preference("u1", "display_settings", "missing")
     assert value is None
 
 
@@ -637,6 +638,9 @@ async def test_get_user_preference_401_and_error() -> None:
     with pytest.raises(MattermostError) as exc:
         await _make_client(lambda r: httpx.Response(500)).get_user_preference("u1", "d", "n")
     assert exc.value.status_code == 500
+    with pytest.raises(MattermostError) as exc:
+        await _make_client(lambda r: httpx.Response(404)).get_user_preference("u1", "d", "n")
+    assert exc.value.status_code == 404
 
 
 # --------------------------------------------------------------------------- #

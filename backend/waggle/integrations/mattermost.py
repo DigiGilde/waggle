@@ -1287,12 +1287,13 @@ class MattermostClient:
 
     async def get_user_preference(self, user_id: str, category: str, name: str) -> str | None:
         """A single user preference value
-        (GET /users/{id}/preferences/{category}/{name}). None when unset (404)."""
+        (GET /users/{id}/preferences/{category}/name/{name}). None when unset,
+        which Mattermost answers with 400, not 404."""
         async with self._client() as client:
-            r = await client.get(f"/users/{user_id}/preferences/{category}/{name}")
+            r = await client.get(f"/users/{user_id}/preferences/{category}/name/{name}")
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
-            if r.status_code == 404:
+            if r.status_code == 400:
                 return None
             if r.status_code >= 400:
                 raise MattermostError(
