@@ -21,6 +21,9 @@ V=.forgejo/scripts/validate-calver-tag.sh
 
 check "validate accepts v2026.5.18"   pass bash "$V" v2026.5.18
 check "validate accepts v2026.12.31"  pass bash "$V" v2026.12.31
+check "validate accepts v2026.5.18.1" pass bash "$V" v2026.5.18.1
+check "validate rejects v2026.5.18.x" fail bash "$V" v2026.5.18.x
+check "validate rejects v2026.5.18."  fail bash "$V" v2026.5.18.
 check "validate rejects 'foo'"        fail bash "$V" foo
 check "validate rejects '2026.5.18'"  fail bash "$V" 2026.5.18
 check "validate rejects empty input"  fail bash "$V"
@@ -153,6 +156,49 @@ EOF
   git commit -q -m "drift: grow an already-tagged section"
 )
 check "changelog-frozen fails when a tagged section grows after its tag" \
+  fail bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE= bash '$F'"
+rm -rf "$tmp"
+
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  cat > CHANGELOG.md <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+## [v2000.1.1.1]
+
+- Original note.
+
+## [v2000.1.1]
+
+- Untouched, so an older script that skips .N headings still finds a tag.
+EOF
+  git add CHANGELOG.md
+  git commit -q -m seed
+  git tag v2000.1.1
+  git tag v2000.1.1.1
+  cat > CHANGELOG.md <<'EOF'
+# Changelog
+
+## [Unreleased]
+
+## [v2000.1.1.1]
+
+- Original note.
+- A commit that landed after the tag but under its heading.
+
+## [v2000.1.1]
+
+- Untouched, so an older script that skips .N headings still finds a tag.
+EOF
+  git commit -q -am "drift: grow an already-tagged .N section"
+)
+check "changelog-frozen fails when a same-day .N section grows after its tag" \
   fail bash -c "cd '$tmp' && CHANGELOG_FROZEN_BASELINE= bash '$F'"
 rm -rf "$tmp"
 

@@ -57,7 +57,7 @@ while IFS= read -r tag; do
     diff <(printf '%s\n' "$tagged") <(printf '%s\n' "$current") >&2 || true
     fail=1
   fi
-done < <(command grep -oE '^## \[v[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}\]' "$changelog" | sed -E 's/^## \[(.*)\]$/\1/')
+done < <(command grep -oE '^## \[v[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]+)?\]' "$changelog" | sed -E 's/^## \[(.*)\]$/\1/')
 
 # A run that checked nothing is indistinguishable from a broken checkout (no
 # tags fetched) unless it says so loudly: this gate exists to catch silence,

@@ -15,6 +15,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   read; Waggle asked for it at a route that does not exist and fell back to
   the server default.
 
+### Under the hood
+
+- The release scripts accept the same-day `.N` tag suffix `docs/deployment.md`
+  prescribes; `v2026.9.21.1` would have failed the release job and never
+  deployed.
+
 ## [v2026.9.21]
 
 ### Postvak
