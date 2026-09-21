@@ -461,7 +461,11 @@ async def mm_unread_channel_posts(
         has_earlier = False
         if unread:
             page = await client.get_unread_posts(
-                my_id, channel_id, limit_before=limit_before, limit_after=limit_after
+                my_id,
+                channel_id,
+                limit_before=limit_before,
+                limit_after=limit_after,
+                collapsed_threads=crt,
             )
             has_earlier = bool(as_str(page.get("prev_post_id")))
             collected = ordered_posts(page)

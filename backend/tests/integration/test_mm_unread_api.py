@@ -304,6 +304,7 @@ class FakeMM:
         self.channels_error: Exception | None = None
         self.unread_page: dict[str, Any] | None = None
         self.unread_limits: tuple[int, int] | None = None
+        self.unread_collapsed: bool | None = None
         self.thread_posts: list[dict[str, Any]] | None = None
         self.verify_error: Exception | None = None
         # Where a post lives, for the endpoints that check the claimed channel.
@@ -380,8 +381,11 @@ class FakeMM:
             ]
 
         @record("get_unread_posts")
-        async def get_unread_posts(user_id, channel_id, *, limit_before=30, limit_after=30):
+        async def get_unread_posts(
+            user_id, channel_id, *, limit_before=30, limit_after=30, collapsed_threads=False
+        ):
             fake.unread_limits = (limit_before, limit_after)
+            fake.unread_collapsed = collapsed_threads
             if fake.unread_page is not None:
                 return fake.unread_page
             posts = [_post(P_OLD, 4_000), _post(P_NEW, 9_000)]
@@ -809,6 +813,29 @@ async def test_channel_posts_returns_the_unread_window(logged_in_client, session
     assert mm.unread_limits == (0, 30)
     # The fake's PostList names no prev_post_id: nothing older to offer.
     assert body["has_earlier"] is False
+
+
+async def test_channel_posts_under_crt_asks_for_root_posts_only(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(f"/api/mm/unread/channels/{C_OPEN}/posts?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    assert mm.unread_collapsed is True
+
+
+async def test_channel_posts_without_crt_asks_for_the_replies_too(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.crt_config = "disabled"
+
+    r = await logged_in_client.get(f"/api/mm/unread/channels/{C_OPEN}/posts?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    assert mm.unread_collapsed is False
 
 
 async def test_channel_posts_says_when_mattermost_has_older_posts(

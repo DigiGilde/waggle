@@ -6,6 +6,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Postvak
+
+- Fixed: an expanded row listed thread replies as new channel messages. With
+  Collapsed Reply Threads on, the channel window now asks Mattermost for root
+  posts only; replies stay with their thread.
+
 ## [v2026.9.21]
 
 ### Postvak

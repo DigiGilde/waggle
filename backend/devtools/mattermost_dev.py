@@ -1058,6 +1058,7 @@ class DevMockMattermostClient(MattermostClient):
         *,
         limit_before: int = 30,
         limit_after: int = 30,
+        collapsed_threads: bool = False,
     ) -> dict[str, Any]:
         member = _membership_state.get(channel_id)
         channel = _channel_by_id(channel_id)

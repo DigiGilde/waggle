@@ -225,6 +225,19 @@ async def test_get_unread_posts_defaults() -> None:
     await _make_client(handler).get_unread_posts("u1", "c1")
     assert "limit_before=30" in str(captured["url"])
     assert "limit_after=30" in str(captured["url"])
+    assert "collapsedThreads" not in str(captured["url"])
+
+
+@pytest.mark.asyncio
+async def test_get_unread_posts_collapsed_threads() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        return httpx.Response(200, json={"order": [], "posts": {}})
+
+    await _make_client(handler).get_unread_posts("u1", "c1", collapsed_threads=True)
+    assert "collapsedThreads=true" in str(captured["url"])
 
 
 @pytest.mark.asyncio

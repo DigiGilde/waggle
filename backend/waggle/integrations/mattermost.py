@@ -1124,6 +1124,7 @@ class MattermostClient:
         *,
         limit_before: int = 30,
         limit_after: int = 30,
+        collapsed_threads: bool = False,
     ) -> dict[str, Any]:
         """Posts around the first unread post in a channel
         (GET /users/{user_id}/channels/{channel_id}/posts/unread).
@@ -1131,8 +1132,12 @@ class MattermostClient:
         Returns the raw MM PostList {order, posts}, like get_channel_posts /
         get_thread - the caller shapes it. MM bounds limit_before to 0-200 and
         limit_after to 1-200; those bounds are enforced server-side, not here.
+        Without `collapsed_threads` Mattermost returns replies too, whatever the
+        user's Collapsed Reply Threads setting.
         """
         params = {"limit_before": str(limit_before), "limit_after": str(limit_after)}
+        if collapsed_threads:
+            params["collapsedThreads"] = "true"
         async with self._client() as client:
             r = await client.get(
                 f"/users/{user_id}/channels/{channel_id}/posts/unread", params=params
