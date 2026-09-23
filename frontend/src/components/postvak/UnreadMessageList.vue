@@ -46,7 +46,6 @@ import {
   type CardActionRunner,
 } from '../../lib/cardActionBridge';
 import { postPermalink } from '../../lib/mmLinks';
-import { showStatusToast } from '../../lib/statusToast';
 import { formatRelative } from '../../lib/timeFormat';
 import {
   buildStream,
@@ -127,9 +126,6 @@ const sources = computed<StreamSource[]>(() => {
 const stream = computed(() => buildStream(sources.value));
 const items = computed(() => stream.value.flatMap((g) => g.items));
 const messages = computed<ThreadMessage[]>(() => items.value.map((i) => i.msg));
-const channelMessages = computed<ThreadMessage[]>(
-  () => channelPosts.data.value?.messages ?? [],
-);
 /** Mattermost's own answer to "is there anything before this window". */
 const canLoadEarlier = computed(
   () => window_.value.before < MAX_UNREAD_WINDOW && !!channelPosts.data.value?.has_earlier,
@@ -202,134 +198,67 @@ const markChannelRead = useMarkChannelRead();
 const markChannelReadAll = useMarkChannelReadAll();
 const markThreadRead = useMarkThreadRead();
 
-/** The post the channel cursor sat in front of before a call - what undo
- *  restores. */
-function channelPostAfter(cursorMs: number): string | null {
-  return channelMessages.value.find((m) => Date.parse(m.posted_at) > cursorMs)?.post_id ?? null;
-}
-
-/** One cursor write, with the undo that puts it back. Written as a list so a
- *  partial failure can be reported per ledger instead of as one verdict. */
+/** One cursor write. Written as a list so a partial failure can be reported
+ *  per ledger instead of as one verdict. */
 interface CursorWrite {
-  /** 'channel' or the thread id: what the toast names when this one fails. */
+  /** What the toast names when this one fails. */
   ledger: 'channel' | 'thread';
-  run: () => Promise<(() => Promise<unknown>) | null>;
+  run: () => Promise<unknown>;
 }
 
 function channelBoundedWrite(postId: string): CursorWrite {
   return {
     ledger: 'channel',
-    run: async () => {
-      const response = await markChannelRead.mutateAsync({
+    run: () =>
+      markChannelRead.mutateAsync({
         accountId: props.row.accountId,
         channelId: props.row.channel_id,
         postId,
-      });
-      const restore = channelPostAfter(response.previous_last_viewed_at);
-      if (!restore) return null;
-      return () =>
-        markChannelRead.mutateAsync({
-          accountId: props.row.accountId,
-          channelId: props.row.channel_id,
-          postId: restore,
-        });
-    },
+      }),
   };
 }
 
 function channelUnboundedWrite(): CursorWrite {
   return {
     ledger: 'channel',
-    run: async () => {
-      const response = await markChannelReadAll.mutateAsync({
+    run: () =>
+      markChannelReadAll.mutateAsync({
         accountId: props.row.accountId,
         channelId: props.row.channel_id,
-      });
-      const restore = channelPostAfter(response.previous_last_viewed_at);
-      if (!restore) return null;
-      return () =>
-        markChannelRead.mutateAsync({
-          accountId: props.row.accountId,
-          channelId: props.row.channel_id,
-          postId: restore,
-        });
-    },
+      }),
   };
 }
 
 function threadWrite(threadId: string, timestamp: number): CursorWrite {
   return {
     ledger: 'thread',
-    run: async () => {
-      const response = await markThreadRead.mutateAsync({
+    run: () =>
+      markThreadRead.mutateAsync({
         accountId: props.row.accountId,
         threadId,
         channelId: props.row.channel_id,
         timestamp,
-      });
-      return () =>
-        markThreadRead.mutateAsync({
-          accountId: props.row.accountId,
-          threadId,
-          channelId: props.row.channel_id,
-          timestamp: response.previous_last_viewed_at,
-        });
-    },
+      }),
   };
 }
 
-function subject(channel: boolean, threads: number, channelText: string): string {
-  const parts: string[] = [];
-  if (channel) parts.push(channelText);
-  if (threads > 0) parts.push(threadWord(threads));
-  return parts.join(' en ');
-}
-
-/** Several writes, one click: what succeeded is said, what failed is said too,
- *  and undo only offers back what really moved. */
-async function runWrites(writes: CursorWrite[], tail: string, channelText: string): Promise<void> {
-  if (!writes.length) return;
+/** Several writes, one click. Success needs no toast: the row itself shows
+ *  what moved. A failure is said, per ledger. There is deliberately no undo. */
+async function runWrites(writes: CursorWrite[]): Promise<void> {
   const results = await Promise.allSettled(writes.map((w) => w.run()));
-
-  const undos: (() => Promise<unknown>)[] = [];
-  let okChannel = false;
-  let okThreads = 0;
   let failChannel = false;
   let failThreads = 0;
   results.forEach((result, i) => {
-    const isChannel = writes[i]!.ledger === 'channel';
-    if (result.status === 'fulfilled') {
-      if (isChannel) okChannel = true;
-      else okThreads += 1;
-      if (result.value) undos.push(result.value);
-      return;
-    }
-    if (isChannel) failChannel = true;
+    if (result.status === 'fulfilled') return;
+    if (writes[i]!.ledger === 'channel') failChannel = true;
     else failThreads += 1;
   });
+  if (!failChannel && !failThreads) return;
 
-  const failed = subject(failChannel, failThreads, 'het kanaal');
-  if (!okChannel && !okThreads) {
-    toastBus.add({ message: `Bijwerken van ${failed} is mislukt.`, durationMs: 6000 });
-    return;
-  }
-
-  const ok = `${subject(okChannel, okThreads, channelText)} bijgewerkt.`;
-  const message = failed ? `${ok} Bijwerken van ${failed} is mislukt.${tail}` : `${ok}${tail}`;
-  if (!undos.length) {
-    toastBus.add({ message, durationMs: 4000 });
-    return;
-  }
-  showStatusToast({
-    message,
-    undo: () => {
-      void Promise.allSettled(undos.map((u) => u())).then((back) => {
-        if (back.some((r) => r.status === 'rejected')) {
-          toastBus.add({ message: 'Niet alles kon worden teruggezet.', durationMs: 6000 });
-        }
-      });
-    },
-  });
+  const parts: string[] = [];
+  if (failChannel) parts.push('het kanaal');
+  if (failThreads > 0) parts.push(threadWord(failThreads));
+  toastBus.add({ message: `Bijwerken van ${parts.join(' en ')} is mislukt.`, durationMs: 6000 });
 }
 
 /** The safe action. Every cursor bounded by what was seen in its own ledger,
@@ -355,9 +284,6 @@ async function markSeenRead(): Promise<void> {
   }
 
   const writes: CursorWrite[] = [];
-  let channelText = 'Kanaal';
-  /** The write stops at the end of the window, so the count cannot be given. */
-  let stoppedAtWindowEnd = false;
   if (current.channelPostId) {
     writes.push(channelBoundedWrite(current.channelPostId));
   } else if (current.channelAllSeen && full && current.channelNewestSeenId) {
@@ -366,27 +292,16 @@ async function markSeenRead(): Promise<void> {
     // message bounds the write instead: it goes back to being the first unread
     // one and everything behind it stays untouched.
     writes.push(channelBoundedWrite(current.channelNewestSeenId));
-    stoppedAtWindowEnd = true;
   } else if (current.channelAllSeen) {
     // Nothing unseen left to name, and a post id cannot bound a cursor past the
     // last post. This is the re-verified everything-seen caller `read-all`
     // documents: unbounded, but only after the refetch above proved there is
     // nothing to swallow, and only on a window that reaches the channel's end.
     writes.push(channelUnboundedWrite());
-    channelText = 'Kanaal tot en met het laatste bericht';
   }
   for (const t of current.threads) writes.push(threadWrite(t.threadId, t.timestampMs));
 
-  // Nothing behind the window has been counted, so a number there would be a
-  // promise the write does not keep.
-  const left = current.unseenCount;
-  const tail = stoppedAtWindowEnd
-    ? ' De berichten na dit venster blijven ongelezen.'
-    : left > 0
-      ? ` ${left} ongelezen ${left === 1 ? 'bericht' : 'berichten'} blijven staan.`
-      : '';
-
-  await runWrites(writes, tail, channelText);
+  await runWrites(writes);
 }
 
 function authorName(m: ThreadMessage): string {
@@ -715,7 +630,7 @@ const replyTarget = computed(() => {
         <Hint
           :active="!!doneHintActive"
           text="Tot hier gelezen"
-          :supporting-text="`Dit verplaatst je leescursor in Mattermost naar het nieuwste bericht dat je echt hebt gezien - in het kanaal en in elk draadje apart.\nMattermost kent geen leesstatus per bericht, maar één cursor per kanaal en per draadje: alles waar je niet langs bent gescrold blijft ongelezen. Daarom heet de knop 'tot hier', niet 'gelezen'.`"
+          :supporting-text="`Zet de berichten waar je langs bent gescrold in Mattermost op gelezen.\nWat je nog niet hebt gezien, blijft ongelezen.`"
           placement="top"
           @close="emit('doneHintClose', $event)"
         >

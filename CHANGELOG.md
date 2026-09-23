@@ -21,6 +21,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   that message.
 - Fixed: in dark mode a team logo with dark lines vanished into its dark
   avatar circle. Avatars now keep their light-mode circle in both themes.
+- "Tot hier gelezen" no longer shows a toast with an undo that suggested the
+  read state could be put back; only a failure is reported. Its tour step now
+  says plainly what it does.
 
 ### Uitgaande post
 

@@ -15,7 +15,6 @@ const {
   removeReaction,
   addCardReaction,
   removeCardReaction,
-  showStatusToast,
 } = vi.hoisted(() => ({
   useUnreadChannelPosts: vi.fn(),
   useUnreadThreadPosts: vi.fn(),
@@ -26,7 +25,6 @@ const {
   removeReaction: vi.fn(),
   addCardReaction: vi.fn(),
   removeCardReaction: vi.fn(),
-  showStatusToast: vi.fn(),
 }));
 
 vi.mock('../../api/unread', () => ({
@@ -84,7 +82,7 @@ vi.mock('../composer/replyTarget', async (importOriginal) => {
   return { ...actual, postReplyTarget: vi.fn(actual.postReplyTarget) };
 });
 
-vi.mock('../../lib/statusToast', () => ({ showStatusToast, STATUS_UNDO_WINDOW_MS: 5_000 }));
+vi.mock('../../lib/statusToast', () => ({ showStatusToast: vi.fn(), STATUS_UNDO_WINDOW_MS: 5_000 }));
 vi.mock('../toast', () => ({ toastBus: { add: vi.fn() } }));
 
 import { toastBus } from '../toast';
@@ -287,7 +285,6 @@ beforeEach(() => {
   removeReaction.mockReset();
   addCardReaction.mockReset();
   removeCardReaction.mockReset();
-  showStatusToast.mockReset();
   vi.mocked(toastBus.add).mockReset();
   vi.mocked(postReplyTarget).mockClear();
   markChannel.mockResolvedValue({ channel_id: 'c1', previous_last_viewed_at: 0 });
@@ -661,7 +658,7 @@ describe('UnreadMessageList', () => {
     );
   });
 
-  it('says what moved and what did not when one cursor fails', async () => {
+  it('names only the ledger whose cursor failed', async () => {
     const row = interleavedRow();
     markThread.mockRejectedValue(new Error('502'));
     const wrapper = mount(UnreadMessageList, { props: { row } });
@@ -670,74 +667,38 @@ describe('UnreadMessageList', () => {
     await wrapper.find('[data-testid="done-here"]').trigger('click');
     await flushPromises();
 
-    // Honest per ledger: the channel moved, the threads did not, and the toast
-    // says both rather than reporting one verdict for four writes.
-    const message_ = showStatusToast.mock.calls[0]![0].message as string;
-    expect(message_).toContain('Kanaal bijgewerkt');
-    expect(message_).toContain('Bijwerken van 2 draadjes is mislukt');
-  });
-
-  it('offers no undo at all when every cursor failed', async () => {
-    markChannel.mockRejectedValue(new Error('502'));
-    mockChannel(channelData());
-    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
-
-    await scrollPast('p2');
-    await wrapper.find('[data-testid="done-here"]').trigger('click');
-    await flushPromises();
-
-    expect(showStatusToast).not.toHaveBeenCalled();
+    // The channel moved and is not mentioned; the threads did not.
+    expect(vi.mocked(toastBus.add)).toHaveBeenCalledTimes(1);
     expect(vi.mocked(toastBus.add).mock.calls[0]![0].message).toBe(
-      'Bijwerken van het kanaal is mislukt.',
+      'Bijwerken van 2 draadjes is mislukt.',
     );
   });
 
-  it('undoes only the cursors that really moved', async () => {
+  // Nothing to undo is offered: the row itself shows what moved.
+  it('shows no toast when every cursor moved', async () => {
     const row = interleavedRow();
-    markChannel.mockResolvedValue({
-      channel_id: 'c1',
-      post_id: 'p3',
-      previous_last_viewed_at: Date.parse(message('p1', 40).posted_at) + 1,
-    });
-    markThread.mockImplementation(async (vars: { threadId: string }) => {
-      if (vars.threadId === 'tb') throw new Error('502');
-      return { previous_last_viewed_at: 4_000 };
-    });
     const wrapper = mount(UnreadMessageList, { props: { row } });
 
     for (const id of ['p1', 'p2', 'a1', 'b1']) await scrollPast(id);
     await wrapper.find('[data-testid="done-here"]').trigger('click');
     await flushPromises();
 
-    markChannel.mockClear();
-    markThread.mockClear();
-    showStatusToast.mock.calls[0]![0].undo();
-    await flushPromises();
-
-    expect(markChannel.mock.calls[0]![0].postId).toBe('p2');
-    expect(markThread).toHaveBeenCalledTimes(1);
-    expect(markThread.mock.calls[0]![0]).toMatchObject({ threadId: 'ta', timestamp: 4_000 });
+    expect(markChannel).toHaveBeenCalledTimes(1);
+    expect(markThread).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(toastBus.add)).not.toHaveBeenCalled();
   });
 
-  it('says so when putting a cursor back fails', async () => {
+  it('says so when every cursor failed', async () => {
+    markChannel.mockRejectedValue(new Error('502'));
     mockChannel(channelData());
-    markChannel.mockResolvedValue({
-      channel_id: 'c1',
-      post_id: 'p2',
-      previous_last_viewed_at: Date.parse(message('p1', 40).posted_at) + 1,
-    });
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
     await scrollPast('p2');
     await wrapper.find('[data-testid="done-here"]').trigger('click');
     await flushPromises();
 
-    markChannel.mockRejectedValue(new Error('502'));
-    showStatusToast.mock.calls[0]![0].undo();
-    await flushPromises();
-
-    expect(vi.mocked(toastBus.add).mock.calls.at(-1)![0].message).toBe(
-      'Niet alles kon worden teruggezet.',
+    expect(vi.mocked(toastBus.add).mock.calls[0]![0].message).toBe(
+      'Bijwerken van het kanaal is mislukt.',
     );
   });
 
@@ -809,8 +770,6 @@ describe('UnreadMessageList', () => {
     // one again, and everything behind it stays unread.
     expect(markChannel).toHaveBeenCalledTimes(1);
     expect(markChannel.mock.calls[0]![0].postId).toBe('w30');
-    // And the toast does not claim the channel is caught up.
-    expect(showStatusToast.mock.calls[0]![0].message).toContain('blijven ongelezen');
   });
 
   it('does not read a failed re-fetch as proof that nothing is left', async () => {
@@ -828,25 +787,6 @@ describe('UnreadMessageList', () => {
     expect(refetch).toHaveBeenCalledTimes(1);
     expect(markChannelReadAll).not.toHaveBeenCalled();
     expect(markChannel.mock.calls[0]![0].postId).toBe('p4');
-  });
-
-  it('offers undo on the everything-seen read-all, like the bounded write', async () => {
-    const data = channelData();
-    markChannelReadAll.mockResolvedValue({
-      channel_id: 'c1',
-      previous_last_viewed_at: Date.parse(data.value.messages[0]!.posted_at) + 1,
-    });
-    mockChannel(data, vi.fn(async () => ({ isError: false, data: data.value })));
-    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
-
-    for (const id of ['p1', 'p2', 'p3', 'p4']) await scrollPast(id);
-    await wrapper.find('[data-testid="done-here"]').trigger('click');
-    await flushPromises();
-
-    expect(showStatusToast).toHaveBeenCalledTimes(1);
-    showStatusToast.mock.calls[0]![0].undo();
-    await flushPromises();
-    expect(markChannel.mock.calls[0]![0].postId).toBe('p2');
   });
 
   it('names the messages it leaves behind, without a dialog', async () => {
@@ -870,29 +810,6 @@ describe('UnreadMessageList', () => {
     for (const id of ['p1', 'p2', 'p3', 'p4']) await scrollPast(id);
 
     expect(wrapper.find('[data-testid="done-here"]').attributes('text')).toBe('Tot hier gelezen');
-  });
-
-  it('offers undo that restores the cursor the endpoint reported', async () => {
-    const data = channelData();
-    markChannel.mockResolvedValue({
-      channel_id: 'c1',
-      post_id: 'p3',
-      // The cursor sat before p2: undo makes p2 the first unread one again.
-      previous_last_viewed_at: Date.parse(data.value.messages[0]!.posted_at) + 1,
-    });
-    mockChannel(data);
-    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
-
-    await scrollPast('p1');
-    await scrollPast('p2');
-    await wrapper.find('[data-testid="done-here"]').trigger('click');
-    await flushPromises();
-
-    expect(showStatusToast).toHaveBeenCalledTimes(1);
-    markChannel.mockClear();
-    showStatusToast.mock.calls[0]![0].undo();
-    await flushPromises();
-    expect(markChannel.mock.calls[0]![0].postId).toBe('p2');
   });
 
   /** A full page of unread, and read history behind it. */

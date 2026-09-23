@@ -590,7 +590,7 @@ test('a channel read to the bottom clears, instead of coming back on the next po
   // never the bounded write - which has no post left to name here.
   await expect.poll(() => readAllBody).toEqual({ account_id: accountId });
   expect(readCalled).toBe(false);
-  await expect(page.getByText('Kanaal tot en met het laatste bericht bijgewerkt.')).toBeVisible();
+  await expect(page.getByText(/bijgewerkt/)).toHaveCount(0);
 });
 
 test('rows on one page join the shared arrow-key navigation model', async ({ page }) => {
