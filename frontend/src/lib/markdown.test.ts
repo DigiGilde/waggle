@@ -218,3 +218,35 @@ describe('renderSafeMarkdown', () => {
     },
   );
 });
+
+describe('renderSafeMarkdown - message attachments', () => {
+  const box = (color: string) =>
+    `<div class="mm-attachment" data-mm-color="${color}">\n\n**Titel**\n\ntekst\n\n</div>`;
+
+  it('renders the markdown inside the box and colours its bar', () => {
+    const doc = new DOMParser().parseFromString(renderSafeMarkdown(box('#1F6FB2')), 'text/html');
+    const div = doc.querySelector('div.mm-attachment') as HTMLElement;
+    expect(div).not.toBeNull();
+    expect(div.querySelector('strong')?.textContent).toBe('Titel');
+    expect(div.style.getPropertyValue('--mm-attachment-color')).toBe('#1F6FB2');
+  });
+
+  it.each(['red', '#12345', 'url(x)', '#abc;background:url(x)'])('drops the colour %s', (color) => {
+    const html = renderSafeMarkdown(box(color));
+    expect(html).toContain('class="mm-attachment"');
+    expect(html).not.toContain('data-mm-color');
+    expect(html).not.toContain('style=');
+  });
+
+  it('keeps a valid colour but no handler smuggled in next to it', () => {
+    const html = renderSafeMarkdown(box('#abc" onclick="x'));
+    expect(html).toContain('--mm-attachment-color: #abc');
+    expect(html).not.toContain('onclick');
+  });
+
+  it('lets no other style or class through on a div', () => {
+    const html = renderSafeMarkdown('<div class="evil" style="position:fixed">x</div>');
+    expect(html).not.toContain('style=');
+    expect(html).not.toContain('evil');
+  });
+});

@@ -15,17 +15,26 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     node.setAttribute('target', '_blank');
     node.setAttribute('rel', 'noopener noreferrer');
   }
+  // The only inline style DOMPurify lets through, from a hex code checked below.
+  const color = node.getAttribute('data-mm-color');
+  if (node.tagName === 'DIV' && color && MM_COLOR_RE.test(color)) {
+    (node as HTMLElement).style.setProperty('--mm-attachment-color', color);
+  }
 });
 
 // XSS gate: keep class/data-mm-user ONLY for the exact values the mention/emoji
 // passes inject; any other class=/data-* in a message is still stripped.
 const MM_USER_RE = /^[a-z0-9._-]{1,64}$/;
-const MM_CLASS = new Set(['mm-mention', 'mm-mention mm-special', 'custom-emoji']);
+const MM_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const MM_CLASS = new Set(['mm-mention', 'mm-mention mm-special', 'custom-emoji', 'mm-attachment']);
 DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
   if (data.attrName === 'class' && MM_CLASS.has(data.attrValue)) {
     data.forceKeepAttr = true;
   } else if (data.attrName === 'data-mm-user' && MM_USER_RE.test(data.attrValue)) {
     data.forceKeepAttr = true;
+  } else if (data.attrName === 'data-mm-color') {
+    // data-* survives by default, so an unchecked colour has to go explicitly.
+    data.keepAttr = MM_COLOR_RE.test(data.attrValue);
   } else if (
     data.attrName === 'src' &&
     (!data.attrValue.startsWith('/api/mm/emoji/') || data.attrValue.includes('..'))
@@ -165,6 +174,8 @@ export function renderSafeMarkdown(
       'span', 'button',
       // custom emoji images (src gated to the proxy by the hook above)
       'img',
+      // Mattermost message attachments: <div class="mm-attachment" data-mm-color>
+      'div',
     ],
     ALLOWED_ATTR: ['href', 'target', 'rel', 'type', 'checked', 'disabled', 'src', 'alt'],
   });

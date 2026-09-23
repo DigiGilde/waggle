@@ -25,6 +25,7 @@ from ..integrations.mattermost import (
     MattermostClient,
     classify_kind,
     post_metadata,
+    post_text,
     user_avatar_version,
     user_display_name,
 )
@@ -169,7 +170,7 @@ def shape_messages(
                     "author_username": as_str(mm_user.get("username")) if mm_user else "",
                     "author_display_name": user_display_name(mm_user),
                     "author_avatar_version": user_avatar_version(mm_user),
-                    "message": as_str(p.get("message")),
+                    "message": post_text(p),
                     "posted_at": posted_iso,
                     "is_root": pid == root_post_id,
                     "is_saved": pid == saved_post_id,

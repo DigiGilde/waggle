@@ -920,13 +920,30 @@ def _parse_unread_post_id(post_id: str) -> tuple[str, int] | None:
 # mock had none to catch it with.
 _UNREAD_FILES: dict[int, dict[str, Any]] = {2: _IMAGE_FILE, 3: _PDF_FILE}
 
+# A bot post with an empty message and everything in a message attachment, the
+# shape Bouwmeester's parliamentary alerts take.
+_BOT_ATTACHMENT_POS = 4
+_BOT_ATTACHMENT = {
+    "fallback": "Verslag: rondetafelgesprek over digitale inclusie",
+    "color": "#1F6FB2",
+    "pretext": "**VERSLAG VAN EEN HOORZITTING / RONDETAFELGESPREK** · 11 juni",
+    "title": ":memo: Verslag van een rondetafelgesprek over digitale inclusie",
+    "title_link": "https://example.org/verslag",
+    "text": (
+        "Tag-extractie mislukt\n\n"
+        "[Openen](https://example.org/verslag) · [Brondocument](https://example.org/bron)"
+    ),
+    "fields": [{"short": False, "title": "Gevonden op", "value": "wallet"}],
+    "footer": "Verslag van een hoorzitting / rondetafelgesprek · 23 september · via tkconv",
+}
+
 
 def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, Any]:
     """One synthetic post at `pos` steps from the channel's read cursor:
     negative is already-read context, positive is still unread."""
     post_id = _unread_post_id(channel_id, pos)
     state = "nog niet gelezen" if pos > 0 else "al gelezen"
-    return {
+    post: dict[str, Any] = {
         "id": post_id,
         "channel_id": channel_id,
         "user_id": _PEOPLE[abs(pos) % len(_PEOPLE)].id,
@@ -936,6 +953,10 @@ def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, An
         "metadata": _metadata(post_id, create_at, _UNREAD_FILES.get(pos), ()),
         "reply_count": 0,
     }
+    if pos == _BOT_ATTACHMENT_POS:
+        post["message"] = ""
+        post["props"] = {"attachments": [_BOT_ATTACHMENT]}
+    return post
 
 
 # Deep enough that "Toon eerdere berichten" appears and can page more than

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from time import time
@@ -463,7 +464,7 @@ class MattermostClient:
                     id=p["id"],
                     channel_id=p["channel_id"],
                     user_id=p["user_id"],
-                    message=p.get("message", ""),
+                    message=post_text(p),
                     create_at_ms=p.get("create_at", 0),
                     root_id=p.get("root_id") or None,
                     files=_extract_files(p),
@@ -1405,6 +1406,58 @@ def post_metadata(post: dict[str, Any]) -> dict[str, Any]:
     """Return a post's `metadata` object, or `{}` when MM sent a non-object."""
     meta = post.get("metadata")
     return meta if isinstance(meta, dict) else {}
+
+
+def post_text(post: dict[str, Any]) -> str:
+    """The post's `message` plus its `props.attachments` as markdown.
+
+    Bots and integrations often send an empty `message` and put everything in
+    Slack-style message attachments, which would otherwise render as nothing.
+    """
+    parts = [as_str(post.get("message"))]
+    props = post.get("props")
+    attachments = props.get("attachments") if isinstance(props, dict) else None
+    if isinstance(attachments, list):
+        parts.extend(_attachment_markdown(a) for a in attachments if isinstance(a, dict))
+    return "\n\n".join(p for p in parts if p.strip())
+
+
+_HEX_COLOR_RE = re.compile(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")
+
+
+def _attachment_markdown(att: dict[str, Any]) -> str:
+    body: list[str] = []
+    author = as_str(att.get("author_name")).strip()
+    if author:
+        body.append(author)
+    title = as_str(att.get("title")).strip()
+    if title:
+        link = as_str(att.get("title_link")).strip()
+        body.append(f"**[{title}](<{link}>)**" if link else f"**{title}**")
+    text = as_str(att.get("text")).strip()
+    if text:
+        body.append(text)
+    fields = att.get("fields")
+    for f in fields if isinstance(fields, list) else []:
+        if not isinstance(f, dict):
+            continue
+        name = as_str(f.get("title")).strip()
+        value = f.get("value")
+        value = str(value).strip() if isinstance(value, (str, int, float)) else ""
+        if name or value:
+            body.append("\n".join(x for x in (f"**{name}**" if name else "", value) if x))
+    footer = as_str(att.get("footer")).strip()
+    if footer:
+        body.append(footer)
+    if not body:
+        body.append(as_str(att.get("fallback")).strip())
+    inner = "\n\n".join(b for b in body if b)
+    if inner:
+        color = as_str(att.get("color")).strip()
+        attr = f' data-mm-color="{color}"' if _HEX_COLOR_RE.fullmatch(color) else ""
+        # The blank lines matter: without them the markdown inside stays raw HTML.
+        inner = f'<div class="mm-attachment"{attr}>\n\n{inner}\n\n</div>'
+    return "\n\n".join(b for b in [as_str(att.get("pretext")).strip(), inner] if b)
 
 
 def _extract_files(post: dict[str, Any]) -> list[MMFile]:

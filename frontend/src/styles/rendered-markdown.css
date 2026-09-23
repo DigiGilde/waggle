@@ -114,6 +114,18 @@
   color: var(--semantics-content-secondary-color);
 }
 
+/* A bot's message attachment. Unlike a quote the text keeps the content colour;
+   only the bar carries the colour the bot sent (set by markdown.ts). */
+.wg-prose .mm-attachment {
+  border-left: 3px solid var(--mm-attachment-color, var(--semantics-dividers-color));
+  padding-left: var(--primitives-space-12);
+  margin: 0 0 var(--wg-prose-gap);
+}
+
+.wg-prose .mm-attachment > :last-child {
+  margin-bottom: 0;
+}
+
 .wg-prose img {
   max-width: 100%;
   height: auto;

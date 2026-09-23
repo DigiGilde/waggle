@@ -25,6 +25,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   card for its thread - "Opnieuw verzenden" sends it again unchanged, and
   "Verwijderen" lets it go. Before, a Postvak reply had no action at all.
 
+### Messages
+
+- Fixed: bot posts that carry their content in message attachments (title,
+  text, fields, footer) showed up empty. Waggle now renders those attachments
+  below the message text, with a bar in the colour the bot sent.
+
 ## [v2026.9.21.1]
 
 ### Postvak
