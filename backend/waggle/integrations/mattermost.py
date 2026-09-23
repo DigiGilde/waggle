@@ -27,9 +27,12 @@ from time import time
 from typing import Any, cast
 
 import httpx
+import structlog
 
 from ..coercion import as_str
 from ..config import MAX_FILE_REFS
+
+log = structlog.get_logger(__name__)
 
 
 class MattermostError(Exception):
@@ -1074,24 +1077,38 @@ class MattermostClient:
         seen: set[str] = set()
         async with self._client() as client:
             for page in range(_MEMBERSHIP_MAX_PAGES):
-                r = await client.get(
-                    "/users/me/channel_members",
-                    params={"page": str(page), "per_page": str(_MEMBERSHIP_PAGE)},
-                )
-                if r.status_code == 401:
-                    raise MattermostTokenInvalidError("unauthorized")
-                if r.status_code >= 400:
-                    raise MattermostError(
-                        f"channel memberships failed: HTTP {r.status_code}",
-                        status_code=r.status_code,
-                    )
-                raw = r.json() or []
-                rows = raw if isinstance(raw, list) else []
+                rows = await self._membership_page(client, page)
                 before = len(seen)
                 out.extend(self._parse_memberships(rows, seen))
                 if len(rows) < _MEMBERSHIP_PAGE or len(seen) == before:
                     break
+            else:
+                # Only a page past the cap can tell a truncated walk from one
+                # that ended exactly on it; its rows stay out.
+                beyond = await self._membership_page(client, _MEMBERSHIP_MAX_PAGES)
+                if any(True for _ in self._parse_memberships(beyond, seen)):
+                    log.warning(
+                        "mm_memberships_truncated",
+                        pages=_MEMBERSHIP_MAX_PAGES,
+                        memberships=len(out),
+                    )
         return out
+
+    @staticmethod
+    async def _membership_page(client: httpx.AsyncClient, page: int) -> list[Any]:
+        r = await client.get(
+            "/users/me/channel_members",
+            params={"page": str(page), "per_page": str(_MEMBERSHIP_PAGE)},
+        )
+        if r.status_code == 401:
+            raise MattermostTokenInvalidError("unauthorized")
+        if r.status_code >= 400:
+            raise MattermostError(
+                f"channel memberships failed: HTTP {r.status_code}",
+                status_code=r.status_code,
+            )
+        raw = r.json() or []
+        return raw if isinstance(raw, list) else []
 
     @staticmethod
     def _parse_memberships(rows: list[Any], seen: set[str]) -> Iterator[MMChannelMembership]:

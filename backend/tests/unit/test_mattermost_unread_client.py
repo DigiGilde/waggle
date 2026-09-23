@@ -11,7 +11,9 @@ import json
 
 import httpx
 import pytest
+from structlog.testing import CapturingLogger
 
+from waggle.integrations import mattermost
 from waggle.integrations.mattermost import (
     MattermostClient,
     MattermostError,
@@ -157,10 +159,18 @@ async def test_list_my_channel_memberships_stops_when_paging_is_ignored() -> Non
     assert calls <= 3
 
 
+def _capture_log(monkeypatch) -> CapturingLogger:
+    cap = CapturingLogger()
+    monkeypatch.setattr(mattermost, "log", cap)
+    return cap
+
+
 @pytest.mark.asyncio
-async def test_list_my_channel_memberships_stops_at_the_page_cap() -> None:
+async def test_list_my_channel_memberships_stops_at_the_page_cap(monkeypatch) -> None:
     """A server that keeps serving full pages of fresh rows must not be able to
-    hold the poll open indefinitely."""
+    hold the poll open indefinitely - and the memberships it drops must not
+    vanish without a trace."""
+    cap = _capture_log(monkeypatch)
     calls = 0
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -171,8 +181,50 @@ async def test_list_my_channel_memberships_stops_at_the_page_cap() -> None:
 
     members = await _make_client(handler).list_my_channel_memberships()
 
-    assert calls == 50
+    # 50 pages walked, plus the one past the cap that proves there is more.
+    assert calls == 51
     assert len(members) == 50 * 200
+    [call] = cap.calls
+    assert call.method_name == "warning"
+    assert call.args == ("mm_memberships_truncated",)
+    assert call.kwargs == {"pages": 50, "memberships": 50 * 200}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "beyond",
+    [[], [{"channel_id": "p0c0"}]],
+    ids=["nothing past the cap", "only repeats past the cap"],
+)
+async def test_list_my_channel_memberships_ending_exactly_on_the_cap_is_silent(
+    monkeypatch, beyond
+) -> None:
+    cap = _capture_log(monkeypatch)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        page = int(request.url.params["page"])
+        if page >= 50:
+            return httpx.Response(200, json=beyond)
+        return httpx.Response(200, json=[{"channel_id": f"p{page}c{i}"} for i in range(200)])
+
+    members = await _make_client(handler).list_my_channel_memberships()
+
+    assert len(members) == 50 * 200
+    assert cap.calls == []
+
+
+@pytest.mark.asyncio
+async def test_list_my_channel_memberships_warns_only_on_the_cap(monkeypatch) -> None:
+    cap = _capture_log(monkeypatch)
+    rows = [{"channel_id": f"c{i}"} for i in range(250)]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        start = int(request.url.params["page"]) * 200
+        return httpx.Response(200, json=rows[start : start + 200])
+
+    await _make_client(handler).list_my_channel_memberships()
+
+    assert cap.calls == []
 
 
 @pytest.mark.asyncio
