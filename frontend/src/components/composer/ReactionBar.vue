@@ -158,7 +158,7 @@ function handleToggle(emoji: string) {
   const onError = () => {
     apply(emoji, !willBeMine);
     announcement.value = `Reactie ${emoji} is mislukt`;
-    toastBus.add({ message: `Reageren met ${emoji} is mislukt.`, durationMs: 4000 });
+    toastBus.add({ message: `Reageren met ${emoji} is mislukt.` });
   };
 
   const target = props.target;

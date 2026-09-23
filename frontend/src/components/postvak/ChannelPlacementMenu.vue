@@ -39,7 +39,7 @@ function vars() {
 }
 
 function fail(what: string): void {
-  toastBus.add({ message: `${what} is mislukt.`, durationMs: 6000 });
+  toastBus.add({ message: `${what} is mislukt.` });
 }
 
 /** Put the row back exactly as it stood: an override goes back as an override,

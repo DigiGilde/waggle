@@ -29,6 +29,7 @@ import '@nldd/design-system/keyboard-shortcut';
 import '@nldd/design-system/list';
 import '@nldd/design-system/menu';
 import '@nldd/design-system/modal-dialog';
+import '@nldd/design-system/notification';
 import '@nldd/design-system/page';
 import '@nldd/design-system/password-field';
 import '@nldd/design-system/popover';

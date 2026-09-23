@@ -148,8 +148,7 @@ function discardRow(r: DraftRow): void {
     onError: () => {
       toastBus.add({
         message: 'Weggooien mislukt. Probeer het opnieuw.',
-        variant: 'error',
-        durationMs: 8000,
+        variant: 'critical',
       });
     },
   });

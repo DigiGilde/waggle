@@ -11,7 +11,6 @@ import BackendStatusBanner from './components/BackendStatusBanner.vue';
 import ComposeOverlay from './components/composer/ComposeOverlay.vue';
 import ShortcutHelp from './components/ShortcutHelp.vue';
 import MmStatusBanner from './components/MmStatusBanner.vue';
-import ToastContainer from './components/toast/ToastContainer.vue';
 
 // Sync theme from server settings to local state on first load.
 const settings = useSettings();
@@ -62,7 +61,6 @@ onUnmounted(() => {
     @close="closeComposer"
   />
   <ShortcutHelp />
-  <ToastContainer />
   <!-- aria-live region for DnD announcements (card move, drag drop). -->
   <div
     id="waggle-live"

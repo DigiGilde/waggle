@@ -16,14 +16,12 @@ export function useResendPost() {
         toastBus.add({
           message: 'Het bericht wordt opnieuw verzonden.',
           variant: 'success',
-          durationMs: 6000,
         });
       },
       onError: (err) => {
         toastBus.add({
           message: err.message || 'Opnieuw verzenden is mislukt. Probeer het nog eens.',
-          variant: 'error',
-          durationMs: 8000,
+          variant: 'critical',
         });
       },
     });

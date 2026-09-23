@@ -364,7 +364,7 @@ via the Keycloak admin console on `:8082/admin` (admin/admin).
 
 ```
 frontend/src/
-├── App.vue                  # Mounts RouterView + ToastContainer + MmStatusBanner
+├── App.vue                  # Mounts RouterView + MmStatusBanner
 ├── routes/                  # Top-level pages (Focus, ReadingList, Settings, Login)
 ├── components/
 │   ├── MmStatusBanner.vue   # App-wide token-status warning on Focus + ReadingList
@@ -375,7 +375,7 @@ frontend/src/
 │   ├── focus/               # Focus-view-specific parts
 │   ├── scheduling/          # SchedulePopover, QueuedSection, ScheduledStripModal
 │   ├── sections/            # SortableSection, ProblemsSection
-│   ├── toast/               # Toast, ToastContainer, useToast
+│   ├── toast/               # useToast (raises nldd-notification)
 │   ├── topnav/              # TopNav
 │   ├── settings/            # AccountPanel, SyncPanel, PreferencesPanel, ExportPanel, ImportPanel, RecoveryKeyModal
 │   └── nldd/                # Shared NLDD wrappers

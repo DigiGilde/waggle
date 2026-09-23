@@ -83,6 +83,7 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     const timeoutId = window.setTimeout(() => {
       pending.delete(key);
       detachBeforeUnloadIfIdle();
+      toastBus.remove(`${toastIdPrefix}-${key}`);
       fire().catch(onError);
     }, windowMs);
 
@@ -94,7 +95,6 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
       id: `${toastIdPrefix}-${key}`,
       message,
       actionLabel,
-      durationMs: windowMs,
       onAction: () => {
         if (cancel(key)) onCancel();
       },

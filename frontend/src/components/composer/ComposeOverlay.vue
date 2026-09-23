@@ -538,15 +538,14 @@ function handleSend() {
         pendingPostId: ctx.attempt,
       });
       finishAttempt(ctx);
-      toastBus.add({ message: 'Bericht verzonden.', variant: 'success', durationMs: 4000 });
+      toastBus.add({ message: 'Bericht verzonden.', variant: 'success' });
     },
     onCancel: () => releaseAttempt(ctx),
     onError: () => {
       releaseAttempt(ctx);
       toastBus.add({
         message: 'Verzenden mislukt. Je concept staat onder Concepten; probeer het opnieuw.',
-        variant: 'error',
-        durationMs: 8000,
+        variant: 'critical',
       });
     },
   });
@@ -588,7 +587,7 @@ function handleSchedule(args: { iso: string }) {
         // Scheduling consumes the draft, like send does - otherwise it lingers
         // under Concepten next to the scheduled copy.
         finishAttempt(ctx);
-        toastBus.add({ message: 'Bericht ingepland.', variant: 'success', durationMs: 4000 });
+        toastBus.add({ message: 'Bericht ingepland.', variant: 'success' });
         if (gen === session) {
           resetLocal();
           close();
@@ -601,8 +600,7 @@ function handleSchedule(args: { iso: string }) {
         } else {
           toastBus.add({
             message: 'Inplannen mislukt. Het concept staat onder Concepten.',
-            variant: 'error',
-            durationMs: 8000,
+            variant: 'critical',
           });
         }
       },

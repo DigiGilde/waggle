@@ -6,6 +6,19 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+<!-- release: hold -->
+
+### Notifications
+
+- Notifications are now NLDD's `nldd-notification`: top right, stacked as a
+  deck, and 5 seconds for every message. Undo on sending and on throwing
+  away a draft follows that, 5 seconds instead of 10. A failure stays until
+  you close it.
+
+### Under the hood
+
+- NLDD design system 0.8.90 -> 0.8.92.
+
 ## [v2026.9.25]
 
 ### Postvak & Meelezen

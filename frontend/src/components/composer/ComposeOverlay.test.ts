@@ -305,7 +305,7 @@ describe('ComposeOverlay', () => {
     expect(draftCreates().length).toBe(createsBefore);
     expect(isDraftPending('nmd-1')).toBe(false);
     expect(toastBus.add).toHaveBeenCalledWith(
-      expect.objectContaining({ variant: 'error', message: expect.stringMatching(/mislukt/i) }),
+      expect.objectContaining({ variant: 'critical', message: expect.stringMatching(/mislukt/i) }),
     );
   });
 

@@ -12,13 +12,12 @@ export function useDismissStoppedPost() {
   function dismiss(post: ScheduledPost): void {
     mutation.mutate(post.id, {
       onSuccess: () => {
-        toastBus.add({ message: 'Het bericht is verwijderd.', variant: 'success', durationMs: 4000 });
+        toastBus.add({ message: 'Het bericht is verwijderd.', variant: 'success' });
       },
       onError: (err) => {
         toastBus.add({
           message: err.message || 'Verwijderen is mislukt. Probeer het opnieuw.',
-          variant: 'error',
-          durationMs: 8000,
+          variant: 'critical',
         });
       },
     });

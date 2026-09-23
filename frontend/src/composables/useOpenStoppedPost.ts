@@ -77,8 +77,7 @@ export function useOpenStoppedPost(openCard: (cardId: string) => void) {
     } catch (err) {
       toastBus.add({
         message: (err as Error).message || 'Openen is mislukt. Probeer het opnieuw.',
-        variant: 'error',
-        durationMs: 8000,
+        variant: 'critical',
       });
     } finally {
       setPending(post.id, false);

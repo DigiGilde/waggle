@@ -67,9 +67,9 @@ async function run(key: string): Promise<void> {
     const lead = result.created
       ? `Bericht staat ${choice.where}.`
       : `Dit bericht had al een kaart. Die staat nu ${choice.where}.`;
-    toastBus.add({ message: lead, durationMs: 6000 });
+    toastBus.add({ message: lead });
   } catch {
-    toastBus.add({ message: 'Op een lijst zetten is mislukt.', durationMs: 6000 });
+    toastBus.add({ message: 'Op een lijst zetten is mislukt.' });
   }
 }
 
@@ -90,9 +90,9 @@ async function runBubbleUp(iso: string): Promise<void> {
     const lead = result.created
       ? `Bericht komt terug bij Doe nu op ${when}.`
       : `Dit bericht had al een kaart. Die komt terug bij Doe nu op ${when}.`;
-    toastBus.add({ message: lead, durationMs: 6000 });
+    toastBus.add({ message: lead });
   } catch {
-    toastBus.add({ message: 'Op een lijst zetten is mislukt.', durationMs: 6000 });
+    toastBus.add({ message: 'Op een lijst zetten is mislukt.' });
   }
 }
 

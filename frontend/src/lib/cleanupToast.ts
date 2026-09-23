@@ -26,12 +26,10 @@ export function scheduleCleanupToast({ card, message, cancel }: ScheduleArgs): v
         if (err instanceof ApiError && err.status === 410) {
           toastBus.add({
             message: 'Te laat - opruimen al gestart',
-            durationMs: 3_000,
           });
         } else {
           toastBus.add({
             message: 'Ongedaan maken mislukt',
-            durationMs: 4_000,
           });
         }
       });

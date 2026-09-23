@@ -6,10 +6,12 @@
  * bring the files with it. Delaying the request instead means an undo has
  * nothing to restore.
  */
+import { TOAST_DURATION_MS } from '../components/toast';
+
 import { createDelayedRunner } from './delayedAction';
 import { markDraftDiscarding, unmarkDraftDiscarding } from './pendingDrafts';
 
-export const DISCARD_UNDO_WINDOW_MS = 10_000;
+export const DISCARD_UNDO_WINDOW_MS = TOAST_DURATION_MS;
 
 /** One key space across surfaces, so the reply bar, the list row and the
  * composer all recognise the same pending discard. */

@@ -116,7 +116,7 @@ describe('useOpenStoppedPost', () => {
     expect(openCard).not.toHaveBeenCalled();
     expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Dit kanaal is niet gevonden.',
-      variant: 'error',
+      variant: 'critical',
     }));
   });
 

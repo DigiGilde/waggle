@@ -292,7 +292,7 @@ async function runWrites(writes: CursorWrite[]): Promise<void> {
   const parts: string[] = [];
   if (failChannel) parts.push('het kanaal');
   if (failThreads > 0) parts.push(threadWord(failThreads));
-  toastBus.add({ message: `Bijwerken van ${parts.join(' en ')} is mislukt.`, durationMs: 6000 });
+  toastBus.add({ message: `Bijwerken van ${parts.join(' en ')} is mislukt.` });
 }
 
 /** The safe action. Every cursor bounded by what was seen in its own ledger,

@@ -4,9 +4,9 @@
 
 import { watch } from 'vue';
 
-import { toastBus, useToastList } from '../components/toast';
+import { TOAST_DURATION_MS, toastBus, useToastList } from '../components/toast';
 
-export const STATUS_UNDO_WINDOW_MS = 5_000;
+export const STATUS_UNDO_WINDOW_MS = TOAST_DURATION_MS;
 
 const STATUS_TOAST_ID = 'status-undo';
 
@@ -42,12 +42,14 @@ watch(
 export function showStatusToast({ message, undo }: ShowStatusToastArgs): void {
   clearLatest();
   latestUndo = undo;
-  expireTimer = window.setTimeout(clearLatest, STATUS_UNDO_WINDOW_MS);
+  // Sticky, so quick triage rewrites one notification instead of sliding a new
+  // one in each time; this timer is its only clock, restarted by every action.
+  expireTimer = window.setTimeout(() => toastBus.remove(STATUS_TOAST_ID), STATUS_UNDO_WINDOW_MS);
   toastBus.add({
     id: STATUS_TOAST_ID,
     message,
+    sticky: true,
     actionLabel: 'Ongedaan maken',
-    durationMs: STATUS_UNDO_WINDOW_MS,
     onAction: () => {
       const fn = latestUndo;
       clearLatest();
