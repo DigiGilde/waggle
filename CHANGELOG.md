@@ -46,6 +46,7 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Merging is releasing: a push to `main` with entries under Unreleased
   promotes them to a dated section, tags it and deploys production. Staging
   only runs under a `<!-- release: hold -->`; see `docs/deployment.md`.
+- CI caches Node and the uv binary instead of downloading them on every run.
 
 ## [v2026.9.21.1]
 
