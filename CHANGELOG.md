@@ -24,6 +24,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - "Tot hier gelezen" no longer shows a toast with an undo that suggested the
   read state could be put back; only a failure is reported. Its tour step now
   says plainly what it does.
+- Fixed: "Tot hier gelezen" stayed disabled on a row whose only unread
+  message was your own (after "Markeer als ongelezen"). Your own posts past
+  the read cursor now count as unread, as they do in Mattermost.
 
 ### Uitgaande post
 

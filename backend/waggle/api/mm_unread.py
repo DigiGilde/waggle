@@ -225,20 +225,17 @@ def _threads_by_channel(
     return out
 
 
-def _unread_after(messages: list[dict[str, Any]], last_viewed_at_ms: int, my_id: str) -> list[str]:
-    """The posts newer than the read cursor, oldest first, excluding your own.
+def _unread_after(messages: list[dict[str, Any]], last_viewed_at_ms: int) -> list[str]:
+    """The posts newer than the read cursor, oldest first.
 
     `posts/unread` silently returns the most recent page of *read* history when
     nothing is unread, so a returned post is only unread once it beats the
-    cursor. A post you wrote yourself never counts as unread, same as
-    Mattermost's own client.
+    cursor. Your own posts count too: Mattermost's unread counts do not look at
+    the author, so a post of yours past the cursor ("Markeer als ongelezen")
+    keeps the row open and has to be something the cursor can be moved past.
     """
     cutoff = datetime.fromtimestamp(last_viewed_at_ms / 1000, tz=UTC)
-    return [
-        m["post_id"]
-        for m in messages
-        if m["author_id"] != my_id and datetime.fromisoformat(m["posted_at"]) > cutoff
-    ]
+    return [m["post_id"] for m in messages if datetime.fromisoformat(m["posted_at"]) > cutoff]
 
 
 @router.get("/unread", response_model=UnreadList, responses=RATE_LIMITED)
@@ -480,7 +477,7 @@ async def mm_unread_channel_posts(
                 root_post_id=None,
                 saved_post_id="",
             )
-        unread_ids = _unread_after(messages, member.last_viewed_at_ms, my_id)
+        unread_ids = _unread_after(messages, member.last_viewed_at_ms)
 
     return {
         "channel_id": channel_id,
@@ -539,7 +536,7 @@ async def mm_unread_thread_posts(
         )
         # A None cursor means the unread list does not carry this thread, so
         # nothing in it is unread whatever the channel cursor says.
-        unread_ids = [] if cursor is None else _unread_after(payload["messages"], cursor, my_id)
+        unread_ids = [] if cursor is None else _unread_after(payload["messages"], cursor)
 
     return {
         "thread_id": thread_id,

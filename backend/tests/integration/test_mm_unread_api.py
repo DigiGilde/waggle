@@ -898,7 +898,7 @@ async def test_channel_posts_does_not_label_read_history_as_unread(
     assert body["unread_post_ids"] == []
 
 
-async def test_channel_posts_excludes_your_own_post_from_unread(
+async def test_channel_posts_counts_your_own_post_past_the_cursor_as_unread(
     logged_in_client, session, user_id, mm
 ):
     acct = await _seed_account(session, user_id)
@@ -909,9 +909,8 @@ async def test_channel_posts_excludes_your_own_post_from_unread(
 
     assert r.status_code == 200, r.text
     body = r.json()
-    # Newer than the cursor but authored by ME: not unread, unlike an
-    # equally new post from someone else.
-    assert body["unread_post_ids"] == []
+    # Mattermost counts it, so the Postvak must be able to move the cursor past it.
+    assert body["unread_post_ids"] == [P_NEW]
 
 
 async def test_channel_posts_404s_a_channel_the_user_is_not_in(
@@ -1006,7 +1005,7 @@ async def test_thread_posts_without_crt_splits_on_the_channel_cursor(
     assert not mm.called("list_unread_threads")
 
 
-async def test_thread_posts_excludes_your_own_reply_from_unread(
+async def test_thread_posts_counts_your_own_reply_past_the_cursor_as_unread(
     logged_in_client, session, user_id, mm
 ):
     acct = await _seed_account(session, user_id)
@@ -1020,7 +1019,7 @@ async def test_thread_posts_excludes_your_own_reply_from_unread(
     )
 
     assert r.status_code == 200, r.text
-    assert r.json()["unread_post_ids"] == []
+    assert r.json()["unread_post_ids"] == [P_NEW]
 
 
 async def test_thread_posts_reads_as_read_when_the_unread_list_dropped_it(
