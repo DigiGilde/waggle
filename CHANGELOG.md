@@ -6,19 +6,15 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-<!-- release: hold -->
-
 ### Spell check
 
-- The browser's spell check now works in replies, new messages and notes. Code,
-  URLs, `@mentions`, `~channels` and `:shortcodes:` stay unmarked. It can be
-  switched off under Instellingen ("Spellingscontrole bij typen").
+- The browser's spell check now works in replies, new messages and notes.
+  Switch it off under Instellingen ("Spellingscontrole bij typen").
 
 ### Postvak
 
 - Fixed: a new message that already had replies appeared twice in an expanded
-  row, once in the channel and once above its thread. The thread now starts at
-  that message.
+  row.
 - Fixed: in dark mode a team logo with dark lines vanished into its dark
   avatar circle. Avatars now keep their light-mode circle in both themes.
 - "Tot hier gelezen" no longer shows a toast with an undo that suggested the
@@ -36,23 +32,19 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   120 characters; it now renders like the original above it.
 - A message that did not go out now shows on every page: a banner with a
   link to Uitgaande post, and a count on its menu item.
-- A failed or cancelled message is never a dead end. "Openen" takes it back
-  as a draft - on its card, in the composer, or for a Postvak reply on a new
-  card for its thread - "Opnieuw verzenden" sends it again unchanged, and
-  "Verwijderen" lets it go. Before, a Postvak reply had no action at all.
+- A failed or cancelled message is never a dead end: "Openen" takes it back
+  as a draft, "Opnieuw verzenden" sends it again, "Verwijderen" lets it go.
 
 ### Messages
 
-- Fixed: bot posts that carry their content in message attachments (title,
-  text, fields, footer) showed up empty. Waggle now renders those attachments
-  below the message text, with a bar in the colour the bot sent.
+- Fixed: bot posts that carry their content in message attachments showed
+  up empty. Waggle now renders those attachments below the message text.
 
 ### Under the hood
 
 - Merging is releasing: a push to `main` with entries under Unreleased
   promotes them to a dated section, tags it and deploys production. Staging
-  only runs under a `<!-- release: hold -->`; see `docs/deployment.md`.
-- CI caches Node and the uv binary instead of downloading them on every run.
+  only runs under a release hold; see `docs/deployment.md`.
 
 ## [v2026.9.21.1]
 
