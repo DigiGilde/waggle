@@ -6,6 +6,13 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Uitgaande post
+
+- Fixed: a long link in the original message filled the whole two-line
+  preview and hid the text after it; it is now cut off on one line.
+- Fixed: the queued message showed raw markdown (`[tekst](url)`) cut off at
+  120 characters; it now renders like the original above it.
+
 ## [v2026.9.21.1]
 
 ### Postvak

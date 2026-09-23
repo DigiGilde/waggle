@@ -78,8 +78,16 @@ const isSending = computed(() => props.post.state === 'sending');
 // "Opnieuw" reloads the content into the composer for a fresh schedule.
 // Only makes sense for a post that never reached Mattermost.
 const canRetry = computed(() => props.post.state === 'failed' || props.post.state === 'cancelled');
-const snippet = computed(() =>
-  props.post.content.slice(0, 120) + (props.post.content.length > 120 ? '…' : ''),
+// Same pipeline and clamp as the original message above it; a character cut
+// here would split a markdown link and show its raw syntax.
+const replyHtml = computed(() =>
+  props.post.content.trim()
+    ? renderSafeMarkdown(
+        props.post.content.slice(0, 500),
+        undefined,
+        props.post.account_id ?? props.card?.account_id,
+      )
+    : null,
 );
 
 // Three kinds of row, and card_id alone tells only two of them apart. A
@@ -204,9 +212,14 @@ const hasContext = computed(() =>
         <span v-if="!hasContext" :class="$style.openFallback">Open kaart</span>
       </button>
       <OwnContentBlock :label="ownContentLabel">
-        <p :class="$style.replyText">
-          <template v-if="snippet">{{ snippet }}</template>
-          <em v-else :class="$style.replyEmpty">(leeg bericht)</em>
+        <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
+        <div
+          v-if="replyHtml"
+          :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
+          v-html="replyHtml"
+        />
+        <p v-else :class="$style.replyText">
+          <em :class="$style.replyEmpty">(leeg bericht)</em>
         </p>
       </OwnContentBlock>
       <span v-if="post.cancellation_detail" :class="$style.detail">
@@ -342,6 +355,9 @@ const hasContext = computed(() =>
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-8);
+  /* A grid item's automatic minimum is its min-content width, which a long
+     unbreakable link would otherwise push past the row edge. */
+  min-width: 0;
 }
 
 /* Only card rows open a modal; a new-message row is not clickable. */
@@ -417,6 +433,10 @@ const hasContext = computed(() =>
 
 .replyText {
   margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .replyEmpty {

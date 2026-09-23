@@ -192,6 +192,36 @@ describe('QueuedRow own-content label', () => {
   });
 });
 
+describe('QueuedRow own content', () => {
+  it('renders the message as markdown, not as its raw syntax', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost({ content: 'Praat met [Pub.nl](https://pub.nl/) over **dit**' }),
+        card: null,
+      },
+    });
+    const link = wrapper.find('a[href="https://pub.nl/"]');
+    expect(link.text()).toBe('Pub.nl');
+    expect(wrapper.find('strong').text()).toBe('dit');
+    expect(wrapper.text()).not.toContain('](');
+  });
+
+  it('keeps a link intact past the old 120-character cut', () => {
+    const url = `https://example.com/${'a'.repeat(150)}`;
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ content: `Zie [dit stuk](${url})` }), card: null },
+    });
+    expect(wrapper.find(`a[href="${url}"]`).exists()).toBe(true);
+  });
+
+  it('marks an empty message', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ content: '  ' }), card: null },
+    });
+    expect(wrapper.text()).toContain('(leeg bericht)');
+  });
+});
+
 describe('QueuedRow retry button (Opnieuw)', () => {
   it('is absent for a sent post - it was already delivered, there is nothing to retry', () => {
     const wrapper = mount(QueuedRow, {

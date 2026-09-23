@@ -148,3 +148,13 @@
   background: none;
   border-left: 0;
 }
+/* A long URL would otherwise wrap across the whole clamp and hide the text
+   after it; cut it off on one line instead. */
+.wg-prose-inline a {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
