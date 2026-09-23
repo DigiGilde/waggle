@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "extraKnownMarketplaces": {
     "nldd-plugins": {
-      "source": { "source": "github", "repo": "MinBZK/storybook" }
+      "source": { "source": "github", "repo": "NederlandseDigitaleDienst/design-system" }
     },
     "overheid-plugins": {
       "source": { "source": "github", "repo": "developer-overheid-nl/skills-marketplace" }

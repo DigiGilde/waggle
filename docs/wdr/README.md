@@ -39,6 +39,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0009](0009-session-revalidation-not-a-ceiling.md) | A session is re-checked at Keycloak, not capped by a clock | Accepted | 2026-09-20 |
 | [0010](0010-client-address-is-not-evidence.md) | The client address is an indication, not evidence | Accepted | 2026-09-20 |
 | [0011](0011-card-less-reply-stores-its-thread-root.md) | A card-less reply stores its own thread root | Accepted | 2026-08-18 |
+| [0012](0012-message-prose-css-not-nldd-rich-text.md) | Mattermost messages use Waggle's prose CSS, not nldd-rich-text | Accepted | 2026-09-23 |
 
 ## Candidates not yet written
 

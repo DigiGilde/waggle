@@ -8,7 +8,7 @@
  * Why not nldd-rich-text: its heading scale is the display scale (h1 renders
  * at 36-52px depending on container width). A `#` in a chat message is not a
  * page title, so these headings use a message scale in `em` instead. See
- * MinBZK/storybook#158.
+ * docs/wdr/0012-message-prose-css-not-nldd-rich-text.md.
  *
  * Global rather than a CSS module: the markup comes from v-html, so a scoped
  * module class never reaches it.
