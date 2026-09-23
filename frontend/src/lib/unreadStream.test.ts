@@ -178,6 +178,48 @@ describe('buildStream', () => {
     expect(flat.find((i) => i.msg.post_id === 'c1')!.unread).toBe(false);
   });
 
+  /** c1, then a new root with replies, with c2 posted before its first reply. */
+  function newThread(rootUnread: boolean): StreamSource[] {
+    return [
+      {
+        threadId: null,
+        root: null,
+        messages: [msg('c1', 1), msg('ta', 2), msg('c2', 3)],
+        unreadIds: rootUnread ? ['ta', 'c2'] : ['c2'],
+      },
+      {
+        threadId: 'ta',
+        root: msg('ta', 2, { is_root: true }),
+        messages: [msg('a1', 4), msg('a2', 5)],
+        unreadIds: ['a1', 'a2'],
+      },
+    ];
+  }
+
+  it('moves a thread up to its root when the root is new in the channel', () => {
+    const groups = buildStream(newThread(true));
+
+    expect(groups.map((g) => [g.threadId, g.items.map((i) => i.msg.post_id)])).toEqual([
+      [null, ['c1']],
+      ['ta', ['a1', 'a2']],
+      [null, ['c2']],
+    ]);
+    expect(groups[1]!.root?.post_id).toBe('ta');
+    expect(groups[1]!.rootUnread).toBe(true);
+  });
+
+  // Read history loaded on request: the root stays where it was, and the block
+  // stays with the news instead of sinking into what was already read.
+  it('leaves a read root in the channel and the block at its first unread reply', () => {
+    const groups = buildStream(newThread(false));
+
+    expect(groups.map((g) => [g.threadId, g.items.map((i) => i.msg.post_id)])).toEqual([
+      [null, ['c1', 'ta', 'c2']],
+      ['ta', ['a1', 'a2']],
+    ]);
+    expect(groups[1]!.rootUnread).toBe(false);
+  });
+
   it('keeps a stable order when two messages share a timestamp', () => {
     const sources: StreamSource[] = [
       { threadId: null, root: null, messages: [msg('cb', 1), msg('ca', 1)], unreadIds: [] },
@@ -290,6 +332,29 @@ describe('planCursors', () => {
 
   // A read message the user scrolled past is not what bounds the write; the
   // unread ones behind the last seen item are what stays behind.
+  // The block draws a new root, but the root is still a channel message: seeing
+  // it moves the channel cursor, never the thread one.
+  it('bounds the channel cursor by a new thread root that was seen', () => {
+    const sources: StreamSource[] = [
+      {
+        threadId: null,
+        root: null,
+        messages: [msg('c1', 1), msg('ta', 2), msg('c2', 3)],
+        unreadIds: ['ta', 'c2'],
+      },
+      {
+        threadId: 'ta',
+        root: msg('ta', 2, { is_root: true }),
+        messages: [msg('a1', 4)],
+        unreadIds: ['a1'],
+      },
+    ];
+
+    const plan = planCursors(sources, new Set(['ta']));
+    expect(plan.channelPostId).toBe('c2');
+    expect(plan.threads).toEqual([]);
+  });
+
   it('counts only unread messages as left behind', () => {
     const sources: StreamSource[] = [
       {

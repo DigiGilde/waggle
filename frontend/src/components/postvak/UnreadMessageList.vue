@@ -7,9 +7,10 @@
   pattern for both ledgers: "Toon eerdere berichten" at the top pages the
   channel back, and "Toon N eerdere antwoorden" in a thread block reveals the
   replies before its first unread one. A thread block's own message sits on top
-  as context. Neither the thread's context nor the channel's read history can
-  move a cursor: the first is never handed to `observe`, the second is ignored
-  by `planCursors`.
+  as context, unless it is itself unread in the channel: then the block stands
+  in for it and it is seen-tracked like any unread message. Neither the thread's
+  context nor the channel's read history can move a cursor: the first is never
+  handed to `observe`, the second is ignored by `planCursors`.
 
   "Tot hier gelezen" is bounded by what has actually been in the viewport,
   never by the newest message we fetched: a message that arrived while the user
@@ -439,8 +440,8 @@ function earlierLabel(group: StreamGroup): string {
 }
 
 /** The thread's own message and the earlier replies it revealed, in the order
- *  they are drawn. Never part of `items`: they are context, and context may not
- *  move a read cursor. */
+ *  they are drawn. Never part of `items`: the replies are context, and so is a
+ *  read root. */
 function contextMessages(group: StreamGroup): ThreadMessage[] {
   if (!group.root) return [];
   return openedEarlier.value.has(group.key) ? [group.root, ...group.earlier] : [group.root];
@@ -589,11 +590,22 @@ function react(postId: string, emoji: string): void {
 
 /** A stream message, and only a stream message: its reaction bar plus the
  *  element seen-tracking watches. Context never passes through here - `observe`
- *  may only ever meet what `group.items` holds. */
+ *  may only ever meet what `group.items` holds, or a root the block absorbed
+ *  from the channel run. */
 function registerStreamMessage(postId: string, instance: unknown): void {
   registerReactions(postId, instance);
   const el = (instance as { $el?: unknown } | null)?.$el;
   observe(el instanceof Element ? el : null, postId);
+}
+
+function registerContext(
+  group: StreamGroup,
+  index: number,
+  postId: string,
+  instance: unknown,
+): void {
+  if (index === 0 && group.rootUnread) registerStreamMessage(postId, instance);
+  else registerReactions(postId, instance);
 }
 
 const reactionTarget = computed(() =>
@@ -727,10 +739,12 @@ const replyTarget = computed(() => {
                   <!-- The same message the replies below get: the thread's own
                        message is answered and reacted to like any other. -->
                   <MessageItem
-                    :ref="(el) => registerReactions(ctx.post_id, el)"
+                    :ref="(el) => registerContext(group, i, ctx.post_id, el)"
                     v-bind="messageProps"
                     :msg="ctx"
                     :indented="i > 0"
+                    :unread="(i === 0 && group.rootUnread) || undefined"
+                    :nav-id="i === 0 && group.rootUnread ? ctx.post_id : undefined"
                     @open-image="openImage"
                   >
                     <template #actions>

@@ -41,6 +41,9 @@ export interface StreamGroup {
   threadId: string | null;
   /** The thread's own message, drawn above its replies as context. */
   root: ThreadMessage | null;
+  /** The root is an unread channel message: the block stands in for it, so it
+   *  is drawn only here and is seen-tracked like an item. */
+  rootUnread: boolean;
   /** Replies between the root and the first unread one. Context the reader
    *  asks for: they are not part of `items`, so they are never counted as seen
    *  and cannot move a cursor. */
@@ -63,48 +66,59 @@ interface Entry {
  * the same subject three times over. Everything else keeps its own timestamp,
  * so the channel itself still reads chronologically.
  *
+ * A root that is itself unread in the channel is where the thread became news:
+ * the block moves up to it and the root leaves the channel run, so a new
+ * message with replies is not drawn twice. A read root stays context only.
+ *
  * The replies before that first unread one are the block's `earlier`, not its
  * items - already-read history that the block offers rather than shows.
  */
 export function buildStream(sources: StreamSource[]): StreamGroup[] {
   const entries: Entry[] = [];
+  const channel = sources.find((s) => s.threadId === null);
+  const channelUnread = new Set(channel?.unreadIds);
+  const absorbed = new Set<string>();
 
   for (const source of sources) {
+    if (source.threadId === null) continue;
     const unread = new Set(source.unreadIds);
-    if (source.threadId === null) {
-      for (const msg of source.messages) {
-        entries.push({
-          at: Date.parse(msg.posted_at),
-          sortId: msg.post_id,
-          group: {
-            key: `channel-${msg.post_id}`,
-            threadId: null,
-            root: null,
-            earlier: [],
-            items: [{ msg, unread: unread.has(msg.post_id) }],
-          },
-        });
-      }
-      continue;
-    }
-
     // A thread the row carries but nothing is unread in reads whole, from its
     // oldest reply: there is no unread one to anchor it to.
     const found = source.messages.findIndex((m) => unread.has(m.post_id));
     const from = found < 0 ? 0 : found;
     const anchor = source.messages[from];
     if (!anchor) continue;
+    const newRoot = source.root && channelUnread.has(source.root.post_id) ? source.root : null;
+    if (newRoot) absorbed.add(newRoot.post_id);
+    const at = newRoot ?? anchor;
     entries.push({
-      at: Date.parse(anchor.posted_at),
-      sortId: anchor.post_id,
+      at: Date.parse(at.posted_at),
+      sortId: at.post_id,
       group: {
         key: `${source.threadId}-${anchor.post_id}`,
         threadId: source.threadId,
         root: source.root,
+        rootUnread: newRoot !== null,
         earlier: source.messages.slice(0, from),
         items: source.messages
           .slice(from)
           .map((msg) => ({ msg, unread: unread.has(msg.post_id) })),
+      },
+    });
+  }
+
+  for (const msg of channel?.messages ?? []) {
+    if (absorbed.has(msg.post_id)) continue;
+    entries.push({
+      at: Date.parse(msg.posted_at),
+      sortId: msg.post_id,
+      group: {
+        key: `channel-${msg.post_id}`,
+        threadId: null,
+        root: null,
+        rootUnread: false,
+        earlier: [],
+        items: [{ msg, unread: channelUnread.has(msg.post_id) }],
       },
     });
   }

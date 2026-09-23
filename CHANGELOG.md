@@ -12,6 +12,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   URLs, `@mentions`, `~channels` and `:shortcodes:` stay unmarked. It can be
   switched off under Instellingen ("Spellingscontrole bij typen").
 
+### Postvak
+
+- Fixed: a new message that already had replies appeared twice in an expanded
+  row, once in the channel and once above its thread. The thread now starts at
+  that message.
+
 ### Uitgaande post
 
 - Fixed: a long link in the original message filled the whole two-line

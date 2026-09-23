@@ -523,6 +523,48 @@ describe('UnreadMessageList', () => {
     expect(markThread.mock.calls[0]![0].timestamp).toBe(Date.parse(message('a2', 20).posted_at));
   });
 
+  /** A new message that already has replies: its root is unread in the channel
+   *  as well. p1 [ta a1 a2] p2, with p2 posted between the root and a1. */
+  function newThreadRow() {
+    mockChannel(
+      channelData({
+        messages: [message('p1', 40), message('ta', 35), message('p2', 30)],
+        unread_post_ids: ['ta', 'p2'],
+      }),
+    );
+    mockThreads([
+      threadData(
+        'ta',
+        [{ ...message('ta', 35), is_root: true }, message('a1', 25), message('a2', 15)],
+        ['a1', 'a2'],
+      ),
+    ]);
+    return makeRow({ threads: [{ id: 'ta' }] });
+  }
+
+  it('draws a new message with replies once, as the head of its thread', () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: newThreadRow() } });
+
+    expect(
+      wrapper.findAll('li[data-post-id]').map((li) => li.attributes('data-post-id')),
+    ).toEqual(['p1', 'ta', 'a1', 'a2', 'p2']);
+    const root = wrapper.find('[data-testid="thread-root"] li[data-post-id="ta"]');
+    expect(root.attributes('data-unread')).toBe('true');
+    expect(root.attributes('data-nav-id')).toBe('ta');
+  });
+
+  it('moves the channel cursor past a new thread root once it was seen', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: newThreadRow() } });
+
+    await scrollPast('ta');
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+
+    expect(markChannel).toHaveBeenCalledTimes(1);
+    expect(markChannel.mock.calls[0]![0].postId).toBe('p2');
+    expect(markThread).not.toHaveBeenCalled();
+  });
+
   // ------------------------------------------------------- the read cursor --
 
   it('offers no read cursor until something has actually been seen', () => {
