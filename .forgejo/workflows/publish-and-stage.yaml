@@ -40,10 +40,10 @@ jobs:
     secrets: inherit
 
   deploy-staging:
-    needs: build
+    needs: [decide, build]
     # Job-level gate takes vars only; the secrets context is not available here,
     # so ZAD_API_KEY stays a step condition.
-    if: ${{ vars.GHCR_NAMESPACE != '' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
+    if: ${{ needs.decide.outputs.route == 'stage' && vars.GHCR_NAMESPACE != '' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
     runs-on: ubuntu-latest
     env:
       GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
