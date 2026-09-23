@@ -16,8 +16,14 @@ defineProps<{
       :class="$style.brand"
       aria-label="Waggle, naar Postvak"
     >
-      <span :class="$style.logo" aria-hidden="true">W</span>
-      <span :class="$style.wordmark" aria-hidden="true">aggle</span>
+      <span
+        :class="$style.logo"
+        aria-hidden="true"
+      >W</span>
+      <span
+        :class="$style.wordmark"
+        aria-hidden="true"
+      >aggle</span>
     </RouterLink>
     <nldd-button
       variant="neutral-base"
@@ -26,7 +32,10 @@ defineProps<{
       no-highlight-border
       :class="$style.menuButton"
     >
-      <AppMenu slot="popup" :show-search="showSearch" />
+      <AppMenu
+        slot="popup"
+        :show-search="showSearch"
+      />
     </nldd-button>
   </header>
 

@@ -671,9 +671,9 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
             :mention-unavailable-hint="mentionHint"
             accessible-label="Bericht"
             placeholder="Schrijf je bericht..."
+            :on-attach="handleFilePick"
             @change="content = $event"
             @submit="handleSend"
-            :on-attach="handleFilePick"
             @schedule="openScheduleFromShortcut"
           >
             <template #between>

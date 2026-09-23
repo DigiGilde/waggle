@@ -36,7 +36,10 @@ const baseUrlInvalid = computed(() => props.errorField === 'baseUrl' || undefine
 </script>
 
 <template>
-  <nldd-form-field label="Basis-URL" :optional="true">
+  <nldd-form-field
+    label="Basis-URL"
+    :optional="true"
+  >
     <nldd-text-field
       :value="baseUrl"
       :invalid="baseUrlInvalid"
@@ -52,7 +55,10 @@ const baseUrlInvalid = computed(() => props.errorField === 'baseUrl' || undefine
     </nldd-validation-list>
   </nldd-form-field>
 
-  <nldd-form-field label="Label" :optional="true">
+  <nldd-form-field
+    label="Label"
+    :optional="true"
+  >
     <nldd-text-field
       :value="label"
       placeholder="bijv. Werk of Digilab"

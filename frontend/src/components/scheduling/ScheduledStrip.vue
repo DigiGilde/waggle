@@ -35,7 +35,11 @@ const items = computed(() => data.value?.items ?? []);
 </script>
 
 <template>
-  <div v-if="items.length > 0" :class="$style.strip" data-testid="scheduled-strip">
+  <div
+    v-if="items.length > 0"
+    :class="$style.strip"
+    data-testid="scheduled-strip"
+  >
     <div :class="$style.heading">Wacht op verzending</div>
     <ul :class="$style.list">
       <li
@@ -47,11 +51,17 @@ const items = computed(() => data.value?.items ?? []);
         <div :class="$style.timeCol">
           <template v-if="p.scheduled_at">
             <span :class="$style.absolute">{{ formatScheduleLabel(p.scheduled_at) }}</span>
-            <span v-if="p.state === 'scheduled'" :class="$style.relative">
+            <span
+              v-if="p.state === 'scheduled'"
+              :class="$style.relative"
+            >
               {{ formatTimeUntil(p.scheduled_at) }}
             </span>
           </template>
-          <span v-else :class="$style.absolute">Concept</span>
+          <span
+            v-else
+            :class="$style.absolute"
+          >Concept</span>
         </div>
         <div :class="$style.snippetCol">
           <span :class="$style.snippet">
@@ -60,15 +70,24 @@ const items = computed(() => data.value?.items ?? []);
             </template>
             <em v-else>(leeg bericht)</em>
           </span>
-          <span v-if="p.cancellation_detail" :class="$style.detail">
+          <span
+            v-if="p.cancellation_detail"
+            :class="$style.detail"
+          >
             {{ p.cancellation_detail }}
           </span>
-          <span v-if="p.last_error && p.state === 'failed'" :class="$style.detail">
+          <span
+            v-if="p.last_error && p.state === 'failed'"
+            :class="$style.detail"
+          >
             Fout: {{ p.last_error }}
           </span>
         </div>
         <div :class="$style.actions">
-          <span v-if="p.state === 'sending'" :class="$style.muted">Wordt nu verzonden...</span>
+          <span
+            v-if="p.state === 'sending'"
+            :class="$style.muted"
+          >Wordt nu verzonden...</span>
           <template v-if="p.state === 'scheduled'">
             <nldd-icon-button
               size="sm"

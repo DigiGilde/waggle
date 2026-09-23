@@ -214,7 +214,10 @@ function renderCard(sectionCards: Card[]) {
       :label="config.searchLabel"
     />
 
-    <div :class="['page-column', $style.body]" ref="bodyRef">
+    <div
+      ref="bodyRef"
+      :class="['page-column', $style.body]"
+    >
       <CardContentError :content="content" />
 
       <!-- The 1000ms hold and the dimming, inert backdrop are the component's own
@@ -224,54 +227,60 @@ function renderCard(sectionCards: Card[]) {
         :complete="!content.isLoading || undefined"
         text="Berichten laden"
       >
-      <div :class="$style.sections">
+        <div :class="$style.sections">
 
-      <!-- Always-first: problems section -->
-      <template v-for="sectionDef in config.sections" :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind">
-        <template v-if="sectionDef.kind === 'problems'">
-          <ProblemsSection
-            :posts="problemPosts"
-            :cards-by-id="cardsById"
-            :content="content"
-            @open-card="emit('openCard', $event)"
-          />
-        </template>
+          <!-- Always-first: problems section -->
+          <template
+            v-for="sectionDef in config.sections"
+            :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind"
+          >
+            <template v-if="sectionDef.kind === 'problems'">
+              <ProblemsSection
+                :posts="problemPosts"
+                :cards-by-id="cardsById"
+                :content="content"
+                @open-card="emit('openCard', $event)"
+              />
+            </template>
 
-        <template v-else-if="sectionDef.kind === 'cards'">
-          <!-- Inline empty-state (reading-list only) hides the whole section area -->
-          <template v-if="!isCompletelyEmpty">
-            <SortableSection
-              :section-id="sectionDef.key"
-              :label="sectionDef.label"
-              :count="sectionCount(sectionDef)"
-              :open="open[sectionDef.key]"
-              :on-toggle="() => collapseState.toggle(sectionDef.key)"
-              :sortable="sectionDef.sortable"
-              :card-ids="sectionDef.pick(partitioned).map((c) => c.id)"
-              :render-item="renderCard(sectionDef.pick(partitioned))"
-              :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
-              :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
-              :hint-active="!!sectionHintActive && sectionDef.key === hintSectionKey"
-              hint-text="Secties"
-              :hint-supporting-text="`Hier groepeer je berichten, zodat je focus kan houden op het werk.\nSleep berichten omhoog als je ze meer urgentie wilt geven.\nSecties kun je in en uitklappen.`"
-              @hint-close="emit('sectionHintClose', $event)"
-            >
-              <template #icon><nldd-icon :name="sectionDef.icon" size="16" /></template>
-            </SortableSection>
+            <template v-else-if="sectionDef.kind === 'cards'">
+              <!-- Inline empty-state (reading-list only) hides the whole section area -->
+              <template v-if="!isCompletelyEmpty">
+                <SortableSection
+                  :section-id="sectionDef.key"
+                  :label="sectionDef.label"
+                  :count="sectionCount(sectionDef)"
+                  :open="open[sectionDef.key]"
+                  :on-toggle="() => collapseState.toggle(sectionDef.key)"
+                  :sortable="sectionDef.sortable"
+                  :card-ids="sectionDef.pick(partitioned).map((c) => c.id)"
+                  :render-item="renderCard(sectionDef.pick(partitioned))"
+                  :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
+                  :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
+                  :hint-active="!!sectionHintActive && sectionDef.key === hintSectionKey"
+                  hint-text="Secties"
+                  :hint-supporting-text="`Hier groepeer je berichten, zodat je focus kan houden op het werk.\nSleep berichten omhoog als je ze meer urgentie wilt geven.\nSecties kun je in en uitklappen.`"
+                  @hint-close="emit('sectionHintClose', $event)"
+                >
+                  <template #icon><nldd-icon
+                    :name="sectionDef.icon"
+                    size="16"
+                  /></template>
+                </SortableSection>
+              </template>
+            </template>
           </template>
-        </template>
-      </template>
 
-      <!-- Inline empty state when all card sections are empty (reading-list only) -->
-      <nldd-inline-dialog
-        v-if="config.emptyState && isCompletelyEmpty"
-        :class="$style.empty"
-        icon-color="secondary"
-        :icon="config.emptyState.icon"
-        :text="config.emptyState.text"
-        :supporting-text="config.emptyState.supportingText"
-      />
-      </div>
+          <!-- Inline empty state when all card sections are empty (reading-list only) -->
+          <nldd-inline-dialog
+            v-if="config.emptyState && isCompletelyEmpty"
+            :class="$style.empty"
+            icon-color="secondary"
+            :icon="config.emptyState.icon"
+            :text="config.emptyState.text"
+            :supporting-text="config.emptyState.supportingText"
+          />
+        </div>
       </nldd-activity-indicator>
     </div>
   </div>

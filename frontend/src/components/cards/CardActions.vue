@@ -270,7 +270,10 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
 <template>
   <div :class="$style.actions">
     <!-- Status row: todo cards. 5 stages mirror partitionTodoSections. -->
-    <div v-if="!isReadingList" :class="$style.section">
+    <div
+      v-if="!isReadingList"
+      :class="$style.section"
+    >
       <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
         <button
@@ -279,7 +282,11 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value || activeStage === 'doe-nu'"
           @click="setStage('doe-nu')"
         >
-          <nldd-icon :name="STAGE_ICON['doe-nu']" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="STAGE_ICON['doe-nu']"
+            size="16"
+            aria-hidden="true"
+          />
           Doe nu
         </button>
         <button
@@ -288,7 +295,11 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value || activeStage === 'nieuw'"
           @click="setStage('nieuw')"
         >
-          <nldd-icon :name="STAGE_ICON.nieuw" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="STAGE_ICON.nieuw"
+            size="16"
+            aria-hidden="true"
+          />
           Nieuw
         </button>
         <button
@@ -297,7 +308,11 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value || activeStage === 'backlog'"
           @click="setStage('backlog')"
         >
-          <nldd-icon :name="STAGE_ICON.backlog" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="STAGE_ICON.backlog"
+            size="16"
+            aria-hidden="true"
+          />
           Backlog
         </button>
         <BubbleMenuButton
@@ -313,14 +328,21 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value || activeStage === 'voltooid'"
           @click="setStage('voltooid')"
         >
-          <nldd-icon :name="STAGE_ICON.voltooid" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="STAGE_ICON.voltooid"
+            size="16"
+            aria-hidden="true"
+          />
           Voltooid
         </button>
       </div>
     </div>
 
     <!-- Status row: reading-list cards. 3 stages. -->
-    <div v-else :class="$style.section">
+    <div
+      v-else
+      :class="$style.section"
+    >
       <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
         <button
@@ -329,7 +351,11 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
           @click="setReadingStage('ongelezen')"
         >
-          <nldd-icon :name="STAGE_ICON.ongelezen" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="STAGE_ICON.ongelezen"
+            size="16"
+            aria-hidden="true"
+          />
           Ongelezen
         </button>
         <BubbleMenuButton
@@ -345,7 +371,11 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
           @click="setReadingStage('gelezen')"
         >
-          <nldd-icon :name="STAGE_ICON.gelezen" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="STAGE_ICON.gelezen"
+            size="16"
+            aria-hidden="true"
+          />
           Gelezen
         </button>
       </div>
@@ -361,7 +391,11 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :aria-pressed="showNotes"
           @click="onToggleNotes"
         >
-          <nldd-icon :name="OVERVIEW_ICON.notes" size="16" aria-hidden="true" />
+          <nldd-icon
+            :name="OVERVIEW_ICON.notes"
+            size="16"
+            aria-hidden="true"
+          />
           {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
         </button>
         <button
@@ -371,7 +405,10 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value"
           @click="moveToReadingList"
         >
-          <nldd-icon :name="TRACK_ICON.reading_list" size="16" /> Verplaats naar leeslijst
+          <nldd-icon
+            :name="TRACK_ICON.reading_list"
+            size="16"
+          /> Verplaats naar leeslijst
         </button>
         <button
           v-else
@@ -380,7 +417,10 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           :disabled="patch.isPending.value"
           @click="returnToTodo"
         >
-          <nldd-icon :name="TRACK_ICON.todo" size="16" /> Verplaats naar Nog te doen
+          <nldd-icon
+            :name="TRACK_ICON.todo"
+            size="16"
+          /> Verplaats naar Nog te doen
         </button>
       </div>
     </div>

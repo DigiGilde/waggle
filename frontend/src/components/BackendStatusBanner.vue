@@ -64,7 +64,12 @@ const banner = computed<BannerCopy | null>(() => {
     aria-live="polite"
     data-testid="backend-status-banner"
   >
-    <nldd-icon name="exclamation-triangle" :class="$style.icon" size="20" aria-hidden="true" />
+    <nldd-icon
+      name="exclamation-triangle"
+      :class="$style.icon"
+      size="20"
+      aria-hidden="true"
+    />
     <span :class="$style.text">{{ banner.message }}</span>
   </div>
 </template>

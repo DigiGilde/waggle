@@ -451,307 +451,388 @@ const isDimmed = computed(() => {
     placement="auto"
     @close="emit('rowHintClose', $event)"
   >
-  <CardShell
-    :class="isDimmed ? (config.bodyStyleVariant === 'todo' ? $style.completed : $style.rowRead) : ''"
-    :is-dragging="isDragging"
-    :data-card-id="card.id"
-    tabindex="0"
-    :role="config.role"
-    :aria-label="ariaLabel"
-    :aria-posinset="posInSet"
-    :aria-setsize="setSize"
-    :aria-busy="contentLoading ? 'true' : undefined"
-    @click="handleRowClick"
-    @keydown="onRowKey"
-    @focusin="onCardFocusIn"
-    @focusout="onCardFocusOut"
-  >
-    <!-- ------------------------------------------------------------------ -->
-    <!-- TODO VARIANT                                                        -->
-    <!-- ------------------------------------------------------------------ -->
-    <template v-if="config.bodyStyleVariant === 'todo'">
-      <header :class="$style.headerRow">
-        <span :class="$style.sourceLabel">
-          <MmSourceBreadcrumb
-            :sd="sd"
-            :content="cardContent"
-            :content-settled="!contentLoading"
-            :scheme="scheme"
-            :server="serverBadge?.label"
-            :server-url="serverBadge?.url"
-          />
-        </span>
+    <CardShell
+      :class="isDimmed ? (config.bodyStyleVariant === 'todo' ? $style.completed : $style.rowRead) : ''"
+      :is-dragging="isDragging"
+      :data-card-id="card.id"
+      tabindex="0"
+      :role="config.role"
+      :aria-label="ariaLabel"
+      :aria-posinset="posInSet"
+      :aria-setsize="setSize"
+      :aria-busy="contentLoading ? 'true' : undefined"
+      @click="handleRowClick"
+      @keydown="onRowKey"
+      @focusin="onCardFocusIn"
+      @focusout="onCardFocusOut"
+    >
+      <!-- ------------------------------------------------------------------ -->
+      <!-- TODO VARIANT                                                        -->
+      <!-- ------------------------------------------------------------------ -->
+      <template v-if="config.bodyStyleVariant === 'todo'">
+        <header :class="$style.headerRow">
+          <span :class="$style.sourceLabel">
+            <MmSourceBreadcrumb
+              :sd="sd"
+              :content="cardContent"
+              :content-settled="!contentLoading"
+              :scheme="scheme"
+              :server="serverBadge?.label"
+              :server-url="serverBadge?.url"
+            />
+          </span>
 
-        <nldd-tag v-if="showBubbledUpPill" color="accent" size="sm" text="Bubbled up" />
-        <nldd-tooltip
-          v-if="!contentLoading && subKind === 'bubble' && card.bubble_up_at"
-          :text="new Date(card.bubble_up_at).toLocaleString()"
-        >
           <nldd-tag
-            color="neutral"
+            v-if="showBubbledUpPill"
+            color="accent"
             size="sm"
-            variant="icon-and-text"
-            :icon="STAGE_ICON['bubble-up']"
-            :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
+            text="Bubbled up"
           />
-        </nldd-tooltip>
+          <nldd-tooltip
+            v-if="!contentLoading && subKind === 'bubble' && card.bubble_up_at"
+            :text="new Date(card.bubble_up_at).toLocaleString()"
+          >
+            <nldd-tag
+              color="neutral"
+              size="sm"
+              variant="icon-and-text"
+              :icon="STAGE_ICON['bubble-up']"
+              :text="`Verschijnt ${formatUntil(card.bubble_up_at)}`"
+            />
+          </nldd-tooltip>
 
-        <Hint
-          :active="!!actionsHintActive"
-          text="Snelle acties"
-          supporting-text="Hiermee zet je een bericht snel op voltooid, plan je het in, plaats je het op de backlog, of open je het in Mattermost."
-          placement="auto"
-          @close="emit('actionsHintClose', $event)"
-        >
-        <div
-          :class="[$style.cardActions, contentLoading && $style.actionsHidden]"
-          :inert="isDemo || contentLoading"
-        >
-          <template v-for="action in config.quickActions" :key="action.key">
-            <nldd-icon-button
-              v-if="action.show(buildCtx())"
-              size="xs"
-              variant="neutral-transparent"
-              :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
-              :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
-              :disabled="action.disabled(buildCtx())"
-              @click.stop="action.run(buildCtx())"
+          <Hint
+            :active="!!actionsHintActive"
+            text="Snelle acties"
+            supporting-text="Hiermee zet je een bericht snel op voltooid, plan je het in, plaats je het op de backlog, of open je het in Mattermost."
+            placement="auto"
+            @close="emit('actionsHintClose', $event)"
+          >
+            <div
+              :class="[$style.cardActions, contentLoading && $style.actionsHidden]"
+              :inert="isDemo || contentLoading"
+            >
+              <template
+                v-for="action in config.quickActions"
+                :key="action.key"
+              >
+                <nldd-icon-button
+                  v-if="action.show(buildCtx())"
+                  size="xs"
+                  variant="neutral-transparent"
+                  :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
+                  :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
+                  :disabled="action.disabled(buildCtx())"
+                  @click.stop="action.run(buildCtx())"
+                />
+              </template>
+              <BubbleMenuButton
+                ref="bubbleMenuRef"
+                :card="card"
+                variant="icon"
+              />
+              <nldd-icon-button
+                v-if="meta.href"
+                data-mm-open
+                size="xs"
+                variant="neutral-transparent"
+                icon="square-arrow-right-top"
+                accessible-label="Open in Mattermost"
+                :href="meta.href"
+                :target="scheme === 'https' ? '_blank' : undefined"
+                :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
+                @click.stop
+              />
+            </div>
+          </Hint>
+        </header>
+
+        <div :class="$style.metaRow">
+          <template v-if="cardContent">
+            <nldd-avatar
+              size="20"
+              :src="meta.authorId && card.account_id
+                ? mmAvatarUrl(meta.authorId, card.account_id, cardContent.author_avatar_version)
+                : undefined"
+              :name="meta.author"
+              :initials="initials(meta.author)"
+              decorative
+            />
+            <span :class="$style.author">{{ meta.author }}</span>
+            <span
+              :class="$style.separator"
+              aria-hidden="true"
+            >·</span>
+          </template>
+          <template v-if="contentLoading">
+            <span
+              :class="[$style.skeleton, $style.skeletonAvatar]"
+              data-testid="skeleton"
+            />
+            <span
+              :class="[$style.skeleton, $style.skeletonAuthor]"
+              data-testid="skeleton"
+            />
+            <span
+              :class="[$style.skeleton, $style.skeletonDate]"
+              data-testid="skeleton"
             />
           </template>
-          <BubbleMenuButton ref="bubbleMenuRef" :card="card" variant="icon" />
-          <nldd-icon-button
-            v-if="meta.href"
-            data-mm-open
-            size="xs"
-            variant="neutral-transparent"
-            icon="square-arrow-right-top"
-            accessible-label="Open in Mattermost"
-            :href="meta.href"
-            :target="scheme === 'https' ? '_blank' : undefined"
-            :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
-            @click.stop
-          />
+          <!-- The timestamp is the post's, so it waits for the post. -->
+          <span
+            v-else-if="!contentLoading"
+            :class="$style.muted"
+          >{{ formatRelative(meta.postedAt ?? card.updated_at) }}</span>
         </div>
-        </Hint>
-      </header>
 
-      <div :class="$style.metaRow">
-        <template v-if="cardContent">
-          <nldd-avatar
-            size="20"
-            :src="meta.authorId && card.account_id
-              ? mmAvatarUrl(meta.authorId, card.account_id, cardContent.author_avatar_version)
-              : undefined"
-            :name="meta.author"
-            :initials="initials(meta.author)"
-            decorative
-          />
-          <span :class="$style.author">{{ meta.author }}</span>
-          <span :class="$style.separator" aria-hidden="true">·</span>
-        </template>
-        <template v-if="contentLoading">
-          <span :class="[$style.skeleton, $style.skeletonAvatar]" data-testid="skeleton" />
-          <span :class="[$style.skeleton, $style.skeletonAuthor]" data-testid="skeleton" />
-          <span :class="[$style.skeleton, $style.skeletonDate]" data-testid="skeleton" />
-        </template>
-        <!-- The timestamp is the post's, so it waits for the post. -->
-        <span
-          v-else-if="!contentLoading"
-          :class="$style.muted"
-        >{{ formatRelative(meta.postedAt ?? card.updated_at) }}</span>
-      </div>
-
-      <p v-if="meta.isMissing" :class="$style.tombstone">
-        Bericht is niet meer beschikbaar in Mattermost
-      </p>
-      <div
-        v-else-if="cardContent"
-        :ref="bindMentions"
-        :class="[$style.message, 'wg-prose']"
-        v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
-        @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
-      />
-      <div
-        v-else-if="contentLoading"
-        :class="$style.skeletonBody"
-      >
-        <span :class="[$style.skeleton, $style.skeletonLine]" data-testid="skeleton" />
-        <span :class="[$style.skeleton, $style.skeletonLineShort]" data-testid="skeleton" />
-      </div>
-      <p v-else :class="$style.loadingBody">{{ bodyPlaceholder }}</p>
-
-      <AttachmentPreview
-        :attachments="cardContent?.attachments"
-        :account-id="card.account_id"
-        :on-open-images="openImages"
-      />
-
-      <div v-if="cleanupFailed" :class="$style.warnPill">
-        <span>
-          Unsave in Mattermost mislukt
-          <template v-if="card.cleanup_last_error"> &middot; {{ card.cleanup_last_error }}</template>
-        </span>
-        <button
-          type="button"
-          :class="$style.retryBtn"
-          :disabled="retryCleanup.isPending.value"
-          @click.stop="retryCleanup.mutate(card.id)"
+        <p
+          v-if="meta.isMissing"
+          :class="$style.tombstone"
         >
-          {{ retryCleanup.isPending.value ? 'Proberen...' : 'Opnieuw proberen' }}
-        </button>
-      </div>
-
-      <div
-        v-if="sd.auto_done_reason === 'externally_unsaved'"
-        :class="$style.autoDoneNote"
-      >
-        Automatisch voltooid. Niet meer opgeslagen in Mattermost
-      </div>
-      <div
-        v-if="sd.auto_done_reason === 'externally_deleted'"
-        :class="$style.autoDoneNote"
-      >
-        Automatisch voltooid. Bericht verwijderd in Mattermost
-      </div>
-
-      <ImageLightbox
-        v-if="lightboxOpen && currentImage"
-        :src="currentImage.src"
-        :alt="currentImage.alt"
-        :position="lightboxPosition ?? undefined"
-        :on-prev="lightboxPrev"
-        :on-next="lightboxNext"
-        :on-close="closeLightbox"
-      />
-    </template>
-
-    <!-- ------------------------------------------------------------------ -->
-    <!-- READING-LIST VARIANT                                                 -->
-    <!-- ------------------------------------------------------------------ -->
-    <template v-else>
-      <div :class="$style.rowCrumb">
-        <span :class="$style.rowCrumbItem">
-          <MmSourceBreadcrumb
-            :sd="meta.sd"
-            :content="cardContent"
-            :content-settled="!contentLoading"
-            :scheme="scheme"
-            :server="serverBadge?.label"
-            :server-url="serverBadge?.url"
-          />
-        </span>
-        <Hint
-          :active="!!actionsHintActive"
-          text="Snelle acties"
-          supporting-text="Hiermee zet je een bericht snel op voltooid, plan je het in, plaats je het op de backlog, of open je het in Mattermost."
-          placement="auto"
-          @close="emit('actionsHintClose', $event)"
-        >
+          Bericht is niet meer beschikbaar in Mattermost
+        </p>
         <div
-          :class="[$style.rowActions, contentLoading && $style.actionsHidden]"
-          :inert="contentLoading"
+          v-else-if="cardContent"
+          :ref="bindMentions"
+          :class="[$style.message, 'wg-prose']"
+          @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
+          v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
+        />
+        <div
+          v-else-if="contentLoading"
+          :class="$style.skeletonBody"
         >
-          <template v-for="action in config.quickActions" :key="action.key">
-            <nldd-icon-button
-              v-if="action.show(buildCtx())"
-              size="xs"
-              variant="neutral-transparent"
-              :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
-              :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
-              :disabled="action.disabled(buildCtx())"
-              @click.stop="action.run(buildCtx())"
-            />
-          </template>
-          <BubbleMenuButton ref="bubbleMenuRef" :card="card" variant="icon" />
-          <nldd-icon-button
-            v-if="meta.href"
-            data-mm-open
-            size="xs"
-            variant="neutral-transparent"
-            icon="square-arrow-right-top"
-            accessible-label="Open in Mattermost"
-            :href="meta.href"
-            :target="scheme === 'https' ? '_blank' : undefined"
-            :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
-            @click.stop
+          <span
+            :class="[$style.skeleton, $style.skeletonLine]"
+            data-testid="skeleton"
+          />
+          <span
+            :class="[$style.skeleton, $style.skeletonLineShort]"
+            data-testid="skeleton"
           />
         </div>
-        </Hint>
-      </div>
-
-      <div :class="$style.rowMeta">
-        <template v-if="cardContent">
-          <nldd-avatar
-            size="20"
-            :src="meta.authorId && card.account_id
-              ? mmAvatarUrl(meta.authorId, card.account_id, cardContent.author_avatar_version)
-              : undefined"
-            :name="meta.author"
-            :initials="initials(meta.author)"
-            decorative
-          />
-          <span v-if="meta.author" :class="$style.rowAuthor">{{ meta.author }}</span>
-          <span v-if="meta.author" :class="$style.rowSep" aria-hidden="true">&middot;</span>
-        </template>
-        <template v-if="contentLoading">
-          <span :class="[$style.skeleton, $style.skeletonAvatar]" data-testid="skeleton" />
-          <span :class="[$style.skeleton, $style.skeletonAuthor]" data-testid="skeleton" />
-          <span :class="[$style.skeleton, $style.skeletonDate]" data-testid="skeleton" />
-        </template>
-        <span
+        <p
           v-else
-          :class="$style.rowDate"
+          :class="$style.loadingBody"
+        >{{ bodyPlaceholder }}</p>
+
+        <AttachmentPreview
+          :attachments="cardContent?.attachments"
+          :account-id="card.account_id"
+          :on-open-images="openImages"
+        />
+
+        <div
+          v-if="cleanupFailed"
+          :class="$style.warnPill"
         >
-          <template v-if="isBubbled && card.bubble_up_at">
-            <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" /> {{ formatUntil(card.bubble_up_at) }}
-          </template>
-          <template v-else>
-            {{ formatRelative(meta.postedAt ?? card.updated_at) }}
-          </template>
-        </span>
-      </div>
+          <span>
+            Unsave in Mattermost mislukt
+            <template v-if="card.cleanup_last_error"> &middot; {{ card.cleanup_last_error }}</template>
+          </span>
+          <button
+            type="button"
+            :class="$style.retryBtn"
+            :disabled="retryCleanup.isPending.value"
+            @click.stop="retryCleanup.mutate(card.id)"
+          >
+            {{ retryCleanup.isPending.value ? 'Proberen...' : 'Opnieuw proberen' }}
+          </button>
+        </div>
 
-      <p v-if="meta.isMissing" :class="$style.tombstone">
-        Bericht is niet meer beschikbaar in Mattermost
-      </p>
-      <div
-        v-else-if="cardContent"
-        :ref="setBodyEl"
-        :class="[$style.rowBody, $style.rowBodyMarkdown, 'wg-prose', 'wg-prose-clamped', expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
-        v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
+        <div
+          v-if="sd.auto_done_reason === 'externally_unsaved'"
+          :class="$style.autoDoneNote"
+        >
+          Automatisch voltooid. Niet meer opgeslagen in Mattermost
+        </div>
+        <div
+          v-if="sd.auto_done_reason === 'externally_deleted'"
+          :class="$style.autoDoneNote"
+        >
+          Automatisch voltooid. Bericht verwijderd in Mattermost
+        </div>
+
+        <ImageLightbox
+          v-if="lightboxOpen && currentImage"
+          :src="currentImage.src"
+          :alt="currentImage.alt"
+          :position="lightboxPosition ?? undefined"
+          :on-prev="lightboxPrev"
+          :on-next="lightboxNext"
+          :on-close="closeLightbox"
+        />
+      </template>
+
+      <!-- ------------------------------------------------------------------ -->
+      <!-- READING-LIST VARIANT                                                 -->
+      <!-- ------------------------------------------------------------------ -->
+      <template v-else>
+        <div :class="$style.rowCrumb">
+          <span :class="$style.rowCrumbItem">
+            <MmSourceBreadcrumb
+              :sd="meta.sd"
+              :content="cardContent"
+              :content-settled="!contentLoading"
+              :scheme="scheme"
+              :server="serverBadge?.label"
+              :server-url="serverBadge?.url"
+            />
+          </span>
+          <Hint
+            :active="!!actionsHintActive"
+            text="Snelle acties"
+            supporting-text="Hiermee zet je een bericht snel op voltooid, plan je het in, plaats je het op de backlog, of open je het in Mattermost."
+            placement="auto"
+            @close="emit('actionsHintClose', $event)"
+          >
+            <div
+              :class="[$style.rowActions, contentLoading && $style.actionsHidden]"
+              :inert="contentLoading"
+            >
+              <template
+                v-for="action in config.quickActions"
+                :key="action.key"
+              >
+                <nldd-icon-button
+                  v-if="action.show(buildCtx())"
+                  size="xs"
+                  variant="neutral-transparent"
+                  :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
+                  :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
+                  :disabled="action.disabled(buildCtx())"
+                  @click.stop="action.run(buildCtx())"
+                />
+              </template>
+              <BubbleMenuButton
+                ref="bubbleMenuRef"
+                :card="card"
+                variant="icon"
+              />
+              <nldd-icon-button
+                v-if="meta.href"
+                data-mm-open
+                size="xs"
+                variant="neutral-transparent"
+                icon="square-arrow-right-top"
+                accessible-label="Open in Mattermost"
+                :href="meta.href"
+                :target="scheme === 'https' ? '_blank' : undefined"
+                :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
+                @click.stop
+              />
+            </div>
+          </Hint>
+        </div>
+
+        <div :class="$style.rowMeta">
+          <template v-if="cardContent">
+            <nldd-avatar
+              size="20"
+              :src="meta.authorId && card.account_id
+                ? mmAvatarUrl(meta.authorId, card.account_id, cardContent.author_avatar_version)
+                : undefined"
+              :name="meta.author"
+              :initials="initials(meta.author)"
+              decorative
+            />
+            <span
+              v-if="meta.author"
+              :class="$style.rowAuthor"
+            >{{ meta.author }}</span>
+            <span
+              v-if="meta.author"
+              :class="$style.rowSep"
+              aria-hidden="true"
+            >&middot;</span>
+          </template>
+          <template v-if="contentLoading">
+            <span
+              :class="[$style.skeleton, $style.skeletonAvatar]"
+              data-testid="skeleton"
+            />
+            <span
+              :class="[$style.skeleton, $style.skeletonAuthor]"
+              data-testid="skeleton"
+            />
+            <span
+              :class="[$style.skeleton, $style.skeletonDate]"
+              data-testid="skeleton"
+            />
+          </template>
+          <span
+            v-else
+            :class="$style.rowDate"
+          >
+            <template v-if="isBubbled && card.bubble_up_at">
+              <nldd-icon
+                :name="STAGE_ICON['bubble-up']"
+                size="16"
+                aria-hidden="true"
+              /> {{ formatUntil(card.bubble_up_at) }}
+            </template>
+            <template v-else>
+              {{ formatRelative(meta.postedAt ?? card.updated_at) }}
+            </template>
+          </span>
+        </div>
+
+        <p
+          v-if="meta.isMissing"
+          :class="$style.tombstone"
+        >
+          Bericht is niet meer beschikbaar in Mattermost
+        </p>
+        <div
+          v-else-if="cardContent"
+          :ref="setBodyEl"
+          :class="[$style.rowBody, $style.rowBodyMarkdown, 'wg-prose', 'wg-prose-clamped', expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
+          v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
+        />
+        <div
+          v-else-if="contentLoading"
+          :class="$style.skeletonBody"
+        >
+          <span
+            :class="[$style.skeleton, $style.skeletonLine]"
+            data-testid="skeleton"
+          />
+          <span
+            :class="[$style.skeleton, $style.skeletonLineShort]"
+            data-testid="skeleton"
+          />
+        </div>
+        <p
+          v-else
+          :class="$style.loadingBody"
+        >{{ bodyPlaceholder }}</p>
+
+        <button
+          v-if="cardContent && (clamped || expanded)"
+          type="button"
+          :class="$style.rowMore"
+          :aria-expanded="expanded"
+          @click.stop="toggleExpanded"
+        >
+          {{ expanded ? 'Inklappen ↑' : 'Meer lezen ↓' }}
+        </button>
+      </template>
+
+      <OwnContentBlock
+        v-if="config.showNotes && card.notes"
+        label="Notitie"
+      >
+        <p :class="$style.noteText">{{ card.notes }}</p>
+      </OwnContentBlock>
+
+      <MentionProfilePopover
+        v-if="mentionPopover"
+        :user="mentionPopover.user"
+        :account-id="card.account_id"
+        :anchor="mentionPopover.anchor"
+        @close="closeMentionPopover"
       />
-      <div
-        v-else-if="contentLoading"
-        :class="$style.skeletonBody"
-      >
-        <span :class="[$style.skeleton, $style.skeletonLine]" data-testid="skeleton" />
-        <span :class="[$style.skeleton, $style.skeletonLineShort]" data-testid="skeleton" />
-      </div>
-      <p v-else :class="$style.loadingBody">{{ bodyPlaceholder }}</p>
-
-      <button
-        v-if="cardContent && (clamped || expanded)"
-        type="button"
-        :class="$style.rowMore"
-        :aria-expanded="expanded"
-        @click.stop="toggleExpanded"
-      >
-        {{ expanded ? 'Inklappen ↑' : 'Meer lezen ↓' }}
-      </button>
-    </template>
-
-    <OwnContentBlock v-if="config.showNotes && card.notes" label="Notitie">
-      <p :class="$style.noteText">{{ card.notes }}</p>
-    </OwnContentBlock>
-
-    <MentionProfilePopover
-      v-if="mentionPopover"
-      :user="mentionPopover.user"
-      :account-id="card.account_id"
-      :anchor="mentionPopover.anchor"
-      @close="closeMentionPopover"
-    />
-  </CardShell>
+    </CardShell>
   </Hint>
 </template>
 

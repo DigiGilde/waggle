@@ -126,7 +126,11 @@ watch(showModal, async (open) => {
       accessible-label="Account verwijderen bevestigen"
       @close="closeModal"
     >
-      <nldd-container layout="stack" gap="16" :class="$style.modalBody">
+      <nldd-container
+        layout="stack"
+        gap="16"
+        :class="$style.modalBody"
+      >
         <p :class="$style.modalLead">
           Je werkruimte met alle opgeslagen berichten, notities en geplande berichten wordt
           onherroepelijk verwijderd.
@@ -193,7 +197,11 @@ watch(showModal, async (open) => {
           :disabled="!canSubmit"
           @click="onConfirm"
         />
-        <span v-if="deleteMe.isPending.value" class="visually-hidden" role="status">
+        <span
+          v-if="deleteMe.isPending.value"
+          class="visually-hidden"
+          role="status"
+        >
           Account wordt verwijderd, een moment geduld.
         </span>
       </template>

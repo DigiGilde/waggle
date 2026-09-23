@@ -187,7 +187,11 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
 </script>
 
 <template>
-  <section :class="$style.section" role="region" :aria-label="label">
+  <section
+    :class="$style.section"
+    role="region"
+    :aria-label="label"
+  >
     <div :class="$style.header">
       <Hint
         :active="!!hintActive"
@@ -203,8 +207,20 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
           :aria-controls="bodyId"
           @click="onToggle"
         >
-          <nldd-icon v-if="open" name="chevron-down-small" :class="$style.caret" size="16" aria-hidden="true" />
-          <nldd-icon v-else name="chevron-right-small" :class="$style.caret" size="16" aria-hidden="true" />
+          <nldd-icon
+            v-if="open"
+            name="chevron-down-small"
+            :class="$style.caret"
+            size="16"
+            aria-hidden="true"
+          />
+          <nldd-icon
+            v-else
+            name="chevron-right-small"
+            :class="$style.caret"
+            size="16"
+            aria-hidden="true"
+          />
           <!-- icon slot -->
           <slot name="icon" />
           <span :class="$style.label">{{ label }}</span>
@@ -214,13 +230,16 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
     </div>
     <ul
       v-if="open"
-      ref="containerRef"
       :id="bodyId"
+      ref="containerRef"
       :class="[$style.list, dnd.activeId.value ? $style.dragging : '']"
       @pointerdown="handlePointerDown"
       @keydown="handleKeyDown"
     >
-      <li v-if="order.length === 0 && emptyText" :class="$style.empty">
+      <li
+        v-if="order.length === 0 && emptyText"
+        :class="$style.empty"
+      >
         {{ emptyText }}
       </li>
       <li

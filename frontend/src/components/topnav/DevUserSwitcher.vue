@@ -97,7 +97,10 @@ function onMenuSelect(e: Event) {
 </script>
 
 <template>
-  <div v-if="users.length" :class="$style.wrap">
+  <div
+    v-if="users.length"
+    :class="$style.wrap"
+  >
     <nldd-icon-button
       icon="person-badge-gear"
       :accessible-label="`Dev-menu (${currentName})`"

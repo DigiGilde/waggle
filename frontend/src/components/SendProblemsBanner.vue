@@ -15,7 +15,10 @@ const show = computed(() => count.value > 0 && route.path !== OUTBOX_PATH);
 </script>
 
 <template>
-  <div v-if="show" :class="['page-column', $style.wrap]">
+  <div
+    v-if="show"
+    :class="['page-column', $style.wrap]"
+  >
     <nldd-banner
       data-test="send-problems"
       variant="warning"

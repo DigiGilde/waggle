@@ -33,19 +33,32 @@ async function handleAccept() {
       <TopNav :show-search="false" />
     </nldd-skip-link>
     <div :class="$style.body">
-      <nldd-title :size="3" :class="$style.welkomTitle">
+      <nldd-title
+        :size="3"
+        :class="$style.welkomTitle"
+      >
         <h1>Welkom bij Waggle</h1>
       </nldd-title>
-      <nldd-spacer size="32" direction="vertical" />
+      <nldd-spacer
+        size="32"
+        direction="vertical"
+      />
 
       <nldd-card>
-        <nldd-container layout="stack" gap="16" padding="24">
+        <nldd-container
+          layout="stack"
+          gap="16"
+          padding="24"
+        >
           <nldd-title :size="4">
             <h2>Eerst even aandacht voor de risico's</h2>
           </nldd-title>
           <TermsText />
 
-          <nldd-container layout="stack" gap="12">
+          <nldd-container
+            layout="stack"
+            gap="12"
+          >
             <nldd-checkbox-field
               label="Ik begrijp deze risico's"
               :checked="understood"
@@ -58,9 +71,13 @@ async function handleAccept() {
               :text="acceptTerms.isPending.value ? 'Accepteren...' : 'Accepteren'"
               :disabled="!understood || acceptTerms.isPending.value"
               @click="handleAccept"
-            ></nldd-button>
+            />
 
-            <div v-if="acceptTerms.isError.value" :class="$style.error" role="alert">
+            <div
+              v-if="acceptTerms.isError.value"
+              :class="$style.error"
+              role="alert"
+            >
               Er is iets misgegaan. Probeer het opnieuw.
             </div>
           </nldd-container>

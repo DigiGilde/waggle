@@ -167,7 +167,11 @@ function onNavKey(e: KeyboardEvent) {
       @click="onNavClick"
       @keydown="onNavKey"
     />
-    <nldd-menu-item value="sneltoetsen" text="Sneltoetsen" icon="question-mark-circle" />
+    <nldd-menu-item
+      value="sneltoetsen"
+      text="Sneltoetsen"
+      icon="question-mark-circle"
+    />
     <nldd-menu-item
       value="voorwaarden"
       text="Voorwaarden"
@@ -176,6 +180,10 @@ function onNavKey(e: KeyboardEvent) {
       @click="onNavClick"
       @keydown="onNavKey"
     />
-    <nldd-menu-item value="logout" text="Uitloggen" icon="square-arrow-right-top" />
+    <nldd-menu-item
+      value="logout"
+      text="Uitloggen"
+      icon="square-arrow-right-top"
+    />
   </nldd-menu>
 </template>

@@ -155,8 +155,15 @@ const variantIcon = computed<string | null>(() =>
         />
       </div>
     </div>
-    <div v-if="toast.durationMs && toast.durationMs > 0" :class="$style.countdown" aria-hidden="true">
-      <div ref="countdownRef" :class="$style.countdownFill" />
+    <div
+      v-if="toast.durationMs && toast.durationMs > 0"
+      :class="$style.countdown"
+      aria-hidden="true"
+    >
+      <div
+        ref="countdownRef"
+        :class="$style.countdownFill"
+      />
     </div>
   </div>
 </template>

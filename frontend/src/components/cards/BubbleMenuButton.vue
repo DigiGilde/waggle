@@ -117,7 +117,11 @@ defineExpose({ open });
         :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
         @click.stop="toggleMenu"
       >
-        <nldd-icon :name="STAGE_ICON['bubble-up']" size="16" aria-hidden="true" />
+        <nldd-icon
+          :name="STAGE_ICON['bubble-up']"
+          size="16"
+          aria-hidden="true"
+        />
         <span v-if="label">{{ label }}</span>
       </button>
     </nldd-tooltip>

@@ -51,9 +51,18 @@ const startDevLogin = async () => {
 <template>
   <div :class="[$style.container, 'full-vh']">
     <main :class="$style.card">
-      <h1 :class="$style.title" aria-label="Waggle">
-        <span :class="$style.logo" aria-hidden="true">W</span>
-        <span :class="$style.wordmark" aria-hidden="true">aggle</span>
+      <h1
+        :class="$style.title"
+        aria-label="Waggle"
+      >
+        <span
+          :class="$style.logo"
+          aria-hidden="true"
+        >W</span>
+        <span
+          :class="$style.wordmark"
+          aria-hidden="true"
+        >aggle</span>
       </h1>
       <p :class="$style.subtitle">Persoonlijk command-centrum voor Mattermost</p>
 
@@ -61,9 +70,20 @@ const startDevLogin = async () => {
            present at hydration so screen readers register the live region
            up front; the error itself toggles via v-if inside the wrapper.
            WCAG 2.1 4.1.3. -->
-      <div role="alert" aria-live="polite" :class="$style.alertRegion">
-        <div v-if="errorMessage" :class="$style.error">
-          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
+      <div
+        role="alert"
+        aria-live="polite"
+        :class="$style.alertRegion"
+      >
+        <div
+          v-if="errorMessage"
+          :class="$style.error"
+        >
+          <nldd-icon
+            name="exclamation-triangle"
+            size="16"
+            aria-hidden="true"
+          />
           <span>{{ errorMessage }}</span>
         </div>
       </div>
@@ -73,19 +93,30 @@ const startDevLogin = async () => {
         width="full"
         text="Inloggen"
         @click="startLogin"
-      ></nldd-button>
+      />
 
       <template v-if="devLoginAvailable">
-        <nldd-spacer size="4"></nldd-spacer>
+        <nldd-spacer size="4" />
         <nldd-button
           variant="secondary"
           width="full"
           text="Inloggen als synthetic dev-user"
           @click="startDevLogin"
-        ></nldd-button>
-        <div role="alert" aria-live="polite" :class="$style.alertRegion">
-          <div v-if="devLoginError" :class="$style.error">
-            <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
+        />
+        <div
+          role="alert"
+          aria-live="polite"
+          :class="$style.alertRegion"
+        >
+          <div
+            v-if="devLoginError"
+            :class="$style.error"
+          >
+            <nldd-icon
+              name="exclamation-triangle"
+              size="16"
+              aria-hidden="true"
+            />
             <span>{{ devLoginError }}</span>
           </div>
         </div>

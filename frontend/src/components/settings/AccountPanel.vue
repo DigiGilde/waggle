@@ -223,7 +223,10 @@ const bannerMessage = computed(() =>
 </script>
 
 <template>
-  <nldd-container layout="stack" gap="16">
+  <nldd-container
+    layout="stack"
+    gap="16"
+  >
     <nldd-title :size="5">
       <h3>Mattermost-servers</h3>
     </nldd-title>
@@ -238,9 +241,15 @@ const bannerMessage = computed(() =>
       </template>
     </p>
 
-    <p v-if="isLoading" :class="$style.meta">Laden...</p>
+    <p
+      v-if="isLoading"
+      :class="$style.meta"
+    >Laden...</p>
 
-    <ul v-else-if="hasAccounts" :class="$style.serverList">
+    <ul
+      v-else-if="hasAccounts"
+      :class="$style.serverList"
+    >
       <li
         v-for="account in mattermostAccounts"
         :key="account.id"
@@ -257,8 +266,16 @@ const bannerMessage = computed(() =>
           Laatste sync {{ formatRelative(account.last_verified_at) }}
         </p>
 
-        <div v-if="serverWarning(account)" :class="$style.warning" role="status">
-          <nldd-icon name="exclamation-triangle" size="16" aria-hidden="true" />
+        <div
+          v-if="serverWarning(account)"
+          :class="$style.warning"
+          role="status"
+        >
+          <nldd-icon
+            name="exclamation-triangle"
+            size="16"
+            aria-hidden="true"
+          />
           <span>{{ serverWarning(account) }}</span>
         </div>
 
@@ -466,20 +483,45 @@ const bannerMessage = computed(() =>
           aria-controls="mm-token-help"
           @click="toggleHelp"
         >
-          <nldd-icon v-if="helpOpen" name="chevron-down-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
-          <nldd-icon v-else name="chevron-right-small" :class="$style.helpCaret" size="16" aria-hidden="true" />
+          <nldd-icon
+            v-if="helpOpen"
+            name="chevron-down-small"
+            :class="$style.helpCaret"
+            size="16"
+            aria-hidden="true"
+          />
+          <nldd-icon
+            v-else
+            name="chevron-right-small"
+            :class="$style.helpCaret"
+            size="16"
+            aria-hidden="true"
+          />
           <span>Hoe kom ik aan een Mattermost-token?</span>
         </button>
-        <nldd-container layout="stack" gap="12" v-if="helpOpen" id="mm-token-help" :class="$style.helpBody">
+        <nldd-container
+          v-if="helpOpen"
+          id="mm-token-help"
+          layout="stack"
+          gap="12"
+          :class="$style.helpBody"
+        >
           <p>
             Log eerst in op je Mattermost-omgeving in de browser.
             <template v-if="loginUrl">
               {{ ' ' }}
-              <a :href="loginUrl" target="_blank" rel="noopener noreferrer">Openen</a>
+              <a
+                :href="loginUrl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >Openen</a>
             </template>
           </p>
 
-          <nldd-title :size="5" :class="$style.helpRoute">
+          <nldd-title
+            :size="5"
+            :class="$style.helpRoute"
+          >
             <h4>Route A - via je accountinstellingen</h4>
           </nldd-title>
           <ol :class="$style.helpSteps">
@@ -518,7 +560,10 @@ const bannerMessage = computed(() =>
             je de optie niet? Gebruik dan route B.
           </p>
 
-          <nldd-title :size="5" :class="$style.helpRoute">
+          <nldd-title
+            :size="5"
+            :class="$style.helpRoute"
+          >
             <h4>Route B - via een browser-cookie</h4>
           </nldd-title>
           <p>

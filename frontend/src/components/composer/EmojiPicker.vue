@@ -121,7 +121,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="wrapperRef" :class="styles.wrapper" role="dialog" aria-label="Emoji kiezen" @keydown="onKey">
+  <div
+    ref="wrapperRef"
+    :class="styles.wrapper"
+    role="dialog"
+    aria-label="Emoji kiezen"
+    @keydown="onKey"
+  >
     <div :class="styles.searchRow">
       <input
         ref="searchInputRef"
@@ -130,9 +136,13 @@ onUnmounted(() => {
         :class="styles.searchInput"
         placeholder="Zoek emoji..."
         aria-label="Zoek emoji"
-      />
+      >
     </div>
-    <div :class="styles.emojiGrid" role="listbox" aria-label="Emoji resultaten">
+    <div
+      :class="styles.emojiGrid"
+      role="listbox"
+      aria-label="Emoji resultaten"
+    >
       <template v-if="searchQuery.trim()">
         <button
           v-for="entry in searchResults"
@@ -143,10 +153,16 @@ onUnmounted(() => {
           role="option"
           @click="handleSelect(entry)"
         >{{ entry.emoji }}</button>
-        <p v-if="searchResults.length === 0" :class="styles.empty">Geen resultaten</p>
+        <p
+          v-if="searchResults.length === 0"
+          :class="styles.empty"
+        >Geen resultaten</p>
       </template>
       <template v-else>
-        <template v-for="cat in categories" :key="cat.label">
+        <template
+          v-for="cat in categories"
+          :key="cat.label"
+        >
           <div :class="styles.categoryLabel">{{ cat.label }}</div>
           <button
             v-for="entry in cat.emojis"

@@ -52,7 +52,11 @@ onMounted(() => {
     @mouseleave="emit('leave')"
   >
     <ul :class="$style.list">
-      <li v-for="r in ordered" :key="r.user_id || 'self'" :class="$style.row">
+      <li
+        v-for="r in ordered"
+        :key="r.user_id || 'self'"
+        :class="$style.row"
+      >
         <nldd-avatar
           size="24"
           :src="r.user_id && accountId

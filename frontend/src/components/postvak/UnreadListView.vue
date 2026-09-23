@@ -241,8 +241,8 @@ watch(
 
 <template>
   <div
-    :class="['page-column', $style.body]"
     ref="bodyRef"
+    :class="['page-column', $style.body]"
     @keydown="onTreeKey"
   >
     <!-- "/" is the Postvak, so this is the first thing a new account sees. -->
@@ -253,7 +253,12 @@ watch(
       variant="critical"
       :text="failureMessage"
     >
-      <nldd-button slot="actions" variant="secondary" text="Opnieuw proberen" @click="unread.refetch" />
+      <nldd-button
+        slot="actions"
+        variant="secondary"
+        text="Opnieuw proberen"
+        @click="unread.refetch"
+      />
     </nldd-banner>
 
     <template v-else>
@@ -289,8 +294,16 @@ watch(
         <!-- `|| undefined`: NLDD reads this with hasAttribute(), so a written
              "false" would read as complete. See CardListView.vue. -->
         <nldd-activity-indicator :complete="!unread.isLoading || undefined">
-          <ul v-if="unread.isLoading" :class="$style.list">
-            <PostvakRow v-for="n in SKELETON_ROWS" :key="`sk-${n}`" skeleton :open="false" />
+          <ul
+            v-if="unread.isLoading"
+            :class="$style.list"
+          >
+            <PostvakRow
+              v-for="n in SKELETON_ROWS"
+              :key="`sk-${n}`"
+              skeleton
+              :open="false"
+            />
           </ul>
           <!-- No visible rows here means the fetch settled with nothing, not
                that it is still loading or failed (the banners above cover
@@ -315,7 +328,10 @@ watch(
               :key="block.key"
               :class="$style.block"
             >
-              <h2 v-if="block.heading" :class="$style.blockHeading">{{ block.heading }}</h2>
+              <h2
+                v-if="block.heading"
+                :class="$style.blockHeading"
+              >{{ block.heading }}</h2>
               <ul
                 :class="$style.list"
                 :style="{ '--postvak-icon-slot': listNeedsIconSlot(block.rows, block.teamInHeading) ? undefined : '0px' }"

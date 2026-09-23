@@ -158,10 +158,16 @@ function onStepClose(reason: string) {
     <template #nav>
       <TopNav :show-search="!cards.isLoading.value && hasCards" />
     </template>
-    <nldd-title :size="3" class="page-column">
+    <nldd-title
+      :size="3"
+      class="page-column"
+    >
       <h1>Nog te doen</h1>
     </nldd-title>
-    <SkipTourButton v-if="tourRunning" @skip="endTour(false)" />
+    <SkipTourButton
+      v-if="tourRunning"
+      @skip="endTour(false)"
+    />
     <RetentionIntroBanner />
     <nldd-activity-indicator
       v-if="cards.isLoading.value"

@@ -58,9 +58,6 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
       'value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
       'accessibleLabel', 'mentions', 'notesMarks', 'rows',
     ],
-    mounted() {
-      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
-    },
     setup(props) {
       capturedMentions = (props.mentions as typeof capturedMentions) ?? null;
       return () =>
@@ -76,6 +73,9 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
             props.onKeyDown?.(e);
           },
         });
+    },
+    mounted() {
+      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
     },
   }),
 }));

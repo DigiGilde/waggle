@@ -221,8 +221,11 @@ function handlePickerSelect(e: { name: string }) {
         :src="customEmojiImageUrl(r.emoji, accountId)"
         :alt="`:${r.emoji}:`"
         @error="emojiErrors.add(r.emoji)"
-      />
-      <span v-else :class="$style.glyph">{{ emojiFromName(r.emoji) }}</span>
+      >
+      <span
+        v-else
+        :class="$style.glyph"
+      >{{ emojiFromName(r.emoji) }}</span>
       <span :class="$style.count">{{ r.count }}</span>
     </button>
     <nldd-tooltip
@@ -238,7 +241,11 @@ function handlePickerSelect(e: { name: string }) {
         :disabled="disabled"
         @click="pickerOpen = !pickerOpen"
       >
-        <nldd-icon name="face-smiling-badge-plus" size="16" aria-hidden="true" />
+        <nldd-icon
+          name="face-smiling-badge-plus"
+          size="16"
+          aria-hidden="true"
+        />
       </button>
     </nldd-tooltip>
     <EmojiPicker
@@ -252,8 +259,7 @@ function handlePickerSelect(e: { name: string }) {
       class="visually-hidden"
       role="status"
       aria-live="polite"
-      >{{ announcement }}</span
-    >
+    >{{ announcement }}</span>
     <ReactorPopover
       v-if="popoverVisible && activeGroup && activeAnchor"
       :id="popoverId"

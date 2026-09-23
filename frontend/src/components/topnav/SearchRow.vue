@@ -38,9 +38,18 @@ function onKeyDown(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div v-if="overlay.isOpen.value" :class="['page-column', $style.row]" role="search">
+  <div
+    v-if="overlay.isOpen.value"
+    :class="['page-column', $style.row]"
+    role="search"
+  >
     <div :class="$style.field">
-      <nldd-icon name="magnifier" :class="$style.icon" size="16" aria-hidden="true" />
+      <nldd-icon
+        name="magnifier"
+        :class="$style.icon"
+        size="16"
+        aria-hidden="true"
+      />
       <input
         ref="inputRef"
         type="search"
@@ -51,14 +60,18 @@ function onKeyDown(e: KeyboardEvent) {
         aria-keyshortcuts="/"
         @input="onChange(($event.target as HTMLInputElement).value)"
         @keydown="onKeyDown"
-      />
+      >
       <button
         type="button"
         :class="$style.clear"
         aria-label="Zoeken sluiten"
         @click="close"
       >
-        <nldd-icon name="dismiss" size="16" aria-hidden="true" />
+        <nldd-icon
+          name="dismiss"
+          size="16"
+          aria-hidden="true"
+        />
       </button>
     </div>
   </div>

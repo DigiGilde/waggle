@@ -36,7 +36,10 @@ function enable() {
 </script>
 
 <template>
-  <div v-if="show" :class="['page-column', $style.wrap]">
+  <div
+    v-if="show"
+    :class="['page-column', $style.wrap]"
+  >
     <nldd-banner
       data-test="retention-intro"
       variant="accent"

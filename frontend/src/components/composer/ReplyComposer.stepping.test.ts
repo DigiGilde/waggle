@@ -70,9 +70,6 @@ vi.mock('./MarkdownEditor.vue', () => ({
   default: defineComponent({
     name: 'MarkdownEditor',
     props: ['value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly', 'extraExtensions'],
-    mounted() {
-      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
-    },
     setup(props) {
       return () =>
         h('textarea', {
@@ -82,6 +79,9 @@ vi.mock('./MarkdownEditor.vue', () => ({
             props.onChange?.((e.target as HTMLTextAreaElement).value);
           },
         });
+    },
+    mounted() {
+      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
     },
   }),
 }));

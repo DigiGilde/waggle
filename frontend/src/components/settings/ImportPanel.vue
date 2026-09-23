@@ -273,7 +273,10 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
       :text="step === 'select' ? 'Controleren...' : 'Importeren...'"
     >
       <!-- Restores the vertical rhythm the page gap-rule can't reach here. -->
-      <nldd-container layout="stack" gap="16">
+      <nldd-container
+        layout="stack"
+        gap="16"
+      >
         <nldd-title :size="5">
           <h3>Importeren</h3>
         </nldd-title>
@@ -308,15 +311,29 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
               aria-hidden="true"
               :class="$style.dropIcon"
             />
-            <span v-if="fileName" :class="$style.dropFilename">{{ fileName }}</span>
-            <span v-else id="import-file-prompt" :class="$style.dropPrompt">
+            <span
+              v-if="fileName"
+              :class="$style.dropFilename"
+            >{{ fileName }}</span>
+            <span
+              v-else
+              id="import-file-prompt"
+              :class="$style.dropPrompt"
+            >
               Sleep een bestand hierheen of <span :class="$style.dropBrowse">klik om een bestand te zoeken</span>
             </span>
-            <span id="import-file-hint" :class="$style.dropHint">
+            <span
+              id="import-file-hint"
+              :class="$style.dropHint"
+            >
               {{ fileName ? 'Sleep of klik om een ander bestand te kiezen' : 'JSON-export van Waggle' }}
             </span>
           </label>
-          <div role="status" aria-live="polite" class="visually-hidden">
+          <div
+            role="status"
+            aria-live="polite"
+            class="visually-hidden"
+          >
             {{ fileName ? `Bestand geselecteerd: ${fileName}` : '' }}
           </div>
 

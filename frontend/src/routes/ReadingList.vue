@@ -45,7 +45,10 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
     <template #nav>
       <TopNav :show-search="true" />
     </template>
-    <nldd-title :size="3" class="page-column">
+    <nldd-title
+      :size="3"
+      class="page-column"
+    >
       <h1>Leeslijst</h1>
     </nldd-title>
     <RetentionIntroBanner />

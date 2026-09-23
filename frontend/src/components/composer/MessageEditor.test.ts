@@ -14,9 +14,6 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
       'value', 'onChange', 'onReady', 'onKeyDown', 'placeholder', 'readOnly',
       'accessibleLabel', 'mentions', 'channels', 'notesMarks', 'rows', 'mentionUnavailableHint',
     ],
-    mounted() {
-      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
-    },
     setup(props) {
       return () =>
         h('textarea', {
@@ -29,6 +26,9 @@ vi.mock('./nldd/NlddMarkdownEditor.vue', () => ({
           onInput: (e: Event) => props.onChange?.((e.target as HTMLTextAreaElement).value),
           onKeydown: (e: KeyboardEvent) => props.onKeyDown?.(e),
         });
+    },
+    mounted() {
+      (this.$props as { onReady?: (e: unknown) => void }).onReady?.(fakeEditor);
     },
   }),
 }));

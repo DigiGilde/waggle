@@ -65,7 +65,12 @@ const statusMessage = computed(() => {
     role="status"
     aria-live="polite"
   >
-    <nldd-icon name="info" :class="$style.icon" size="20" aria-hidden="true" />
+    <nldd-icon
+      name="info"
+      :class="$style.icon"
+      size="20"
+      aria-hidden="true"
+    />
     <span :class="$style.text">
       Test-modus: schrijfacties naar Mattermost zijn geblokkeerd (<code>WAGGLE_DRY_RUN=1</code>). Sync (lezen), avatars en lokale wijzigingen werken normaal.
     </span>
@@ -77,9 +82,17 @@ const statusMessage = computed(() => {
     role="status"
     aria-live="polite"
   >
-    <nldd-icon name="exclamation-triangle" :class="$style.icon" size="20" aria-hidden="true" />
+    <nldd-icon
+      name="exclamation-triangle"
+      :class="$style.icon"
+      size="20"
+      aria-hidden="true"
+    />
     <span :class="$style.text">{{ statusMessage }}</span>
-    <RouterLink to="/instellingen" :class="$style.link">
+    <RouterLink
+      to="/instellingen"
+      :class="$style.link"
+    >
       Instellingen openen
     </RouterLink>
   </div>
@@ -90,10 +103,18 @@ const statusMessage = computed(() => {
     role="status"
     aria-live="polite"
   >
-    <nldd-icon name="info" :class="$style.icon" size="20" aria-hidden="true" />
+    <nldd-icon
+      name="info"
+      :class="$style.icon"
+      size="20"
+      aria-hidden="true"
+    />
     <span :class="$style.text">
       Je hebt nog geen Mattermost-account verbonden.
-      <RouterLink to="/instellingen" :class="$style.link">Verbind nu</RouterLink>
+      <RouterLink
+        to="/instellingen"
+        :class="$style.link"
+      >Verbind nu</RouterLink>
       om kaarten te zien.
     </span>
   </div>

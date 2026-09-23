@@ -105,7 +105,10 @@ function fileUrl(id: string): string {
         :class="[$style.body, 'wg-prose']"
         v-html="renderSafeMarkdown(msg.message, mentions, accountId)"
       />
-      <div v-if="(msg.attachments ?? []).length > 0" :class="$style.attachments">
+      <div
+        v-if="(msg.attachments ?? []).length > 0"
+        :class="$style.attachments"
+      >
         <button
           v-for="att in images()"
           :key="att.id"
@@ -114,7 +117,12 @@ function fileUrl(id: string): string {
           :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
           @click.prevent.stop="emit('openImage', fileUrl(att.id), att.name || 'bijlage')"
         >
-          <img :class="$style.thumb" :src="fileUrl(att.id)" :alt="att.name || 'bijlage'" loading="lazy" />
+          <img
+            :class="$style.thumb"
+            :src="fileUrl(att.id)"
+            :alt="att.name || 'bijlage'"
+            loading="lazy"
+          >
         </button>
         <a
           v-for="att in files()"
@@ -124,7 +132,11 @@ function fileUrl(id: string): string {
           rel="noopener noreferrer"
           :class="$style.fileChip"
         >
-          <nldd-icon name="file-text" size="16" aria-hidden="true" />
+          <nldd-icon
+            name="file-text"
+            size="16"
+            aria-hidden="true"
+          />
           <span>{{ att.name || 'bijlage' }}</span>
         </a>
       </div>

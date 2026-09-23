@@ -79,30 +79,44 @@ function saveCards(e: Event) {
           old value.
         -->
         <nldd-dropdown
-          data-test="retention-posts"
           :key="`posts-${selectValue(value.retention_finished_posts_days)}`"
+          data-test="retention-posts"
           @change="savePosts"
         >
           <select :value="selectValue(value.retention_finished_posts_days)">
-            <option v-for="o in OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            <option
+              v-for="o in OPTIONS"
+              :key="o.value"
+              :value="o.value"
+            >{{ o.label }}</option>
           </select>
         </nldd-dropdown>
-        <SaveStatus :busy="busyOn('posts')" :paused="pausedOn('posts')" />
+        <SaveStatus
+          :busy="busyOn('posts')"
+          :paused="pausedOn('posts')"
+        />
       </nldd-form-field>
 
       <nldd-form-field
         label="Voltooide en gelezen kaarten, behalve die met een notitie"
       >
         <nldd-dropdown
-          data-test="retention-cards"
           :key="`cards-${selectValue(value.retention_completed_cards_days)}`"
+          data-test="retention-cards"
           @change="saveCards"
         >
           <select :value="selectValue(value.retention_completed_cards_days)">
-            <option v-for="o in OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</option>
+            <option
+              v-for="o in OPTIONS"
+              :key="o.value"
+              :value="o.value"
+            >{{ o.label }}</option>
           </select>
         </nldd-dropdown>
-        <SaveStatus :busy="busyOn('cards')" :paused="pausedOn('cards')" />
+        <SaveStatus
+          :busy="busyOn('cards')"
+          :paused="pausedOn('cards')"
+        />
       </nldd-form-field>
     </div>
 

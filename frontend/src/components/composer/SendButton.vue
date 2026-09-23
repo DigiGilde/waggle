@@ -104,7 +104,11 @@ const primaryLabel = computed(() => {
         :disabled="disabled"
         @click="handleSend"
       >
-        <nldd-icon name="paper-plane" size="16" aria-hidden="true" />
+        <nldd-icon
+          name="paper-plane"
+          size="16"
+          aria-hidden="true"
+        />
         <span>{{ primaryLabel }}</span>
       </button>
     </nldd-tooltip>
@@ -119,7 +123,11 @@ const primaryLabel = computed(() => {
         :aria-expanded="showMenu"
         @click="onChevronClick"
       >
-        <nldd-icon name="chevron-down" size="16" aria-hidden="true" />
+        <nldd-icon
+          name="chevron-down"
+          size="16"
+          aria-hidden="true"
+        />
       </button>
     </nldd-tooltip>
     <SchedulePopover

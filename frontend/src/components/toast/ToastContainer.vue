@@ -14,7 +14,10 @@ const { removeToast } = useToast();
        above anything <body> can stack. Vue moves the container along when the
        modal closes, so a toast outlives the surface that raised it. -->
   <Teleport :to="overlayHost">
-    <div v-if="list.length > 0" :class="$style.container">
+    <div
+      v-if="list.length > 0"
+      :class="$style.container"
+    >
       <Toast
         v-for="t in list"
         :key="t.id"

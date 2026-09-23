@@ -111,79 +111,79 @@ const ariaLabel = computed(() => {
     </template>
     <template v-else>
       <div :class="$style.headerRow">
-      <Hint
-        :active="!!rowHintActive"
-        text="Een rij"
-        supporting-text="Een rij is een kanaal. Open 'm om te zien wat er nieuw is."
-        placement="bottom"
-        @close="emit('rowHintClose', $event)"
-      >
-        <button
-          type="button"
-          :class="$style.header"
-          :aria-expanded="open"
-          :aria-controls="bodyId"
-          :aria-label="ariaLabel"
-          @click="emit('toggle')"
+        <Hint
+          :active="!!rowHintActive"
+          text="Een rij"
+          supporting-text="Een rij is een kanaal. Open 'm om te zien wat er nieuw is."
+          placement="bottom"
+          @close="emit('rowHintClose', $event)"
         >
-          <nldd-icon
-            :name="open ? 'chevron-down-small' : 'chevron-right-small'"
-            size="16"
-            :class="$style.caret"
-            aria-hidden="true"
-          />
-          <!-- Fixed slot: a conversation puts a face or an icon here, a
+          <button
+            type="button"
+            :class="$style.header"
+            :aria-expanded="open"
+            :aria-controls="bodyId"
+            :aria-label="ariaLabel"
+            @click="emit('toggle')"
+          >
+            <nldd-icon
+              :name="open ? 'chevron-down-small' : 'chevron-right-small'"
+              size="16"
+              :class="$style.caret"
+              aria-hidden="true"
+            />
+            <!-- Fixed slot: a conversation puts a face or an icon here, a
                channel its team's logo, and every name lines up on the same
                left edge. The header button carries its own aria-label, so
                nothing in here needs a name of its own. -->
-          <span :class="$style.iconSlot">
-            <nldd-avatar
-              v-if="avatarIds[0]"
-              size="20"
-              :src="avatarSrc(avatarIds[0])"
-              :initials="dmInitials"
-              decorative
+            <span :class="$style.iconSlot">
+              <nldd-avatar
+                v-if="avatarIds[0]"
+                size="20"
+                :src="avatarSrc(avatarIds[0])"
+                :initials="dmInitials"
+                decorative
+              />
+              <nldd-avatar
+                v-else-if="teamId"
+                size="20"
+                :src="teamImageSrc(teamId)"
+                :initials="teamInitials"
+                decorative
+              />
+              <nldd-icon
+                v-else-if="slotIcon"
+                :name="slotIcon"
+                size="20"
+                :class="$style.slotIcon"
+                aria-hidden="true"
+              />
+            </span>
+            <span :class="$style.name">{{ row.display_name || 'Kanaal' }}</span>
+            <span
+              v-if="teamName"
+              :class="$style.team"
+            >{{ teamName }}</span>
+            <span :class="$style.spacer" />
+            <nldd-badge
+              v-if="row.mention_count > 0"
+              color="critical"
+              icon="at"
+              :number="row.mention_count"
+              :max="99"
+              :accessible-label="`${row.mention_count} vermeldingen`"
             />
-            <nldd-avatar
-              v-else-if="teamId"
-              size="20"
-              :src="teamImageSrc(teamId)"
-              :initials="teamInitials"
-              decorative
-            />
-            <nldd-icon
-              v-else-if="slotIcon"
-              :name="slotIcon"
-              size="20"
-              :class="$style.slotIcon"
-              aria-hidden="true"
-            />
-          </span>
-          <span :class="$style.name">{{ row.display_name || 'Kanaal' }}</span>
-          <span
-            v-if="teamName"
-            :class="$style.team"
-          >{{ teamName }}</span>
-          <span :class="$style.spacer" />
-          <nldd-badge
-            v-if="row.mention_count > 0"
-            color="critical"
-            icon="at"
-            :number="row.mention_count"
-            :max="99"
-            :accessible-label="`${row.mention_count} vermeldingen`"
-          />
-          <!-- Mattermost zeroes a muted channel's unread count but keeps its
+            <!-- Mattermost zeroes a muted channel's unread count but keeps its
                mentions, so an unconditional badge renders a bare "0". -->
-          <nldd-badge
-            v-if="row.unread_count > 0"
-            color="neutral"
-            :number="row.unread_count"
-            :max="99"
-            :accessible-label="`${row.unread_count} ongelezen berichten`"
-          />
-        </button>
-      </Hint>
+            <nldd-badge
+              v-if="row.unread_count > 0"
+              color="neutral"
+              :number="row.unread_count"
+              :max="99"
+              :accessible-label="`${row.unread_count} ongelezen berichten`"
+            />
+          </button>
+        </Hint>
         <!-- Beside the header button, never inside it: a button in a button is
              invalid, and this menu is about where the channel lives rather
              than about opening it. -->

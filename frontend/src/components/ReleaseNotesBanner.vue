@@ -71,7 +71,10 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div v-if="show" :class="['page-column', $style.wrap]">
+  <div
+    v-if="show"
+    :class="['page-column', $style.wrap]"
+  >
     <nldd-banner
       data-test="release-notes"
       variant="accent"
@@ -79,18 +82,27 @@ watchEffect(() => {
       :supporting-text="expanded ? undefined : intro"
       :heading-level="2"
     >
-      <div v-if="expanded" data-test="release-notes-body">
+      <div
+        v-if="expanded"
+        data-test="release-notes-body"
+      >
         <section
           v-for="(note, i) in visible"
           :key="note.version"
           :class="$style.release"
           :data-test="i >= unseen.length ? 'release-notes-earlier' : undefined"
         >
-          <nldd-title :size="4" :class="i > 0 && $style.ruled">
+          <nldd-title
+            :size="4"
+            :class="i > 0 && $style.ruled"
+          >
             <h3>{{ formatDate(note.version) }}</h3>
           </nldd-title>
           <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderSafeMarkdown -->
-          <div class="wg-prose" v-html="renderSafeMarkdown(note.body)" />
+          <div
+            class="wg-prose"
+            v-html="renderSafeMarkdown(note.body)"
+          />
         </section>
         <nldd-button
           v-if="hasMore"

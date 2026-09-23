@@ -71,7 +71,11 @@ onBeforeUnmount(() => {
         aria-label="Sluiten"
         @click="emit('close')"
       >
-        <nldd-icon name="dismiss" size="16" aria-hidden="true" />
+        <nldd-icon
+          name="dismiss"
+          size="16"
+          aria-hidden="true"
+        />
       </button>
 
       <div :class="$style.head">
@@ -87,7 +91,10 @@ onBeforeUnmount(() => {
 
         <div :class="$style.idCol">
           <strong :class="$style.name">{{ user.displayName }}</strong>
-          <span v-if="user.position" :class="$style.title">{{ user.position }}</span>
+          <span
+            v-if="user.position"
+            :class="$style.title"
+          >{{ user.position }}</span>
           <span :class="$style.sub">@{{ user.username }}</span>
         </div>
       </div>
@@ -99,7 +106,11 @@ onBeforeUnmount(() => {
         target="_blank"
         rel="noopener noreferrer"
       >
-        <nldd-icon name="square-arrow-right-top" size="16" aria-hidden="true" />
+        <nldd-icon
+          name="square-arrow-right-top"
+          size="16"
+          aria-hidden="true"
+        />
         <span>Open in Mattermost</span>
       </a>
     </div>

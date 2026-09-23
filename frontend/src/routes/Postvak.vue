@@ -64,7 +64,10 @@ function onStepClose(reason: string) {
     <template #nav>
       <TopNav :show-search="false" />
     </template>
-    <SkipTourButton v-if="tourRunning" @skip="endTour" />
+    <SkipTourButton
+      v-if="tourRunning"
+      @skip="endTour"
+    />
     <Hint
       :active="introHintActive"
       text="Postvak"
@@ -72,7 +75,10 @@ function onStepClose(reason: string) {
       placement="bottom"
       @close="onStepClose"
     >
-      <nldd-title :size="3" class="page-column">
+      <nldd-title
+        :size="3"
+        class="page-column"
+      >
         <h1>Postvak</h1>
       </nldd-title>
     </Hint>

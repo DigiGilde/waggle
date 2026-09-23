@@ -17,7 +17,12 @@ const startLogin = () => {
 <template>
   <div :class="[$style.container, 'full-vh']">
     <main :class="$style.card">
-      <nldd-icon name="check-mark-circle" size="48" :class="$style.checkmark" aria-hidden="true" />
+      <nldd-icon
+        name="check-mark-circle"
+        size="48"
+        :class="$style.checkmark"
+        aria-hidden="true"
+      />
       <nldd-title :size="4">
         <h1>Account verwijderd</h1>
       </nldd-title>

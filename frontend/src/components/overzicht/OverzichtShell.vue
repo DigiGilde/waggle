@@ -49,7 +49,11 @@ withDefaults(
       <p>{{ emptyText }}</p>
     </div>
 
-    <nldd-container v-else layout="stack" gap="8">
+    <nldd-container
+      v-else
+      layout="stack"
+      gap="8"
+    >
       <slot />
     </nldd-container>
   </div>

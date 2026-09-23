@@ -13,7 +13,11 @@ defineProps<SavedIndicatorProps>();
 </script>
 
 <template>
-  <span v-if="error" :class="$style.error" role="alert">
+  <span
+    v-if="error"
+    :class="$style.error"
+    role="alert"
+  >
     Opslaan mislukt: {{ error }}
   </span>
 </template>

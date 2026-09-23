@@ -159,7 +159,10 @@ const hasContext = computed(() =>
 </script>
 
 <template>
-  <div :class="$style.row" :data-state="post.state">
+  <div
+    :class="$style.row"
+    :data-state="post.state"
+  >
     <div :class="$style.timeCol">
       <nldd-tag
         v-if="stateTag"
@@ -170,7 +173,10 @@ const hasContext = computed(() =>
       />
       <template v-if="post.scheduled_at">
         <span :class="$style.absolute">{{ formatScheduleLabel(post.scheduled_at) }}</span>
-        <span v-if="isPending" :class="$style.relative">{{ formatTimeUntil(post.scheduled_at) }}</span>
+        <span
+          v-if="isPending"
+          :class="$style.relative"
+        >{{ formatTimeUntil(post.scheduled_at) }}</span>
       </template>
     </div>
     <!-- The wrapper's click handler keeps the whole body mouse-clickable;
@@ -194,9 +200,18 @@ const hasContext = computed(() =>
         type="button"
         :class="$style.openBtn"
       >
-        <span v-if="channelLabel || author" :class="$style.context">
-          <span v-if="channelLabel" :class="$style.channel">{{ channelLabel }}</span>
-          <span v-if="author" :class="$style.author">{{ author }}</span>
+        <span
+          v-if="channelLabel || author"
+          :class="$style.context"
+        >
+          <span
+            v-if="channelLabel"
+            :class="$style.channel"
+          >{{ channelLabel }}</span>
+          <span
+            v-if="author"
+            :class="$style.author"
+          >{{ author }}</span>
         </span>
         <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
         <div
@@ -209,7 +224,10 @@ const hasContext = computed(() =>
           :account-id="card?.account_id"
           :class="$style.attachments"
         />
-        <span v-if="!hasContext" :class="$style.openFallback">Open kaart</span>
+        <span
+          v-if="!hasContext"
+          :class="$style.openFallback"
+        >Open kaart</span>
       </button>
       <OwnContentBlock :label="ownContentLabel">
         <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
@@ -218,11 +236,17 @@ const hasContext = computed(() =>
           :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
           v-html="replyHtml"
         />
-        <p v-else :class="$style.replyText">
+        <p
+          v-else
+          :class="$style.replyText"
+        >
           <em :class="$style.replyEmpty">(leeg bericht)</em>
         </p>
       </OwnContentBlock>
-      <span v-if="post.cancellation_detail" :class="$style.detail">
+      <span
+        v-if="post.cancellation_detail"
+        :class="$style.detail"
+      >
         <strong :class="$style.detailLabel">Probleem:</strong>
         {{ post.cancellation_detail }}
       </span>
@@ -234,7 +258,10 @@ const hasContext = computed(() =>
       </span>
     </div>
     <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
-      <span v-if="isSending" :class="$style.muted">Wordt nu verzonden...</span>
+      <span
+        v-if="isSending"
+        :class="$style.muted"
+      >Wordt nu verzonden...</span>
       <template v-if="isPending">
         <nldd-icon-button
           v-if="hasCard"
@@ -270,7 +297,10 @@ const hasContext = computed(() =>
           :disabled="opening"
           @click="emit('open')"
         >
-          <nldd-icon name="pencil" size="16" />
+          <nldd-icon
+            name="pencil"
+            size="16"
+          />
           <span :class="$style.btnLabel">Openen</span>
         </button>
       </nldd-tooltip>
@@ -283,7 +313,10 @@ const hasContext = computed(() =>
           :class="$style.btn"
           @click="emit('resend')"
         >
-          <nldd-icon name="arrow-clockwise" size="16" />
+          <nldd-icon
+            name="arrow-clockwise"
+            size="16"
+          />
           <span :class="$style.btnLabel">Opnieuw verzenden</span>
         </button>
       </nldd-tooltip>
@@ -296,7 +329,10 @@ const hasContext = computed(() =>
           :class="[$style.btn, $style.danger]"
           @click="emit('dismiss')"
         >
-          <nldd-icon name="trash" size="16" />
+          <nldd-icon
+            name="trash"
+            size="16"
+          />
           <span :class="$style.btnLabel">Verwijderen</span>
         </button>
       </nldd-tooltip>

@@ -438,9 +438,9 @@ function openScheduleFromShortcut(): void {
       :channels="channels"
       :accessible-label="target.accessibleLabel"
       :placeholder="target.placeholder"
+      :on-attach="handleFilePick"
       @change="handleTextChange"
       @submit="handleSend"
-      :on-attach="handleFilePick"
       @schedule="openScheduleFromShortcut"
     >
       <template #above>
@@ -497,8 +497,6 @@ function openScheduleFromShortcut(): void {
             :destination="destination"
             :channel-target="channelTarget"
             :mark-done-on-send="markDoneOnSend"
-            @update:destination="destination = $event"
-            @update:mark-done-on-send="markDoneOnSend = $event"
             :schedule-disabled-reason="
               !draft.text.value.trim()
                 ? 'Schrijf eerst een bericht'
@@ -508,6 +506,8 @@ function openScheduleFromShortcut(): void {
                     ? 'Wacht tot de bijlagen klaar zijn met uploaden'
                     : undefined
             "
+            @update:destination="destination = $event"
+            @update:mark-done-on-send="markDoneOnSend = $event"
           />
         </Hint>
       </template>

@@ -127,7 +127,10 @@ const completionLabel = computed(() =>
         :aria-labelledby="headingId"
         :class="$style.group"
       >
-        <p :id="headingId" :class="$style.heading">Bestemming</p>
+        <p
+          :id="headingId"
+          :class="$style.heading"
+        >Bestemming</p>
         <label :class="$style.option">
           <input
             type="radio"

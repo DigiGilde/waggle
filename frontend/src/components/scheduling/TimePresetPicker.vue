@@ -298,7 +298,10 @@ onBeforeUnmount(() => {
     >
       <!-- Rendered in both views so a choice made here stays visible after
            stepping into "Zelf kiezen…". -->
-      <div v-if="$slots.before" :class="$style.before">
+      <div
+        v-if="$slots.before"
+        :class="$style.before"
+      >
         <slot name="before" />
       </div>
 
@@ -351,7 +354,10 @@ onBeforeUnmount(() => {
           </button>
         </template>
 
-        <div v-else :class="$style.custom">
+        <div
+          v-else
+          :class="$style.custom"
+        >
           <div :class="$style.fields">
             <div :class="$style.field">
               <span :class="$style.fieldLabel">Tijd</span>
@@ -377,11 +383,17 @@ onBeforeUnmount(() => {
                 :min="minDateString"
                 @change="(e: CustomEvent<{ value: string }>) => customDate = e.detail.value"
               >
-                <nldd-date-picker slot="picker" week-numbers />
+                <nldd-date-picker
+                  slot="picker"
+                  week-numbers
+                />
               </nldd-date-field>
             </div>
           </div>
-          <span v-if="showFarFutureNote" :class="$style.farFutureNote">
+          <span
+            v-if="showFarFutureNote"
+            :class="$style.farFutureNote"
+          >
             Dat is {{ customDays }} dagen vanaf nu. Zeker weten?
           </span>
           <div :class="$style.customActions">

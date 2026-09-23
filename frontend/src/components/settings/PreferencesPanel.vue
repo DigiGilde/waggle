@@ -121,7 +121,10 @@ function saveSpellcheckEnabled(e: Event) {
             :checked="String(value.sync_interval_seconds) === o.value"
           />
         </nldd-radio-button-group>
-        <SaveStatus :busy="busyOn('sync')" :paused="pausedOn('sync')" />
+        <SaveStatus
+          :busy="busyOn('sync')"
+          :paused="pausedOn('sync')"
+        />
       </nldd-form-field>
 
       <nldd-form-field label="Thema">
@@ -146,7 +149,10 @@ function saveSpellcheckEnabled(e: Event) {
             :checked="value.theme === 'dark'"
           />
         </nldd-radio-button-group>
-        <SaveStatus :busy="busyOn('theme')" :paused="pausedOn('theme')" />
+        <SaveStatus
+          :busy="busyOn('theme')"
+          :paused="pausedOn('theme')"
+        />
       </nldd-form-field>
     </div>
 
@@ -167,7 +173,10 @@ function saveSpellcheckEnabled(e: Event) {
           :checked="value.open_links_in_desktop_app"
         />
       </nldd-radio-button-group>
-      <SaveStatus :busy="busyOn('links')" :paused="pausedOn('links')" />
+      <SaveStatus
+        :busy="busyOn('links')"
+        :paused="pausedOn('links')"
+      />
       <nldd-form-field-help-text>Bij "desktop-app" openen team-, kanaal- en bericht-links direct in de Mattermost-app. Dit vereist een geinstalleerde desktop-app. Zonder app kunnen links niet worden geopend.</nldd-form-field-help-text>
     </nldd-form-field>
 
@@ -179,7 +188,10 @@ function saveSpellcheckEnabled(e: Event) {
         :checked="value.shortcuts_enabled || undefined"
         @change="saveShortcutsEnabled"
       />
-      <SaveStatus :busy="busyOn('shortcuts')" :paused="pausedOn('shortcuts')" />
+      <SaveStatus
+        :busy="busyOn('shortcuts')"
+        :paused="pausedOn('shortcuts')"
+      />
       <nldd-form-field-help-text>Losse letters zoals j, k en g-combinaties. Pijltjes, Tab, Enter en Esc werken altijd. Het overzicht staat onder Sneltoetsen in het menu.</nldd-form-field-help-text>
     </nldd-form-field>
 
@@ -190,7 +202,10 @@ function saveSpellcheckEnabled(e: Event) {
         :checked="value.group_unread_by_team || undefined"
         @change="saveGroupUnreadByTeam"
       />
-      <SaveStatus :busy="busyOn('teamGroups')" :paused="pausedOn('teamGroups')" />
+      <SaveStatus
+        :busy="busyOn('teamGroups')"
+        :paused="pausedOn('teamGroups')"
+      />
       <nldd-form-field-help-text>Elk team krijgt een eigen kopje. Directe en groepsberichten staan samen onderaan.</nldd-form-field-help-text>
     </nldd-form-field>
 
@@ -201,7 +216,10 @@ function saveSpellcheckEnabled(e: Event) {
         :checked="value.spellcheck_enabled || undefined"
         @change="saveSpellcheckEnabled"
       />
-      <SaveStatus :busy="busyOn('spellcheck')" :paused="pausedOn('spellcheck')" />
+      <SaveStatus
+        :busy="busyOn('spellcheck')"
+        :paused="pausedOn('spellcheck')"
+      />
       <nldd-form-field-help-text>In reacties, nieuwe berichten en notities. De controle zelf doet je browser, met de talen die je daar hebt ingesteld. Sommige browsers bieden een uitgebreide variant die je tekst naar de leverancier stuurt; die zet je in de browser aan of uit.</nldd-form-field-help-text>
     </nldd-form-field>
 
