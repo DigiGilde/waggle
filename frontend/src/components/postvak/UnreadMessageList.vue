@@ -45,7 +45,6 @@ import {
   unregisterCardActionRunner,
   type CardActionRunner,
 } from '../../lib/cardActionBridge';
-import { isEditableTarget } from '../../lib/editableTarget';
 import { postPermalink } from '../../lib/mmLinks';
 import { showStatusToast } from '../../lib/statusToast';
 import { formatRelative } from '../../lib/timeFormat';
@@ -53,18 +52,15 @@ import {
   buildStream,
   planCursors,
   type StreamGroup,
+  type StreamItem,
   type StreamSource,
 } from '../../lib/unreadStream';
 import type { ChannelType, ThreadMessage } from '../../types/api';
 import { toastBus } from '../toast';
 import ImageLightbox from '../cards/ImageLightbox.vue';
-import MessageItem from '../cards/MessageItem.vue';
 import Hint from '../hints/Hint.vue';
-import MessageActionBar from '../messages/MessageActionBar.vue';
 import EarlierButton from './EarlierButton.vue';
-import MessagePromoteMenu from './MessagePromoteMenu.vue';
-import ReplyComposer from '../composer/ReplyComposer.vue';
-import { postvakReactionTarget } from '../composer/reactionTarget';
+import StreamMessage from './StreamMessage.vue';
 import { postReplyTarget } from '../composer/replyTarget';
 
 const props = defineProps<{
@@ -393,15 +389,6 @@ async function markSeenRead(): Promise<void> {
   await runWrites(writes, tail, channelText);
 }
 
-/** Whose promote menu is open. The action bar reveals on hover, and a menu
- *  whose trigger fades out from under the pointer is a trap. */
-const menuOpenFor = ref<string | null>(null);
-
-function onPromoteMenuToggle(postId: string, e: Event): void {
-  const open = (e as ToggleEvent).newState === 'open';
-  menuOpenFor.value = open ? postId : menuOpenFor.value === postId ? null : menuOpenFor.value;
-}
-
 function authorName(m: ThreadMessage): string {
   return m.author_display_name || m.author_username || 'onbekend';
 }
@@ -440,11 +427,15 @@ function earlierLabel(group: StreamGroup): string {
 }
 
 /** The thread's own message and the earlier replies it revealed, in the order
- *  they are drawn. Never part of `items`: the replies are context, and so is a
- *  read root. */
-function contextMessages(group: StreamGroup): ThreadMessage[] {
+ *  they are drawn above the block's items. */
+function contextItems(group: StreamGroup): StreamItem[] {
   if (!group.root) return [];
   return openedEarlier.value.has(group.key) ? [group.root, ...group.earlier] : [group.root];
+}
+
+/** Everything a group draws, in order. */
+function shownItems(group: StreamGroup): StreamItem[] {
+  return [...contextItems(group), ...group.items];
 }
 
 /** Which thread a message belongs to, for the reply it opens. The root and the
@@ -454,27 +445,19 @@ const threadOf = computed(() => {
   const map = new Map<string, string>();
   for (const group of stream.value) {
     if (!group.threadId) continue;
-    for (const msg of [...(group.root ? [group.root] : []), ...group.earlier]) {
-      map.set(msg.post_id, group.threadId);
-    }
-    for (const item of group.items) map.set(item.msg.post_id, group.threadId);
+    for (const item of shownItems(group)) map.set(item.msg.post_id, group.threadId);
   }
   return map;
 });
 
-/** Everything on screen, context included: what the open composer answers is
- *  looked up here, and the thread's own message is not one of `items`. */
+/** What the open composer answers is looked up here. */
 const replyableMessages = computed<ThreadMessage[]>(() =>
-  stream.value.flatMap((g) => [...contextMessages(g), ...g.items.map((i) => i.msg)]),
+  stream.value.flatMap((g) => shownItems(g).map((i) => i.msg)),
 );
 
 /** The message being answered, if any. One composer at a time: a second open
  *  composer under a message further down reads as a second draft. */
 const replyingTo = ref<string | null>(null);
-// A function ref, not a string one: a template ref inside v-for collects into
-// an array, and only one composer is ever open.
-const replyComposerRef = ref<{ focus: () => void } | null>(null);
-
 async function toggleReply(postId: string): Promise<void> {
   const opening = replyingTo.value !== postId;
   replyingTo.value = opening ? postId : null;
@@ -483,7 +466,7 @@ async function toggleReply(postId: string): Promise<void> {
     return;
   }
   await nextTick();
-  replyComposerRef.value?.focus();
+  messageRefs.get(postId)?.focusComposer();
 }
 
 /**
@@ -526,43 +509,28 @@ function onMessageFocusOut(e: FocusEvent): void {
 
 onScopeDispose(() => unregisterCardActionRunner(messageRunner));
 
-/** One action bar per message, so the composer can hand focus back to the
+/** Every drawn message by post id: the composer hands focus back to the
  *  button that opened it instead of dropping the user on <body>. */
-const actionBars = new Map<string, { focusReply: () => void }>();
+const messageRefs = new Map<string, InstanceType<typeof StreamMessage>>();
 
-function registerBar(postId: string, instance: unknown): void {
-  if (instance) actionBars.set(postId, instance as { focusReply: () => void });
-  else actionBars.delete(postId);
+/** Only a tracked item's element reaches seen-tracking: `observe` may never
+ *  meet context. */
+function registerMessage(item: StreamItem, instance: unknown): void {
+  const postId = item.msg.post_id;
+  const handle = instance as InstanceType<typeof StreamMessage> | null;
+  if (handle) messageRefs.set(postId, handle);
+  else messageRefs.delete(postId);
+  if (item.tracked) observe(handle?.element() ?? null, postId);
 }
 
 function focusReplyTrigger(postId: string): void {
-  actionBars.get(postId)?.focusReply();
-}
-
-/**
- * The second Escape. The editor's own first one moves focus to its toolbar
- * rather than closing anything - it would be a keyboard trap otherwise, and a
- * dialog's Escape used to take it from there. A Postvak composer sits in the
- * page with no dialog behind it, so that second press had nowhere to land.
- */
-function onComposerEscape(e: KeyboardEvent, postId: string): void {
-  // The key is checked here rather than with Vue's `.escape` modifier: only
-  // `.esc` is an alias in this version, and `.escape` silently matched nothing.
-  if (e.key !== 'Escape') return;
-  if (isEditableTarget(e)) return;
-  e.stopPropagation();
-  closeReply(postId);
+  messageRefs.get(postId)?.focusReply();
 }
 
 function closeReply(postId: string): void {
   replyingTo.value = null;
   focusReplyTrigger(postId);
 }
-
-/** Reacting writes to Mattermost and nowhere else: no card, no outgoing row.
- *  The action bar picks the emoji, the message's own ReactionBar owns the
- *  optimistic state, so both routes end up in one row. */
-const reactionBars = new Map<string, { toggle: (emoji: string) => void }>();
 
 const accounts = useAccounts();
 
@@ -573,64 +541,11 @@ function permalinkFor(postId: string): string | null {
   return postPermalink(account?.base_url, props.row.team_name, postId);
 }
 
-/** Every message draws its reactions through MessageItem, which owns the bar;
- *  the floating action bar writes into that same one. */
-function registerReactions(postId: string, instance: unknown): void {
-  if (!instance) {
-    reactionBars.delete(postId);
-    return;
-  }
-  const item = instance as { toggleReaction: (emoji: string) => void };
-  reactionBars.set(postId, { toggle: (emoji) => item.toggleReaction(emoji) });
-}
-
-function react(postId: string, emoji: string): void {
-  reactionBars.get(postId)?.toggle(emoji);
-}
-
-/** A stream message, and only a stream message: its reaction bar plus the
- *  element seen-tracking watches. Context never passes through here - `observe`
- *  may only ever meet what `group.items` holds, or a root the block absorbed
- *  from the channel run. */
-function registerStreamMessage(postId: string, instance: unknown): void {
-  registerReactions(postId, instance);
-  const el = (instance as { $el?: unknown } | null)?.$el;
-  observe(el instanceof Element ? el : null, postId);
-}
-
-function registerContext(
-  group: StreamGroup,
-  index: number,
-  postId: string,
-  instance: unknown,
-): void {
-  if (index === 0 && group.rootUnread) registerStreamMessage(postId, instance);
-  else registerReactions(postId, instance);
-}
-
-const reactionTarget = computed(() =>
-  postvakReactionTarget(props.row.accountId, props.row.channel_id),
-);
 const currentUser = computed(
   () => channelPosts.data.value?.current_user ?? threadPosts.value.threads[0]?.current_user ?? null,
 );
 
 const { isOpen: lightboxOpen, currentImage, openImage, close: closeLightbox } = useImageLightbox();
-
-/** What every message in the stream is drawn with, context and unread alike.
- *  The card renders the same component with the same shape; only the route a
- *  reaction takes differs, which is what `target` carries. */
-const messageProps = computed(() => ({
-  target: reactionTarget.value,
-  accountId: props.row.accountId,
-  mentions: {},
-  currentUser: currentUser.value,
-  // The stream around it dates every message relatively.
-  relativeTime: true,
-  // The floating action bar is the add-reaction control here, for every message
-  // in the stream alike.
-  hideAddReaction: true,
-}));
 
 /** What the open composer answers. The card composer's own target is built the
  *  same way; the composer cannot tell the two apart. */
@@ -725,74 +640,29 @@ const replyTarget = computed(() => {
             :ref="(el) => registerGroup(group.key, el as Element | null)"
             role="group"
             tabindex="-1"
-            :aria-label="`Draadje van ${authorName(group.root)}`"
+            :aria-label="`Draadje van ${authorName(group.root.msg)}`"
           >
             <div
               :class="$style.context"
               data-testid="thread-root"
             >
               <ul :class="$style.list">
-                <template
-                  v-for="(ctx, i) in contextMessages(group)"
-                  :key="ctx.post_id"
-                >
-                  <!-- The same message the replies below get: the thread's own
-                       message is answered and reacted to like any other. -->
-                  <MessageItem
-                    :ref="(el) => registerContext(group, i, ctx.post_id, el)"
-                    v-bind="messageProps"
-                    :msg="ctx"
-                    :indented="i > 0"
-                    :unread="(i === 0 && group.rootUnread) || undefined"
-                    :nav-id="i === 0 && group.rootUnread ? ctx.post_id : undefined"
-                    @open-image="openImage"
-                  >
-                    <template #actions>
-                      <MessageActionBar
-                        :ref="(el) => registerBar(ctx.post_id, el)"
-                        :subject="actionSubject(ctx)"
-                        :active="replyingTo === ctx.post_id || menuOpenFor === ctx.post_id"
-                        @react="react(ctx.post_id, $event)"
-                        :reply-open="replyingTo === ctx.post_id"
-                  @reply="toggleReply(ctx.post_id)"
-                      >
-                        <template #extra>
-                          <nldd-icon-button
-                            size="sm"
-                            variant="neutral-transparent"
-                            icon="ellipsis"
-                            popup-type="menu"
-                            :class="$style.ellipsisMenu"
-                            :accessible-label="`Meer acties voor het bericht van ${actionSubject(ctx)}`"
-                            data-testid="message-action-more"
-                          >
-                            <MessagePromoteMenu
-                              slot="popup"
-                              :account-id="row.accountId"
-                              :channel-id="row.channel_id"
-                              :post-id="ctx.post_id"
-                              :permalink="permalinkFor(ctx.post_id)"
-                              @toggle="onPromoteMenuToggle(ctx.post_id, $event)"
-                            />
-                          </nldd-icon-button>
-                        </template>
-                      </MessageActionBar>
-                    </template>
-                  </MessageItem>
-                  <li
-                    v-if="replyingTo === ctx.post_id && replyTarget"
-                    data-composer-row="ctx"
-                    @keydown="onComposerEscape($event, ctx.post_id)"
-                  >
-                    <ReplyComposer
-                      :key="ctx.post_id"
-                      :ref="(el) => (replyComposerRef = el as { focus: () => void } | null)"
-                      :target="replyTarget!"
-                      @sent="closeReply(ctx.post_id)"
-                      @scheduled="closeReply(ctx.post_id)"
-                    />
-                  </li>
-                </template>
+                <StreamMessage
+                  v-for="(ctx, i) in contextItems(group)"
+                  :key="ctx.msg.post_id"
+                  :ref="(el) => registerMessage(ctx, el)"
+                  :item="ctx"
+                  :indented="i > 0"
+                  :account-id="row.accountId"
+                  :channel-id="row.channel_id"
+                  :current-user="currentUser"
+                  :permalink="permalinkFor(ctx.msg.post_id)"
+                  :subject="actionSubject(ctx.msg)"
+                  :reply-target="replyingTo === ctx.msg.post_id ? replyTarget : null"
+                  @reply="toggleReply(ctx.msg.post_id)"
+                  @close-reply="closeReply(ctx.msg.post_id)"
+                  @open-image="openImage"
+                />
               </ul>
             </div>
 
@@ -806,69 +676,21 @@ const replyTarget = computed(() => {
           </div>
 
           <ul :class="[$style.list, group.threadId ? $style.threadReplies : '']">
-            <template
+            <StreamMessage
               v-for="item in group.items"
               :key="item.msg.post_id"
-            >
-              <!-- The same component the context above it gets, and the one a
-                   card draws: attachments, reactions and the lightbox with
-                   it. Only this one is handed to seen-tracking. -->
-              <MessageItem
-                :ref="(el) => registerStreamMessage(item.msg.post_id, el)"
-                v-bind="messageProps"
-                :msg="item.msg"
-                :unread="item.unread"
-                :nav-id="item.msg.post_id"
-                @open-image="openImage"
-              >
-                <template #actions>
-                  <!-- Overlays the message's top-right corner, so revealing it
-                       moves nothing. -->
-                  <MessageActionBar
-                    :ref="(el) => registerBar(item.msg.post_id, el)"
-                    :subject="actionSubject(item.msg)"
-                    :active="replyingTo === item.msg.post_id || menuOpenFor === item.msg.post_id"
-                    :reply-open="replyingTo === item.msg.post_id"
-                    @react="react(item.msg.post_id, $event)"
-                    @reply="toggleReply(item.msg.post_id)"
-                  >
-                    <template #extra>
-                      <nldd-icon-button
-                        size="sm"
-                        variant="neutral-transparent"
-                        icon="ellipsis"
-                        popup-type="menu"
-                        :class="$style.ellipsisMenu"
-                        :accessible-label="`Meer acties voor het bericht van ${actionSubject(item.msg)}`"
-                        data-testid="message-action-more"
-                      >
-                        <MessagePromoteMenu
-                          slot="popup"
-                          :account-id="row.accountId"
-                          :channel-id="row.channel_id"
-                          :post-id="item.msg.post_id"
-                          :permalink="permalinkFor(item.msg.post_id)"
-                          @toggle="onPromoteMenuToggle(item.msg.post_id, $event)"
-                        />
-                      </nldd-icon-button>
-                    </template>
-                  </MessageActionBar>
-                </template>
-              </MessageItem>
-              <li
-                v-if="replyingTo === item.msg.post_id && replyTarget"
-                data-composer-row="stream"
-                @keydown="onComposerEscape($event, item.msg.post_id)"
-              >
-                <ReplyComposer
-                  :key="item.msg.post_id"
-                  :ref="(el) => (replyComposerRef = el as { focus: () => void } | null)"
-                  :target="replyTarget!"
-                  @sent="closeReply(item.msg.post_id)"
-                  @scheduled="closeReply(item.msg.post_id)"
-                />
-              </li>
-            </template>
+              :ref="(el) => registerMessage(item, el)"
+              :item="item"
+              :account-id="row.accountId"
+              :channel-id="row.channel_id"
+              :current-user="currentUser"
+              :permalink="permalinkFor(item.msg.post_id)"
+              :subject="actionSubject(item.msg)"
+              :reply-target="replyingTo === item.msg.post_id ? replyTarget : null"
+              @reply="toggleReply(item.msg.post_id)"
+              @close-reply="closeReply(item.msg.post_id)"
+              @open-image="openImage"
+            />
           </ul>
         </li>
       </ul>
@@ -1010,11 +832,4 @@ const replyTarget = computed(() => {
 }
 .skeletonLine { width: 100%; height: 0.8em; }
 .skeletonLineShort { width: 60%; height: 0.8em; }
-
-/* NLDD has no vertical-dots icon; the button is icon-only and square, so
-   rotating the whole host reads as a vertical stack without touching its
-   shadow DOM. */
-.ellipsisMenu {
-  transform: rotate(90deg);
-}
 </style>

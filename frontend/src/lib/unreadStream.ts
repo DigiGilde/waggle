@@ -30,24 +30,24 @@ export interface StreamSource {
   unreadIds: readonly string[];
 }
 
-interface StreamItem {
+export interface StreamItem {
   msg: ThreadMessage;
   unread: boolean;
+  /** Seen-tracked and a navigation stop. Context is not: drawing it may never
+   *  move a cursor. */
+  tracked: boolean;
 }
 
 /** One block of the stream: a run of channel messages, or a whole thread. */
 export interface StreamGroup {
   key: string;
   threadId: string | null;
-  /** The thread's own message, drawn above its replies as context. */
-  root: ThreadMessage | null;
-  /** The root is an unread channel message: the block stands in for it, so it
-   *  is drawn only here and is seen-tracked like an item. */
-  rootUnread: boolean;
+  /** The thread's own message, drawn above its replies. Context, unless it is
+   *  an unread channel message: then the block stands in for it and tracks it. */
+  root: StreamItem | null;
   /** Replies between the root and the first unread one. Context the reader
-   *  asks for: they are not part of `items`, so they are never counted as seen
-   *  and cannot move a cursor. */
-  earlier: ThreadMessage[];
+   *  asks for: never tracked, so they cannot move a cursor. */
+  earlier: StreamItem[];
   items: StreamItem[];
 }
 
@@ -97,12 +97,13 @@ export function buildStream(sources: StreamSource[]): StreamGroup[] {
       group: {
         key: `${source.threadId}-${anchor.post_id}`,
         threadId: source.threadId,
-        root: source.root,
-        rootUnread: newRoot !== null,
-        earlier: source.messages.slice(0, from),
+        root: source.root && { msg: source.root, unread: !!newRoot, tracked: !!newRoot },
+        earlier: source.messages
+          .slice(0, from)
+          .map((msg) => ({ msg, unread: false, tracked: false })),
         items: source.messages
           .slice(from)
-          .map((msg) => ({ msg, unread: unread.has(msg.post_id) })),
+          .map((msg) => ({ msg, unread: unread.has(msg.post_id), tracked: true })),
       },
     });
   }
@@ -116,9 +117,8 @@ export function buildStream(sources: StreamSource[]): StreamGroup[] {
         key: `channel-${msg.post_id}`,
         threadId: null,
         root: null,
-        rootUnread: false,
         earlier: [],
-        items: [{ msg, unread: channelUnread.has(msg.post_id) }],
+        items: [{ msg, unread: channelUnread.has(msg.post_id), tracked: true }],
       },
     });
   }

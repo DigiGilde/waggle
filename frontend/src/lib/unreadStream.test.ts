@@ -107,8 +107,8 @@ describe('buildStream', () => {
   });
 
   // Read replies before the first unread one are context the block offers, not
-  // messages it shows - and they stay out of `items`, which is the only thing
-  // `observe` is ever handed, so drawing them can never move a cursor.
+  // messages it shows - and they are never tracked, so drawing them can never
+  // move a cursor.
   it('keeps the replies before the first unread one out of the stream items', () => {
     const sources: StreamSource[] = [
       { threadId: null, root: null, messages: [msg('c1', 1)], unreadIds: [] },
@@ -121,10 +121,12 @@ describe('buildStream', () => {
     ];
 
     const groups = buildStream(sources);
-    expect(groups[1]!.earlier.map((m) => m.post_id)).toEqual(['a1', 'a2']);
+    expect(groups[1]!.earlier.map((i) => i.msg.post_id)).toEqual(['a1', 'a2']);
     expect(groups[1]!.items.map((i) => i.msg.post_id)).toEqual(['a3']);
     expect(itemIds(groups)).toEqual(['c1', 'a3']);
     expect(itemIds(groups)).not.toContain('ta');
+    expect(groups[1]!.root?.tracked).toBe(false);
+    expect(groups[1]!.earlier.every((i) => !i.tracked)).toBe(true);
   });
 
   it('reads a thread with nothing unread whole, from its oldest reply', () => {
@@ -155,7 +157,7 @@ describe('buildStream', () => {
 
     const groups = buildStream(sources);
     expect(groups).toHaveLength(2);
-    expect(groups[1]!.root?.post_id).toBe('ta');
+    expect(groups[1]!.root?.msg.post_id).toBe('ta');
     expect(groups[1]!.items.map((i) => i.msg.post_id)).toEqual(['a1', 'a2', 'a3']);
     // A channel group needs no header: it is the channel itself.
     expect(groups[0]!.root).toBeNull();
@@ -204,8 +206,9 @@ describe('buildStream', () => {
       ['ta', ['a1', 'a2']],
       [null, ['c2']],
     ]);
-    expect(groups[1]!.root?.post_id).toBe('ta');
-    expect(groups[1]!.rootUnread).toBe(true);
+    expect(groups[1]!.root?.msg.post_id).toBe('ta');
+    expect(groups[1]!.root?.tracked).toBe(true);
+    expect(groups[1]!.root?.unread).toBe(true);
   });
 
   // Read history loaded on request: the root stays where it was, and the block
@@ -217,7 +220,7 @@ describe('buildStream', () => {
       [null, ['c1', 'ta', 'c2']],
       ['ta', ['a1', 'a2']],
     ]);
-    expect(groups[1]!.rootUnread).toBe(false);
+    expect(groups[1]!.root?.tracked).toBe(false);
   });
 
   it('keeps a stable order when two messages share a timestamp', () => {
