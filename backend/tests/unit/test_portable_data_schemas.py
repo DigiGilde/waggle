@@ -168,6 +168,12 @@ def test_settings_record_defaults_group_unread_by_team_off_when_missing() -> Non
     assert SettingsRecord.model_validate(s).group_unread_by_team is False
 
 
+def test_settings_record_defaults_spellcheck_enabled_on_when_missing() -> None:
+    s = _make_settings_dict()
+    assert "spellcheck_enabled" not in s
+    assert SettingsRecord.model_validate(s).spellcheck_enabled is True
+
+
 def _make_outgoing_post_dict(**overrides):
     base = {
         "id": str(uuid.uuid4()),

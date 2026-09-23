@@ -278,6 +278,11 @@ async def compute_diff(
             current_settings.group_unread_by_team,
             bundle_settings.group_unread_by_team,
         ),
+        (
+            "spellcheck_enabled",
+            current_settings.spellcheck_enabled,
+            bundle_settings.spellcheck_enabled,
+        ),
     ]
     for key, current, in_bundle in pairs:
         if current != in_bundle:
@@ -762,6 +767,7 @@ async def _apply_replace_settings(
     row.open_links_in_desktop_app = settings.open_links_in_desktop_app
     row.shortcuts_enabled = settings.shortcuts_enabled
     row.group_unread_by_team = settings.group_unread_by_team
+    row.spellcheck_enabled = settings.spellcheck_enabled
 
 
 async def _apply_settings_partial(
@@ -782,6 +788,8 @@ async def _apply_settings_partial(
         row.shortcuts_enabled = settings.shortcuts_enabled
     if "group_unread_by_team" in keys:
         row.group_unread_by_team = settings.group_unread_by_team
+    if "spellcheck_enabled" in keys:
+        row.spellcheck_enabled = settings.spellcheck_enabled
 
 
 def _audit_detail(diff: ImportResponse, mode: str) -> dict:

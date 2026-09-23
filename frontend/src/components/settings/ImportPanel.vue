@@ -13,6 +13,7 @@ const SETTING_LABELS: Record<string, string> = {
   open_links_in_desktop_app: 'Open links in desktop-app',
   shortcuts_enabled: 'Sneltoetsen',
   group_unread_by_team: 'Postvak per team',
+  spellcheck_enabled: 'Spellingscontrole',
 };
 
 function settingLabel(key: string): string {

@@ -11,6 +11,7 @@
 import { computePosition, flip, offset, shift, type ReferenceElement } from '@floating-ui/dom';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 
+import { useSettings } from '../../../api/hooks';
 import { getAllEmojiEntries, searchEmojiByShortcode, type EmojiEntry } from '../../../lib/emojiLookup';
 import { recentChannels, recentMentions } from '../../../lib/recentPicks';
 import type { ChannelCandidate, MentionCandidate } from '../../../types/api';
@@ -65,6 +66,8 @@ const props = withDefaults(
 );
 
 const editorEl = shallowRef<WaggleTextEditor | null>(null);
+const settings = useSettings();
+const checkSpelling = computed(() => settings.data.value?.spellcheck_enabled ?? true);
 const popEl = ref<HTMLElement | null>(null);
 
 /** Suppress the echo when we push `value` into the element ourselves. */
@@ -365,6 +368,10 @@ watch(
   },
 );
 
+watch(checkSpelling, (on) => {
+  if (editorEl.value) editorEl.value.checkSpelling = on;
+});
+
 /**
  * The element reports selection changes as well as edits. Without this a click
  * or an arrow key leaves the open list pointing at the range it was opened on,
@@ -411,6 +418,7 @@ onMounted(() => {
   el.value = props.value;
   el.readonly = props.readOnly;
   el.notesMarks = props.notesMarks;
+  el.checkSpelling = checkSpelling.value;
   el.addEventListener('nldd-text-editor-state', onEditorState);
   lastEmitted = props.value;
   // Fire once on mount so a caller that persists the value has it.

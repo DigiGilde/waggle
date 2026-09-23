@@ -22,7 +22,7 @@ const { setTheme } = useTheme();
 const showSaving = useDelayedFlag(toRef(props, 'pending'));
 
 // Which field the running save belongs to, so the notice can sit beside it.
-type FieldKey = 'sync' | 'theme' | 'links' | 'shortcuts' | 'teamGroups';
+type FieldKey = 'sync' | 'theme' | 'links' | 'shortcuts' | 'teamGroups' | 'spellcheck';
 const savingField = ref<FieldKey | null>(null);
 
 function busyOn(field: FieldKey) {
@@ -86,6 +86,13 @@ function saveGroupUnreadByTeam(e: Event) {
   const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? false;
   savingField.value = 'teamGroups';
   props.onChange({ group_unread_by_team: checked });
+}
+
+function saveSpellcheckEnabled(e: Event) {
+  const ce = e as CustomEvent<{ checked: boolean }>;
+  const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? true;
+  savingField.value = 'spellcheck';
+  props.onChange({ spellcheck_enabled: checked });
 }
 </script>
 
@@ -185,6 +192,17 @@ function saveGroupUnreadByTeam(e: Event) {
       />
       <SaveStatus :busy="busyOn('teamGroups')" :paused="pausedOn('teamGroups')" />
       <nldd-form-field-help-text>Elk team krijgt een eigen kopje. Directe en groepsberichten staan samen onderaan.</nldd-form-field-help-text>
+    </nldd-form-field>
+
+    <nldd-form-field>
+      <nldd-checkbox-field
+        :key="`spellcheck-${value.spellcheck_enabled}`"
+        label="Spellingscontrole bij typen"
+        :checked="value.spellcheck_enabled || undefined"
+        @change="saveSpellcheckEnabled"
+      />
+      <SaveStatus :busy="busyOn('spellcheck')" :paused="pausedOn('spellcheck')" />
+      <nldd-form-field-help-text>In reacties, nieuwe berichten en notities. De controle zelf doet je browser, met de talen die je daar hebt ingesteld. Sommige browsers bieden een uitgebreide variant die je tekst naar de leverancier stuurt; die zet je in de browser aan of uit.</nldd-form-field-help-text>
     </nldd-form-field>
 
     <!-- The button is the point: this panel saves on change, so re-picking the

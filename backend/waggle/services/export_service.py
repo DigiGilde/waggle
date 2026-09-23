@@ -131,6 +131,7 @@ async def build_export_bundle(session: AsyncSession, user_id: uuid.UUID) -> Plai
         open_links_in_desktop_app=settings_row.open_links_in_desktop_app,
         shortcuts_enabled=settings_row.shortcuts_enabled,
         group_unread_by_team=settings_row.group_unread_by_team,
+        spellcheck_enabled=settings_row.spellcheck_enabled,
     )
 
     return PlainBundle(

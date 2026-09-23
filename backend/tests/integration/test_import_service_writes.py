@@ -34,6 +34,7 @@ def _bundle(
     outgoing_posts: list[dict] | None = None,
     shortcuts_enabled: bool = True,
     group_unread_by_team: bool = False,
+    spellcheck_enabled: bool = True,
 ) -> PlainBundle:
     return PlainBundle(
         format_version=1,
@@ -46,6 +47,7 @@ def _bundle(
                 open_links_in_desktop_app=False,
                 shortcuts_enabled=shortcuts_enabled,
                 group_unread_by_team=group_unread_by_team,
+                spellcheck_enabled=spellcheck_enabled,
             ),
             outgoing_posts=[OutgoingPostRecord.model_validate(p) for p in (outgoing_posts or [])],
         ),
@@ -275,6 +277,29 @@ async def test_apply_settings_filters_to_group_unread_by_team(session, user_id) 
     assert settings.theme == "system"  # NOT applied
 
 
+async def test_apply_settings_filters_to_spellcheck_enabled(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id, theme="system"))
+    await session.commit()
+
+    bundle = json.loads(_bundle(theme="dark", spellcheck_enabled=False).model_dump_json())
+    dry = await perform_import(
+        session,
+        json.dumps({"mode": "merge", "bundle": bundle}).encode(),
+        user_id=user_id,
+        dry_run=True,
+    )
+    assert "spellcheck_enabled" in {d.key for d in dry.settings_diff}
+
+    body = json.dumps(
+        {"mode": "merge", "bundle": bundle, "apply_settings": ["spellcheck_enabled"]}
+    ).encode()
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    settings = (await session.execute(select(SettingsRow))).scalar_one()
+    assert settings.spellcheck_enabled is False  # applied
+    assert settings.theme == "system"  # NOT applied
+
+
 async def test_apply_settings_empty_keeps_current(session, user_id) -> None:
     session.add(
         SettingsRow(
@@ -318,7 +343,10 @@ async def test_replace_resets_settings_to_bundle_full_values(session, user_id) -
             "mode": "replace",
             "bundle": json.loads(
                 _bundle(
-                    theme="dark", shortcuts_enabled=False, group_unread_by_team=True
+                    theme="dark",
+                    shortcuts_enabled=False,
+                    group_unread_by_team=True,
+                    spellcheck_enabled=False,
                 ).model_dump_json()
             ),
         }
@@ -332,6 +360,7 @@ async def test_replace_resets_settings_to_bundle_full_values(session, user_id) -
     assert settings.open_links_in_desktop_app is False
     assert settings.shortcuts_enabled is False
     assert settings.group_unread_by_team is True
+    assert settings.spellcheck_enabled is False
 
 
 async def test_shortcuts_enabled_round_trips_through_export_and_import(session, user_id) -> None:
@@ -340,12 +369,20 @@ async def test_shortcuts_enabled_round_trips_through_export_and_import(session, 
     from waggle.models.base import utcnow
     from waggle.services.export_service import build_export_bundle
 
-    session.add(SettingsRow(user_id=user_id, shortcuts_enabled=False, group_unread_by_team=True))
+    session.add(
+        SettingsRow(
+            user_id=user_id,
+            shortcuts_enabled=False,
+            group_unread_by_team=True,
+            spellcheck_enabled=False,
+        )
+    )
     await session.commit()
 
     bundle = await build_export_bundle(session, user_id)
     assert bundle.data.settings.shortcuts_enabled is False
     assert bundle.data.settings.group_unread_by_team is True
+    assert bundle.data.settings.spellcheck_enabled is False
 
     # A different user, standing in for "elsewhere": import must not depend on
     # any state left over from the exporting user.

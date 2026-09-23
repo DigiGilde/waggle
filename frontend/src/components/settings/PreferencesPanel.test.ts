@@ -42,8 +42,8 @@ describe('PreferencesPanel', () => {
   it('keeps a live region per field, mounted before any text arrives', () => {
     const { wrapper } = mountPanel();
     const regions = wrapper.findAll('[role="status"]');
-    // One per field: Sync-interval, Thema, links, Sneltoetsen, per team.
-    expect(regions).toHaveLength(5);
+    // One per field: Sync-interval, Thema, links, Sneltoetsen, per team, spellingscontrole.
+    expect(regions).toHaveLength(6);
     regions.forEach((r) => expect(r.text()).toBe(''));
   });
 
@@ -224,6 +224,33 @@ describe('PreferencesPanel', () => {
       const { wrapper, onChange } = mountPanel();
       wrapper.get(LABEL).element.dispatchEvent(new CustomEvent('change', { detail: { checked: true } }));
       expect(onChange).toHaveBeenCalledWith({ group_unread_by_team: true });
+    });
+  });
+
+  describe('spell check', () => {
+    const LABEL = 'nldd-checkbox-field[label="Spellingscontrole bij typen"]';
+
+    function mountWith(spellcheck_enabled: boolean) {
+      const onChange = vi.fn();
+      const wrapper = mount(PreferencesPanel, {
+        props: {
+          value: { ...SETTINGS, spellcheck_enabled },
+          onChange, onRetry: vi.fn(),
+          pending: false, paused: false, failed: false,
+        },
+      });
+      return { wrapper, onChange };
+    }
+
+    it('shows the stored value, without a "false" attribute NLDD would read as checked', () => {
+      expect(mountWith(true).wrapper.get(LABEL).attributes('checked')).toBeDefined();
+      expect(mountWith(false).wrapper.get(LABEL).attributes('checked')).toBeUndefined();
+    });
+
+    it('saves spellcheck_enabled through the settings write', () => {
+      const { wrapper, onChange } = mountWith(true);
+      wrapper.get(LABEL).element.dispatchEvent(new CustomEvent('change', { detail: { checked: false } }));
+      expect(onChange).toHaveBeenCalledWith({ spellcheck_enabled: false });
     });
   });
 });

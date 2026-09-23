@@ -21,6 +21,7 @@ async def test_read_settings_returns_settings_read_shape(logged_in_client) -> No
         "open_links_in_desktop_app",
         "shortcuts_enabled",
         "group_unread_by_team",
+        "spellcheck_enabled",
         "hints_seen",
         "last_seen_release",
         "retention_finished_posts_days",
@@ -49,6 +50,7 @@ async def test_update_settings_returns_settings_read_shape(logged_in_client) -> 
         "open_links_in_desktop_app",
         "shortcuts_enabled",
         "group_unread_by_team",
+        "spellcheck_enabled",
         "hints_seen",
         "last_seen_release",
         "retention_finished_posts_days",
@@ -89,3 +91,14 @@ async def test_group_unread_by_team_defaults_off_and_persists(logged_in_client) 
     assert r.json()["group_unread_by_team"] is True
     r = await logged_in_client.get("/api/settings")
     assert r.json()["group_unread_by_team"] is True
+
+
+async def test_spellcheck_enabled_defaults_on_and_persists_off(logged_in_client) -> None:
+    r = await logged_in_client.get("/api/settings")
+    assert r.json()["spellcheck_enabled"] is True
+
+    r = await logged_in_client.put("/api/settings", json={"spellcheck_enabled": False})
+    assert r.json()["spellcheck_enabled"] is False
+
+    r = await logged_in_client.put("/api/settings", json={"theme": "dark"})
+    assert r.json()["spellcheck_enabled"] is False

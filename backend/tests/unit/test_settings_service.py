@@ -79,3 +79,12 @@ async def test_group_unread_by_team_defaults_off_and_can_be_switched_on(session,
     await settings_service.update_settings(session, user_id, theme="dark")
 
     assert (await settings_service.get_settings_row(session, user_id)).group_unread_by_team is True
+
+
+async def test_spellcheck_enabled_defaults_on_and_can_be_switched_off(session, user_id) -> None:
+    assert (await settings_service.get_settings_row(session, user_id)).spellcheck_enabled is True
+
+    await settings_service.update_settings(session, user_id, spellcheck_enabled=False)
+    await settings_service.update_settings(session, user_id, theme="dark")
+
+    assert (await settings_service.get_settings_row(session, user_id)).spellcheck_enabled is False

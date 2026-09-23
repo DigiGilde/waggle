@@ -3169,6 +3169,8 @@ export interface components {
             retention_finished_posts_days?: components["schemas"]["RetentionDays"] | null;
             /** Shortcuts Enabled */
             shortcuts_enabled?: boolean | null;
+            /** Spellcheck Enabled */
+            spellcheck_enabled?: boolean | null;
             /** Sync Interval Seconds */
             sync_interval_seconds?: number | null;
             theme?: components["schemas"]["Theme"] | null;
@@ -3187,6 +3189,8 @@ export interface components {
             retention_finished_posts_days: components["schemas"]["RetentionDays"] | null;
             /** Shortcuts Enabled */
             shortcuts_enabled: boolean;
+            /** Spellcheck Enabled */
+            spellcheck_enabled: boolean;
             /** Sync Interval Seconds */
             sync_interval_seconds: number;
             theme: components["schemas"]["Theme"];

@@ -866,3 +866,29 @@ test('the reply composer offers a paperclip', async ({ page }) => {
   const toolbar = dialog.locator('[role="toolbar"][aria-label="Opmaak"]');
   await expect(toolbar.locator('[data-testid="fmt-attach"]')).toBeVisible();
 });
+
+test('the composer spell-checks prose but not code, and follows the setting', async ({ page }) => {
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'spellcheck');
+  const content = dialog.locator('waggle-text-editor .cm-content');
+
+  await expect(content).toHaveAttribute('spellcheck', 'true');
+  await expect(content).toHaveAttribute('autocorrect', 'off');
+  await content.click();
+  await page.keyboard.type('roep `fetchAll()` aan');
+  await expect(content.locator('[spellcheck="false"]')).toContainText('fetchAll()');
+
+  const request = page.context().request;
+  expect((await request.put('/api/settings', { data: { spellcheck_enabled: false } })).ok()).toBe(true);
+  try {
+    const cardId = await findCardIdBySourceId(request, `e2e-src-spellcheck-${process.pid}`);
+    await page.goto('/leeslijst');
+    await page.locator(`nldd-card[data-card-id="${cardId}"]`).click();
+    await expect(page.locator('nldd-window waggle-text-editor .cm-content')).toHaveAttribute(
+      'spellcheck',
+      'false',
+    );
+  } finally {
+    await request.put('/api/settings', { data: { spellcheck_enabled: true } });
+  }
+});

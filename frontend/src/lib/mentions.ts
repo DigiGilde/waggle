@@ -18,7 +18,7 @@ export type MentionMap = Record<string, ResolvedMention>;
 
 // `@username`: `@` only after start/space/bracket/quote (not `email@host`);
 // dot/hyphen-joined runs so trailing punctuation stays text (`@alice.`).
-const MENTION_RE = /(^|[\s([{<"'])@([a-z0-9_]+(?:[.-][a-z0-9_]+)*)/gi;
+export const MENTION_RE = /(^|[\s([{<"'])@([a-z0-9_]+(?:[.-][a-z0-9_]+)*)/gi;
 
 // Broadcast keywords, not users: never resolved, only highlighted.
 const SPECIAL_MENTIONS = new Set(['here', 'channel', 'all']);

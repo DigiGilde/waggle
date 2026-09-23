@@ -32,6 +32,7 @@ import { KAOMOJI_MAP } from './kaomoji';
 import { applyLink, linkAt, removeLink, type LinkAtCaret } from './linkCommands';
 import { isNotesMarkActive, notesMarks, toggleNotesMark } from './notesMarks';
 import { quoteBar } from './quoteBar';
+import { spellcheckRanges } from './spellcheckRanges';
 
 /** Longest first, so a shorter pattern cannot win inside a longer one. */
 const KAOMOJI = [...KAOMOJI_MAP].sort((a, b) => b.pattern.length - a.pattern.length);
@@ -61,6 +62,15 @@ const kaomojiInput = EditorView.inputHandler.of((view, from, to, text) => {
 });
 
 /**
+ * CodeMirror sets `spellcheck="false"` on its content, and NLDD does not
+ * override it. Autocorrect and autocapitalize stay off.
+ */
+const spellcheck: Extension = [
+  EditorView.contentAttributes.of({ spellcheck: 'true' }),
+  spellcheckRanges,
+];
+
+/**
  * Whether the caret's line is a list item. Not `canIndent`: that is false on the
  * first item of a list, which would make Tab move focus on one bullet and
  * indent on the next - two identical-looking lines, two behaviours.
@@ -73,6 +83,8 @@ function onListLine(state: EditorState): boolean {
 export class WaggleTextEditor extends NLDDTextEditor {
   private _notes = new Compartment();
   private _notesMarks = false;
+  private _spellcheck = new Compartment();
+  private _spellcheckOn = false;
 
   /**
    * `<u>` and `<mark>`, for the notes editor only: Mattermost renders neither,
@@ -86,6 +98,14 @@ export class WaggleTextEditor extends NLDDTextEditor {
     this.reconfigure(this._notes, on ? notesMarks : []);
   }
 
+  get checkSpelling(): boolean {
+    return this._spellcheckOn;
+  }
+  set checkSpelling(on: boolean) {
+    this._spellcheckOn = on;
+    this.reconfigure(this._spellcheck, on ? spellcheck : []);
+  }
+
   protected buildExtensions(): Extension[] {
     return [
       ...super.buildExtensions(),
@@ -94,6 +114,7 @@ export class WaggleTextEditor extends NLDDTextEditor {
       fileDropGuard,
       hideMarkdownMarkers,
       this._notes.of(this._notesMarks ? notesMarks : []),
+      this._spellcheck.of(this._spellcheckOn ? spellcheck : []),
       this.indentKeymap(),
     ];
   }

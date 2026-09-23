@@ -38,7 +38,7 @@ DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
 
 // Match `:shortcode:` tokens. Shortcodes are alphanumeric/underscore/+/-,
 // matching the format used by Mattermost / Slack / GitHub.
-const SHORTCODE_RE = /:([a-zA-Z0-9_+-]+):/g;
+export const SHORTCODE_RE = /:([a-zA-Z0-9_+-]+):/g;
 
 // Bare URLs (GFM auto-links) and markdown link/image destinations. Emoji
 // shortcode substitution must skip these: a LinkedIn permalink like

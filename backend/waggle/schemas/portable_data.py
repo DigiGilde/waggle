@@ -62,6 +62,7 @@ class SettingsRecord(BaseModel):
     # field existed imports as "shortcuts on" rather than silently off.
     shortcuts_enabled: bool = True
     group_unread_by_team: bool = False
+    spellcheck_enabled: bool = True
 
 
 class OutgoingPostRecord(BaseModel):

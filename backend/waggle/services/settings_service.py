@@ -48,6 +48,7 @@ async def update_settings(
     shortcuts_enabled: bool | None = None,
     last_seen_release: str | None = None,
     group_unread_by_team: bool | None = None,
+    spellcheck_enabled: bool | None = None,
     retention_finished_posts_days: int | _Keep | None = KEEP,
     retention_completed_cards_days: int | _Keep | None = KEEP,
 ) -> SettingsRow:
@@ -64,6 +65,8 @@ async def update_settings(
         row.last_seen_release = last_seen_release
     if group_unread_by_team is not None:
         row.group_unread_by_team = group_unread_by_team
+    if spellcheck_enabled is not None:
+        row.spellcheck_enabled = spellcheck_enabled
     if not isinstance(retention_finished_posts_days, _Keep):
         row.retention_finished_posts_days = retention_finished_posts_days
     if not isinstance(retention_completed_cards_days, _Keep):

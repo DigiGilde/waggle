@@ -6,6 +6,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Spell check
+
+- The browser's spell check now works in replies, new messages and notes. Code,
+  URLs, `@mentions`, `~channels` and `:shortcodes:` stay unmarked. It can be
+  switched off under Instellingen ("Spellingscontrole bij typen").
+
 ### Uitgaande post
 
 - Fixed: a long link in the original message filled the whole two-line
