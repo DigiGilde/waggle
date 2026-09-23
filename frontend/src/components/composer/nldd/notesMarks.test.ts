@@ -3,7 +3,7 @@ import { syntaxTree } from '@codemirror/language';
 import { EditorSelection, EditorState, type TransactionSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   findNotesMarks,
@@ -14,6 +14,11 @@ import {
   toggleNotesMark,
   toggleUnderline,
 } from './notesMarks';
+
+// CodeMirror stops parsing when a Date.now() budget runs out; a frozen clock
+// makes the tree depend on the document, not on how busy the machine is.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 /** Same language config as nldd-text-editor uses, so the tree matches. */
 function stateFor(doc: string, anchor = doc.length, head = anchor, readOnly = false) {

@@ -1,9 +1,14 @@
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { GFM } from '@lezer/markdown';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type QuoteLine, quoteLines } from './quoteBar';
+
+// CodeMirror stops parsing when a Date.now() budget runs out; a frozen clock
+// makes the tree depend on the document, not on how busy the machine is.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 function lines(doc: string, caret = doc.length): QuoteLine[] {
   const state = EditorState.create({

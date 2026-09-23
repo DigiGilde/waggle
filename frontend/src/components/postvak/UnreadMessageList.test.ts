@@ -275,6 +275,9 @@ function interleavedRow() {
 }
 
 beforeEach(() => {
+  // The fixtures are timed against NOW and the component formats "40 min
+  // geleden" against the clock; a slow run must not move one past the other.
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   installObserver();
   useUnreadChannelPosts.mockReset();
   useUnreadThreadPosts.mockReset();
@@ -293,6 +296,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -958,6 +962,8 @@ describe('UnreadMessageList', () => {
     expect(windowArg.value).toEqual({ before: 0, after: 60 });
   });
 
+  // Eight renders of a full window take ~3s on a loaded machine, close to the
+  // 5s default timeout.
   it('stops loading further unread at the window ceiling', async () => {
     const data = channelData({
       messages: Array.from({ length: 200 }, (_, i) => message(`q${i}`, 300 - i)),
@@ -971,7 +977,7 @@ describe('UnreadMessageList', () => {
     const windowArg = useUnreadChannelPosts.mock.calls.at(-1)![2];
     expect(windowArg.value.after).toBe(200);
     expect(wrapper.find('[data-testid="auto-load"]').exists()).toBe(false);
-  });
+  }, 20_000);
 
   it('says so when a thread will not load, rather than dropping it silently', () => {
     mockChannel(channelData());

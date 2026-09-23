@@ -3,11 +3,16 @@ import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LinkBar from './LinkBar.vue';
 import { applyLink, linkAt, removeLink } from './nldd/linkCommands';
 import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
+
+// CodeMirror stops parsing when a Date.now() budget runs out; a frozen clock
+// makes the tree depend on the document, not on how busy the machine is.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 /**
  * A real CodeMirror view behind the three methods LinkBar calls. The custom

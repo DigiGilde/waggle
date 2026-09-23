@@ -1,9 +1,14 @@
 import { markdown } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { GFM } from '@lezer/markdown';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { notProseRanges } from './spellcheckRanges';
+
+// CodeMirror stops parsing when a Date.now() budget runs out; a frozen clock
+// makes the tree depend on the document, not on how busy the machine is.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 /** The text of every range kept out of the spell check. */
 function skipped(doc: string): string[] {

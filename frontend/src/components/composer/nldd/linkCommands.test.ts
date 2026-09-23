@@ -2,9 +2,14 @@ import { markdown } from '@codemirror/lang-markdown';
 import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { applyLink, applyLinkChange, linkAt, removeLink, removeLinkChange } from './linkCommands';
+
+// CodeMirror stops parsing when a Date.now() budget runs out; a frozen clock
+// makes the tree depend on the document, not on how busy the machine is.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => vi.useRealTimers());
 
 /** Same language config as nldd-text-editor uses, so the tree matches. */
 function extensions(readOnly = false): Extension[] {
