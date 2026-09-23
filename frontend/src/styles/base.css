@@ -18,6 +18,17 @@ nldd-modal-dialog > * {
   color: var(--semantics-content-color);
 }
 
+/* Every avatar here shows a Mattermost image, and Mattermost serves team logos
+   and profile pictures as transparent PNGs drawn for a light backdrop. On the
+   dark-mode disc a dark-line logo disappears, so the avatar keeps its light-mode
+   colours in both themes. `color-scheme: light` here does nothing, because the
+   primitives resolve their light-dark() at :root; the palette is mirrored
+   instead (dark step N = light step 1000 - N). */
+nldd-avatar {
+  --components-avatar-background-color: light-dark(var(--primitives-color-neutral-100), var(--primitives-color-neutral-900));
+  --components-avatar-content-color: light-dark(var(--primitives-color-neutral-800), var(--primitives-color-neutral-200));
+}
+
 
 #root {
   display: flex;

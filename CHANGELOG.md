@@ -19,6 +19,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Fixed: a new message that already had replies appeared twice in an expanded
   row, once in the channel and once above its thread. The thread now starts at
   that message.
+- Fixed: in dark mode a team logo with dark lines vanished into its dark
+  avatar circle. Avatars now keep their light-mode circle in both themes.
 
 ### Uitgaande post
 

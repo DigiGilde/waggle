@@ -950,3 +950,56 @@ test('with two servers the tab bar filters both pages and is remembered', async 
   await expect(page.getByRole('tab', { name: 'Rijksoverheid (0)' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^meelees,/ })).toBeVisible();
 });
+
+test('a team avatar keeps its light disc in dark mode, as Mattermost draws its logos', async ({ page }) => {
+  // 1x1 fully transparent PNG: whatever shows is the avatar's own backdrop.
+  const transparentPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await stubAccounts(page);
+  await stubUnread(page, [
+    row({ channel_id: 'ch-1', display_name: 'algemeen', team_id: 't1' }),
+    row({ channel_id: 'ch-2', display_name: 'beleid', team_id: 't2', team_display_name: 'Beleid' }),
+  ]);
+  await page.route('**/api/mm/team-image/**', (route) =>
+    route.request().url().includes('/t1?')
+      ? route.fulfill({ contentType: 'image/png', body: transparentPng })
+      : route.fulfill({ status: 404 }),
+  );
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await login(page);
+  await page.goto('/');
+
+  const logo = page.getByRole('button', { name: /^algemeen,/ }).locator('nldd-avatar');
+  const fallback = page.getByRole('button', { name: /^beleid,/ }).locator('nldd-avatar');
+  await expect(logo.locator('img')).toBeVisible();
+  await expect(fallback.locator('.avatar__initials')).toBeVisible();
+
+  const colours = (el: Element) => {
+    // Computed colours come back as oklch(); paint them to read plain RGB.
+    const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const rgb = (color: string) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+    };
+    const root = el.shadowRoot!;
+    const initials = root.querySelector('.avatar__initials');
+    return {
+      disc: rgb(getComputedStyle(root.querySelector('.avatar')!).backgroundColor),
+      initials: initials ? rgb(getComputedStyle(initials).color) : [],
+      page: rgb(getComputedStyle(document.body).backgroundColor),
+    };
+  };
+  const onLogo = await logo.evaluate(colours);
+  const onFallback = await fallback.evaluate(colours);
+
+  // Control: the page really is dark, or the assertions below prove nothing.
+  expect(onLogo.page[0]).toBeLessThan(80);
+  expect(Math.min(...onLogo.disc)).toBeGreaterThan(200);
+  // A failed image cannot be told apart from outside the avatar, so the
+  // initials disc is light too and needs dark initials to stay readable.
+  expect(Math.min(...onFallback.disc)).toBeGreaterThan(200);
+  expect(onFallback.initials[0]).toBeLessThan(80);
+});
