@@ -900,6 +900,64 @@ async def send_scheduled_now(
     return _serialize_scheduled(op)
 
 
+@router.post("/scheduled-posts/{op_id}/retry", tags=["scheduled-posts"])
+async def retry_scheduled_post(
+    op_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> ScheduledPostRead:
+    """Send a failed or cancelled post again, unchanged, at the next tick.
+
+    The row itself goes back in the queue, so it drops out of the problems and
+    keeps its attachments. Its thread-change guard is switched off. Like
+    send-now, the answer says `pending`; poll the row for the outcome. A post
+    still waiting comes back unchanged. 410 when it was sent or is being sent,
+    409 when it has no channel left to go to (an imported new message without a
+    server), 404 when it is not yours.
+    """
+    try:
+        op = await ops.retry_now(session, user.id, op_id)
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
+    except ops.ScheduledPostLockedError as exc:
+        raise HTTPException(
+            status_code=410, detail="Dit bericht is al verzonden of wordt nu verzonden."
+        ) from exc
+    except ops.ScheduledPostUnroutableError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail="Dit bericht heeft geen bestemming. Zet het terug naar concept en kies er een.",
+        ) from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_scheduled(op)
+
+
+@router.post("/scheduled-posts/{op_id}/dismiss", status_code=204, tags=["scheduled-posts"])
+async def dismiss_scheduled_post(
+    op_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    """Clear one sent, failed or cancelled post out of the outbox. 204, no body.
+
+    The one-row version of wipe-done, for a stopped message the user has taken
+    back as a draft. Files a draft or queued post still holds stay. 409 for a
+    post still waiting or being sent, 404 when it is not yours.
+    """
+    try:
+        await ops.dismiss(session, user.id, op_id)
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
+    except ops.ScheduledPostLockedError as exc:
+        raise HTTPException(status_code=409, detail="Dit bericht wacht nog op verzending.") from exc
+    await session.commit()
+
+
 @router.post("/scheduled-posts/wipe-done", tags=["scheduled-posts"])
 async def wipe_done(
     user: Annotated[User, Depends(require_user)],

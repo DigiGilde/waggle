@@ -34,6 +34,12 @@ vi.mock('../../stores/shortcutHelp', () => ({
   useShortcutHelp: () => ({ open: openShortcutHelp }),
 }));
 
+const sendProblems = ref(0);
+vi.mock('../../composables/useSendProblems', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../composables/useSendProblems')>()),
+  useSendProblems: () => ({ count: sendProblems }),
+}));
+
 import TopNav from './TopNav.vue';
 
 function mountTopNav(props: { showSearch?: boolean } = {}) {
@@ -44,7 +50,10 @@ function mountTopNav(props: { showSearch?: boolean } = {}) {
 }
 
 describe('TopNav header', () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sendProblems.value = 0;
+  });
 
   it('renders the wordmark as a home link named after the visible text', () => {
     const wrapper = mountTopNav();
@@ -161,5 +170,24 @@ describe('TopNav menu actions', () => {
     expect(openShortcutHelp).not.toHaveBeenCalled();
     expect(logoutMutate).not.toHaveBeenCalled();
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('TopNav send problems', () => {
+  beforeEach(() => {
+    sendProblems.value = 0;
+  });
+
+  it('leaves the outbox item plain while everything went out', () => {
+    const wrapper = mountTopNav();
+    expect(wrapper.find('nldd-menu-item[value="uitgaande-post"]').attributes('details')).toBeUndefined();
+  });
+
+  it('counts unsent messages on the outbox item', () => {
+    sendProblems.value = 2;
+    const wrapper = mountTopNav();
+    expect(wrapper.get('nldd-menu-item[value="uitgaande-post"]').attributes('details')).toBe(
+      '2 niet verzonden',
+    );
   });
 });

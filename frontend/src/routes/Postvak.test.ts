@@ -12,6 +12,10 @@ vi.mock('../components/ReleaseNotesBanner.vue', () => ({
   default: { name: 'ReleaseNotesBanner', template: '<div />' },
 }));
 
+vi.mock('../components/SendProblemsBanner.vue', () => ({
+  default: { name: 'SendProblemsBanner', template: '<div />' },
+}));
+
 vi.mock('../components/postvak/UnreadListView.vue', () => ({
   default: {
     name: 'UnreadListView',

@@ -11,12 +11,12 @@
                   (only on pending state)
     - Send now:   bypass the scheduled time and trigger the runner
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
-    - Retry:      load content back into the composer (only on failed/
-                  cancelled state - a sent post has nothing to retry)
-    - Restore:    new-message rows have no card to carry a retry draft; a
-                  failed/cancelled new-message row instead offers "Zet terug
-                  naar concept" (emit restore), which recreates a
-                  new-message concept from the row
+    - Open:       failed/cancelled rows: take the message back as a draft,
+                  on its card or in the composer (emit open)
+    - Resend:     failed/cancelled rows: "Opnieuw verzenden" (emit
+                  resend) queues the row itself again, unchanged
+    - Dismiss:    failed/cancelled rows: "Verwijderen" (emit dismiss)
+                  for a stop the user has seen and lets go
 
   v-html note: originalHtml is produced by renderSafeMarkdown() which runs
   DOMPurify sanitization. Safe to bind with v-html.
@@ -45,10 +45,8 @@ export interface QueuedRowProps {
   /** Show a state tag. Off in the sectioned views, where the section heading
    *  already carries the state; on for the mixed-state outbox page. */
   stateTag?: boolean;
-  /** Progress of the new-message "Zet terug naar concept" action, owned by the
-   *  consumer. 'restored' swaps the button for a passive confirmation so a
-   *  second click cannot create a duplicate concept. */
-  restoreState?: 'idle' | 'pending' | 'restored';
+  /** An "Openen" for this row is under way. */
+  opening?: boolean;
 }
 
 const STATE_LABEL: Record<
@@ -70,7 +68,9 @@ const emit = defineEmits<{
   sendNow: [];
   edit: [];
   openCard: [];
-  restore: [];
+  open: [];
+  resend: [];
+  dismiss: [];
 }>();
 
 const isPending = computed(() => props.post.state === 'scheduled');
@@ -233,7 +233,7 @@ const hasContext = computed(() =>
         <strong :class="$style.detailLabel">Fout:</strong> {{ post.last_error }}
       </span>
     </div>
-    <div :class="$style.actions">
+    <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
       <span v-if="isSending" :class="$style.muted">Wordt nu verzonden...</span>
       <template v-if="isPending">
         <nldd-icon-button
@@ -261,34 +261,43 @@ const hasContext = computed(() =>
         />
       </template>
       <nldd-tooltip
-        v-if="canRetry && hasCard"
-        text="Laad de tekst terug in de composer om opnieuw in te plannen"
+        v-if="canRetry"
+        text="Zet het bericht terug als concept om het te lezen of aan te passen"
       >
         <button
           type="button"
           :class="$style.btn"
-          @click="emit('edit')"
+          :disabled="opening"
+          @click="emit('open')"
         >
-          <nldd-icon name="arrow-clockwise" size="16" />
-          <span :class="$style.btnLabel">Opnieuw</span>
+          <nldd-icon name="pencil" size="16" />
+          <span :class="$style.btnLabel">Openen</span>
         </button>
       </nldd-tooltip>
-      <span
-        v-if="canRetry && isNewMessage && restoreState === 'restored'"
-        :class="$style.muted"
-      >Als concept teruggezet</span>
       <nldd-tooltip
-        v-else-if="canRetry && isNewMessage"
-        text="Het bericht verschijnt weer onder Concepten"
+        v-if="canRetry"
+        text="Verstuur het bericht ongewijzigd opnieuw"
       >
         <button
           type="button"
           :class="$style.btn"
-          :disabled="restoreState === 'pending'"
-          @click="emit('restore')"
+          @click="emit('resend')"
         >
           <nldd-icon name="arrow-clockwise" size="16" />
-          <span :class="$style.btnLabel">Zet terug naar concept</span>
+          <span :class="$style.btnLabel">Opnieuw verzenden</span>
+        </button>
+      </nldd-tooltip>
+      <nldd-tooltip
+        v-if="canRetry"
+        text="Haal het bericht weg zonder het te versturen"
+      >
+        <button
+          type="button"
+          :class="[$style.btn, $style.danger]"
+          @click="emit('dismiss')"
+        >
+          <nldd-icon name="trash" size="16" />
+          <span :class="$style.btnLabel">Verwijderen</span>
         </button>
       </nldd-tooltip>
     </div>
@@ -464,6 +473,11 @@ const hasContext = computed(() =>
   display: flex;
 }
 
+.actionsStacked {
+  flex-direction: column;
+  align-items: stretch;
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -498,6 +512,10 @@ const hasContext = computed(() =>
    would paint the trash red at rest, which it never was. */
 .danger:hover {
   --semantics-buttons-neutral-transparent-is-hovered-content-color: var(--semantics-content-critical-color);
+}
+
+.btn.danger:hover:not(:disabled) {
+  color: var(--semantics-content-critical-color);
 }
 
 .muted {

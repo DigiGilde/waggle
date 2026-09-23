@@ -265,6 +265,26 @@ export function useSendNow() {
   });
 }
 
+export function useRetryScheduled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<ScheduledPost>(`/api/scheduled-posts/${id}/retry`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['outgoing'] });
+    },
+  });
+}
+
+export function useDismissScheduled() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<void>(`/api/scheduled-posts/${id}/dismiss`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['outgoing'] });
+    },
+  });
+}
+
 export function useWipeDone() {
   const qc = useQueryClient();
   return useMutation({

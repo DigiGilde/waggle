@@ -6,6 +6,7 @@
 import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
+import { useSendProblems } from '../../composables/useSendProblems';
 import { OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { useComposer } from '../../stores/composer';
 import { useSearchOverlay } from '../../stores/searchOverlay';
@@ -26,6 +27,7 @@ const overlay = useSearchOverlay();
 const composer = useComposer();
 const shortcutHelp = useShortcutHelp();
 const logout = useLogout();
+const { count: sendProblems } = useSendProblems();
 
 // Actions only. Navigation items are real links handled in onNavClick;
 // their select event falls through here as a no-op.
@@ -135,6 +137,7 @@ function onNavKey(e: KeyboardEvent) {
         value="uitgaande-post"
         text="Uitgaande post"
         :icon="OVERVIEW_ICON.outbox"
+        :details="sendProblems > 0 ? `${sendProblems} niet verzonden` : undefined"
         href="/uitgaande-post"
         @click="onNavClick"
         @keydown="onNavKey"

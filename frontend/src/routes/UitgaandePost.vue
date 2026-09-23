@@ -8,7 +8,9 @@ import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
 import TopNav from '../components/topnav/TopNav.vue';
-import { useRestoreConcept } from '../composables/useRestoreConcept';
+import { useOpenStoppedPost } from '../composables/useOpenStoppedPost';
+import { useDismissStoppedPost } from '../composables/useDismissStoppedPost';
+import { useResendPost } from '../composables/useResendPost';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OUTBOX_SECTION_ICON, OVERVIEW_ICON } from '../lib/cardIcons';
 import { useSectionCollapseState } from '../stores/sectionCollapseState';
@@ -29,9 +31,8 @@ const readingList = useReadingList();
 const cancel = useCancelScheduled();
 const sendNow = useSendNow();
 const saveDraft = useSaveDraft();
-// New-message rows have no card to retry through; "Zet terug naar concept"
-// recreates a new-message concept from the row instead.
-const { restore, restoreState } = useRestoreConcept();
+const { resend } = useResendPost();
+const { dismiss } = useDismissStoppedPost();
 
 const cardsById = computed(() => {
   const m = new Map<string, Card>();
@@ -124,13 +125,12 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
   ...(cards.data.value?.items ?? []),
   ...(readingList.data.value?.items ?? []),
 ]);
+const { open: openStopped, isOpening } = useOpenStoppedPost(openCard);
 
 /**
- * A pending edit must cancel the schedule first and stops on 410 when the
- * runner already claimed the post; the other states (failed, cancelled,
- * sent - the ProblemsSection flow) just load the content back as a draft on
- * the card. Opening the card then lets useServerDraftSync pick the draft up
- * in the composer.
+ * A pending edit cancels the schedule first and stops on 410 when the runner
+ * already claimed the post. Opening the card then lets useServerDraftSync pick
+ * the draft up in the composer. Stopped rows go through useOpenStoppedPost.
  */
 function handleEdit(post: ScheduledPost): void {
   const cardId = post.card_id;
@@ -144,10 +144,6 @@ function handleEdit(post: ScheduledPost): void {
       { onSuccess: () => openCard(cardId) },
     );
   };
-  if (post.state !== 'scheduled') {
-    openWithDraft();
-    return;
-  }
   cancel.mutate(post.id, {
     onSuccess: openWithDraft,
     onError: (err) => {
@@ -227,12 +223,14 @@ function handleEdit(post: ScheduledPost): void {
               :card="post.card_id ? cardsById.get(post.card_id) ?? null : null"
               :card-content="post.card_id ? cardContent.content(post.card_id) : null"
               :state-tag="post.state === 'cancelled'"
-              :restore-state="restoreState(post.id)"
+              :opening="isOpening(post.id)"
               @cancel="cancel.mutate(post.id)"
               @send-now="sendNow.mutate(post.id)"
               @edit="handleEdit(post)"
               @open-card="post.card_id && openCard(post.card_id)"
-              @restore="restore(post)"
+              @open="openStopped(post)"
+              @resend="resend(post)"
+              @dismiss="dismiss(post)"
             />
           </li>
         </ul>

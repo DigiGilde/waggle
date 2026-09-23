@@ -222,19 +222,52 @@ describe('QueuedRow own content', () => {
   });
 });
 
-describe('QueuedRow retry button (Opnieuw)', () => {
-  it('is absent for a sent post - it was already delivered, there is nothing to retry', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makePost({ state: 'sent' }), card: null },
-    });
-    expect(labelledBtn(wrapper, 'Opnieuw')).toBeUndefined();
+const OPEN_LABEL = 'Openen';
+const RESEND_LABEL = 'Opnieuw verzenden';
+const DISMISS_LABEL = 'Verwijderen';
+
+// A stopped message is never lost: every kind can be taken back as a draft, can
+// go out again as it is, or can be let go on purpose.
+describe('QueuedRow stopped-row actions (Openen, Opnieuw verzenden, Verwijderen)', () => {
+  const kinds = [
+    ['card row', (o: Partial<ScheduledPost>) => makePost(o)],
+    ['new message', (o: Partial<ScheduledPost>) => makeNewMessagePost(o)],
+    ['card-less reply', (o: Partial<ScheduledPost>) => makeNewMessagePost({ root_id: 'root-1', ...o })],
+  ] as const;
+
+  it.each(kinds)('a failed or cancelled %s offers all three', (_kind, make) => {
+    for (const state of ['failed', 'cancelled'] as const) {
+      const wrapper = mount(QueuedRow, { props: { post: make({ state }), card: null } });
+      expect(labelledBtn(wrapper, OPEN_LABEL)).toBeDefined();
+      expect(labelledBtn(wrapper, RESEND_LABEL)).toBeDefined();
+      expect(labelledBtn(wrapper, DISMISS_LABEL)).toBeDefined();
+    }
   });
 
-  it('is present for a failed post', () => {
+  it.each(['scheduled', 'sending', 'sent'] as const)('a %s row offers none of them', (state) => {
+    const wrapper = mount(QueuedRow, { props: { post: makePost({ state }), card: null } });
+    expect(labelledBtn(wrapper, OPEN_LABEL)).toBeUndefined();
+    expect(labelledBtn(wrapper, RESEND_LABEL)).toBeUndefined();
+    expect(labelledBtn(wrapper, DISMISS_LABEL)).toBeUndefined();
+  });
+
+  it('emits open, resend and dismiss', async () => {
     const wrapper = mount(QueuedRow, {
-      props: { post: makePost({ state: 'failed' }), card: null },
+      props: { post: makeNewMessagePost({ root_id: 'root-1', state: 'failed' }), card: null },
     });
-    expect(labelledBtn(wrapper, 'Opnieuw')).toBeDefined();
+    await labelledBtn(wrapper, OPEN_LABEL)!.trigger('click');
+    await labelledBtn(wrapper, RESEND_LABEL)!.trigger('click');
+    await labelledBtn(wrapper, DISMISS_LABEL)!.trigger('click');
+    expect(wrapper.emitted('open')).toHaveLength(1);
+    expect(wrapper.emitted('resend')).toHaveLength(1);
+    expect(wrapper.emitted('dismiss')).toHaveLength(1);
+  });
+
+  it('disables Openen while it is under way, so a second click cannot open twice', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ state: 'failed' }), card: null, opening: true },
+    });
+    expect(labelledBtn(wrapper, OPEN_LABEL)!.attributes('disabled')).toBeDefined();
   });
 });
 
@@ -306,7 +339,6 @@ function makeNewMessagePost(overrides: Partial<ScheduledPost> = {}): ScheduledPo
   });
 }
 
-const RESTORE_LABEL = 'Zet terug naar concept';
 
 describe('QueuedRow new-message rows', () => {
   it('shows the stored target instead of card context and has no card to open', () => {
@@ -358,28 +390,6 @@ describe('QueuedRow new-message rows', () => {
     expect(wrapper.find(iconBtn('Annuleren')).exists()).toBe(true);
   });
 
-  it('failed: offers "Zet terug naar concept" instead of the card retry', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost({ state: 'failed' }), card: null },
-    });
-    expect(labelledBtn(wrapper, 'Opnieuw')).toBeUndefined();
-    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeDefined();
-  });
-
-  it('cancelled: also offers the restore action', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost({ state: 'cancelled' }), card: null },
-    });
-    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeDefined();
-  });
-
-  it('sent: offers no restore action', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost({ state: 'sent' }), card: null },
-    });
-    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
-  });
-
   // A Postvak reply has no card and still answers a thread: `root_id` is what
   // says so (WDR-0011). Without reading it the row reads as a loose channel
   // message and offers to turn a reply into a new-message concept.
@@ -392,8 +402,6 @@ describe('QueuedRow new-message rows', () => {
     });
     expect(wrapper.text()).toContain('Antwoord');
     expect(wrapper.text()).not.toContain('Bericht in');
-    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
-    expect(labelledBtn(wrapper, 'Opnieuw')).toBeUndefined();
   });
 
   it('a card-less reply aimed at the channel says the channel', () => {
@@ -406,34 +414,4 @@ describe('QueuedRow new-message rows', () => {
     expect(wrapper.text()).toContain('Bericht in kanaal Town Square');
   });
 
-  it('clicking the restore button emits restore', async () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost({ state: 'failed' }), card: null },
-    });
-    await labelledBtn(wrapper, RESTORE_LABEL)!.trigger('click');
-    expect(wrapper.emitted('restore')).toHaveLength(1);
-  });
-
-  it('disables the restore button while the restore is pending', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost({ state: 'failed' }), card: null, restoreState: 'pending' },
-    });
-    expect(labelledBtn(wrapper, RESTORE_LABEL)!.attributes('disabled')).toBeDefined();
-  });
-
-  it('swaps the button for a confirmation once restored, so a second click cannot duplicate', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost({ state: 'failed' }), card: null, restoreState: 'restored' },
-    });
-    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
-    expect(wrapper.text()).toContain('Als concept teruggezet');
-  });
-
-  it('a failed CARD row keeps the card retry and never shows the restore action', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makePost({ state: 'failed' }), card: null },
-    });
-    expect(labelledBtn(wrapper, 'Opnieuw')).toBeDefined();
-    expect(labelledBtn(wrapper, RESTORE_LABEL)).toBeUndefined();
-  });
 });

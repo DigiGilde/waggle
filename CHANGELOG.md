@@ -18,6 +18,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   preview and hid the text after it; it is now cut off on one line.
 - Fixed: the queued message showed raw markdown (`[tekst](url)`) cut off at
   120 characters; it now renders like the original above it.
+- A message that did not go out now shows on every page: a banner with a
+  link to Uitgaande post, and a count on its menu item.
+- A failed or cancelled message is never a dead end. "Openen" takes it back
+  as a draft - on its card, in the composer, or for a Postvak reply on a new
+  card for its thread - "Opnieuw verzenden" sends it again unchanged, and
+  "Verwijderen" lets it go. Before, a Postvak reply had no action at all.
 
 ## [v2026.9.21.1]
 

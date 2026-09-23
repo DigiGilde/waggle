@@ -4,17 +4,18 @@
   an explicit user action.
 
   "Gelezen, verberg" clears sent + cancelled + failed rows in one shot;
-  the banner disappears once nothing is left. Per-row "Opnieuw"-button
-  loads the failed post's content as a draft on the card and opens the
-  modal so the user can revise and reschedule.
+  the banner disappears once nothing is left. Per row, "Openen" takes the
+  message back as a draft (see useOpenStoppedPost) and "Opnieuw verzenden"
+  queues it again unchanged.
 -->
 <script setup lang="ts">
 
-import { useCancelScheduled, useSaveDraft, useSendNow, useWipeDone } from '../../api/outgoingPosts';
+import { useCancelScheduled, useSendNow, useWipeDone } from '../../api/outgoingPosts';
 import type { CardContentLookup } from '../../api/cardContent';
-import { useRestoreConcept } from '../../composables/useRestoreConcept';
-import type { ScheduledPost } from '../../types/api';
-import type { Card } from '../../types/api';
+import { useOpenStoppedPost } from '../../composables/useOpenStoppedPost';
+import { useDismissStoppedPost } from '../../composables/useDismissStoppedPost';
+import { useResendPost } from '../../composables/useResendPost';
+import type { Card, ScheduledPost } from '../../types/api';
 import QueuedRow from './QueuedRow.vue';
 
 export interface ProblemsSectionProps {
@@ -34,28 +35,9 @@ const emit = defineEmits<{
 const cancel = useCancelScheduled();
 const sendNow = useSendNow();
 const wipe = useWipeDone();
-const saveDraft = useSaveDraft();
-// New-message rows have no card to retry through; "Zet terug naar concept"
-// recreates a new-message concept from the row instead.
-const { restore, restoreState } = useRestoreConcept();
-
-/**
- * Retry-flow voor failed/cancelled posts: zet de tekst als draft op de
- * kaart en open de kaart-modal. De composer pakt het concept op via
- * useServerDraftSync. De gebruiker reviseert en plant opnieuw in. We
- * laten de oorspronkelijke failed-rij staan; "Gelezen, verberg" ruimt
- * 'm later op.
- */
-function handleRetry(post: ScheduledPost) {
-  // New-message rows don't render a retry affordance (QueuedRow hides it); guard
-  // defensively so a stray event can never pass a null cardId downstream.
-  if (post.card_id === null) return;
-  const cardId = post.card_id;
-  saveDraft.mutate(
-    { cardId, content: post.content, fileRefs: post.files.map((f) => f.ref) },
-    { onSuccess: () => emit('openCard', cardId) },
-  );
-}
+const { resend } = useResendPost();
+const { dismiss } = useDismissStoppedPost();
+const { open, isOpening } = useOpenStoppedPost((cardId) => emit('openCard', cardId));
 </script>
 
 <template>
@@ -86,12 +68,13 @@ function handleRetry(post: ScheduledPost) {
           :post="p"
           :card="cardsById.get(p.card_id ?? '') ?? null"
           :card-content="p.card_id ? content.content(p.card_id) : null"
-          :restore-state="restoreState(p.id)"
+          :opening="isOpening(p.id)"
           @cancel="cancel.mutate(p.id)"
           @send-now="sendNow.mutate(p.id)"
-          @edit="handleRetry(p)"
           @open-card="p.card_id && emit('openCard', p.card_id)"
-          @restore="restore(p)"
+          @open="open(p)"
+          @resend="resend(p)"
+          @dismiss="dismiss(p)"
         />
       </li>
     </ul>

@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./ReleaseNotesBanner.vue', () => ({
   default: { name: 'ReleaseNotesBanner', template: '<div class="release-notes-stub" />' },
 }));
+vi.mock('./SendProblemsBanner.vue', () => ({
+  default: { name: 'SendProblemsBanner', template: '<div class="send-problems-stub" />' },
+}));
 
 import PageShell from './PageShell.vue';
 
@@ -39,6 +42,12 @@ describe('PageShell', () => {
     const main = w.get('main').element.innerHTML;
     expect(main).toContain('release-notes-stub');
     expect(main.indexOf('release-notes-stub')).toBeLessThan(main.indexOf('Inhoud'));
+  });
+
+  it('puts the send-problems status above the page content on every page', () => {
+    const main = mountShell().get('main').element.innerHTML;
+    expect(main.indexOf('send-problems-stub')).toBeGreaterThanOrEqual(0);
+    expect(main.indexOf('send-problems-stub')).toBeLessThan(main.indexOf('Inhoud'));
   });
 
   // Load-bearing: without href, nldd-skip-link focuses its own

@@ -1867,6 +1867,57 @@ export interface paths {
         patch: operations["patch_scheduled_post_api_scheduled_posts__op_id__patch"];
         trace?: never;
     };
+    "/api/scheduled-posts/{op_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dismiss Scheduled Post
+         * @description Clear one sent, failed or cancelled post out of the outbox. 204, no body.
+         *
+         *     The one-row version of wipe-done, for a stopped message the user has taken
+         *     back as a draft. Files a draft or queued post still holds stay. 409 for a
+         *     post still waiting or being sent, 404 when it is not yours.
+         */
+        post: operations["dismiss_scheduled_post_api_scheduled_posts__op_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/scheduled-posts/{op_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Scheduled Post
+         * @description Send a failed or cancelled post again, unchanged, at the next tick.
+         *
+         *     The row itself goes back in the queue, so it drops out of the problems and
+         *     keeps its attachments. Its thread-change guard is switched off. Like
+         *     send-now, the answer says `pending`; poll the row for the outcome. A post
+         *     still waiting comes back unchanged. 410 when it was sent or is being sent,
+         *     409 when it has no channel left to go to (an imported new message without a
+         *     server), 404 when it is not yours.
+         */
+        post: operations["retry_scheduled_post_api_scheduled_posts__op_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scheduled-posts/{op_id}/send-now": {
         parameters: {
             query?: never;
@@ -6486,6 +6537,66 @@ export interface operations {
                 "application/json": components["schemas"]["ScheduledPostPatch"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduledPostRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_scheduled_post_api_scheduled_posts__op_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_scheduled_post_api_scheduled_posts__op_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {

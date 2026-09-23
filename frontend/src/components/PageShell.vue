@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import ReleaseNotesBanner from './ReleaseNotesBanner.vue';
+import SendProblemsBanner from './SendProblemsBanner.vue';
 </script>
 
 <template>
@@ -8,6 +9,7 @@ import ReleaseNotesBanner from './ReleaseNotesBanner.vue';
       <slot name="nav" />
     </nldd-skip-link>
     <main>
+      <SendProblemsBanner />
       <ReleaseNotesBanner />
       <slot />
     </main>

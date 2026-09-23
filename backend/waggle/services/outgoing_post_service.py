@@ -54,6 +54,10 @@ class FileRefMissingError(Exception):
     """A file_ref in the request doesn't exist on disk."""
 
 
+class ScheduledPostUnroutableError(Exception):
+    """Retry of a row with neither a card nor a stored channel to send to."""
+
+
 def _file_entries_from_refs(refs: list[str], user_id: uuid.UUID) -> list[dict[str, Any]]:
     """Build the JSON `files` payload from refs the caller owns.
 
@@ -649,6 +653,55 @@ async def schedule_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UU
         op.updated_at = utcnow()
         await session.flush()
     return op
+
+
+async def retry_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID) -> OutgoingPost:
+    """Queue a failed or cancelled post again, due at the next tick.
+
+    The same row goes back to `scheduled`, so it leaves Verzendproblemen and its
+    attachments stay where they are. The thread-change guard is dropped: the
+    baseline dates from the first schedule, and resending is the user's answer
+    to whatever changed. 410 for a sent or mid-send row; a row still waiting is
+    returned unchanged.
+    """
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    if op.state in (OutgoingState.SENT, OutgoingState.SENDING):
+        raise ScheduledPostLockedError(op_id)
+    if op.state == OutgoingState.SCHEDULED:
+        return op
+    if op.card_id is None and (op.channel_id is None or op.account_id is None):
+        raise ScheduledPostUnroutableError(op_id)
+    op.state = OutgoingState.SCHEDULED
+    op.scheduled_at = utcnow() - timedelta(seconds=1)
+    op.sending_attempts = 0
+    op.cancellation_reason = None
+    op.cancellation_detail = None
+    op.last_error = None
+    op.abort_on_thread_change = False
+    op.thread_baseline = None
+    op.updated_at = utcnow()
+    await session.flush()
+    return op
+
+
+async def dismiss(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID) -> None:
+    """Remove one finished row, and the files nothing else still holds.
+
+    The single-row "Gelezen, verberg": once a stopped message has been opened
+    as a draft, its row has done its job. 409 (locked) for a row still waiting
+    or sending.
+    """
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    if op.state not in TERMINAL_STATES:
+        raise ScheduledPostLockedError(op_id)
+    refs = {f["ref"] for f in op.files or []}
+    await session.delete(op)
+    await session.flush()
+    await _delete_orphan_refs(session, refs, user_id)
 
 
 async def wipe_done(session: AsyncSession, user_id: uuid.UUID) -> int:
