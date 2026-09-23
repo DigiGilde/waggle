@@ -6,6 +6,15 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+<!-- release: hold -->
+
+### Under the hood
+
+- The client address is the one the ZAD router appends to `X-Forwarded-For`,
+  not the one the caller wrote: the app counts proxy hops
+  (`WAGGLE_TRUSTED_PROXY_HOPS`, image default 1) instead of uvicorn's
+  `--forwarded-allow-ips`, which ZAD had at `*`.
+
 ## [v2026.9.23]
 
 ### Spell check

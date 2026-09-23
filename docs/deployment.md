@@ -331,7 +331,7 @@ Env vars (ZAD injects the marked ones automatically through service binding):
 | `WAGGLE_PUBLIC_HOST` | `${PUBLIC_HOST}` (e.g. `https://waggle.rijksapp.nl`) | ZAD (auto) |
 | `WAGGLE_ALLOWED_ORIGINS` | `${PUBLIC_HOST}` | Us |
 | `WAGGLE_ENVIRONMENT` | `production` | Containerfile default |
-| `WAGGLE_FORWARDED_ALLOW_IPS` | CIDR of the ZAD ingress controller pods | **Us - see [zad-platform.md](zad-platform.md) §1** |
+| `WAGGLE_TRUSTED_PROXY_HOPS` | `1`: the ZAD router, which appends one `X-Forwarded-For` line. Leave `WAGGLE_FORWARDED_ALLOW_IPS` unset; it is no longer read | Containerfile default - see [zad-platform.md](zad-platform.md) §1 |
 | `WAGGLE_DRY_RUN` | `0` for production (not the Containerfile default `1`). Note: the retention sweep deliberately also runs with `1`, so a dry-run environment cleans up old messages and cards too | Us |
 | `WAGGLE_MAX_PARKED_BYTES_PER_USER` | Ceiling on parked attachments per user; default 1 GB | Us (only set it if you want to deviate) |
 | `WAGGLE_AUDIT_RETENTION_DAYS` | Retention of `audit_events` in days; default 90. The nightly `audit_purge` loop deletes older rows | Us (only set it if you want to deviate) |
@@ -399,7 +399,7 @@ are shared - schedule a heavy migration outside peak hours.
 
 ```dockerfile
 ENV WAGGLE_ENVIRONMENT=production \
-    WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1
+    WAGGLE_TRUSTED_PROXY_HOPS=1
 ```
 
 These `ENV` directives are only defaults *inside* the image. Env vars set per
@@ -514,10 +514,12 @@ One list, run before the first production deploy.
 
 **Platform and ingress**
 
-- [ ] **X-Forwarded-For handling**: the ZAD ingress strips the incoming
-      `X-Forwarded-For` from external traffic and sets only its own value.
-      `WAGGLE_FORWARDED_ALLOW_IPS` is set to that ingress CIDR. Verify with the
-      ZAD team; see [zad-platform.md](zad-platform.md) §1.
+- [ ] **X-Forwarded-For handling**: the ZAD router appends its own
+      `X-Forwarded-For` line after the client's, so the real peer is the
+      rightmost entry, which `WAGGLE_TRUSTED_PROXY_HOPS=1` takes. Verify on
+      the deployment: a request with a forged `X-Forwarded-For` does not move
+      the `origin` in the pod log, and a request from another network does.
+      See [zad-platform.md](zad-platform.md) §1.
 - [ ] **Package visibility**: both `ghcr.io` packages set to `Public`. GitHub
       creates a package private, and a private one is indistinguishable from a
       missing one to ZAD ("image ontbreekt"). The deploy job asserts this before
@@ -575,7 +577,7 @@ safe:
 
 | Item | Default | Rationale |
 |---|---|---|
-| `WAGGLE_FORWARDED_ALLOW_IPS` | `*` | Measured 2026-09-20: the router forwards a client-supplied `X-Forwarded-For` unchanged, so no value recovers a trustworthy address. See [security.md](security.md) |
+| `WAGGLE_TRUSTED_PROXY_HOPS` | `1` | The ZAD router appends exactly one `X-Forwarded-For` line; its source range is not available, so Waggle counts hops instead. See [zad-platform.md](zad-platform.md) §1 |
 | `WAGGLE_OIDC_REQUIRED_ACR` | `` (empty) | ZAD issues no `acr` claim - check disabled |
 | `WAGGLE_OIDC_CLIENT_AUTH_METHOD` | `client_secret_basic` | Platform constraint; see [WDR-0001](wdr/0001-oauth-client-authentication.md) |
 | `WAGGLE_OIDC_REVALIDATE_INTERVAL_SECONDS` | `300` | How often a live session is re-checked at Keycloak; 0 disables it. See [security.md](security.md) |

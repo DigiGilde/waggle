@@ -70,9 +70,9 @@ RUN mkdir -p /app/data && chown waggle:waggle /app/data
 # Make the venv binaries available without `uv run`.
 ENV PATH="/app/.venv/bin:${PATH}"
 
-# Defaults; ZAD overrides via Operations Manager UI. WAGGLE_FORWARDED_ALLOW_IPS
-# must be set to the ingress-controller CIDR in production so slowapi sees the
-# real client IP for rate-limiting (see docs/deployment.md).
+# Defaults; ZAD overrides via Operations Manager UI. WAGGLE_TRUSTED_PROXY_HOPS=1
+# is the ZAD router, which appends one X-Forwarded-For/-Proto line; the app reads
+# them itself, so uvicorn's own proxy handling is off (see docs/security.md).
 # WAGGLE_DEV_SYNTHETIC_AUTH is pinned off explicitly (not just relying on the
 # pydantic default): synthetic-auth is a passwordless dev fallback and the
 # Settings validator additionally hard-refuses it under environment=production.
@@ -84,7 +84,7 @@ ENV PATH="/app/.venv/bin:${PATH}"
 #trivy:ignore:AVD-DS-0031
 ENV WAGGLE_ENVIRONMENT=production \
     WAGGLE_DEV_SYNTHETIC_AUTH=0 \
-    WAGGLE_FORWARDED_ALLOW_IPS=127.0.0.1 \
+    WAGGLE_TRUSTED_PROXY_HOPS=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 USER waggle
@@ -110,9 +110,6 @@ HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=3 \
 # Bump only if a real load profile justifies it (and after auditing the
 # background-loops for multi-worker safety).
 #
-# uvicorn reads --forwarded-allow-ips from env via shell expansion. Quoting
-# inside the JSON-array form would prevent expansion, so we use the shell form.
-#
 # --no-access-log: the ZAD ingress already records request lines at the edge;
 # a second copy would hold query strings and client IPs unscrubbed.
-CMD uvicorn waggle.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log --forwarded-allow-ips "$WAGGLE_FORWARDED_ALLOW_IPS"
+CMD ["uvicorn", "waggle.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log", "--no-proxy-headers"]

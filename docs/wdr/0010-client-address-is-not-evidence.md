@@ -1,29 +1,38 @@
 # WDR-0010: The client address is an indication, not evidence
 
 - **Status**: Accepted
-- **Date**: 2026-09-20
+- **Date**: 2026-09-20, corrected 2026-09-23
 
 ## Context
 
-Measured on the ZAD staging deployment on 2026-09-20 with a temporary probe
-endpoint, added and removed again the same day: the router in front of the pod
-forwards a client-supplied `X-Forwarded-For` unchanged and appends nothing of its
-own. The real client address never enters the chain, so the address Waggle
-derives is whatever the caller wrote in the header.
+The router in front of the pod appends its own `X-Forwarded-For` line after the
+one the client sent, holding the real peer (`option forwardfor` under the
+OpenShift default `Append` policy; confirmed by the platform team). The real
+address does reach the pod, as the rightmost entry.
 
-No `--forwarded-allow-ips` value recovers one. ZAD sets
-`WAGGLE_FORWARDED_ALLOW_IPS=*` on staging today against a code default of
-`127.0.0.1`, and the difference is which entry uvicorn picks out of a header that
-is untrustworthy in either case.
+Waggle picked the wrong one. ZAD set `WAGGLE_FORWARDED_ALLOW_IPS=*`, and under
+`*` uvicorn returns the leftmost entry of the joined lines: the one the caller
+wrote. uvicorn picks the router's entry only when given the router's source
+range, and the platform team cannot give one: the router pods sit on the cluster
+pod network. Measurement and details: [zad-platform.md](../zad-platform.md) §1.
 
-That undermines two things Waggle had built on the address: `audit_events.origin`
-and `ip_hash`, and the rate limiter's IP fallback on the endpoints that have no
-session cookie to key on.
+The first version of this record, from a probe on staging on 2026-09-20, said
+the router appended nothing. The probe read the header with Starlette's
+`request.headers.get()`, which returns only the first of several lines, so the
+router's line never showed.
+
+While the address was the caller's, that undermined two things Waggle had built
+on it: `audit_events.origin` and `ip_hash`, and the rate limiter's IP fallback on
+the endpoints that have no session cookie to key on.
 
 ## Decision
 
-Treat the derived address as an indication of who is calling, never as evidence.
-Concretely, four choices follow from that:
+Count hops instead of trusting a range. uvicorn's proxy handling is off, and the
+app takes the `X-Forwarded-For` and `X-Forwarded-Proto` entry
+`WAGGLE_TRUSTED_PROXY_HOPS` from the right; the image sets `1`, the ZAD router.
+
+Until that is verified on a deployment, treat the derived address as an
+indication of who is calling, never as evidence. Concretely, four choices follow from that:
 
 - **The audit throttle keys on the refusal reason, not on the origin.** A
   rotatable key is not a throttle: one caller varying a header per request writes
@@ -43,22 +52,26 @@ Concretely, four choices follow from that:
 
 ## Consequences
 
-- The `origin` field in `audit_events` cannot support an accusation. It groups
-  requests that may be one caller, and rows that look unrelated may be one caller
-  too. Anything read out of it is a hypothesis.
-- Pre-login rate limiting is best effort. It slows a single naive caller and
-  nothing more; what actually bounds those endpoints is the work they refuse to
-  do before spending any.
+- The hop count is a promise about the platform that nothing in Waggle can
+  check. The router switching to `IfNone` or `Never` hands the caller the
+  address again; an extra proxy in front makes everyone share its address. Both
+  look normal from inside the pod, so the platform has to announce them.
+- A pod that the tenant NetworkPolicy admits can call us directly with its own
+  header and be believed. A range covering the pod network would believe it too.
+- Until it is verified, the `origin` field in `audit_events` cannot support an accusation.
+  It groups requests that may be one caller, and rows that look unrelated may be
+  one caller too. Anything read out of it is a hypothesis.
+- Until it is verified, pre-login rate limiting is best effort. It slows a single naive
+  caller and nothing more; what actually bounds those endpoints is the work they
+  refuse to do before spending any.
 - The counts are per process. A restart or a second replica starts its own, so
   they are a shape, not a total.
-- Waggle keeps deriving and hashing an address anyway, which reads like trust it
-  does not have. `docs/security.md` ("The client address is not verified") is
-  what stops the next reader concluding otherwise.
 
 ## Revisit when
 
-The router starts overwriting or appending `X-Forwarded-For`. The derived address
-becomes trustworthy at that moment, and both of these go back: the audit throttle
-can key on the origin again, and the limiter's IP fallback starts to mean
-something. The question is with the platform team; this is the condition, not a
-plan.
+- A deployment shows that a forged `X-Forwarded-For` no longer moves `ip_hash`,
+  while a request from another network does. Then the audit throttle can key on
+  the origin again. The limiter's IP fallback needs no change: it already keys on
+  the address, and starts to mean something on its own.
+- The platform changes its header policy or the number of proxies in front of
+  the pod. That reopens the hop count itself.

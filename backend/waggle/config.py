@@ -101,13 +101,11 @@ class Settings(BaseSettings):
     # the incoming request when not set.
     public_host: str = ""
 
-    # CIDR/IP-list passed to uvicorn --forwarded-allow-ips. Required so
-    # slowapi's get_remote_address() returns the real client IP via
-    # X-Forwarded-For (set by the ZAD ingress controller) instead of the
-    # ingress pod IP. Defaults to 127.0.0.1 (safe for local dev: only
-    # loopback can spoof X-Forwarded-For). In production: set to the
-    # CIDR of the ingress controller pods.
-    forwarded_allow_ips: str = "127.0.0.1"
+    # How many proxies append to X-Forwarded-For/-Proto in front of the pod;
+    # the entry this far from the right is the client. 0 ignores both headers.
+    # The ZAD router is one hop; any other value there hands the caller the
+    # address or loses it (see docs/security.md).
+    trusted_proxy_hops: int = Field(default=0, ge=0)
 
     # Retention period for audit_events rows (GDPR / privacy-by-design).
     # Rows older than this many days are purged nightly by the cleanup loop.

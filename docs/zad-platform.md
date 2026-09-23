@@ -12,25 +12,60 @@ the public source of truth for ZAD's Operations Manager. Everything here is a
 point-in-time finding: verify before go-live rather than trusting the date on
 this file.
 
-## 1. `WAGGLE_FORWARDED_ALLOW_IPS` - ingress CIDR
+## 1. `WAGGLE_TRUSTED_PROXY_HOPS` - the router is one hop
 
 The production ingress is **HAProxy** (the OpenShift router), not nginx-ingress.
 See `bootstrap/.../odcn-production/ingress-rijksapp.yaml` with
-`haproxy.router.openshift.io/*` annotations. HAProxy sets `X-Forwarded-For`
-correctly by default: it overwrites an incoming value with the real client IP.
+`haproxy.router.openshift.io/*` annotations.
 
-**Pragmatic default**: `WAGGLE_FORWARDED_ALLOW_IPS=*` is acceptable as long as
-the ZAD NetworkPolicy guarantees that only HAProxy router pods can reach the
-backend (no direct pod-IP access from other namespaces).
+The router **appends** to `X-Forwarded-For`; it does not overwrite it. Under
+`forwardedHeaderPolicy: Append`, the OpenShift default, the route backend gets
+`option forwardfor`, which HAProxy documents as adding its own header line after
+whatever the client sent (`haproxy-config.template` in `openshift/router`;
+confirmed by the platform team). A request carrying a forged header therefore
+reaches the pod with two `X-Forwarded-For` lines: the client's first, the
+router's, holding the real peer, last. `X-Forwarded-Proto` gets the same
+treatment.
 
-This matters because the rate limiter falls back to the client IP for cookie-less
-endpoints. Trust the wrong hop and every such request shares one bucket.
+uvicorn's `--forwarded-allow-ips` can only pick the router's entry when it is
+given the router's source range: under `*` it returns the **leftmost** entry, the
+one the client wrote. Measured against uvicorn 0.53.0, lines `203.0.113.9` +
+`147.181.15.230`:
 
-**Open question:**
-> Which CIDR range do your HAProxy router pods have on odcn-production? And does
-> your NetworkPolicy guarantee that `waggle-backend` is only reachable through
-> that HAProxy (no east-west traffic from other namespaces straight to our
-> pods)?
+| `--forwarded-allow-ips` | `request.client.host` |
+|---|---|
+| `*` (what ZAD had set) | `203.0.113.9` (the forged entry) |
+| the router's source range | `147.181.15.230` (the real peer) |
+| `127.0.0.1` | the router pod's own address |
+
+The platform team cannot give that range: the router pods sit on the cluster pod
+network (the tenant baseline NetworkPolicy selects them by pod label), and their
+addresses are not a published, stable set. So Waggle counts hops instead.
+uvicorn's proxy handling is off (`--no-proxy-headers`), and
+`WAGGLE_TRUSTED_PROXY_HOPS=1` (the image default) makes the app take the
+rightmost `X-Forwarded-For` and `X-Forwarded-Proto` entry: the one the router
+appended. `WAGGLE_FORWARDED_ALLOW_IPS` is no longer read.
+
+The 2026-09-20 measurement that concluded the router appended nothing read the
+header through Starlette's `request.headers.get()`, which returns the first line
+only, so it never saw the router's.
+
+What this relies on, and what breaks it:
+
+| Platform change | Effect on Waggle with one hop |
+|---|---|
+| Policy `Replace` | Harmless: the one entry left is the router's |
+| Policy `IfNone` (or route annotation `if-none`) | The client's header survives untouched: the address is forged again |
+| Policy `Never` | The client's header passes untouched, so the address is forged again; without one, every request carries the router pod's address |
+| A second proxy in front of the router (WAF, load balancer) | The rightmost entry is that proxy's address, shared by everyone; the setting has to go to 2 |
+| A pod in an admitted namespace calling us directly | Its own header is taken at face value. Bounded by the tenant baseline NetworkPolicy |
+
+This matters because the rate limiter falls back to the client address on the
+cookie-less endpoints and the audit trail hashes it into `ip_hash`.
+
+**Open question** (for the platform backlog, item 1 in the list below): can the
+ingress contract state the header policy and the hop count, and announce a
+change to either before it happens?
 
 ## 2. `WAGGLE_OIDC_REQUIRED_ACR` - eIDAS Level of Assurance
 
@@ -126,8 +161,11 @@ Optimisations, not go-live blockers. File on
 [RijksICTGilde/RIG-Cluster](https://github.com/RijksICTGilde/RIG-Cluster/issues).
 The bodies are the open questions above; the titles we proposed:
 
-1. "Document the HAProxy router IP range for `--forwarded-allow-ips` config" -
-   plus the NetworkPolicy guarantee. Documenting it in the `features/` folder
+1. "Document the X-Forwarded-For contract of the `rig` router" - the header
+   policy (`Append`), the number of proxies in front of a tenant pod (one), and
+   a notice before either changes. Worth considering for every tenant: the
+   `Replace` policy, under which an app that trusts the header gets the real
+   peer whatever its proxy setting. Documenting it in the `features/` folder
    would help more apps than ours.
 2. "Optional `acr_values` mapping in the SSO-Rijk IDP for LoA validation" - can
    the IDP config add an `acr` mapper that maps the SSO-Rijk authentication level

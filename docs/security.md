@@ -175,12 +175,11 @@ per user, never one global key. Endpoints without a cookie
 - Channel/people picker (`GET /api/mm/targets` / `POST /api/mm/people`): 60
   and 20/minute respectively
 
-The IP fallback requires `--forwarded-allow-ips` on uvicorn so that the real
-client IP from `X-Forwarded-For` (set by the ZAD ingress) is used. Otherwise
-every IP-keyed request would see the same proxy pod IP and those clients would
-share a single rate-limit bucket.
-
-Configurable through the `WAGGLE_FORWARDED_ALLOW_IPS` env var.
+The IP fallback needs the client address the ZAD router appends to
+`X-Forwarded-For`. `WAGGLE_TRUSTED_PROXY_HOPS` (image default `1`) makes the app
+take that entry, the rightmost one; see "The client address is not verified".
+With `0` every IP-keyed request would see the router pod's address and those
+clients would share a single rate-limit bucket.
 
 ### PII redaction in logging
 
@@ -622,21 +621,29 @@ are exactly what is not kept.
 
 ### The client address is not verified
 
-Measured on the ZAD staging deployment on 2026-09-20: the router in front of
-the pod forwards a client-supplied `X-Forwarded-For` unchanged and appends
-nothing of its own, so the real client address never reaches the chain. The
-address Waggle derives, and therefore hashes into `ip_hash`, is whatever the
-caller put in that header.
+The router in front of the pod appends its own `X-Forwarded-For` line after
+the client's, so the real peer reaches the pod as the rightmost entry (see
+[zad-platform.md](zad-platform.md) §1). Waggle takes exactly that entry:
+uvicorn's own proxy handling is off, and `WAGGLE_TRUSTED_PROXY_HOPS=1` makes
+the app read the entry one hop from the right, whatever the caller put to its
+left. Until then ZAD ran uvicorn with `--forwarded-allow-ips=*`, which returns
+the leftmost entry, so the address Waggle derived, and hashed into `ip_hash`,
+was whatever the caller put in that header.
 
-Two consequences. The audit origin is an indication, not evidence: rows that
-correlate may be one client, or one client rotating a header. And the
+An earlier measurement (2026-09-20) concluded the router appended nothing. It
+read the header through Starlette's `request.headers.get()`, which returns only
+the first of several lines, so the router's line was invisible to it.
+
+Two consequences, for as long as the address is the caller's to choose. The
+audit origin is an indication, not evidence: rows that correlate may be one
+client, or one client rotating a header. And the
 pre-login rate limiter's IP fallback can be sidestepped by varying the header
 per request; the limiter keys on the authenticated user everywhere a session
 cookie verifies, so this is bounded to the cookie-less endpoints (see "Rate
 limiting" above).
 
 What the pre-login limits are worth, then, is best effort: they slow a single
-caller down and nothing more while the router behaves this way. What actually
+caller down and nothing more while the address is the caller's. What actually
 bounds the two cookie-less endpoints is the work they refuse to do. `GET
 /api/auth/callback` resolves the state against the `waggle_oidc_state` cookie
 before anything leaves the pod, so a callback without one fails locally and
@@ -657,16 +664,14 @@ source. Both counts are per process, so a restart or a second replica counts
 its own; `distinct_origins_capped` says when the count stopped rising at
 64 origins per key.
 
-**Revisit when the router changes.** If the platform starts overwriting or
-appending `X-Forwarded-For`, the derived address becomes trustworthy, and both
-of these could go back: the audit throttle could key on the origin again, and
-the pre-login rate limiter's IP fallback would start to mean something. That
-is the condition, not a plan; the question is with the platform team.
-
-ZAD sets `WAGGLE_FORWARDED_ALLOW_IPS=*` on staging today, against a code
-default of `127.0.0.1`. Neither value recovers a trustworthy address while the
-router behaves this way: uvicorn can only pick an entry out of the header it is
-given. Raised with the platform team.
+**Revisit when the hop count is verified.** The consequences above describe
+the address as the caller could choose it, and they stay until a deployment
+shows otherwise: a request with a forged `X-Forwarded-For` does not move the
+`origin` in the pod log, while a request from another network does. Then the
+audit throttle can key on the origin again. The pre-login rate limiter's IP
+fallback needs no change; it already keys on the address. The count holds only
+while the platform keeps one appending proxy in front of the pod: `IfNone`,
+`Never` or an extra proxy each break it (table in zad-platform.md §1).
 
 ### What is logged and not audited
 

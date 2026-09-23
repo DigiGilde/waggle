@@ -93,9 +93,9 @@ async def test_a_rotated_origin_still_costs_one_row(
 ) -> None:
     """The throttle key must not widen with the client address.
 
-    The router in front of the pod forwards a client-supplied
-    `X-Forwarded-For` unchanged, so an origin in the key would be one row per
-    attempt - the write the throttle exists to prevent.
+    Until a deployment shows otherwise the client address is treated as
+    caller-chosen (docs/security.md), so an origin in the key would be one row
+    per attempt - the write the throttle exists to prevent.
     """
     origin = {"value": "a" * 32}
     with patch("waggle.api.auth._ip_hash", new=lambda *a, **kw: origin["value"]):

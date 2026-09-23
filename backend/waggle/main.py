@@ -42,6 +42,7 @@ from .api.middleware import (
     make_request_context_middleware,
     verified_session_payload,
 )
+from .api.proxy_headers import TrustedHopsMiddleware
 from .api.session_cookie import describe_session_cookie
 from .config import API_URL_PREFIX, get_settings, register_dev_personas
 from .integrations import set_client_factory
@@ -225,6 +226,9 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     # Added last = outermost: the request_id is bound before any other
     # middleware logs, so every line of a request carries it.
     app.add_middleware(BaseHTTPMiddleware, dispatch=make_request_context_middleware())
+
+    # Outside even that: the request context hashes the client address.
+    app.add_middleware(TrustedHopsMiddleware, trusted_hops=settings.trusted_proxy_hops)
 
     @app.get("/.well-known/security.txt", include_in_schema=False)
     async def security_txt() -> RedirectResponse:
