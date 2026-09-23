@@ -75,8 +75,9 @@ from .rate_limits import RATE_LIMITED
 router = APIRouter(prefix="/mm", tags=["mattermost"])
 
 _THREAD_FANOUT = 5
-# A channel we hold a membership for but no channel row: the counts are unknown,
-# so it reads as fully read rather than as everything-unread.
+# A channel we hold a membership for but no channel row - an archived channel or
+# one of a deleted team, which /users/me/channels leaves out. It reads as fully
+# read rather than as everything-unread.
 _UNKNOWN_CHANNEL = MMChannelBrief(id="", type="O", display_name="", name="", team_id="")
 
 MmIdPath = Annotated[str, Path(pattern=MM_ID_PATTERN)]

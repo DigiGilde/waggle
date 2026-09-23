@@ -588,6 +588,16 @@ inert affordance in production.
   `mention_count_root` is absent from the schema, and `ignore_channel_mentions`
   is missing from `ChannelNotifyProps`. Read the server source (verified
   against `mattermost/mattermost` at `80a0d4d`).
+- **There are more memberships than channels, and that is correct.**
+  `GET /users/me/channel_members` returns every membership, archived channels
+  and channels of a deleted team included; `GET /users/me/channels` leaves
+  both out unless you pass `include_deleted=true`. The surplus is those
+  channels, so a membership without a channel row gets no Postvak row. The
+  channel list is also never truncated: the server pages it internally and
+  streams the whole list, which is why it ignores `page` and `per_page`.
+  Verified against `mattermost/mattermost` at `53211e45b`
+  (`GetChannelsByUser` vs `GetMembersForUserWithPagination` in
+  `sqlstore/channel_store.go`).
 
 ## OIDC gotchas
 
