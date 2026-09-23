@@ -1,6 +1,8 @@
-# On every push to main, build + scan + push the dev images
-# (:latest + :sha), then put the :sha image on the ZAD staging deployment.
-# Production still happens only on a CalVer tag (see release-and-deploy.yaml).
+# On a push to main under a hold - '<!-- release: hold -->' or a "Note when
+# rolling out" section under Unreleased, as judged by release-decide.sh -
+# build + scan + push the dev images (:latest + :sha), then put the :sha image
+# on the ZAD staging deployment. Any other push releases through
+# tag-release.yaml, which builds nothing here: the tag builds production.
 # Why one staging deployment on the sha tag, not one per PR: docs/deployment.md.
 #
 # No-op until ZAD_STAGING_DEPLOYMENT_NAME names an existing ZAD deployment.
@@ -11,7 +13,27 @@ on:
     branches: [main]
 
 jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      route: ${{ steps.decide.outputs.route }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          decision="$(bash .forgejo/scripts/release-decide.sh)"
+          read -r route _ <<<"$decision"
+          echo "route=$route" >> "$FORGEJO_OUTPUT"
+
   build:
+    needs: decide
+    if: ${{ needs.decide.outputs.route == 'stage' }}
     uses: ./.forgejo/workflows/_container-build.yaml
     with:
       push: true

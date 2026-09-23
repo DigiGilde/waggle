@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+<!-- release: hold -->
+
 ### Spell check
 
 - The browser's spell check now works in replies, new messages and notes. Code,
@@ -36,6 +38,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Fixed: bot posts that carry their content in message attachments (title,
   text, fields, footer) showed up empty. Waggle now renders those attachments
   below the message text, with a bar in the colour the bot sent.
+
+### Under the hood
+
+- Merging is releasing: a push to `main` with entries under Unreleased
+  promotes them to a dated section, tags it and deploys production. Staging
+  only runs under a `<!-- release: hold -->`; see `docs/deployment.md`.
 
 ## [v2026.9.21.1]
 

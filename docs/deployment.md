@@ -46,76 +46,105 @@ no Swagger UI.
 
 The container build lives in a reusable workflow `_container-build.yaml`
 (`workflow_call`, input `push`), called by three consumers, each with a single
-purpose:
+purpose. `tag-release` builds nothing: it decides, and pushes the tag that runs
+`release-and-deploy`.
 
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
-| `publish-and-stage`  | push to `main`   | build + push, deploy staging      | `:latest` + `:<sha>`   |
+| `tag-release`        | push to `main`   | decide; promote, tag, push the tag | - |
+| `publish-and-stage`  | push to `main` under a hold | build + push, deploy staging | `:latest` + `:<sha>` |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
 The `:<sha>` tag is set on every push (immutable, traceable). The version is
 injected into the image through the build arg `WAGGLE_VERSION` ->
 `SETUPTOOLS_SCM_PRETEND_VERSION` (the build context has no `.git`), so the
 version is tied to exactly that commit/tag. **Production** deploys happen only
-in `release-and-deploy` (on a tag); a push to `main` deploys to the staging
-deployment, and a pull request never deploys.
+in `release-and-deploy` (on a tag); a push to `main` either releases (it
+pushes that tag) or, under a hold, deploys to the staging deployment. A pull
+request never deploys.
 
 ### Cutting a release
 
-1. **Read the "Note when rolling out" section under `## [Unreleased]`, if there
-   is one.** That is where a release records what is different about deploying
-   it: a migration that is not rolling-safe, a check query to run against
-   production data first. Step 5 deploys on its own, so that work happens *now*,
-   not after the tag. Most releases have no such section, and then there is
-   nothing to do here.
-2. Update `CHANGELOG.md`: rename `## [Unreleased]` to `## [vYYYY.M.D]`, put a
-   fresh empty `## [Unreleased]` above it, and add a reference link at the
-   bottom
-   (`[vYYYY.M.D]: https://code.overheid.nl/robbertbos/waggle/releases/tag/vYYYY.M.D`);
-   update the `[Unreleased]` compare link as well.
-3. Rename `frontend/src/content/releases/unreleased.md` to `<version>.md`
-   (`2026.5.12.md`), or delete it when this release has nothing user-facing to
-   say. That file is the in-app "Waggle is bijgewerkt" banner; the `release` job
-   fails while it is still called `unreleased.md`.
-4. Merge to `main`. CI builds and pushes `:latest` + `:<sha>` (the dev version).
-5. Tag the merge commit and push the tag. **This deploys**: build, Forgejo
-   release and rollout to `productie` follow without a further prompt.
-   ```bash
-   git tag v2026.5.12 <merge-sha>
-   git push origin v2026.5.12    # container build + release object + ZAD deploy
-   ```
-6. On the tag, CI builds `waggle-backend:2026.5.12` +
-   `waggle-frontend:2026.5.12` (plus `:<sha>`). These are the production
-   images.
-7. `release-and-deploy.yaml` runs: `build` (push `:VERSION` + `:sha`), `release`
-   (a Forgejo release from the `## [v2026.5.12]` changelog section; it fails if
-   that section is missing or empty) and `deploy`.
-8. The `deploy` job deploys backend + frontend to the ZAD `productie`
-   deployment with the `:VERSION` images, but **only if both build and release
-   succeeded** (`needs: [build, release]`). A failed release (a missing
-   changelog, for instance) therefore blocks the deploy. Pinning the version tag
-   by hand in the Operations Manager UI is no longer necessary; existing env
-   vars and ingress config are preserved.
+Merging is releasing. Every PR that changes the product adds its entry under
+`## [Unreleased]` in `CHANGELOG.md`; `tag-release` reads that section on
+every push to `main` (`.forgejo/scripts/release-decide.sh`) and takes one of
+these routes:
+
+| Under `## [Unreleased]`                          | Route       | What happens |
+| ------------------------------------------------ | ----------- | ------------ |
+| entries, no hold                                 | **release** | promote the section to `## [vYYYY.M.D]`, commit, tag, push. No staging build: the tag builds and deploys production. |
+| `<!-- release: hold -->`                         | **stage**   | no release; `publish-and-stage` builds + pushes `:latest`/`:<sha>` and deploys staging. |
+| a `### Note when rolling out` section            | **stage**   | the same: this release needs a person (see below). |
+| nothing (or no `## [Unreleased]` heading at all), and the newest `## [vX]` has no tag yet | **tag** | tag this commit `vX` and push the tag. |
+| nothing else                                     | nothing     | a docs-only push, or the release commit itself. The change goes out with the next release. |
+
+The release route (`.forgejo/scripts/release-promote.sh`):
+
+- renames `## [Unreleased]` to `## [vYYYY.M.D]` (Europe/Amsterdam date; a
+  second release that day gets `.1`, then `.2`), puts a fresh empty
+  `## [Unreleased]` above it, moves the `[Unreleased]` compare link and adds
+  the `[vYYYY.M.D]` reference link;
+- renames `frontend/src/content/releases/unreleased.md` to `<version>.md` when
+  it has content, and deletes it when it is empty. That file is the in-app
+  "Waggle is bijgewerkt" banner;
+- commits as `Waggle Release Bot <release-bot@waggle.rijksapp.nl>`, tags, and
+  pushes branch and tag atomically.
+
+The tag then runs `release-and-deploy.yaml` unchanged: `build` (`:VERSION` +
+`:sha`), `release` (the Forgejo release from the `## [vX]` section, failing if
+it is missing or empty), `ci`, and `deploy` to `productie` once all three pass.
+
+Runs are queued, never cancelled (`concurrency: tag-release`). A run that
+finds `main` already past its commit stops; the queued run for the newer push
+releases both changes at once.
+
+#### Bundling several changes: the hold
+
+Put this line directly under `## [Unreleased]` in the first PR of the bundle:
+
+```markdown
+<!-- release: hold -->
+```
+
+Every merge after it goes to staging and not to production. The PR that removes
+the line releases everything under Unreleased in one go; that is the only way
+to lift a hold (`release-promote.sh` refuses a held section). It is an HTML comment,
+so it never shows up in rendered notes.
+
+#### A release with a "Note when rolling out"
+
+That section records what is different about deploying a release: a migration
+that is not rolling-safe, a check query to run against production first. Its
+presence holds the release automatically. Do the work it describes, then
+release by hand in a PR: rename `## [Unreleased]` to the version, fix the two
+links and handle `unreleased.md`, exactly what `release-promote.sh` does. The
+merge takes the **tag** route and the deploy follows.
+
+#### What it needs
+
+- A **deploy key with write access** on the repository, its private half in the
+  secret `RELEASE_PUSH_KEY`. The automatic token cannot do this: it cannot be
+  put on a protected branch's push allowlist, and a tag it pushes starts no
+  workflow. A deploy-key push counts as the repository owner's, so the tag
+  triggers `release-and-deploy`.
+- Branch protection on `main`: "Whitelist restricted push" with no users and
+  "Whitelist deploy keys with write access to push" on.
+- The host key of `code.overheid.nl` in `.forgejo/known_hosts`. The push
+  refuses any other key; if the server's key ever changes, update that file.
+
+Without the secret the release job fails with a message saying so; tag by hand
+(`git tag -a vX -m vX <sha> && git push origin vX`) as a fallback. A run that
+failed for another reason (the push, say) can be re-run from the Actions tab;
+it stops on its own if `main` has moved on since.
 
 ### Multiple builds in one day
 
-CalVer has day resolution, so a second release on the same day collides. Suffix
-it with an incrementing extra segment (PEP 440 conformant, still sorts
-correctly):
-
-- 1st of the day: `v2026.5.16`
-- 2nd: `v2026.5.16.1`
-- 3rd: `v2026.5.16.2`
-
-Check which ones already exist before you tag:
-
-```bash
-git tag -l 'v2026.5.16*'
-```
-
-For the release notes, every same-day tag needs its own changelog header that
-matches exactly: `## [v2026.5.16.1]`, `## [v2026.5.16.2]`, and so on.
+CalVer has day resolution, so a second release on the same day gets an
+incrementing extra segment (PEP 440 conformant, still sorts correctly):
+`v2026.5.16`, `v2026.5.16.1`, `v2026.5.16.2`. `release-decide.sh` picks the
+first free one. Every same-day tag has its own changelog header that matches
+exactly: `## [v2026.5.16.1]`.
 
 ### Before the first tag
 
@@ -145,8 +174,8 @@ deploy too.
 ### ZAD auto-deploy (the `deploy` job)
 
 Deploying to **production** happens only on a CalVer tag. A PR runs
-`test-build` and does not deploy; a push to `main` deploys to the staging
-deployment (see below). You test locally with `just preview`. The `deploy`
+`test-build` and does not deploy; a push to `main` releases, or under a
+hold deploys to the staging deployment (see below). You test locally with `just preview`. The `deploy`
 job has `needs: [build, release]`, so it only starts after a successful build
 and Forgejo release. It then runs a guard (forward-only + tag-on-main) and puts
 backend + frontend on the `productie` deployment in one atomic
@@ -155,8 +184,9 @@ ZAD is not configured).
 
 #### The staging deployment (the `deploy-staging` job)
 
-Every push to `main` puts that build on a second, long-lived ZAD deployment, so
-a change can be looked at on the platform before a tag makes it production.
+A push to `main` under a hold (see "Cutting a release") puts that build on a
+second, long-lived ZAD deployment, so a change can be looked at on the platform
+before a release makes it production. A push that releases skips staging.
 
 - It deploys the **`:<sha>`** image, not `:latest`. The ref then differs on
   every push and ZAD always sees a changed component; a fixed `:latest` ref can
@@ -274,8 +304,9 @@ meanwhile.
 **A release that is not rolling-safe says so in the CHANGELOG**, in a "Note when
 rolling out" section under its version, together with any check query that has
 to run against production data first. Write that section in the same PR as the
-migration; it ends up in the release notes on its own. And read it before you
-push the tag, because the tag deploys itself.
+migration; it ends up in the release notes on its own. Its presence holds the
+automatic release, so the release is cut by hand after that work (see "Cutting
+a release").
 
 ## Operations Manager UI - services
 

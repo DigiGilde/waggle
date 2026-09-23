@@ -420,12 +420,20 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   `### heading` for user-visible features. Update it in the same PR as the
   change. `git log` remains the source of truth for fine-grained history; the
   CHANGELOG is the readable summary.
+- **An Unreleased entry is a release.** A merge to `main` with entries under
+  `## [Unreleased]` promotes and tags them automatically and deploys production
+  (`tag-release`, see `docs/deployment.md`). Docs-only PRs (a WDR, the
+  README, this file) get no entry. To bundle, put `<!-- release: hold -->`
+  under `## [Unreleased]`; the PR that removes it releases the lot. If
+  `## [Unreleased]` is missing (a release cut by hand without it), add it back
+  above the newest version heading, with its entry: an entry under an
+  already-tagged heading fails `changelog-frozen.sh`.
 - **A change that makes the release undeployable gets a "Note when rolling out"
   section**, at the top of `## [Unreleased]`: a migration that is not
-  rolling-safe, a check query to run against production first. A CalVer tag
-  deploys itself, so this is the only place the person tagging will see it, and
-  it lands in the release notes for free. Rare - most releases have no such
-  section.
+  rolling-safe, a check query to run against production first. The section
+  also holds the automatic release: that release is cut by hand in a PR, after
+  the work it describes. It lands in the release notes for free. Rare - most
+  releases have no such section.
 - **Short and to the point**: release notes / CHANGELOG entries are terse - what
   changed plus a short why, ~1-2 lines per bullet. No elaboration, repetition or
   implementation detail (that belongs in `git log` / the PR description). One
@@ -443,8 +451,9 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   scripts live in `.forgejo/scripts/` and are tested in CI via the
   `release-scripts` job. Token = `forgejo.token` (the documented Forgejo
   context), no manual token.
-- The release ritual (Unreleased -> dated header before tagging) and the
-  two-remotes push are described in `docs/deployment.md`.
+- Releasing is automatic on merge (`release-decide.sh` +
+  `release-promote.sh`, run by `tag-release`); the routes, the hold, the
+  hand-cut case and the two-remotes push are described in `docs/deployment.md`.
 
 ## Decision records
 

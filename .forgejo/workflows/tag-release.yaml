@@ -1,0 +1,93 @@
+# Tag a release on every push to main, judged from CHANGELOG.md by
+# release-decide.sh:
+#   release - entries under Unreleased: promote them to a CalVer section, tag it
+#             and push both with the RELEASE_PUSH_KEY deploy key.
+#   tag     - a PR promoted the section by hand: tag this commit and push it.
+# The tag runs release-and-deploy.yaml, which builds and deploys production.
+# Under a hold nothing is cut here and publish-and-stage deploys staging
+# instead; only a PR that removes the hold releases.
+name: tag-release
+
+on:
+  push:
+    branches: [main]
+
+# Queued, never cancelled: a later run must see the release commit of an
+# earlier one, not race it.
+concurrency:
+  group: tag-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      FORGEJO_SHA: ${{ forgejo.sha }}
+      FORGEJO_REPOSITORY: ${{ forgejo.repository }}
+      RELEASE_PUSH_KEY: ${{ secrets.RELEASE_PUSH_KEY }}
+      RELEASE_SSH_HOST: code.overheid.nl
+      RELEASE_BOT_NAME: Waggle Release Bot
+      RELEASE_BOT_EMAIL: release-bot@waggle.rijksapp.nl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          decision="$(bash .forgejo/scripts/release-decide.sh)"
+          read -r route tag <<<"$decision"
+          echo "route=$route" >> "$FORGEJO_OUTPUT"
+          echo "tag=$tag" >> "$FORGEJO_OUTPUT"
+          case "$route" in
+            release) echo "Releasing $tag." ;;
+            tag) echo "Tagging $tag, promoted by hand." ;;
+            none) echo "Nothing to release." ;;
+            stage)
+              would="$(RELEASE_IGNORE_HOLD=1 bash .forgejo/scripts/release-decide.sh)"
+              read -r would would_tag <<<"$would"
+              if [ "$would" = none ]; then
+                echo "Held: without the hold this push would release nothing."
+              else
+                echo "Held: without the hold this push would release $would_tag."
+              fi
+              ;;
+          esac
+      - name: Install ssh (not preinstalled on every runner image)
+        if: ${{ steps.decide.outputs.route == 'release' || steps.decide.outputs.route == 'tag' }}
+        run: command -v ssh >/dev/null || (apt-get update && apt-get install -y openssh-client)
+      # The automatic token cannot push to a protected branch, and a tag it
+      # pushes starts no workflow; a deploy-key push counts as the repo owner's.
+      - name: Promote, tag and push
+        if: ${{ steps.decide.outputs.route == 'release' || steps.decide.outputs.route == 'tag' }}
+        env:
+          ROUTE: ${{ steps.decide.outputs.route }}
+          TAG: ${{ steps.decide.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_PUSH_KEY" ]; then
+            echo "The RELEASE_PUSH_KEY secret is not set; tag $TAG by hand or add the deploy key (docs/deployment.md)." >&2
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if [ "$(git rev-parse origin/main)" != "$FORGEJO_SHA" ]; then
+            echo "main has moved past $FORGEJO_SHA; the queued run for the newer push releases this too."
+            exit 0
+          fi
+          key="$(mktemp)"
+          printf '%s\n' "$RELEASE_PUSH_KEY" > "$key"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PWD/.forgejo/known_hosts"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
+          if [ "$ROUTE" = release ]; then
+            bash .forgejo/scripts/release-promote.sh "$TAG"
+            git commit -q -m "Release $TAG"
+          fi
+          git tag -a "$TAG" -m "$TAG"
+          git push --atomic "ssh://git@${RELEASE_SSH_HOST}/${FORGEJO_REPOSITORY}.git" \
+            HEAD:refs/heads/main "refs/tags/$TAG"
+          rm -f "$key"
+          echo "Pushed $TAG; release-and-deploy takes it from here."

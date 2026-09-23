@@ -254,4 +254,129 @@ rm -rf "$tmp"
 check "changelog-frozen passes on this repo's real CHANGELOG.md" \
   pass env "CHANGELOG_FILE=$snapshot" bash "$F"
 
+# release-decide.sh: which route a push to main takes. Each case builds a
+# throwaway repo with a fabricated tag and CHANGELOG.md; RELEASE_DATE pins today.
+D="$(pwd)/.forgejo/scripts/release-decide.sh"
+# decide_case <description> <expected stdout> <changelog body> <extra tags> [env...]
+decide_case() {
+  local desc="$1" want="$2" body="$3" extra_tags="$4"; shift 4
+  local repo got
+  repo="$(mktemp -d)"
+  (
+    cd "$repo"
+    git init -q
+    git config user.email t@example.test
+    git config user.name test
+    printf '%s\n' "$body" > CHANGELOG.md
+    git add CHANGELOG.md
+    git commit -q -m seed
+    git tag v2000.1.1
+    for t in $extra_tags; do git tag "$t"; done
+  )
+  got="$(cd "$repo" && env RELEASE_DATE=2000.2.2 "$@" bash "$D" 2>/dev/null)"
+  if [[ "$got" == "$want" ]]; then
+    echo "ok   - decide: $desc"
+  else
+    echo "FAIL - decide: $desc (expected '$want', got '$got')"; fail=1
+  fi
+  rm -rf "$repo"
+}
+
+TAIL=$'## [v2000.1.1]\n\n- Old.\n\n[Unreleased]: https://x.test/r/compare/v2000.1.1...main\n[v2000.1.1]: https://x.test/r/releases/tag/v2000.1.1'
+
+decide_case "entries under Unreleased release as today's tag" "release v2000.2.2" \
+  $'# Changelog\n\n## [Unreleased]\n\n### Postvak\n\n- New.\n\n'"$TAIL" ""
+decide_case "a second release today gets .1" "release v2000.2.2.1" \
+  $'# Changelog\n\n## [Unreleased]\n\n- New.\n\n'"$TAIL" v2000.2.2
+decide_case "a third release today gets .2" "release v2000.2.2.2" \
+  $'# Changelog\n\n## [Unreleased]\n\n- New.\n\n'"$TAIL" "v2000.2.2 v2000.2.2.1"
+decide_case "a hold marker stages" "stage -" \
+  $'# Changelog\n\n## [Unreleased]\n\n<!-- release: hold -->\n\n- New.\n\n'"$TAIL" ""
+decide_case "a hold marker alone still stages" "stage -" \
+  $'# Changelog\n\n## [Unreleased]\n\n<!-- release: hold -->\n\n'"$TAIL" ""
+decide_case "a rolling-out note stages" "stage -" \
+  $'# Changelog\n\n## [Unreleased]\n\n### Note when rolling out\n\n- Run X first.\n\n'"$TAIL" ""
+decide_case "RELEASE_IGNORE_HOLD shows what a held push would release" "release v2000.2.2" \
+  $'# Changelog\n\n## [Unreleased]\n\n<!-- release: hold -->\n\n- New.\n\n'"$TAIL" "" RELEASE_IGNORE_HOLD=1
+decide_case "RELEASE_IGNORE_HOLD with only a hold marker shows nothing to release" "none -" \
+  $'# Changelog\n\n## [Unreleased]\n\n<!-- release: hold -->\n\n'"$TAIL" "" RELEASE_IGNORE_HOLD=1
+decide_case "empty Unreleased with a tagged top section does nothing" "none -" \
+  $'# Changelog\n\n## [Unreleased]\n\n'"$TAIL" ""
+decide_case "an untagged top section promoted by hand gets its tag" "tag v2000.1.5" \
+  $'# Changelog\n\n## [Unreleased]\n\n## [v2000.1.5]\n\n- By hand.\n\n'"$TAIL" ""
+decide_case "an untagged section older than the newest tag is never tagged" "none -" \
+  $'# Changelog\n\n## [Unreleased]\n\n## [v2000.1.5]\n\n- By hand.\n\n'"$TAIL" v2000.1.9
+decide_case "no Unreleased heading and an untagged top section gets its tag" "tag v2000.1.5" \
+  $'# Changelog\n\n## [v2000.1.5]\n\n- By hand.\n\n'"$TAIL" ""
+decide_case "no Unreleased heading and a tagged top section does nothing" "none -" \
+  $'# Changelog\n\n'"$TAIL" ""
+decide_case "a malformed top version heading fails instead of guessing" "" \
+  $'# Changelog\n\n## [v2000.1]\n\n- By hand.\n\n'"$TAIL" ""
+check "decide fails without a changelog" \
+  fail env CHANGELOG_FILE=/nonexistent bash "$D"
+
+# release-promote.sh: the file edits and the in-app notes rename, in a
+# throwaway repo.
+R="$(pwd)/.forgejo/scripts/release-promote.sh"
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  mkdir -p frontend/src/content/releases
+  printf '#### Iets nieuws\n\nTekst.\n' > frontend/src/content/releases/unreleased.md
+  printf '%s\n' "# Changelog" "" "## [Unreleased]" "" "- New." "" "$TAIL" > CHANGELOG.md
+  git add -A
+  git commit -q -m seed
+  mkdir -p .forgejo/scripts
+)
+cp .forgejo/scripts/validate-calver-tag.sh "$C" "$R" "$tmp/.forgejo/scripts/"
+check "promote succeeds" pass bash -c "cd '$tmp' && bash .forgejo/scripts/release-promote.sh v2000.2.2"
+want=$'# Changelog\n\n## [Unreleased]\n\n## [v2000.2.2]\n\n- New.\n\n## [v2000.1.1]\n\n- Old.\n\n[Unreleased]: https://x.test/r/compare/v2000.2.2...main\n[v2000.2.2]: https://x.test/r/releases/tag/v2000.2.2\n[v2000.1.1]: https://x.test/r/releases/tag/v2000.1.1'
+if [[ "$(cat "$tmp/CHANGELOG.md")" == "$want" ]]; then
+  echo "ok   - promote writes the section, a fresh Unreleased and both links"
+else
+  echo "FAIL - promote wrote an unexpected CHANGELOG.md:"; diff <(printf '%s\n' "$want") "$tmp/CHANGELOG.md"; fail=1
+fi
+check "promote renames in-app notes that have content" \
+  pass test -f "$tmp/frontend/src/content/releases/2000.2.2.md"
+check "promote leaves no unreleased.md behind" \
+  fail test -e "$tmp/frontend/src/content/releases/unreleased.md"
+check "promote output is what changelog-section reads" \
+  pass env "CHANGELOG_FILE=$tmp/CHANGELOG.md" bash "$C" v2000.2.2
+check "promote refuses a tag it already has" \
+  fail bash -c "cd '$tmp' && bash .forgejo/scripts/release-promote.sh v2000.2.2"
+printf '%s\n' "# Changelog" "" "## [Unreleased]" "" "<!-- release: hold -->" "" "- Held." "" "$TAIL" > "$tmp/CHANGELOG.md"
+held_err="$(cd "$tmp" && bash .forgejo/scripts/release-promote.sh v2000.2.3 2>&1 >/dev/null)"
+if command grep -q 'on hold' <<<"$held_err"; then
+  echo "ok   - promote refuses a held Unreleased"
+else
+  echo "FAIL - promote did not refuse a held Unreleased"; fail=1
+fi
+check "promote refuses a malformed tag" \
+  fail bash -c "cd '$tmp' && bash .forgejo/scripts/release-promote.sh 2000.2.3"
+rm -rf "$tmp"
+
+tmp="$(mktemp -d)"
+(
+  cd "$tmp"
+  git init -q
+  git config user.email t@example.test
+  git config user.name test
+  mkdir -p frontend/src/content/releases .forgejo/scripts
+  printf '\n  \n' > frontend/src/content/releases/unreleased.md
+  printf '%s\n' "# Changelog" "" "## [Unreleased]" "" "- New." "" "$TAIL" > CHANGELOG.md
+  git add -A
+  git commit -q -m seed
+)
+cp .forgejo/scripts/validate-calver-tag.sh "$C" "$R" "$tmp/.forgejo/scripts/"
+check "promote with empty in-app notes succeeds" \
+  pass bash -c "cd '$tmp' && bash .forgejo/scripts/release-promote.sh v2000.2.2"
+check "promote removes empty in-app notes instead of renaming them" \
+  fail test -e "$tmp/frontend/src/content/releases/2000.2.2.md"
+check "promote leaves no empty unreleased.md behind" \
+  fail test -e "$tmp/frontend/src/content/releases/unreleased.md"
+rm -rf "$tmp"
+
 exit $fail
