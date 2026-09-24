@@ -1,0 +1,5 @@
+# Formatting-only commits that git blame should look past.
+# Local use: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Apply eslint --fix to the frontend, formatting only
+f961a860c229300660937cdb7bfa76eafe976254
