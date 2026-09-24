@@ -15,6 +15,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   away a draft follows that, 5 seconds instead of 10. A failure stays until
   you close it.
 
+### Postvak & Meelezen
+
+- Fixed on phones: no sideways scrolling, channel and author names stay
+  readable, and the reply toolbar fits on one line with "Verzend".
+
 ### Under the hood
 
 - NLDD design system 0.8.90 -> 0.8.92.

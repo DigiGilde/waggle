@@ -200,6 +200,13 @@ function fileUrl(id: string): string {
   font-size: var(--primitives-font-size-80);
 }
 
+/* The action bar's menu sits in this corner on a phone (MessageActionBar). */
+@media (pointer: coarse), (max-width: 640px) {
+  .message:has(:global(.wg-message-actions-extra)) .meta {
+    padding-inline-end: var(--primitives-space-32);
+  }
+}
+
 .author {
   font-weight: var(--primitives-font-weight-body-bold);
 }

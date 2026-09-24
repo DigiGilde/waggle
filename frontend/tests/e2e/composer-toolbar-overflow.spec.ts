@@ -60,6 +60,18 @@ async function toolbarRows(page: Page): Promise<number> {
   });
 }
 
+/** 1 when the footer's own children (toolbar, send button) share one line. */
+async function footerRows(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const footer = document.querySelector('.composer-footer')!;
+    const centres = Array.from(footer.children)
+      .map((c) => c.getBoundingClientRect())
+      .filter((r) => r.height > 0)
+      .map((r) => (r.top + r.bottom) / 2);
+    return Math.max(...centres) - Math.min(...centres) < 12 ? 1 : 2;
+  });
+}
+
 test('the inline composer toolbar stays on one row at every width', async ({ page }) => {
   await page.route('**/api/accounts', (route) => route.fulfill({ json: { accounts: [account()] } }));
   await page.route('**/api/mm/unread?*', (route) =>
@@ -103,9 +115,11 @@ test('the inline composer toolbar stays on one row at every width', async ({ pag
   await bar.getByTestId('message-action-reply').click();
   await expect(page.locator('.composer-toolbar-slot')).toBeVisible();
 
-  // 500px is where the slot still clears the smallest inline set (217px).
-  for (const width of [1600, 1280, 1100, 1000, 900, 800, 700, 600, 500]) {
+  // A phone keeps one row too: Paragraaf and Meer, next to the send button.
+  // Only at 320px does the send button take a line of its own.
+  for (const width of [1600, 1280, 1100, 1000, 900, 800, 700, 600, 500, 390, 360, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(() => toolbarRows(page), { timeout: 5_000 }).toBe(1);
+    if (width >= 360) await expect.poll(() => footerRows(page), { timeout: 5_000 }).toBe(1);
   }
 });

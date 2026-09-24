@@ -10,7 +10,8 @@
     pointer travelled towards it.
   - hover reveals it, hover does not gate it. The bar is always in the DOM, in
     the accessibility tree and in the tab order; only its opacity changes. On a
-    coarse pointer, where there is no hover, it never hides.
+    coarse pointer or a narrow screen it never hides, and drops into the flow
+    under the message instead of overlaying it.
 
   It knows nothing about cards, channels or the Postvak: it emits what was
   pressed and the caller decides what that means.
@@ -82,7 +83,12 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
     />
     <!-- Controls only this caller has: it brings the whole button, so the bar
          stays free of what the action means. -->
-    <slot name="extra" />
+    <div
+      v-if="$slots.extra"
+      class="wg-message-actions-extra"
+    >
+      <slot name="extra" />
+    </div>
     <div
       v-if="pickerOpen"
       :class="$style.picker"
@@ -108,6 +114,15 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
 .picker > div {
   position: static;
 }
+
+/* The bar is static here, so the picker hangs off the message: under it, from
+   its left edge. */
+@media (pointer: coarse), (max-width: 640px) {
+  .picker {
+    right: auto;
+    left: 0;
+  }
+}
 </style>
 
 <style>
@@ -130,6 +145,10 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
   transition: opacity 120ms ease;
 }
 
+.wg-message-actions-extra {
+  display: flex;
+}
+
 *:hover > .wg-message-actions,
 *:focus-within > .wg-message-actions,
 .wg-message-actions[data-open] {
@@ -137,11 +156,25 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
   pointer-events: auto;
 }
 
-/* No hover to reveal it with, so it is simply always there. */
-@media (pointer: coarse) {
+/* No hover to reveal it with, so it is simply always there - and then in the
+   flow, under the message: always on top of the corner, it covered the author's
+   name. The grid placement assumes the caller is MessageItem. */
+@media (pointer: coarse), (max-width: 640px) {
   .wg-message-actions {
+    position: static;
+    order: 99;
+    grid-column: 2;
+    justify-self: start;
     opacity: 1;
     pointer-events: auto;
+  }
+
+  /* The caller's own menu stays in the message's top-right corner, on the
+     author line; MessageItem keeps the line clear of it. */
+  .wg-message-actions-extra {
+    position: absolute;
+    top: var(--primitives-space-4);
+    right: var(--primitives-space-4);
   }
 }
 

@@ -72,10 +72,11 @@ nldd-avatar {
    than it does, and there was a band of widths where the buttons fit "in
    theory" and wrapped to a second row in practice. `flex: 1` makes this element
    exactly the space the toolbar has, with or without a send button next to it
-   (the notes editor has none). */
+   (the notes editor has none). The basis is FormatToolbar's smallest set, so
+   the footer wraps before that set does. */
 .composer-toolbar-slot {
   container: composer / inline-size;
-  flex: 1 1 auto;
+  flex: 1 1 140px;
   min-width: 0;
 }
 

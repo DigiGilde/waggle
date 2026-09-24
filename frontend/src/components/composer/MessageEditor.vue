@@ -251,7 +251,12 @@ defineExpose({ focus });
           @open-emoji="openEmojiPicker"
         />
       </div>
-      <slot name="actions" />
+      <div
+        v-if="$slots.actions"
+        :class="$style.actions"
+      >
+        <slot name="actions" />
+      </div>
     </div>
   </div>
 </template>
@@ -296,11 +301,21 @@ defineExpose({ focus });
 }
 
 /* Metrics come from the shared `.composer-footer`; this adds only the layout. */
+/* Wraps only where even the smallest toolbar (Paragraaf and Meer) cannot sit
+   next to the send button, around 320px: the actions then get their own line. */
 .footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: var(--primitives-space-8);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--primitives-space-8);
+  margin-inline-start: auto;
 }
 
 .footerLeft {

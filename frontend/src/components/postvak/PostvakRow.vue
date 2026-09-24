@@ -159,11 +159,13 @@ const ariaLabel = computed(() => {
                 aria-hidden="true"
               />
             </span>
-            <span :class="$style.name">{{ row.display_name || 'Kanaal' }}</span>
-            <span
-              v-if="teamName"
-              :class="$style.team"
-            >{{ teamName }}</span>
+            <span :class="$style.labels">
+              <span :class="$style.name">{{ row.display_name || 'Kanaal' }}</span>
+              <span
+                v-if="teamName"
+                :class="$style.team"
+              >{{ teamName }}</span>
+            </span>
             <span :class="$style.spacer" />
             <nldd-badge
               v-if="row.mention_count > 0"
@@ -231,16 +233,15 @@ const ariaLabel = computed(() => {
   gap: var(--primitives-space-4);
 }
 
-.headerRow > :first-child {
-  flex: 1;
-  min-width: 0;
-}
-
+/* On the button itself: the Hint around it is `display: contents`. Without
+   min-width the button keeps its text's full width and pushes the menu off a
+   phone screen. */
 .header {
   display: flex;
   align-items: center;
   gap: var(--primitives-space-4);
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 36px;
   padding: var(--primitives-space-8) var(--primitives-space-4);
   background: transparent;
@@ -305,6 +306,31 @@ const ariaLabel = computed(() => {
   color: var(--semantics-content-secondary-color);
 }
 
+/* Name and team side by side; on a phone the team goes under the name, so
+   neither is cut down to a few letters. */
+.labels {
+  display: flex;
+  align-items: baseline;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .labels {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .labels .name,
+  .labels .team {
+    max-width: 100%;
+  }
+
+  .labels .team {
+    margin-inline-start: 0;
+  }
+}
+
 .spacer {
   flex: 1;
   min-width: var(--primitives-space-8);
@@ -312,6 +338,13 @@ const ariaLabel = computed(() => {
 
 .body {
   padding: 0 var(--primitives-space-4) var(--primitives-space-8) var(--primitives-space-32);
+}
+
+/* A phone has no width to spare for lining the messages up under the name. */
+@media (max-width: 640px) {
+  .body {
+    padding-inline: 0;
+  }
 }
 
 /* Static, no shimmer - see CardRow.vue for the same convention. */

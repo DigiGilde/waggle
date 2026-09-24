@@ -229,24 +229,25 @@ onBeforeUnmount(() => {
       </nldd-menu>
     </nldd-button>
 
-    <span
-      :class="$style.divider"
-      aria-hidden="true"
-    />
-
-    <!-- Always-inline marks: vet, cursief -->
-    <nldd-icon-button
-      v-for="item in PRIMARY_FORMAT_ITEMS"
-      :key="item.key"
-      :icon="item.icon"
-      :text="item.label"
-      :accessible-label="item.label"
-      size="sm"
-      :variant="variantFor(item.key)"
-      :data-testid="`fmt-${item.key}`"
-      :disabled="!editor"
-      @click="onFormat(item.key)"
-    />
+    <!-- Vet, cursief: the last group to collapse, on a phone -->
+    <span :class="$style.iPrimary">
+      <span
+        :class="$style.divider"
+        aria-hidden="true"
+      />
+      <nldd-icon-button
+        v-for="item in PRIMARY_FORMAT_ITEMS"
+        :key="item.key"
+        :icon="item.icon"
+        :text="item.label"
+        :accessible-label="item.label"
+        size="sm"
+        :variant="variantFor(item.key)"
+        :data-testid="`fmt-${item.key}`"
+        :disabled="!editor"
+        @click="onFormat(item.key)"
+      />
+    </span>
 
     <!-- Inline group: extra marks (underline, strike, code, highlight). Part of
          the inline-mark block with vet/cursief, so no leading divider here. -->
@@ -395,6 +396,14 @@ onBeforeUnmount(() => {
           @select="onMoreSelect"
         >
           <nldd-menu-item
+            v-for="item in PRIMARY_FORMAT_ITEMS"
+            :key="item.key"
+            :class="$style.mPrimary"
+            :value="item.key"
+            :text="item.label"
+            :icon="item.icon"
+          />
+          <nldd-menu-item
             v-if="notesMarks"
             :class="$style.mMarks"
             value="underline"
@@ -473,10 +482,12 @@ onBeforeUnmount(() => {
 /* Progressive overflow. As the toolbar narrows, each inline group and its
    matching menu items flip at the same breakpoint, so an item is never in both
    places. The menu dividers appear only when both adjacent groups are present. */
+.iPrimary,
 .iMarks,
 .iBlock,
 .iInsert { display: contents; }
 .moreWrap { display: none; }
+.mPrimary,
 .mMarks,
 .mBlock,
 .mInsert,
@@ -495,6 +506,7 @@ onBeforeUnmount(() => {
      minus insert                 534px     602px
      minus insert + block         283px     350px
      minus insert + block + marks 217px     217px
+     Paragraaf and Meer only      ~150px    ~150px
 
    Two scales because the notes editor swaps the paperclip for underline and
    highlight, which puts it ~35px wider at every step. Keeping one scale would
@@ -538,5 +550,14 @@ onBeforeUnmount(() => {
   .vNotes .iMarks { display: none; }
   .vNotes .mMarks,
   .vNotes .dBlock { display: block; }
+}
+
+/* Step 4: + vet, cursief -> menu. A phone: only Paragraaf and Meer stay, so the
+   toolbar keeps one line next to the send button. */
+@container composer (max-width: 220px) {
+  .vPlain .iPrimary,
+  .vNotes .iPrimary { display: none; }
+  .vPlain .mPrimary,
+  .vNotes .mPrimary { display: block; }
 }
 </style>
