@@ -26,6 +26,11 @@ export default [
     },
     rules: {
       'vue/multi-word-component-names': 'off',
+      // They move text onto a line of its own, and Vue keeps that whitespace
+      // as a space in the text. This codebase writes `>{{ author }}</span>`
+      // on purpose to keep it out.
+      'vue/singleline-html-element-content-newline': 'off',
+      'vue/multiline-html-element-content-newline': 'off',
       // <nldd-*> are Lit web-components; their children use the native
       // HTML5 `slot=` attribute, which Vue otherwise flags as deprecated.
       // ConfirmDialog renders its default slot straight into nldd-modal-dialog
@@ -45,6 +50,14 @@ export default [
           caughtErrorsIgnorePattern: '^_',
         },
       ],
+    },
+  },
+  {
+    // Tests define stand-in components inline, typically inside `vi.mock`.
+    files: ['src/**/*.test.ts'],
+    rules: {
+      'vue/require-prop-types': 'off',
+      'vue/one-component-per-file': 'off',
     },
   },
 ];
