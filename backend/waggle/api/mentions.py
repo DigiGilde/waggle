@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..integrations.mattermost import MattermostClient, MattermostTokenInvalidError
+from ..mm_ids import MM_ID_PATTERN
 from ..models import Card, User
 from ..models.card import CardSource
 from ..models.outgoing_post import ChannelType
@@ -59,6 +60,8 @@ class ChannelMentionQuery(MentionQuery):
 
 
 class ResolveMentionsRequest(BaseModel):
+    account_id: uuid.UUID
+    channel_id: str = Field(pattern=MM_ID_PATTERN)
     names: list[Annotated[str, Field(max_length=64)]] = Field(
         default_factory=list, max_length=2 * _MAX_RESOLVE_NAMES
     )
@@ -261,28 +264,27 @@ async def channel_mention_candidates(
 
 
 @router.post(
-    "/cards/{card_id}/resolve-mentions",
+    "/resolve-mentions",
     response_model=ResolveMentionsResponse,
     responses=RATE_LIMITED,
 )
 @limiter.limit("60/minute")
 async def resolve_mentions(
     request: Request,
-    card_id: uuid.UUID,
     body: ResolveMentionsRequest,
     session: Annotated[AsyncSession, Depends(db_session)],
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ResolveMentionsResponse:
-    """Resolve `@username` tokens found in a card's displayed messages to
-    channel-member display-names. Channel-scoped on the saved card's own
-    channel (same privacy stance as mention-candidates). Best-effort: bad or
-    special tokens are dropped, unknown / non-member names are simply absent
-    so the frontend keeps the literal `@username`. POST so the mentioned
-    usernames travel in the body, not in logged request lines.
+    """Resolve `@username` tokens in the displayed messages of one channel to
+    channel-member display-names: a saved card, the Postvak and Meelezen all
+    render through this. Channel-scoped, on the caller's own token, so MM
+    enforces channel visibility (same stance as mention-candidates).
+    Best-effort: bad or special tokens are dropped, unknown / non-member names
+    are simply absent so the frontend keeps the literal `@username`. POST so
+    the mentioned usernames travel in the body, not in logged request lines.
     Rate limit: 60/minute."""
-    account_id, channel_id = await _require_mm_card_channel(session, card_id, user)
-    client = await get_mm_client_for_card(session, settings, user.id, account_id)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
 
     wanted: list[str] = []
     seen: set[str] = set()
@@ -303,7 +305,7 @@ async def resolve_mentions(
         return ResolveMentionsResponse(users={})
 
     try:
-        resolved = await client.resolve_channel_usernames(channel_id, wanted)
+        resolved = await client.resolve_channel_usernames(body.channel_id, wanted)
     except MattermostTokenInvalidError:
         raise HTTPException(status_code=401, detail="mattermost token invalid") from None
     except Exception as e:  # noqa: BLE001 - sanitize upstream error

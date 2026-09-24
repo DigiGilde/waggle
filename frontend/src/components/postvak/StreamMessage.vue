@@ -13,6 +13,7 @@
 import { computed, ref, shallowRef } from 'vue';
 
 import { isEditableTarget } from '../../lib/editableTarget';
+import type { MentionMap } from '../../lib/mentions';
 import type { StreamItem } from '../../lib/unreadStream';
 import type { Reactor } from '../../types/api';
 import MessageItem from '../cards/MessageItem.vue';
@@ -27,6 +28,7 @@ const props = defineProps<{
   indented?: boolean;
   accountId: string;
   channelId: string;
+  mentions: MentionMap;
   currentUser: Reactor | null;
   permalink: string | null;
   /** What the action bar names its buttons after. */
@@ -91,7 +93,7 @@ defineExpose({
     :msg="item.msg"
     :target="target"
     :account-id="accountId"
-    :mentions="{}"
+    :mentions="mentions"
     :current-user="currentUser"
     :indented="indented"
     :unread="item.unread"

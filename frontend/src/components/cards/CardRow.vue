@@ -16,7 +16,6 @@ import { showStatusToast } from '../../lib/statusToast';
 import { useAccountBadge } from '../../composables/useAccountBadge';
 import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
 import { useImageLightbox } from '../../composables/useImageLightbox';
-import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { useMmSourceMeta } from '../../composables/useMmSourceMeta';
 import { mmAvatarUrl, mmSchemeFor } from '../../lib/mmLinks';
@@ -85,18 +84,18 @@ const contentLoading = computed(
     && !props.content.isError
     && !props.content.isPaused,
 );
-const mentions = useMessageMentions({
-  cardId: () => props.card.id,
+const {
+  mentions,
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMessageMentions({
+  accountId: () => props.card.account_id,
   channelId: () => sd.value.channel_id,
   texts: () => [message.value],
   permalink: () => sd.value.permalink,
   scheme: () => scheme.value,
 });
-const {
-  popover: mentionPopover,
-  bind: bindMentions,
-  close: closeMentionPopover,
-} = useMentionPopover(() => mentions.value);
 const serverBadge = useAccountBadge(() => props.card);
 
 // ---------------------------------------------------------------------------

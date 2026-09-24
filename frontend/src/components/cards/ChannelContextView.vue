@@ -18,7 +18,6 @@ import { useQueryClient } from '@tanstack/vue-query';
 
 import { qk, useChannelContext, usePostThreads, useThread } from '../../api/hooks';
 import { useImageLightbox } from '../../composables/useImageLightbox';
-import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import type { MmScheme } from '../../lib/mmLinks';
 import {
@@ -232,18 +231,18 @@ function retry(): void {
 
 const { isOpen, currentImage, openImage, close } = useImageLightbox();
 
-const mentions = useMessageMentions({
-  cardId: () => props.cardId,
+const {
+  mentions,
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMessageMentions({
+  accountId: () => props.accountId,
   channelId: () => props.channelId ?? null,
   texts: () => rows.value.map((r) => r.msg.message),
   permalink: () => props.permalink ?? null,
   scheme: () => props.scheme ?? 'https',
 });
-const {
-  popover: mentionPopover,
-  bind: bindMentions,
-  close: closeMentionPopover,
-} = useMentionPopover(() => mentions.value);
 
 // What every row is handed, so the three lists that render one cannot drift.
 const itemProps = computed(() => ({

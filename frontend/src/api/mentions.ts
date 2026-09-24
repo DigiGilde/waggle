@@ -45,17 +45,16 @@ export function useMentionCandidates(
 
 type ResolvedUsers = ResolveMentionsResponse['users'];
 
-// Shared by the hook + the list prefetch. Endpoint is card-addressed but
-// resolution is channel-scoped, so the result is channel-keyed/cached here
-// (the single place results are persisted).
+// Shared by the hook + the list prefetch. Resolution is channel-scoped, so the
+// result is channel-keyed/cached here (the single place results are persisted).
 async function fetchResolved(
-  cardId: string,
+  accountId: string,
   channelId: string,
   sortedNames: string[],
 ): Promise<ResolvedUsers> {
   const res = await api.post<ResolveMentionsResponse>(
-    `/api/mm/cards/${cardId}/resolve-mentions`,
-    { names: sortedNames },
+    '/api/mm/resolve-mentions',
+    { account_id: accountId, channel_id: channelId, names: sortedNames },
     { skipAuthRedirect: true },
   );
   writeResolvedMentions(channelId, res.users);
@@ -68,18 +67,18 @@ function resolveKey(channelId: string, sortedJoined: string) {
 
 /**
  * Channel-scoped resolution of `@username` tokens (only channel members
- * come back - privacy). Channel-keyed so cards in a channel share the
+ * come back - privacy). Channel-keyed so every view of a channel shares the
  * cache; callers pass only the missing names. Disabled when none missing.
  */
 export function useResolvedMentions(
-  cardId: string,
+  accountId: string,
   channelId: string,
   names: Ref<string[]>,
 ): UseQueryReturnType<ResolvedUsers, Error> {
   const sortedJoined = computed(() => [...names.value].sort().join(','));
   return useQuery({
     queryKey: ['resolve-mentions', channelId, sortedJoined] as const,
-    queryFn: () => fetchResolved(cardId, channelId, sortedJoined.value.split(',')),
+    queryFn: () => fetchResolved(accountId, channelId, sortedJoined.value.split(',')),
     enabled: computed(() => sortedJoined.value.length > 0),
     staleTime: 5 * 60_000,
     retry: false,
@@ -90,7 +89,7 @@ export function useResolvedMentions(
 /** Fire-and-forget prefetch so rows paint resolved; errors swallowed. */
 export function prefetchResolvedMentions(
   qc: QueryClient,
-  cardId: string,
+  accountId: string,
   channelId: string,
   names: string[],
 ): void {
@@ -99,7 +98,7 @@ export function prefetchResolvedMentions(
   void qc
     .prefetchQuery({
       queryKey: resolveKey(channelId, sorted.join(',')),
-      queryFn: () => fetchResolved(cardId, channelId, sorted),
+      queryFn: () => fetchResolved(accountId, channelId, sorted),
       staleTime: 5 * 60_000,
       retry: false,
     })
@@ -118,9 +117,9 @@ export function prefetchMentionsForCards(
   cards: Card[],
   content: (cardId: string) => CardContent | undefined,
 ): void {
-  const byChannel = new Map<string, { cardId: string; names: Set<string> }>();
+  const byChannel = new Map<string, { accountId: string; names: Set<string> }>();
   for (const c of cards) {
-    if (c.source !== 'mattermost') continue;
+    if (c.source !== 'mattermost' || !c.account_id) continue;
     const channelId = c.source_data.channel_id;
     const message = content(c.id)?.message;
     if (!channelId || !message) continue;
@@ -128,7 +127,7 @@ export function prefetchMentionsForCards(
     if (names.length === 0) continue;
     let g = byChannel.get(channelId);
     if (!g) {
-      g = { cardId: c.id, names: new Set<string>() };
+      g = { accountId: c.account_id, names: new Set<string>() };
       byChannel.set(channelId, g);
     }
     for (const n of names) g.names.add(n);
@@ -136,7 +135,7 @@ export function prefetchMentionsForCards(
   for (const [channelId, g] of byChannel) {
     const { missing } = readResolvedMentions(channelId, [...g.names]);
     if (missing.length > 0) {
-      prefetchResolvedMentions(qc, g.cardId, channelId, missing);
+      prefetchResolvedMentions(qc, g.accountId, channelId, missing);
     }
   }
 }

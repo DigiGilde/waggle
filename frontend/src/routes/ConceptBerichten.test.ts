@@ -71,6 +71,10 @@ const deleteCardDraftMutateAsync = vi.fn();
 const deleteNewMessageDraftMutateAsync = vi.fn();
 const draftsData = ref<{ items: Draft[] }>({ items: [] });
 
+// The quoted original resolves its mentions; none to resolve here.
+vi.mock('../api/mentions', () => ({
+  useResolvedMentions: () => ({ data: { value: {} } }),
+}));
 vi.mock('../api/outgoingPosts', () => ({
   useDrafts: vi.fn(() => ({ data: draftsData, isLoading: ref(false), isError: ref(false) })),
   useDeleteDraft: vi.fn(() => ({ mutateAsync: deleteCardDraftMutateAsync })),

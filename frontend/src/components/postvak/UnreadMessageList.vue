@@ -38,15 +38,16 @@ import {
 } from '../../api/unread';
 import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
 import { useImageLightbox } from '../../composables/useImageLightbox';
+import { useMessageMentions } from '../../composables/useMessageMentions';
 import { useSeenMessages } from '../../composables/useSeenMessages';
-import { useAccounts } from '../../api/hooks';
+import { useAccounts, useSettings } from '../../api/hooks';
 import { channelTargetFromPost } from '../../lib/channelLabel';
 import {
   registerCardActionRunner,
   unregisterCardActionRunner,
   type CardActionRunner,
 } from '../../lib/cardActionBridge';
-import { postPermalink } from '../../lib/mmLinks';
+import { mmSchemeFor, postPermalink } from '../../lib/mmLinks';
 import { holdPosition } from '../../lib/scrollport';
 import { formatRelative } from '../../lib/timeFormat';
 import {
@@ -59,6 +60,7 @@ import {
 import type { ChannelType, ThreadMessage } from '../../types/api';
 import { toastBus } from '../toast';
 import ImageLightbox from '../cards/ImageLightbox.vue';
+import MentionProfilePopover from '../cards/MentionProfilePopover.vue';
 import Hint from '../hints/Hint.vue';
 import EarlierButton from './EarlierButton.vue';
 import StreamMessage from './StreamMessage.vue';
@@ -522,6 +524,23 @@ const currentUser = computed(
 
 const { isOpen: lightboxOpen, currentImage, openImage, close: closeLightbox } = useImageLightbox();
 
+const settings = useSettings();
+const {
+  mentions,
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMessageMentions({
+  accountId: () => props.row.accountId,
+  channelId: () => props.row.channel_id,
+  // Every loaded message, not only the stream: a thread's own message and its
+  // earlier replies render as context.
+  texts: () => sources.value.flatMap((s) => [s.root?.message, ...s.messages.map((m) => m.message)]),
+  // Any message of the row will do: a profile link needs only server and team.
+  permalink: () => (messages.value[0] ? permalinkFor(messages.value[0].post_id) : null),
+  scheme: () => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false),
+});
+
 /** What the open composer answers. The card composer's own target is built the
  *  same way; the composer cannot tell the two apart. */
 const replyTarget = computed(() => {
@@ -596,7 +615,7 @@ const replyTarget = computed(() => {
       />
 
       <ul
-        ref="listRef"
+        :ref="(el) => { listRef = el as HTMLElement | null; bindMentions(el); }"
         :class="$style.list"
         :aria-label="`Ongelezen berichten in ${row.display_name}`"
       >
@@ -631,6 +650,7 @@ const replyTarget = computed(() => {
                   :indented="i > 0"
                   :account-id="row.accountId"
                   :channel-id="row.channel_id"
+                  :mentions="mentions"
                   :current-user="currentUser"
                   :permalink="permalinkFor(ctx.msg.post_id)"
                   :subject="actionSubject(ctx.msg)"
@@ -659,6 +679,7 @@ const replyTarget = computed(() => {
               :item="item"
               :account-id="row.accountId"
               :channel-id="row.channel_id"
+              :mentions="mentions"
               :current-user="currentUser"
               :permalink="permalinkFor(item.msg.post_id)"
               :subject="actionSubject(item.msg)"
@@ -713,6 +734,14 @@ const replyTarget = computed(() => {
         </Hint>
       </div>
     </template>
+
+    <MentionProfilePopover
+      v-if="mentionPopover"
+      :user="mentionPopover.user"
+      :account-id="row.accountId"
+      :anchor="mentionPopover.anchor"
+      @close="closeMentionPopover"
+    />
 
     <ImageLightbox
       v-if="lightboxOpen && currentImage"

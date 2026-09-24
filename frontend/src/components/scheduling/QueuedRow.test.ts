@@ -1,6 +1,11 @@
 import { mount } from '@vue/test-utils';
 import type { VueWrapper } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+// The quoted original resolves its mentions; none to resolve here.
+vi.mock('../../api/mentions', () => ({
+  useResolvedMentions: () => ({ data: { value: {} } }),
+}));
 
 import QueuedRow from './QueuedRow.vue';
 import type { Card, CardContent, ScheduledPost } from '../../types/api';

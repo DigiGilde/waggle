@@ -15,6 +15,7 @@ const {
   removeReaction,
   addCardReaction,
   removeCardReaction,
+  useResolvedMentions,
 } = vi.hoisted(() => ({
   useUnreadChannelPosts: vi.fn(),
   useUnreadThreadPosts: vi.fn(),
@@ -25,6 +26,7 @@ const {
   removeReaction: vi.fn(),
   addCardReaction: vi.fn(),
   removeCardReaction: vi.fn(),
+  useResolvedMentions: vi.fn(),
 }));
 
 vi.mock('../../api/unread', () => ({
@@ -47,6 +49,7 @@ vi.mock('../../api/hooks', () => ({
   useAccounts: () => ({ data: ref({ accounts: [{ id: 'a1', base_url: 'https://mm.example/api/v4' }] }) }),
   useSettings: () => ({ data: ref({ open_links_in_desktop_app: false }) }),
 }));
+vi.mock('../../api/mentions', () => ({ useResolvedMentions }));
 // Owns the promote mutation, and is tested on its own; here it only has to be
 // reachable from the action bar.
 vi.mock('./MessagePromoteMenu.vue', () => ({
@@ -86,6 +89,7 @@ vi.mock('../../lib/statusToast', () => ({ showStatusToast: vi.fn(), STATUS_UNDO_
 vi.mock('../toast', () => ({ toastBus: { add: vi.fn() } }));
 
 import { toastBus } from '../toast';
+import { _resetMentionCache } from '../../lib/mentionCache';
 
 import { postReplyTarget } from '../composer/replyTarget';
 import { runOpenForReply } from '../../lib/cardActionBridge';
@@ -291,6 +295,9 @@ beforeEach(() => {
   removeCardReaction.mockReset();
   vi.mocked(toastBus.add).mockReset();
   vi.mocked(postReplyTarget).mockClear();
+  _resetMentionCache();
+  useResolvedMentions.mockReset();
+  useResolvedMentions.mockReturnValue({ data: ref({}) });
   markChannel.mockResolvedValue({ channel_id: 'c1', previous_last_viewed_at: 0 });
   markChannelReadAll.mockResolvedValue({ channel_id: 'c1', previous_last_viewed_at: 0 });
   markThread.mockResolvedValue({ previous_last_viewed_at: 0 });
@@ -344,6 +351,46 @@ describe('UnreadMessageList', () => {
 
     expect(wrapper.html()).toContain('<strong>vet</strong>');
     expect(wrapper.html()).toContain('🙈');
+  });
+
+  // The stream handed every message an empty mention map, so an @-mention
+  // stayed plain text here while the same message on a card was a link.
+  it('resolves @-mentions against the row\'s own account and channel', () => {
+    const data = channelData();
+    data.value.messages[0]!.message = 'vraag aan @alice';
+    mockChannel(data);
+    useResolvedMentions.mockReturnValue({
+      data: ref({
+        alice: {
+          user_id: 'u-alice',
+          username: 'alice',
+          display_name: 'Alice de Vries',
+          avatar_version: 0,
+          position: '',
+        },
+      }),
+    });
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    const [accountId, channelId, names] = useResolvedMentions.mock.calls[0]!;
+    expect([accountId, channelId, names.value]).toEqual(['a1', 'c1', ['alice']]);
+    const mention = wrapper.find('button.mm-mention[data-mm-user="alice"]');
+    expect(mention.exists()).toBe(true);
+    expect(mention.text()).toContain('Alice de Vries');
+  });
+
+  it('resolves the @-mentions in a thread\'s own message, which is only context', () => {
+    mockChannel(channelData());
+    mockThreads([
+      threadData(
+        'ta',
+        [{ ...message('ta', 60), is_root: true, message: 'wie weet dit, @bob?' }, message('a1', 25)],
+        ['a1'],
+      ),
+    ]);
+    mount(UnreadMessageList, { props: { row: makeRow({ threads: [{ id: 'ta' }] }) } });
+
+    expect(useResolvedMentions.mock.calls[0]![2].value).toEqual(['bob']);
   });
 
   // A message with a file showed nothing where the file was: the stream drew

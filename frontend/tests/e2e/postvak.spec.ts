@@ -1087,3 +1087,54 @@ test('a team avatar keeps its light disc in dark mode, as Mattermost draws its l
   expect(Math.min(...onFallback.disc)).toBeGreaterThan(200);
   expect(onFallback.initials[0]).toBeLessThan(80);
 });
+
+test('an @-mention in the stream resolves on the row\'s channel and opens a profile card', async ({ page }) => {
+  await stubAccounts(page);
+  await stubUnread(page, [row()]);
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 1,
+        unread_post_ids: ['p1'],
+        messages: [message('p1', 5, { message: 'vraag aan @alice en @ghost' })],
+        current_user: currentUser(),
+      },
+    }),
+  );
+  let resolveBody: Record<string, unknown> | null = null;
+  await page.route('**/api/mm/resolve-mentions', (route) => {
+    resolveBody = route.request().postDataJSON();
+    return route.fulfill({
+      json: {
+        users: {
+          alice: {
+            user_id: 'mm-alice',
+            username: 'alice',
+            display_name: 'Alice Anderson',
+            avatar_version: 0,
+            position: 'Senior Engineer',
+          },
+        },
+      },
+    });
+  });
+  await page.route('**/api/mm/avatar/**', (route) => route.fulfill({ status: 404 }));
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+
+  const mention = page.locator('li[data-post-id="p1"] button.mm-mention[data-mm-user="alice"]');
+  await expect(mention).toHaveText('@Alice Anderson');
+  expect(resolveBody).toEqual({ account_id: accountId, channel_id: 'ch-1', names: ['alice', 'ghost'] });
+  await expect(page.locator('li[data-post-id="p1"]')).toContainText('@ghost');
+
+  await mention.click();
+  const popover = page.getByRole('dialog', { name: 'Profiel van Alice Anderson' });
+  await expect(popover).toBeVisible();
+  await expect(popover.getByRole('link', { name: /Open in Mattermost/i })).toHaveAttribute(
+    'href',
+    'https://mm.example.com/rijk/messages/@alice',
+  );
+});

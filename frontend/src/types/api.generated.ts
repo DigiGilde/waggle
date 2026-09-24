@@ -931,32 +931,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/mm/cards/{card_id}/resolve-mentions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Resolve Mentions
-         * @description Resolve `@username` tokens found in a card's displayed messages to
-         *     channel-member display-names. Channel-scoped on the saved card's own
-         *     channel (same privacy stance as mention-candidates). Best-effort: bad or
-         *     special tokens are dropped, unknown / non-member names are simply absent
-         *     so the frontend keeps the literal `@username`. POST so the mentioned
-         *     usernames travel in the body, not in logged request lines.
-         *     Rate limit: 60/minute.
-         */
-        post: operations["resolve_mentions_api_mm_cards__card_id__resolve_mentions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/mm/context/{card_id}": {
         parameters: {
             query?: never;
@@ -1293,6 +1267,33 @@ export interface paths {
          *     Rate limit: 120/hour.
          */
         post: operations["schedule_postvak_reply_api_mm_reply_scheduled_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/resolve-mentions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Mentions
+         * @description Resolve `@username` tokens in the displayed messages of one channel to
+         *     channel-member display-names: a saved card, the Postvak and Meelezen all
+         *     render through this. Channel-scoped, on the caller's own token, so MM
+         *     enforces channel visibility (same stance as mention-candidates).
+         *     Best-effort: bad or special tokens are dropped, unknown / non-member names
+         *     are simply absent so the frontend keeps the literal `@username`. POST so
+         *     the mentioned usernames travel in the body, not in logged request lines.
+         *     Rate limit: 60/minute.
+         */
+        post: operations["resolve_mentions_api_mm_resolve_mentions_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3061,6 +3062,13 @@ export interface components {
         };
         /** ResolveMentionsRequest */
         ResolveMentionsRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
             /** Names */
             names?: string[];
         };
@@ -5058,58 +5066,6 @@ export interface operations {
             };
         };
     };
-    resolve_mentions_api_mm_cards__card_id__resolve_mentions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                card_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResolveMentionsRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ResolveMentionsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
-            429: {
-                headers: {
-                    /** @description Seconds to wait before retrying. */
-                    "Retry-After"?: number;
-                    /** @description Requests allowed in one window. */
-                    "X-RateLimit-Limit"?: number;
-                    /** @description Requests left in the current window. */
-                    "X-RateLimit-Remaining"?: number;
-                    /** @description Unix timestamp at which the window resets. */
-                    "X-RateLimit-Reset"?: number;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitExceededResponse"];
-                };
-            };
-        };
-    };
     mm_context_api_mm_context__card_id__get: {
         parameters: {
             query?: {
@@ -5585,6 +5541,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduledPostRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    resolve_mentions_api_mm_resolve_mentions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveMentionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveMentionsResponse"];
                 };
             };
             /** @description Validation Error */

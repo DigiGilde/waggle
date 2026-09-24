@@ -76,7 +76,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
 
   // Stub the channel-scoped resolution endpoint: alice is a channel member,
   // ghost is not (absent from the map -> stays literal).
-  await page.route('**/api/mm/cards/*/resolve-mentions*', async (route) => {
+  await page.route('**/api/mm/resolve-mentions', async (route) => {
     await route.fulfill({
       json: {
         users: {

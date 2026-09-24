@@ -271,6 +271,13 @@ body,
 .mm-mention.mm-special:hover {
   text-decoration: none;
 }
+/* A resolved name inside a preview that is itself the click target. */
+.mm-mention.mm-name {
+  cursor: inherit;
+}
+.mm-mention.mm-name:hover {
+  text-decoration: none;
+}
 img.custom-emoji {
   width: 1.25em;
   height: 1.25em;

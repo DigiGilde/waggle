@@ -114,6 +114,17 @@ describe('renderSafeMarkdown', () => {
       );
     });
 
+    it('renders a resolved name as plain text when mentions are not interactive', () => {
+      const out = renderSafeMarkdown(
+        '@bob said hi',
+        { bob: rm('Bob B', null) },
+        undefined,
+        { interactiveMentions: false },
+      );
+      expect(out).toContain('<span class="mm-mention mm-name">@Bob B</span>');
+      expect(out).not.toMatch(/<button|data-mm-user/);
+    });
+
     it('leaves unresolved / unknown mentions literal', () => {
       const out = renderSafeMarkdown('@alice and @ghost', {
         alice: rm('Alice A', null),

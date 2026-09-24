@@ -1,4 +1,4 @@
-"""Integration tests for POST /api/mm/cards/{card_id}/resolve-mentions."""
+"""Integration tests for POST /api/mm/resolve-mentions."""
 
 import uuid
 from unittest.mock import AsyncMock
@@ -11,30 +11,7 @@ from waggle.integrations.mattermost import (
     MattermostTokenInvalidError,
     MMUserAutocomplete,
 )
-from waggle.models import Card, ConnectedAccount, User
-
-
-async def _seed_card(
-    session,
-    user_id: str,
-    *,
-    source: str = "mattermost",
-    source_data: dict | None = None,
-    account_id: str | None = None,
-) -> Card:
-    c = Card(
-        user_id=user_id,
-        account_id=account_id,
-        source=source,
-        source_id="p-1",
-        track="todo",
-        position=100,
-        source_data=source_data if source_data is not None else {"channel_id": "chan-1"},
-    )
-    session.add(c)
-    await session.commit()
-    await session.refresh(c)
-    return c
+from waggle.models import ConnectedAccount, User
 
 
 async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
@@ -55,12 +32,22 @@ async def _seed_mm_account(session, user_id: str) -> ConnectedAccount:
     return acct
 
 
+URL = "/api/mm/resolve-mentions"
+CHANNEL = "c" * 26
+
+
+def _body(acct: ConnectedAccount, names: list[str] | None = None, **extra) -> dict:
+    body = {"account_id": str(acct.id), "channel_id": CHANNEL, **extra}
+    if names is not None:
+        body["names"] = names
+    return body
+
+
 @pytest.mark.asyncio
 async def test_resolve_mentions_happy_path(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account_id=acct.id)
 
     monkeypatch.setattr(
         "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
@@ -78,9 +65,7 @@ async def test_resolve_mentions_happy_path(
         raising=True,
     )
 
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice", "bob"]}
-    )
+    r = await logged_in_client.post(URL, json=_body(acct, ["alice", "bob"]))
     assert r.status_code == 200, r.text
     assert r.json() == {
         "users": {
@@ -100,7 +85,6 @@ async def test_resolve_mentions_empty_names_skips_mm_call(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account_id=acct.id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
         "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
@@ -108,7 +92,7 @@ async def test_resolve_mentions_empty_names_skips_mm_call(
         raising=True,
     )
 
-    r = await logged_in_client.post(f"/api/mm/cards/{card.id}/resolve-mentions", json={})
+    r = await logged_in_client.post(URL, json=_body(acct))
     assert r.status_code == 200
     assert r.json() == {"users": {}}
     spy.assert_not_awaited()
@@ -119,7 +103,6 @@ async def test_resolve_mentions_filters_special_and_invalid_and_caps(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account_id=acct.id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
         "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
@@ -129,8 +112,8 @@ async def test_resolve_mentions_filters_special_and_invalid_and_caps(
 
     extra = [f"user{i}" for i in range(40)]
     r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions",
-        json={"names": ["here", "channel", "all", "bad;tok", "ALICE", "alice", *extra]},
+        URL,
+        json=_body(acct, ["here", "channel", "all", "bad;tok", "ALICE", "alice", *extra]),
     )
     assert r.status_code == 200
     spy.assert_awaited_once()
@@ -150,64 +133,14 @@ async def test_resolve_mentions_non_member_absent(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
         "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(return_value={}),
         raising=True,
     )
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["ghost"]}
-    )
+    r = await logged_in_client.post(URL, json=_body(acct, ["ghost"]))
     assert r.status_code == 200
     assert r.json() == {"users": {}}
-
-
-@pytest.mark.asyncio
-async def test_resolve_mentions_unknown_card_404(logged_in_client: AsyncClient, session, user_id):
-    await _seed_mm_account(session, user_id)
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{uuid.uuid4()}/resolve-mentions", json={"names": ["alice"]}
-    )
-    assert r.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_resolve_mentions_other_users_card_404(
-    logged_in_client: AsyncClient, session, user_id
-):
-    await _seed_mm_account(session, user_id)
-    other = User(oidc_sub="other-sub", email="other@example.com")
-    session.add(other)
-    await session.commit()
-    await session.refresh(other)
-    foreign = await _seed_card(session, other.id)
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{foreign.id}/resolve-mentions", json={"names": ["alice"]}
-    )
-    assert r.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_resolve_mentions_non_mm_card_400(logged_in_client: AsyncClient, session, user_id):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, source="rss", source_data={})
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
-    )
-    assert r.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_resolve_mentions_missing_channel_id_400(
-    logged_in_client: AsyncClient, session, user_id
-):
-    await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, source_data={"post_id": "p"})
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
-    )
-    assert r.status_code == 400
 
 
 @pytest.mark.asyncio
@@ -215,15 +148,12 @@ async def test_resolve_mentions_token_invalid_401(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
         "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(side_effect=MattermostTokenInvalidError("unauthorized")),
         raising=True,
     )
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
-    )
+    r = await logged_in_client.post(URL, json=_body(acct, ["alice"]))
     assert r.status_code == 401
     assert r.json()["detail"] == "mattermost token invalid"
 
@@ -233,21 +163,67 @@ async def test_resolve_mentions_upstream_error_502_sanitized(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
-    card = await _seed_card(session, user_id, account_id=acct.id)
     monkeypatch.setattr(
         "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
         AsyncMock(side_effect=MattermostError("channel members failed: HTTP 500")),
         raising=True,
     )
-    r = await logged_in_client.post(
-        f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]}
-    )
+    r = await logged_in_client.post(URL, json=_body(acct, ["alice"]))
     assert r.status_code == 502
     assert r.json()["detail"] == "mattermost error: MattermostError"
 
 
 @pytest.mark.asyncio
+async def test_resolve_mentions_asks_the_given_channel(
+    logged_in_client: AsyncClient, session, user_id, monkeypatch
+):
+    acct = await _seed_mm_account(session, user_id)
+    spy = AsyncMock(return_value={})
+    monkeypatch.setattr(
+        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        spy,
+        raising=True,
+    )
+    r = await logged_in_client.post(URL, json=_body(acct, ["alice"]))
+    assert r.status_code == 200
+    assert spy.await_args.args[0] == CHANNEL
+
+
+@pytest.mark.asyncio
+async def test_resolve_mentions_unknown_account_404(
+    logged_in_client: AsyncClient, session, user_id
+):
+    r = await logged_in_client.post(
+        URL, json={"account_id": str(uuid.uuid4()), "channel_id": CHANNEL, "names": ["alice"]}
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_resolve_mentions_other_users_account_404(
+    logged_in_client: AsyncClient, session, user_id
+):
+    other = User(oidc_sub="other-sub", email="other@example.com")
+    session.add(other)
+    await session.commit()
+    await session.refresh(other)
+    foreign = await _seed_mm_account(session, other.id)
+    r = await logged_in_client.post(URL, json=_body(foreign, ["alice"]))
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("channel_id", ["", "chan-1", "../users/me", "C" * 26])
+async def test_resolve_mentions_rejects_a_malformed_channel_id(
+    logged_in_client: AsyncClient, session, user_id, channel_id
+):
+    acct = await _seed_mm_account(session, user_id)
+    r = await logged_in_client.post(URL, json=_body(acct, ["alice"], channel_id=channel_id))
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_resolve_mentions_requires_auth(client: AsyncClient, session, user_id):
-    card = await _seed_card(session, user_id)
-    r = await client.post(f"/api/mm/cards/{card.id}/resolve-mentions", json={"names": ["alice"]})
+    acct = await _seed_mm_account(session, user_id)
+    r = await client.post(URL, json=_body(acct, ["alice"]))
     assert r.status_code == 401

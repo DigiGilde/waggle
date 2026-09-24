@@ -26,7 +26,13 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 // passes inject; any other class=/data-* in a message is still stripped.
 const MM_USER_RE = /^[a-z0-9._-]{1,64}$/;
 const MM_COLOR_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-const MM_CLASS = new Set(['mm-mention', 'mm-mention mm-special', 'custom-emoji', 'mm-attachment']);
+const MM_CLASS = new Set([
+  'mm-mention',
+  'mm-mention mm-special',
+  'mm-mention mm-name',
+  'custom-emoji',
+  'mm-attachment',
+]);
 DOMPurify.addHook('uponSanitizeAttribute', (_node, data) => {
   if (data.attrName === 'class' && MM_CLASS.has(data.attrValue)) {
     data.forceKeepAttr = true;
@@ -147,16 +153,20 @@ export function relaxMattermostEmphasis(src: string): string {
  *
  * `mentions` (optional): matching `@username` tokens become styled buttons.
  * `accountId` (optional): remaining `:name:` after emojify become proxy `<img>`.
+ * `interactiveMentions: false` draws resolved names as text, not buttons.
  * Both substitutions inject HTML; DOMPurify below is the trust boundary.
  */
 export function renderSafeMarkdown(
   src: string,
   mentions?: MentionMap,
   accountId?: string | null,
+  { interactiveMentions = true }: { interactiveMentions?: boolean } = {},
 ): string {
   let withEmoji = relaxMattermostEmphasis(emojify(src));
   if (accountId) withEmoji = substituteCustomEmoji(withEmoji, accountId);
-  if (mentions) withEmoji = substituteMentions(withEmoji, mentions);
+  if (mentions) {
+    withEmoji = substituteMentions(withEmoji, mentions, { interactive: interactiveMentions });
+  }
   const raw = marked.parse(withEmoji) as string;
   return DOMPurify.sanitize(raw, {
     ALLOWED_TAGS: [

@@ -11,7 +11,6 @@ import { useAccountBadge } from '../../composables/useAccountBadge';
 import { useCardSectionVisibility } from '../../composables/useCardSectionVisibility';
 import { getAdjacentCardInGroup } from '../../composables/useCardKeyboardNav';
 import { useImageLightbox } from '../../composables/useImageLightbox';
-import { useMentionPopover } from '../../composables/useMentionPopover';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { announce } from '../../composables/useSortable';
 import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
@@ -191,18 +190,18 @@ watch(
 
 const settings = useSettings();
 const scheme = computed(() => mmSchemeFor(settings.data.value?.open_links_in_desktop_app ?? false));
-const mentions = useMessageMentions({
-  cardId: () => props.card.id,
+const {
+  mentions,
+  popover: mentionPopover,
+  bind: bindMentions,
+  close: closeMentionPopover,
+} = useMessageMentions({
+  accountId: () => props.card.account_id,
   channelId: () => sd.value.channel_id,
   texts: () => [content.value?.message],
   permalink: () => sd.value.permalink,
   scheme: () => scheme.value,
 });
-const {
-  popover: mentionPopover,
-  bind: bindMentions,
-  close: closeMentionPopover,
-} = useMentionPopover(() => mentions.value);
 
 const sourceLink = computed(() => {
   const url = sd.value.permalink ? toMmUrl(sd.value.permalink, scheme.value) : null;

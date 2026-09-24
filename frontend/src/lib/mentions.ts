@@ -65,8 +65,15 @@ export function extractMentionUsernames(src: string): string[] {
  * Replace resolved `@username` tokens with a styled button. Display name is
  * HTML-escaped here (DOMPurify is the second defence); unresolved tokens
  * stay literal.
+ *
+ * `interactive: false` draws the name as plain text instead: a preview that
+ * sits inside a button of its own may not nest a second one.
  */
-export function substituteMentions(src: string, map: MentionMap): string {
+export function substituteMentions(
+  src: string,
+  map: MentionMap,
+  { interactive = true }: { interactive?: boolean } = {},
+): string {
   if (!src || src.indexOf('@') === -1) return src;
   return mapOutsideCode(src, (text) =>
     text.replace(MENTION_RE, (whole, lead: string, name: string) => {
@@ -81,6 +88,7 @@ export function substituteMentions(src: string, map: MentionMap): string {
         : undefined;
       if (!hit) return whole;
       const label = escapeHtml(`@${hit.displayName}`);
+      if (!interactive) return `${lead}<span class="mm-mention mm-name">${label}</span>`;
       // Real <button> = keyboard/SR-operable dialog trigger; data-mm-user
       // maps it back to the resolved user (escaped, DOMPurify-gated).
       const u = ` data-mm-user="${escapeHtml(key)}"`;

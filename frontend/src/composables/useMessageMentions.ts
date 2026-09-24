@@ -1,22 +1,26 @@
-import { computed, type ComputedRef } from 'vue';
+import { computed, type ComputedRef, type Ref } from 'vue';
 
 import { useResolvedMentions } from '../api/mentions';
 import { extractMentionUsernames, type MentionMap } from '../lib/mentions';
 import { readResolvedMentions } from '../lib/mentionCache';
 import { mentionUrl, type MmScheme } from '../lib/mmLinks';
+import { useMentionPopover, type MentionPopoverState } from './useMentionPopover';
 
-/**
- * Reactive `MentionMap` for a card's `@username` tokens. Serves cached
- * users synchronously (render on first paint, no reflow) and only fetches
- * the missing ones. Getters so it tracks reactive sources.
- */
-export function useMessageMentions(opts: {
-  cardId: () => string;
+interface MentionSource {
+  accountId: () => string | null | undefined;
   channelId: () => string | null | undefined;
   texts: () => Array<string | null | undefined>;
   permalink: () => string | null | undefined;
   scheme: () => MmScheme;
-}): ComputedRef<MentionMap> {
+}
+
+/**
+ * The `MentionMap` for the `@username` tokens in one channel's messages, to
+ * hand `renderSafeMarkdown`. Addressed by account + channel, so a saved card
+ * and a Postvak row resolve the same way. Cached users render on first paint;
+ * only the missing ones are fetched. Getters so it tracks reactive sources.
+ */
+export function useMentionMap(opts: MentionSource): ComputedRef<MentionMap> {
   const names = computed(() => {
     const set = new Set<string>();
     for (const t of opts.texts()) {
@@ -25,14 +29,13 @@ export function useMessageMentions(opts: {
     return [...set];
   });
 
-  // Cached users render immediately; only `missing` is fetched.
   const split = computed(() =>
     readResolvedMentions(opts.channelId(), names.value),
   );
   const missing = computed(() => split.value.missing);
 
   const resolved = useResolvedMentions(
-    opts.cardId(),
+    opts.accountId() || '',
     opts.channelId() || '',
     missing,
   );
@@ -54,4 +57,18 @@ export function useMessageMentions(opts: {
     }
     return map;
   });
+}
+
+/**
+ * `useMentionMap` plus the click-to-open profile card: `bind` the container
+ * the messages sit in and render `MentionProfilePopover` from `popover`.
+ */
+export function useMessageMentions(opts: MentionSource): {
+  mentions: ComputedRef<MentionMap>;
+  popover: Ref<MentionPopoverState | null>;
+  bind: (el: unknown) => void;
+  close: () => void;
+} {
+  const mentions = useMentionMap(opts);
+  return { mentions, ...useMentionPopover(() => mentions.value) };
 }

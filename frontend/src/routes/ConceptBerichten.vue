@@ -5,6 +5,7 @@ import { useAccounts, useCards, useReadingList, useSettings } from '../api/hooks
 import { useCardsContent } from '../api/cardContent';
 import { useDeleteDraft, useDeleteNewMessageDraft, useDrafts } from '../api/outgoingPosts';
 import CardShell from '../components/cards/CardShell.vue';
+import MmMessagePreview from '../components/cards/MmMessagePreview.vue';
 import MmSourceBreadcrumb from '../components/cards/MmSourceBreadcrumb.vue';
 import DiscardButton from '../components/composer/DiscardButton.vue';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
@@ -16,7 +17,6 @@ import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 import { discardKeyFor, scheduleDelayedDiscard } from '../lib/delayedDiscard';
-import { renderSafeMarkdown } from '../lib/markdown';
 import { mmSchemeFor } from '../lib/mmLinks';
 import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
@@ -69,7 +69,8 @@ interface DraftRow {
   contentMissing: boolean;
   server: ServerCrumb | null;
   author: string | null;
-  originalHtml: string | null;
+  original: string | null;
+  accountId: string | null;
 }
 
 // Where a new-message draft is headed, for the row's context line.
@@ -109,11 +110,8 @@ const rows = computed<DraftRow[]>(() =>
         content && content.channel_type !== 'D'
           ? content.author_display_name || content.author_username || null
           : null,
-      // Same bounded render as QueuedRow: the slice keeps DOMPurify's
-      // parse-cost bounded; visual truncation to 2 lines lives in CSS.
-      originalHtml: content?.message
-        ? renderSafeMarkdown(content.message.slice(0, 500), undefined, card?.account_id)
-        : null,
+      original: content?.message || null,
+      accountId: card?.account_id ?? null,
     };
   }),
 );
@@ -205,13 +203,13 @@ function discardRow(r: DraftRow): void {
             :class="$style.author"
           >{{ r.author }}</span>
         </div>
-        <!-- eslint-disable vue/no-v-html -- r.originalHtml is renderSafeMarkdown() output, which runs DOMPurify -->
-        <div
-          v-if="r.originalHtml"
+        <MmMessagePreview
+          v-if="r.original"
           :class="$style.original"
-          v-html="r.originalHtml"
+          :message="r.original"
+          :account-id="r.accountId"
+          :channel-id="r.sd?.channel_id"
         />
-        <!-- eslint-enable vue/no-v-html -->
         <OwnContentBlock :label="r.isNewMessage ? 'Bericht' : 'Antwoord'">
           <p
             v-if="r.draft.content.trim()"

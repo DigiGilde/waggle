@@ -18,7 +18,7 @@
     - Dismiss:    failed/cancelled rows: "Verwijderen" (emit dismiss)
                   for a stop the user has seen and lets go
 
-  v-html note: originalHtml is produced by renderSafeMarkdown() which runs
+  v-html note: replyHtml is produced by renderSafeMarkdown() which runs
   DOMPurify sanitization. Safe to bind with v-html.
 -->
 <script setup lang="ts">
@@ -33,6 +33,7 @@ import { renderSafeMarkdown } from '../../lib/markdown';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
+import MmMessagePreview from '../cards/MmMessagePreview.vue';
 import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
 
 export interface QueuedRowProps {
@@ -141,20 +142,11 @@ const author = computed(() =>
     : null,
 );
 
-// Original MM message rendered through the same markdown pipeline as the cards
-// and the message list (emoji shortcodes -> unicode, links opened in a new tab,
-// content sanitized). The slice keeps DOMPurify's parse-cost bounded; visual
-// truncation to 2 lines lives in CSS.
-const originalHtml = computed(() =>
-  mmContent.value?.message
-    ? renderSafeMarkdown(mmContent.value.message.slice(0, 500), undefined, props.card?.account_id)
-    : null,
-);
 
 // A card outside the loaded lists degrades to a context-less row; the open
 // button then needs a text label instead of the context it normally shows.
 const hasContext = computed(() =>
-  !!(channelLabel.value || author.value || originalHtml.value || mmContent.value?.attachments?.length),
+  !!(channelLabel.value || author.value || mmContent.value?.message || mmContent.value?.attachments?.length),
 );
 </script>
 
@@ -213,13 +205,13 @@ const hasContext = computed(() =>
             :class="$style.author"
           >{{ author }}</span>
         </span>
-        <!-- eslint-disable vue/no-v-html -- originalHtml is renderSafeMarkdown() output, which runs DOMPurify -->
-        <div
-          v-if="originalHtml"
+        <MmMessagePreview
+          v-if="mmContent?.message && card?.source === 'mattermost'"
           :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
-          v-html="originalHtml"
+          :message="mmContent.message"
+          :account-id="card.account_id"
+          :channel-id="card.source_data.channel_id"
         />
-        <!-- eslint-enable vue/no-v-html -->
         <AttachmentPreview
           :attachments="mmContent?.attachments"
           :account-id="card?.account_id"

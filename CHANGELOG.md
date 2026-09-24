@@ -19,6 +19,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 - Fixed on phones: no sideways scrolling, channel and author names stay
   readable, and the reply toolbar fits on one line with "Verzend".
+- Fixed: an @-mention stayed plain text. It now shows the person's name and
+  opens their profile card, as on a card. The quoted message on a concept or a
+  queued reply shows the name too.
 
 ### Under the hood
 
