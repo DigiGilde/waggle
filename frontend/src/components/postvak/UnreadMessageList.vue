@@ -24,7 +24,7 @@
   bounded by what was on screen.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref } from 'vue';
+import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
 
 import {
   DEFAULT_UNREAD_WINDOW,
@@ -46,6 +46,7 @@ import {
   type CardActionRunner,
 } from '../../lib/cardActionBridge';
 import { postPermalink } from '../../lib/mmLinks';
+import { holdPosition } from '../../lib/scrollport';
 import { formatRelative } from '../../lib/timeFormat';
 import {
   buildStream,
@@ -139,8 +140,19 @@ const windowIsFull = computed(
 );
 const canLoadLater = computed(() => windowIsFull.value && window_.value.after < MAX_UNREAD_WINDOW);
 
+/** The stream element the earlier page lands above. */
+const listRef = ref<HTMLElement | null>(null);
+let earlierHold: (() => void) | null = null;
+
+/** The page grows above the reader, who stays with what they were reading.
+ *  Held by post id: the group around the first message is keyed on it, so it
+ *  is re-created once an earlier message joins its run. */
 function loadEarlier(): void {
   if (!canLoadEarlier.value || isFetching.value) return;
+  const firstId = listRef.value?.querySelector<HTMLElement>('[data-post-id]')?.dataset.postId;
+  earlierHold = firstId
+    ? holdPosition(() => listRef.value?.querySelector(`[data-post-id="${firstId}"]`) ?? null)
+    : null;
   window_.value = {
     ...window_.value,
     before: Math.min(window_.value.before + EARLIER_STEP, MAX_UNREAD_WINDOW),
@@ -157,6 +169,13 @@ function loadLater(): void {
     after: Math.min(window_.value.after + LATER_STEP, MAX_UNREAD_WINDOW),
   };
 }
+
+// Threads named by the earlier page load after it, and land above the reader too.
+const earlierSettled = computed(() => !isFetching.value && !threadPosts.value.isLoading);
+watch([stream, earlierSettled], () => {
+  earlierHold?.();
+  if (earlierSettled.value) earlierHold = null;
+}, { flush: 'post' });
 
 let endObserver: IntersectionObserver | null = null;
 
@@ -330,10 +349,13 @@ function registerGroup(key: string, el: Element | null): void {
 /** One way only: the replies are already read history, and hiding them again
  *  is not something the reader asked for. The control goes with them. */
 async function revealEarlier(key: string): Promise<void> {
+  // The replies open above the unread ones, which stay where the reader is.
+  const restore = holdPosition(() => groupRefs.get(key)?.nextElementSibling ?? null);
   openedEarlier.value = new Set(openedEarlier.value).add(key);
-  // The button that had focus is gone now; the block it grew takes it over.
   await nextTick();
-  groupRefs.get(key)?.focus();
+  restore();
+  // The button that had focus is gone now; the block it grew takes it over.
+  groupRefs.get(key)?.focus({ preventScroll: true });
 }
 
 function earlierLabel(group: StreamGroup): string {
@@ -536,6 +558,7 @@ const replyTarget = computed(() => {
       />
 
       <ul
+        ref="listRef"
         :class="$style.list"
         :aria-label="`Ongelezen berichten in ${row.display_name}`"
       >

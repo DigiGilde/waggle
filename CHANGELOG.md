@@ -8,6 +8,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 <!-- release: hold -->
 
+### Postvak & Meelezen
+
+- Fixed: "Toon eerdere berichten" and "Toon N eerdere antwoorden" scrolled the
+  page up. The history now appears above, and the message you were reading
+  stays where it was.
+
 ### Under the hood
 
 - The client address is the one the ZAD router appends to `X-Forwarded-For`,

@@ -49,3 +49,32 @@ export function centerInScrollport(anchor: HTMLElement, framesLeft = RETRY_FRAME
     if (anchor.isConnected) centerInScrollport(anchor, framesLeft - 1);
   });
 }
+
+/** How many frames a held position is re-asserted: web components inside the
+ *  new content upgrade and grow after the first paint. */
+const HOLD_FRAMES = 10;
+
+/**
+ * Keep the reading position while content lands above it: note where the
+ * element `find` returns sits now, and scroll by however far it has moved when
+ * the returned function runs, and again for the next few frames. `find` is
+ * called each time, so an element that was re-created under the same selector
+ * still counts.
+ */
+export function holdPosition(find: () => Element | null): () => void {
+  const top = find()?.getBoundingClientRect().top;
+  let frame = 0;
+  const restore = (framesLeft: number): void => {
+    const el = find();
+    if (top === undefined || !el) return;
+    const delta = el.getBoundingClientRect().top - top;
+    if (Math.abs(delta) >= 1) {
+      const scroller = scrollParent(el as HTMLElement);
+      if (scroller) scroller.scrollTop += delta;
+      else window.scrollBy(0, delta);
+    }
+    cancelAnimationFrame(frame);
+    if (framesLeft > 0) frame = requestAnimationFrame(() => restore(framesLeft - 1));
+  };
+  return () => restore(HOLD_FRAMES);
+}

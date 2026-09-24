@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { centerInScrollport, scrollParent } from './scrollport';
+import { centerInScrollport, holdPosition, scrollParent } from './scrollport';
 
 /** happy-dom has no layout, so scrollHeight/clientHeight are defined by hand. */
 function box(
@@ -128,5 +128,58 @@ describe('centerInScrollport', () => {
     // A second pass would add the same 600 again, because the stubbed rects do
     // not move with the scroll.
     expect(port.scrollTop).toBe(600);
+  });
+});
+
+describe('holdPosition', () => {
+  /** An element whose box moves with the scrollport, as in a browser. */
+  function scrolled(port: HTMLElement, layoutTop: () => number): HTMLElement {
+    const el = box('li');
+    el.getBoundingClientRect = () => ({ top: layoutTop() - port.scrollTop, height: 0 }) as DOMRect;
+    return el;
+  }
+
+  it('scrolls the scrollport by as far as the element was pushed down', () => {
+    const port = box('div', { overflowY: 'auto', scrollHeight: 2000, clientHeight: 700 });
+    let top = 300;
+    const anchor = scrolled(port, () => top);
+    port.append(anchor);
+    document.body.append(port);
+
+    const restore = holdPosition(() => anchor);
+    top = 750;
+    restore();
+
+    expect(port.scrollTop).toBe(450);
+  });
+
+  it('measures the element find returns now, not the one it returned first', () => {
+    const port = box('div', { overflowY: 'auto', scrollHeight: 2000, clientHeight: 700 });
+    let anchor = scrolled(port, () => 300);
+    port.append(anchor);
+    document.body.append(port);
+
+    const restore = holdPosition(() => anchor);
+    anchor = scrolled(port, () => 500);
+    port.replaceChildren(anchor);
+    restore();
+
+    expect(port.scrollTop).toBe(200);
+  });
+
+  it('keeps holding while the content above goes on growing', async () => {
+    const port = box('div', { overflowY: 'auto', scrollHeight: 2000, clientHeight: 700 });
+    let top = 300;
+    const anchor = scrolled(port, () => top);
+    port.append(anchor);
+    document.body.append(port);
+
+    const restore = holdPosition(() => anchor);
+    top = 500;
+    restore();
+    top = 560;
+    await frame();
+
+    expect(port.scrollTop).toBe(260);
   });
 });

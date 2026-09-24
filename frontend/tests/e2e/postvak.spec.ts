@@ -323,6 +323,90 @@ test('a row opens at its first unread message, and pages back on request', async
   await expect(page.getByRole('button', { name: /eerdere berichten/ })).toHaveCount(0);
 });
 
+/** Where the element sits in the viewport. */
+const viewportTop = (page: Page, id: string) =>
+  page.locator(`li[data-post-id="${id}"]`).evaluate((el) => el.getBoundingClientRect().top);
+
+test('earlier messages appear above the reader, who stays where they were', async ({ page }) => {
+  await stubAccounts(page);
+  // Unread below the reader too, or the page has no room to scroll back to them.
+  const unread = Array.from({ length: 10 }, (_, i) => message(`u${i}`, 20 - i));
+  await stubUnread(page, [row({ unread_count: unread.length })]);
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) => {
+    const before = Number(new URL(route.request().url()).searchParams.get('limit_before'));
+    const history = Array.from({ length: before }, (_, i) => message(`h${i}`, 90 - i));
+    return route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: unread.length,
+        unread_post_ids: unread.map((m) => m.post_id),
+        messages: [...history, ...unread],
+        has_earlier: before < 20,
+        current_user: currentUser(),
+      },
+    });
+  });
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  await expect(page.getByText('bericht u0')).toBeVisible();
+  const top = await viewportTop(page, 'u0');
+
+  await page.getByRole('button', { name: 'Toon eerdere berichten' }).click();
+  await expect(page.locator('li[data-post-id]')).toHaveCount(30);
+
+  await expect.poll(async () => Math.abs((await viewportTop(page, 'u0')) - top)).toBeLessThan(2);
+  await expect(page.locator('li[data-post-id="h0"]')).not.toBeInViewport();
+});
+
+test('earlier replies open above the unread one, which stays where it was', async ({ page }) => {
+  await stubAccounts(page);
+  const later = Array.from({ length: 10 }, (_, i) => message(`p${i}`, 9 - i));
+  await stubUnread(page, [row({ unread_count: 11, threads: [{ id: 'root-1' }] })]);
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: later.length,
+        unread_post_ids: later.map((m) => m.post_id),
+        messages: later,
+        current_user: currentUser(),
+      },
+    }),
+  );
+  const earlier = Array.from({ length: 15 }, (_, i) =>
+    message(`e${i}`, 80 - i, { is_root: false }),
+  );
+  await page.route('**/api/mm/unread/threads/root-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        thread_id: 'root-1',
+        channel_id: 'ch-1',
+        unread_post_ids: ['r1'],
+        messages: [
+          message('root-1', 90, { is_root: true }),
+          ...earlier,
+          message('r1', 10, { is_root: false }),
+        ],
+        current_user: currentUser(),
+      },
+    }),
+  );
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  await expect(page.getByText('bericht r1')).toBeVisible();
+  const top = await viewportTop(page, 'r1');
+
+  await page.getByRole('button', { name: 'Toon 15 eerdere antwoorden' }).click();
+  await expect(page.locator('li[data-post-id="e0"]')).toBeAttached();
+
+  await expect.poll(async () => Math.abs((await viewportTop(page, 'r1')) - top)).toBeLessThan(2);
+  await expect(page.locator('li[data-post-id="root-1"]')).not.toBeInViewport();
+});
+
 test('expanding a row fetches its messages', async ({ page }) => {
   await stubAccounts(page);
   await stubUnread(page, [row()]);
