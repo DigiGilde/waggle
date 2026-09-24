@@ -31,6 +31,10 @@ export default [
       // on purpose to keep it out.
       'vue/singleline-html-element-content-newline': 'off',
       'vue/multiline-html-element-content-newline': 'off',
+      // Props are type-declared: `foo?: T` already says "may be undefined", and
+      // Vue leaves an absent prop undefined. The rule only accepts an explicit
+      // `foo: undefined` (noise) or a real value (a behaviour change).
+      'vue/require-default-prop': 'off',
       // renderSafeMarkdown() ends in DOMPurify; anything else still warns.
       'vue/no-v-html': ['warn', { ignorePattern: '^renderSafeMarkdown\\(.*\\)$' }],
       // <nldd-*> are Lit web-components; their children use the native
