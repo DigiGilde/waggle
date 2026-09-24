@@ -13,6 +13,9 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - Fixed: "Toon eerdere berichten" and "Toon N eerdere antwoorden" scrolled the
   page up. The history now appears above, and the message you were reading
   stays where it was.
+- "Tot hier gelezen" shows it is busy until the row has been updated, instead
+  of giving no response at all. A row that is read to the end hands focus to
+  the next one.
 
 ### Under the hood
 

@@ -603,6 +603,55 @@ describe('UnreadMessageList', () => {
     expect(vars.accountId).toBe('a1');
   });
 
+  it('shows the button busy until the write has landed, and takes no second click', async () => {
+    mockChannel(channelData());
+    let finish: () => void = () => {};
+    markChannel.mockReturnValueOnce(new Promise<null>((resolve) => (finish = () => resolve(null))));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+    await scrollPast('p2');
+
+    const button = wrapper.find('[data-testid="done-here"]');
+    await button.trigger('click');
+    await flushPromises();
+    expect(button.attributes('loading')).toBe('true');
+
+    await button.trigger('click');
+    await flushPromises();
+    expect(markChannel).toHaveBeenCalledTimes(1);
+
+    finish();
+    await flushPromises();
+    expect(button.attributes('loading')).toBeUndefined();
+  });
+
+  it('hands focus to the next row when this one is read to the end and leaves', async () => {
+    // An earlier test can leave focus on an element of its own.
+    (document.activeElement as HTMLElement | null)?.blur();
+    mockChannel(channelData());
+    const list = document.createElement('ul');
+    const own = document.createElement('li');
+    own.setAttribute('data-card-id', 'r1');
+    const next = document.createElement('li');
+    next.setAttribute('data-card-id', 'r2');
+    next.tabIndex = 0;
+    list.append(own, next);
+    document.body.append(list);
+    // The refetch that follows the write is what drops the row from the page.
+    markChannel.mockImplementationOnce(async () => {
+      own.remove();
+      return null;
+    });
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() }, attachTo: own });
+    await scrollPast('p2');
+
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+
+    expect(document.activeElement).toBe(next);
+    wrapper.unmount();
+    list.remove();
+  });
+
   // The hard part of one row per channel: one button, several ledgers. Each
   // cursor is bounded by the last item seen in ITS OWN ledger. Bound one by
   // another and a reply leaves the Postvak without ever being marked read in

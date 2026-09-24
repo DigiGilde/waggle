@@ -36,6 +36,7 @@ import {
   useUnreadThreadPosts,
   type PostvakRowData,
 } from '../../api/unread';
+import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
 import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useSeenMessages } from '../../composables/useSeenMessages';
 import { useAccounts } from '../../api/hooks';
@@ -321,6 +322,27 @@ async function markSeenRead(): Promise<void> {
   for (const t of current.threads) writes.push(threadWrite(t.threadId, t.timestampMs));
 
   await runWrites(writes);
+}
+
+/** Busy until the refetch has landed: the row changing is the confirmation. */
+const marking = ref(false);
+
+async function onDone(e: Event): Promise<void> {
+  if (marking.value) return;
+  const rowEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('li[data-card-id]');
+  const neighbour = rowEl?.nextElementSibling ?? rowEl?.previousElementSibling ?? null;
+  marking.value = true;
+  try {
+    await markSeenRead();
+  } finally {
+    marking.value = false;
+  }
+  // A row read to the end leaves the Postvak and drops focus on <body>.
+  const active = document.activeElement;
+  const lost = !active || active === document.body || !active.isConnected;
+  if (rowEl && !rowEl.isConnected && lost && neighbour instanceof HTMLElement && neighbour.isConnected) {
+    (getFocusableWithin(neighbour)[0] ?? neighbour).focus();
+  }
 }
 
 function authorName(m: ThreadMessage): string {
@@ -667,9 +689,10 @@ const replyTarget = computed(() => {
             start-icon="check-mark"
             :text="doneLabel"
             :disabled="!plan.hasSeen || undefined"
+            :loading="marking || undefined"
             :data-nav-id="`${row.accountId}-${row.channel_id}-done`"
             data-testid="done-here"
-            @click="markSeenRead"
+            @click="onDone"
           />
         </Hint>
       </div>

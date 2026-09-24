@@ -267,10 +267,12 @@ export function useMarkChannelRead() {
         `/api/mm/unread/channels/${encodeURIComponent(v.channelId)}/read`,
         { account_id: v.accountId, post_id: v.postId },
       ),
-    onSuccess: (_data: ChannelReadResponse, v: MarkChannelReadVars) => {
-      client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) });
-      client.invalidateQueries({ queryKey: unreadQk.channelPosts(v.accountId, v.channelId) });
-    },
+    // Returned, so mutateAsync resolves once the row shows the new state.
+    onSuccess: (_data: ChannelReadResponse, v: MarkChannelReadVars) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
+        client.invalidateQueries({ queryKey: unreadQk.channelPosts(v.accountId, v.channelId) }),
+      ]),
   });
 }
 
@@ -290,10 +292,11 @@ export function useMarkChannelReadAll() {
         `/api/mm/unread/channels/${encodeURIComponent(v.channelId)}/read-all`,
         { account_id: v.accountId },
       ),
-    onSuccess: (_data: ChannelReadAllResponse, v: MarkChannelReadAllVars) => {
-      client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) });
-      client.invalidateQueries({ queryKey: unreadQk.channelPosts(v.accountId, v.channelId) });
-    },
+    onSuccess: (_data: ChannelReadAllResponse, v: MarkChannelReadAllVars) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
+        client.invalidateQueries({ queryKey: unreadQk.channelPosts(v.accountId, v.channelId) }),
+      ]),
   });
 }
 
@@ -306,10 +309,11 @@ export function useMarkThreadRead() {
         `/api/mm/unread/threads/${encodeURIComponent(v.threadId)}/read`,
         { account_id: v.accountId, channel_id: v.channelId, timestamp: v.timestamp },
       ),
-    onSuccess: (_data: ThreadReadResponse, v: MarkThreadReadVars) => {
-      client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) });
-      client.invalidateQueries({ queryKey: unreadQk.threadPosts(v.accountId, v.threadId) });
-    },
+    onSuccess: (_data: ThreadReadResponse, v: MarkThreadReadVars) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
+        client.invalidateQueries({ queryKey: unreadQk.threadPosts(v.accountId, v.threadId) }),
+      ]),
   });
 }
 
