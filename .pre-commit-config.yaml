@@ -71,14 +71,15 @@ repos:
       - id: gitleaks
 
   # eslint runs here rather than in the frontend-test job, so a lint error is
-  # caught before the commit instead of two CI minutes later. It fails on
-  # errors only; the warning backlog does not block. tsc stays manual to keep
-  # this fast - CI covers it through `npm run build`.
+  # caught before the commit instead of two CI minutes later. It fails on any
+  # error or warning (`--max-warnings 0` in the `lint` script of
+  # frontend/package.json). tsc stays manual to keep this fast - CI covers it
+  # through `npm run build`.
   - repo: local
     hooks:
       - id: eslint
         name: eslint
-        entry: bash -c 'cd frontend && npx eslint .'
+        entry: bash -c 'cd frontend && npm run lint'
         language: system
         files: ^frontend/(src|tests)/.*\.(ts|tsx|vue)$
         pass_filenames: false
