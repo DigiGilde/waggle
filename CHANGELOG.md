@@ -6,8 +6,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-<!-- release: hold -->
-
 ### Postvak & Meelezen
 
 - Fixed: "Toon eerdere berichten" and "Toon N eerdere antwoorden" scrolled the
