@@ -11,11 +11,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 ### Postvak & Meelezen
 
 - Fixed: "Toon eerdere berichten" and "Toon N eerdere antwoorden" scrolled the
-  page up. The history now appears above, and the message you were reading
-  stays where it was.
-- "Tot hier gelezen" shows it is busy until the row has been updated, instead
-  of giving no response at all. A row that is read to the end hands focus to
-  the next one.
+  page up; the message you were reading now stays where it was.
+- "Tot hier gelezen" shows it is busy until the row has updated, and a row
+  read to the end hands focus to the next one.
+- Fixed: "Tot hier gelezen" stayed disabled after a deleted message or below a
+  very long one.
+- Fixed: a muted channel with a mention opened empty.
 
 ### Under the hood
 

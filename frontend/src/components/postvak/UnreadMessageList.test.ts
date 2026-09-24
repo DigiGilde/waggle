@@ -842,6 +842,62 @@ describe('UnreadMessageList', () => {
     expect(markChannel.mock.calls[0]![0].postId).toBe('p4');
   });
 
+  // A deleted post keeps Mattermost's count up while no post past the cursor
+  // exists, so the window holds only read history and nothing can ever be seen.
+  function countOnlyChannel() {
+    return channelData({ unread_post_ids: [], unread_count: 1 });
+  }
+
+  it('clears a count with no unread post behind it, without waiting for a scroll', async () => {
+    const data = countOnlyChannel();
+    const refetch = vi.fn(async () => ({ isError: false, data: data.value }));
+    mockChannel(data, refetch);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow({ unread_count: 1 }) } });
+
+    const button = wrapper.find('[data-testid="done-here"]');
+    expect(button.attributes('disabled')).toBeUndefined();
+    await button.trigger('click');
+    await flushPromises();
+
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(markChannel).not.toHaveBeenCalled();
+    expect(markChannelReadAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the channel alone when the re-fetch turns up a real unread post', async () => {
+    const data = countOnlyChannel();
+    const refetch = vi.fn(async () => {
+      data.value = {
+        ...data.value,
+        messages: [...data.value.messages, message('p5', 0)],
+        unread_post_ids: ['p5'],
+      };
+      await nextTick();
+      return { isError: false, data: data.value };
+    });
+    mockChannel(data, refetch);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow({ unread_count: 1 }) } });
+
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+
+    expect(markChannelReadAll).not.toHaveBeenCalled();
+    expect(markChannel).not.toHaveBeenCalled();
+  });
+
+  it('does not clear a count-only channel on a failed re-fetch', async () => {
+    const data = countOnlyChannel();
+    const refetch = vi.fn(async () => ({ isError: true, data: data.value }));
+    mockChannel(data, refetch);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow({ unread_count: 1 }) } });
+
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+
+    expect(markChannelReadAll).not.toHaveBeenCalled();
+    expect(markChannel).not.toHaveBeenCalled();
+  });
+
   it('names the messages it leaves behind, without a dialog', async () => {
     mockChannel(channelData());
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });

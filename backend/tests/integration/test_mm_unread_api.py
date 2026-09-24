@@ -872,6 +872,31 @@ async def test_channel_posts_with_nothing_unread_never_asks_mattermost(
     assert not mm.called("get_unread_posts")
 
 
+async def test_channel_posts_opens_a_muted_channel_on_its_mention(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.memberships[0] = MMChannelMembership(
+        channel_id=C_OPEN,
+        msg_count=10,
+        msg_count_root=10,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=VIEWED_AT,
+        muted=True,
+    )
+
+    r = await logged_in_client.get(f"/api/mm/unread/channels/{C_OPEN}/posts?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    # Muted, so nothing counts as unread - but the listing shows the row for its
+    # mention, and an empty window would leave nothing to mark read.
+    assert body["unread_count"] == 0
+    assert body["unread_post_ids"] == [P_NEW]
+    assert mm.called("get_unread_posts")
+
+
 async def test_channel_posts_treats_a_membership_without_a_channel_as_read(
     logged_in_client, session, user_id, mm
 ):

@@ -202,6 +202,14 @@ const { observe, seen } = useSeenMessages();
 const plan = computed(() => planCursors(sources.value, seen.value));
 const unseenCount = computed(() => plan.value.unseenCount);
 
+/** Mattermost counts unread messages the window does not hold: a deleted post
+ *  keeps `total_msg_count` up until the channel is viewed. Nothing is left to
+ *  see, so the button must not wait for it. */
+const channelCountOnly = computed(() => {
+  const channel = channelPosts.data.value;
+  return !!channel && channel.unread_count > 0 && channel.unread_post_ids.length === 0;
+});
+
 // Only once something has been seen: with nothing seen the button does nothing
 // anyway, and the count would read as a warning about the click.
 const doneLabel = computed(() =>
@@ -285,10 +293,11 @@ async function runWrites(writes: CursorWrite[]): Promise<void> {
  *  so an unseen message stays unread wherever it sat. */
 async function markSeenRead(): Promise<void> {
   let current = plan.value;
-  if (!current.hasSeen) return;
+  if (!current.hasSeen && !channelCountOnly.value) return;
 
   let full = windowIsFull.value;
-  if (!current.channelPostId && current.channelAllSeen) {
+  let countOnly = false;
+  if (channelCountOnly.value || (!current.channelPostId && current.channelAllSeen)) {
     // Everything loaded in the channel was seen, so there is no post to bound
     // the write with. Look again before giving up: a message that arrived since
     // is exactly what this action protects. Residual window: a message arriving
@@ -300,6 +309,7 @@ async function markSeenRead(): Promise<void> {
     else {
       current = plan.value;
       full = windowIsFull.value;
+      countOnly = channelCountOnly.value;
     }
   }
 
@@ -317,6 +327,9 @@ async function markSeenRead(): Promise<void> {
     // last post. This is the re-verified everything-seen caller `read-all`
     // documents: unbounded, but only after the refetch above proved there is
     // nothing to swallow, and only on a window that reaches the channel's end.
+    writes.push(channelUnboundedWrite());
+  } else if (countOnly) {
+    // Same re-verification, with no unread post in the window at all.
     writes.push(channelUnboundedWrite());
   }
   for (const t of current.threads) writes.push(threadWrite(t.threadId, t.timestampMs));
@@ -688,7 +701,7 @@ const replyTarget = computed(() => {
             variant="secondary"
             start-icon="check-mark"
             :text="doneLabel"
-            :disabled="!plan.hasSeen || undefined"
+            :disabled="!(plan.hasSeen || channelCountOnly) || undefined"
             :loading="marking || undefined"
             :data-nav-id="`${row.accountId}-${row.channel_id}-done`"
             data-testid="done-here"

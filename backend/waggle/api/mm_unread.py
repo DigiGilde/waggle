@@ -457,7 +457,9 @@ async def mm_unread_channel_posts(
         messages: list[dict[str, Any]] = []
         users: dict[str, dict[str, Any]] = {}
         has_earlier = False
-        if unread:
+        # A muted channel counts zero unread but keeps its mentions, and the row
+        # the listing gives it has to open on the message that holds them.
+        if unread or mention_count(member, crt=crt):
             page = await client.get_unread_posts(
                 my_id,
                 channel_id,

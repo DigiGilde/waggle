@@ -10,8 +10,11 @@
 import { computed, onScopeDispose, ref, type ComputedRef } from 'vue';
 
 // A message taller than the viewport never reaches ratio 1, so the callback
-// needs intermediate steps to fire at all while it scrolls past.
-const THRESHOLDS = [0, 0.25, 0.5, 0.75, 1];
+// needs intermediate steps to fire at all while it scrolls past. Its ratio
+// peaks at viewport/height, and its bottom edge entering only reports when the
+// ratio crosses a step below that peak: quarter steps missed any message over
+// four viewports tall, which then never counted as seen.
+const THRESHOLDS = Array.from({ length: 101 }, (_, i) => i / 100);
 
 export interface SeenMessages {
   /** Vue ref callback: `el` is null when the row unmounts. */
