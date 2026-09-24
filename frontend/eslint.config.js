@@ -31,6 +31,8 @@ export default [
       // on purpose to keep it out.
       'vue/singleline-html-element-content-newline': 'off',
       'vue/multiline-html-element-content-newline': 'off',
+      // renderSafeMarkdown() ends in DOMPurify; anything else still warns.
+      'vue/no-v-html': ['warn', { ignorePattern: '^renderSafeMarkdown\\(.*\\)$' }],
       // <nldd-*> are Lit web-components; their children use the native
       // HTML5 `slot=` attribute, which Vue otherwise flags as deprecated.
       // ConfirmDialog renders its default slot straight into nldd-modal-dialog

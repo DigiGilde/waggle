@@ -213,12 +213,13 @@ const hasContext = computed(() =>
             :class="$style.author"
           >{{ author }}</span>
         </span>
-        <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
+        <!-- eslint-disable vue/no-v-html -- originalHtml is renderSafeMarkdown() output, which runs DOMPurify -->
         <div
           v-if="originalHtml"
           :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
           v-html="originalHtml"
         />
+        <!-- eslint-enable vue/no-v-html -->
         <AttachmentPreview
           :attachments="mmContent?.attachments"
           :account-id="card?.account_id"
@@ -230,12 +231,13 @@ const hasContext = computed(() =>
         >Open kaart</span>
       </button>
       <OwnContentBlock :label="ownContentLabel">
-        <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
+        <!-- eslint-disable vue/no-v-html -- replyHtml is renderSafeMarkdown() output, which runs DOMPurify -->
         <div
           v-if="replyHtml"
           :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
           v-html="replyHtml"
         />
+        <!-- eslint-enable vue/no-v-html -->
         <p
           v-else
           :class="$style.replyText"

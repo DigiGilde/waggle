@@ -206,12 +206,13 @@ function discardRow(r: DraftRow): void {
             :class="$style.author"
           >{{ r.author }}</span>
         </div>
-        <!-- v-html is safe: content from renderSafeMarkdown which runs DOMPurify -->
+        <!-- eslint-disable vue/no-v-html -- r.originalHtml is renderSafeMarkdown() output, which runs DOMPurify -->
         <div
           v-if="r.originalHtml"
           :class="$style.original"
           v-html="r.originalHtml"
         />
+        <!-- eslint-enable vue/no-v-html -->
         <OwnContentBlock :label="r.isNewMessage ? 'Bericht' : 'Antwoord'">
           <p
             v-if="r.draft.content.trim()"
