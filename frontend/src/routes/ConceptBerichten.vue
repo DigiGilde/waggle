@@ -11,7 +11,7 @@ import DiscardButton from '../components/composer/DiscardButton.vue';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import OwnContentBlock from '../components/overzicht/OwnContentBlock.vue';
 import PageShell from '../components/PageShell.vue';
-import { toastBus } from '../components/toast';
+import { notificationBus } from '../components/notifications';
 import TopNav from '../components/topnav/TopNav.vue';
 import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge';
 import { useSelectedCard } from '../composables/useSelectedCard';
@@ -144,7 +144,7 @@ function discardRow(r: DraftRow): void {
         ? deleteCardDraft.mutateAsync(r.draft.card_id)
         : deleteNewMessageDraft.mutateAsync(r.draft.id),
     onError: () => {
-      toastBus.add({
+      notificationBus.add({
         message: 'Weggooien mislukt. Probeer het opnieuw.',
         variant: 'critical',
       });

@@ -12,8 +12,8 @@ import {
   setShortcutsEnabled,
   SHORTCUTS,
 } from './shortcuts';
-import { _resetStatusToastForTests, showStatusToast } from './statusToast';
-import { _resetToastsForTests } from '../components/toast/useToast';
+import { _resetStatusNotificationForTests, showStatusNotification } from './statusNotification';
+import { _resetNotificationsForTests } from '../components/notifications/useNotifications';
 import { useComposer } from '../stores/composer';
 import { useSearchOverlay } from '../stores/searchOverlay';
 import { useShortcutHelp } from '../stores/shortcutHelp';
@@ -45,8 +45,8 @@ describe('createShortcutDispatcher', () => {
     useSearchOverlay().close();
     useShortcutHelp().close();
     document.body.replaceChildren();
-    _resetStatusToastForTests();
-    _resetToastsForTests();
+    _resetStatusNotificationForTests();
+    _resetNotificationsForTests();
     _resetCardActionBridgeForTests();
     vi.useRealTimers();
   });
@@ -232,13 +232,13 @@ describe('createShortcutDispatcher', () => {
 
   it('"z" runs the pending status undo and consumes the event', () => {
     const undo = vi.fn();
-    showStatusToast({ message: 'Voltooid', undo });
+    showStatusNotification({ message: 'Voltooid', undo });
     const ev = press('z');
     expect(undo).toHaveBeenCalledOnce();
     expect(ev.defaultPrevented).toBe(true);
   });
 
-  it('"z" with no toast up does not consume the event', () => {
+  it('"z" with no notification up does not consume the event', () => {
     const ev = press('z');
     expect(ev.defaultPrevented).toBe(false);
   });

@@ -22,7 +22,7 @@ import { useCreatePostvakReply, useCreatePostvakReplyScheduled } from '../../api
 import { unreadQk } from '../../api/unread';
 import { api } from '../../api/client';
 import { channelTargetFromContent, type ChannelTarget } from '../../lib/channelLabel';
-import { scheduleCleanupToast } from '../../lib/cleanupToast';
+import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
 import { useServerDraftSync } from '../../composables/useServerDraftSync';
 import type {
   Card,
@@ -225,7 +225,7 @@ export function cardReplyTarget(args: CardReplyTargetArgs): ReplyTarget {
           const card = args.card();
           if (!card || card.completed_at !== null) return;
           patchCard.mutate({ id: card.id, completed_at: new Date().toISOString() });
-          scheduleCleanupToast({
+          scheduleCleanupNotification({
             card,
             message: card.track === 'reading_list' ? 'Gelezen' : 'Voltooid',
             cancel: (id) => cancelCleanup.mutateAsync(id),

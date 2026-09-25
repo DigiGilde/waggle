@@ -11,8 +11,8 @@
 import { computed, ref } from 'vue';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
-import { scheduleCleanupToast } from '../../lib/cleanupToast';
-import { showStatusToast } from '../../lib/statusToast';
+import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
+import { showStatusNotification } from '../../lib/statusNotification';
 import { OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import type { Card } from '../../types/api';
 import BubbleMenuButton from './BubbleMenuButton.vue';
@@ -59,7 +59,7 @@ function performComplete() {
   const wasNotDone = !isCompleted.value;
   patch.mutate({ id: props.card.id, completed_at: new Date().toISOString() });
   if (wasNotDone && props.card.source === 'mattermost') {
-    scheduleCleanupToast({
+    scheduleCleanupNotification({
       card: props.card,
       message: isReadingList.value ? 'Gelezen' : 'Voltooid',
       cancel: (id) => cancelCleanup.mutateAsync(id),
@@ -118,7 +118,7 @@ function returnToTodo() {
 
 // ---------------------------------------------------------------------------
 // Keyboard shortcuts (CardDetailsModal's v/l/d/w/b keys). Each wraps the same
-// mutation as the matching button, plus a 5s undo toast. run* returns false -
+// mutation as the matching button, plus a 5s undo notification. run* returns false -
 // and does nothing - when that button would be disabled (same rule as
 // cardActionBridge). Deliberately no patch.isPending check: a key during an
 // in-flight mutation behaves like the fast double-click the buttons already
@@ -164,7 +164,7 @@ function runBacklog(): boolean {
   if (isReadingList.value || activeStage.value === 'backlog') return false;
   const before = snapshotStatus();
   setStage('backlog');
-  showStatusToast({
+  showStatusNotification({
     message: 'Naar backlog',
     undo: () => restoreStatus(before.id, {
       started_at: before.started_at,
@@ -183,7 +183,7 @@ function runDoeNu(): boolean {
     if (activeReadingStage.value === 'ongelezen') return false;
     const before = snapshotStatus();
     setReadingStage('ongelezen');
-    showStatusToast({
+    showStatusNotification({
       message: 'Naar nog te lezen',
       undo: () => restoreStatus(before.id, { completed_at: before.completed_at }),
     });
@@ -192,7 +192,7 @@ function runDoeNu(): boolean {
   if (activeStage.value === 'doe-nu') return false;
   const before = snapshotStatus();
   setStage('doe-nu');
-  showStatusToast({
+  showStatusNotification({
     message: 'Naar doe nu',
     undo: () => restoreStatus(before.id, {
       started_at: before.started_at,
@@ -214,7 +214,7 @@ function runSwitchTrack(): boolean {
   const toReadingList = !isReadingList.value;
   if (toReadingList) moveToReadingList();
   else returnToTodo();
-  showStatusToast({
+  showStatusNotification({
     message: toReadingList ? 'Naar leeslijst' : 'Naar Nog te doen',
     undo: () => patch.mutate({
       id: before.id, track: before.track, started_at: before.started_at, completed_at: before.completed_at,
@@ -241,7 +241,7 @@ function runOpenBubble(onConfirmed: () => void): boolean {
 }
 
 // Fires for both a mouse click and the 'b' keyboard flow; only the latter set
-// pendingBubbleBefore, so a plain mouse click shows no toast.
+// pendingBubbleBefore, so a plain mouse click shows no notification.
 function onBubbleConfirmed(iso: string | null) {
   const onConfirmed = pendingBubbleConfirm;
   const before = pendingBubbleBefore;
@@ -250,7 +250,7 @@ function onBubbleConfirmed(iso: string | null) {
   pendingBubbleBefore = undefined;
   pendingBubbleCardId = undefined;
   if (before !== undefined && cardId !== undefined) {
-    showStatusToast({
+    showStatusNotification({
       message: iso ? 'Bubble up ingepland' : (isReadingList.value ? 'Naar nog te lezen' : 'Naar backlog'),
       undo: () => restoreStatus(cardId, { bubble_up_at: before }),
     });

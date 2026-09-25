@@ -8,7 +8,7 @@
   footer that says who decides now.
 
   Every move takes the row off the page it is on, so each one answers with a
-  toast that names where it went and offers the inverse call as undo.
+  notification that names where it went and offers the inverse call as undo.
 -->
 <script setup lang="ts">
 import { computed, nextTick } from 'vue';
@@ -16,8 +16,8 @@ import { computed, nextTick } from 'vue';
 import { rowKey, useClearTriage, useSetTriage, type PostvakRowData } from '../../api/unread';
 import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
 import { menuItemValue } from '../../lib/nlddMenu';
-import { showStatusToast } from '../../lib/statusToast';
-import { toastBus } from '../toast';
+import { showStatusNotification } from '../../lib/statusNotification';
+import { notificationBus } from '../notifications';
 
 const props = defineProps<{ row: PostvakRowData }>();
 
@@ -39,7 +39,7 @@ function vars() {
 }
 
 function fail(what: string): void {
-  toastBus.add({ message: `${what} is mislukt.` });
+  notificationBus.add({ message: `${what} is mislukt.` });
 }
 
 /** Put the row back exactly as it stood: an override goes back as an override,
@@ -64,7 +64,7 @@ async function choose(to: 'top' | 'feed'): Promise<void> {
   // The row leaves this page, so the focus it holds leaves with it.
   await nextTick();
   focusAdjacentCard(key);
-  showStatusToast({
+  showStatusNotification({
     message: `${name.value} staat nu ${to === 'feed' ? 'in Meelezen' : 'op het Postvak'}.`,
     undo: () => restore(before),
   });
@@ -78,7 +78,7 @@ async function clear(): Promise<void> {
     fail('Terugzetten naar je zijbalk');
     return;
   }
-  showStatusToast({
+  showStatusNotification({
     message: `Je Mattermost-zijbalk bepaalt weer waar ${name.value} staat.`,
     undo: () => {
       void setTriage.mutateAsync({ ...vars(), priority }).catch(() => fail('Terugzetten'));

@@ -1,6 +1,6 @@
 // v/l/w/d/b act on the open card via CardActions' own exposed methods; z
-// undoes the last status toast. This suite mocks CardActions itself (its own
-// mutation/toast/bubble-confirm behavior is covered by CardActions.test.ts)
+// undoes the last status notification. This suite mocks CardActions itself (its own
+// mutation/notification/bubble-confirm behavior is covered by CardActions.test.ts)
 // so it can assert purely on the modal's orchestration: which method gets
 // called, whether the next card is computed before it runs, and whether the
 // result is "advance", "stay" or "close".
@@ -10,7 +10,7 @@ import { computed, defineComponent, h, ref } from 'vue';
 
 import type { Card, CardContent, MattermostSourceData } from '../../types/api';
 import { setShortcutsEnabled } from '../../lib/shortcuts';
-import { _resetStatusToastForTests, showStatusToast, undoLatest } from '../../lib/statusToast';
+import { _resetStatusNotificationForTests, showStatusNotification, undoLatest } from '../../lib/statusNotification';
 import { useCardKeyboardNav, type CardNavGroup } from '../../composables/useCardKeyboardNav';
 import { ONBOARDING_CARD_ID } from '../../lib/onboardingCard';
 
@@ -207,7 +207,7 @@ describe('CardDetailsModal status keys', () => {
     cardActionsResults.runDoeNu = true;
     cardActionsResults.runSwitchTrack = true;
     cardActionsResults.runOpenBubble = true;
-    _resetStatusToastForTests();
+    _resetStatusNotificationForTests();
   });
 
   it('v completes the card and advances to the next card in the pre-mutation group', async () => {
@@ -350,7 +350,7 @@ describe('CardDetailsModal status keys', () => {
     listWrapper.unmount();
   });
 
-  it('z undoes the last status toast from inside the open card', async () => {
+  it('z undoes the last status notification from inside the open card', async () => {
     const listWrapper = mount(ListHost, { attachTo: document.body });
     const wrapper = mount(CardDetailsModal, {
       props: { card: makeCard('card-2'), onClose: vi.fn() },
@@ -359,7 +359,7 @@ describe('CardDetailsModal status keys', () => {
     await Promise.resolve();
 
     const undo = vi.fn();
-    showStatusToast({ message: 'Naar backlog', undo });
+    showStatusNotification({ message: 'Naar backlog', undo });
 
     const ev = press('z');
     expect(undo).toHaveBeenCalledTimes(1);

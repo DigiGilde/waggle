@@ -30,7 +30,7 @@ export interface CardActionRunner {
    * button - see cardActionBridge's module doc. */
   switchTrack: () => boolean;
   /** 'r': opens the card's own detail modal with the cursor already in the
-   * reply field. Never mutates and never shows a toast - nothing has
+   * reply field. Never mutates and never shows a notification - nothing has
    * changed yet, only where the cursor is. */
   openForReply: () => boolean;
 }

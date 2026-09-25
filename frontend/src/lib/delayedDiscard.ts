@@ -6,12 +6,12 @@
  * bring the files with it. Delaying the request instead means an undo has
  * nothing to restore.
  */
-import { TOAST_DURATION_MS } from '../components/toast';
+import { NOTIFICATION_DURATION_MS } from '../components/notifications';
 
 import { createDelayedRunner } from './delayedAction';
 import { markDraftDiscarding, unmarkDraftDiscarding } from './pendingDrafts';
 
-export const DISCARD_UNDO_WINDOW_MS = TOAST_DURATION_MS;
+export const DISCARD_UNDO_WINDOW_MS = NOTIFICATION_DURATION_MS;
 
 /** One key space across surfaces, so the reply bar, the list row and the
  * composer all recognise the same pending discard. */
@@ -21,7 +21,7 @@ export function discardKeyFor(draft: { id: string; card_id: string | null }): st
 
 const runner = createDelayedRunner({
   windowMs: DISCARD_UNDO_WINDOW_MS,
-  toastIdPrefix: 'discard',
+  notificationIdPrefix: 'discard',
 });
 
 export interface DelayedDiscardArgs {
@@ -29,7 +29,7 @@ export interface DelayedDiscardArgs {
   fire: () => Promise<unknown>;
   onUndo?: () => void;
   onError?: (err: unknown) => void;
-  /** No toast. For the reply composer, where emptying the editor cleans up the
+  /** No notification. For the reply composer, where emptying the editor cleans up the
    * concept: the user is mid-edit and did not ask for a message. Writing
    * content back cancels the timer, which is the undo. */
   silent?: boolean;
@@ -62,7 +62,7 @@ export function scheduleDelayedDiscard({
   });
 }
 
-/** Take the discard back from somewhere other than the toast - typing in the
+/** Take the discard back from somewhere other than the notification - typing in the
  * composer again, for one. */
 export function cancelDelayedDiscard(key: string): boolean {
   const cancelled = runner.cancel(key);

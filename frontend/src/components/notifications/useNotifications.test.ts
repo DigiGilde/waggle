@@ -1,68 +1,68 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { _resetToastsForTests, TOAST_DURATION_MS, toastBus, useToastList } from './useToast';
+import { _resetNotificationsForTests, NOTIFICATION_DURATION_MS, notificationBus, useNotificationList } from './useNotifications';
 
 const notifications = () => Array.from(document.body.querySelectorAll('nldd-notification'));
 
-describe('toastBus', () => {
-  beforeEach(() => _resetToastsForTests());
-  afterEach(() => _resetToastsForTests());
+describe('notificationBus', () => {
+  beforeEach(() => _resetNotificationsForTests());
+  afterEach(() => _resetNotificationsForTests());
 
   it('raises an nldd-notification with the fixed duration', () => {
-    toastBus.add({ message: 'Hello' });
+    notificationBus.add({ message: 'Hello' });
     const [el] = notifications();
     expect(el.getAttribute('text')).toBe('Hello');
-    expect(el.getAttribute('duration')).toBe(String(TOAST_DURATION_MS));
+    expect(el.getAttribute('duration')).toBe(String(NOTIFICATION_DURATION_MS));
     expect(el.hasAttribute('variant')).toBe(false);
   });
 
   it('passes the variant through', () => {
-    toastBus.add({ message: 'Mislukt', variant: 'critical' });
+    notificationBus.add({ message: 'Mislukt', variant: 'critical' });
     expect(notifications()[0].getAttribute('variant')).toBe('critical');
   });
 
   it('adds in call order, so the newest ends up in front of the deck', () => {
-    toastBus.add({ message: 'oldest', id: 'a' });
-    toastBus.add({ message: 'middle', id: 'b' });
-    toastBus.add({ message: 'newest', id: 'c' });
+    notificationBus.add({ message: 'oldest', id: 'a' });
+    notificationBus.add({ message: 'middle', id: 'b' });
+    notificationBus.add({ message: 'newest', id: 'c' });
     expect(notifications().map((el) => el.getAttribute('text'))).toEqual(['oldest', 'middle', 'newest']);
   });
 
-  it('removes the notification when the toast is removed', () => {
-    const id = toastBus.add({ message: 'gone-soon' });
-    toastBus.remove(id);
+  it('takes the element down when the notification is removed', () => {
+    const id = notificationBus.add({ message: 'gone-soon' });
+    notificationBus.remove(id);
     expect(notifications()).toHaveLength(0);
-    expect(useToastList().value).toHaveLength(0);
+    expect(useNotificationList().value).toHaveLength(0);
   });
 
   it('clear takes every notification down', () => {
-    toastBus.add({ message: 'a' });
-    toastBus.add({ message: 'b' });
-    toastBus.clear();
+    notificationBus.add({ message: 'a' });
+    notificationBus.add({ message: 'b' });
+    notificationBus.clear();
     expect(notifications()).toHaveLength(0);
   });
 
-  it('removes the toast when the notification dismisses itself', () => {
-    toastBus.add({ message: 'x' });
+  it('drops the notification from the list when the element dismisses itself', () => {
+    notificationBus.add({ message: 'x' });
     notifications()[0].dispatchEvent(new CustomEvent('dismiss'));
-    expect(useToastList().value).toHaveLength(0);
+    expect(useNotificationList().value).toHaveLength(0);
     expect(notifications()).toHaveLength(0);
   });
 
-  it('replaces the notification when a toast reuses its id, keeping the id in the list', () => {
-    toastBus.add({ message: 'Naar doe nu', id: 'status-undo' });
+  it('raises a new element when a notification reuses its id, keeping the id in the list', () => {
+    notificationBus.add({ message: 'Naar doe nu', id: 'status-undo' });
     const first = notifications()[0];
-    toastBus.add({ message: 'Naar leeslijst', id: 'status-undo' });
+    notificationBus.add({ message: 'Naar leeslijst', id: 'status-undo' });
 
     const all = notifications();
     expect(all).toHaveLength(1);
     expect(all[0]).not.toBe(first);
     expect(all[0].getAttribute('text')).toBe('Naar leeslijst');
-    expect(useToastList().value.map((t) => t.id)).toEqual(['status-undo']);
+    expect(useNotificationList().value.map((t) => t.id)).toEqual(['status-undo']);
   });
 
-  it('runs the action and removes the toast when its button is clicked', () => {
+  it('runs the action and removes the notification when its button is clicked', () => {
     const onAction = vi.fn();
-    toastBus.add({ message: 'Voltooid', actionLabel: 'Ongedaan maken', onAction });
+    notificationBus.add({ message: 'Voltooid', actionLabel: 'Ongedaan maken', onAction });
     const button = notifications()[0].querySelector('nldd-button[slot="actions"]')!;
     expect(button.getAttribute('text')).toBe('Ongedaan maken');
     button.dispatchEvent(new Event('click'));
@@ -70,28 +70,28 @@ describe('toastBus', () => {
     expect(notifications()).toHaveLength(0);
   });
 
-  it('leaves a toast the action raised under the same id on screen', () => {
-    toastBus.add({
+  it('leaves a notification the action raised under the same id on screen', () => {
+    notificationBus.add({
       message: 'Voltooid',
       id: 'status-undo',
       actionLabel: 'Ongedaan maken',
-      onAction: () => toastBus.add({ message: 'Teruggezet', id: 'status-undo' }),
+      onAction: () => notificationBus.add({ message: 'Teruggezet', id: 'status-undo' }),
     });
     notifications()[0].querySelector('nldd-button')!.dispatchEvent(new Event('click'));
     expect(notifications().map((el) => el.getAttribute('text'))).toEqual(['Teruggezet']);
   });
 
-  it('gives a sticky toast no clock of its own', () => {
-    toastBus.add({ message: 'Voltooid', id: 'status-undo', sticky: true });
+  it('gives a sticky notification no clock of its own', () => {
+    notificationBus.add({ message: 'Voltooid', id: 'status-undo', sticky: true });
     expect(notifications()[0].getAttribute('duration')).toBe('0');
   });
 
-  it('rewrites a sticky toast in place instead of raising a new one', () => {
+  it('rewrites a sticky notification in place instead of raising a new one', () => {
     const first = vi.fn();
     const second = vi.fn();
-    toastBus.add({ message: 'Voltooid', id: 'status-undo', sticky: true, actionLabel: 'Ongedaan maken', onAction: first });
+    notificationBus.add({ message: 'Voltooid', id: 'status-undo', sticky: true, actionLabel: 'Ongedaan maken', onAction: first });
     const el = notifications()[0];
-    toastBus.add({ message: 'Naar leeslijst', id: 'status-undo', sticky: true, actionLabel: 'Ongedaan maken', onAction: second });
+    notificationBus.add({ message: 'Naar leeslijst', id: 'status-undo', sticky: true, actionLabel: 'Ongedaan maken', onAction: second });
 
     expect(notifications()).toEqual([el]);
     expect(el.getAttribute('text')).toBe('Naar leeslijst');
@@ -103,22 +103,22 @@ describe('toastBus', () => {
     expect(notifications()).toHaveLength(0);
   });
 
-  it('keeps a sticky toast its action rewrote in place', () => {
-    toastBus.add({
+  it('keeps a sticky notification its action rewrote in place', () => {
+    notificationBus.add({
       message: 'Voltooid',
       id: 'status-undo',
       sticky: true,
       actionLabel: 'Ongedaan maken',
-      onAction: () => toastBus.add({ message: 'Teruggezet', id: 'status-undo', sticky: true }),
+      onAction: () => notificationBus.add({ message: 'Teruggezet', id: 'status-undo', sticky: true }),
     });
     notifications()[0].querySelector('nldd-button')!.dispatchEvent(new Event('click'));
     expect(notifications().map((el) => el.getAttribute('text'))).toEqual(['Teruggezet']);
   });
 
   it('ignores a dismiss from a notification that was already replaced', () => {
-    toastBus.add({ message: 'old', id: 'x' });
+    notificationBus.add({ message: 'old', id: 'x' });
     const stale = notifications()[0];
-    toastBus.add({ message: 'new', id: 'x' });
+    notificationBus.add({ message: 'new', id: 'x' });
     stale.dispatchEvent(new CustomEvent('dismiss'));
     expect(notifications().map((el) => el.getAttribute('text'))).toEqual(['new']);
   });

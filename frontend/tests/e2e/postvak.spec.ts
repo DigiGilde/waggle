@@ -862,9 +862,9 @@ test('the row menu moves a channel to the other page, by keyboard, and says wher
   await expect(item).toHaveAttribute('aria-checked', 'false');
   await item.click();
 
-  // The row leaves the page it was on, and a toast says where it went rather
+  // The row leaves the page it was on, and a notification says where it went rather
   // than letting it vanish without a trace. Filtered: nldd-menu carries a live
-  // region of its own, so the role alone matches more than the toast.
+  // region of its own, so the role alone matches more than the notification.
   await expect(page.getByRole('status').filter({ hasText: 'Postvak' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^algemeen,/ })).toHaveCount(0);
   expect(triageCalls).toEqual([
@@ -932,8 +932,8 @@ test('the message menu puts a message on a list and says where it went', async (
     .press('Enter');
   await page.getByRole('menuitem', { name: 'Zet op doe nu' }).click();
 
-  const toast = page.getByRole('status').filter({ hasText: 'Doe nu' });
-  await expect(toast).toBeVisible();
+  const notification = page.getByRole('status').filter({ hasText: 'Doe nu' });
+  await expect(notification).toBeVisible();
   expect(promoted).toEqual({
     account_id: accountId,
     channel_id: 'ch-1',

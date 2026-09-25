@@ -7,8 +7,8 @@ import type { CardContentLookup } from '../../api/cardContent';
 import {
   _resetCardActionBridgeForTests, runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack,
 } from '../../lib/cardActionBridge';
-import { _resetStatusToastForTests, undoLatest } from '../../lib/statusToast';
-import { _resetToastsForTests, useToastList } from '../toast';
+import { _resetStatusNotificationForTests, undoLatest } from '../../lib/statusNotification';
+import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
 import { _resetReplyFocusForTests, consumeReplyFocus } from '../../stores/replyFocus';
 
@@ -437,8 +437,8 @@ describe('CardRow content states', () => {
 
     wrapper.unmount();
     _resetCardActionBridgeForTests();
-    _resetStatusToastForTests();
-    _resetToastsForTests();
+    _resetStatusNotificationForTests();
+    _resetNotificationsForTests();
     document.body.innerHTML = '';
   });
 
@@ -695,8 +695,8 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
 
   afterEach(() => {
     _resetCardActionBridgeForTests();
-    _resetStatusToastForTests();
-    _resetToastsForTests();
+    _resetStatusNotificationForTests();
+    _resetNotificationsForTests();
     _resetReplyFocusForTests();
     document.body.innerHTML = '';
   });
@@ -717,7 +717,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     return { wrapper, el };
   }
 
-  it('"v" runs the same mutation the Voltooi button runs, and shows the undo toast', async () => {
+  it('"v" runs the same mutation the Voltooi button runs, and shows the undo notification', async () => {
     const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });
     mountFocused(card, todoCardRowConfig);
 
@@ -727,8 +727,8 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     );
 
     await vi.waitFor(() => {
-      const toasts = useToastList().value;
-      expect(toasts.some((t) => t.message === 'Voltooid' && t.actionLabel === 'Ongedaan maken')).toBe(true);
+      const notifications = useNotificationList().value;
+      expect(notifications.some((t) => t.message === 'Voltooid' && t.actionLabel === 'Ongedaan maken')).toBe(true);
     });
   });
 
@@ -986,7 +986,7 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
   });
 });
 
-describe('CardRow keyboard action bridge - undo toast', () => {
+describe('CardRow keyboard action bridge - undo notification', () => {
   let patchMutate: ReturnType<typeof vi.fn>;
   let markViewedMutate: ReturnType<typeof vi.fn>;
 
@@ -1020,8 +1020,8 @@ describe('CardRow keyboard action bridge - undo toast', () => {
 
   afterEach(() => {
     _resetCardActionBridgeForTests();
-    _resetStatusToastForTests();
-    _resetToastsForTests();
+    _resetStatusNotificationForTests();
+    _resetNotificationsForTests();
     document.body.innerHTML = '';
   });
 
@@ -1041,16 +1041,16 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     return { wrapper, el };
   }
 
-  it('"d" to-doe-nu shows a "Naar doe nu" toast whose undo restores the prior stage', () => {
+  it('"d" to-doe-nu shows a "Naar doe nu" notification whose undo restores the prior stage', () => {
     const card = cardWithId('inbox-new', {
       started_at: null, viewed_at: null, completed_at: null, bubble_up_at: null,
     });
     mountFocused(card, todoCardRowConfig);
 
     expect(runAction('d')).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar doe nu', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar doe nu', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -1059,42 +1059,42 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     });
   });
 
-  it('"d" pop-bubble shows a "Naar nog te lezen" toast whose undo restores the bubble', () => {
+  it('"d" pop-bubble shows a "Naar nog te lezen" notification whose undo restores the bubble', () => {
     const card = cardWithId('rl-bubbled', { is_bubbled: true, completed_at: null, bubble_up_at: '2026-01-01T00:00:00Z' });
     mountFocused(card, readingListCardRowConfig);
 
     expect(runAction('d')).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-bubbled', bubble_up_at: '2026-01-01T00:00:00Z' });
   });
 
-  it('"d" toggle-read (read -> unread) shows a "Naar nog te lezen" toast whose undo restores completed_at', () => {
+  it('"d" toggle-read (read -> unread) shows a "Naar nog te lezen" notification whose undo restores completed_at', () => {
     const card = cardWithId('rl-read', { completed_at: '2026-04-27T00:00:00Z', is_bubbled: false });
     mountFocused(card, readingListCardRowConfig);
 
     expect(runAction('d')).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-read', completed_at: '2026-04-27T00:00:00Z' });
   });
 
-  it('"l" to-backlog-new shows a "Naar backlog" toast whose undo clears viewed_at back through the patch endpoint', () => {
+  it('"l" to-backlog-new shows a "Naar backlog" notification whose undo clears viewed_at back through the patch endpoint', () => {
     const card = cardWithId('inbox-new', { started_at: null, viewed_at: null, completed_at: null });
     mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
 
     expect(undoLatest()).toBe(true);
     // mark-viewed has no reverse endpoint; the undo goes through patch's
@@ -1102,16 +1102,16 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     expect(patchMutate).toHaveBeenCalledWith({ id: 'inbox-new', viewed_at: null });
   });
 
-  it('"l" to-backlog-other shows a "Naar backlog" toast whose undo restores the prior stage', () => {
+  it('"l" to-backlog-other shows a "Naar backlog" notification whose undo restores the prior stage', () => {
     const card = cardWithId('inbox-doe-nu', {
       started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
     mountFocused(card, todoCardRowConfig);
 
     expect(runAction('l')).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -1120,51 +1120,51 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     });
   });
 
-  it('"v" (complete) does not get a second toast on top of its own - the message stays "Voltooid"', async () => {
+  it('"v" (complete) does not get a second notification on top of its own - the message stays "Voltooid"', async () => {
     const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });
     mountFocused(card, todoCardRowConfig);
 
     expect(runAction('v')).toBe(true);
     await vi.waitFor(() => {
-      const toasts = useToastList().value;
-      expect(toasts).toHaveLength(1);
-      expect(toasts[0].message).toBe('Voltooid');
+      const notifications = useNotificationList().value;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].message).toBe('Voltooid');
     });
   });
 
-  it('"v" (toggle-read, unread -> read) does not get a second toast - the message stays "Markeer als gelezen"', async () => {
+  it('"v" (toggle-read, unread -> read) does not get a second notification - the message stays "Markeer als gelezen"', async () => {
     const card = cardWithId('rl-1', { completed_at: null, source: 'mattermost' });
     mountFocused(card, readingListCardRowConfig);
 
     expect(runAction('v')).toBe(true);
     await vi.waitFor(() => {
-      const toasts = useToastList().value;
-      expect(toasts).toHaveLength(1);
-      expect(toasts[0].message).toBe('Markeer als gelezen');
+      const notifications = useNotificationList().value;
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].message).toBe('Markeer als gelezen');
     });
   });
 
   // A reading-list card can be both bubbled and read at once: toggle-read's
   // show() is unconditional, so the button is offered even on a bubbled
   // card, and clicking it sets completed_at without touching bubble_up_at.
-  it('"b" shows no toast - the popover owns the interaction, nothing has changed yet', () => {
+  it('"b" shows no notification - the popover owns the interaction, nothing has changed yet', () => {
     const card = cardWithId('inbox-1', { completed_at: null });
     mountFocused(card, todoCardRowConfig);
 
     expect(runOpenBubblePopover()).toBe(true);
-    expect(useToastList().value).toHaveLength(0);
+    expect(useNotificationList().value).toHaveLength(0);
   });
 
-  it('"w" shows a "Naar leeslijst" toast whose undo restores track/started_at/completed_at', () => {
+  it('"w" shows a "Naar leeslijst" notification whose undo restores track/started_at/completed_at', () => {
     const card = cardWithId('inbox-1', {
       track: 'todo', started_at: '2026-04-27T00:00:00Z', completed_at: null,
     });
     mountFocused(card, todoCardRowConfig);
 
     expect(runSwitchTrack()).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar leeslijst', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar leeslijst', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -1173,16 +1173,16 @@ describe('CardRow keyboard action bridge - undo toast', () => {
     });
   });
 
-  it('"w" shows a "Naar Nog te doen" toast whose undo restores the reading-list track', () => {
+  it('"w" shows a "Naar Nog te doen" notification whose undo restores the reading-list track', () => {
     const card = cardWithId('rl-1', {
       track: 'reading_list', started_at: null, completed_at: '2026-04-27T00:00:00Z',
     });
     mountFocused(card, readingListCardRowConfig);
 
     expect(runSwitchTrack()).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar Nog te doen', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar Nog te doen', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -1199,8 +1199,8 @@ describe('CardRow keyboard action bridge - undo toast', () => {
 
     expect(runAction('d')).toBe(true);
     expect(patchMutate).toHaveBeenCalledWith({ id: 'rl-bubbled-read', bubble_up_at: null });
-    const toasts = useToastList().value;
-    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen' });
+    const notifications = useNotificationList().value;
+    expect(notifications[0]).toMatchObject({ message: 'Naar nog te lezen' });
   });
 });
 
@@ -1233,8 +1233,8 @@ describe('CardRow keyboard action bridge - focus advance', () => {
 
   afterEach(() => {
     _resetCardActionBridgeForTests();
-    _resetStatusToastForTests();
-    _resetToastsForTests();
+    _resetStatusNotificationForTests();
+    _resetNotificationsForTests();
     document.body.innerHTML = '';
   });
 

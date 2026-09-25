@@ -489,7 +489,7 @@ function cardPatched(page: Page, id: string) {
 
 const undoButton = (page: Page) => page.getByRole('button', { name: 'Ongedaan maken' });
 
-test('v completes the focused card, then z undoes it within the toast window', async ({ page }) => {
+test('v completes the focused card, then z undoes it within the notification window', async ({ page }) => {
   await login(page);
   const tag = `v-${test.info().workerIndex}`;
   // Two cards: completing the top one must move real DOM focus to the one
@@ -521,7 +521,7 @@ test('v completes the focused card, then z undoes it within the toast window', a
   await expect(undoButton(page)).toBeVisible();
 
   // Stay well inside the 5s undo window - no slow assertions between here and 'z'.
-  // 'v'/complete's undo goes through cancel-cleanup (cleanupToast.ts), not a
+  // 'v'/complete's undo goes through cancel-cleanup (cleanupNotification.ts), not a
   // plain PATCH - it cancels the scheduled Mattermost-unsave alongside
   // restoring completed_at.
   const undone = page.waitForResponse(

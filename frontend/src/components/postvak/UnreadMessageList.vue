@@ -58,7 +58,7 @@ import {
   type StreamSource,
 } from '../../lib/unreadStream';
 import type { ChannelType, ThreadMessage } from '../../types/api';
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 import ImageLightbox from '../cards/ImageLightbox.vue';
 import MentionProfilePopover from '../cards/MentionProfilePopover.vue';
 import Hint from '../hints/Hint.vue';
@@ -237,7 +237,7 @@ const markThreadRead = useMarkThreadRead();
 /** One cursor write. Written as a list so a partial failure can be reported
  *  per ledger instead of as one verdict. */
 interface CursorWrite {
-  /** What the toast names when this one fails. */
+  /** What the notification names when this one fails. */
   ledger: 'channel' | 'thread';
   run: () => Promise<unknown>;
 }
@@ -278,7 +278,7 @@ function threadWrite(threadId: string, timestamp: number): CursorWrite {
   };
 }
 
-/** Several writes, one click. Success needs no toast: the row itself shows
+/** Several writes, one click. Success needs no notification: the row itself shows
  *  what moved. A failure is said, per ledger. There is deliberately no undo. */
 async function runWrites(writes: CursorWrite[]): Promise<void> {
   const results = await Promise.allSettled(writes.map((w) => w.run()));
@@ -294,7 +294,7 @@ async function runWrites(writes: CursorWrite[]): Promise<void> {
   const parts: string[] = [];
   if (failChannel) parts.push('het kanaal');
   if (failThreads > 0) parts.push(threadWord(failThreads));
-  toastBus.add({ message: `Bijwerken van ${parts.join(' en ')} is mislukt.` });
+  notificationBus.add({ message: `Bijwerken van ${parts.join(' en ')} is mislukt.` });
 }
 
 /** The safe action. Every cursor bounded by what was seen in its own ledger,

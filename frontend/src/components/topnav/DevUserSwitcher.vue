@@ -138,8 +138,7 @@ function onMenuSelect(e: Event) {
 <style module>
 .wrap {
   /* Dev-only corner button: out of the header so it can never cover the
-     brand or menu on narrow screens. Shares the corner with the toast
-     stack (z-index 200); a toast briefly covering this button is fine. */
+     brand or menu on narrow screens. */
   position: fixed;
   right: var(--primitives-space-16);
   bottom: var(--primitives-space-16);

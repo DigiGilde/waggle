@@ -16,7 +16,7 @@ import { useAddReaction, useRemoveReaction } from '../../api/hooks';
 import { useAddPostvakReaction, useRemovePostvakReaction } from '../../api/unread';
 import { customEmojiImageUrl, emojiFromName } from '../../lib/emojiLookup';
 import { buildSelfReactor } from '../../lib/reactors';
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 import type { Reactor, ReactionGroup } from '../../types/api';
 import ReactorPopover from '../cards/ReactorPopover.vue';
 import EmojiPicker from './EmojiPicker.vue';
@@ -158,7 +158,7 @@ function handleToggle(emoji: string) {
   const onError = () => {
     apply(emoji, !willBeMine);
     announcement.value = `Reactie ${emoji} is mislukt`;
-    toastBus.add({ message: `Reageren met ${emoji} is mislukt.` });
+    notificationBus.add({ message: `Reageren met ${emoji} is mislukt.` });
   };
 
   const target = props.target;

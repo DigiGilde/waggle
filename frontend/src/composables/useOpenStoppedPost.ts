@@ -15,7 +15,7 @@ import { ref } from 'vue';
 
 import { useCreateNewMessageDraft, useDismissScheduled, useSaveDraft } from '../api/outgoingPosts';
 import { usePromotePost } from '../api/promote';
-import { toastBus } from '../components/toast';
+import { notificationBus } from '../components/notifications';
 import { useComposer } from '../stores/composer';
 import type { ScheduledPost } from '../types/api';
 
@@ -75,7 +75,7 @@ export function useOpenStoppedPost(openCard: (cardId: string) => void) {
       dismiss.mutate(post.id);
       openCard(cardId);
     } catch (err) {
-      toastBus.add({
+      notificationBus.add({
         message: (err as Error).message || 'Openen is mislukt. Probeer het opnieuw.',
         variant: 'critical',
       });

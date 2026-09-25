@@ -9,10 +9,10 @@ import {
 } from './delayedDiscard';
 import { scheduleDelayedSend, _resetDelayedSendForTests } from './delayedSend';
 import { isDraftDiscarding, _resetPendingDraftsForTests } from './pendingDrafts';
-import { toastBus, useToastList } from '../components/toast';
+import { notificationBus, useNotificationList } from '../components/notifications';
 
-function undoToastFor(key: string): (() => void) | undefined {
-  return useToastList().value.find((t) => t.id === `discard-${key}`)?.onAction;
+function undoNotificationFor(key: string): (() => void) | undefined {
+  return useNotificationList().value.find((t) => t.id === `discard-${key}`)?.onAction;
 }
 
 describe('delayedDiscard', () => {
@@ -20,7 +20,7 @@ describe('delayedDiscard', () => {
     vi.useFakeTimers();
     _resetDelayedDiscardForTests();
     _resetPendingDraftsForTests();
-    toastBus.clear();
+    notificationBus.clear();
   });
 
   afterEach(() => {
@@ -45,12 +45,12 @@ describe('delayedDiscard', () => {
     expect(isDraftDiscarding('card:c1')).toBe(false);
   });
 
-  it('undo from the toast cancels the delete and unmarks the draft', () => {
+  it('undo from the notification cancels the delete and unmarks the draft', () => {
     const fire = vi.fn().mockResolvedValue(undefined);
     const onUndo = vi.fn();
     scheduleDelayedDiscard({ key: 'card:c1', fire, onUndo });
 
-    undoToastFor('card:c1')?.();
+    undoNotificationFor('card:c1')?.();
     vi.advanceTimersByTime(DISCARD_UNDO_WINDOW_MS * 2);
 
     expect(fire).not.toHaveBeenCalled();
@@ -58,24 +58,24 @@ describe('delayedDiscard', () => {
     expect(isDraftDiscarding('card:c1')).toBe(false);
   });
 
-  it('takes its toast with it when cancelled, rather than leaving a dead undo button', () => {
+  it('takes its notification with it when cancelled, rather than leaving a dead undo button', () => {
     const fire = vi.fn().mockResolvedValue(undefined);
     scheduleDelayedDiscard({ key: 'card:c1', fire });
-    expect(undoToastFor('card:c1')).toBeDefined();
+    expect(undoNotificationFor('card:c1')).toBeDefined();
 
     cancelDelayedDiscard('card:c1');
 
     // Otherwise it keeps claiming "Concept weggegooid" while the user types on,
     // with an Ongedaan maken button that no longer does anything.
-    expect(undoToastFor('card:c1')).toBeUndefined();
+    expect(undoNotificationFor('card:c1')).toBeUndefined();
   });
 
-  it('does not stack two toasts under one id when the same concept is discarded twice', () => {
+  it('does not stack two notifications under one id when the same concept is discarded twice', () => {
     const fire = vi.fn().mockResolvedValue(undefined);
     scheduleDelayedDiscard({ key: 'card:c1', fire });
     scheduleDelayedDiscard({ key: 'card:c1', fire });
 
-    expect(useToastList().value.filter((t) => t.id === 'discard-card:c1')).toHaveLength(1);
+    expect(useNotificationList().value.filter((t) => t.id === 'discard-card:c1')).toHaveLength(1);
   });
 
   it('cancelDelayedDiscard stops a pending delete', () => {

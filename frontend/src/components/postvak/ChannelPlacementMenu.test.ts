@@ -7,10 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PostvakRowData } from '../../api/unread';
 
-const { setTriage, clearTriage, showStatusToast, focusAdjacentCard } = vi.hoisted(() => ({
+const { setTriage, clearTriage, showStatusNotification, focusAdjacentCard } = vi.hoisted(() => ({
   setTriage: vi.fn(),
   clearTriage: vi.fn(),
-  showStatusToast: vi.fn(),
+  showStatusNotification: vi.fn(),
   focusAdjacentCard: vi.fn(),
 }));
 
@@ -19,11 +19,11 @@ vi.mock('../../api/unread', async (importOriginal) => ({
   useSetTriage: () => ({ mutateAsync: setTriage }),
   useClearTriage: () => ({ mutateAsync: clearTriage }),
 }));
-vi.mock('../../lib/statusToast', () => ({ showStatusToast }));
+vi.mock('../../lib/statusNotification', () => ({ showStatusNotification }));
 vi.mock('../../composables/useCardKeyboardNav', () => ({ focusAdjacentCard }));
-vi.mock('../toast', () => ({ toastBus: { add: vi.fn() } }));
+vi.mock('../notifications', () => ({ notificationBus: { add: vi.fn() } }));
 
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 
 import ChannelPlacementMenu from './ChannelPlacementMenu.vue';
 
@@ -121,7 +121,7 @@ describe('ChannelPlacementMenu', () => {
     await flushPromises();
 
     expect(setTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1', priority: 'feed' });
-    expect(showStatusToast.mock.calls[0]![0].message).toContain('Meelezen');
+    expect(showStatusNotification.mock.calls[0]![0].message).toContain('Meelezen');
     // The row leaves the page with the focus it held.
     expect(focusAdjacentCard).toHaveBeenCalledWith('a1-c1');
   });
@@ -132,7 +132,7 @@ describe('ChannelPlacementMenu', () => {
     await flushPromises();
 
     expect(setTriage).not.toHaveBeenCalled();
-    expect(showStatusToast).not.toHaveBeenCalled();
+    expect(showStatusNotification).not.toHaveBeenCalled();
   });
 
   it('undoes a move by putting the placement back the way it stood', async () => {
@@ -143,7 +143,7 @@ describe('ChannelPlacementMenu', () => {
     await flushPromises();
     // Nothing of the user's was there before, so undo hands it back to the
     // sidebar rather than writing an override it never had.
-    showStatusToast.mock.calls[0]![0].undo();
+    showStatusNotification.mock.calls[0]![0].undo();
     expect(clearTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1' });
 
     vi.clearAllMocks();
@@ -153,7 +153,7 @@ describe('ChannelPlacementMenu', () => {
     });
     select(overruled, 'top');
     await flushPromises();
-    showStatusToast.mock.calls[0]![0].undo();
+    showStatusNotification.mock.calls[0]![0].undo();
     expect(setTriage).toHaveBeenLastCalledWith({
       accountId: 'a1',
       channelId: 'c1',
@@ -172,7 +172,7 @@ describe('ChannelPlacementMenu', () => {
     await flushPromises();
 
     await wrapper.setProps({ row: makeRow({ priority: 'feed', priority_source: 'channel_rule' }) });
-    showStatusToast.mock.calls[0]![0].undo();
+    showStatusNotification.mock.calls[0]![0].undo();
     await flushPromises();
 
     expect(clearTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1' });
@@ -187,9 +187,9 @@ describe('ChannelPlacementMenu', () => {
     await flushPromises();
 
     expect(clearTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1' });
-    expect(showStatusToast.mock.calls[0]![0].message).toContain('zijbalk');
+    expect(showStatusNotification.mock.calls[0]![0].message).toContain('zijbalk');
 
-    showStatusToast.mock.calls[0]![0].undo();
+    showStatusNotification.mock.calls[0]![0].undo();
     expect(setTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1', priority: 'feed' });
   });
 
@@ -199,8 +199,8 @@ describe('ChannelPlacementMenu', () => {
     select(wrapper, 'feed');
     await flushPromises();
 
-    expect(showStatusToast).not.toHaveBeenCalled();
-    expect(vi.mocked(toastBus.add).mock.calls[0]![0].message).toContain('mislukt');
+    expect(showStatusNotification).not.toHaveBeenCalled();
+    expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toContain('mislukt');
   });
 
   // The override consequence text states a real effect (the sidebar no longer

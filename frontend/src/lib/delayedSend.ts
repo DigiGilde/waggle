@@ -2,15 +2,15 @@
 // user can retract a misclick. The timer lives client-side - if the user closes
 // the tab during the window the send is lost, so this runner guards unload.
 
-import { TOAST_DURATION_MS } from '../components/toast';
+import { NOTIFICATION_DURATION_MS } from '../components/notifications';
 
 import { createDelayedRunner, type DelayedActionArgs } from './delayedAction';
 
-export const SEND_UNDO_WINDOW_MS = TOAST_DURATION_MS;
+export const SEND_UNDO_WINDOW_MS = NOTIFICATION_DURATION_MS;
 
 const runner = createDelayedRunner({
   windowMs: SEND_UNDO_WINDOW_MS,
-  toastIdPrefix: 'send',
+  notificationIdPrefix: 'send',
   guardUnload: true,
 });
 

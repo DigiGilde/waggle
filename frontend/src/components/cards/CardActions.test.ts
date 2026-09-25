@@ -3,8 +3,8 @@ import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import type { Card } from '../../types/api';
-import { _resetStatusToastForTests, undoLatest } from '../../lib/statusToast';
-import { _resetToastsForTests, useToastList } from '../toast';
+import { _resetStatusNotificationForTests, undoLatest } from '../../lib/statusNotification';
+import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 const patchMutate = vi.fn();
 
@@ -13,7 +13,7 @@ vi.mock('../../api/hooks', () => ({
   useCancelCleanup: () => ({ mutateAsync: vi.fn() }),
 }));
 
-vi.mock('../../lib/cleanupToast', () => ({ scheduleCleanupToast: vi.fn() }));
+vi.mock('../../lib/cleanupNotification', () => ({ scheduleCleanupNotification: vi.fn() }));
 
 const { bubbleOpen } = vi.hoisted(() => ({ bubbleOpen: vi.fn() }));
 vi.mock('./BubbleMenuButton.vue', () => ({
@@ -98,8 +98,8 @@ describe('CardActions channel-context toggle', () => {
 // The keyboard-facing exposed methods CardDetailsModal calls for v/l/d/w/b.
 // Each wraps the same mutation as the matching button (setStage/
 // setReadingStage/moveToReadingList/returnToTodo) - these tests exercise
-// the added undo toast and the guard that mirrors the button's own disabled
-// state, using the real statusToast/toast modules (like CardRow.test.ts)
+// the added undo notification and the guard that mirrors the button's own disabled
+// state, using the real statusNotification/notification modules (like CardRow.test.ts)
 // rather than a mock, so undoLatest is exercised for real.
 describe('CardActions keyboard shortcuts', () => {
   beforeEach(() => {
@@ -107,8 +107,8 @@ describe('CardActions keyboard shortcuts', () => {
   });
 
   afterEach(() => {
-    _resetStatusToastForTests();
-    _resetToastsForTests();
+    _resetStatusNotificationForTests();
+    _resetNotificationsForTests();
   });
 
   it('runComplete completes a todo card without calling onCompleted', () => {
@@ -127,14 +127,14 @@ describe('CardActions keyboard shortcuts', () => {
     expect(onCompleted).not.toHaveBeenCalled();
   });
 
-  it('runBacklog shows a "Naar backlog" toast whose undo restores the prior stage', () => {
+  it('runBacklog shows a "Naar backlog" notification whose undo restores the prior stage', () => {
     const card = mkCard({ started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z' });
     const { w } = mountActions(card);
     const ok = (w.vm as unknown as { runBacklog: () => boolean }).runBacklog();
     expect(ok).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts).toHaveLength(1);
-    expect(toasts[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications).toHaveLength(1);
+    expect(notifications[0]).toMatchObject({ message: 'Naar backlog', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -148,15 +148,15 @@ describe('CardActions keyboard shortcuts', () => {
     const ok = (w.vm as unknown as { runBacklog: () => boolean }).runBacklog();
     expect(ok).toBe(false);
     expect(patchMutate).not.toHaveBeenCalled();
-    expect(useToastList().value).toHaveLength(0);
+    expect(useNotificationList().value).toHaveLength(0);
   });
 
-  it('runDoeNu shows a "Naar doe nu" toast whose undo restores the prior stage', () => {
+  it('runDoeNu shows a "Naar doe nu" notification whose undo restores the prior stage', () => {
     const { w } = mountActions(mkCard({ viewed_at: null }));
     const ok = (w.vm as unknown as { runDoeNu: () => boolean }).runDoeNu();
     expect(ok).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts[0]).toMatchObject({ message: 'Naar doe nu', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications[0]).toMatchObject({ message: 'Naar doe nu', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -169,8 +169,8 @@ describe('CardActions keyboard shortcuts', () => {
     const { w } = mountActions(mkCard({ track: 'reading_list', completed_at: '2026-04-27T00:00:00Z' }));
     const ok = (w.vm as unknown as { runDoeNu: () => boolean }).runDoeNu();
     expect(ok).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications[0]).toMatchObject({ message: 'Naar nog te lezen', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -184,13 +184,13 @@ describe('CardActions keyboard shortcuts', () => {
     expect(patchMutate).not.toHaveBeenCalled();
   });
 
-  it('runSwitchTrack (todo -> reading list) shows a "Naar leeslijst" toast whose undo restores track/started_at/completed_at', () => {
+  it('runSwitchTrack (todo -> reading list) shows a "Naar leeslijst" notification whose undo restores track/started_at/completed_at', () => {
     const card = mkCard({ started_at: '2026-04-27T00:00:00Z' });
     const { w } = mountActions(card);
     const ok = (w.vm as unknown as { runSwitchTrack: () => boolean }).runSwitchTrack();
     expect(ok).toBe(true);
-    const toasts = useToastList().value;
-    expect(toasts[0]).toMatchObject({ message: 'Naar leeslijst', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications[0]).toMatchObject({ message: 'Naar leeslijst', actionLabel: 'Ongedaan maken' });
 
     patchMutate.mockClear();
     expect(undoLatest()).toBe(true);
@@ -199,14 +199,14 @@ describe('CardActions keyboard shortcuts', () => {
     });
   });
 
-  it('runSwitchTrack (reading list -> todo) shows a "Naar Nog te doen" toast', () => {
+  it('runSwitchTrack (reading list -> todo) shows a "Naar Nog te doen" notification', () => {
     const { w } = mountActions(mkCard({ track: 'reading_list' }));
     const ok = (w.vm as unknown as { runSwitchTrack: () => boolean }).runSwitchTrack();
     expect(ok).toBe(true);
-    expect(useToastList().value[0]).toMatchObject({ message: 'Naar Nog te doen' });
+    expect(useNotificationList().value[0]).toMatchObject({ message: 'Naar Nog te doen' });
   });
 
-  it('runOpenBubble opens the popover and the confirm callback fires (with an undo toast) once a time is selected', async () => {
+  it('runOpenBubble opens the popover and the confirm callback fires (with an undo notification) once a time is selected', async () => {
     const { w } = mountActions(mkCard());
     const onConfirmed = vi.fn();
     const ok = (w.vm as unknown as { runOpenBubble: (cb: () => void) => boolean }).runOpenBubble(onConfirmed);
@@ -217,8 +217,8 @@ describe('CardActions keyboard shortcuts', () => {
     await w.findComponent({ name: 'BubbleMenuButton' }).vm.$emit('confirmed', '2026-05-01T08:00:00Z');
 
     expect(onConfirmed).toHaveBeenCalledTimes(1);
-    const toasts = useToastList().value;
-    expect(toasts[0]).toMatchObject({ message: 'Bubble up ingepland', actionLabel: 'Ongedaan maken' });
+    const notifications = useNotificationList().value;
+    expect(notifications[0]).toMatchObject({ message: 'Bubble up ingepland', actionLabel: 'Ongedaan maken' });
   });
 
   // CardActions is not keyed on card.id (CardDetailsModal reuses it across a
@@ -270,7 +270,7 @@ describe('CardActions keyboard shortcuts', () => {
     expect(patchMutate).toHaveBeenCalledWith({ id: 'a', bubble_up_at: null });
   });
 
-  it('runOpenBubble does not call the confirm callback, and shows no toast, when the popover is cancelled', async () => {
+  it('runOpenBubble does not call the confirm callback, and shows no notification, when the popover is cancelled', async () => {
     const { w } = mountActions(mkCard());
     const onConfirmed = vi.fn();
     (w.vm as unknown as { runOpenBubble: (cb: () => void) => boolean }).runOpenBubble(onConfirmed);
@@ -278,12 +278,12 @@ describe('CardActions keyboard shortcuts', () => {
     await w.findComponent({ name: 'BubbleMenuButton' }).vm.$emit('cancelled');
 
     expect(onConfirmed).not.toHaveBeenCalled();
-    expect(useToastList().value).toHaveLength(0);
+    expect(useNotificationList().value).toHaveLength(0);
   });
 
-  it('a plain (non-keyboard) confirm on BubbleMenuButton shows no toast', async () => {
+  it('a plain (non-keyboard) confirm on BubbleMenuButton shows no notification', async () => {
     const { w } = mountActions(mkCard());
     await w.findComponent({ name: 'BubbleMenuButton' }).vm.$emit('confirmed', '2026-05-01T08:00:00Z');
-    expect(useToastList().value).toHaveLength(0);
+    expect(useNotificationList().value).toHaveLength(0);
   });
 });

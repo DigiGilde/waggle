@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DISCARD_UNDO_WINDOW_MS, discardKeyFor } from '../lib/delayedDiscard';
 import { _resetPendingDraftsForTests } from '../lib/pendingDrafts';
-import { toastBus, useToastList } from '../components/toast';
+import { notificationBus, useNotificationList } from '../components/notifications';
 import { useComposer } from '../stores/composer';
 import type { Card, CardContent, Draft } from '../types/api';
 
@@ -108,7 +108,7 @@ describe('ConceptBerichten discard', () => {
   beforeEach(() => {
     vi.useFakeTimers();
     _resetPendingDraftsForTests();
-    toastBus.clear();
+    notificationBus.clear();
     openCard.mockClear();
     deleteCardDraftMutateAsync.mockReset().mockResolvedValue(undefined);
     deleteNewMessageDraftMutateAsync.mockReset().mockResolvedValue(undefined);
@@ -184,8 +184,8 @@ describe('ConceptBerichten discard', () => {
     expect(wrapper.text()).not.toContain('Antwoord-tekst');
 
     const key = discardKeyFor(cardDraft);
-    const toast = useToastList().value.find((t) => t.id === `discard-${key}`);
-    toast?.onAction?.();
+    const notification = useNotificationList().value.find((t) => t.id === `discard-${key}`);
+    notification?.onAction?.();
     await wrapper.vm.$nextTick();
 
     expect(wrapper.text()).toContain('Antwoord-tekst');
@@ -248,7 +248,7 @@ function makeContent(overrides: Partial<CardContent> = {}): CardContent {
 describe('ConceptBerichten reply context', () => {
   beforeEach(() => {
     _resetPendingDraftsForTests();
-    toastBus.clear();
+    notificationBus.clear();
     CONTENT.clear();
     cardsData.value = { items: [makeCard()], total: 1, has_more: false };
     draftsData.value = { items: [cardDraft] };

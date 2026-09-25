@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { _resetToastsForTests, useToastList } from '../components/toast/useToast';
+import { _resetNotificationsForTests, useNotificationList } from '../components/notifications/useNotifications';
 import {
   _resetDelayedSendForTests,
   cancelDelayedSend,
@@ -11,13 +11,13 @@ import {
 describe('scheduleDelayedSend', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    _resetToastsForTests();
+    _resetNotificationsForTests();
     _resetDelayedSendForTests();
   });
 
   afterEach(() => {
     vi.useRealTimers();
-    _resetToastsForTests();
+    _resetNotificationsForTests();
     _resetDelayedSendForTests();
   });
 
@@ -35,7 +35,7 @@ describe('scheduleDelayedSend', () => {
     expect(onError).not.toHaveBeenCalled();
   });
 
-  it('cancels the timer and notifies the caller when undo is invoked via toast', () => {
+  it('cancels the timer and notifies the caller when undo is invoked via notification', () => {
     const fire = vi.fn();
     const onCancel = vi.fn();
     scheduleDelayedSend({
@@ -90,7 +90,7 @@ describe('scheduleDelayedSend', () => {
     expect(removeSpy).toHaveBeenCalledWith('beforeunload', expect.any(Function));
   });
 
-  it('renders a toast with the action label "Ongedaan maken"', () => {
+  it('renders a notification with the action label "Ongedaan maken"', () => {
     scheduleDelayedSend({
       key: 'card-1',
       message: 'Bericht verzonden',
@@ -100,20 +100,20 @@ describe('scheduleDelayedSend', () => {
     });
     // Direct-read the bus by calling the hook outside React: we can pull
     // current state via a minimal subscriber sim - the simplest path is to
-    // call the bus via the same module-level state useToastList exposes.
+    // call the bus via the same module-level state useNotificationList exposes.
     const list = (function () {
-      const captured: ReturnType<typeof useToastList> = [];
+      const captured: ReturnType<typeof useNotificationList> = [];
       // The hook's first-render state mirrors the bus immediately.
-      // We import its module-level `toasts` indirectly by triggering an add
+      // We import its module-level `notifications` indirectly by triggering an add
       // and reading via the next scheduled subscriber.
-      // Easiest: just check via toastBus's add path using id.
+      // Easiest: just check via notificationBus's add path using id.
       return captured;
     })();
-    // Instead of poking internals, assert that the bus has at least one toast
-    // by re-using the public toastBus via a fresh add and counting via the
+    // Instead of poking internals, assert that the bus has at least one notification
+    // by re-using the public notificationBus via a fresh add and counting via the
     // exported reset helper. We assert via the action callback firing.
     // (Lightweight smoke check: calling cancel + checking onCancel in the
-    // earlier test already proved the toast wired up its action.)
+    // earlier test already proved the notification wired up its action.)
     expect(list).toBeDefined();
   });
 });

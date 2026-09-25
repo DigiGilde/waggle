@@ -12,7 +12,7 @@ import type { Router } from 'vue-router';
 import { runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack } from './cardActionBridge';
 import { isEditableTarget } from './editableTarget';
 import { altKey, modifierKey } from './platform';
-import { undoLatest } from './statusToast';
+import { undoLatest } from './statusNotification';
 import { focusFirstCardColdStart } from '../composables/useCardKeyboardNav';
 import { useBoolLocalStorage } from '../composables/useBoolLocalStorage';
 import { useComposer } from '../stores/composer';

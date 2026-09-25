@@ -4,7 +4,7 @@
  * end, whatever else its kind offers to rework it first.
  */
 import { useRetryScheduled } from '../api/outgoingPosts';
-import { toastBus } from '../components/toast';
+import { notificationBus } from '../components/notifications';
 import type { ScheduledPost } from '../types/api';
 
 export function useResendPost() {
@@ -13,13 +13,13 @@ export function useResendPost() {
   function resend(post: ScheduledPost): void {
     retry.mutate(post.id, {
       onSuccess: () => {
-        toastBus.add({
+        notificationBus.add({
           message: 'Het bericht wordt opnieuw verzonden.',
           variant: 'success',
         });
       },
       onError: (err) => {
-        toastBus.add({
+        notificationBus.add({
           message: err.message || 'Opnieuw verzenden is mislukt. Probeer het nog eens.',
           variant: 'critical',
         });

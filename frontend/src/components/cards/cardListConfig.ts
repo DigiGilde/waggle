@@ -195,8 +195,8 @@ const todoQuickActions: CardRowQuickAction[] = [
     run: ({ card, patch, cancelCleanup }) => {
       patch.mutate({ id: card.id, completed_at: new Date().toISOString() });
       if (card.source === 'mattermost') {
-        import('../../lib/cleanupToast').then(({ scheduleCleanupToast }) => {
-          scheduleCleanupToast({
+        import('../../lib/cleanupNotification').then(({ scheduleCleanupNotification }) => {
+          scheduleCleanupNotification({
             card,
             message: 'Voltooid',
             cancel: (id) => cancelCleanup.mutateAsync(id),
@@ -233,8 +233,8 @@ const readingListQuickActions: CardRowQuickAction[] = [
         completed_at: buckets.isRead ? null : new Date().toISOString(),
       });
       if (wasUnread && card.source === 'mattermost') {
-        import('../../lib/cleanupToast').then(({ scheduleCleanupToast }) => {
-          scheduleCleanupToast({
+        import('../../lib/cleanupNotification').then(({ scheduleCleanupNotification }) => {
+          scheduleCleanupNotification({
             card,
             message: 'Markeer als gelezen',
             cancel: (id) => cancelCleanup.mutateAsync(id),

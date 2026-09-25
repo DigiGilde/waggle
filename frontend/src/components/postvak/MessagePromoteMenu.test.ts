@@ -5,13 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { promote } = vi.hoisted(() => ({ promote: vi.fn() }));
 
 vi.mock('../../api/promote', () => ({ usePromotePost: () => ({ mutateAsync: promote }) }));
-vi.mock('../toast', () => ({ toastBus: { add: vi.fn() } }));
+vi.mock('../notifications', () => ({ notificationBus: { add: vi.fn() } }));
 // The "Openen in Mattermost" item reads the desktop-app preference.
 vi.mock('../../api/hooks', () => ({
   useSettings: () => ({ data: ref({ open_links_in_desktop_app: false }) }),
 }));
 
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 
 import MessagePromoteMenu from './MessagePromoteMenu.vue';
 
@@ -32,7 +32,7 @@ function select(wrapper: ReturnType<typeof mount>, value: string): void {
 }
 
 function message(): string {
-  return vi.mocked(toastBus.add).mock.calls[0]![0].message;
+  return vi.mocked(notificationBus.add).mock.calls[0]![0].message;
 }
 
 // TimePresetPicker teleports its content into <body>, so the "Bubble up" path

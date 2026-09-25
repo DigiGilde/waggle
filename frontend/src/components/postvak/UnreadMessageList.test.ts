@@ -85,10 +85,10 @@ vi.mock('../composer/replyTarget', async (importOriginal) => {
   return { ...actual, postReplyTarget: vi.fn(actual.postReplyTarget) };
 });
 
-vi.mock('../../lib/statusToast', () => ({ showStatusToast: vi.fn(), STATUS_UNDO_WINDOW_MS: 5_000 }));
-vi.mock('../toast', () => ({ toastBus: { add: vi.fn() } }));
+vi.mock('../../lib/statusNotification', () => ({ showStatusNotification: vi.fn(), STATUS_UNDO_WINDOW_MS: 5_000 }));
+vi.mock('../notifications', () => ({ notificationBus: { add: vi.fn() } }));
 
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 import { _resetMentionCache } from '../../lib/mentionCache';
 
 import { postReplyTarget } from '../composer/replyTarget';
@@ -293,7 +293,7 @@ beforeEach(() => {
   removeReaction.mockReset();
   addCardReaction.mockReset();
   removeCardReaction.mockReset();
-  vi.mocked(toastBus.add).mockReset();
+  vi.mocked(notificationBus.add).mockReset();
   vi.mocked(postReplyTarget).mockClear();
   _resetMentionCache();
   useResolvedMentions.mockReset();
@@ -769,14 +769,14 @@ describe('UnreadMessageList', () => {
     await flushPromises();
 
     // The channel moved and is not mentioned; the threads did not.
-    expect(vi.mocked(toastBus.add)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(toastBus.add).mock.calls[0]![0].message).toBe(
+    expect(vi.mocked(notificationBus.add)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toBe(
       'Bijwerken van 2 draadjes is mislukt.',
     );
   });
 
   // Nothing to undo is offered: the row itself shows what moved.
-  it('shows no toast when every cursor moved', async () => {
+  it('shows no notification when every cursor moved', async () => {
     const row = interleavedRow();
     const wrapper = mount(UnreadMessageList, { props: { row } });
 
@@ -786,7 +786,7 @@ describe('UnreadMessageList', () => {
 
     expect(markChannel).toHaveBeenCalledTimes(1);
     expect(markThread).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(toastBus.add)).not.toHaveBeenCalled();
+    expect(vi.mocked(notificationBus.add)).not.toHaveBeenCalled();
   });
 
   it('says so when every cursor failed', async () => {
@@ -798,7 +798,7 @@ describe('UnreadMessageList', () => {
     await wrapper.find('[data-testid="done-here"]').trigger('click');
     await flushPromises();
 
-    expect(vi.mocked(toastBus.add).mock.calls[0]![0].message).toBe(
+    expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toBe(
       'Bijwerken van het kanaal is mislukt.',
     );
   });
@@ -1413,7 +1413,7 @@ describe('UnreadMessageList', () => {
     await nextTick();
 
     expect(wrapper.find('li[data-post-id="p2"] [aria-label="+1 1"]').exists()).toBe(false);
-    expect(vi.mocked(toastBus.add)).toHaveBeenCalled();
+    expect(vi.mocked(notificationBus.add)).toHaveBeenCalled();
   });
 
   it('toggles an existing reaction of mine back off through the same row', async () => {

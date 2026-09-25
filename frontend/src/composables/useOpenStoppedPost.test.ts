@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ScheduledPost } from '../types/api';
 
-const { saveDraft, promote, createDraft, dismiss, composerOpen, toastAdd } = vi.hoisted(() => ({
+const { saveDraft, promote, createDraft, dismiss, composerOpen, notificationAdd } = vi.hoisted(() => ({
   saveDraft: vi.fn(),
   promote: vi.fn(),
   createDraft: vi.fn(),
   dismiss: vi.fn(),
   composerOpen: vi.fn(),
-  toastAdd: vi.fn(),
+  notificationAdd: vi.fn(),
 }));
 
 vi.mock('../api/outgoingPosts', () => ({
@@ -18,7 +18,7 @@ vi.mock('../api/outgoingPosts', () => ({
 }));
 vi.mock('../api/promote', () => ({ usePromotePost: () => ({ mutateAsync: promote }) }));
 vi.mock('../stores/composer', () => ({ useComposer: () => ({ open: composerOpen }) }));
-vi.mock('../components/toast', () => ({ toastBus: { add: toastAdd } }));
+vi.mock('../components/notifications', () => ({ notificationBus: { add: notificationAdd } }));
 
 import { _resetOpenStoppedPostForTests, useOpenStoppedPost } from './useOpenStoppedPost';
 
@@ -114,7 +114,7 @@ describe('useOpenStoppedPost', () => {
     await useOpenStoppedPost(openCard).open(makePost({ root_id: 'root-1' }));
     expect(dismiss).not.toHaveBeenCalled();
     expect(openCard).not.toHaveBeenCalled();
-    expect(toastAdd).toHaveBeenCalledWith(expect.objectContaining({
+    expect(notificationAdd).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Dit kanaal is niet gevonden.',
       variant: 'critical',
     }));

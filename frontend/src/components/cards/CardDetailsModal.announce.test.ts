@@ -9,7 +9,7 @@ import { computed, defineComponent, h, ref } from 'vue';
 
 import type { Card, CardContent, MattermostSourceData } from '../../types/api';
 import { setShortcutsEnabled } from '../../lib/shortcuts';
-import { _resetStatusToastForTests } from '../../lib/statusToast';
+import { _resetStatusNotificationForTests } from '../../lib/statusNotification';
 import { useCardKeyboardNav, type CardNavGroup } from '../../composables/useCardKeyboardNav';
 
 vi.mock('../../api/hooks', () => ({
@@ -160,7 +160,7 @@ describe('CardDetailsModal step announcement', () => {
   afterEach(() => {
     setShortcutsEnabled(true);
     document.body.innerHTML = '';
-    _resetStatusToastForTests();
+    _resetStatusNotificationForTests();
   });
 
   function setup(card: Card) {

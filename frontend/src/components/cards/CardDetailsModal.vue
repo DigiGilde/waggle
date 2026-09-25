@@ -20,7 +20,7 @@ import { isEditableTarget } from '../../lib/editableTarget';
 import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmAvatarUrl, mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { shortcutsEnabled } from '../../lib/shortcuts';
-import { undoLatest } from '../../lib/statusToast';
+import { undoLatest } from '../../lib/statusNotification';
 import { consumeReplyFocus } from '../../stores/replyFocus';
 import { isNestedOverlayOpen } from '../../stores/overlayHost';
 import type { Card, OutgoingDestination } from '../../types/api';
@@ -52,7 +52,7 @@ const emit = defineEmits<{ tourClose: [reason: string]; step: [id: string] }>();
 
 // j/k step to the next/previous card in the section; v/l/w/d/b act on this
 // card via CardActions' own mutations (see its "Keyboard shortcuts" block);
-// z undoes the last status toast; r focuses the reply field. None of this
+// z undoes the last status notification; r focuses the reply field. None of this
 // goes through the shortcuts registry: the document dispatcher refuses while
 // an overlay is open (shortcuts.ts), so the modal owns these itself - same
 // guards minus that check. Arrows stay free for thread scrolling.

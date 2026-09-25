@@ -26,8 +26,8 @@ async function fireLast(): Promise<void> {
   await send.fire().catch(send.onError);
 }
 
-vi.mock('../toast', () => ({
-  toastBus: { add: vi.fn(), remove: vi.fn() },
+vi.mock('../notifications', () => ({
+  notificationBus: { add: vi.fn(), remove: vi.fn() },
 }));
 
 // The cleanup runs through the shared 10s delayed-discard window; capture it so
@@ -146,7 +146,7 @@ vi.mock('../../api/client', () => ({
 import { api } from '../../api/client';
 import { _resetPendingDraftsForTests, isDraftPending } from '../../lib/pendingDrafts';
 import { useComposer } from '../../stores/composer';
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 import ComposeOverlay from './ComposeOverlay.vue';
 
 const composerStore = useComposer();
@@ -286,7 +286,7 @@ describe('ComposeOverlay', () => {
     expect(isDraftPending('nmd-1')).toBe(false);
   });
 
-  it('a failed send keeps the concept and shows an error toast', async () => {
+  it('a failed send keeps the concept and shows an error notification', async () => {
     (api.post as Mock).mockImplementation((url: string, body: Record<string, unknown> = {}) =>
       url === '/api/messages'
         ? Promise.reject(new Error('boom'))
@@ -304,7 +304,7 @@ describe('ComposeOverlay', () => {
     expect(draftDeletes()).toEqual([]);
     expect(draftCreates().length).toBe(createsBefore);
     expect(isDraftPending('nmd-1')).toBe(false);
-    expect(toastBus.add).toHaveBeenCalledWith(
+    expect(notificationBus.add).toHaveBeenCalledWith(
       expect.objectContaining({ variant: 'critical', message: expect.stringMatching(/mislukt/i) }),
     );
   });
@@ -570,8 +570,8 @@ describe('ComposeOverlay', () => {
 
     expect(delayedDiscards.map((d) => d.key)).toEqual(['nm:nmd-1']);
     expect(delayedDiscards[0].silent).toBe(true);
-    // Silent: no toast, unlike the button on the Concepten page.
-    expect(vi.mocked(toastBus.add)).not.toHaveBeenCalled();
+    // Silent: no notification, unlike the button on the Concepten page.
+    expect(vi.mocked(notificationBus.add)).not.toHaveBeenCalled();
 
     await delayedDiscards[0].fire();
     expect(draftDeletes()).toContain('/api/new-message-draft/nmd-1');

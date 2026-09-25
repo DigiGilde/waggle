@@ -6,7 +6,7 @@
  * closed tab is a lost message, while a discard lost the same way just leaves
  * the concept in place. Only the first deserves a browser warning.
  */
-import { toastBus } from '../components/toast';
+import { notificationBus } from '../components/notifications';
 
 export interface DelayedActionArgs {
   key: string;
@@ -15,14 +15,14 @@ export interface DelayedActionArgs {
   onCancel: () => void;
   onError: (err: unknown) => void;
   /** Run the timer without announcing it. For an action the user did not ask
-   * for by name, where a toast would interrupt what they are actually doing. */
+   * for by name, where a notification would interrupt what they are actually doing. */
   silent?: boolean;
 }
 
 export interface DelayedRunnerOptions {
   windowMs: number;
-  /** Prefix for the toast id, so one action's toast cannot replace another's. */
-  toastIdPrefix: string;
+  /** Prefix for the notification id, so one action's notification cannot replace another's. */
+  notificationIdPrefix: string;
   actionLabel?: string;
   guardUnload?: boolean;
 }
@@ -37,7 +37,7 @@ export interface DelayedRunner {
 export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunner {
   const {
     windowMs,
-    toastIdPrefix,
+    notificationIdPrefix,
     actionLabel = 'Ongedaan maken',
     guardUnload = false,
   } = options;
@@ -69,9 +69,9 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     window.clearTimeout(entry.timeoutId);
     pending.delete(key);
     detachBeforeUnloadIfIdle();
-    // The toast outlives its own timer otherwise, still claiming the action
+    // The notification outlives its own timer otherwise, still claiming the action
     // happened and offering an undo button that would now do nothing.
-    toastBus.remove(`${toastIdPrefix}-${key}`);
+    notificationBus.remove(`${notificationIdPrefix}-${key}`);
     return true;
   }
 
@@ -83,7 +83,7 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     const timeoutId = window.setTimeout(() => {
       pending.delete(key);
       detachBeforeUnloadIfIdle();
-      toastBus.remove(`${toastIdPrefix}-${key}`);
+      notificationBus.remove(`${notificationIdPrefix}-${key}`);
       fire().catch(onError);
     }, windowMs);
 
@@ -91,8 +91,8 @@ export function createDelayedRunner(options: DelayedRunnerOptions): DelayedRunne
     ensureBeforeUnload();
 
     if (silent) return;
-    toastBus.add({
-      id: `${toastIdPrefix}-${key}`,
+    notificationBus.add({
+      id: `${notificationIdPrefix}-${key}`,
       message,
       actionLabel,
       onAction: () => {

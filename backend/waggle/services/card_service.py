@@ -14,7 +14,7 @@ from ..models.base import utcnow
 from ..models.card import CardCleanupStatus, CardSource, CardTrack
 
 # Window during which the user can undo the cleanup before the MM unsave is
-# actually fired. Keep this synced with the frontend toast duration.
+# actually fired. Keep this synced with the frontend notification duration.
 CLEANUP_UNDO_WINDOW_SECONDS = 10
 
 

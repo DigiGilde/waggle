@@ -48,7 +48,7 @@ import type {
   NewMessageDraft,
   Target,
 } from '../../types/api';
-import { toastBus } from '../toast';
+import { notificationBus } from '../notifications';
 import { COMPOSER_WORKSPACE_ROWS } from './composerCommands';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
@@ -538,19 +538,19 @@ function handleSend() {
         pendingPostId: ctx.attempt,
       });
       finishAttempt(ctx);
-      toastBus.add({ message: 'Bericht verzonden.', variant: 'success' });
+      notificationBus.add({ message: 'Bericht verzonden.', variant: 'success' });
     },
     onCancel: () => releaseAttempt(ctx),
     onError: () => {
       releaseAttempt(ctx);
-      toastBus.add({
+      notificationBus.add({
         message: 'Verzenden mislukt. Je concept staat onder Concepten; probeer het opnieuw.',
         variant: 'critical',
       });
     },
   });
 
-  // Optimistically close; the toast holds the undo window.
+  // Optimistically close; the notification holds the undo window.
   resetLocal();
   close();
 }
@@ -587,7 +587,7 @@ function handleSchedule(args: { iso: string }) {
         // Scheduling consumes the draft, like send does - otherwise it lingers
         // under Concepten next to the scheduled copy.
         finishAttempt(ctx);
-        toastBus.add({ message: 'Bericht ingepland.', variant: 'success' });
+        notificationBus.add({ message: 'Bericht ingepland.', variant: 'success' });
         if (gen === session) {
           resetLocal();
           close();
@@ -598,7 +598,7 @@ function handleSchedule(args: { iso: string }) {
         if (gen === session) {
           errorMsg.value = 'Inplannen mislukt. Probeer het opnieuw.';
         } else {
-          toastBus.add({
+          notificationBus.add({
             message: 'Inplannen mislukt. Het concept staat onder Concepten.',
             variant: 'critical',
           });

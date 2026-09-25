@@ -32,11 +32,11 @@ vi.mock('../../lib/delayedSend', () => ({
   SEND_UNDO_WINDOW_MS: 10_000,
 }));
 
-// The completion path leans on the real cleanup toast in CardActions; here it
+// The completion path leans on the real cleanup notification in CardActions; here it
 // is captured so "no cleanup was scheduled" is assertable.
-const scheduleCleanupToast = vi.fn();
-vi.mock('../../lib/cleanupToast', () => ({
-  scheduleCleanupToast: (args: unknown) => scheduleCleanupToast(args),
+const scheduleCleanupNotification = vi.fn();
+vi.mock('../../lib/cleanupNotification', () => ({
+  scheduleCleanupNotification: (args: unknown) => scheduleCleanupNotification(args),
 }));
 
 // The mention source MessageEditor hands the editor, captured so the wiring can
@@ -159,7 +159,7 @@ import {
   scheduleDelayedDiscard,
   _resetDelayedDiscardForTests,
 } from '../../lib/delayedDiscard';
-import { _resetToastsForTests, useToastList } from '../../components/toast/useToast';
+import { _resetNotificationsForTests, useNotificationList } from '../../components/notifications/useNotifications';
 
 // Every mount answers a card, built the way CardDetailsModal builds it.
 function cardTarget(
@@ -206,11 +206,11 @@ describe('ReplyComposer', () => {
     cancelScheduledMutate.mockReset();
     patchCardMutate.mockReset();
     cancelCleanupMutateAsync.mockReset();
-    scheduleCleanupToast.mockReset();
+    scheduleCleanupNotification.mockReset();
     delayedSendImpl = fireImmediately;
     _resetPendingDraftsForTests();
     _resetDelayedDiscardForTests();
-    _resetToastsForTests();
+    _resetNotificationsForTests();
     seededServerDraft = null;
     uploadImpl = async () => ({ ref: 'r-1', name: 'a', size: 1, mime: 'text/plain' });
   });
@@ -219,7 +219,7 @@ describe('ReplyComposer', () => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
     _resetDelayedDiscardForTests();
-    _resetToastsForTests();
+    _resetNotificationsForTests();
     setShortcutsEnabled(true);
   });
 
@@ -528,7 +528,7 @@ describe('ReplyComposer', () => {
     expect(editor.value).toBe('toch niet');
   });
 
-  it('emptying the reply cleans the concept up after the window, without a toast', async () => {
+  it('emptying the reply cleans the concept up after the window, without a notification', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
       props: { target: cardTarget('c-empty') },
@@ -544,7 +544,7 @@ describe('ReplyComposer', () => {
     await typeIntoEditor(wrapper, '');
 
     // Silent: the user is mid-edit and did not ask for a message.
-    expect(useToastList().value).toEqual([]);
+    expect(useNotificationList().value).toEqual([]);
     expect(deleteDraftMutateAsync).not.toHaveBeenCalled();
     expect(deleteDraftMutate).not.toHaveBeenCalled();
 
@@ -926,7 +926,7 @@ describe('ReplyComposer', () => {
       expect(patchCardMutate).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'c-1', completed_at: expect.any(String) }),
       );
-      expect(scheduleCleanupToast).toHaveBeenCalledWith(
+      expect(scheduleCleanupNotification).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'Voltooid' }),
       );
     });
@@ -935,7 +935,7 @@ describe('ReplyComposer', () => {
       const wrapper = mountWithCard(mattermostCard({ track: 'reading_list' }));
       await tickAndSend(wrapper);
 
-      expect(scheduleCleanupToast).toHaveBeenCalledWith(
+      expect(scheduleCleanupNotification).toHaveBeenCalledWith(
         expect.objectContaining({ message: 'Gelezen' }),
       );
     });
@@ -948,7 +948,7 @@ describe('ReplyComposer', () => {
 
       expect(replyMutateAsync).toHaveBeenCalled();
       expect(patchCardMutate).not.toHaveBeenCalled();
-      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+      expect(scheduleCleanupNotification).not.toHaveBeenCalled();
     });
 
     // The two negatives the ordering exists for. The completion sits INSIDE
@@ -962,7 +962,7 @@ describe('ReplyComposer', () => {
 
       expect(replyMutateAsync).not.toHaveBeenCalled();
       expect(patchCardMutate).not.toHaveBeenCalled();
-      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+      expect(scheduleCleanupNotification).not.toHaveBeenCalled();
     });
 
     it('never completes the card when the send fails', async () => {
@@ -971,7 +971,7 @@ describe('ReplyComposer', () => {
       await tickAndSend(wrapper);
 
       expect(patchCardMutate).not.toHaveBeenCalled();
-      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+      expect(scheduleCleanupNotification).not.toHaveBeenCalled();
     });
 
     // Mirrors CardActions' wasNotDone guard: a second cleanup would queue a
@@ -982,7 +982,7 @@ describe('ReplyComposer', () => {
 
       expect(replyMutateAsync).toHaveBeenCalled();
       expect(patchCardMutate).not.toHaveBeenCalled();
-      expect(scheduleCleanupToast).not.toHaveBeenCalled();
+      expect(scheduleCleanupNotification).not.toHaveBeenCalled();
     });
 
     it('sends normally when there is no card to complete', async () => {

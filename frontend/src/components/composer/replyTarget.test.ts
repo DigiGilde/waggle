@@ -11,7 +11,7 @@ import { postReplyTarget, type ReplyScheduleArgs } from './replyTarget';
 import { api } from '../../api/client';
 
 vi.mock('../../api/client', () => ({ api: { post: vi.fn(), put: vi.fn(), del: vi.fn() } }));
-vi.mock('../../lib/cleanupToast', () => ({ scheduleCleanupToast: vi.fn() }));
+vi.mock('../../lib/cleanupNotification', () => ({ scheduleCleanupNotification: vi.fn() }));
 
 const post = vi.mocked(api.post);
 

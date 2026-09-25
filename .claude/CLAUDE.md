@@ -375,7 +375,7 @@ frontend/src/
 │   ├── focus/               # Focus-view-specific parts
 │   ├── scheduling/          # SchedulePopover, QueuedSection, ScheduledStripModal
 │   ├── sections/            # SortableSection, ProblemsSection
-│   ├── toast/               # useToast (raises nldd-notification)
+│   ├── notifications/       # useNotifications (raises nldd-notification)
 │   ├── topnav/              # TopNav
 │   ├── settings/            # AccountPanel, SyncPanel, PreferencesPanel, ExportPanel, ImportPanel, RecoveryKeyModal
 │   └── nldd/                # Shared NLDD wrappers
