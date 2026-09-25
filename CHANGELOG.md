@@ -23,6 +23,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   opens their profile card, as on a card. The quoted message on a concept or a
   queued reply shows the name too.
 
+### Profile card
+
+- "Stuur een bericht" on the profile card of an @-mention opens a new message
+  to that person, with the cursor in the message.
+
 ### Under the hood
 
 - NLDD design system 0.8.90 -> 0.8.92.

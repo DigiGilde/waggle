@@ -35,6 +35,7 @@ export const TRACK_ICON = {
  */
 export const ACTION_ICON = {
   complete: 'check-mark',
+  compose: 'file-text-pencil',
 } as const;
 
 /** The overview pages (menu items and their routes), plus the per-card

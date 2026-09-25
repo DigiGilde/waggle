@@ -8,8 +8,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 
+import { ACTION_ICON } from '../../lib/cardIcons';
 import type { ResolvedMention } from '../../lib/mentions';
 import { mmAvatarUrl } from '../../lib/mmLinks';
+import { useComposer } from '../../stores/composer';
 import { initials } from './cardViewUtils';
 
 const props = defineProps<{
@@ -26,6 +28,19 @@ interface NlddPopoverEl extends HTMLElement {
 }
 
 const popoverRef = ref<NlddPopoverEl | null>(null);
+const composer = useComposer();
+
+function writeMessage() {
+  if (!props.accountId) return;
+  composer.openTo({
+    accountId: props.accountId,
+    userId: props.user.userId,
+    displayName: props.user.displayName,
+    username: props.user.username,
+    avatarVersion: props.user.avatarVersion,
+  });
+  emit('close');
+}
 
 function onClose() {
   emit('close');
@@ -59,6 +74,7 @@ onBeforeUnmount(() => {
   <nldd-popover
     ref="popoverRef"
     placement="top"
+    width="420px"
     role="dialog"
     :accessible-label="`Profiel van ${user.displayName}`"
     @close="onClose"
@@ -99,20 +115,31 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <a
-        v-if="user.url"
-        :class="$style.link"
-        :href="user.url"
-        target="_blank"
-        rel="noopener noreferrer"
+      <div
+        v-if="accountId || user.url"
+        :class="$style.actions"
       >
-        <nldd-icon
-          name="square-arrow-right-top"
-          size="16"
-          aria-hidden="true"
+        <nldd-button
+          v-if="accountId"
+          size="sm"
+          variant="primary"
+          width="full"
+          :start-icon="ACTION_ICON.compose"
+          text="Stuur een bericht"
+          data-testid="mention-write-message"
+          @click="writeMessage"
         />
-        <span>Open in Mattermost</span>
-      </a>
+        <nldd-button
+          v-if="user.url"
+          size="sm"
+          variant="secondary"
+          width="full"
+          start-icon="square-arrow-right-top"
+          text="Open in Mattermost"
+          :href="user.url"
+          target="_blank"
+        />
+      </div>
     </div>
   </nldd-popover>
 </template>
@@ -185,19 +212,18 @@ onBeforeUnmount(() => {
   overflow-wrap: anywhere;
 }
 
-.link {
+/* Not nldd-button-group: horizontal, it strips `width` off its buttons, and
+ * they have to grow. Side by side they share the row; where that does not fit
+ * (the bottom sheet on a phone, a wider system font) each wraps onto a
+ * full-width row of its own. */
+.actions {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--primitives-space-4);
+  flex-wrap: wrap;
+  gap: var(--primitives-space-8);
   margin-top: var(--primitives-space-16);
-  padding-top: var(--primitives-space-12);
-  border-top: 1px solid var(--semantics-dividers-color);
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-links-color);
-  text-decoration: none;
 }
-.link:hover {
-  text-decoration: underline;
+.actions > nldd-button {
+  flex: 1 1 auto;
+  width: auto;
 }
 </style>

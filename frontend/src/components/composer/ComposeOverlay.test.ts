@@ -462,6 +462,66 @@ describe('ComposeOverlay', () => {
     expect(openScheduleSpy).toHaveBeenCalledOnce();
   });
 
+  it('opened for a person, it addresses the message to them on their server', async () => {
+    composerStore.openTo({
+      accountId: 'acc-1',
+      userId: 'u-noor',
+      displayName: 'Noor Bakker',
+      username: 'noor',
+      avatarVersion: 0,
+    });
+    const wrapper = mountOverlay();
+    await flushPromises();
+
+    expect(wrapper.findComponent({ name: 'TargetPicker' }).props('modelValue')).toMatchObject({
+      kind: 'person',
+      mm_user_id: 'u-noor',
+      display_name: 'Noor Bakker',
+    });
+    await wrapper.get('[data-testid="editor"]').setValue('hoi Noor');
+    await wrapper.get('[data-testid="send"]').trigger('click');
+    await fireLast();
+    await flushPromises();
+
+    const messageCall = (api.post as Mock).mock.calls.find((c) => c[0] === '/api/messages');
+    expect(messageCall![1]).toMatchObject({
+      account_id: 'acc-1',
+      content: 'hoi Noor',
+      channel_id: null,
+      dm_user_id: 'u-noor',
+    });
+  });
+
+  it('leaves "Aan" empty when the person\'s server is not linked', async () => {
+    composerStore.openTo({
+      accountId: 'acc-gone',
+      userId: 'u-noor',
+      displayName: 'Noor Bakker',
+      username: 'noor',
+      avatarVersion: 0,
+    });
+    const wrapper = mountOverlay();
+    await flushPromises();
+
+    expect(wrapper.findComponent({ name: 'TargetPicker' }).props('modelValue')).toBeNull();
+  });
+
+  it('a plain open after a person forgets them', async () => {
+    composerStore.openTo({
+      accountId: 'acc-1',
+      userId: 'u-noor',
+      displayName: 'Noor Bakker',
+      username: 'noor',
+      avatarVersion: 0,
+    });
+    composerStore.close();
+    composerStore.open();
+    const wrapper = mountOverlay();
+    await flushPromises();
+
+    expect(wrapper.findComponent({ name: 'TargetPicker' }).props('modelValue')).toBeNull();
+  });
+
   it('disables send until a target and body are present', async () => {
     const wrapper = mountOverlay();
     await flushPromises();

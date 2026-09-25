@@ -7,7 +7,7 @@ import { useRouter } from 'vue-router';
 
 import { useLogout } from '../../api/hooks';
 import { useSendProblems } from '../../composables/useSendProblems';
-import { OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
+import { ACTION_ICON, OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { useComposer } from '../../stores/composer';
 import { useSearchOverlay } from '../../stores/searchOverlay';
 import { useShortcutHelp } from '../../stores/shortcutHelp';
@@ -89,7 +89,7 @@ function onNavKey(e: KeyboardEvent) {
     <nldd-menu-item
       value="compose"
       text="Nieuw bericht"
-      icon="file-text-pencil"
+      :icon="ACTION_ICON.compose"
     />
     <nldd-menu-divider />
     <nldd-menu-item

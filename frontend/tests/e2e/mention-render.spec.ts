@@ -178,3 +178,104 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
     await fs.unlink(tmpFile).catch(() => undefined);
   }
 });
+
+test('"Stuur een bericht" on a profile card opens a new message to that person', async ({
+  page,
+}) => {
+  const now = new Date().toISOString();
+  const card = {
+    id: 'e2e-dm-card-' + process.pid,
+    account_id: 'a1',
+    source: 'mattermost',
+    source_id: 'e2e-dm-src-' + process.pid,
+    track: 'reading_list',
+    position: 100,
+    started_at: null,
+    completed_at: null,
+    bubble_up_at: null,
+    is_bubbled: false,
+    viewed_at: null,
+    cleanup_status: 'not_applicable',
+    cleanup_attempts: 0,
+    cleanup_last_error: null,
+    cleanup_last_attempt_at: null,
+    cleanup_scheduled_at: null,
+    source_data: {
+      post_id: 'e2e-dm-post-' + process.pid,
+      channel_id: 'ch1',
+      channel_name: 'town-square',
+      permalink: 'https://example.com/team1/pl/post-dm',
+      thread_root_id: null,
+    },
+    notes: '',
+    created_at: now,
+    updated_at: now,
+  };
+  // The e2e backend has no Mattermost account, and the button needs one.
+  await page.route('**/api/accounts', (route) =>
+    route.fulfill({
+      json: {
+        accounts: [
+          {
+            id: 'a1',
+            provider: 'mattermost',
+            label: 'Rijksoverheid',
+            base_url: 'https://example.com',
+            connected: true,
+            status: 'ok',
+            status_detail: null,
+            username: 'sam',
+            last_verified_at: now,
+          },
+        ],
+      },
+    }),
+  );
+  await page.route('**/api/cards/reading-list', (route) =>
+    route.fulfill({ json: { items: [card], total: 1, has_more: false } }),
+  );
+  await stubCardContent(page, {
+    [card.id]: {
+      message: 'vraag voor @alice',
+      author_display_name: 'Sam Bakker',
+      channel_display_name: 'town-square',
+      team_name: 'team1',
+    },
+  });
+  // Card-addressed today; account + channel once mentions resolve in the Postvak.
+  await page.route(/\/api\/mm\/(cards\/[^/]+\/)?resolve-mentions$/, (route) =>
+    route.fulfill({
+      json: {
+        users: {
+          alice: {
+            user_id: 'mm-alice',
+            username: 'alice',
+            display_name: 'Alice Anderson',
+            avatar_version: 0,
+            position: '',
+          },
+        },
+      },
+    }),
+  );
+  await page.route('**/api/mm/avatar/**', (route) => route.fulfill({ status: 404 }));
+
+  await login(page);
+  await page.goto('/leeslijst');
+  const mention = page.locator(
+    `nldd-card[data-card-id="${card.id}"] button.mm-mention[data-mm-user="alice"]`,
+  );
+  await expect(mention).toHaveText('@Alice Anderson');
+  await mention.click();
+  const popover = page.getByRole('dialog', { name: 'Profiel van Alice Anderson' });
+  await expect(popover).toBeVisible();
+
+  await popover.getByTestId('mention-write-message').click();
+
+  await expect(popover).toBeHidden();
+  const composer = page.getByRole('dialog', { name: 'Nieuw bericht' });
+  await expect(composer).toBeVisible();
+  await expect(page.getByTestId('target-chip')).toContainText('Alice Anderson');
+  // Addressed already, so the cursor goes straight to the message.
+  await expect(page.getByRole('textbox', { name: 'Bericht' })).toBeFocused();
+});

@@ -12,6 +12,7 @@ vi.mock('@floating-ui/dom', () => ({
 }));
 
 import type { ResolvedMention } from '../../lib/mentions';
+import { useComposer } from '../../stores/composer';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 
 const mk = (o: Partial<ResolvedMention> = {}): ResolvedMention => ({
@@ -37,6 +38,7 @@ function mountPop(user: ResolvedMention, accountId: string | null = 'acc-1') {
 
 afterEach(() => {
   document.querySelectorAll('[role="dialog"]').forEach((n) => n.remove());
+  useComposer().close();
 });
 
 describe('MentionProfilePopover', () => {
@@ -56,6 +58,31 @@ describe('MentionProfilePopover', () => {
     const avatar = document.querySelector('[role="dialog"] nldd-avatar');
     expect(avatar?.getAttribute('src')).toBeNull();
     expect(avatar?.getAttribute('initials')).toBe('RB');
+  });
+
+  // The handler sits on nldd-button itself, so the click is dispatched there
+  // (see the happy-dom bubbling note below).
+  it('opens a new message to the person and closes itself', () => {
+    const w = mountPop(mk({ userId: 'u-rb', displayName: 'Robbert Bos', avatarVersion: 3 }), 'acc-1');
+    const write = document.querySelector('[data-testid="mention-write-message"]') as HTMLElement;
+    write.dispatchEvent(new MouseEvent('click'));
+
+    const composer = useComposer();
+    expect(composer.isOpen.value).toBe(true);
+    expect(composer.draftId.value).toBeNull();
+    expect(composer.recipient.value).toEqual({
+      accountId: 'acc-1',
+      userId: 'u-rb',
+      displayName: 'Robbert Bos',
+      username: 'robbert.bos-rijksoverheid',
+      avatarVersion: 3,
+    });
+    expect(w.emitted('close')).toBeTruthy();
+  });
+
+  it('offers no message button without an account to send from', () => {
+    mountPop(mk(), null);
+    expect(document.querySelector('[data-testid="mention-write-message"]')).toBeNull();
   });
 
   it('close button emits close', () => {

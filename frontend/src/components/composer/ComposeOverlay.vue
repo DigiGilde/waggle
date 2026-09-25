@@ -62,6 +62,7 @@ const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ close: [] }>();
 
 const targetPickerRef = ref<{ focus: () => void } | null>(null);
+const editorRef = ref<{ focus: () => void } | null>(null);
 const sendButtonRef = ref<{ openSchedule: () => void } | null>(null);
 
 const composer = useComposer();
@@ -195,6 +196,28 @@ function pickDefaultAccount(): void {
   accountId.value = (accts.find((a) => a.status === 'ok') ?? accts[0])?.id ?? null;
 }
 
+/** A person handed over by `openTo`, on the server they were found on. False
+ *  when that account is not (or no longer) linked: then "Aan" stays empty. */
+function seedRecipient(): boolean {
+  const to = composer.recipient.value;
+  if (!to || !mattermostAccounts.value.some((a) => a.id === to.accountId)) return false;
+  accountId.value = to.accountId;
+  target.value = {
+    kind: 'person',
+    display_name: to.displayName,
+    channel_id: null,
+    channel_type: null,
+    team_id: null,
+    team_display_name: null,
+    mm_user_id: to.userId,
+    username: to.username,
+    avatar_version: to.avatarVersion,
+    last_viewed_at: 0,
+    last_post_at: 0,
+  };
+  return true;
+}
+
 // On open: clear stale state, adopt the requested concept id (null = a fresh
 // message), and pick a default account. A reopened concept overrides content,
 // target and account once it loads (seedFromDraft). `seeded` gates autosave until
@@ -208,6 +231,8 @@ let creating = false;
 // True while the change flushing through the autosave watcher came from
 // seedFromDraft, not from the user.
 let seedEcho = false;
+// Set when "Aan" is filled in at open: the cursor then belongs in the message.
+let focusEditorOnOpen = false;
 watch(
   () => props.open,
   (isOpen) => {
@@ -226,8 +251,9 @@ watch(
     saveError.value = null;
     currentDraftId.value = composer.draftId.value ?? null;
     pickDefaultAccount();
+    focusEditorOnOpen = currentDraftId.value === null && seedRecipient();
     if (currentDraftId.value === null) seeded = true;
-    nextTick(() => targetPickerRef.value?.focus?.());
+    if (!focusEditorOnOpen) nextTick(() => targetPickerRef.value?.focus?.());
   },
   { immediate: true },
 );
@@ -235,6 +261,7 @@ watch(
 // Accounts arriving after the overlay opened: pick a default if we have none yet.
 watch(mattermostAccounts, (accts) => {
   if (props.open && !accountId.value && accts.length) pickDefaultAccount();
+  if (props.open && !target.value && currentDraftId.value === null) seedRecipient();
 });
 
 // Seed a reopened concept once its data has loaded.
@@ -609,6 +636,12 @@ function handleSchedule(args: { iso: string }) {
 }
 
 const noAccount = computed(() => mattermostAccounts.value.length === 0);
+
+// nldd-window sets its own initial focus after showModal(), which would take a
+// nextTick focus straight back; Modal's `open` fires after that.
+function onModalOpen(): void {
+  if (focusEditorOnOpen) editorRef.value?.focus();
+}
 </script>
 
 <template>
@@ -618,6 +651,7 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
     labelledby="compose-title"
     size="lg"
     @close="close"
+    @open="onModalOpen"
   >
     <div
       :class="$style.fields"
@@ -661,6 +695,7 @@ const noAccount = computed(() => mattermostAccounts.value.length === 0);
         <div :class="$style.messageField">
           <span :class="$style.fieldLabel">Bericht</span>
           <MessageEditor
+            ref="editorRef"
             :value="content"
             :rows="COMPOSER_WORKSPACE_ROWS"
             :disabled="createScheduled.isPending.value"
