@@ -6,8 +6,6 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-<!-- release: hold -->
-
 ### Notifications
 
 - Notifications are now NLDD's `nldd-notification`: top right, stacked as a
