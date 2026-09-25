@@ -22,7 +22,9 @@ describe('OverzichtShell', () => {
     const wrapper = mount(OverzichtShell, {
       props: { ...base, loading: false, empty: true },
     });
-    expect(wrapper.text()).toContain('Je hebt geen openstaande concepten.');
+    const dialog = wrapper.find('nldd-inline-dialog');
+    expect(dialog.attributes('text')).toBe('Je hebt geen openstaande concepten.');
+    expect(dialog.attributes('icon')).toBe('file-text');
   });
 
   it('shows an error banner - NOT the reassuring empty state - when the query failed', () => {
@@ -35,6 +37,6 @@ describe('OverzichtShell', () => {
     expect(banner.exists()).toBe(true);
     expect(banner.attributes('variant')).toBe('critical');
     expect(banner.attributes('text')).toContain('Laden is niet gelukt');
-    expect(wrapper.text()).not.toContain('Je hebt geen openstaande concepten.');
+    expect(wrapper.find('nldd-inline-dialog').exists()).toBe(false);
   });
 });

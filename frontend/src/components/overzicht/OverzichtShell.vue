@@ -38,16 +38,12 @@ withDefaults(
       text="Laden is niet gelukt. Controleer je verbinding en probeer het opnieuw."
     />
 
-    <div
+    <nldd-inline-dialog
       v-else-if="empty"
-      :class="$style.emptyState"
-    >
-      <nldd-icon
-        :name="emptyIcon"
-        size="32"
-      />
-      <p>{{ emptyText }}</p>
-    </div>
+      icon-color="secondary"
+      :icon="emptyIcon"
+      :text="emptyText"
+    />
 
     <nldd-container
       v-else
@@ -65,20 +61,6 @@ withDefaults(
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-16);
-}
-
-.emptyState {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--primitives-space-12);
-  padding: var(--primitives-space-48);
-  color: var(--semantics-content-secondary-color);
-  text-align: center;
-}
-
-.emptyState p {
-  margin: 0;
 }
 
 </style>

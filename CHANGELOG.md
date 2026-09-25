@@ -28,6 +28,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - "Stuur een bericht" on the profile card of an @-mention opens a new message
   to that person, with the cursor in the message.
 
+### Concepten, Uitgaande post, Notities
+
+- The empty state on these pages is NLDD's `nldd-inline-dialog`, the same one
+  the reading list uses.
+
 ### Under the hood
 
 - NLDD design system 0.8.90 -> 0.8.92.
