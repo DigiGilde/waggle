@@ -539,7 +539,6 @@ const isDimmed = computed(() => {
                 accessible-label="Open in Mattermost"
                 :href="meta.href"
                 :target="scheme === 'https' ? '_blank' : undefined"
-                :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
                 @click.stop
               />
             </div>
@@ -717,7 +716,6 @@ const isDimmed = computed(() => {
                 accessible-label="Open in Mattermost"
                 :href="meta.href"
                 :target="scheme === 'https' ? '_blank' : undefined"
-                :rel="scheme === 'https' ? 'noopener noreferrer' : undefined"
                 @click.stop
               />
             </div>
