@@ -42,6 +42,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   only served to spot a forged header, is gone.
 - All rendered markdown goes through one `SafeMarkdown` component, the app's
   only `v-html`; eslint now refuses `v-html` anywhere else.
+- A message can no longer draw a text field into Waggle: of `<input>`, only the
+  task-list checkbox is kept, and it cannot be ticked.
 
 ## [v2026.9.25]
 

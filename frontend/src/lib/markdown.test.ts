@@ -95,6 +95,25 @@ describe('renderSafeMarkdown', () => {
     });
   });
 
+  describe('<input>', () => {
+    it('keeps a task-list checkbox, which cannot be ticked', () => {
+      const out = renderSafeMarkdown('- [x] klaar\n- [ ] nog niet');
+      const doc = new DOMParser().parseFromString(out, 'text/html');
+      const boxes = [...doc.querySelectorAll('input')];
+
+      expect(boxes.map((b) => b.getAttribute('type'))).toEqual(['checkbox', 'checkbox']);
+      expect(boxes.every((b) => b.hasAttribute('disabled'))).toBe(true);
+    });
+
+    it('drops any other input, a text field the sender would draw into Waggle', () => {
+      const out = renderSafeMarkdown('voor <input> na <input type="text"> <input type="password">');
+
+      expect(out).not.toContain('<input');
+      expect(out).toContain('voor');
+      expect(out).toContain('na');
+    });
+  });
+
   describe('@-mention resolution (issue #164)', () => {
     it('renders a resolved mention as a keyboard-operable button', () => {
       const out = renderSafeMarkdown('hoi @alice!', {

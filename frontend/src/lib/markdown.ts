@@ -20,6 +20,15 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName === 'DIV' && color && MM_COLOR_RE.test(color)) {
     (node as HTMLElement).style.setProperty('--mm-attachment-color', color);
   }
+  if (node.tagName === 'INPUT') node.setAttribute('disabled', '');
+});
+
+// <input> is allowed for one thing, the checkbox of a GFM task list. Any other
+// input in a message would be a text field the sender drew into Waggle.
+DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+  if (data.tagName === 'input' && (node as Element).getAttribute('type') !== 'checkbox') {
+    node.parentNode?.removeChild(node);
+  }
 });
 
 // XSS gate: keep class/data-mm-user ONLY for the exact values the mention/emoji
