@@ -517,9 +517,21 @@ One list, run before the first production deploy.
 - [ ] **X-Forwarded-For handling**: the ZAD router appends its own
       `X-Forwarded-For` line after the client's, so the real peer is the
       rightmost entry, which `WAGGLE_TRUSTED_PROXY_HOPS=1` takes. Verify on
-      the deployment: a request with a forged `X-Forwarded-For` does not move
-      the `origin` in the pod log, and a request from another network does.
-      See [zad-platform.md](zad-platform.md) §1.
+      the deployment through the rate limiter on `/api/auth/callback`, which
+      allows 10 per minute per address and needs no pod log:
+
+      ```bash
+      H=https://waggle.rijksapp.nl/api/auth/callback
+      for xff in 203.0.113.1 198.51.100.2 ""; do
+        curl -s -o /dev/null -D - ${xff:+-H "X-Forwarded-For: $xff"} "$H" | grep -i x-ratelimit-remaining
+      done
+      ```
+
+      9, 8, 7 means the forged values landed in one bucket; 9, 9, 9 means each
+      bought a fresh one. Then, within the same minute, call it once from a
+      second network: 9 means it has a bucket of its own, a low number means
+      every client shares the router's address. See
+      [zad-platform.md](zad-platform.md) §1.
 - [ ] **Package visibility**: both `ghcr.io` packages set to `Public`. GitHub
       creates a package private, and a private one is indistinguishable from a
       missing one to ZAD ("image ontbreekt"). The deploy job asserts this before

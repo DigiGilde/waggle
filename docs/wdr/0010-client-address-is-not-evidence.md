@@ -1,6 +1,6 @@
 # WDR-0010: The client address is an indication, not evidence
 
-- **Status**: Accepted
+- **Status**: Superseded by [WDR-0013](0013-client-address-keys-the-audit-throttle.md)
 - **Date**: 2026-09-20, corrected 2026-09-23
 
 ## Context

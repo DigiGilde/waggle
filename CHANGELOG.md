@@ -26,6 +26,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 ### Under the hood
 
 - NLDD design system 0.8.90 -> 0.8.92.
+- A failed login is audited once per reason and client address again, not once
+  per reason for everyone: the address is now the router's, verified on
+  staging and production. The per-window count of distinct addresses, which
+  only served to spot a forged header, is gone.
 
 ## [v2026.9.25]
 

@@ -137,18 +137,16 @@ async def _login_failed(
     No actor: the subject inside an id_token that failed validation is
     attacker-controlled, and a callback that did not complete has no other.
 
-    The throttle key is the reason, a closed set, and deliberately not the
-    origin: the client address is caller-controlled (see docs/security.md), so
-    mixing it in would let a rotated header buy a row per attempt - the write
-    amplification the throttle exists to stop. The row still carries `ip_hash`
-    as an indication, plus the counts the window suppressed: a high
-    `distinct_origins_this_process` is what a rotated header looks like.
+    The throttle keys on the reason and the origin, so one source failing
+    cannot hide another behind its window. The origin is the address the router
+    appended, not one the caller wrote (docs/security.md); a new one takes a new
+    source, not a new header.
     """
     origin = _ip_hash(request, settings.secret_key.get_secret_value())
     log_security_event(
         "login_failed", obj="oidc_callback", result="refused", reason=reason, detail=detail
     )
-    throttle = audit_throttle(f"login_failed:{reason}", origin=origin)
+    throttle = audit_throttle(f"login_failed:{reason}:{origin}")
     if not throttle.audit:
         return
     await audit_service.emit_event(
@@ -158,8 +156,6 @@ async def _login_failed(
             "reason": reason,
             "throttle_window_seconds": int(AUDIT_THROTTLE_WINDOW_SECONDS),
             "occurrences_this_process": throttle.occurrences,
-            "distinct_origins_this_process": throttle.distinct_origins,
-            "distinct_origins_capped": throttle.distinct_origins_capped,
         },
         ip_hash=origin,
     )
@@ -455,8 +451,8 @@ async def backchannel_logout(
     Spec: https://openid.net/specs/openid-connect-backchannel-1_0.html
     """
     # Cheap refusals first: this endpoint is unauthenticated and its rate limit
-    # keys on a client-controlled address (see docs/security.md), so nothing but
-    # this bounds how often a caller can ask for a signature verification.
+    # is per source address, which a caller with many sources multiplies, so
+    # this is what bounds how often it can ask for a signature verification.
     prefilter_reason = logout_token_prefilter(logout_token, settings)
     if prefilter_reason is not None:
         _backchannel_refused(f"prefilter_{prefilter_reason}")

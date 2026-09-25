@@ -177,7 +177,7 @@ per user, never one global key. Endpoints without a cookie
 
 The IP fallback needs the client address the ZAD router appends to
 `X-Forwarded-For`. `WAGGLE_TRUSTED_PROXY_HOPS` (image default `1`) makes the app
-take that entry, the rightmost one; see "The client address is not verified".
+take that entry, the rightmost one; see "The client address".
 With `0` every IP-keyed request would see the router pod's address and those
 clients would share a single rate-limit bucket.
 
@@ -585,8 +585,8 @@ The `audit_events` SQL table logs:
 - Refused logins (`login_failed`) - the reason (`token_exchange`,
   `no_id_token`, `jwks_unavailable`, `id_token_invalid`) and the origin, never
   an actor: the subject inside an id_token that failed validation is
-  attacker-controlled. Throttled to one row per origin per five minutes; every
-  attempt still reaches the log
+  attacker-controlled. Throttled to one row per reason and origin per five
+  minutes; every attempt still reaches the log
 - Back-channel logouts from the identity provider (`backchannel_logout`) -
   outcome, whether it matched on `sid` or `sub`, and how many sessions it
   deleted
@@ -619,59 +619,45 @@ predating that domain carry the older `sha256(ip:secret)` digest and stop
 correlating with newer ones; re-hashing would need the raw addresses, which
 are exactly what is not kept.
 
-### The client address is not verified
+### The client address
 
 The router in front of the pod appends its own `X-Forwarded-For` line after
 the client's, so the real peer reaches the pod as the rightmost entry (see
 [zad-platform.md](zad-platform.md) §1). Waggle takes exactly that entry:
 uvicorn's own proxy handling is off, and `WAGGLE_TRUSTED_PROXY_HOPS=1` makes
 the app read the entry one hop from the right, whatever the caller put to its
-left. Until then ZAD ran uvicorn with `--forwarded-allow-ips=*`, which returns
-the leftmost entry, so the address Waggle derived, and hashed into `ip_hash`,
-was whatever the caller put in that header.
+left.
 
-An earlier measurement (2026-09-20) concluded the router appended nothing. It
-read the header through Starlette's `request.headers.get()`, which returns only
-the first of several lines, so the router's line was invisible to it.
+Verified on staging (2026-09-24) and production (2026-09-25) through the rate
+limiter on `GET /api/auth/callback`: requests with different forged headers
+share one bucket, and a second network gets a bucket of its own. The check is
+on the go-live checklist in [deployment.md](deployment.md).
 
-Two consequences, for as long as the address is the caller's to choose. The
-audit origin is an indication, not evidence: rows that correlate may be one
-client, or one client rotating a header. And the
-pre-login rate limiter's IP fallback can be sidestepped by varying the header
-per request; the limiter keys on the authenticated user everywhere a session
-cookie verifies, so this is bounded to the cookie-less endpoints (see "Rate
-limiting" above).
+What the address is worth: the peer as the router sees it. Everyone behind one
+NAT or VPN exit shares it, and a caller with many sources has many. Within
+that, it is no longer the caller's to choose, so:
 
-What the pre-login limits are worth, then, is best effort: they slow a single
-caller down and nothing more while the address is the caller's. What actually
-bounds the two cookie-less endpoints is the work they refuse to do. `GET
-/api/auth/callback` resolves the state against the `waggle_oidc_state` cookie
-before anything leaves the pod, so a callback without one fails locally and
-never reaches Keycloak. `POST /api/auth/backchannel-logout` checks the token's
-issuer, `events`, `jti`, absent `nonce`, `iat` and size unverified, and refuses
-an already-seen `jti`, before spending a signature verification; past that
-point only the provider's signature and the replay table let a request through.
-Neither audits what it refuses, and the audit throttle no longer keys on the
-origin, so no amount of rotation buys a row. Everything behind a session cookie
+- The pre-login rate limiter's IP fallback holds per source address.
+- The login-failure audit throttle keys on the reason and the origin, so one
+  source failing cannot hide another behind its window. The row carries
+  `ip_hash` and `occurrences_this_process`, the failures that row stands for
+  (per process: a restart or a second replica counts its own).
+
+What still bounds the two cookie-less endpoints against a caller with many
+sources is the work they refuse to do. `GET /api/auth/callback` resolves the
+state against the `waggle_oidc_state` cookie before anything leaves the pod, so
+a callback without one fails locally and never reaches Keycloak. `POST
+/api/auth/backchannel-logout` checks the token's issuer, `events`, `jti`,
+absent `nonce`, `iat` and size unverified, and refuses an already-seen `jti`,
+before spending a signature verification. Everything behind a session cookie
 keys on the user and is unaffected.
 
-The rotation is still visible: the row that a window does write carries
-`occurrences_this_process` and `distinct_origins_this_process`, and a high
-distinct count is what a varied header looks like from here. The addresses
-themselves are deliberately not recorded, not even as a sample - the caller
-chooses them, so a stored one could name an uninvolved third party as the
-source. Both counts are per process, so a restart or a second replica counts
-its own; `distinct_origins_capped` says when the count stopped rising at
-64 origins per key.
-
-**Revisit when the hop count is verified.** The consequences above describe
-the address as the caller could choose it, and they stay until a deployment
-shows otherwise: a request with a forged `X-Forwarded-For` does not move the
-`origin` in the pod log, while a request from another network does. Then the
-audit throttle can key on the origin again. The pre-login rate limiter's IP
-fallback needs no change; it already keys on the address. The count holds only
-while the platform keeps one appending proxy in front of the pod: `IfNone`,
-`Never` or an extra proxy each break it (table in zad-platform.md §1).
+This holds only while the platform keeps one appending proxy in front of the
+pod: `IfNone`, `Never` or an extra proxy each break it, silently (table in
+zad-platform.md §1). Until the fix, ZAD ran uvicorn with
+`--forwarded-allow-ips=*`, which returns the leftmost entry, the one the caller
+wrote; [WDR-0010](wdr/0010-client-address-is-not-evidence.md) records what that
+cost and how it was measured wrong at first.
 
 ### What is logged and not audited
 
@@ -702,7 +688,7 @@ Which logs Waggle generates (BIO2 8.15.03), and who enforces their retention:
 | Stream | Contains | Retention | Enforced by |
 |---|---|---|---|
 | Pod stdout/stderr - structlog JSON | Request lines (method, path, status, duration, `request_id`, pseudonymous user/session ids), security events, background-loop lines, tracebacks. Redacted per "PII redaction in logging" | Not set by Waggle | Platform (ZAD) - not documented on our side |
-| `audit_events` table | Security-relevant operations per the list above: type, UTC timestamp, `user_id`, `ip_hash` (client-controlled, see above), a small `detail_json` | 90 days, 180 for utility use | App (`audit_purge` loop) |
+| `audit_events` table | Security-relevant operations per the list above: type, UTC timestamp, `user_id`, `ip_hash` (the router-appended address, see above), a small `detail_json` | 90 days, 180 for utility use | App (`audit_purge` loop) |
 | `sync_logs` table | Sync and cleanup diagnostics (counts, outcomes), no message content | 90 days (`WAGGLE_SYNC_LOG_RETENTION_DAYS`) | App (same loop) |
 
 Waggle does not forward to a SIEM and does not manage the platform's log

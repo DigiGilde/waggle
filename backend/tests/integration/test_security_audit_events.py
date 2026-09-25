@@ -88,39 +88,29 @@ async def test_a_repeated_failure_from_one_origin_costs_one_row_and_two_lines(
     assert len(_events(security_log, "login_failed")) == 2
 
 
-async def test_a_rotated_origin_still_costs_one_row(
-    app_with_session, session, security_log
-) -> None:
-    """The throttle key must not widen with the client address.
-
-    Until a deployment shows otherwise the client address is treated as
-    caller-chosen (docs/security.md), so an origin in the key would be one row
-    per attempt - the write the throttle exists to prevent.
-    """
+async def test_each_origin_gets_its_own_row(app_with_session, session, security_log) -> None:
+    """One source failing must not hide another behind its throttle window."""
     origin = {"value": "a" * 32}
     with patch("waggle.api.auth._ip_hash", new=lambda *a, **kw: origin["value"]):
+        assert await _failed_callback(app_with_session) == 400
         assert await _failed_callback(app_with_session) == 400
         origin["value"] = "b" * 32
         assert await _failed_callback(app_with_session) == 400
 
         rows = await _rows(session, AuditEventType.LOGIN_FAILED)
-        assert len(rows) == 1
-        assert rows[0].ip_hash == "a" * 32, "the row still carries an origin, as an indication"
-        assert rows[0].detail_json["occurrences_this_process"] == 1
-        assert len(_events(security_log, "login_failed")) == 2
+        assert sorted(row.ip_hash for row in rows) == ["a" * 32, "b" * 32]
+        assert len(_events(security_log, "login_failed")) == 3
 
-        # The next window's row reports what this one suppressed, and how many
-        # origins it came from - the rotation, without the addresses.
-        security_events._last_audited["login_failed:token_exchange"].row_at -= 301
-        origin["value"] = "c" * 32
+        # The next window's row reports what this one suppressed for that origin.
+        security_events._last_audited[f"login_failed:token_exchange:{'a' * 32}"].row_at -= 301
+        origin["value"] = "a" * 32
         assert await _failed_callback(app_with_session) == 400
 
-    details = [row.detail_json for row in await _rows(session, AuditEventType.LOGIN_FAILED)]
-    assert len(details) == 2
-    latest = max(details, key=lambda d: d["occurrences_this_process"])
-    assert latest["occurrences_this_process"] == 2
-    assert latest["distinct_origins_this_process"] == 2
-    assert latest["distinct_origins_capped"] is False
+    rows = await _rows(session, AuditEventType.LOGIN_FAILED)
+    latest = max(rows, key=lambda r: r.detail_json["occurrences_this_process"])
+    assert latest.ip_hash == "a" * 32
+    assert latest.detail_json["occurrences_this_process"] == 2
+    assert "distinct_origins_this_process" not in latest.detail_json
 
 
 async def test_an_id_token_that_does_not_validate_is_audited_with_its_own_reason(

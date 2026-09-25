@@ -48,65 +48,20 @@ def test_the_first_occurrence_in_a_window_is_audited_and_the_next_is_not(monkeyp
 def test_a_single_failure_reads_as_one_occurrence(monkeypatch) -> None:
     _fresh(monkeypatch)
 
-    decision = audit_throttle("k", origin="origin-a")
-
-    assert (decision.occurrences, decision.distinct_origins) == (1, 1)
-    assert decision.distinct_origins_capped is False
+    assert audit_throttle("k").occurrences == 1
 
 
 def test_the_next_row_counts_what_the_window_suppressed(monkeypatch) -> None:
     _fresh(monkeypatch)
-    assert audit_throttle("k", origin="origin-a", window_seconds=300).audit is True
-    for _ in range(4):
-        audit_throttle("k", origin="origin-a", window_seconds=300)
-
-    security_events._last_audited["k"].row_at -= 301
-    decision = audit_throttle("k", origin="origin-a", window_seconds=300)
-
-    assert decision.audit is True
-    assert decision.occurrences == 5, "the four suppressed plus this one"
-    assert decision.distinct_origins == 1
-
-
-def test_a_rotated_origin_shows_up_as_a_distinct_count(monkeypatch) -> None:
-    """The count is the signal; the values themselves are never kept."""
-    _fresh(monkeypatch)
-    assert audit_throttle("k", origin="origin-0", window_seconds=300).audit is True
-    for i in range(1, 10):
-        audit_throttle("k", origin=f"origin-{i}", window_seconds=300)
-
-    security_events._last_audited["k"].row_at -= 301
-    decision = audit_throttle("k", origin="origin-99", window_seconds=300)
-
-    assert decision.occurrences == 10
-    assert decision.distinct_origins == 10, "nine rotated plus the one writing the row"
-    assert decision.distinct_origins_capped is False
-
-
-def test_the_distinct_count_stops_at_the_bound_and_says_so(monkeypatch) -> None:
-    _fresh(monkeypatch)
-    cap = security_events.MAX_TRACKED_ORIGINS_PER_KEY
-    assert audit_throttle("k", origin="origin-0", window_seconds=300).audit is True
-    for i in range(1, cap + 50):
-        audit_throttle("k", origin=f"origin-{i}", window_seconds=300)
-
-    assert len(security_events._last_audited["k"].origins) == cap
-    security_events._last_audited["k"].row_at -= 301
-    decision = audit_throttle("k", origin="origin-last", window_seconds=300)
-
-    assert decision.distinct_origins == cap
-    assert decision.distinct_origins_capped is True
-
-
-def test_an_occurrence_without_an_origin_is_still_counted(monkeypatch) -> None:
-    _fresh(monkeypatch)
     assert audit_throttle("k", window_seconds=300).audit is True
-    audit_throttle("k", window_seconds=300)
+    for _ in range(4):
+        assert audit_throttle("k", window_seconds=300).audit is False
 
     security_events._last_audited["k"].row_at -= 301
     decision = audit_throttle("k", window_seconds=300)
 
-    assert (decision.occurrences, decision.distinct_origins) == (2, 0)
+    assert decision.audit is True
+    assert decision.occurrences == 5, "the four suppressed plus this one"
 
 
 def test_an_aged_entry_is_audited_again(monkeypatch) -> None:
