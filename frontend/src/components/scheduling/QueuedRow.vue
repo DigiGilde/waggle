@@ -17,9 +17,6 @@
                   resend) queues the row itself again, unchanged
     - Dismiss:    failed/cancelled rows: "Verwijderen" (emit dismiss)
                   for a stop the user has seen and lets go
-
-  v-html note: replyHtml is produced by renderSafeMarkdown() which runs
-  DOMPurify sanitization. Safe to bind with v-html.
 -->
 <script setup lang="ts">
 import { computed } from 'vue';
@@ -29,12 +26,12 @@ import {
   channelTargetLabel,
   channelTargetParts,
 } from '../../lib/channelLabel';
-import { renderSafeMarkdown } from '../../lib/markdown';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import MmMessagePreview from '../cards/MmMessagePreview.vue';
 import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 export interface QueuedRowProps {
   post: ScheduledPost;
@@ -79,17 +76,6 @@ const isSending = computed(() => props.post.state === 'sending');
 // "Opnieuw" reloads the content into the composer for a fresh schedule.
 // Only makes sense for a post that never reached Mattermost.
 const canRetry = computed(() => props.post.state === 'failed' || props.post.state === 'cancelled');
-// Same pipeline and clamp as the original message above it; a character cut
-// here would split a markdown link and show its raw syntax.
-const replyHtml = computed(() =>
-  props.post.content.trim()
-    ? renderSafeMarkdown(
-        props.post.content.slice(0, 500),
-        undefined,
-        props.post.account_id ?? props.card?.account_id,
-      )
-    : null,
-);
 
 // Three kinds of row, and card_id alone tells only two of them apart. A
 // card-less row that carries a thread root is a Postvak reply (WDR-0011): no
@@ -223,13 +209,14 @@ const hasContext = computed(() =>
         >Open kaart</span>
       </button>
       <OwnContentBlock :label="ownContentLabel">
-        <!-- eslint-disable vue/no-v-html -- replyHtml is renderSafeMarkdown() output, which runs DOMPurify -->
-        <div
-          v-if="replyHtml"
+        <!-- The same slice as the original above it keeps DOMPurify's parse-cost
+             bounded; a character cut would split a markdown link. -->
+        <SafeMarkdown
+          v-if="post.content.trim()"
           :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
-          v-html="replyHtml"
+          :source="post.content.slice(0, 500)"
+          :account-id="post.account_id ?? card?.account_id"
         />
-        <!-- eslint-enable vue/no-v-html -->
         <p
           v-else
           :class="$style.replyText"

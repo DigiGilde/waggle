@@ -1,6 +1,7 @@
 import { onScopeDispose, ref, type Ref } from 'vue';
 
 import type { MentionMap, ResolvedMention } from '../lib/mentions';
+import { refElement } from '../lib/refElement';
 
 export interface MentionPopoverState {
   user: ResolvedMention;
@@ -61,7 +62,7 @@ export function useMentionPopover(getMap: () => MentionMap): {
   }
 
   function bind(el: unknown) {
-    const next = el instanceof HTMLElement ? el : null;
+    const next = refElement(el);
     if (next === bound) return;
     if (bound) {
       bound.removeEventListener('click', onClick);

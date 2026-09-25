@@ -40,6 +40,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   per reason for everyone: the address is now the router's, verified on
   staging and production. The per-window count of distinct addresses, which
   only served to spot a forged header, is gone.
+- All rendered markdown goes through one `SafeMarkdown` component, the app's
+  only `v-html`; eslint now refuses `v-html` anywhere else.
 
 ## [v2026.9.25]
 

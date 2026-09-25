@@ -35,8 +35,8 @@ export default [
       // Vue leaves an absent prop undefined. The rule only accepts an explicit
       // `foo: undefined` (noise) or a real value (a behaviour change).
       'vue/require-default-prop': 'off',
-      // renderSafeMarkdown() ends in DOMPurify; anything else still warns.
-      'vue/no-v-html': ['warn', { ignorePattern: '^renderSafeMarkdown\\(.*\\)$' }],
+      // Markdown renders through SafeMarkdown.vue, the one v-html in the app.
+      'vue/no-v-html': 'error',
       // <nldd-*> are Lit web-components; their children use the native
       // HTML5 `slot=` attribute, which Vue otherwise flags as deprecated.
       // ConfirmDialog renders its default slot straight into nldd-modal-dialog
@@ -65,5 +65,12 @@ export default [
       'vue/require-prop-types': 'off',
       'vue/one-component-per-file': 'off',
     },
+  },
+  {
+    // The one exception to vue/no-v-html: its html is renderSafeMarkdown()
+    // output, which ends in DOMPurify. Here and not as a comment in the
+    // template, where it would be a second root node in dev builds.
+    files: ['src/components/SafeMarkdown.vue'],
+    rules: { 'vue/no-v-html': 'off' },
   },
 ];

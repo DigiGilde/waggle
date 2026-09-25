@@ -11,7 +11,7 @@ import { STAGE_ICON } from '../../lib/cardIcons';
 import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
 } from '../../api/hooks';
-import { renderSafeMarkdown } from '../../lib/markdown';
+import { refElement } from '../../lib/refElement';
 import { showStatusNotification } from '../../lib/statusNotification';
 import { useAccountBadge } from '../../composables/useAccountBadge';
 import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
@@ -31,6 +31,7 @@ import { initials } from './cardViewUtils';
 import type { CardRowConfig, CardRowActionCtx, CardRowBuckets } from './cardListConfig';
 import Hint from '../hints/Hint.vue';
 import { isOnboardingCard } from '../../lib/onboardingCard';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -385,7 +386,7 @@ const bodyElRef = ref<HTMLElement | null>(null);
 
 // Reading-list body element doubles as the mention-click delegation root.
 function setBodyEl(el: unknown) {
-  bodyElRef.value = el instanceof HTMLElement ? el : null;
+  bodyElRef.value = refElement(el);
   bindMentions(el);
 }
 
@@ -589,12 +590,14 @@ const isDimmed = computed(() => {
         >
           Bericht is niet meer beschikbaar in Mattermost
         </p>
-        <div
+        <SafeMarkdown
           v-else-if="cardContent"
           :ref="bindMentions"
           :class="[$style.message, 'wg-prose']"
-          @click="(e) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
-          v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
+          :source="message"
+          :mentions="mentions"
+          :account-id="props.card.account_id"
+          @click="(e: MouseEvent) => { if ((e.target as HTMLElement).closest('a')) e.stopPropagation(); }"
         />
         <div
           v-else-if="contentLoading"
@@ -780,11 +783,13 @@ const isDimmed = computed(() => {
         >
           Bericht is niet meer beschikbaar in Mattermost
         </p>
-        <div
+        <SafeMarkdown
           v-else-if="cardContent"
           :ref="setBodyEl"
           :class="[$style.rowBody, $style.rowBodyMarkdown, 'wg-prose', 'wg-prose-clamped', expanded ? $style.rowBodyExpanded : $style.rowBodyClamped]"
-          v-html="renderSafeMarkdown(message, mentions, props.card.account_id)"
+          :source="message"
+          :mentions="mentions"
+          :account-id="props.card.account_id"
         />
         <div
           v-else-if="contentLoading"

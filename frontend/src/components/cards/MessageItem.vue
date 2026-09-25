@@ -2,7 +2,6 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 
-import { renderSafeMarkdown } from '../../lib/markdown';
 import type { MentionMap } from '../../lib/mentions';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { formatRelative } from '../../lib/timeFormat';
@@ -11,6 +10,7 @@ import { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import ReactionBar from '../composer/ReactionBar.vue';
 import type { ReactionTarget } from '../composer/reactionTarget';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 const props = defineProps<{
   msg: ThreadMessage;
@@ -101,9 +101,11 @@ function fileUrl(id: string): string {
     </div>
 
     <div>
-      <div
+      <SafeMarkdown
         :class="[$style.body, 'wg-prose']"
-        v-html="renderSafeMarkdown(msg.message, mentions, accountId)"
+        :source="msg.message"
+        :mentions="mentions"
+        :account-id="accountId"
       />
       <div
         v-if="(msg.attachments ?? []).length > 0"

@@ -16,7 +16,6 @@ import type { OutgoingDestination } from '../../types/api';
 import { cancelDelayedDiscard, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
 import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pendingDrafts';
-import { renderSafeMarkdown } from '../../lib/markdown';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useReplyDraft } from '../../composables/useReplyDraft';
@@ -29,6 +28,7 @@ import Hint from '../hints/Hint.vue';
 import ScheduledStrip from '../scheduling/ScheduledStrip.vue';
 import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 type State = 'idle' | 'typing' | 'sending' | 'sent';
 
@@ -394,10 +394,10 @@ function openScheduleFromShortcut(): void {
     :class="[$style.wrapper, 'field-box']"
     data-state="sent"
   >
-    <div
+    <SafeMarkdown
       :class="$style.preview"
       data-testid="reply-preview"
-      v-html="renderSafeMarkdown(lastSent.message)"
+      :source="lastSent.message"
     />
     <div
       v-if="lastSent.attachments.length > 0"

@@ -17,7 +17,6 @@ import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
 import { PANEL_ICON } from '../../lib/cardIcons';
 import { channelTargetFromContent, channelTargetParts } from '../../lib/channelLabel';
 import { isEditableTarget } from '../../lib/editableTarget';
-import { renderSafeMarkdown } from '../../lib/markdown';
 import { mmAvatarUrl, mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { shortcutsEnabled } from '../../lib/shortcuts';
 import { undoLatest } from '../../lib/statusNotification';
@@ -40,6 +39,7 @@ import ChannelContextView from './ChannelContextView.vue';
 import Hint from '../hints/Hint.vue';
 import { buildOnboardingTimeline, isOnboardingCard } from '../../lib/onboardingCard';
 import MentionProfilePopover from './MentionProfilePopover.vue';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 const props = defineProps<{
   card: Card;
@@ -406,11 +406,13 @@ watch(
         >
           Bericht is niet meer beschikbaar in Mattermost
         </p>
-        <div
+        <SafeMarkdown
           v-else-if="content"
           :ref="bindMentions"
           :class="[$style.message, 'wg-prose']"
-          v-html="renderSafeMarkdown(content.message, mentions, props.card.account_id)"
+          :source="content.message"
+          :mentions="mentions"
+          :account-id="props.card.account_id"
         />
         <p
           v-else

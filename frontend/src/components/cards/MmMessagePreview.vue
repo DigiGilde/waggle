@@ -7,7 +7,7 @@
 import { computed } from 'vue';
 
 import { useMentionMap } from '../../composables/useMessageMentions';
-import { renderSafeMarkdown } from '../../lib/markdown';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 const props = defineProps<{
   message: string;
@@ -26,13 +26,13 @@ const mentions = useMentionMap({
   permalink: () => null,
   scheme: () => 'https',
 });
-
-const html = computed(() =>
-  renderSafeMarkdown(text.value, mentions.value, props.accountId, { interactiveMentions: false }),
-);
 </script>
 
 <template>
-  <!-- eslint-disable-next-line vue/no-v-html -- html is renderSafeMarkdown() output, which runs DOMPurify -->
-  <div v-html="html" />
+  <SafeMarkdown
+    :source="text"
+    :mentions="mentions"
+    :account-id="accountId"
+    :interactive-mentions="false"
+  />
 </template>

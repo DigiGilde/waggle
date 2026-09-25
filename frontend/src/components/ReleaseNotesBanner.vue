@@ -3,8 +3,8 @@ import { computed, ref, watchEffect } from 'vue';
 
 import { usePutSettings, useSettings } from '../api/hooks';
 import { calverToDate } from '../lib/calver';
-import { renderSafeMarkdown } from '../lib/markdown';
 import { loadReleaseNotes, selectUnseenReleases } from '../lib/releaseNotes';
+import SafeMarkdown from './SafeMarkdown.vue';
 
 const settings = useSettings();
 const putSettings = usePutSettings();
@@ -98,10 +98,9 @@ watchEffect(() => {
           >
             <h3>{{ formatDate(note.version) }}</h3>
           </nldd-title>
-          <!-- eslint-disable-next-line vue/no-v-html -- sanitized by renderSafeMarkdown -->
-          <div
+          <SafeMarkdown
             class="wg-prose"
-            v-html="renderSafeMarkdown(note.body)"
+            :source="note.body"
           />
         </section>
         <nldd-button

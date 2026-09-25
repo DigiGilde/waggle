@@ -10,7 +10,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 
-import { renderSafeMarkdown } from '../../lib/markdown';
 import { formatFileSize } from '../cards/cardViewUtils';
 import Modal from '../Modal.vue';
 import PreviewHeader from './PreviewHeader.vue';
@@ -21,6 +20,7 @@ import {
   isPartialResponse,
   truncateForPreview,
 } from './textPreview';
+import SafeMarkdown from '../SafeMarkdown.vue';
 
 const props = defineProps<{
   fileId: string;
@@ -187,10 +187,10 @@ function onViewChange(e: Event) {
         text="Alleen het begin van dit bestand"
         supporting-text="De bijlage is te groot om helemaal te tonen. Download het bestand voor de rest."
       />
-      <div
+      <SafeMarkdown
         v-if="view === 'rendered'"
         class="wg-prose"
-        v-html="renderSafeMarkdown(content)"
+        :source="content"
       />
       <nldd-code-viewer
         v-else

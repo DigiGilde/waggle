@@ -170,8 +170,14 @@ inside `.vue` templates and will report success regardless. Use
 
 ### Markdown rendering
 
-Every Mattermost message we render goes through `renderSafeMarkdown()` from
-`frontend/src/lib/markdown.ts`. It combines:
+Markdown reaches the DOM through `<SafeMarkdown>` (`frontend/src/components/SafeMarkdown.vue`),
+the only `v-html` in the app: `vue/no-v-html` is an error everywhere else, with
+one per-file exception in `eslint.config.js`. Pass `mentions`/`account-id` for a
+Mattermost message, and `:interactive-mentions="false"` when it sits inside a
+button (a preview that opens its card). A template ref on it is the component;
+`refElement()` (`lib/refElement.ts`) gets the element.
+
+Underneath it is `renderSafeMarkdown()` from `frontend/src/lib/markdown.ts`. It combines:
 - `node-emoji` for shortcodes (`:see_no_evil:` → 🙈)
 - `marked` for markdown → HTML
 - `DOMPurify` for sanitization
