@@ -6,6 +6,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Postvak & Meelezen
+
+- "Tot hier gelezen" no longer makes "Toon eerdere berichten" and the end of
+  the row look like they are loading; they wait until it is done. "Toon
+  eerdere berichten" says "Eerdere berichten laden..." instead of a spinner.
+
 ## [v2026.9.24]
 
 ### Postvak & Meelezen

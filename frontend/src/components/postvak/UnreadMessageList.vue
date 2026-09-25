@@ -92,6 +92,12 @@ const threadPosts = useUnreadThreadPosts(
 const isLoading = computed(() => channelPosts.isLoading.value || threadPosts.value.isLoading);
 const isError = computed(() => channelPosts.isError.value);
 const isFetching = computed(() => channelPosts.isFetching.value);
+/** A wider window is a new query that shows the old one meanwhile. A refetch of
+ *  the same window, after "Tot hier gelezen" or in the background, loads
+ *  nothing more and says nothing. */
+const isLoadingMore = computed(() => isFetching.value && channelPosts.isPlaceholderData.value);
+/** Busy until the refetch has landed: the row changing is the confirmation. */
+const marking = ref(false);
 /** A thread that will not load is said out loud: its replies are missing from
  *  the stream, and its cursor stays where it is. */
 const failedThreads = computed(() => threadPosts.value.failedCount);
@@ -149,7 +155,7 @@ let earlierHold: (() => void) | null = null;
  *  Held by post id: the group around the first message is keyed on it, so it
  *  is re-created once an earlier message joins its run. */
 function loadEarlier(): void {
-  if (!canLoadEarlier.value || isFetching.value) return;
+  if (!canLoadEarlier.value || isFetching.value || marking.value) return;
   const firstId = listRef.value?.querySelector<HTMLElement>('[data-post-id]')?.dataset.postId;
   earlierHold = firstId
     ? holdPosition(() => listRef.value?.querySelector(`[data-post-id="${firstId}"]`) ?? null)
@@ -164,7 +170,7 @@ function loadEarlier(): void {
  *  for the next one. The read cursor is unaffected - it is bounded by what was
  *  in the viewport, and a message that only got rendered was never seen. */
 function loadLater(): void {
-  if (!canLoadLater.value || isFetching.value) return;
+  if (!canLoadLater.value || isFetching.value || marking.value) return;
   window_.value = {
     ...window_.value,
     after: Math.min(window_.value.after + LATER_STEP, MAX_UNREAD_WINDOW),
@@ -336,9 +342,6 @@ async function markSeenRead(): Promise<void> {
 
   await runWrites(writes);
 }
-
-/** Busy until the refetch has landed: the row changing is the confirmation. */
-const marking = ref(false);
 
 async function onDone(e: Event): Promise<void> {
   if (marking.value) return;
@@ -586,8 +589,8 @@ const replyTarget = computed(() => {
 
       <EarlierButton
         v-if="canLoadEarlier"
-        :label="isFetching ? 'Eerdere berichten laden...' : 'Toon eerdere berichten'"
-        :busy="isFetching"
+        :label="isLoadingMore ? 'Eerdere berichten laden...' : 'Toon eerdere berichten'"
+        :disabled="marking"
         data-testid="earlier-messages"
         @click="loadEarlier"
       />
@@ -677,7 +680,7 @@ const replyTarget = computed(() => {
         data-testid="auto-load"
       >
         <nldd-activity-indicator
-          v-if="isFetching"
+          v-if="isLoadingMore"
           size="20"
           show-text
           text="Meer berichten laden..."

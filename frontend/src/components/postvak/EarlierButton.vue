@@ -3,14 +3,14 @@
   what a Postvak row shows, for the channel and for a thread block alike. The
   history appears above it, so the caret points up.
 
-  `loading` rather than `disabled` while fetching: NLDD blocks activation and
-  sets aria-busy without taking the button out of the tab order, which would
-  throw a keyboard user's focus back to the top of the page mid-fetch.
+  No `loading` while fetching: NLDD's hides the text behind a spinner, and the
+  label says it better ("Eerdere berichten laden..."). A second click is
+  refused by the caller instead, which keeps the button in the tab order.
 -->
 <script setup lang="ts">
 defineProps<{
   label: string;
-  busy?: boolean;
+  disabled?: boolean;
 }>();
 </script>
 
@@ -20,6 +20,6 @@ defineProps<{
     width="full"
     start-icon="chevron-up-small"
     :text="label"
-    :loading="busy || undefined"
+    :disabled="disabled || undefined"
   />
 </template>

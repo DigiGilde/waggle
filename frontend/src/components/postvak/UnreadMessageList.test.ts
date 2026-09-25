@@ -246,6 +246,7 @@ function mockChannel(
     isLoading: ref(false),
     isError: ref(false),
     isFetching: ref(false),
+    isPlaceholderData: ref(false),
     refetch,
   });
   mockThreads([]);
@@ -943,10 +944,10 @@ describe('UnreadMessageList', () => {
     expect(windowArg.value).toEqual({ before: 20, after: 30 });
   });
 
-  // NLDD's `loading` blocks activation and says aria-busy without taking the
-  // button out of the tab order, which `disabled` would - a keyboard user's
-  // focus would land back at the top of the page mid-fetch. The guard in the
-  // handler is the second line of defence, and the one this asserts.
+  // The label says it is loading; NLDD's `loading` would hide that text behind
+  // a spinner. The handler refuses the second click, so the button can stay in
+  // the tab order - `disabled` would throw a keyboard user's focus back to the
+  // top of the page mid-fetch.
   it('refuses a second click while the wider window is still loading', async () => {
     const data = fullWindow();
     mockChannel(data);
@@ -955,19 +956,76 @@ describe('UnreadMessageList', () => {
       isLoading: ref(false),
       isError: ref(false),
       isFetching: ref(true),
+      isPlaceholderData: ref(true),
       refetch: vi.fn(async () => ({ isError: false, data: data.value })),
     });
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
     const windowArg = useUnreadChannelPosts.mock.calls.at(-1)![2];
 
-    expect(earlierMessages(wrapper).attributes('loading')).toBe('true');
-    // Still reachable by keyboard: taking it out of the tab order mid-fetch
-    // would throw the focus back to the top of the page.
+    expect(earlierMessages(wrapper).attributes('text')).toBe('Eerdere berichten laden...');
+    expect(earlierMessages(wrapper).attributes('loading')).toBeUndefined();
     expect(earlierMessages(wrapper).attributes('disabled')).toBeUndefined();
 
     await earlierMessages(wrapper).trigger('click');
     await earlierMessages(wrapper).trigger('click');
     expect(windowArg.value).toEqual({ before: 0, after: 30 });
+  });
+
+  // "Tot hier gelezen" refetches the same window; that loads nothing more.
+  it('says nothing about loading more while the same window refetches', () => {
+    const data = fullWindow();
+    mockChannel(data);
+    useUnreadChannelPosts.mockReturnValue({
+      data,
+      isLoading: ref(false),
+      isError: ref(false),
+      isFetching: ref(true),
+      isPlaceholderData: ref(false),
+      refetch: vi.fn(async () => ({ isError: false, data: data.value })),
+    });
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    expect(earlierMessages(wrapper).attributes('text')).toBe('Toon eerdere berichten');
+    expect(wrapper.find('[data-testid="auto-load"] nldd-activity-indicator').exists()).toBe(false);
+  });
+
+  it('blocks earlier messages while "Tot hier gelezen" is busy, without claiming to load', async () => {
+    mockChannel(fullWindow());
+    let finish: () => void = () => {};
+    markChannel.mockReturnValueOnce(new Promise<null>((resolve) => (finish = () => resolve(null))));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+    const windowArg = useUnreadChannelPosts.mock.calls.at(-1)![2];
+
+    await scrollPast('q0');
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+    expect(earlierMessages(wrapper).attributes('disabled')).toBe('true');
+    expect(earlierMessages(wrapper).attributes('text')).toBe('Toon eerdere berichten');
+    await earlierMessages(wrapper).trigger('click');
+    expect(windowArg.value).toEqual({ before: 0, after: 30 });
+
+    finish();
+    await flushPromises();
+    expect(earlierMessages(wrapper).attributes('disabled')).toBeUndefined();
+  });
+
+  it('does not grow the window while "Tot hier gelezen" is busy', async () => {
+    mockChannel(fullWindow());
+    let finish: () => void = () => {};
+    markChannel.mockReturnValueOnce(new Promise<null>((resolve) => (finish = () => resolve(null))));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+    const windowArg = useUnreadChannelPosts.mock.calls.at(-1)![2];
+
+    await scrollPast('q0');
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+    await scrollToEnd();
+    expect(windowArg.value).toEqual({ before: 0, after: 30 });
+
+    finish();
+    await flushPromises();
+    await scrollToEnd();
+    expect(windowArg.value).toEqual({ before: 0, after: 60 });
   });
 
   it('offers no earlier messages when Mattermost has none', () => {
@@ -1329,6 +1387,7 @@ describe('UnreadMessageList', () => {
       isLoading: ref(false),
       isError: ref(true),
       isFetching: ref(false),
+    isPlaceholderData: ref(false),
     });
     mockThreads([]);
 
