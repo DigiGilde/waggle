@@ -1,18 +1,17 @@
 /**
- * `<nldd-text-editor>` with the two things a Mattermost composer needs and
- * the element does not expose.
+ * `<nldd-text-editor>` with what a Mattermost composer needs and the element
+ * does not expose.
  *
  * NLDDCodeMirrorElement declares `view` and `buildExtensions()` as protected -
  * a documented seam for subclasses - and `connectedCallback` re-runs
  * `buildExtensions()` after a detach/reattach, so an override survives being
- * moved in the DOM. What the public API is missing:
+ * moved in the DOM.
  *
- * 1. Insert at the caret. `value =` replaces the whole document and drops the
- *    caret to 0, which the emoji picker and both typeaheads need.
- * 2. A caret anchor, so a consumer-owned typeahead can position itself. The
- *    element's own `@`-typeahead cannot be used: it inserts `[@Label](user:id)`
- *    where Mattermost needs `@username`, its trigger is `@`-only (so no
- *    `:shortcode`), and its rows are text-only (no avatars).
+ * The public API has no caret anchor, which our own typeahead needs to position
+ * itself. The element's `typeaheads` cannot replace it yet (checked against
+ * 0.8.92): their query stops at a space and at an accented letter (no "@anne
+ * schuth"), leaves out `+` (no `:+1:`), and a query without hits closes the
+ * list where ours says why.
  */
 import { EditorView, keymap } from '@codemirror/view';
 import { Compartment, type EditorState, type Extension, Prec } from '@codemirror/state';
@@ -182,35 +181,10 @@ export class WaggleTextEditor extends NLDDTextEditor {
   /**
    * The view, but only when it may be written to: a raw dispatch bypasses the
    * readOnly facet, so a disabled composer (mid-send) would still accept the
-   * toolbar, the emoji picker and both typeaheads.
+   * toolbar and the indent keys.
    */
   private get writableView(): EditorView | undefined {
     return this.view && !this.view.state.readOnly ? this.view : undefined;
-  }
-
-  /** Insert at the caret, replacing any selection. */
-  insertAtCursor(text: string): void {
-    const view = this.writableView;
-    if (!view) return;
-    const { from, to } = view.state.selection.main;
-    view.dispatch({
-      changes: { from, to, insert: text },
-      selection: { anchor: from + text.length },
-      userEvent: 'input.type',
-    });
-    view.focus();
-  }
-
-  /** Replace an explicit range - how a typeahead commits its pick. */
-  replaceRange(from: number, to: number, text: string): void {
-    const view = this.writableView;
-    if (!view) return;
-    view.dispatch({
-      changes: { from, to, insert: text },
-      selection: { anchor: from + text.length },
-      userEvent: 'input.type',
-    });
-    view.focus();
   }
 
   /** Caret offset plus the line text before it, to drive a typeahead. */
@@ -230,9 +204,10 @@ export class WaggleTextEditor extends NLDDTextEditor {
     return c ? new DOMRect(c.left, c.top, c.right - c.left, c.bottom - c.top) : null;
   }
 
-  /** NLDD has no task-list command, so this one is ours end to end. */
+  /** One toggle: taking a task off takes its bullet too (see linePrefix). */
   toggleTaskLine(): void {
-    this.applyLinePrefix('todo');
+    if (!this.writableView || this.applyLinePrefix('todo')) return;
+    this.toggleTaskList();
   }
 
   /**
@@ -253,12 +228,6 @@ export class WaggleTextEditor extends NLDDTextEditor {
     const line = after && fenceContentLine(after.state);
     if (!after || !line) return;
     after.dispatch({ selection: { anchor: line.from + Math.min(column, line.length) } });
-  }
-
-  /** Level `0` is "paragraph", which only NLDD knows how to undo. */
-  setHeading(level: number): void {
-    if (this.applyLinePrefix(`heading${level}`)) return;
-    super.setHeading(level as Parameters<NLDDTextEditor['setHeading']>[0]);
   }
 
   /**
@@ -312,8 +281,8 @@ export class WaggleTextEditor extends NLDDTextEditor {
   }
 
   /**
-   * Line markers where the design system's own command does not fit a single
-   * caret; see `linePrefix`. False when it does, so the caller falls through.
+   * The line markers the design system's own commands leave to us; see
+   * `linePrefix`. False otherwise, so the caller falls through.
    */
   private applyLinePrefix(key: string): boolean {
     const view = this.writableView;

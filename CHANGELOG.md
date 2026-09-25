@@ -49,6 +49,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   only `v-html`; eslint now refuses `v-html` anywhere else.
 - A message can no longer draw a text field into Waggle: of `<input>`, only the
   task-list checkbox is kept, and it cannot be ticked.
+- The composer inserts at the caret and sets lists, tasks and headings with
+  NLDD's own commands; "Takenlijst" now also works on a selection of lines.
 
 ## [v2026.9.25]
 
