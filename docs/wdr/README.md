@@ -41,6 +41,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0011](0011-card-less-reply-stores-its-thread-root.md) | A card-less reply stores its own thread root | Accepted | 2026-08-18 |
 | [0012](0012-message-prose-css-not-nldd-rich-text.md) | Mattermost messages use Waggle's prose CSS, not nldd-rich-text | Accepted | 2026-09-23 |
 | [0013](0013-client-address-keys-the-audit-throttle.md) | The client address keys the login-failure audit throttle again | Accepted | 2026-09-25 |
+| [0014](0014-vue-for-the-application-nldd-for-the-components.md) | Vue for the application, NLDD for the components | Accepted | 2026-09-25 |
 
 ## Candidates not yet written
 
