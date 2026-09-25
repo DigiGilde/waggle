@@ -250,7 +250,7 @@ def _saved_post_message(post_id: str) -> str:
             "- Terugkoppeling van het laatste "
             "[gebruikersonderzoek](https://example.localhost/doc)\n"
             "- Planning voor de volgende sprint\n\n"
-            "Graag aanwezig zijn. Stuur alvast vragen door als je die hebt."
+            "Graag aanwezig zijn, @noor en @alex. Stuur alvast vragen door als je die hebt."
         )
     return "\n\n".join(
         f"Alinea {i + 1}: uitleg over onderdeel {n}-{i} van de architectuur." for i in range(35)
@@ -947,7 +947,8 @@ def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, An
         "id": post_id,
         "channel_id": channel_id,
         "user_id": _PEOPLE[abs(pos) % len(_PEOPLE)].id,
-        "message": f"Postvak dev-bericht {pos} ({state}) in dit kanaal",
+        "message": f"Postvak dev-bericht {pos} ({state}) in dit kanaal"
+        + (", vraag voor @noor en @alex" if pos % 2 == 0 else ""),
         "create_at": create_at,
         "root_id": "",
         "metadata": _metadata(post_id, create_at, _UNREAD_FILES.get(pos), ()),
