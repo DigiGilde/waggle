@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.25]
+
 ### Postvak & Meelezen
 
 - "Tot hier gelezen" no longer makes "Toon eerdere berichten" and the end of
@@ -1489,7 +1491,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.24...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.25...main
+[v2026.9.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.25
 [v2026.9.24]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.24
 [v2026.9.23]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.23
 [v2026.9.21.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.21.1
