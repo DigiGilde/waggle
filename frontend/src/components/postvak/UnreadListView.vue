@@ -211,7 +211,7 @@ const partialFailure = computed(
   () => !props.unread.isAllFailed && props.unread.accountErrors.length > 0,
 );
 
-// Token-expired is already the app-wide MmStatusBanner's job (see App.vue) -
+// Token-expired is already the MmStatusBanner's job (see PageShell.vue) -
 // restating it here would be a second banner saying the same thing, so this
 // only covers the cases that banner does not.
 const failureMessage = computed(() => {

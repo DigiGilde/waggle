@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('./ReleaseNotesBanner.vue', () => ({
   default: { name: 'ReleaseNotesBanner', template: '<div class="release-notes-stub" />' },
 }));
+vi.mock('./MmStatusBanner.vue', () => ({
+  default: { name: 'MmStatusBanner', template: '<div class="mm-status-stub" />' },
+}));
 vi.mock('./SendProblemsBanner.vue', () => ({
   default: { name: 'SendProblemsBanner', template: '<div class="send-problems-stub" />' },
 }));

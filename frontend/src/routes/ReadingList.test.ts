@@ -7,6 +7,9 @@ vi.mock('../components/ReleaseNotesBanner.vue', () => ({
   default: { name: 'ReleaseNotesBanner', template: '<div />' },
 }));
 
+vi.mock('../components/MmStatusBanner.vue', () => ({
+  default: { name: 'MmStatusBanner', template: '<div />' },
+}));
 vi.mock('../components/SendProblemsBanner.vue', () => ({
   default: { name: 'SendProblemsBanner', template: '<div />' },
 }));

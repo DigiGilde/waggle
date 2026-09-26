@@ -6,6 +6,15 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Status messages
+
+- A narrow orange bar at the top of every page says Waggle is a beta:
+  "Bètaversie - Waggle is in ontwikkeling en kan fouten bevatten".
+- An outage ("Storing: Waggle is tijdelijk niet bereikbaar") is now a narrow
+  bar at the top too, in NLDD's `nldd-status-bar`.
+- An expired Mattermost token, or no Mattermost account yet, now shows as an
+  NLDD banner in the page with a button to Instellingen.
+
 ## [v2026.9.26]
 
 ### Notifications

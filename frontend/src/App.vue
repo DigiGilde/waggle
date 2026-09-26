@@ -8,9 +8,9 @@ import { useGlobalShortcuts } from './composables/useGlobalShortcuts';
 import { setShortcutsEnabled } from './lib/shortcuts';
 import { useComposer } from './stores/composer';
 import BackendStatusBanner from './components/BackendStatusBanner.vue';
+import DryRunStatusBar from './components/DryRunStatusBar.vue';
 import ComposeOverlay from './components/composer/ComposeOverlay.vue';
 import ShortcutHelp from './components/ShortcutHelp.vue';
-import MmStatusBanner from './components/MmStatusBanner.vue';
 
 // Sync theme from server settings to local state on first load.
 const settings = useSettings();
@@ -53,8 +53,13 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <nldd-status-bar
+    variant="warning"
+    text="Bètaversie - Waggle is in ontwikkeling en kan fouten bevatten"
+    data-testid="beta-banner"
+  />
   <BackendStatusBanner />
-  <MmStatusBanner />
+  <DryRunStatusBar />
   <RouterView />
   <ComposeOverlay
     :open="composerOpen"

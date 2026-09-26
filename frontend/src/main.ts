@@ -39,6 +39,7 @@ import '@nldd/design-system/segmented-control';
 import '@nldd/design-system/simple-section';
 import '@nldd/design-system/skip-link';
 import '@nldd/design-system/spacer';
+import '@nldd/design-system/status-bar';
 import '@nldd/design-system/tab-bar';
 import '@nldd/design-system/tag';
 import '@nldd/design-system/text-field';

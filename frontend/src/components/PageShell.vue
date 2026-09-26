@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MmStatusBanner from './MmStatusBanner.vue';
 import ReleaseNotesBanner from './ReleaseNotesBanner.vue';
 import SendProblemsBanner from './SendProblemsBanner.vue';
 </script>
@@ -9,6 +10,7 @@ import SendProblemsBanner from './SendProblemsBanner.vue';
       <slot name="nav" />
     </nldd-skip-link>
     <main>
+      <MmStatusBanner />
       <SendProblemsBanner />
       <ReleaseNotesBanner />
       <slot />

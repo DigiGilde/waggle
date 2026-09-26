@@ -31,8 +31,8 @@ test.describe('skip link', () => {
     await page.locator('main').waitFor();
 
     const control = page.locator('nldd-skip-link').first();
-    // The MmStatusBanner sits above the nav and can contribute one link, so the
-    // skip link is not always the very first stop - but it comes before the nav.
+    // Something above the nav could contribute a stop, so do not require the
+    // skip link to be the very first one - only that it comes before the nav.
     let stops = 0;
     while (stops < 3) {
       await page.keyboard.press('Tab');

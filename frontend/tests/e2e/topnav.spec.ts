@@ -5,8 +5,8 @@ import { login } from './fixtures/login';
  * The header row - wordmark and Menu button - is page content: it scrolls
  * away like everything else, at every width.
  *
- * The MmStatusBanner (rendered before RouterView in App.vue) is deliberately
- * NOT sticky either - it scrolls away with the document.
+ * The status bars above it (rendered before RouterView in App.vue) are
+ * deliberately NOT sticky either - they scroll away with the document.
  */
 
 test.describe('TopNav', () => {
@@ -51,23 +51,14 @@ test.describe('TopNav', () => {
     });
   }
 
-  test('MmStatusBanner is not sticky (scrolls with document)', async ({ page }) => {
+  test('the beta bar is not sticky (scrolls with document)', async ({ page }) => {
     await login(page);
     await page.goto('/nog-te-doen');
 
-    // The dry-run or token-error banner renders as role=status when conditions
-    // are met. Check computed style to confirm it is not position:sticky.
-    const banners = page.locator('[role="status"]');
-    const count = await banners.count();
-    if (count === 0) {
-      // No banner present in this environment - skip assertion.
-      return;
-    }
-
-    const bannerPosition = await banners.first().evaluate(
-      (el) => getComputedStyle(el).position,
-    );
-    expect(bannerPosition).not.toBe('sticky');
-    expect(bannerPosition).not.toBe('fixed');
+    const position = await page
+      .getByTestId('beta-banner')
+      .evaluate((el) => getComputedStyle(el).position);
+    expect(position).not.toBe('sticky');
+    expect(position).not.toBe('fixed');
   });
 });

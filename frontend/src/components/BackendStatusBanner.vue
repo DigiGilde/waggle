@@ -35,19 +35,16 @@ function classifyError(err: Error): BannerCopy | null {
   if (err instanceof ApiError) {
     if (err.status === 401 || err.status === 403) return null;
     if (err.status === 503) {
-      return {
-        message:
-          'De Waggle-achterkant is tijdelijk niet bereikbaar. Probeer het over enkele minuten opnieuw.',
-      };
+      return { message: 'Storing: Waggle is tijdelijk niet bereikbaar' };
     }
     if (err.status >= 500) {
-      return { message: `Onverwachte fout in Waggle (HTTP ${err.status}). Probeer het later opnieuw.` };
+      return { message: `Storing: onverwachte fout in Waggle (HTTP ${err.status})` };
     }
     // 4xx other than 401/403 - shouldn't happen on /me, but show generic.
     return null;
   }
   // Network error / fetch failure / timeout: not an ApiError.
-  return { message: 'Verbinding met Waggle mislukt. Controleer je netwerk en probeer opnieuw.' };
+  return { message: 'Geen verbinding met Waggle - controleer je netwerk' };
 }
 
 const banner = computed<BannerCopy | null>(() => {
@@ -57,46 +54,10 @@ const banner = computed<BannerCopy | null>(() => {
 </script>
 
 <template>
-  <div
+  <nldd-status-bar
     v-if="banner"
-    :class="[$style.banner, $style.bannerError]"
-    role="status"
-    aria-live="polite"
+    variant="critical"
+    :text="banner.message"
     data-testid="backend-status-banner"
-  >
-    <nldd-icon
-      name="exclamation-triangle"
-      :class="$style.icon"
-      size="20"
-      aria-hidden="true"
-    />
-    <span :class="$style.text">{{ banner.message }}</span>
-  </div>
+  />
 </template>
-
-<style module>
-.banner {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-8) var(--primitives-space-16);
-  text-align: center;
-  border-bottom: 1px solid;
-}
-
-.bannerError {
-  background: var(--color-danger-bg, var(--color-warning-bg));
-  color: var(--color-danger, var(--color-warning));
-  border-bottom-color: var(--color-danger, var(--color-warning));
-}
-
-.icon {
-  flex-shrink: 0;
-}
-
-.text {
-  min-width: 0;
-}
-</style>
