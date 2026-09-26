@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.26]
+
 ### Notifications
 
 - Notifications are now NLDD's `nldd-notification`: top right, stacked as a
@@ -1535,7 +1537,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.25...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.26...main
+[v2026.9.26]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.26
 [v2026.9.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.25
 [v2026.9.24]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.24
 [v2026.9.23]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.23
