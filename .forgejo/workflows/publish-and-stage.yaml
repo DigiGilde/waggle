@@ -49,7 +49,7 @@ jobs:
       GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
       FORGEJO_SHA: ${{ forgejo.sha }}
       # renovate: datasource=github-releases depName=astral-sh/uv
-      UV_VERSION: 0.12.17
+      UV_VERSION: 0.12.19
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
