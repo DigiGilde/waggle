@@ -61,6 +61,11 @@ auth and no `set-password` command.
 
 ### Working with NLDD
 
+**Search NLDD before you write a single line of CSS for a new UI element.** A
+banner, a bar, a pill, a list row: look it up in the skill's `reference.md`
+first, and only hand-build what NLDD has no component for. The beta bar was
+first built as a styled `<p>` while `nldd-status-bar` already did exactly that.
+
 Invoke the `nldd` skill before building UI. It carries the component reference,
 the changelog and the design guidelines, all generated from the design system
 itself. What follows here is only what the skill cannot know: Waggle's own
