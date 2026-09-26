@@ -71,6 +71,12 @@ class ThreadMessage(BaseModel):
     # Replies in the thread this post roots, as MM counts them. 0 on a reply,
     # and on a root without any.
     reply_count: int = 0
+    # ISO-8601 UTC of the newest reply in that thread. Only a collapsed-threads
+    # fetch (the Postvak) carries it; null everywhere else.
+    last_reply_at: str | None = None
+    # Whether you follow the thread this post roots. Only a collapsed-threads
+    # fetch carries it, and MM leaves it out for a thread you were never in.
+    is_following: bool | None = None
     attachments: list[ThreadAttachment]
     reactions: list[ThreadReactionGroup]
 

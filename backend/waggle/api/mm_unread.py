@@ -1,12 +1,13 @@
 """The Postvak: unread Mattermost channels and threads, and the read cursor.
 
-Read-only except for the two `/read` endpoints, which are the only place a read
-cursor moves - rendering a row never marks anything read. Every endpoint is
-account-scoped, because a 26-character Mattermost id is not unique across
-servers, and every channel id in a request is checked against the caller's own
-memberships before any other lookup: naming a channel must not be a way to
-learn anything about it, down to whether it exists, for someone who is not in
-it.
+Read-only except for the `/read` endpoints, which are the only place a read
+cursor moves - rendering a row never marks anything read - and the two follow
+settings, which change what Mattermost counts as unread from then on. Every
+endpoint is account-scoped, because a 26-character Mattermost id is not unique
+across servers, and every channel id in a request is checked against the
+caller's own memberships before any other lookup: naming a channel must not be
+a way to learn anything about it, down to whether it exists, for someone who is
+not in it.
 """
 
 from __future__ import annotations
@@ -33,12 +34,15 @@ from ..integrations.mattermost import (
     MMThreadSummary,
     user_display_name,
 )
+from ..mm_errors import refuse_dry_run
 from ..mm_ids import MM_ID_PATTERN
 from ..models import User
 from ..models.triage_rule import TriagePriority, TriageScope
 from ..schemas.unread import (
+    AutoFollowThreadsResponse,
     ChannelReadAllResponse,
     ChannelReadResponse,
+    ThreadFollowResponse,
     ThreadPostsResponse,
     ThreadReadResponse,
     TriageRuleCleared,
@@ -95,6 +99,18 @@ class ChannelReadRequest(BaseModel):
 
 class ChannelReadAllRequest(BaseModel):
     account_id: uuid.UUID
+
+
+class AutoFollowThreadsRequest(BaseModel):
+    account_id: uuid.UUID
+    enabled: bool
+
+
+class ThreadFollowRequest(BaseModel):
+    account_id: uuid.UUID
+    # Checked against the caller's memberships before the thread is touched.
+    channel_id: MmIdField
+    following: bool
 
 
 class TriageRuleRequest(BaseModel):
@@ -324,6 +340,7 @@ async def mm_unread(
                     unread_count=unread,
                     mention_count=mentions,
                     muted=member.muted,
+                    auto_follow_threads=member.auto_follow_threads,
                     threads=[UnreadThread(id=t.id) for t in rows_threads],
                     priority=effective.priority,
                     priority_source=effective.source,
@@ -488,6 +505,7 @@ async def mm_unread_channel_posts(
         "unread_post_ids": unread_ids,
         "messages": messages,
         "has_earlier": has_earlier,
+        "collapsed_threads": crt,
         "current_user": current_user_payload(users, my_id),
     }
 
@@ -672,21 +690,107 @@ async def mm_unread_thread_read(
         memberships = await membership_map(client)
         require_member(memberships, body.channel_id)
 
-        # The sibling posts endpoint refuses a thread from another channel; the
-        # write holds the same line rather than trusting the claimed channel.
-        root = await client.get_post(thread_id)
-        if as_str(root.get("channel_id")) != body.channel_id:
-            raise HTTPException(status_code=400, detail="thread is not in this channel")
-
-        team_id = await _team_for_channel(client, body.channel_id)
-        if not team_id:
-            raise HTTPException(status_code=400, detail="no team for this account")
-
+        team_id = await _thread_team(client, thread_id, body.channel_id)
         threads, _total = await client.list_unread_threads(my_id, team_id)
         previous = _thread_cursor(threads, thread_id)
         await client.mark_thread_read(my_id, team_id, thread_id, body.timestamp)
 
     return ThreadReadResponse(previous_last_viewed_at=previous)
+
+
+@router.put(
+    "/unread/threads/{thread_id}/following",
+    response_model=ThreadFollowResponse,
+    responses=RATE_LIMITED,
+)
+@limiter.limit("30/minute")
+async def mm_unread_thread_following(
+    request: Request,
+    thread_id: MmIdPath,
+    body: ThreadFollowRequest,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> ThreadFollowResponse:
+    """Follow or unfollow a thread, as Mattermost's own Follow button does.
+
+    A followed thread is listed as unread again once a reply arrives. Following
+    marks the replies already there read, so it never adds unread messages at
+    once. `channel_id` names the thread's channel, checked against
+    your memberships first and then against the thread itself.
+
+    400 when the thread is not in that channel or the account is in no team,
+    401 when the linked token no longer works, 404 when the account is not
+    yours or you are not in that channel, 422 on an id that is not a Mattermost
+    id, 502 when Mattermost cannot be reached, 503 in read-only mode.
+
+    Rate limit: 30/minute."""
+    refuse_dry_run(settings)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
+    async with map_mm_errors():
+        my_id = await my_mm_id(client)
+        memberships = await membership_map(client)
+        require_member(memberships, body.channel_id)
+
+        team_id = await _thread_team(client, thread_id, body.channel_id)
+        await client.set_thread_following(my_id, team_id, thread_id, following=body.following)
+
+    return ThreadFollowResponse(thread_id=thread_id, following=body.following)
+
+
+@router.put(
+    "/unread/channels/{channel_id}/auto-follow-threads",
+    response_model=AutoFollowThreadsResponse,
+    responses=RATE_LIMITED,
+)
+@limiter.limit("30/minute")
+async def mm_unread_channel_auto_follow(
+    request: Request,
+    channel_id: MmIdPath,
+    body: AutoFollowThreadsRequest,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> AutoFollowThreadsResponse:
+    """Switch Mattermost's "follow every new thread in this channel" setting.
+
+    It is the channel's own notification setting in Mattermost, so every
+    client sees the change. Mattermost applies it from the next post in a
+    thread on: a thread nobody answers again stays unfollowed.
+
+    401 when the linked token no longer works, 404 when the account is not
+    yours or you are not in this channel, 422 on an id that is not a Mattermost
+    id, 502 when Mattermost cannot be reached, 503 in read-only mode.
+
+    Rate limit: 30/minute."""
+    refuse_dry_run(settings)
+    client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
+    async with map_mm_errors():
+        my_id = await my_mm_id(client)
+        memberships = await membership_map(client)
+        require_member(memberships, channel_id)
+
+        await client.set_channel_auto_follow_threads(my_id, channel_id, enabled=body.enabled)
+
+    return AutoFollowThreadsResponse(channel_id=channel_id, enabled=body.enabled)
+
+
+async def _thread_team(client: MattermostClient, thread_id: str, channel_id: str) -> str:
+    """The team a thread write goes to, once the thread is proven to be one.
+
+    The sibling posts endpoint refuses a thread from another channel; a write
+    holds the same line rather than trusting the claimed channel. A reply's id
+    is refused too: Mattermost would keep a membership row for it that no
+    thread listing ever returns. 400 on either, and when the account is in no
+    team (Mattermost scopes thread writes by team).
+    """
+    root = await client.get_post(thread_id)
+    if as_str(root.get("channel_id")) != channel_id or as_str(root.get("root_id")):
+        raise HTTPException(status_code=400, detail="thread is not in this channel")
+    team_id = await _team_for_channel(client, channel_id)
+    if not team_id:
+        raise HTTPException(status_code=400, detail="no team for this account")
+    return team_id
 
 
 async def _any_team(client: MattermostClient) -> str:

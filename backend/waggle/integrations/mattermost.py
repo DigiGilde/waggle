@@ -14,6 +14,8 @@ Endpoints based on the Mattermost v4 REST API:
 - GET .../channels/categories                  - sidebar categories
 - POST .../posts/{post_id}/set_unread          - move the channel read cursor
 - PUT .../threads/{thread_id}/read/{timestamp} - move a thread's read cursor
+- PUT/DELETE .../threads/{thread_id}/following - follow or unfollow a thread
+- PUT /channels/{channel_id}/members/{user_id}/notify_props - channel notify props
 """
 
 from __future__ import annotations
@@ -152,6 +154,7 @@ class MMChannelMembership:
     mention_count_root: int
     last_viewed_at_ms: int
     muted: bool  # notify_props.mark_unread == "mention"
+    auto_follow_threads: bool = False  # notify_props.channel_auto_follow_threads == "on"
 
 
 @dataclass(frozen=True)
@@ -1122,9 +1125,8 @@ class MattermostClient:
                 continue
             seen.add(cid)
             notify_props = m.get("notify_props")
-            mark_unread = (
-                notify_props.get("mark_unread") if isinstance(notify_props, dict) else None
-            )
+            if not isinstance(notify_props, dict):
+                notify_props = {}
             yield MMChannelMembership(
                 channel_id=cid,
                 msg_count=int(m.get("msg_count") or 0),
@@ -1132,7 +1134,8 @@ class MattermostClient:
                 mention_count=int(m.get("mention_count") or 0),
                 mention_count_root=int(m.get("mention_count_root") or 0),
                 last_viewed_at_ms=int(m.get("last_viewed_at") or 0),
-                muted=mark_unread == "mention",
+                muted=notify_props.get("mark_unread") == "mention",
+                auto_follow_threads=notify_props.get("channel_auto_follow_threads") == "on",
             )
 
     async def get_unread_posts(
@@ -1281,6 +1284,50 @@ class MattermostClient:
                 # Do not embed r.text - see upload_file for rationale.
                 raise MattermostError(
                     f"mark thread read failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+
+    async def set_thread_following(
+        self, user_id: str, team_id: str, thread_id: str, *, following: bool
+    ) -> None:
+        """Follow or unfollow a thread
+        (PUT or DELETE /users/{user_id}/teams/{team_id}/threads/{thread_id}/following).
+
+        Following moves the thread's read cursor to now: the replies already
+        there count as read, and only later ones become unread.
+        """
+        path = f"/users/{user_id}/teams/{team_id}/threads/{thread_id}/following"
+        async with self._client() as client:
+            r = await (client.put(path) if following else client.delete(path))
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text - see upload_file for rationale.
+                raise MattermostError(
+                    f"set thread following failed: HTTP {r.status_code}",
+                    status_code=r.status_code,
+                )
+
+    async def set_channel_auto_follow_threads(
+        self, user_id: str, channel_id: str, *, enabled: bool
+    ) -> None:
+        """Whether every new thread in a channel is followed automatically
+        (PUT /channels/{channel_id}/members/{user_id}/notify_props).
+
+        The server merges the keys it is given into the stored props, so the
+        other notification settings stay as they are.
+        """
+        async with self._client() as client:
+            r = await client.put(
+                f"/channels/{channel_id}/members/{user_id}/notify_props",
+                json={"channel_auto_follow_threads": "on" if enabled else "off"},
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                # Do not embed r.text - see upload_file for rationale.
+                raise MattermostError(
+                    f"set channel auto-follow failed: HTTP {r.status_code}",
+                    status_code=r.status_code,
                 )
 
     async def get_collapsed_threads_setting(self) -> str:

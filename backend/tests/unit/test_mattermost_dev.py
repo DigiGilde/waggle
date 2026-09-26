@@ -911,11 +911,67 @@ async def test_the_write_endpoints_carry_the_latency_decorator_too() -> None:
         "set_post_unread",
         "mark_channel_read",
         "mark_thread_read",
+        "set_thread_following",
+        "set_channel_auto_follow_threads",
         "get_collapsed_threads_setting",
         "get_user_preference",
     ):
         fn = getattr(DevMockMattermostClient, name)
         assert fn.__wrapped__ is not None
+
+
+async def _unfollowed_root(client: DevMockMattermostClient) -> dict:
+    page = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=0, limit_after=5)
+    return next(p for p in page["posts"].values() if p.get("reply_count"))
+
+
+async def test_the_first_unread_post_roots_a_thread_you_do_not_follow() -> None:
+    client = _client()
+    root = await _unfollowed_root(client)
+
+    assert root["is_following"] is False
+    assert root["last_reply_at"] > root["create_at"]
+
+    thread = await client.get_thread(root["id"])
+    replies = [p for p in thread["posts"].values() if p["root_id"] == root["id"]]
+    assert len(replies) == root["reply_count"]
+    assert {p["channel_id"] for p in replies} == {_PROJECT_X.id}
+
+
+async def test_read_history_holds_a_thread_you_follow() -> None:
+    client = _client()
+    page = await client.get_unread_posts(_ME.id, _PROJECT_X.id, limit_before=5, limit_after=1)
+    followed = [p for p in page["posts"].values() if p.get("is_following")]
+
+    assert len(followed) == 1
+    assert followed[0]["create_at"] < min(
+        p["create_at"] for p in page["posts"].values() if "nog niet gelezen" in p["message"]
+    )
+    thread = await client.get_thread(followed[0]["id"])
+    assert len(thread["order"]) == followed[0]["reply_count"] + 1
+
+
+async def test_following_the_unfollowed_thread_round_trips() -> None:
+    client = _client()
+    root = await _unfollowed_root(client)
+
+    await client.set_thread_following(_ME.id, _TEAM.id, root["id"], following=True)
+    assert (await _unfollowed_root(client))["is_following"] is True
+
+    reset_dev_mock_state()
+    assert (await _unfollowed_root(client))["is_following"] is False
+
+
+async def test_auto_follow_updates_the_membership() -> None:
+    client = _client()
+
+    await client.set_channel_auto_follow_threads(_ME.id, _PROJECT_X.id, enabled=True)
+    members = {m.channel_id: m for m in await client.list_my_channel_memberships()}
+    assert members[_PROJECT_X.id].auto_follow_threads is True
+
+    unknown = "unknown-channelxxxxxxxxxxxx"
+    await client.set_channel_auto_follow_threads(_ME.id, unknown, enabled=True)
+    assert unknown not in {m.channel_id for m in await client.list_my_channel_memberships()}
 
 
 # --- Cards spread across channels: post-id channel tagging -------------------

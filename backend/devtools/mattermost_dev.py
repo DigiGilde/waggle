@@ -116,7 +116,7 @@ _TIMELINE_REACTIONS: dict[int, tuple[str, ...]] = {
 # Channel posts other than the card's own root that have replies, so the window
 # can show a count on a neighbour and unfold it. Index 5 is excluded: that is
 # the card's own thread root.
-_TIMELINE_REPLIES: dict[int, int] = {3: 2, 9: 4, 10: 3}
+_TIMELINE_REPLIES: dict[int, int] = {3: 2, 9: 7, 10: 3}
 
 # The step between a neighbour thread's replies. Threads 9 and 10 deliberately
 # use different ones: their replies then interleave in time, which is the one
@@ -829,15 +829,17 @@ _CATEGORIES: dict[str, tuple[MMSidebarCategory, ...]] = {
 # Their replies interleave (30s steps against 45s ones, see
 # _NEIGHBOUR_REPLY_STEP_MS) and both fall inside the channel's own unread
 # window, so a preview really shows the case one row per channel has to get
-# right: A, A, B, A, B woven through the channel messages.
+# right: their unread replies land B, B, A, B, A woven through the channel
+# messages.
 _INITIAL_THREADS: tuple[MMThreadSummary, ...] = (
     MMThreadSummary(
         id=_timeline_post_id(9),
-        reply_count=4,
-        last_reply_at_ms=_TIMELINE_BASE_MS + 9 * _TIMELINE_STEP_MS + 4 * 30_000,
-        # After two replies, so the two the summary calls unread are the two
-        # the thread endpoint really splits off.
-        last_viewed_at_ms=_TIMELINE_BASE_MS + 9 * _TIMELINE_STEP_MS + 2 * 30_000,
+        reply_count=7,
+        last_reply_at_ms=_TIMELINE_BASE_MS + 9 * _TIMELINE_STEP_MS + 7 * 30_000,
+        # After five replies, so the two the summary calls unread are the two
+        # the thread endpoint really splits off - and five read ones are more
+        # than a Postvak block shows before folding them into one line.
+        last_viewed_at_ms=_TIMELINE_BASE_MS + 9 * _TIMELINE_STEP_MS + 5 * 30_000,
         unread_replies=2,
         unread_mentions=1,
         is_urgent=False,
@@ -866,6 +868,9 @@ _thread_state: list[MMThreadSummary] = list(_INITIAL_THREADS)
 # two above: they have to survive the next GET to be worth looking at.
 _reaction_state: dict[str, list[dict[str, Any]]] = {}
 
+# Threads the preview session followed or unfollowed, by root post id.
+_follow_state: dict[str, bool] = {}
+
 # Saved (flagged) posts per user, so promoting from the Postvak round-trips.
 _saved_state: dict[str, set[str]] = {}
 
@@ -883,6 +888,7 @@ def reset_dev_mock_state() -> None:
     _thread_state = list(_INITIAL_THREADS)
     _reaction_state.clear()
     _created_posts.clear()
+    _follow_state.clear()
 
 
 def _channel_by_id(channel_id: str) -> MMChannelBrief | None:
@@ -938,6 +944,30 @@ _BOT_ATTACHMENT = {
 }
 
 
+# Synthetic posts that root a thread Mattermost does not list as unread, by
+# position from the read cursor: (replies, followed by default). The first
+# unread post has one you do not follow - "Toon N antwoorden" rather than a
+# block of its own. A read post behind "Toon eerdere berichten" has one you
+# follow, as after answering in it once, and it has to stay folded there.
+_ROOTED_THREADS: dict[int, tuple[int, bool]] = {1: (2, False), -2: (3, True)}
+_ROOTED_REPLY_STEP_MS = 90_000
+
+
+def _rooted_thread(root: dict[str, Any], replies: int) -> list[dict[str, Any]]:
+    return [
+        {
+            "id": _mmid(f"{root['id'][:20]}r{pos}"),
+            "channel_id": root["channel_id"],
+            "user_id": root["user_id"],
+            "message": f"Dev-mock antwoord {pos} onder dit bericht",
+            "create_at": root["create_at"] + pos * _ROOTED_REPLY_STEP_MS,
+            "root_id": root["id"],
+            "metadata": {},
+        }
+        for pos in range(1, replies + 1)
+    ]
+
+
 def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, Any]:
     """One synthetic post at `pos` steps from the channel's read cursor:
     negative is already-read context, positive is still unread."""
@@ -957,6 +987,11 @@ def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, An
     if pos == _BOT_ATTACHMENT_POS:
         post["message"] = ""
         post["props"] = {"attachments": [_BOT_ATTACHMENT]}
+    if pos in _ROOTED_THREADS:
+        replies, following = _ROOTED_THREADS[pos]
+        post["reply_count"] = replies
+        post["last_reply_at"] = create_at + replies * _ROOTED_REPLY_STEP_MS
+        post["is_following"] = _follow_state.get(post_id, following)
     return post
 
 
@@ -1146,6 +1181,18 @@ class DevMockMattermostClient(MattermostClient):
                     t, unread_replies=0, unread_mentions=0, last_viewed_at_ms=timestamp_ms
                 )
                 return
+
+    async def set_thread_following(
+        self, user_id: str, team_id: str, thread_id: str, *, following: bool
+    ) -> None:
+        _follow_state[thread_id] = following
+
+    async def set_channel_auto_follow_threads(
+        self, user_id: str, channel_id: str, *, enabled: bool
+    ) -> None:
+        member = _membership_state.get(channel_id)
+        if member is not None:
+            _membership_state[channel_id] = dataclasses.replace(member, auto_follow_threads=enabled)
 
     async def get_collapsed_threads_setting(self) -> str:
         # Always on: the preview's server always supports CRT, so the thread
@@ -1346,6 +1393,11 @@ class DevMockMattermostClient(MattermostClient):
         neighbour = _timeline_neighbour_thread(post_id)
         if neighbour is not None:
             return neighbour
+        parsed = _parse_unread_post_id(post_id)
+        if parsed is not None and parsed[1] in _ROOTED_THREADS:
+            root = await self.get_post(post_id)
+            replies = _rooted_thread(root, _ROOTED_THREADS[parsed[1]][0])
+            return _post_list([root, *replies, *_created_replies(post_id)])
 
         reply_count, anchor_pos = self._thread_shape(post_id)
         if anchor_pos:

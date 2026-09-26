@@ -1432,6 +1432,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/unread/channels/{channel_id}/auto-follow-threads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mm Unread Channel Auto Follow
+         * @description Switch Mattermost's "follow every new thread in this channel" setting.
+         *
+         *     It is the channel's own notification setting in Mattermost, so every
+         *     client sees the change. Mattermost applies it from the next post in a
+         *     thread on: a thread nobody answers again stays unfollowed.
+         *
+         *     401 when the linked token no longer works, 404 when the account is not
+         *     yours or you are not in this channel, 422 on an id that is not a Mattermost
+         *     id, 502 when Mattermost cannot be reached, 503 in read-only mode.
+         *
+         *     Rate limit: 30/minute.
+         */
+        put: operations["mm_unread_channel_auto_follow_api_mm_unread_channels__channel_id__auto_follow_threads_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/unread/channels/{channel_id}/posts": {
         parameters: {
             query?: never;
@@ -1528,6 +1558,38 @@ export interface paths {
          *     Rate limit: 30/minute.
          */
         post: operations["mm_unread_channel_read_all_api_mm_unread_channels__channel_id__read_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/unread/threads/{thread_id}/following": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mm Unread Thread Following
+         * @description Follow or unfollow a thread, as Mattermost's own Follow button does.
+         *
+         *     A followed thread is listed as unread again once a reply arrives. Following
+         *     marks the replies already there read, so it never adds unread messages at
+         *     once. `channel_id` names the thread's channel, checked against
+         *     your memberships first and then against the thread itself.
+         *
+         *     400 when the thread is not in that channel or the account is in no team,
+         *     401 when the linked token no longer works, 404 when the account is not
+         *     yours or you are not in that channel, 422 on an id that is not a Mattermost
+         *     id, 502 when Mattermost cannot be reached, 503 in read-only mode.
+         *
+         *     Rate limit: 30/minute.
+         */
+        put: operations["mm_unread_thread_following_api_mm_unread_threads__thread_id__following_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2155,6 +2217,23 @@ export interface components {
         AddReactionResponse: {
             /** Emoji */
             emoji: string;
+        };
+        /** AutoFollowThreadsRequest */
+        AutoFollowThreadsRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** AutoFollowThreadsResponse */
+        AutoFollowThreadsResponse: {
+            /** Channel Id */
+            channel_id: string;
+            /** Enabled */
+            enabled: boolean;
         };
         /** Body_backchannel_logout_api_auth_backchannel_logout_post */
         Body_backchannel_logout_api_auth_backchannel_logout_post: {
@@ -3347,6 +3426,25 @@ export interface components {
             /** Size */
             size: number | null;
         };
+        /** ThreadFollowRequest */
+        ThreadFollowRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Id */
+            channel_id: string;
+            /** Following */
+            following: boolean;
+        };
+        /** ThreadFollowResponse */
+        ThreadFollowResponse: {
+            /** Following */
+            following: boolean;
+            /** Thread Id */
+            thread_id: string;
+        };
         /** ThreadMessage */
         ThreadMessage: {
             /** Attachments */
@@ -3362,10 +3460,14 @@ export interface components {
             author_id: string;
             /** Author Username */
             author_username: string;
+            /** Is Following */
+            is_following?: boolean | null;
             /** Is Root */
             is_root: boolean;
             /** Is Saved */
             is_saved: boolean;
+            /** Last Reply At */
+            last_reply_at?: string | null;
             /** Message */
             message: string;
             /** Post Id */
@@ -3507,6 +3609,11 @@ export interface components {
         UnreadPostsResponse: {
             /** Channel Id */
             channel_id: string;
+            /**
+             * Collapsed Threads
+             * @default false
+             */
+            collapsed_threads: boolean;
             current_user: components["schemas"]["ThreadReactor"];
             /** Has Earlier */
             has_earlier: boolean;
@@ -3522,6 +3629,11 @@ export interface components {
          * @description One row of the Postvak: one channel, threads inside it included.
          */
         UnreadRow: {
+            /**
+             * Auto Follow Threads
+             * @default false
+             */
+            auto_follow_threads: boolean;
             /** Channel Id */
             channel_id: string;
             /** Channel Type */
@@ -3610,6 +3722,8 @@ export type AccountUpdate = components['schemas']['AccountUpdate'];
 export type AccountsResponse = components['schemas']['AccountsResponse'];
 export type AddReactionRequest = components['schemas']['AddReactionRequest'];
 export type AddReactionResponse = components['schemas']['AddReactionResponse'];
+export type AutoFollowThreadsRequest = components['schemas']['AutoFollowThreadsRequest'];
+export type AutoFollowThreadsResponse = components['schemas']['AutoFollowThreadsResponse'];
 export type BodyBackchannelLogoutApiAuthBackchannelLogoutPost = components['schemas']['Body_backchannel_logout_api_auth_backchannel_logout_post'];
 export type BodyUploadOutgoingFileApiOutgoingFilesPost = components['schemas']['Body_upload_outgoing_file_api_outgoing_files_post'];
 export type CancellationReason = components['schemas']['CancellationReason'];
@@ -3690,6 +3804,8 @@ export type Target = components['schemas']['Target'];
 export type TargetList = components['schemas']['TargetList'];
 export type Theme = components['schemas']['Theme'];
 export type ThreadAttachment = components['schemas']['ThreadAttachment'];
+export type ThreadFollowRequest = components['schemas']['ThreadFollowRequest'];
+export type ThreadFollowResponse = components['schemas']['ThreadFollowResponse'];
 export type ThreadMessage = components['schemas']['ThreadMessage'];
 export type ThreadPostsResponse = components['schemas']['ThreadPostsResponse'];
 export type ThreadReactionGroup = components['schemas']['ThreadReactionGroup'];
@@ -5799,6 +5915,58 @@ export interface operations {
             };
         };
     };
+    mm_unread_channel_auto_follow_api_mm_unread_channels__channel_id__auto_follow_threads_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutoFollowThreadsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutoFollowThreadsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
     mm_unread_channel_posts_api_mm_unread_channels__channel_id__posts_get: {
         parameters: {
             query: {
@@ -5925,6 +6093,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelReadAllResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_thread_following_api_mm_unread_threads__thread_id__following_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                thread_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThreadFollowRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThreadFollowResponse"];
                 };
             };
             /** @description Validation Error */

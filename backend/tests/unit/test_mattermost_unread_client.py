@@ -1,6 +1,7 @@
 """Tests for the Postvak-related MattermostClient additions:
 list_my_channel_memberships / get_unread_posts / list_unread_threads /
 list_sidebar_categories / set_post_unread / mark_thread_read /
+set_thread_following / set_channel_auto_follow_threads /
 get_collapsed_threads_setting / get_user_preference, plus the
 MMChannelBrief total_msg_count widening.
 """
@@ -103,6 +104,22 @@ async def test_list_my_channel_memberships_defaults_mute_false_without_notify_pr
     assert members[0].muted is False
     assert members[0].msg_count == 0
     assert members[0].last_viewed_at_ms == 0
+
+
+@pytest.mark.asyncio
+async def test_list_my_channel_memberships_reads_channel_auto_follow_threads() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json=[
+                {"channel_id": "c1", "notify_props": {"channel_auto_follow_threads": "on"}},
+                {"channel_id": "c2", "notify_props": {"channel_auto_follow_threads": "off"}},
+                {"channel_id": "c3", "notify_props": "not a dict"},
+            ],
+        )
+
+    members = await _make_client(handler).list_my_channel_memberships()
+    assert [m.auto_follow_threads for m in members] == [True, False, False]
 
 
 @pytest.mark.asyncio
@@ -565,6 +582,76 @@ async def test_mark_thread_read_401_and_error() -> None:
         await _make_client(lambda r: httpx.Response(401)).mark_thread_read("u1", "t1", "th1", 1)
     with pytest.raises(MattermostError) as exc:
         await _make_client(lambda r: httpx.Response(500)).mark_thread_read("u1", "t1", "th1", 1)
+    assert exc.value.status_code == 500
+
+
+# --------------------------------------------------------------------------- #
+# set_thread_following / set_channel_auto_follow_threads
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(("following", "method"), [(True, "PUT"), (False, "DELETE")])
+@pytest.mark.asyncio
+async def test_set_thread_following_url_and_method(following: bool, method: str) -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        return httpx.Response(200, json={"status": "OK"})
+
+    await _make_client(handler).set_thread_following("u1", "t1", "th1", following=following)
+
+    assert captured["method"] == method
+    assert captured["url"] == (
+        "https://mm.example.org/api/v4/users/u1/teams/t1/threads/th1/following"
+    )
+
+
+@pytest.mark.asyncio
+async def test_set_thread_following_401_and_error() -> None:
+    with pytest.raises(MattermostTokenInvalidError):
+        await _make_client(lambda r: httpx.Response(401)).set_thread_following(
+            "u1", "t1", "th1", following=True
+        )
+    with pytest.raises(MattermostError) as exc:
+        await _make_client(lambda r: httpx.Response(403)).set_thread_following(
+            "u1", "t1", "th1", following=False
+        )
+    assert exc.value.status_code == 403
+
+
+@pytest.mark.parametrize(("enabled", "value"), [(True, "on"), (False, "off")])
+@pytest.mark.asyncio
+async def test_set_channel_auto_follow_threads_sends_only_that_prop(
+    enabled: bool, value: str
+) -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["url"] = str(request.url)
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"status": "OK"})
+
+    await _make_client(handler).set_channel_auto_follow_threads("u1", "c1", enabled=enabled)
+
+    assert captured["method"] == "PUT"
+    assert captured["url"] == "https://mm.example.org/api/v4/channels/c1/members/u1/notify_props"
+    # Any other key would overwrite that notification setting of the user's.
+    assert captured["body"] == {"channel_auto_follow_threads": value}
+
+
+@pytest.mark.asyncio
+async def test_set_channel_auto_follow_threads_401_and_error() -> None:
+    with pytest.raises(MattermostTokenInvalidError):
+        await _make_client(lambda r: httpx.Response(401)).set_channel_auto_follow_threads(
+            "u1", "c1", enabled=True
+        )
+    with pytest.raises(MattermostError) as exc:
+        await _make_client(lambda r: httpx.Response(500)).set_channel_auto_follow_threads(
+            "u1", "c1", enabled=True
+        )
     assert exc.value.status_code == 500
 
 

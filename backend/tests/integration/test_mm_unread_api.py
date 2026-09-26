@@ -423,6 +423,14 @@ class FakeMM:
         async def mark_channel_read(user_id, channel_id):
             return None
 
+        @record("set_thread_following")
+        async def set_thread_following(user_id, team_id, thread_id, *, following):
+            fake.calls.append(("set_thread_following:following", (following,)))
+
+        @record("set_channel_auto_follow_threads")
+        async def set_channel_auto_follow_threads(user_id, channel_id, *, enabled):
+            fake.calls.append(("set_channel_auto_follow_threads:enabled", (enabled,)))
+
         for name, fn in [
             ("verify_token", verify_token),
             ("get_collapsed_threads_setting", get_collapsed_threads_setting),
@@ -439,6 +447,8 @@ class FakeMM:
             ("set_post_unread", set_post_unread),
             ("mark_thread_read", mark_thread_read),
             ("mark_channel_read", mark_channel_read),
+            ("set_thread_following", set_thread_following),
+            ("set_channel_auto_follow_threads", set_channel_auto_follow_threads),
         ]:
             monkeypatch.setattr(mm.MattermostClient, name, fn)
 
@@ -518,6 +528,23 @@ async def test_listing_makes_a_row_of_a_channel_that_is_unread_only_in_a_thread(
     assert rows[C_READ]["unread_count"] == 1
     assert rows[C_READ]["display_name"] == "stil"
     assert [t["id"] for t in rows[C_READ]["threads"]] == [THREAD]
+
+
+async def test_listing_carries_the_channels_auto_follow_setting(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.memberships = [
+        replace(m, auto_follow_threads=True) if m.channel_id == C_OPEN else m
+        for m in mm.memberships
+    ]
+
+    r = await logged_in_client.get(f"/api/mm/unread?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    rows = {row["channel_id"]: row for row in r.json()["items"]}
+    assert rows[C_OPEN]["auto_follow_threads"] is True
+    assert rows[C_DM]["auto_follow_threads"] is False
 
 
 async def test_listing_names_the_team_by_display_name_not_by_slug(
@@ -824,6 +851,33 @@ async def test_channel_posts_under_crt_asks_for_root_posts_only(
 
     assert r.status_code == 200, r.text
     assert mm.unread_collapsed is True
+    assert r.json()["collapsed_threads"] is True
+
+
+async def test_channel_posts_under_crt_carries_a_roots_thread_state(
+    logged_in_client, session, user_id, mm
+):
+    """What a root needs to offer a thread nobody follows: the count, the last
+    reply and whether you follow it. Absent on a root without replies."""
+    acct = await _seed_account(session, user_id)
+    root = {
+        **_post(P_NEW, 9_000),
+        "reply_count": 2,
+        "last_reply_at": 1_700_000_000_000,
+        "is_following": False,
+    }
+    posts = [_post(P_OLD, 4_000), root]
+    mm.unread_page = {"order": [p["id"] for p in posts], "posts": {p["id"]: p for p in posts}}
+
+    r = await logged_in_client.get(f"/api/mm/unread/channels/{C_OPEN}/posts?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    by_id = {m["post_id"]: m for m in r.json()["messages"]}
+    assert by_id[P_NEW]["reply_count"] == 2
+    assert by_id[P_NEW]["last_reply_at"] == "2023-11-14T22:13:20+00:00"
+    assert by_id[P_NEW]["is_following"] is False
+    assert by_id[P_OLD]["last_reply_at"] is None
+    assert by_id[P_OLD]["is_following"] is None
 
 
 async def test_channel_posts_without_crt_asks_for_the_replies_too(
@@ -836,6 +890,7 @@ async def test_channel_posts_without_crt_asks_for_the_replies_too(
 
     assert r.status_code == 200, r.text
     assert mm.unread_collapsed is False
+    assert r.json()["collapsed_threads"] is False
 
 
 async def test_channel_posts_says_when_mattermost_has_older_posts(
@@ -1362,6 +1417,18 @@ async def test_thread_read_rejects_a_thread_from_another_channel(
     assert not mm.called("mark_thread_read")
 
 
+async def test_thread_read_rejects_a_reply(logged_in_client, session, user_id, mm):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.post(
+        f"/api/mm/unread/threads/{P_REPLY}/read",
+        json={"account_id": str(acct.id), "channel_id": C_OPEN, "timestamp": 9_500},
+    )
+
+    assert r.status_code == 400
+    assert not mm.called("mark_thread_read")
+
+
 async def test_thread_read_needs_a_team(logged_in_client, session, user_id, mm, monkeypatch):
     from waggle.integrations import mattermost as mm_module
 
@@ -1381,6 +1448,147 @@ async def test_thread_read_needs_a_team(logged_in_client, session, user_id, mm, 
     assert r.status_code == 400
     assert r.json()["detail"] == "no team for this account"
     assert not mm.called("mark_thread_read")
+
+
+# ---------------------------------------------------------- follow settings ----
+
+
+@pytest.mark.parametrize("following", [True, False])
+async def test_thread_following_writes_the_thread_in_the_channels_team(
+    logged_in_client, session, user_id, mm, following
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/threads/{THREAD}/following",
+        json={"account_id": str(acct.id), "channel_id": C_OPEN, "following": following},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"thread_id": THREAD, "following": following}
+    assert ("set_thread_following", (ME, TEAM, THREAD)) in mm.calls
+    assert ("set_thread_following:following", (following,)) in mm.calls
+
+
+async def test_thread_following_404s_a_channel_the_user_is_not_in(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/threads/{THREAD}/following",
+        json={"account_id": str(acct.id), "channel_id": C_FOREIGN, "following": True},
+    )
+
+    assert r.status_code == 404
+    # Refused before the thread is looked at: naming it may not reveal anything.
+    assert not mm.called("get_post")
+    assert not mm.called("set_thread_following")
+
+
+async def test_thread_following_rejects_a_thread_from_another_channel(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.post_channels[THREAD] = C_OPEN
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/threads/{THREAD}/following",
+        json={"account_id": str(acct.id), "channel_id": C_DM, "following": True},
+    )
+
+    assert r.status_code == 400
+    assert not mm.called("set_thread_following")
+
+
+async def test_thread_following_rejects_a_reply(logged_in_client, session, user_id, mm):
+    """A thread is named by its root. Mattermost would make a membership row
+    for the reply's id, which no thread listing ever returns."""
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/threads/{P_REPLY}/following",
+        json={"account_id": str(acct.id), "channel_id": C_OPEN, "following": True},
+    )
+
+    assert r.status_code == 400
+    assert not mm.called("set_thread_following")
+
+
+async def test_thread_following_needs_a_team(logged_in_client, session, user_id, mm, monkeypatch):
+    from waggle.integrations import mattermost as mm_module
+
+    acct = await _seed_account(session, user_id)
+    mm.post_channels[THREAD] = C_DM
+
+    async def no_teams(self, ttl=300.0):
+        return []
+
+    monkeypatch.setattr(mm_module.MattermostClient, "list_my_teams", no_teams)
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/threads/{THREAD}/following",
+        json={"account_id": str(acct.id), "channel_id": C_DM, "following": True},
+    )
+
+    assert r.status_code == 400
+    assert r.json()["detail"] == "no team for this account"
+    assert not mm.called("set_thread_following")
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_auto_follow_writes_the_channels_setting(
+    logged_in_client, session, user_id, mm, enabled
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/channels/{C_OPEN}/auto-follow-threads",
+        json={"account_id": str(acct.id), "enabled": enabled},
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"channel_id": C_OPEN, "enabled": enabled}
+    assert ("set_channel_auto_follow_threads", (ME, C_OPEN)) in mm.calls
+    assert ("set_channel_auto_follow_threads:enabled", (enabled,)) in mm.calls
+
+
+async def test_auto_follow_404s_a_channel_the_user_is_not_in(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.put(
+        f"/api/mm/unread/channels/{C_FOREIGN}/auto-follow-threads",
+        json={"account_id": str(acct.id), "enabled": True},
+    )
+
+    assert r.status_code == 404
+    assert not mm.called("set_channel_auto_follow_threads")
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        (f"/api/mm/unread/threads/{THREAD}/following", {"channel_id": C_OPEN, "following": True}),
+        (f"/api/mm/unread/channels/{C_OPEN}/auto-follow-threads", {"enabled": True}),
+    ],
+)
+async def test_follow_settings_are_refused_in_read_only_mode(
+    logged_in_client, session, user_id, mm, monkeypatch, path, body
+):
+    acct = await _seed_account(session, user_id)
+    monkeypatch.setenv("WAGGLE_DRY_RUN", "1")
+    get_settings.cache_clear()
+    try:
+        r = await logged_in_client.put(path, json={"account_id": str(acct.id), **body})
+    finally:
+        monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
+        get_settings.cache_clear()
+
+    assert r.status_code == 503
+    assert not mm.called("set_thread_following")
+    assert not mm.called("set_channel_auto_follow_threads")
 
 
 async def test_read_endpoints_surface_an_invalid_token_as_401(

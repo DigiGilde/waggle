@@ -260,6 +260,8 @@ async def test_thread_payload_key_sets_are_exact(
         "is_root",
         "is_saved",
         "reply_count",
+        "last_reply_at",
+        "is_following",
         "attachments",
         "reactions",
     }

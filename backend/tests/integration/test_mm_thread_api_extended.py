@@ -30,6 +30,7 @@ from waggle.api.mm_thread import (
     _EPOCH_ISO,
     _extract_attachments,
     _extract_reactions,
+    _last_reply_at,
     _posted_at,
 )
 from waggle.config import get_settings
@@ -863,3 +864,20 @@ async def test_thread_non_string_mm_user_id_becomes_empty_string(
 
 def test_posted_at_treats_negative_timestamp_as_unknown() -> None:
     assert _posted_at({"create_at": -1}) == (_EPOCH_ISO, None)
+
+
+# ---------------------------------------------------------------------------
+# _last_reply_at: MM leaves it out at 0, and a value it cannot represent must
+# not take the window down with it.
+# ---------------------------------------------------------------------------
+
+
+def test_last_reply_at_is_iso_utc() -> None:
+    assert _last_reply_at({"last_reply_at": 1_700_000_000_000}) == "2023-11-14T22:13:20+00:00"
+
+
+def test_last_reply_at_is_none_when_absent_zero_or_unusable() -> None:
+    assert _last_reply_at({}) is None
+    assert _last_reply_at({"last_reply_at": 0}) is None
+    assert _last_reply_at({"last_reply_at": "1700000000000"}) is None
+    assert _last_reply_at({"last_reply_at": 10**30}) is None

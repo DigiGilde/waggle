@@ -52,6 +52,8 @@ class UnreadRow(BaseModel):
     unread_count: int
     mention_count: int
     muted: bool
+    # Mattermost's per-channel "follow every new thread" setting.
+    auto_follow_threads: bool = False
     # The threads inside this channel that carry unread replies, newest first.
     threads: list[UnreadThread] = []
     priority: Literal["top", "feed"]
@@ -80,6 +82,9 @@ class UnreadPostsResponse(BaseModel):
     # Mattermost has a post before the oldest one in `messages` (its PostList
     # `prev_post_id`): what decides whether "Toon eerdere berichten" is offered.
     has_earlier: bool
+    # Collapsed Reply Threads is on: replies are not in `messages`, and a root
+    # carries its thread's count, last reply and follow state instead.
+    collapsed_threads: bool = False
     current_user: ThreadReactor
 
 
@@ -107,6 +112,16 @@ class ChannelReadAllResponse(BaseModel):
     # is no post to revert to - set_post_unread cannot re-point at a bare
     # timestamp - so a caller can display this but not use it to undo.
     previous_last_viewed_at: int
+
+
+class ThreadFollowResponse(BaseModel):
+    thread_id: str
+    following: bool
+
+
+class AutoFollowThreadsResponse(BaseModel):
+    channel_id: str
+    enabled: bool
 
 
 class ThreadReadResponse(BaseModel):

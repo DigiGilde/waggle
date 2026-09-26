@@ -56,6 +56,18 @@ def _posted_at(post: dict[str, Any]) -> tuple[str, int | None]:
     return _EPOCH_ISO, None
 
 
+def _last_reply_at(post: dict[str, Any]) -> str | None:
+    """The newest reply's time as ISO, or None when MM sent none: it only fills
+    `last_reply_at` on a collapsed-threads fetch, and leaves it out at 0."""
+    raw = post.get("last_reply_at")
+    if isinstance(raw, int | float) and raw > 0:
+        try:
+            return datetime.fromtimestamp(raw / 1000, tz=UTC).isoformat()
+        except (OverflowError, OSError, ValueError):
+            pass
+    return None
+
+
 def _extract_reactions(
     post: dict[str, Any],
     my_id: str,
@@ -177,6 +189,10 @@ def shape_messages(
                     # Root-only: GET /posts/{id} counts by RootId, so a reply
                     # arrives carrying its whole thread's count.
                     "reply_count": 0 if p.get("root_id") else as_int(p.get("reply_count")),
+                    "last_reply_at": None if p.get("root_id") else _last_reply_at(p),
+                    "is_following": (
+                        p["is_following"] if isinstance(p.get("is_following"), bool) else None
+                    ),
                     "attachments": _extract_attachments(p),
                     "reactions": _extract_reactions(p, my_id, users),
                 },
