@@ -9,3 +9,7 @@ antwoorden beginnen.
    de laatste drie; met "Toon eerdere antwoorden" haal je de rest erbij.
 2. Klik op "Antwoorden volgen", dan komen nieuwe antwoorden voortaan in je
    Postvak.
+3. Wil je in een kanaal alle antwoorden volgen, bijvoorbeeld omdat een bot er
+   zijn meldingen in een thread aanvult? Zet dan in het menu van de regel "Volg
+   antwoorden in dit kanaal automatisch" aan. Het is dezelfde instelling als in
+   Mattermost, dus hij geldt ook daar.

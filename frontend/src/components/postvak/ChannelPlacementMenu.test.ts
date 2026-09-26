@@ -7,9 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PostvakRowData } from '../../api/unread';
 
-const { setTriage, clearTriage, showStatusNotification, focusAdjacentCard } = vi.hoisted(() => ({
+const { setTriage, clearTriage, setAutoFollow, showStatusNotification, focusAdjacentCard } = vi.hoisted(() => ({
   setTriage: vi.fn(),
   clearTriage: vi.fn(),
+  setAutoFollow: vi.fn(),
   showStatusNotification: vi.fn(),
   focusAdjacentCard: vi.fn(),
 }));
@@ -18,6 +19,7 @@ vi.mock('../../api/unread', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../api/unread')>()),
   useSetTriage: () => ({ mutateAsync: setTriage }),
   useClearTriage: () => ({ mutateAsync: clearTriage }),
+  useSetAutoFollowThreads: () => ({ mutateAsync: setAutoFollow }),
 }));
 vi.mock('../../lib/statusNotification', () => ({ showStatusNotification }));
 vi.mock('../../composables/useCardKeyboardNav', () => ({ focusAdjacentCard }));
@@ -60,6 +62,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   setTriage.mockResolvedValue({});
   clearTriage.mockResolvedValue({ cleared: true });
+  setAutoFollow.mockResolvedValue({});
 });
 
 describe('ChannelPlacementMenu', () => {
@@ -201,6 +204,64 @@ describe('ChannelPlacementMenu', () => {
 
     expect(showStatusNotification).not.toHaveBeenCalled();
     expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toContain('mislukt');
+  });
+
+  it('shows the channel\'s auto-follow setting as a checkbox item of its own', () => {
+    const off = mount(ChannelPlacementMenu, { props: { row: makeRow() } });
+    const item = off.find('nldd-menu-item[value="auto-follow"]');
+    expect(item.attributes('type')).toBe('checkbox');
+    expect(item.attributes('selected')).toBeUndefined();
+    // Not a place a channel can be delivered to.
+    expect(off.findAll('nldd-menu-group')[0]!.find('[value="auto-follow"]').exists()).toBe(false);
+
+    const on = mount(ChannelPlacementMenu, {
+      props: { row: makeRow({ auto_follow_threads: true }) },
+    });
+    expect(on.find('nldd-menu-item[value="auto-follow"]').attributes('selected')).toBe('true');
+  });
+
+  it('flips auto-follow and offers the inverse as undo', async () => {
+    const wrapper = mount(ChannelPlacementMenu, {
+      props: { row: makeRow({ auto_follow_threads: false }) },
+    });
+    select(wrapper, 'auto-follow');
+    await flushPromises();
+
+    expect(setAutoFollow).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1', enabled: true });
+    expect(showStatusNotification.mock.calls[0]![0].message).toContain('Nieuwe antwoorden in algemeen');
+    // Placement is untouched: this is Mattermost's setting, not ours.
+    expect(setTriage).not.toHaveBeenCalled();
+
+    showStatusNotification.mock.calls[0]![0].undo();
+    expect(setAutoFollow).toHaveBeenLastCalledWith({
+      accountId: 'a1',
+      channelId: 'c1',
+      enabled: false,
+    });
+  });
+
+  it('turns auto-follow off when it is on', async () => {
+    const wrapper = mount(ChannelPlacementMenu, {
+      props: { row: makeRow({ auto_follow_threads: true }) },
+    });
+    select(wrapper, 'auto-follow');
+    await flushPromises();
+
+    expect(setAutoFollow).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1', enabled: false });
+    expect(showStatusNotification.mock.calls[0]![0].message).toContain('niet meer automatisch');
+  });
+
+  it('says a failed auto-follow write failed, and resets the item', async () => {
+    setAutoFollow.mockRejectedValue(new Error('nope'));
+    const wrapper = mount(ChannelPlacementMenu, { props: { row: makeRow() } });
+    const before = wrapper.find('nldd-menu-item[value="auto-follow"]').element;
+    select(wrapper, 'auto-follow');
+    await flushPromises();
+
+    expect(showStatusNotification).not.toHaveBeenCalled();
+    expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toContain('mislukt');
+    // A fresh element: the old one may have flipped its own state.
+    expect(wrapper.find('nldd-menu-item[value="auto-follow"]').element).not.toBe(before);
   });
 
   // The override consequence text states a real effect (the sidebar no longer

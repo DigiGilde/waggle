@@ -10,6 +10,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 - Under a message with replies you do not follow: "Toon N antwoorden", the
   time of the last reply and "Antwoorden volgen", as in Mattermost.
+- "Volg antwoorden in dit kanaal automatisch" in the row menu follows every
+  thread in a channel.
 - Every thread folds with one button under its message and says how many
   replies are new; "Nieuw" marks the first one, and a long run of read
   replies folds into "Toon N eerdere antwoorden".

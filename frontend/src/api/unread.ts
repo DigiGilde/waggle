@@ -20,6 +20,7 @@ import {
 
 import type {
   AccountStatusResponse,
+  AutoFollowThreadsResponse,
   ChannelReadAllResponse,
   ChannelReadResponse,
   ThreadFollowResponse,
@@ -342,6 +343,26 @@ export function useSetThreadFollowing() {
         client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
         client.invalidateQueries({ queryKey: unreadQk.channelPosts(v.accountId, v.channelId) }),
       ]),
+  });
+}
+
+interface AutoFollowVars {
+  accountId: string;
+  channelId: string;
+  enabled: boolean;
+}
+
+/** Mattermost's per-channel "follow every new thread" setting. */
+export function useSetAutoFollowThreads() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: AutoFollowVars) =>
+      api.put<AutoFollowThreadsResponse>(
+        `/api/mm/unread/channels/${encodeURIComponent(v.channelId)}/auto-follow-threads`,
+        { account_id: v.accountId, enabled: v.enabled },
+      ),
+    onSuccess: (_data: AutoFollowThreadsResponse, v: AutoFollowVars) =>
+      client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
   });
 }
 

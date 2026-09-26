@@ -1,6 +1,8 @@
 <!--
   Where a channel lives: the Postvak or Meelezen. Meant for an nldd-icon-button's
-  `popup` slot on the row header.
+  `popup` slot on the row header. Also Mattermost's own "follow every new
+  thread" setting for the channel: a thread you do not follow never makes a row
+  unread, so for a channel where the replies matter this is what brings them in.
 
   The Postvak seeds that split from the Mattermost sidebar. Once the user has
   overruled the seed the sidebar no longer moves this channel, which is
@@ -11,9 +13,15 @@
   notification that names where it went and offers the inverse call as undo.
 -->
 <script setup lang="ts">
-import { computed, nextTick } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
-import { rowKey, useClearTriage, useSetTriage, type PostvakRowData } from '../../api/unread';
+import {
+  rowKey,
+  useClearTriage,
+  useSetAutoFollowThreads,
+  useSetTriage,
+  type PostvakRowData,
+} from '../../api/unread';
 import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
 import { menuItemValue } from '../../lib/nlddMenu';
 import { showStatusNotification } from '../../lib/statusNotification';
@@ -23,6 +31,8 @@ const props = defineProps<{ row: PostvakRowData }>();
 
 const setTriage = useSetTriage();
 const clearTriage = useClearTriage();
+const setAutoFollow = useSetAutoFollowThreads();
+const autoFollowFailures = ref(0);
 
 const PLACEMENT_OPTIONS: { value: 'top' | 'feed'; label: string }[] = [
   { value: 'top', label: 'Postvak' },
@@ -86,12 +96,33 @@ async function clear(): Promise<void> {
   });
 }
 
+async function toggleAutoFollow(): Promise<void> {
+  const enabled = !props.row.auto_follow_threads;
+  try {
+    await setAutoFollow.mutateAsync({ ...vars(), enabled });
+  } catch {
+    autoFollowFailures.value += 1;
+    fail(enabled ? 'Antwoorden automatisch volgen aanzetten' : 'Antwoorden automatisch volgen uitzetten');
+    return;
+  }
+  showStatusNotification({
+    message: enabled
+      ? `Nieuwe antwoorden in ${name.value} komen voortaan in je Postvak.`
+      : `Je volgt antwoorden in ${name.value} niet meer automatisch.`,
+    undo: () => {
+      void setAutoFollow.mutateAsync({ ...vars(), enabled: !enabled }).catch(() => fail('Terugzetten'));
+    },
+  });
+}
+
 function onSelect(e: Event): void {
   const value = menuItemValue(e);
   if (value === 'top' || value === 'feed') {
     if (value !== props.row.priority) void choose(value);
   } else if (value === 'clear') {
     void clear();
+  } else if (value === 'auto-follow') {
+    void toggleAutoFollow();
   }
 }
 </script>
@@ -118,6 +149,17 @@ function onSelect(e: Event): void {
       text="Volg mijn Mattermost-zijbalk weer"
       icon="arrow-u-turn-backward"
     />
+    <nldd-menu-group text="Antwoorden">
+      <!-- Keyed on failures: the item flips itself on select, and a write that
+           failed leaves the bound value where it was, so Vue would not reset it. -->
+      <nldd-menu-item
+        :key="autoFollowFailures"
+        type="checkbox"
+        value="auto-follow"
+        text="Volg antwoorden in dit kanaal automatisch"
+        :selected="row.auto_follow_threads || undefined"
+      />
+    </nldd-menu-group>
     <p
       v-if="hasOverride"
       slot="footer"
