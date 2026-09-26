@@ -50,7 +50,7 @@ async def test_resolve_mentions_happy_path(
     acct = await _seed_mm_account(session, user_id)
 
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         AsyncMock(
             return_value={
                 "alice": MMUserAutocomplete(
@@ -87,7 +87,7 @@ async def test_resolve_mentions_empty_names_skips_mm_call(
     acct = await _seed_mm_account(session, user_id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         spy,
         raising=True,
     )
@@ -105,7 +105,7 @@ async def test_resolve_mentions_filters_special_and_invalid_and_caps(
     acct = await _seed_mm_account(session, user_id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         spy,
         raising=True,
     )
@@ -129,12 +129,12 @@ async def test_resolve_mentions_filters_special_and_invalid_and_caps(
 
 
 @pytest.mark.asyncio
-async def test_resolve_mentions_non_member_absent(
+async def test_resolve_mentions_unknown_absent(
     logged_in_client: AsyncClient, session, user_id, monkeypatch
 ):
     acct = await _seed_mm_account(session, user_id)
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         AsyncMock(return_value={}),
         raising=True,
     )
@@ -149,7 +149,7 @@ async def test_resolve_mentions_token_invalid_401(
 ):
     acct = await _seed_mm_account(session, user_id)
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         AsyncMock(side_effect=MattermostTokenInvalidError("unauthorized")),
         raising=True,
     )
@@ -164,7 +164,7 @@ async def test_resolve_mentions_upstream_error_502_sanitized(
 ):
     acct = await _seed_mm_account(session, user_id)
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         AsyncMock(side_effect=MattermostError("channel members failed: HTTP 500")),
         raising=True,
     )
@@ -180,7 +180,7 @@ async def test_resolve_mentions_asks_the_given_channel(
     acct = await _seed_mm_account(session, user_id)
     spy = AsyncMock(return_value={})
     monkeypatch.setattr(
-        "waggle.integrations.mattermost.MattermostClient.resolve_channel_usernames",
+        "waggle.integrations.mattermost.MattermostClient.resolve_usernames",
         spy,
         raising=True,
     )

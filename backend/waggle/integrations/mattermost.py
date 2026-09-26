@@ -605,18 +605,15 @@ class MattermostClient:
                 raise MattermostError(f"channel members failed: HTTP {r.status_code}")
             return _parse_mm_users(r.json())[:limit]
 
-    async def resolve_channel_usernames(
+    async def resolve_usernames(
         self, channel_id: str, usernames: list[str], *, member_page: int = 200
     ) -> dict[str, MMUserAutocomplete]:
-        """Resolve `@username` tokens to channel members, keyed by lowercase
-        username. Channel-scoped on purpose: a username that exists on the
-        server but is not a member of this channel resolves to nothing, so
-        the caller falls back to plain text and channel membership is never
-        leaked (same privacy stance as autocomplete_users / #153).
+        """Resolve `@username` tokens to users, keyed by lowercase username.
 
-        One members page covers the common case in a single call; usernames
-        not on that page (large channels) get a precise channel-scoped
-        search each, so resolution stays correct without paging every member.
+        One channel-members page covers the common case; the rest go in one
+        POST /users/usernames, so someone mentioned outside the channel still
+        resolves, as in MM itself. That call is on the caller's own token, so
+        MM omits users the caller may not see. Unknown names are absent.
         """
         wanted = {u.lower() for u in usernames if u}
         if not wanted:
@@ -628,11 +625,19 @@ class MattermostClient:
             if key in wanted and key not in resolved:
                 resolved[key] = m
 
-        for name in wanted - resolved.keys():
-            for hit in await self.autocomplete_users(channel_id, name, limit=20):
-                if hit.username.lower() == name:
-                    resolved[name] = hit
-                    break
+        rest = sorted(wanted - resolved.keys())
+        if not rest:
+            return resolved
+        async with self._client() as client:
+            r = await client.post("/users/usernames", json=rest)
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(f"users by username failed: HTTP {r.status_code}")
+            for u in _parse_mm_users(r.json()):
+                key = u.username.lower()
+                if key in wanted and key not in resolved:
+                    resolved[key] = u
         return resolved
 
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:

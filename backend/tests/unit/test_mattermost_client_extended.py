@@ -886,20 +886,19 @@ def test_extract_files_returns_empty_for_non_dict_metadata() -> None:
 
 
 # --------------------------------------------------------------------------- #
-# resolve_channel_usernames
+# resolve_usernames
 # --------------------------------------------------------------------------- #
 
 
 @pytest.mark.asyncio
-async def test_resolve_channel_usernames_members_then_search_fallback() -> None:
+async def test_resolve_usernames_members_then_usernames_fallback() -> None:
     calls: list[str] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
         if request.method == "GET" and request.url.path.endswith("/users"):
             calls.append("members")
             assert request.url.params.get("in_channel") == "chan-1"
-            # alice is requested; dave is a member but not requested (the
-            # non-matching member path). bob/ghost are not on the page.
+            # alice is requested; dave is a member but not requested.
             return httpx.Response(
                 200,
                 json=[
@@ -912,47 +911,66 @@ async def test_resolve_channel_usernames_members_then_search_fallback() -> None:
                     {"id": "u-9", "username": "dave"},
                 ],
             )
-        if request.method == "POST" and request.url.path.endswith("/users/search"):
+        if request.method == "POST" and request.url.path.endswith("/users/usernames"):
             import json as _json
 
-            body = _json.loads(request.content)
-            calls.append(f"search:{body['term']}")
-            # Channel-scoped search must carry in_channel_id.
-            assert body["in_channel_id"] == "chan-1"
-            if body["term"] == "bob":
-                # A prefix-y non-match comes back first, then the exact one -
-                # only the exact username resolves.
-                return httpx.Response(
-                    200,
-                    json=[
-                        {"id": "u-x", "username": "bobby"},
-                        {"id": "u-2", "username": "bob"},
-                    ],
-                )
-            return httpx.Response(200, json=[])
+            names = _json.loads(request.content)
+            calls.append(f"usernames:{','.join(names)}")
+            # bob is not a channel member; ghost does not exist; an
+            # unrequested user in the reply is ignored.
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": "u-x", "username": "bobby"},
+                    {"id": "u-2", "username": "Annemarie.van-Alphen"},
+                ],
+            )
         raise AssertionError(f"unexpected {request.method} {request.url.path}")
 
     client = _make_client(handler)
-    out = await client.resolve_channel_usernames("chan-1", ["ALICE", "bob", "ghost"])
+    out = await client.resolve_usernames("chan-1", ["ALICE", "annemarie.van-alphen", "ghost"])
 
-    assert set(out) == {"alice", "bob"}
+    assert set(out) == {"alice", "annemarie.van-alphen"}
     assert out["alice"].id == "u-1"
     assert out["alice"].position == "Senior Engineer"
     assert out["alice"].last_picture_update == 1700000000000
-    assert out["bob"].id == "u-2"
-    assert out["bob"].position == ""  # absent in payload -> empty
-    # One members fetch; a search only for the names not on the page (no
-    # search for the case-insensitively-matched alice).
-    assert calls.count("members") == 1
-    assert "search:alice" not in calls
-    assert "search:bob" in calls
-    assert "search:ghost" in calls
+    assert out["annemarie.van-alphen"].id == "u-2"
+    assert out["annemarie.van-alphen"].position == ""
+    # One members fetch, then one lookup for only the names not on that page.
+    assert calls == ["members", "usernames:annemarie.van-alphen,ghost"]
 
 
 @pytest.mark.asyncio
-async def test_resolve_channel_usernames_empty_returns_empty_no_calls() -> None:
+async def test_resolve_usernames_all_members_skips_usernames_lookup() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET", "no /users/usernames call expected"
+        return httpx.Response(200, json=[{"id": "u-1", "username": "alice"}])
+
+    client = _make_client(handler)
+    out = await client.resolve_usernames("chan-1", ["alice"])
+    assert set(out) == {"alice"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "exc"), [(401, MattermostTokenInvalidError), (500, MattermostError)]
+)
+async def test_resolve_usernames_lookup_errors(status: int, exc: type[Exception]) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, json=[])
+        return httpx.Response(status, text="internal detail")
+
+    client = _make_client(handler)
+    with pytest.raises(exc) as info:
+        await client.resolve_usernames("chan-1", ["bob"])
+    assert "internal detail" not in str(info.value)
+
+
+@pytest.mark.asyncio
+async def test_resolve_usernames_empty_returns_empty_no_calls() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("no MM call expected for empty input")
 
     client = _make_client(handler)
-    assert await client.resolve_channel_usernames("chan-1", []) == {}
+    assert await client.resolve_usernames("chan-1", []) == {}

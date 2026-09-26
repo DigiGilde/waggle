@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Mentions
+
+- Fixed: an @-mention of someone outside the channel stayed plain text. It
+  now shows their name and opens their profile card, as in Mattermost.
+
 ## [v2026.9.27.1]
 
 ### Postvak & Meelezen

@@ -102,8 +102,8 @@ class ResolvedMention(BaseModel):
 
 
 class ResolveMentionsResponse(BaseModel):
-    # Keyed by lowercase username; only channel-member matches are present so
-    # an absent key tells the frontend to keep the literal `@username`.
+    # Keyed by lowercase username; an absent key tells the frontend to keep
+    # the literal `@username`.
     users: dict[str, ResolvedMention]
 
 
@@ -277,13 +277,12 @@ async def resolve_mentions(
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> ResolveMentionsResponse:
     """Resolve `@username` tokens in the displayed messages of one channel to
-    channel-member display-names: a saved card, the Postvak and Meelezen all
-    render through this. Channel-scoped, on the caller's own token, so MM
-    enforces channel visibility (same stance as mention-candidates).
-    Best-effort: bad or special tokens are dropped, unknown / non-member names
-    are simply absent so the frontend keeps the literal `@username`. POST so
-    the mentioned usernames travel in the body, not in logged request lines.
-    Rate limit: 60/minute."""
+    display-names: a saved card, the Postvak and Meelezen all render through
+    this. Channel members first, then anyone else the caller's own token may
+    see, as MM itself renders a mention of a non-member. Best-effort: bad or
+    special tokens are dropped, unknown names are simply absent so the
+    frontend keeps the literal `@username`. POST so the mentioned usernames
+    travel in the body, not in logged request lines. Rate limit: 60/minute."""
     client = await get_mm_client_for_card(session, settings, user.id, body.account_id)
 
     wanted: list[str] = []
@@ -305,7 +304,7 @@ async def resolve_mentions(
         return ResolveMentionsResponse(users={})
 
     try:
-        resolved = await client.resolve_channel_usernames(body.channel_id, wanted)
+        resolved = await client.resolve_usernames(body.channel_id, wanted)
     except MattermostTokenInvalidError:
         raise HTTPException(status_code=401, detail="mattermost token invalid") from None
     except Exception as e:  # noqa: BLE001 - sanitize upstream error

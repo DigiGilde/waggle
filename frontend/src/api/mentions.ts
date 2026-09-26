@@ -45,8 +45,8 @@ export function useMentionCandidates(
 
 type ResolvedUsers = ResolveMentionsResponse['users'];
 
-// Shared by the hook + the list prefetch. Resolution is channel-scoped, so the
-// result is channel-keyed/cached here (the single place results are persisted).
+// Shared by the hook + the list prefetch. Resolution starts from the channel's
+// members, so the result is channel-keyed/cached here (the single place results are persisted).
 async function fetchResolved(
   accountId: string,
   channelId: string,
@@ -66,9 +66,8 @@ function resolveKey(channelId: string, sortedJoined: string) {
 }
 
 /**
- * Channel-scoped resolution of `@username` tokens (only channel members
- * come back - privacy). Channel-keyed so every view of a channel shares the
- * cache; callers pass only the missing names. Disabled when none missing.
+ * Resolution of `@username` tokens, channel members first. Channel-keyed so
+ * every view of a channel shares the cache; callers pass only the missing names. Disabled when none missing.
  */
 export function useResolvedMentions(
   accountId: string,
