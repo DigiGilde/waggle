@@ -431,6 +431,12 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   `### heading` for user-visible features. Update it in the same PR as the
   change. `git log` remains the source of truth for fine-grained history; the
   CHANGELOG is the readable summary.
+- **A feature users should hear about also gets an in-app note**, in Dutch, in
+  `frontend/src/content/releases/unreleased.md`: the "Waggle is bijgewerkt"
+  banner. A `#### heading` per feature and a short paragraph on what the user
+  can do now, in the words of the interface. Create the file when it is
+  missing; the release renames it to `<version>.md`. Fixes and "Under the hood"
+  items stay out of it.
 - **An Unreleased entry is a release.** A merge to `main` with entries under
   `## [Unreleased]` promotes and tags them automatically and deploys production
   (`tag-release`, see `docs/deployment.md`). Docs-only PRs (a WDR, the
