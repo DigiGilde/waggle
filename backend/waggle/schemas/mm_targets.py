@@ -31,7 +31,7 @@ class Target(BaseModel):
     team_display_name: str | None = None  # null for D/G and person
     # Present for a person target (and hydrated D conversations).
     mm_user_id: str | None = None
-    username: str | None = None  # person only
+    username: str | None = None  # person and D(irect) conversations
     # MM last_picture_update; the frontend appends it as the avatar cache-buster.
     avatar_version: int = 0
     # Ordering hints (ms epoch). last_viewed_at drives the primary sort; within

@@ -134,6 +134,51 @@ describe('TargetPicker', () => {
     expect(names.some((n) => n.includes('Noor Bakker'))).toBe(true);
   });
 
+  it('ranks the 1:1 conversation above a more recently viewed group conversation', async () => {
+    (api.get as Mock).mockImplementation((url: string) => {
+      if (url.includes('/api/mm/targets')) {
+        return Promise.resolve({
+          items: [
+            target({ kind: 'conversation', display_name: 'anne.devries, bert', channel_id: 'g1', channel_type: 'G', last_viewed_at: 9 }),
+            target({ kind: 'conversation', display_name: 'Anne de Vries', channel_id: 'd1', channel_type: 'D', username: 'anne.devries', last_viewed_at: 1 }),
+          ],
+        });
+      }
+      return Promise.resolve({ items: [] });
+    });
+    const wrapper = mountPicker();
+    await flushPromises();
+    const input = wrapper.get('input[role="combobox"]');
+    await input.trigger('focus');
+    await input.setValue('anne.devries');
+    await flushPromises();
+    const names = wrapper.findAll('[role="option"]').map((o) => o.text());
+    expect(names).toEqual([expect.stringContaining('Anne de Vries'), expect.stringContaining('anne.devries, bert')]);
+  });
+
+  it('keeps the active option when a person result ranks above it', async () => {
+    (api.get as Mock).mockImplementation((url: string) => {
+      if (url.includes('/api/mm/targets')) {
+        return Promise.resolve({
+          items: [target({ kind: 'channel', display_name: 'Noor team', channel_id: 'c9', channel_type: 'O' })],
+        });
+      }
+      return Promise.resolve({ items: [] });
+    });
+    const wrapper = mountPicker();
+    await flushPromises();
+    const input = wrapper.get('input[role="combobox"]');
+    await input.trigger('focus');
+    await input.setValue('noor');
+    await input.trigger('keydown', { key: 'ArrowDown' });
+    const before = wrapper.get(`#${input.attributes('aria-activedescendant')}`).text();
+    await new Promise((r) => setTimeout(r, 300));
+    await flushPromises();
+    const after = wrapper.get(`#${input.attributes('aria-activedescendant')}`).text();
+    expect(wrapper.findAll('[role="option"]')[0].text()).toContain('Noor Bakker');
+    expect(after).toBe(before);
+  });
+
   it('closes the listbox on blur (aria-expanded back to false)', async () => {
     const wrapper = mountPicker();
     await flushPromises();

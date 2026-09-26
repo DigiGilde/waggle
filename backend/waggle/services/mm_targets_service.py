@@ -21,6 +21,7 @@ from time import monotonic
 
 from cachetools import TTLCache
 
+from ..coercion import as_str
 from ..integrations.mattermost import (
     MattermostClient,
     MMSidebarCategory,
@@ -178,6 +179,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_
                         channel_type=ChannelType.DIRECT,
                         display_name=disp,
                         mm_user_id=other,
+                        username=(as_str(u.get("username")) or None) if u else None,
                         avatar_version=ver,
                         last_viewed_at=lv,
                         last_post_at=c.last_post_at,

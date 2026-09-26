@@ -14,6 +14,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 
 import { usePeopleSearch, useTargets } from '../../api/mmCompose';
+import { matchesTokens, queryTokens, rankTargets } from '../../lib/targetRanking';
 import type { Target } from '../../types/api';
 
 const props = withDefaults(
@@ -46,19 +47,14 @@ const activeIndex = ref(-1);
 const inputEl = ref<HTMLInputElement | null>(null);
 const chipRemoveEl = ref<HTMLElement | null>(null);
 
-// Every whitespace-separated token must appear in the channel name OR its team
-// name, so "off topic groep x" finds the "off-topic" channel in team "groep x"
-// (Mattermost-style narrowing across both fields), not just a literal substring.
-function matchesTokens(t: Target, tokens: string[]): boolean {
-  const hay = `${t.display_name} ${t.team_display_name ?? ''}`.toLowerCase();
-  return tokens.every((tok) => hay.includes(tok));
-}
+// Every token must appear in the name, @username or team name, so "off topic
+// groep x" finds the "off-topic" channel in team "groep x".
+const tokens = computed(() => queryTokens(query.value));
 
 const filteredTargets = computed<Target[]>(() => {
   const items = targetsQuery.data.value?.items ?? [];
-  const tokens = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return items;
-  return items.filter((t) => matchesTokens(t, tokens));
+  if (tokens.value.length === 0) return items;
+  return items.filter((t) => matchesTokens(t, tokens.value));
 });
 
 // People results are new-DM candidates; drop anyone already reachable as an
@@ -74,7 +70,10 @@ const peopleResults = computed<Target[]>(() => {
   );
 });
 
-const options = computed<Target[]>(() => [...filteredTargets.value, ...peopleResults.value]);
+const options = computed<Target[]>(() =>
+  rankTargets([...filteredTargets.value, ...peopleResults.value], tokens.value),
+);
+const optionKey = (t: Target) => t.channel_id ?? `person:${t.mm_user_id}`;
 
 const listboxId = 'target-picker-listbox';
 const optionId = (i: number) => `target-option-${i}`;
@@ -198,9 +197,13 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-// Keep the active option in range as the list changes under the cursor.
-watch(options, (opts) => {
-  if (activeIndex.value >= opts.length) activeIndex.value = opts.length - 1;
+// People results arrive late and can rank above the active option; follow it,
+// so Enter never selects whatever slid under the cursor.
+watch(options, (opts, prev) => {
+  const active = prev?.[activeIndex.value];
+  const moved = active ? opts.findIndex((o) => optionKey(o) === optionKey(active)) : -1;
+  if (moved !== -1) activeIndex.value = moved;
+  else if (activeIndex.value >= opts.length) activeIndex.value = opts.length - 1;
 });
 
 // A late-arriving accountId (e.g. accounts loaded after mount) should not leave
@@ -295,7 +298,7 @@ watch(accountRef, () => {
         <li
           v-for="(opt, i) in options"
           :id="optionId(i)"
-          :key="opt.channel_id ?? `person:${opt.mm_user_id}`"
+          :key="optionKey(opt)"
           :class="[$style.option, { [$style.active]: i === activeIndex }]"
           role="option"
           :aria-selected="i === activeIndex"

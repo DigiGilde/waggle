@@ -126,7 +126,14 @@ async def test_get_targets_composes_channels_conversations_and_orders() -> None:
             _chan("arch", "O", display="Archived", team="t1", delete=999),  # filtered
         ],
         members={"c1": 3000, "c2": 3000, "d1": 0, "g1": 0},
-        users={"u9": {"first_name": "Noor", "last_name": "B", "last_picture_update": 42}},
+        users={
+            "u9": {
+                "first_name": "Noor",
+                "last_name": "B",
+                "username": "noor.b",
+                "last_picture_update": 42,
+            }
+        },
     )
     targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
     ids = [t.channel_id for t in targets]
@@ -139,6 +146,7 @@ async def test_get_targets_composes_channels_conversations_and_orders() -> None:
     d1 = next(t for t in targets if t.channel_id == "d1")
     assert (d1.kind, d1.channel_type) == ("conversation", "D")
     assert (d1.display_name, d1.mm_user_id, d1.avatar_version) == ("Noor B", "u9", 42)
+    assert d1.username == "noor.b"
     # Channel target carries team name; conversation does not.
     c2 = next(t for t in targets if t.channel_id == "c2")
     assert (c2.kind, c2.team_display_name) == ("channel", "Dev Team")
@@ -156,7 +164,7 @@ async def test_get_targets_dm_without_hydration_falls_back() -> None:
     )
     targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
     assert targets[0].display_name == "Direct bericht"
-    assert targets[0].mm_user_id == "ghost"
+    assert (targets[0].mm_user_id, targets[0].username) == ("ghost", None)
 
 
 @pytest.mark.asyncio

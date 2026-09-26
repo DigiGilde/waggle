@@ -28,6 +28,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 - "Stuur een bericht" on the profile card of an @-mention opens a new message
   to that person, with the cursor in the message.
 
+### New message
+
+- Searching "Aan" puts the 1:1 conversation with someone first, then group
+  conversations, then channels. A 1:1 is also found by its @username.
+
 ### Concepten, Uitgaande post, Notities
 
 - The empty state on these pages is NLDD's `nldd-inline-dialog`, the same one
