@@ -609,6 +609,25 @@ inert affordance in production.
   Verified against `mattermost/mattermost` at `53211e45b`
   (`GetChannelsByUser` vs `GetMembersForUserWithPagination` in
   `sqlstore/channel_store.go`).
+- **Under Collapsed Reply Threads a reply in a thread you do not follow is
+  unread nowhere.** It bumps `total_msg_count` but not `total_msg_count_root`,
+  and the thread list (`.../threads?unread=true`) only carries followed threads.
+  You follow a thread by replying, by being mentioned in it, by rooting it (not
+  for a webhook post), or through the channel's `channel_auto_follow_threads`
+  notify prop, which takes effect on the next reply. So a bot that answers its
+  own post gives nobody else an unread row. Mattermost's own webapp shows the
+  reply count and a Follow button under such a root, and nothing more; the
+  Postvak does the same (`ThreadFooter.vue`, under every thread block, listed
+  or not), except that a followed thread whose own message is unread stands
+  open when the row loads: following resets the thread's cursor to now, so
+  nothing in it is unread and it would otherwise look unchanged. Read history
+  the reader pages back into stays folded, or every thread they once answered
+  in would open. The follow click itself opens nothing - that is the fold
+  button's job. In UI copy the thing you follow is "antwoorden" ("Antwoorden
+  volgen"), not "draadje" or "bericht": what you follow is the replies, and
+  the message itself does not change. Verified against
+  `mattermost/mattermost` at `b20499b` (`app/notification.go`,
+  `thread_footer.tsx`).
 
 ## OIDC gotchas
 

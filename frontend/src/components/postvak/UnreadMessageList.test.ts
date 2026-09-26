@@ -1,4 +1,4 @@
-import { nextTick, ref } from 'vue';
+import { computed, nextTick, ref, toValue, type MaybeRefOrGetter } from 'vue';
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
@@ -11,6 +11,7 @@ const {
   markChannel,
   markChannelReadAll,
   markThread,
+  setFollowing,
   addReaction,
   removeReaction,
   addCardReaction,
@@ -22,6 +23,7 @@ const {
   markChannel: vi.fn(),
   markChannelReadAll: vi.fn(),
   markThread: vi.fn(),
+  setFollowing: vi.fn(),
   addReaction: vi.fn(),
   removeReaction: vi.fn(),
   addCardReaction: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock('../../api/unread', () => ({
   useMarkChannelRead: () => ({ mutateAsync: markChannel }),
   useMarkChannelReadAll: () => ({ mutateAsync: markChannelReadAll }),
   useMarkThreadRead: () => ({ mutateAsync: markThread }),
+  useSetThreadFollowing: () => ({ mutateAsync: setFollowing }),
   useAddPostvakReaction: () => ({ mutate: addReaction }),
   useRemovePostvakReaction: () => ({ mutate: removeReaction }),
 }));
@@ -289,6 +292,7 @@ beforeEach(() => {
   markChannel.mockReset();
   markChannelReadAll.mockReset();
   markThread.mockReset();
+  setFollowing.mockReset();
   addReaction.mockReset();
   removeReaction.mockReset();
   addCardReaction.mockReset();
@@ -456,7 +460,7 @@ describe('UnreadMessageList', () => {
       },
     });
 
-    const roots = wrapper.findAll('[data-testid="thread-root"]');
+    const roots = wrapper.findAll('[data-testid="thread-block"] li[data-post-id="ta"]');
     expect(roots).toHaveLength(1);
     // A message, not a one-line preview: author, timestamp and body.
     expect(roots[0]!.find('nldd-avatar').exists()).toBe(true);
@@ -499,57 +503,72 @@ describe('UnreadMessageList', () => {
     });
   }
 
-  it('offers the replies between the root and the first unread one, folded away', async () => {
+  it('shows a short run of read replies whole, with "Nieuw" above the first unread one', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
 
-    const fold = wrapper.find('[data-testid="earlier-replies"]');
-    expect(fold.attributes('text')).toBe('Toon 1 eerdere antwoord');
-    expect(wrapper.find('li[data-post-id="a1"]').exists()).toBe(false);
-
-    await fold.trigger('click');
-
-    // Already in the payload - the thread endpoint answers with the whole
-    // thread - so opening it reveals rather than fetches.
-    expect(wrapper.find('li[data-post-id="a1"]').exists()).toBe(true);
-    expect(useUnreadThreadPosts).toHaveBeenCalledTimes(1);
+    const block = wrapper.find('li[data-thread-id="ta"]');
+    expect(block.find('[data-testid="earlier-replies"]').exists()).toBe(false);
+    const order = block
+      .findAll('li[data-post-id], [data-testid="new-replies"]')
+      .map((li) => li.attributes('data-post-id') ?? li.text());
+    expect(order).toEqual(['ta', 'a1', 'Nieuw', 'a2']);
+    expect(block.find('[data-testid="thread-footer-new"]').text()).toBe('1 nieuw');
   });
 
-  // Read history the reader asked to see: hiding it again is not on offer, so
-  // the control leaves with the click.
-  it('takes the reveal control away once the earlier replies are shown', async () => {
-    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+  /** One thread block: root, five read replies, one unread one. */
+  function longThread() {
+    mockChannel(channelData({ messages: [message('p1', 40)], unread_post_ids: [] }));
+    const read = [60, 55, 50, 45, 42].map((m, i) => message(`h${i + 1}`, m));
+    mockThreads([
+      threadData(
+        'ta',
+        [{ ...message('ta', 70), is_root: true }, ...read, message('a2', 20)],
+        ['a2'],
+      ),
+    ]);
+    return makeRow({ threads: [{ id: 'ta' }] });
+  }
 
+  it('folds a long run of read replies into one line in their place', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: longThread() } });
+
+    const line = wrapper.find('[data-testid="earlier-replies"]');
+    expect(line.text()).toBe('Toon 2 eerdere antwoorden');
     // Upward, because that is where the replies appear.
-    expect(wrapper.find('[data-testid="earlier-replies"]').attributes('start-icon')).toBe(
-      'chevron-up-small',
-    );
+    expect(line.find('nldd-icon').attributes('name')).toBe('chevron-up-small');
+    expect(
+      wrapper.find('li[data-thread-id="ta"]').findAll('li[data-post-id]').map((li) => li.attributes('data-post-id')),
+    ).toEqual(['ta', 'h3', 'h4', 'h5', 'a2']);
+    const hooked = useUnreadThreadPosts.mock.calls.length;
 
-    await wrapper.find('[data-testid="earlier-replies"]').trigger('click');
+    await line.trigger('click');
 
+    // Already in the payload - the thread endpoint answers with the whole
+    // thread - so this reveals rather than fetches, and the line goes.
+    expect(wrapper.find('li[data-post-id="h1"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="earlier-replies"]').exists()).toBe(false);
+    expect(useUnreadThreadPosts).toHaveBeenCalledTimes(hooked);
     // A revealed reply is treated like the root it sits under: same bar, and
     // no inline add-reaction control of its own.
-    const revealed = wrapper.find('li[data-post-id="a1"]');
+    const revealed = wrapper.find('li[data-post-id="h1"]');
     expect(revealed.find('[data-testid="message-action-reply"]').exists()).toBe(true);
     expect(revealed.find('[aria-label="Voeg reactie toe"]').exists()).toBe(false);
   });
 
   // The hard requirement of the block. Drawing context may not mark anything
-  // read, so neither the thread's own message nor a revealed earlier reply is
-  // ever handed to seen-tracking - not even while it fills the viewport.
-  it('never counts the thread root or an earlier reply as seen', async () => {
-    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+  // read, so neither the thread's own message nor a read reply is ever handed
+  // to seen-tracking - not even while it fills the viewport.
+  it('never counts the thread root or a read reply as seen', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: longThread() } });
     await wrapper.find('[data-testid="earlier-replies"]').trigger('click');
 
     expect([...targets.keys()].sort()).toEqual(['a2', 'p1']);
-    // Both are on screen, and neither is observed.
     expect(wrapper.find('li[data-post-id="ta"]').exists()).toBe(true);
-    expect(wrapper.find('li[data-post-id="a1"]').exists()).toBe(true);
+    expect(wrapper.find('li[data-post-id="h1"]').exists()).toBe(true);
   });
 
   it('leaves the thread cursor where it is when only its context was on screen', async () => {
     const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
-    await wrapper.find('[data-testid="earlier-replies"]').trigger('click');
 
     await scrollPast('p1');
     await wrapper.find('[data-testid="done-here"]').trigger('click');
@@ -562,7 +581,6 @@ describe('UnreadMessageList', () => {
 
   it('moves the thread cursor to the unread reply that was seen', async () => {
     const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
-    await wrapper.find('[data-testid="earlier-replies"]').trigger('click');
 
     await scrollPast('a2');
     await wrapper.find('[data-testid="done-here"]').trigger('click');
@@ -570,6 +588,38 @@ describe('UnreadMessageList', () => {
 
     expect(markThread).toHaveBeenCalledTimes(1);
     expect(markThread.mock.calls[0]![0].timestamp).toBe(Date.parse(message('a2', 20).posted_at));
+  });
+
+  // Folding hides the unread replies, which are then never seen: their cursor
+  // stays, and the footer still says they are there.
+  it('folds a thread with unread replies without reading them', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+
+    await wrapper.find('li[data-thread-id="ta"] [data-testid="thread-footer-toggle"]').trigger('click');
+
+    expect(wrapper.find('li[data-post-id="a2"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="thread-footer-new"]').text()).toBe('1 nieuw');
+    await scrollPast('p1');
+    await wrapper.find('[data-testid="done-here"]').trigger('click');
+    await flushPromises();
+    expect(markThread).not.toHaveBeenCalled();
+  });
+
+  it('keeps a thread you stop following until the next visit', async () => {
+    setFollowing.mockResolvedValue({ thread_id: 'ta', following: false });
+    const row = threadWithHistory();
+    const wrapper = mount(UnreadMessageList, { props: { row } });
+    const follow = () => wrapper.find('li[data-thread-id="ta"] [data-testid="thread-footer-follow"]');
+    expect(follow().attributes('aria-pressed')).toBe('true');
+
+    await follow().trigger('click');
+    await flushPromises();
+    // The poll drops it from the row; the block stays where it was.
+    await wrapper.setProps({ row: { ...row, threads: [] } });
+
+    expect(setFollowing).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'ta', following: false }));
+    expect(wrapper.find('li[data-thread-id="ta"]').exists()).toBe(true);
+    expect(follow().attributes('aria-pressed')).toBe('false');
   });
 
   /** A new message that already has replies: its root is unread in the channel
@@ -597,7 +647,7 @@ describe('UnreadMessageList', () => {
     expect(
       wrapper.findAll('li[data-post-id]').map((li) => li.attributes('data-post-id')),
     ).toEqual(['p1', 'ta', 'a1', 'a2', 'p2']);
-    const root = wrapper.find('[data-testid="thread-root"] li[data-post-id="ta"]');
+    const root = wrapper.find('[data-testid="thread-block"] li[data-post-id="ta"]');
     expect(root.attributes('data-unread')).toBe('true');
     expect(root.attributes('data-nav-id')).toBe('ta');
   });
@@ -1106,34 +1156,6 @@ describe('UnreadMessageList', () => {
     expect(earlierMessages(wrapper).exists()).toBe(false);
   });
 
-  // Same control, same caret, as a thread block's earlier replies.
-  it('draws the channel and thread history controls as one pattern', () => {
-    mockChannel(channelData({ has_earlier: true }));
-    mockThreads([
-      threadData(
-        'ta',
-        [{ ...message('ta', 60), is_root: true }, message('a1', 50), message('a2', 5)],
-        ['a2'],
-      ),
-    ]);
-    const wrapper = mount(UnreadMessageList, {
-      props: {
-        row: makeRow({
-          threads: [{ id: 'ta' }],
-        }),
-      },
-    });
-
-    const channel = earlierMessages(wrapper);
-    const thread = wrapper.find('[data-testid="earlier-replies"]');
-    // The design system's own button, not a styled one of ours: same element,
-    // same variant, same caret on both.
-    expect(channel.element.tagName).toBe('NLDD-BUTTON');
-    expect(thread.element.tagName).toBe('NLDD-BUTTON');
-    expect(channel.attributes('variant')).toBe(thread.attributes('variant'));
-    expect(channel.attributes('start-icon')).toBe('chevron-up-small');
-    expect(thread.attributes('start-icon')).toBe('chevron-up-small');
-  });
 
   // Revealed history lands above the first unread message. Scrolling through
   // it may not move the channel cursor, backwards or at all.
@@ -1441,5 +1463,318 @@ describe('UnreadMessageList', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
     expect(wrapper.text()).toContain('Berichten laden is mislukt');
     expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(false);
+  });
+});
+
+describe('UnreadMessageList - a thread you do not follow', () => {
+  /** p3 roots a thread with two replies nobody made you follow. */
+  function unfollowedRow(overrides: Partial<UnreadPostsResponse> = {}) {
+    const root = {
+      ...message('p3', 20),
+      reply_count: 2,
+      last_reply_at: new Date(NOW - 5 * 60_000).toISOString(),
+      is_following: false,
+    };
+    const data = channelData({
+      messages: [message('p1', 40), message('p2', 30), root],
+      unread_post_ids: ['p2', 'p3'],
+      collapsed_threads: true,
+      ...overrides,
+    });
+    mockChannel(data);
+    return data;
+  }
+
+  /** What the mutation's refetch brings back: the window with the new state. */
+  function refetchedFollowing(data: ReturnType<typeof channelData>, following: boolean) {
+    return async () => {
+      data.value = {
+        ...data.value,
+        messages: data.value.messages.map((m) =>
+          m.post_id === 'p3' ? { ...m, is_following: following } : m,
+        ),
+      };
+      return { thread_id: 'p3', following };
+    };
+  }
+
+  const REPLIES = threadData(
+    'p3',
+    [{ ...message('p3', 20), is_root: true }, message('r1', 15), message('r2', 5)],
+    [],
+  );
+
+  /** One query per thread id, as the real hook serves both of the row's calls. */
+  function mockThreadsByIds(
+    all: ThreadPostsResponse[],
+    state: { pending?: string[]; failed?: string[] } = {},
+  ) {
+    const refetch = vi.fn(async () => {});
+    const calls: string[][] = [];
+    useUnreadThreadPosts.mockImplementation(
+      (_acc: unknown, _ch: unknown, ids: MaybeRefOrGetter<string[]>) =>
+        computed(() => {
+          const wanted = toValue(ids);
+          calls.push([...wanted]);
+          const failed = new Set((state.failed ?? []).filter((id) => wanted.includes(id)));
+          const pending = new Set((state.pending ?? []).filter((id) => wanted.includes(id)));
+          return {
+            threads: all.filter(
+              (t) => wanted.includes(t.thread_id) && !failed.has(t.thread_id) && !pending.has(t.thread_id),
+            ),
+            isLoading: pending.size > 0,
+            failedCount: failed.size,
+            pendingIds: pending,
+            failedIds: failed,
+            refetch,
+          };
+        }),
+    );
+    return { refetch, calls };
+  }
+
+  it('offers the replies, the last reply and following under the root', () => {
+    unfollowedRow();
+    mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    const footers = wrapper.findAll('[data-testid="thread-footer"]');
+    expect(footers).toHaveLength(1);
+    const footer = footers[0]!;
+    expect(footer.find('[data-testid="thread-footer-toggle"]').text()).toBe('Toon 2 antwoorden');
+    expect(footer.find('[data-testid="thread-footer-toggle"]').attributes('aria-expanded')).toBe('false');
+    expect(footer.text()).toContain('Laatste antwoord 5 min geleden');
+    const follow = footer.find('[data-testid="thread-footer-follow"]');
+    expect(follow.attributes('aria-pressed')).toBe('false');
+    expect(follow.attributes('aria-label')).toBe('Antwoorden volgen, van Sam Jansen');
+    // Right under its own message, not somewhere else in the run.
+    const root = wrapper.find('li[data-post-id="p3"]').element;
+    expect(root.nextElementSibling?.contains(footer.element)).toBe(true);
+    // Nothing is fetched until it is asked for.
+    expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(false);
+  });
+
+  it('draws no footer without Collapsed Reply Threads: the replies are in the window then', () => {
+    unfollowedRow({ collapsed_threads: false });
+    mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    expect(wrapper.find('[data-testid="thread-footer"]').exists()).toBe(false);
+  });
+
+  // One block whichever way the thread arrived: a listed thread gets the same
+  // footer, once, and no second one from its channel message.
+  it('draws one footer for a thread the row already carries as a block', () => {
+    unfollowedRow();
+    mockThreadsByIds([threadData('p3', REPLIES.messages, ['r2'])]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow({ threads: [{ id: 'p3' }] }) } });
+
+    const footers = wrapper.findAll('[data-testid="thread-footer"]');
+    expect(footers).toHaveLength(1);
+    expect(footers[0]!.find('[data-testid="thread-footer-new"]').text()).toBe('1 nieuw');
+    expect(footers[0]!.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('true');
+  });
+
+  // Paging back into read history is not asking for every thread in it you
+  // once answered: only a new message's thread stands open by itself.
+  it('leaves a followed thread folded when its own message is read history', () => {
+    unfollowedRow({
+      messages: [{ ...message('p3', 20), reply_count: 2, is_following: true }, message('p1', 10)],
+      unread_post_ids: ['p1'],
+    });
+    const { calls } = mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    expect(wrapper.find('[data-testid="thread-footer-toggle"]').text()).toBe('Toon 2 antwoorden');
+    expect(calls.every((ids) => !ids.includes('p3'))).toBe(true);
+  });
+
+  it('opens the replies as context that cannot move a cursor, and folds them again', async () => {
+    unfollowedRow();
+    const { calls } = mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    await wrapper.find('[data-testid="thread-footer-toggle"]').trigger('click');
+
+    expect(calls.at(-1)).toEqual(['p3']);
+    const toggle = wrapper.find('[data-testid="thread-footer-toggle"]');
+    expect(toggle.text()).toBe('Verberg antwoorden');
+    expect(toggle.attributes('aria-expanded')).toBe('true');
+    const reply = wrapper.find('li[data-post-id="r1"]');
+    expect(reply.exists()).toBe(true);
+    expect(reply.attributes('data-nav-id')).toBeUndefined();
+    expect(targets.has('r1')).toBe(false);
+
+    await toggle.trigger('click');
+    expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(false);
+  });
+
+  it('says it is loading, and turns into a retry when the thread will not load', async () => {
+    unfollowedRow();
+    mockThreadsByIds([REPLIES], { pending: ['p3'] });
+    const loading = mount(UnreadMessageList, { props: { row: makeRow() } });
+    await loading.find('[data-testid="thread-footer-toggle"]').trigger('click');
+    expect(loading.find('[data-testid="thread-footer-toggle"]').text()).toBe('Antwoorden laden...');
+
+    const { refetch } = mockThreadsByIds([REPLIES], { failed: ['p3'] });
+    const failed = mount(UnreadMessageList, { props: { row: makeRow() } });
+    await failed.find('[data-testid="thread-footer-toggle"]').trigger('click');
+    const toggle = failed.find('[data-testid="thread-footer-toggle"]');
+    expect(toggle.text()).toBe('Opnieuw proberen');
+    expect(toggle.attributes('aria-expanded')).toBeUndefined();
+
+    await toggle.trigger('click');
+    expect(refetch).toHaveBeenCalled();
+    // Still open: a retry that folds would make recovering a two-click affair.
+    expect(failed.find('[data-testid="thread-footer-toggle"]').text()).toBe('Opnieuw proberen');
+  });
+
+  it('answers the thread when one of its opened replies is answered', async () => {
+    unfollowedRow();
+    mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+    await wrapper.find('[data-testid="thread-footer-toggle"]').trigger('click');
+
+    await wrapper
+      .find('li[data-post-id="r2"] [data-testid="message-action-reply"]')
+      .trigger('click');
+
+    expect(vi.mocked(postReplyTarget).mock.calls.at(-1)?.[0]).toMatchObject({
+      postId: 'r2',
+      threadId: 'p3',
+    });
+  });
+
+  it('follows the thread, showing it at once', async () => {
+    unfollowedRow();
+    mockThreadsByIds([REPLIES]);
+    let resolve: (v: unknown) => void = () => {};
+    setFollowing.mockReturnValue(new Promise((r) => (resolve = r)));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    const follow = wrapper.find('[data-testid="thread-footer-follow"]');
+    await follow.trigger('click');
+
+    expect(setFollowing).toHaveBeenCalledWith({
+      accountId: 'a1',
+      channelId: 'c1',
+      threadId: 'p3',
+      following: true,
+    });
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-busy')).toBe('true');
+    // A second click while the first is in flight writes nothing.
+    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('click');
+    expect(setFollowing).toHaveBeenCalledTimes(1);
+
+    resolve({ thread_id: 'p3', following: true });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-busy')).toBeUndefined();
+  });
+
+  it('says a failed follow failed and puts the button back', async () => {
+    unfollowedRow();
+    mockThreadsByIds([REPLIES]);
+    setFollowing.mockRejectedValue(new Error('nope'));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    const follow = wrapper.find('[data-testid="thread-footer-follow"]');
+    await follow.trigger('click');
+    await flushPromises();
+
+    expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toBe('Antwoorden volgen is mislukt.');
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('false');
+  });
+
+  it('unfollows a thread the window says you follow', async () => {
+    const data = unfollowedRow({
+      messages: [message('p1', 40), { ...message('p3', 20), reply_count: 1, is_following: true }],
+      unread_post_ids: ['p3'],
+    });
+    mockThreadsByIds([]);
+    setFollowing.mockImplementation(refetchedFollowing(data, false));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    const follow = wrapper.find('[data-testid="thread-footer-follow"]');
+    expect(follow.attributes('aria-pressed')).toBe('true');
+    await follow.trigger('click');
+    await flushPromises();
+
+    expect(setFollowing).toHaveBeenCalledWith(expect.objectContaining({ following: false }));
+  });
+
+  // Followed in Mattermost already - by replying, say - is the same signal.
+  it('opens a thread you follow on its own, as context', () => {
+    unfollowedRow({
+      messages: [message('p1', 40), { ...message('p3', 20), reply_count: 2, is_following: true }],
+      unread_post_ids: ['p3'],
+    });
+    const { calls } = mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    expect(calls.at(-1)).toEqual(['p3']);
+    expect(wrapper.find('[data-testid="thread-footer-toggle"]').text()).toBe('Verberg antwoorden');
+    expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(true);
+    expect(targets.has('r1')).toBe(false);
+  });
+
+  // Opening is the button beside it; one click doing both is two actions.
+  it('leaves the replies as they were when you follow them', async () => {
+    const data = unfollowedRow();
+    mockThreadsByIds([REPLIES]);
+    setFollowing.mockImplementation(refetchedFollowing(data, true));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(false);
+  });
+
+  it('leaves an open thread open when you stop following it', async () => {
+    const data = unfollowedRow({
+      messages: [message('p1', 40), { ...message('p3', 20), reply_count: 2, is_following: true }],
+      unread_post_ids: ['p3'],
+    });
+    mockThreadsByIds([REPLIES]);
+    setFollowing.mockImplementation(refetchedFollowing(data, false));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(true);
+  });
+
+  it('draws an open thread as one block, and a folded one as a plain message', async () => {
+    unfollowedRow();
+    mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+    const block = () => wrapper.find('[data-testid="thread-block"]');
+    const folded = block().classes().join(' ');
+    const root = block().find('li[data-post-id="p3"]').element;
+
+    await wrapper.find('[data-testid="thread-footer-toggle"]').trigger('click');
+
+    // Root, footer and replies share the block, and the root is not remounted.
+    expect(block().classes().join(' ')).not.toBe(folded);
+    expect(block().classes().some((c) => c.includes('threadOpen'))).toBe(true);
+    expect(block().find('li[data-post-id="r1"]').exists()).toBe(true);
+    expect(block().find('li[data-post-id="p3"]').element).toBe(root);
+  });
+
+  it('keeps a followed thread folded once you fold it', async () => {
+    unfollowedRow({
+      messages: [message('p1', 40), { ...message('p3', 20), reply_count: 2, is_following: true }],
+      unread_post_ids: ['p3'],
+    });
+    mockThreadsByIds([REPLIES]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    await wrapper.find('[data-testid="thread-footer-toggle"]').trigger('click');
+
+    expect(wrapper.find('[data-testid="thread-footer-toggle"]').text()).toBe('Toon 2 antwoorden');
+    expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(false);
   });
 });

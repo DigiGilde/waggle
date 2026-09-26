@@ -34,6 +34,7 @@ vi.mock('../../api/unread', () => ({
   useMarkChannelRead: () => ({ mutateAsync: vi.fn() }),
   useMarkChannelReadAll: () => ({ mutateAsync: vi.fn() }),
   useMarkThreadRead: () => ({ mutateAsync: vi.fn() }),
+  useSetThreadFollowing: () => ({ mutateAsync: vi.fn() }),
   useAddPostvakReaction: () => ({ mutate: vi.fn() }),
   useRemovePostvakReaction: () => ({ mutate: vi.fn() }),
 }));

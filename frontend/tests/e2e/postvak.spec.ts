@@ -177,10 +177,16 @@ test('a channel row weaves its thread replies in, and clears both cursors', asyn
     .locator('li[data-post-id]')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-post-id')));
   expect(order).toEqual(['p1', 'root-1', 'r1', 'p2']);
-  await expect(page.getByTestId('thread-root')).toContainText('de oorspronkelijke vraag');
-  // No divider and no per-message frame: read history is on request only, so
-  // an unread message is marked for assistive tech and painted like a read one.
-  await expect(page.getByRole('separator')).toHaveCount(0);
+  await expect(
+    page.locator('[data-testid="thread-block"] li[data-post-id="root-1"]'),
+  ).toContainText('de oorspronkelijke vraag');
+  // No separator and no per-message frame in the channel: read history is on
+  // request only, so an unread message is marked for assistive tech and painted
+  // like a read one. The one separator is the thread's own "Nieuw" line, above
+  // its first unread reply.
+  await expect(page.getByRole('separator')).toHaveCount(1);
+  await expect(page.getByTestId('new-replies')).toContainText('Nieuw');
+  await expect(page.getByTestId('new-replies').getByRole('separator')).toHaveCount(1);
   await expect(page.locator('li[data-post-id="p2"][data-unread="true"]')).toHaveCount(1);
   const frameOf = (id: string) =>
     page.locator(`li[data-post-id="${id}"]`).evaluate((el) => {
@@ -400,7 +406,8 @@ test('earlier replies open above the unread one, which stays where it was', asyn
   await expect(page.getByText('bericht r1')).toBeVisible();
   const top = await viewportTop(page, 'r1');
 
-  await page.getByRole('button', { name: 'Toon 15 eerdere antwoorden' }).click();
+  // Three of the fifteen already show; the line stands for the other twelve.
+  await page.getByRole('button', { name: 'Toon 12 eerdere antwoorden' }).click();
   await expect(page.locator('li[data-post-id="e0"]')).toBeAttached();
 
   await expect.poll(async () => Math.abs((await viewportTop(page, 'r1')) - top)).toBeLessThan(2);

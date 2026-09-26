@@ -32,6 +32,7 @@ import {
   useMarkChannelRead,
   useMarkChannelReadAll,
   useMarkThreadRead,
+  useSetThreadFollowing,
   useUnreadChannelPosts,
   useUnreadThreadPosts,
   type PostvakRowData,
@@ -51,9 +52,20 @@ import { mmSchemeFor, postPermalink } from '../../lib/mmLinks';
 import { holdPosition } from '../../lib/scrollport';
 import { formatRelative } from '../../lib/timeFormat';
 import {
+  blockItems,
+  buildEntries,
+  firstNew,
+  footerRootIds,
+  hiddenEarlier,
+  openFooterRoots,
+  shownEarlier,
+  shownReplies,
+  type BlockChoices,
+  type ThreadBlock,
+} from '../../lib/threadBlocks';
+import {
   buildStream,
   planCursors,
-  type StreamGroup,
   type StreamItem,
   type StreamSource,
 } from '../../lib/unreadStream';
@@ -64,6 +76,7 @@ import MentionProfilePopover from '../cards/MentionProfilePopover.vue';
 import Hint from '../hints/Hint.vue';
 import EarlierButton from './EarlierButton.vue';
 import StreamMessage from './StreamMessage.vue';
+import ThreadFooter from './ThreadFooter.vue';
 import { postReplyTarget } from '../composer/replyTarget';
 
 const props = defineProps<{
@@ -78,7 +91,12 @@ const EARLIER_STEP = 20;
 const LATER_STEP = 30;
 const window_ = ref({ ...DEFAULT_UNREAD_WINDOW });
 
-const threadIds = computed(() => props.row.threads.map((t) => t.id));
+/** Listed threads you stopped following in this visit. Mattermost drops them
+ *  from the unread list on the next poll; the block stays until a reload. */
+const keptThreads = ref(new Set<string>());
+const threadIds = computed(() => [
+  ...new Set([...props.row.threads.map((t) => t.id), ...keptThreads.value]),
+]);
 
 const channelPosts = useUnreadChannelPosts(
   () => props.row.accountId,
@@ -373,63 +391,24 @@ function actionSubject(m: ThreadMessage): string {
   return `${authorName(m)}, ${formatRelative(m.posted_at)}`;
 }
 
-/** Thread blocks whose replies before the first unread one are on screen.
- *  Keyed by group, and they are already in the payload: the thread endpoint
- *  answers with the whole thread, so this reveals rather than fetches. */
-const openedEarlier = ref(new Set<string>());
-
-/** The blocks by key, so revealing can hand focus to the one it grew. */
-const groupRefs = new Map<string, HTMLElement>();
-
-function registerGroup(key: string, el: Element | null): void {
-  if (el) groupRefs.set(key, el as HTMLElement);
-  else groupRefs.delete(key);
-}
-
-/** One way only: the replies are already read history, and hiding them again
- *  is not something the reader asked for. The control goes with them. */
-async function revealEarlier(key: string): Promise<void> {
-  // The replies open above the unread ones, which stay where the reader is.
-  const restore = holdPosition(() => groupRefs.get(key)?.nextElementSibling ?? null);
-  openedEarlier.value = new Set(openedEarlier.value).add(key);
-  await nextTick();
-  restore();
-  // The button that had focus is gone now; the block it grew takes it over.
-  groupRefs.get(key)?.focus({ preventScroll: true });
-}
-
-function earlierLabel(group: StreamGroup): string {
-  const count = group.earlier.length;
-  return `Toon ${count} eerdere ${count === 1 ? 'antwoord' : 'antwoorden'}`;
-}
-
-/** The thread's own message and the earlier replies it revealed, in the order
- *  they are drawn above the block's items. */
-function contextItems(group: StreamGroup): StreamItem[] {
-  if (!group.root) return [];
-  return openedEarlier.value.has(group.key) ? [group.root, ...group.earlier] : [group.root];
-}
-
-/** Everything a group draws, in order. */
-function shownItems(group: StreamGroup): StreamItem[] {
-  return [...contextItems(group), ...group.items];
-}
-
 /** Which thread a message belongs to, for the reply it opens. The root and the
  *  earlier replies belong to it too: answering the thread's own message is
  *  answering the thread. */
 const threadOf = computed(() => {
   const map = new Map<string, string>();
-  for (const group of stream.value) {
-    if (!group.threadId) continue;
-    for (const item of shownItems(group)) map.set(item.msg.post_id, group.threadId);
+  for (const block of threadBlocks.value) {
+    for (const item of blockItems(block, isRevealed(block))) {
+      map.set(item.msg.post_id, block.rootId);
+    }
   }
   return map;
 });
 
 /** What the open composer answers is looked up here. */
 const replyableMessages = computed<ThreadMessage[]>(() =>
-  stream.value.flatMap((g) => shownItems(g).map((i) => i.msg)),
+  entries.value.flatMap((e) =>
+    e.kind === 'message' ? [e.item.msg] : blockItems(e.block, isRevealed(e.block)).map((i) => i.msg),
+  ),
 );
 
 /** The message being answered, if any. One composer at a time: a second open
@@ -510,6 +489,136 @@ function closeReply(postId: string): void {
 }
 
 const accounts = useAccounts();
+
+/** What the reader opened or folded in this visit, per root. */
+const toggledOpen = ref(new Map<string, boolean>());
+
+/** Optimistic, per root, and kept for the visit once the write succeeded. */
+const followOverride = ref(new Map<string, boolean>());
+const followBusy = ref(new Set<string>());
+const setThreadFollowing = useSetThreadFollowing();
+
+/** Threads whose earlier replies the reader asked for in full. */
+const revealedEarlier = ref(new Set<string>());
+
+const choices = computed<BlockChoices>(() => ({
+  toggledOpen: toggledOpen.value,
+  followOverride: followOverride.value,
+}));
+const footerRoots = computed(() => footerRootIds(channelPosts.data.value, threadIds.value));
+const openedThreads = computed(() =>
+  openFooterRoots(channelPosts.data.value, footerRoots.value, choices.value),
+);
+const openedPosts = useUnreadThreadPosts(
+  () => props.row.accountId,
+  () => props.row.channel_id,
+  openedThreads,
+);
+
+const entries = computed(() =>
+  buildEntries(stream.value, footerRoots.value, openedThreads.value, choices.value, {
+    byId: new Map(openedPosts.value.threads.map((t) => [t.thread_id, t])),
+    pendingIds: openedPosts.value.pendingIds,
+    failedIds: openedPosts.value.failedIds,
+  }),
+);
+
+const threadBlocks = computed(() =>
+  entries.value.flatMap((e) => (e.kind === 'thread' ? [e.block] : [])),
+);
+
+function isRevealed(block: ThreadBlock): boolean {
+  return revealedEarlier.value.has(block.rootId);
+}
+
+function earlierLabel(block: ThreadBlock): string {
+  const count = hiddenEarlier(block, isRevealed(block));
+  return `Toon ${count} eerdere ${count === 1 ? 'antwoord' : 'antwoorden'}`;
+}
+
+function blockLabel(block: ThreadBlock): string {
+  return `Antwoorden op het bericht van ${block.root ? authorName(block.root.msg) : 'onbekend'}`;
+}
+
+/** The blocks by root, so revealing can hand focus to the one it grew. */
+const blockRefs = new Map<string, HTMLElement>();
+
+function registerBlock(rootId: string, el: Element | null): void {
+  if (el) blockRefs.set(rootId, el as HTMLElement);
+  else blockRefs.delete(rootId);
+}
+
+/** One way only: the replies are read history. The replies below stay where
+ *  the reader is, and the line that had focus hands it to the block. */
+async function revealEarlier(block: ThreadBlock): Promise<void> {
+  const firstShown = shownEarlier(block, isRevealed(block))[0] ?? block.fresh[0];
+  const restore = holdPosition(() =>
+    firstShown ? (messageRefs.get(firstShown.msg.post_id)?.element() ?? null) : null,
+  );
+  revealedEarlier.value = new Set(revealedEarlier.value).add(block.rootId);
+  await nextTick();
+  restore();
+  blockRefs.get(block.rootId)?.focus({ preventScroll: true });
+}
+
+// A failed thread keeps its footer open as the retry.
+function toggleThread(block: ThreadBlock): void {
+  if (block.failed) {
+    void openedPosts.value.refetch();
+    return;
+  }
+  toggledOpen.value = new Map(toggledOpen.value).set(block.rootId, !block.open);
+}
+
+async function setFollowing(block: ThreadBlock, following: boolean): Promise<void> {
+  const { rootId } = block;
+  // Following decides what stands open on load, not on the click: opening
+  // is the button beside it, and one click doing both is two actions.
+  toggledOpen.value = new Map(toggledOpen.value).set(rootId, block.open);
+  followOverride.value = new Map(followOverride.value).set(rootId, following);
+  if (!following && props.row.threads.some((t) => t.id === rootId)) {
+    keptThreads.value = new Set(keptThreads.value).add(rootId);
+  }
+  followBusy.value = new Set(followBusy.value).add(rootId);
+  try {
+    await setThreadFollowing.mutateAsync({
+      accountId: props.row.accountId,
+      channelId: props.row.channel_id,
+      threadId: rootId,
+      following,
+    });
+  } catch {
+    const overrides = new Map(followOverride.value);
+    overrides.delete(rootId);
+    followOverride.value = overrides;
+    notificationBus.add({
+      message: following ? 'Antwoorden volgen is mislukt.' : 'Stoppen met volgen is mislukt.',
+    });
+  } finally {
+    const busy = new Set(followBusy.value);
+    busy.delete(rootId);
+    followBusy.value = busy;
+  }
+}
+
+/** Everything a drawn message needs, in one place: the channel run, a block's
+ *  own message and its replies all draw the same StreamMessage. */
+function messageBindings(item: StreamItem) {
+  const postId = item.msg.post_id;
+  return {
+    item,
+    accountId: props.row.accountId,
+    channelId: props.row.channel_id,
+    mentions: mentions.value,
+    currentUser: currentUser.value,
+    permalink: permalinkFor(postId),
+    subject: actionSubject(item.msg),
+    replyTarget: replyingTo.value === postId ? replyTarget.value : null,
+    onReply: () => toggleReply(postId),
+    onCloseReply: () => closeReply(postId),
+    onOpenImage: openImage,
+  };
+}
 
 /** The Mattermost link for one message, from the account's server and the
  *  channel's team. Null while the account list is still loading. */
@@ -619,77 +728,92 @@ const replyTarget = computed(() => {
         :class="$style.list"
         :aria-label="`Ongelezen berichten in ${row.display_name}`"
       >
-        <!-- One group per run of channel messages, and one per thread: a
-             thread sits where its oldest unread reply does and is read whole,
-             its own message first, in the shape a card gives it. -->
-        <li
-          v-for="group in stream"
-          :key="group.key"
-          :class="[$style.group, group.threadId ? $style.threadGroup : '']"
-          :data-thread-id="group.threadId ?? undefined"
+        <!-- Channel messages in time order, and every thread as one block: a
+             listed one where its oldest unread reply sits, a footer-only one
+             under its own message. -->
+        <template
+          v-for="entry in entries"
+          :key="entry.key"
         >
-          <!-- The block is named on a div, not on the list item: an <li> with
-               a role of its own stops being one, and takes the list with it. -->
-          <div
-            v-if="group.root"
-            :ref="(el) => registerGroup(group.key, el as Element | null)"
-            role="group"
-            tabindex="-1"
-            :aria-label="`Draadje van ${authorName(group.root.msg)}`"
+          <StreamMessage
+            v-if="entry.kind === 'message'"
+            :ref="(el) => registerMessage(entry.item, el)"
+            v-bind="messageBindings(entry.item)"
+          />
+          <!-- Wrapped whether open or not: folding must not remount the
+               message, or an open composer under it would be lost. -->
+          <li
+            v-else
+            :class="[$style.thread, entry.block.open ? $style.threadOpen : '']"
+            :data-thread-id="entry.block.rootId"
+            data-testid="thread-block"
           >
-            <div
-              :class="$style.context"
-              data-testid="thread-root"
+            <!-- Named on the box, not on the list item: an <li> with a role of
+                 its own stops being one, and takes the list with it. -->
+            <nldd-box
+              :ref="(el) => registerBlock(entry.block.rootId, el as Element | null)"
+              role="group"
+              tabindex="-1"
+              :aria-label="blockLabel(entry.block)"
             >
               <ul :class="$style.list">
                 <StreamMessage
-                  v-for="(ctx, i) in contextItems(group)"
-                  :key="ctx.msg.post_id"
-                  :ref="(el) => registerMessage(ctx, el)"
-                  :item="ctx"
-                  :indented="i > 0"
-                  :account-id="row.accountId"
-                  :channel-id="row.channel_id"
-                  :mentions="mentions"
-                  :current-user="currentUser"
-                  :permalink="permalinkFor(ctx.msg.post_id)"
-                  :subject="actionSubject(ctx.msg)"
-                  :reply-target="replyingTo === ctx.msg.post_id ? replyTarget : null"
-                  @reply="toggleReply(ctx.msg.post_id)"
-                  @close-reply="closeReply(ctx.msg.post_id)"
-                  @open-image="openImage"
+                  v-if="entry.block.root"
+                  :ref="(el) => registerMessage(entry.block.root!, el)"
+                  v-bind="messageBindings(entry.block.root)"
                 />
+                <li>
+                  <ThreadFooter
+                    :reply-count="entry.block.replyCount"
+                    :new-count="entry.block.newCount"
+                    :last-reply-at="entry.block.lastReplyAt"
+                    :expanded="entry.block.open"
+                    :pending="entry.block.pending"
+                    :failed="entry.block.failed"
+                    :following="entry.block.following"
+                    :follow-busy="followBusy.has(entry.block.rootId)"
+                    :author="entry.block.root ? authorName(entry.block.root.msg) : 'onbekend'"
+                    @toggle="toggleThread(entry.block)"
+                    @follow="setFollowing(entry.block, $event)"
+                  />
+                </li>
+                <li v-if="entry.block.open && hiddenEarlier(entry.block, isRevealed(entry.block)) > 0">
+                  <button
+                    type="button"
+                    :class="$style.earlierLine"
+                    data-testid="earlier-replies"
+                    @click="revealEarlier(entry.block)"
+                  >
+                    <nldd-icon
+                      name="chevron-up-small"
+                      size="16"
+                      aria-hidden="true"
+                    />
+                    {{ earlierLabel(entry.block) }}
+                  </button>
+                </li>
+                <template
+                  v-for="reply in shownReplies(entry.block, isRevealed(entry.block))"
+                  :key="reply.msg.post_id"
+                >
+                  <li
+                    v-if="reply === firstNew(entry.block)"
+                    :class="$style.newDivider"
+                    data-testid="new-replies"
+                  >
+                    Nieuw
+                    <nldd-divider />
+                  </li>
+                  <StreamMessage
+                    :ref="(el) => registerMessage(reply, el)"
+                    v-bind="messageBindings(reply)"
+                    indented
+                  />
+                </template>
               </ul>
-            </div>
-
-            <!-- The button goes with the replies: there is no collapsing back. -->
-            <EarlierButton
-              v-if="group.earlier.length > 0 && !openedEarlier.has(group.key)"
-              :label="earlierLabel(group)"
-              data-testid="earlier-replies"
-              @click="revealEarlier(group.key)"
-            />
-          </div>
-
-          <ul :class="[$style.list, group.threadId ? $style.threadReplies : '']">
-            <StreamMessage
-              v-for="item in group.items"
-              :key="item.msg.post_id"
-              :ref="(el) => registerMessage(item, el)"
-              :item="item"
-              :account-id="row.accountId"
-              :channel-id="row.channel_id"
-              :mentions="mentions"
-              :current-user="currentUser"
-              :permalink="permalinkFor(item.msg.post_id)"
-              :subject="actionSubject(item.msg)"
-              :reply-target="replyingTo === item.msg.post_id ? replyTarget : null"
-              @reply="toggleReply(item.msg.post_id)"
-              @close-reply="closeReply(item.msg.post_id)"
-              @open-image="openImage"
-            />
-          </ul>
-        </li>
+            </nldd-box>
+          </li>
+        </template>
       </ul>
 
       <!-- No button: what is behind this is unread, so scrolling to it is the
@@ -774,39 +898,75 @@ const replyTarget = computed(() => {
   list-style: none;
 }
 
-.group {
-  list-style: none;
-}
-
 /* A thread reads as one unit, the way ChannelContextView draws a nested one:
-   the whole block - its own message, the replies before the first unread one
-   and the unread ones - sits on a tinted ground, so no rule down its side is
-   needed to hold it together. */
-.threadGroup {
-  background: var(--semantics-surfaces-tinted-background-color);
-  border-radius: var(--primitives-corner-radius-sm);
-  padding: var(--primitives-space-8);
+   open, the whole block sits in an nldd-box - tinted, an inset ring and no
+   padding, so opening moves nothing. Folded, the box stays but draws nothing:
+   swapping it for a plain element would remount the message and lose an open
+   composer under it. */
+.thread:not(.threadOpen) nldd-box {
+  --components-box-background-color: transparent;
+  --components-box-border-width: 0;
 }
 
-.context {
-  margin-bottom: var(--primitives-space-4);
+/* Two blocks in a row would otherwise read as one. Keyed on the block above,
+   so folding a block never moves its own message - only what is below it. */
+.threadOpen + .thread {
+  margin-top: var(--primitives-space-8);
 }
 
 /* MessageItem paints its own base background, which would hide the block. */
-.threadGroup li {
+.threadOpen li {
   background: transparent;
 }
 
-/* The replies sit under the thread's own message, matching MessageItem's own
-   reply indent so the earlier replies and the unread ones share one left edge. */
-.threadReplies {
-  margin-left: var(--primitives-space-20);
+/* Everything under the root hangs on the axis of its text: MessageItem's
+   padding, avatar column and gap. The replies' avatars start there instead of
+   at MessageItem's own 20px indent; the footer, the earlier-replies line and
+   "Nieuw" line up with it. */
+.threadOpen li[data-indented='true'] {
+  margin-left: calc(32px + var(--primitives-space-12));
 }
 
-/* MessageItem drops the reply indent below 640px; the unread replies follow it. */
+/* In the place of the replies it stands for, in the footer's type and on its
+   axis (less the button's own padding). */
+.earlierLine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--primitives-space-4);
+  margin-left: calc(var(--primitives-space-12) + 32px + var(--primitives-space-12) - var(--primitives-space-8));
+  padding: var(--primitives-space-4) var(--primitives-space-8);
+  border-radius: var(--primitives-corner-radius-xs);
+  color: var(--semantics-links-color);
+  font-size: var(--primitives-font-size-80);
+  cursor: pointer;
+}
+.earlierLine:hover {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+}
+
+/* Where the unread replies start, the line Mattermost draws too. Text, not
+   colour, so it does not rest on colour alone. */
+.newDivider {
+  display: flex;
+  align-items: center;
+  gap: var(--primitives-space-8);
+  margin-left: calc(var(--primitives-space-12) + 32px + var(--primitives-space-12));
+  padding-right: var(--primitives-space-12);
+  color: var(--semantics-content-secondary-color);
+  font-size: var(--primitives-font-size-80);
+}
+.newDivider nldd-divider {
+  flex: 1;
+}
+
+/* MessageItem drops the reply indent below 640px; the replies follow it, and
+   "Nieuw" stays with the replies it marks. */
 @media (max-width: 640px) {
-  .threadGroup .threadReplies {
+  .threadOpen li[data-indented='true'] {
     margin-left: 0;
+  }
+  .newDivider {
+    margin-left: var(--primitives-space-12);
   }
 }
 

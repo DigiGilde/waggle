@@ -1,7 +1,8 @@
 <!--
-  "Toon eerdere ...": the one control that reveals already-read history above
-  what a Postvak row shows, for the channel and for a thread block alike. The
-  history appears above it, so the caret points up.
+  "Toon eerdere berichten": reveals the channel's already-read history above
+  what a Postvak row shows. The history appears above it, so the caret points
+  up. A thread block reveals its read replies with a line of its own, in the
+  place of the replies it stands for.
 
   No `loading` while fetching: NLDD's hides the text behind a spinner, and the
   label says it better ("Eerdere berichten laden..."). A second click is

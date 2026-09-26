@@ -22,6 +22,7 @@ import type {
   AccountStatusResponse,
   ChannelReadAllResponse,
   ChannelReadResponse,
+  ThreadFollowResponse,
   ThreadPostsResponse,
   ThreadReadResponse,
   TriagePriority,
@@ -232,6 +233,8 @@ export function useUnreadThreadPosts(
       // unread: the row says so, and its cursor stays where it is.
       isLoading: results.some((r) => r.isLoading),
       failedCount: results.filter((r) => r.isError).length,
+      pendingIds: new Set(ids.value.filter((_, i) => results[i]?.isLoading)),
+      failedIds: new Set(ids.value.filter((_, i) => results[i]?.isError)),
       refetch: async () => {
         await Promise.all(results.map((r) => r.refetch()));
       },
@@ -313,6 +316,31 @@ export function useMarkThreadRead() {
       Promise.all([
         client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
         client.invalidateQueries({ queryKey: unreadQk.threadPosts(v.accountId, v.threadId) }),
+      ]),
+  });
+}
+
+interface ThreadFollowingVars {
+  accountId: string;
+  channelId: string;
+  threadId: string;
+  following: boolean;
+}
+
+/** Follow or unfollow a thread, as Mattermost's own Follow button does. A
+ *  followed thread gets its own place in the row once a reply arrives. */
+export function useSetThreadFollowing() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (v: ThreadFollowingVars) =>
+      api.put<ThreadFollowResponse>(
+        `/api/mm/unread/threads/${encodeURIComponent(v.threadId)}/following`,
+        { account_id: v.accountId, channel_id: v.channelId, following: v.following },
+      ),
+    onSuccess: (_data: ThreadFollowResponse, v: ThreadFollowingVars) =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
+        client.invalidateQueries({ queryKey: unreadQk.channelPosts(v.accountId, v.channelId) }),
       ]),
   });
 }

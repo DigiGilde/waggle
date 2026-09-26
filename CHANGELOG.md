@@ -6,6 +6,14 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Postvak & Meelezen
+
+- Under a message with replies you do not follow: "Toon N antwoorden", the
+  time of the last reply and "Antwoorden volgen", as in Mattermost.
+- Every thread folds with one button under its message and says how many
+  replies are new; "Nieuw" marks the first one, and a long run of read
+  replies folds into "Toon N eerdere antwoorden".
+
 ## [v2026.9.27]
 
 ### Status messages
