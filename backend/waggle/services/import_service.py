@@ -578,7 +578,11 @@ async def _existing_card_keys(
             )
         )
     ).all()
-    return {(card_id, _norm_dt(scheduled_at), content) for card_id, scheduled_at, content in rows}
+    return {
+        (card_id, _norm_dt(scheduled_at), content)
+        for card_id, scheduled_at, content in rows
+        if card_id is not None
+    }
 
 
 async def _cards_with_draft(session: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:
@@ -592,7 +596,7 @@ async def _cards_with_draft(session: AsyncSession, user_id: uuid.UUID) -> set[uu
             )
         )
     ).all()
-    return {row[0] for row in rows}
+    return {row[0] for row in rows if row[0] is not None}
 
 
 async def _insert_outgoing_posts(
