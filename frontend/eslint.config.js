@@ -71,6 +71,10 @@ export default [
     // output, which ends in DOMPurify. Here and not as a comment in the
     // template, where it would be a second root node in dev builds.
     files: ['src/components/SafeMarkdown.vue'],
-    rules: { 'vue/no-v-html': 'off' },
+    rules: {
+      'vue/no-v-html': 'off',
+      // A custom element without a shadow root, not a Vue component.
+      'vue/no-v-text-v-html-on-component': ['error', { allow: ['nldd-rich-text'] }],
+    },
   },
 ];
