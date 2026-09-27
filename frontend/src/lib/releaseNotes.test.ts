@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import { compareCalver } from './calver';
-import { loadReleaseNotes, selectUnseenReleases, type ReleaseNote } from './releaseNotes';
+import {
+  loadReleaseNotes,
+  selectUnseenReleases,
+  type ReleaseNote,
+  unwrap,
+} from './releaseNotes';
 
 const notes: ReleaseNote[] = [
   { version: '2026.8.15', body: 'c' },
@@ -57,5 +62,30 @@ describe('loadReleaseNotes', () => {
   it('carries the markdown body', () => {
     const note = loadReleaseNotes().find((n) => n.version === '2026.8.11');
     expect(note?.body).toContain('Sneltoetsen');
+  });
+});
+
+describe('unwrap', () => {
+  it('joins the lines of a paragraph and of a list item, not the blocks', () => {
+    const source = [
+      '#### Kop',
+      '',
+      'Eerste regel',
+      'loopt door.',
+      '',
+      '1. Stap een',
+      '   gaat verder.',
+      '2. Stap twee',
+      '- Punt',
+    ].join('\n');
+    expect(unwrap(source).split('\n')).toEqual([
+      '#### Kop',
+      '',
+      'Eerste regel loopt door.',
+      '',
+      '1. Stap een gaat verder.',
+      '2. Stap twee',
+      '- Punt',
+    ]);
   });
 });
