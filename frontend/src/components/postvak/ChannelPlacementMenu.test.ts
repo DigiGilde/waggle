@@ -251,17 +251,15 @@ describe('ChannelPlacementMenu', () => {
     expect(showStatusNotification.mock.calls[0]![0].message).toContain('niet meer automatisch');
   });
 
-  it('says a failed auto-follow write failed, and resets the item', async () => {
+  it('says a failed auto-follow write failed, and keeps showing the stored setting', async () => {
     setAutoFollow.mockRejectedValue(new Error('nope'));
     const wrapper = mount(ChannelPlacementMenu, { props: { row: makeRow() } });
-    const before = wrapper.find('nldd-menu-item[value="auto-follow"]').element;
     select(wrapper, 'auto-follow');
     await flushPromises();
 
     expect(showStatusNotification).not.toHaveBeenCalled();
     expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toContain('mislukt');
-    // A fresh element: the old one may have flipped its own state.
-    expect(wrapper.find('nldd-menu-item[value="auto-follow"]').element).not.toBe(before);
+    expect(wrapper.find('nldd-menu-item[value="auto-follow"]').attributes('selected')).toBeUndefined();
   });
 
   // The override consequence text states a real effect (the sidebar no longer

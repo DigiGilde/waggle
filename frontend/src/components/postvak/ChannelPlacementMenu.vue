@@ -13,7 +13,7 @@
   notification that names where it went and offers the inverse call as undo.
 -->
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue';
+import { computed, nextTick } from 'vue';
 
 import {
   rowKey,
@@ -32,7 +32,6 @@ const props = defineProps<{ row: PostvakRowData }>();
 const setTriage = useSetTriage();
 const clearTriage = useClearTriage();
 const setAutoFollow = useSetAutoFollowThreads();
-const autoFollowFailures = ref(0);
 
 const PLACEMENT_OPTIONS: { value: 'top' | 'feed'; label: string }[] = [
   { value: 'top', label: 'Postvak' },
@@ -101,7 +100,6 @@ async function toggleAutoFollow(): Promise<void> {
   try {
     await setAutoFollow.mutateAsync({ ...vars(), enabled });
   } catch {
-    autoFollowFailures.value += 1;
     fail(enabled ? 'Antwoorden automatisch volgen aanzetten' : 'Antwoorden automatisch volgen uitzetten');
     return;
   }
@@ -150,10 +148,7 @@ function onSelect(e: Event): void {
       icon="arrow-u-turn-backward"
     />
     <nldd-menu-group text="Antwoorden">
-      <!-- Keyed on failures: the item flips itself on select, and a write that
-           failed leaves the bound value where it was, so Vue would not reset it. -->
       <nldd-menu-item
-        :key="autoFollowFailures"
         type="checkbox"
         value="auto-follow"
         text="Volg antwoorden in dit kanaal automatisch"
