@@ -1,10 +1,5 @@
-<!--
-  Single source of the terms copy. Rendered on /welkom (accept step) and on
-  /voorwaarden (read-only) - keep it one component so the text cannot drift
-  between the two.
--->
 <template>
-  <div :class="$style.terms">
+  <nldd-rich-text>
     <p>
       Waggle is een project ontwikkeld voor eigen gebruik. We doen ons best om het
       werkend en veilig te houden, maar er is geen formele support. Als er iets stuk
@@ -23,19 +18,5 @@
       standaard na 90 dagen zelf op. Concepten en kaarten met een notitie
       blijven altijd staan.
     </p>
-  </div>
+  </nldd-rich-text>
 </template>
-
-<style module>
-.terms {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
-}
-
-.terms p {
-  color: var(--semantics-content-color);
-  line-height: 1.6;
-  margin: 0;
-}
-</style>

@@ -19,41 +19,30 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
     <template #nav>
       <TopNav :show-search="false" />
     </template>
-    <div :class="['page-column', $style.body]">
-      <nldd-title :size="3">
-        <h1>Voorwaarden</h1>
-      </nldd-title>
-      <p :class="$style.intro">
-        <template v-if="acceptedOn">
-          Deze voorwaarden heb je bij je eerste aanmelding op {{ acceptedOn }} geaccepteerd.
-        </template>
-        <template v-else>
-          Deze voorwaarden heb je bij je eerste aanmelding geaccepteerd.
-        </template>
-      </p>
-      <nldd-card>
-        <div :class="$style.panel">
-          <TermsText />
-        </div>
-      </nldd-card>
+    <div class="page-column">
+      <nldd-container
+        layout="stack"
+        gap="16"
+        padding-top="8"
+        padding-bottom="24"
+      >
+        <nldd-title :size="3">
+          <h1>Voorwaarden</h1>
+        </nldd-title>
+        <p>
+          <template v-if="acceptedOn">
+            Deze voorwaarden heb je bij je eerste aanmelding op {{ acceptedOn }} geaccepteerd.
+          </template>
+          <template v-else>
+            Deze voorwaarden heb je bij je eerste aanmelding geaccepteerd.
+          </template>
+        </p>
+        <nldd-card>
+          <nldd-container padding="24">
+            <TermsText />
+          </nldd-container>
+        </nldd-card>
+      </nldd-container>
     </div>
   </PageShell>
 </template>
-
-<style module>
-.body {
-  padding-block: var(--primitives-space-8) var(--primitives-space-24);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-16);
-}
-
-.intro {
-  color: var(--semantics-content-color);
-  margin: 0;
-}
-
-.panel {
-  padding: var(--primitives-space-24);
-}
-</style>
