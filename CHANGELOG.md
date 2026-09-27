@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.27.1]
+
 ### Postvak & Meelezen
 
 - Under a message with replies you do not follow: "Toon N antwoorden", the
@@ -1558,7 +1560,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.27...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.27.1...main
+[v2026.9.27.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.1
 [v2026.9.27]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27
 [v2026.9.26]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.26
 [v2026.9.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.25
