@@ -8,7 +8,9 @@ import {
   isRateLimited,
   isTokenExpired,
   rowKey,
+  unreadQk,
   useMarkThreadRead,
+  useSetAutoFollowThreads,
   useUnread,
   useUnreadChannelPosts,
 } from './unread';
@@ -219,6 +221,65 @@ describe('error classifiers', () => {
     expect(isRateLimited(result.error.value)).toBe(true);
     expect(isTokenExpired(result.error.value)).toBe(false);
     vi.unstubAllGlobals();
+  });
+});
+
+describe('useSetAutoFollowThreads', () => {
+  function seeded() {
+    const qc = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    qc.setQueryData(unreadQk.unread('a1'), {
+      items: [makeRow({ channel_id: 'c1' }), makeRow({ channel_id: 'c2' })],
+    });
+    const setting = (channelId: string) =>
+      qc
+        .getQueryData<{ items: UnreadRow[] }>(unreadQk.unread('a1'))
+        ?.items.find((r) => r.channel_id === channelId)?.auto_follow_threads;
+    return { qc, setting };
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  // The menu reads the row: reopened while the write is in flight, it has to
+  // show the new setting already.
+  it('shows the new setting on the row at once, and on that row only', async () => {
+    const { qc, setting } = seeded();
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
+
+    const mutation = withQueryClient(() => useSetAutoFollowThreads(), qc);
+    const done = mutation.mutateAsync({ accountId: 'a1', channelId: 'c1', enabled: true });
+    await flushPromises();
+
+    expect(setting('c1')).toBe(true);
+    expect(setting('c2')).toBeFalsy();
+
+    answer(
+      new Response(JSON.stringify({ channel_id: 'c1', enabled: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    await done;
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: unreadQk.unread('a1') });
+  });
+
+  it('puts the old setting back when the write fails, and still refetches', async () => {
+    const { qc, setting } = seeded();
+    let answer: (r: Response) => void = () => {};
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((r) => (answer = r))));
+    const invalidate = vi.spyOn(qc, 'invalidateQueries').mockResolvedValue();
+
+    const mutation = withQueryClient(() => useSetAutoFollowThreads(), qc);
+    const done = mutation.mutateAsync({ accountId: 'a1', channelId: 'c1', enabled: true });
+    await flushPromises();
+    expect(setting('c1')).toBe(true);
+
+    answer(new Response('{}', { status: 502 }));
+    await expect(done).rejects.toBeTruthy();
+
+    expect(setting('c1')).toBeFalsy();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: unreadQk.unread('a1') });
   });
 });
 

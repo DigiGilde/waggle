@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Postvak & Meelezen
+
+- "Volg antwoorden in dit kanaal automatisch" shows its new setting as soon
+  as you pick it, and goes back if saving fails.
+
 ## [v2026.9.27.2]
 
 ### Mentions

@@ -352,16 +352,36 @@ interface AutoFollowVars {
   enabled: boolean;
 }
 
-/** Mattermost's per-channel "follow every new thread" setting. */
+/** Mattermost's per-channel "follow every new thread" setting. The row shows
+ *  the new setting at once, goes back to the old one if the write fails, and
+ *  is refetched either way so it ends on what Mattermost holds. */
 export function useSetAutoFollowThreads() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (v: AutoFollowVars) =>
+  return useMutation<AutoFollowThreadsResponse, Error, AutoFollowVars, { previous?: UnreadList }>({
+    mutationFn: (v) =>
       api.put<AutoFollowThreadsResponse>(
         `/api/mm/unread/channels/${encodeURIComponent(v.channelId)}/auto-follow-threads`,
         { account_id: v.accountId, enabled: v.enabled },
       ),
-    onSuccess: (_data: AutoFollowThreadsResponse, v: AutoFollowVars) =>
+    onMutate: (v) => {
+      const key = unreadQk.unread(v.accountId);
+      const previous = client.getQueryData<UnreadList>(key);
+      client.setQueryData<UnreadList>(key, (list) =>
+        list && {
+          ...list,
+          items: list.items.map((row) =>
+            row.channel_id === v.channelId ? { ...row, auto_follow_threads: v.enabled } : row,
+          ),
+        },
+      );
+      // Exact: the same prefix also keys this account's message windows.
+      void client.cancelQueries({ queryKey: key, exact: true });
+      return { previous };
+    },
+    onError: (_error, v, context) => {
+      if (context?.previous) client.setQueryData(unreadQk.unread(v.accountId), context.previous);
+    },
+    onSettled: (_data, _error, v) =>
       client.invalidateQueries({ queryKey: unreadQk.unread(v.accountId) }),
   });
 }
