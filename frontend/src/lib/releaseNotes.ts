@@ -11,7 +11,8 @@ const FILES = import.meta.glob('../content/releases/*.md', {
   eager: true,
 }) as Record<string, string>;
 
-const CALVER = /^\d{4}\.\d{1,2}\.\d{1,2}$/;
+// A second release on one day gets `.1`, then `.2` (release-promote.sh).
+const CALVER = /^\d{4}\.\d{1,2}\.\d{1,2}(\.\d+)?$/;
 
 /** Newest first. `unreleased.md` has no version to compare against; it is
  *  renamed to its CalVer name when the release is tagged. */

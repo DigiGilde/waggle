@@ -25,7 +25,10 @@ class SettingsPatch(BaseModel):
     shortcuts_enabled: bool | None = None
     group_unread_by_team: bool | None = None
     spellcheck_enabled: bool | None = None
-    last_seen_release: str | None = Field(default=None, pattern=r"^\d{4}\.\d{1,2}\.\d{1,2}$")
+    # A later release on the same day is YYYY.M.D.N (release-promote.sh).
+    last_seen_release: str | None = Field(
+        default=None, pattern=r"^\d{4}\.\d{1,2}\.\d{1,2}(\.\d+)?$"
+    )
     # None is "switch off", so "not supplied" is read from model_fields_set
     # in the route rather than from the value.
     retention_finished_posts_days: RetentionDays | None = None

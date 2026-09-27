@@ -111,6 +111,12 @@ async def test_put_settings_stores_last_seen_release(logged_in_client) -> None:
     assert r2.json()["last_seen_release"] == "2026.8.11"
 
 
+async def test_put_settings_stores_a_later_release_on_the_same_day(logged_in_client) -> None:
+    r = await logged_in_client.put("/api/settings", json={"last_seen_release": "2026.9.27.1"})
+    assert r.status_code == 200
+    assert r.json()["last_seen_release"] == "2026.9.27.1"
+
+
 async def test_put_settings_refuses_a_non_calver_release(logged_in_client) -> None:
     r = await logged_in_client.put("/api/settings", json={"last_seen_release": "v2026.8.11"})
     assert r.status_code == 422

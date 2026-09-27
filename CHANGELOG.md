@@ -6,6 +6,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Release notes
+
+- Fixed: "Nieuw in Waggle" skipped a second release on the same day, so the
+  note on following replies (27 september) never showed, and dismissing such
+  a note would not have been saved.
+
 ## [v2026.9.27.3]
 
 ### Postvak & Meelezen
