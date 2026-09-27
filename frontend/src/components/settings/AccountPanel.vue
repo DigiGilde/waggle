@@ -499,11 +499,9 @@ const bannerMessage = computed(() =>
           />
           <span>Hoe kom ik aan een Mattermost-token?</span>
         </button>
-        <nldd-container
+        <nldd-rich-text
           v-if="helpOpen"
           id="mm-token-help"
-          layout="stack"
-          gap="12"
           :class="$style.helpBody"
         >
           <p>
@@ -518,13 +516,8 @@ const bannerMessage = computed(() =>
             </template>
           </p>
 
-          <nldd-title
-            :size="5"
-            :class="$style.helpRoute"
-          >
-            <h4>Route A - via je accountinstellingen</h4>
-          </nldd-title>
-          <ol :class="$style.helpSteps">
+          <h4>Route A - via je accountinstellingen</h4>
+          <ol>
             <li>Klik linksboven op je profielfoto en kies <strong>Profiel</strong>.</li>
             <li>
               Open het tabblad <strong>Security</strong>. In oudere
@@ -545,7 +538,7 @@ const bannerMessage = computed(() =>
             </li>
             <li>Plak het token hierboven en klik op opslaan.</li>
           </ol>
-          <p :class="$style.helpLink">
+          <p>
             Officiele documentatie:{{ ' ' }}
             <a
               href="https://docs.mattermost.com/security/personal-access-tokens.html"
@@ -555,23 +548,18 @@ const bannerMessage = computed(() =>
               Mattermost Personal Access Tokens
             </a>
           </p>
-          <p :class="$style.helpNote">
+          <p>
             Niet elke Mattermost-instantie staat persoonlijke tokens toe. Zie
             je de optie niet? Gebruik dan route B.
           </p>
 
-          <nldd-title
-            :size="5"
-            :class="$style.helpRoute"
-          >
-            <h4>Route B - via een browser-cookie</h4>
-          </nldd-title>
+          <h4>Route B - via een browser-cookie</h4>
           <p>
             Werkt op Mattermost-omgevingen waar persoonlijke tokens
             uitgeschakeld zijn. Je gebruikt de sessie-cookie uit je ingelogde
             browser-tab als token.
           </p>
-          <ol :class="$style.helpSteps">
+          <ol>
             <li>
               Open in dezelfde browser-tab waarin je net bent ingelogd de
               developer tools via de <strong>F12</strong>-toets.
@@ -587,15 +575,15 @@ const bannerMessage = computed(() =>
             </li>
             <li>Plak die waarde in het Token-veld hierboven.</li>
           </ol>
-          <p :class="$style.helpNote">
+          <p>
             Deze sessie-token verloopt vanzelf wanneer je in Mattermost
             uitlogt of je sessie afloopt. Dan moet je 'm opnieuw ophalen.
           </p>
 
-          <p :class="$style.helpNote">
+          <p>
             Je token wordt versleuteld opgeslagen in Waggle.
           </p>
-        </nldd-container>
+        </nldd-rich-text>
       </nldd-container>
     </nldd-box>
   </nldd-container>
@@ -696,37 +684,5 @@ const bannerMessage = computed(() =>
 
 .helpBody {
   margin-top: var(--primitives-space-12);
-}
-
-
-/* The container gap is uniform, but a heading needs more room before it than
- * after. This is the one place a margin is right rather than double spacing. */
-.helpRoute {
-  margin-top: var(--primitives-space-16);
-}
-
-.helpSteps {
-  margin: 0;
-  padding-left: var(--primitives-space-20);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-}
-
-.helpSteps li {
-  line-height: var(--primitives-line-height-snug);
-}
-
-.helpNote {
-  margin: 0;
-}
-
-.helpLink {
-  margin: 0;
-}
-
-.helpLink a {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
 }
 </style>
