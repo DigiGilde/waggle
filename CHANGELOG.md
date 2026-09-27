@@ -10,6 +10,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 - "Nieuw in Waggle" in the menu lists the release notes of every version,
   newest first.
+- The banner shows only what is new since your last visit, with a button
+  to that page.
 
 ## [v2026.9.27.4]
 

@@ -20,11 +20,20 @@ vi.mock('../lib/releaseNotes', async (importOriginal) => ({
   ],
 }));
 
+const route = { path: '/' };
+const push = vi.fn();
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({ push }),
+}));
+
 import ReleaseNotesBanner from './ReleaseNotesBanner.vue';
 
 describe('ReleaseNotesBanner', () => {
   beforeEach(() => {
     putMutate.mockClear();
+    push.mockClear();
+    route.path = '/';
     settingsData.value = undefined;
   });
 
@@ -79,34 +88,35 @@ describe('ReleaseNotesBanner', () => {
     await wrapper.find('[data-test="release-notes-expand"]').trigger('click');
     expect(wrapper.find('[data-test="release-notes-expand"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="release-notes"]').attributes('supporting-text')).toBeUndefined();
-    const dates = wrapper.findAll('h3').map((h) => h.text());
-    expect(dates).toEqual(['11 augustus 2026', '7 augustus 2026']);
+    // Text order, not h3s: in happy-dom DOMPurify drops the tag of the first
+    // element. The heading levels are tested on releaseDaysMarkdown.
+    const text = wrapper.get('[data-test="release-notes-body"]').text();
+    expect(text.indexOf('11 augustus 2026')).toBeGreaterThanOrEqual(0);
+    expect(text.indexOf('11 augustus 2026')).toBeLessThan(text.indexOf('7 augustus 2026'));
   });
 
-  it('shows every unseen release at once, without a second click', async () => {
-    settingsData.value = { last_seen_release: '2026.7.24' };
-    const wrapper = mount(ReleaseNotesBanner);
-    await flushPromises();
-    await wrapper.find('[data-test="release-notes-expand"]').trigger('click');
-    expect(wrapper.findAll('section')).toHaveLength(2);
-    expect(wrapper.find('[data-test="release-notes-more"]').exists()).toBe(false);
-  });
-
-  it('fetches one earlier release per click, naming the date it will add', async () => {
+  it('shows only the unseen releases, and links to the page with all of them', async () => {
     settingsData.value = { last_seen_release: '2026.8.7' };
     const wrapper = mount(ReleaseNotesBanner);
     await flushPromises();
     await wrapper.find('[data-test="release-notes-expand"]').trigger('click');
-    const more = wrapper.find('[data-test="release-notes-more"]');
-    expect(more.attributes('text')).toBe('Laat 7 augustus 2026 ook zien');
-    expect(wrapper.find('[data-test="release-notes-earlier"]').exists()).toBe(false);
+    const body = wrapper.get('[data-test="release-notes-body"]').html();
+    expect(body).toContain('tweede');
+    expect(body).not.toContain('eerste');
+    const all = wrapper.get('[data-test="release-notes-all"]');
+    expect(all.attributes('text')).toBe('Lees wat er eerder nieuw was');
     // Dispatch on the element carrying the handler: an nldd-* host does not
     // reliably bubble in happy-dom.
-    more.element.dispatchEvent(new Event('click'));
+    all.element.dispatchEvent(new Event('click'));
+    expect(push).toHaveBeenCalledWith('/nieuw-in-waggle');
+  });
+
+  it('stays away from the page that lists every note itself', async () => {
+    settingsData.value = { last_seen_release: '2026.7.24' };
+    route.path = '/nieuw-in-waggle';
+    const wrapper = mount(ReleaseNotesBanner);
     await flushPromises();
-    expect(wrapper.find('[data-test="release-notes-earlier"]').html()).toContain('eerste');
-    // Nothing older left, so the button goes.
-    expect(wrapper.find('[data-test="release-notes-more"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="release-notes"]').exists()).toBe(false);
   });
 
   it('expands on click, newest release first', async () => {
