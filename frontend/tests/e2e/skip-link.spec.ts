@@ -20,6 +20,7 @@ const ROUTES = [
   '/uitgaande-post',
   '/notities',
   '/instellingen',
+  '/nieuw-in-waggle',
   '/voorwaarden',
 ];
 

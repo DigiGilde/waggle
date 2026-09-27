@@ -80,6 +80,7 @@ const routes: RouteRecordRaw[] = [
   // Legacy /bord URLs redirect to the task list (route was removed).
   { path: '/bord', redirect: '/nog-te-doen' },
   { path: '/instellingen', name: 'settings', component: () => import('./routes/Settings.vue'), meta: { requiresAuth: true, title: 'Instellingen' } },
+  { path: '/nieuw-in-waggle', name: 'releases', component: () => import('./routes/NieuwInWaggle.vue'), meta: { requiresAuth: true, title: 'Nieuw in Waggle' } },
   { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true, title: 'Voorwaarden' } },
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },

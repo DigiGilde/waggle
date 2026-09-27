@@ -28,6 +28,7 @@ const ROUTES = [
   '/uitgaande-post',
   '/notities',
   '/instellingen',
+  '/nieuw-in-waggle',
   '/voorwaarden',
   '/inloggen',
   '/account-verwijderd',

@@ -173,6 +173,14 @@ function onNavKey(e: KeyboardEvent) {
       icon="question-mark-circle"
     />
     <nldd-menu-item
+      value="nieuw-in-waggle"
+      text="Nieuw in Waggle"
+      :icon="OVERVIEW_ICON.releases"
+      href="/nieuw-in-waggle"
+      @click="onNavClick"
+      @keydown="onNavKey"
+    />
+    <nldd-menu-item
       value="voorwaarden"
       text="Voorwaarden"
       :icon="OVERVIEW_ICON.terms"

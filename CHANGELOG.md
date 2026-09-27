@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Release notes
+
+- "Nieuw in Waggle" in the menu lists the release notes of every version,
+  newest first.
+
 ## [v2026.9.27.4]
 
 ### Release notes

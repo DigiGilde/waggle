@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { compareCalver } from './calver';
 import {
+  groupByDate,
   loadReleaseNotes,
+  releaseDaysMarkdown,
   selectUnseenReleases,
   type ReleaseNote,
   unwrap,
@@ -87,5 +89,34 @@ describe('unwrap', () => {
       '2. Stap twee',
       '- Punt',
     ]);
+  });
+});
+
+describe('releaseDaysMarkdown', () => {
+  it('heads each day and puts the note headings one level below it', () => {
+    const days = groupByDate([
+      { version: '2026.9.27.1', body: '#### Middag\n\nTekst.' },
+      { version: '2026.9.27', body: '#### Ochtend\n\n##### Detail' },
+    ]);
+    expect(releaseDaysMarkdown(days, 2).split('\n\n')).toEqual([
+      '## 27 september 2026',
+      '### Middag',
+      'Tekst.',
+      '### Ochtend',
+      '#### Detail',
+    ]);
+    expect(releaseDaysMarkdown(days, 3)).toMatch(/^### 27 september 2026\n\n#### Middag/);
+  });
+});
+
+describe('groupByDate', () => {
+  it('puts the releases of one day under one date, keeping their order', () => {
+    const days = groupByDate([
+      { version: '2026.9.27.5', body: 'middag' },
+      { version: '2026.9.27.1', body: 'ochtend' },
+      { version: '2026.9.26', body: 'gisteren' },
+    ]);
+    expect(days.map((d) => d.date)).toEqual(['27 september 2026', '26 september 2026']);
+    expect(days[0].notes.map((n) => n.body)).toEqual(['middag', 'ochtend']);
   });
 });

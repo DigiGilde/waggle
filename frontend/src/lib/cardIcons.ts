@@ -45,6 +45,7 @@ export const OVERVIEW_ICON = {
   outbox: 'paper-plane',
   notes: 'file-text-pencil',
   terms: 'file-text-badge-check-mark',
+  releases: 'megaphone',
   // Freed by moving the task list to clipboard (see TRACK_ICON.todo above).
   postvak: 'inbox',
   // Binoculars, not bell: you scan Meelezen, you do not read it.

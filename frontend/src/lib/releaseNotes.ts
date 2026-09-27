@@ -1,4 +1,4 @@
-import { compareCalver } from './calver';
+import { calverToDate, compareCalver } from './calver';
 
 export interface ReleaseNote {
   version: string;
@@ -47,4 +47,52 @@ export function loadReleaseNotes(): ReleaseNote[] {
 export function selectUnseenReleases(notes: ReleaseNote[], lastSeen: string | null): ReleaseNote[] {
   if (lastSeen === null) return [];
   return notes.filter((n) => compareCalver(n.version, lastSeen) > 0);
+}
+
+export function formatReleaseDate(version: string): string {
+  return calverToDate(version).toLocaleDateString('nl-NL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+}
+
+export interface ReleaseDay {
+  date: string;
+  notes: ReleaseNote[];
+}
+
+/** One entry per day: the `.N` counter is a release-on-merge artefact, not
+ *  something a reader tells apart. Expects the notes newest first. */
+export function groupByDate(notes: ReleaseNote[]): ReleaseDay[] {
+  const days: ReleaseDay[] = [];
+  for (const note of notes) {
+    const date = formatReleaseDate(note.version);
+    const last = days.at(-1);
+    if (last?.date === date) last.notes.push(note);
+    else days.push({ date, notes: [note] });
+  }
+  return days;
+}
+
+const HEADING = /^(#{1,6}) /gm;
+
+/** Moves a note's headings so its highest one lands on `top`. */
+function shiftHeadings(body: string, top: number): string {
+  const levels = [...body.matchAll(HEADING)].map((m) => m[1].length);
+  if (levels.length === 0) return body;
+  const delta = top - Math.min(...levels);
+  return body.replace(HEADING, (_, hashes: string) => `${'#'.repeat(Math.min(6, hashes.length + delta))} `);
+}
+
+/** One markdown document: a heading per day at `level`, its notes' headings
+ *  one level below, so no level is skipped. */
+export function releaseDaysMarkdown(days: ReleaseDay[], level: 2 | 3): string {
+  return days
+    .map((day) =>
+      [`${'#'.repeat(level)} ${day.date}`, ...day.notes.map((n) => shiftHeadings(n.body, level + 1))].join(
+        '\n\n',
+      ),
+    )
+    .join('\n\n');
 }
