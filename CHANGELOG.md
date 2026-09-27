@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.27.3]
+
 ### Postvak & Meelezen
 
 - "Volg antwoorden in dit kanaal automatisch" shows its new setting as soon
@@ -1572,7 +1574,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.27.2...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.27.3...main
+[v2026.9.27.3]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.3
 [v2026.9.27.2]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.2
 [v2026.9.27.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.1
 [v2026.9.27]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27
