@@ -6,6 +6,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+## [v2026.9.28]
+
 ### Postvak & Meelezen
 
 - Attachments show as the same file cards as on a card: an HTML, PDF, text or
@@ -1598,7 +1600,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.27.5...main
+[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.9.28...main
+[v2026.9.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.28
 [v2026.9.27.5]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.5
 [v2026.9.27.4]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.4
 [v2026.9.27.3]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.3
