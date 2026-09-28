@@ -6,6 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
+### Postvak & Meelezen
+
+- Attachments show as the same file cards as on a card: an HTML, PDF, text or
+  video file opens in its preview instead of downloading.
+
 ## [v2026.9.27.5]
 
 ### Release notes

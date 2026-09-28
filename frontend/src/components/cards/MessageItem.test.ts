@@ -78,13 +78,32 @@ describe('MessageItem', () => {
     expect(mountItem({ author_display_name: '' }).text()).toContain('noor');
   });
 
-  it('renders a file chip for a non-image attachment', () => {
+  it('renders a file card for a non-image attachment', () => {
     const w = mountItem({
       attachments: [
         { id: 'f-1', name: 'notulen.pdf', mime_type: 'application/pdf' },
       ],
     });
     expect(w.text()).toContain('notulen.pdf');
+  });
+
+  // A plain link served an HTML file as a download: the proxy only renders one
+  // behind ?preview=html, which the file card's own preview asks for.
+  it('opens an HTML attachment in the sandboxed preview', async () => {
+    const w = mount(MessageItem, {
+      props: {
+        msg: msg({ attachments: [{ id: 'f-1', name: 'rapport.html', mime_type: 'text/html' }] }),
+        target: cardReactionTarget('card-1'),
+        accountId: 'acct-1',
+        mentions: {},
+        currentUser: null,
+      },
+      // happy-dom refuses to load the iframe and logs it; the frame itself is
+      // AttachmentPreview's to test.
+      global: { plugins: [VueQueryPlugin], stubs: { HtmlPreviewModal: true } },
+    });
+    await w.find('[aria-label="rapport.html previewen"]').trigger('click');
+    expect(w.findComponent({ name: 'HtmlPreviewModal' }).exists()).toBe(true);
   });
 
   it('emits openImage with the file URL and name when a thumbnail is clicked', async () => {

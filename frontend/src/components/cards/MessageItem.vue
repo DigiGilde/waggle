@@ -6,7 +6,7 @@ import type { MentionMap } from '../../lib/mentions';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { formatRelative } from '../../lib/timeFormat';
 import type { Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
-import { attachmentKind } from '../attachments/AttachmentPreview.vue';
+import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import ReactionBar from '../composer/ReactionBar.vue';
 import type { ReactionTarget } from '../composer/reactionTarget';
@@ -126,21 +126,14 @@ function fileUrl(id: string): string {
             loading="lazy"
           >
         </button>
-        <a
-          v-for="att in files()"
-          :key="att.id"
-          :href="fileUrl(att.id)"
-          target="_blank"
-          rel="noopener noreferrer"
-          :class="$style.fileChip"
-        >
-          <nldd-icon
-            name="file-text"
-            size="16"
-            aria-hidden="true"
-          />
-          <span>{{ att.name || 'bijlage' }}</span>
-        </a>
+        <!-- The file cards a card draws: HTML, PDF, text and video open in
+             their preview, the rest downloads. -->
+        <AttachmentPreview
+          v-if="files().length > 0"
+          :class="$style.files"
+          :attachments="files()"
+          :account-id="accountId"
+        />
       </div>
       <div :class="$style.reactionBarWrap">
         <ReactionBar
@@ -251,17 +244,7 @@ function fileUrl(id: string): string {
   border-radius: var(--primitives-corner-radius-xs);
 }
 
-.fileChip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  padding: var(--primitives-space-2) var(--primitives-space-8);
-  background: var(--semantics-surfaces-tinted-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  font-size: var(--primitives-font-size-70);
-}
-.fileChip:hover {
-  border-color: var(--semantics-links-color);
+.files {
+  flex-basis: 100%;
 }
 </style>
