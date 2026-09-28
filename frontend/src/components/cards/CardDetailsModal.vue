@@ -264,10 +264,24 @@ const currentMmUser = computed(() => threadData.value?.current_user ?? null);
 // --- Attachments ---
 const attachments = computed(() => content.value?.attachments ?? []);
 const imageAttachments = computed(() => attachments.value.filter((a) => attachmentKind(a) === 'image'));
+const lightboxImages = computed(() =>
+  imageAttachments.value.map((a) => ({
+    src: `/api/mm/file/${a.id}?account_id=${props.card.account_id ?? ''}`,
+    alt: a.name || 'bijlage',
+  })),
+);
 const fileAttachments = computed(() => attachments.value.filter((a) => attachmentKind(a) !== 'image'));
 
 // --- Lightbox ---
-const { isOpen: lightboxOpen, currentImage, openImage, close: closeLightbox } = useImageLightbox();
+const {
+  isOpen: lightboxOpen,
+  currentImage,
+  position: lightboxPosition,
+  openImages,
+  next: lightboxNext,
+  prev: lightboxPrev,
+  close: closeLightbox,
+} = useImageLightbox();
 
 // --- Notes ---
 // cardId comes from NotesEditor's own (frozen-on-unmount) prop, not a live
@@ -427,12 +441,12 @@ watch(
           :class="$style.attachments"
         >
           <button
-            v-for="att in imageAttachments"
+            v-for="(att, i) in imageAttachments"
             :key="att.id"
             type="button"
             :class="[$style.thumbButton, $style.attachmentLink]"
             :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
-            @click.prevent.stop="openImage(`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`, att.name || 'bijlage')"
+            @click.prevent.stop="openImages(lightboxImages, i)"
           >
             <img
               :src="`/api/mm/file/${att.id}?account_id=${card.account_id ?? ''}`"
@@ -492,6 +506,9 @@ watch(
         v-if="lightboxOpen && currentImage"
         :src="currentImage.src"
         :alt="currentImage.alt"
+        :position="lightboxPosition ?? undefined"
+        :on-prev="lightboxPrev"
+        :on-next="lightboxNext"
         :on-close="closeLightbox"
       />
 

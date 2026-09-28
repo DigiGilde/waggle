@@ -12,6 +12,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue';
 
+import type { LightboxImage } from '../../composables/useImageLightbox';
 import { isEditableTarget } from '../../lib/editableTarget';
 import type { MentionMap } from '../../lib/mentions';
 import type { StreamItem } from '../../lib/unreadStream';
@@ -40,7 +41,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   reply: [];
   closeReply: [];
-  openImage: [src: string, alt: string];
+  openImages: [images: LightboxImage[], index: number];
 }>();
 
 const replying = computed(() => props.replyTarget !== null);
@@ -100,7 +101,7 @@ defineExpose({
     :nav-id="item.tracked ? item.msg.post_id : undefined"
     relative-time
     hide-add-reaction
-    @open-image="(src, alt) => emit('openImage', src, alt)"
+    @open-images="(images, index) => emit('openImages', images, index)"
   >
     <template #actions>
       <!-- Overlays the message's top-right corner, so revealing it moves

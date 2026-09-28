@@ -229,7 +229,7 @@ function retry(): void {
   else refetch();
 }
 
-const { isOpen, currentImage, openImage, close } = useImageLightbox();
+const { isOpen, currentImage, position, openImages, next, prev, close } = useImageLightbox();
 
 const {
   mentions,
@@ -449,7 +449,7 @@ function afterLoad(
               v-bind="itemProps"
               :msg="group.rows[0].msg"
               :indented="false"
-              @open-image="openImage"
+              @open-images="openImages"
             />
 
             <!-- The thread as one element: the tinted block is drawn on this
@@ -469,7 +469,7 @@ function afterLoad(
                   v-bind="itemProps"
                   :msg="row.msg"
                   :indented="row.indented"
-                  @open-image="openImage"
+                  @open-images="openImages"
                 />
 
                 <li v-if="hasFailed(group)">
@@ -528,6 +528,9 @@ function afterLoad(
         v-if="isOpen && currentImage"
         :src="currentImage.src"
         :alt="currentImage.alt"
+        :position="position ?? undefined"
+        :on-prev="prev"
+        :on-next="next"
         :on-close="close"
       />
     </template>

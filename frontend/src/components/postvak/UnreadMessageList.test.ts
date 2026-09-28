@@ -431,6 +431,24 @@ describe('UnreadMessageList', () => {
     expect(wrapper.findComponent({ name: 'ImageLightbox' }).exists()).toBe(true);
   });
 
+  it('steps through the images of a message in the lightbox', async () => {
+    const data = channelData();
+    data.value.messages[0]!.attachments = [
+      { id: 'f-1', name: 'eerste.png', mime_type: 'image/png' },
+      { id: 'f-2', name: 'tweede.png', mime_type: 'image/png' },
+    ];
+    mockChannel(data);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    await wrapper.find('[aria-label="Afbeelding eerste.png vergroten"]').trigger('click');
+    const lightbox = wrapper.findComponent({ name: 'ImageLightbox' });
+    expect(lightbox.props('position')).toEqual({ index: 0, total: 2 });
+
+    (lightbox.props('onNext') as () => void)();
+    await nextTick();
+    expect(wrapper.findComponent({ name: 'ImageLightbox' }).props('alt')).toBe('tweede.png');
+  });
+
   // ------------------------------------------------------------ one stream --
 
   it('weaves thread replies into the channel in time order', () => {

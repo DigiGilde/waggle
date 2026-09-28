@@ -106,14 +106,23 @@ describe('MessageItem', () => {
     expect(w.findComponent({ name: 'HtmlPreviewModal' }).exists()).toBe(true);
   });
 
-  it('emits openImage with the file URL and name when a thumbnail is clicked', async () => {
+  // Every image of the message, so the lightbox can step to the next and
+  // previous one; the index is the one that was clicked.
+  it('opens the lightbox on the clicked image, with the rest of the message beside it', async () => {
     const w = mountItem({
-      attachments: [{ id: 'f-1', name: 'plaatje.png', mime_type: 'image/png' }],
+      attachments: [
+        { id: 'f-1', name: 'eerste.png', mime_type: 'image/png' },
+        { id: 'f-2', name: 'notulen.pdf', mime_type: 'application/pdf' },
+        { id: 'f-3', name: 'tweede.png', mime_type: 'image/png' },
+      ],
     });
-    await w.find('[aria-label="Afbeelding plaatje.png vergroten"]').trigger('click');
-    expect(w.emitted('openImage')?.[0]).toEqual([
-      '/api/mm/file/f-1?account_id=acct-1',
-      'plaatje.png',
+    await w.find('[aria-label="Afbeelding tweede.png vergroten"]').trigger('click');
+    expect(w.emitted('openImages')?.[0]).toEqual([
+      [
+        { src: '/api/mm/file/f-1?account_id=acct-1', alt: 'eerste.png' },
+        { src: '/api/mm/file/f-3?account_id=acct-1', alt: 'tweede.png' },
+      ],
+      1,
     ]);
   });
 

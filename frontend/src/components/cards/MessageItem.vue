@@ -5,6 +5,7 @@ import { ref } from 'vue';
 import type { MentionMap } from '../../lib/mentions';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { formatRelative } from '../../lib/timeFormat';
+import type { LightboxImage } from '../../composables/useImageLightbox';
 import type { Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
@@ -36,7 +37,8 @@ const props = defineProps<{
   navId?: string;
 }>();
 
-const emit = defineEmits<{ openImage: [src: string, alt: string] }>();
+/** Every image of the message, so the lightbox can step through them. */
+const emit = defineEmits<{ openImages: [images: LightboxImage[], index: number] }>();
 
 const reactionBar = ref<{ toggle: (emoji: string) => void } | null>(null);
 
@@ -66,6 +68,10 @@ function files(): ThreadAttachment[] {
 
 function fileUrl(id: string): string {
   return `/api/mm/file/${id}?account_id=${props.accountId ?? ''}`;
+}
+
+function lightboxImages(): LightboxImage[] {
+  return images().map((att) => ({ src: fileUrl(att.id), alt: att.name || 'bijlage' }));
 }
 </script>
 
@@ -112,12 +118,12 @@ function fileUrl(id: string): string {
         :class="$style.attachments"
       >
         <button
-          v-for="att in images()"
+          v-for="(att, i) in images()"
           :key="att.id"
           type="button"
           :class="$style.thumbButton"
           :aria-label="`Afbeelding ${att.name || 'bijlage'} vergroten`"
-          @click.prevent.stop="emit('openImage', fileUrl(att.id), att.name || 'bijlage')"
+          @click.prevent.stop="emit('openImages', lightboxImages(), i)"
         >
           <img
             :class="$style.thumb"

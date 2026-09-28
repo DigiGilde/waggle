@@ -616,7 +616,7 @@ function messageBindings(item: StreamItem) {
     replyTarget: replyingTo.value === postId ? replyTarget.value : null,
     onReply: () => toggleReply(postId),
     onCloseReply: () => closeReply(postId),
-    onOpenImage: openImage,
+    onOpenImages: openImages,
   };
 }
 
@@ -631,7 +631,15 @@ const currentUser = computed(
   () => channelPosts.data.value?.current_user ?? threadPosts.value.threads[0]?.current_user ?? null,
 );
 
-const { isOpen: lightboxOpen, currentImage, openImage, close: closeLightbox } = useImageLightbox();
+const {
+  isOpen: lightboxOpen,
+  currentImage,
+  position: lightboxPosition,
+  openImages,
+  next: lightboxNext,
+  prev: lightboxPrev,
+  close: closeLightbox,
+} = useImageLightbox();
 
 const settings = useSettings();
 const {
@@ -871,6 +879,9 @@ const replyTarget = computed(() => {
       v-if="lightboxOpen && currentImage"
       :src="currentImage.src"
       :alt="currentImage.alt"
+      :position="lightboxPosition ?? undefined"
+      :on-prev="lightboxPrev"
+      :on-next="lightboxNext"
       :on-close="closeLightbox"
     />
   </div>

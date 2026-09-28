@@ -10,6 +10,8 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 - Attachments show as the same file cards as on a card: an HTML, PDF, text or
   video file opens in its preview instead of downloading.
+- The image viewer steps to the previous and next image of the message, also
+  in the card's own message and its channel context.
 
 ## [v2026.9.27.5]
 
