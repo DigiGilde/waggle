@@ -924,7 +924,11 @@ def _parse_unread_post_id(post_id: str) -> tuple[str, int] | None:
 # An attachment every few messages, so the Postvak shows one without having to
 # be talked into it: the stream drew no attachments at all for a while and the
 # mock had none to catch it with.
-_UNREAD_FILES: dict[int, dict[str, Any]] = {2: _IMAGE_FILE, 3: _PDF_FILE}
+_UNREAD_FILES: dict[int, dict[str, Any]] = {
+    2: {"id": "devimgpostvak02", **_IMAGE_FILE},
+    3: {"id": "devpdfpostvak03", **_PDF_FILE},
+    5: {"id": "devhtmlpostvak05", "name": "rapport.html", "mime_type": "text/html", "size": 8192},
+}
 
 # A bot post with an empty message and everything in a message attachment, the
 # shape Bouwmeester's parliamentary alerts take.
