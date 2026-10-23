@@ -7,7 +7,7 @@ again.
 
 Frontend = Vue 3.5 (Composition API + `<script setup>`) + Vite + TypeScript +
 TanStack Vue Query + the NLDD design system (Lit web components).
-Backend = Python 3.14 + FastAPI + SQLAlchemy-async + Alembic.
+Backend = Python 3.15 + FastAPI + SQLAlchemy-async + Alembic.
 Postgres is the only supported database, in dev and in production; it runs
 via `compose.dev.yaml` for local development and testing.
 
@@ -399,7 +399,7 @@ frontend/src/
 
 ## Backend structure
 
-Python 3.14 + FastAPI + SQLAlchemy-async + Alembic. Schema via Alembic revisions
+Python 3.15 + FastAPI + SQLAlchemy-async + Alembic. Schema via Alembic revisions
 in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 `upgrade head` in the FastAPI lifespan and bootstraps the synthetic dev user when
 `WAGGLE_DEV_SYNTHETIC_AUTH=1`.

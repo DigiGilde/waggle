@@ -48,7 +48,7 @@ literal labels in the app.
 
 ## Architecture
 
-- **Backend**: Python 3.14 + FastAPI + SQLAlchemy async + Postgres (dev and
+- **Backend**: Python 3.15 + FastAPI + SQLAlchemy async + Postgres (dev and
   prod). Tokens encrypted at rest with Fernet (HKDF domain-separated key).
   Auth via a signed session cookie. Rate limiting + Origin check as CSRF
   protection.
