@@ -1,9 +1,9 @@
 <!--
   Profile card for a clicked @-mention, built on nldd-popover (native Popover
   API top-layer + Floating UI positioning + light-dismiss). Parent mounts this
-  on click (v-if); we imperatively show() it against the clicked anchor and
+  on click (v-if); we open it against the clicked anchor and
   emit close on the popover's native close (Escape / outside click). Focus
-  returns to the mention on unmount (programmatic show() does not auto-restore).
+  returns to the mention on unmount (opening from code does not auto-restore).
 -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -23,8 +23,7 @@ const emit = defineEmits<{ close: [] }>();
 
 interface NlddPopoverEl extends HTMLElement {
   anchorElement: Element | null;
-  show: () => void;
-  hide: () => void;
+  open: boolean;
 }
 
 const popoverRef = ref<NlddPopoverEl | null>(null);
@@ -60,7 +59,8 @@ onMounted(() => {
   const el = popoverRef.value;
   if (!el) return;
   el.anchorElement = props.anchor;
-  el.show();
+  // Not show(): before the element's first render, that render closes it again.
+  el.open = true;
   document.addEventListener('keydown', onKeydown, true);
 });
 

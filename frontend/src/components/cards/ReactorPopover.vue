@@ -2,7 +2,7 @@
   Tooltip listing who reacted with an emoji: avatar + name per reactor, "Jij"
   first. Built on nldd-popover (native top-layer + Floating UI positioning +
   light-dismiss). Hover/focus-driven: the parent (ReactionBar) mounts this on
-  hover/focus and we imperatively show() it against the badge. We emit
+  hover/focus and we open it against the badge. We emit
   enter/leave so the parent's hover-bridge keeps it open while the pointer is
   over the list, and close on the popover's native dismiss (Escape / outside).
 -->
@@ -24,8 +24,7 @@ const emit = defineEmits<{ enter: []; leave: []; close: [] }>();
 
 interface NlddPopoverEl extends HTMLElement {
   anchorElement: Element | null;
-  show: () => void;
-  hide: () => void;
+  open: boolean;
 }
 
 const popoverRef = ref<NlddPopoverEl | null>(null);
@@ -35,7 +34,8 @@ onMounted(() => {
   const el = popoverRef.value;
   if (!el) return;
   el.anchorElement = props.anchor;
-  el.show();
+  // Not show(): before the element's first render, that render closes it again.
+  el.open = true;
 });
 </script>
 
