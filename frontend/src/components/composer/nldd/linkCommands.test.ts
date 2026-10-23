@@ -214,6 +214,12 @@ function viewFor(marked: string, readOnly = false): EditorView {
 }
 
 describe('applyLink / removeLink', () => {
+  // happy-dom fires selectionchange synchronously inside CodeMirror's own DOM
+  // selection write, which re-enters EditorView.update; browsers queue it.
+  const swallow = (event: Event) => event.stopImmediatePropagation();
+  beforeEach(() => window.addEventListener('selectionchange', swallow, true));
+  afterEach(() => window.removeEventListener('selectionchange', swallow, true));
+
   it('dispatches the edit and reports that it did', () => {
     const view = viewFor('zie do|cs hier');
     expect(applyLink(view, 'example.org')).toBe(true);
