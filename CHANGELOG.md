@@ -4,7 +4,8 @@ All notable changes to Waggle are documented in this file.
 
 Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
-## [Unreleased]
+What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
+and the code since the last release in [this comparison][unreleased].
 
 ## [v2026.10.25]
 
@@ -1615,7 +1616,7 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[Unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.25...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.25...main
 [v2026.10.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.25
 [v2026.9.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.28
 [v2026.9.27.5]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.5

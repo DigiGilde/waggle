@@ -44,6 +44,23 @@ coverage-frontend:
 gen-types:
     cd frontend && npm run gen:types
 
+# --- Releases ---
+# Show what the next release says, changelog and in-app notes, from changelog.d/
+changelog-draft:
+    @echo "--- Changelog, next release ---"
+    @bash scripts/release/changelog-render.sh next
+    @echo
+    @echo "--- In-app notes, next release ---"
+    @notes="$(bash scripts/release/changelog-render.sh --notes)"; if [ -n "$notes" ]; then printf '%s\n' "$notes"; else echo "(none)"; fi
+
+# On main: commit the fragments as a new release on branch release/<tag>, for a PR
+release-prepare *tag:
+    bash scripts/release/release-prepare.sh {{tag}}
+
+# Fallback for the release-tag workflow: on main, push the tag of a merged release PR
+release-tag:
+    bash scripts/release/release-tag.sh
+
 # --- Admin ---
 admin-generate-secrets:
     cd backend && uv run waggle generate-secrets

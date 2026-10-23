@@ -1,11 +1,15 @@
-# Release + production deploy on a CalVer tag. Four jobs:
+# Release + production deploy on a CalVer tag. Five jobs:
+#   guard   - is this tag a release at all? CalVer, the newest tag, on main, a
+#             CHANGELOG section, no fragments left. Everything else needs it,
+#             so a tag that fails pushes no image and creates no release.
 #   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed to
 #             the Forgejo registry and to ghcr.io.
-#   release - Forgejo release from the changelog section (fails if missing/empty).
+#   release - Forgejo release from the changelog section.
 #   ci      - reuses ci.yml (full suite incl. e2e) to gate the deploy.
-#   deploy  - needs [build, release, ci], so a failed build, release OR ci blocks it; then
-#             guard (forward-only + tag-on-main) + zad-actions deploy to production,
-#             gated on the ZAD_API_KEY secret (no-op where ZAD isn't configured).
+#   deploy  - needs [build, release, ci], so a failed build, release OR ci blocks
+#             it; then the forward-only check again (a newer tag may have landed
+#             during CI) + zad-actions deploy to production, gated on the
+#             ZAD_API_KEY secret (no-op where ZAD isn't configured).
 #             ZAD pulls from ghcr.io; the Forgejo registry is the archive copy.
 # Production deploys happen ONLY here (on a tag); main deploys to staging.
 
@@ -16,17 +20,56 @@ on:
     tags: ['v[0-9][0-9][0-9][0-9].*']   # CalVer only
 
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    env:
+      TAG_NAME: ${{ forgejo.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Validate CalVer tag
+        run: bash scripts/release/validate-calver-tag.sh "$TAG_NAME"
+      - name: Block downgrade (newest CalVer tag only)
+        run: bash scripts/release/assert-newest-calver-tag.sh "$TAG_NAME"
+      - name: Tag must be on main
+        run: |
+          set -euo pipefail
+          commit="$(git rev-list -n1 "$TAG_NAME")"
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "Tag ${TAG_NAME} (commit ${commit}) is not on main; only main commits may go to production." >&2
+            exit 1
+          fi
+      # release-decide.sh and release-tag.sh refuse the same; this catches a tag
+      # pushed any other way.
+      - name: Nothing merged since the release was prepared
+        run: |
+          left="$(find changelog.d -type f -name '*.md' ! -path 'changelog.d/README.md' 2>/dev/null || true)"
+          if [ -n "$left" ]; then
+            printf '%s\n' "$left" >&2
+            echo "$TAG_NAME is on a commit with fragments still in changelog.d/: changes merged after this release was prepared. They are not in its CHANGELOG section, so they would reach production unmentioned. Prepare a new release that includes them (just release-prepare)." >&2
+            exit 1
+          fi
+      - name: A CHANGELOG section for this tag
+        run: bash scripts/release/changelog-section.sh "$TAG_NAME" > /dev/null
+
   build:
+    needs: guard
     uses: ./.forgejo/workflows/_container-build.yaml
     with:
       push: true
     secrets: inherit
 
   ci:
+    needs: guard
     uses: ./.forgejo/workflows/ci.yml
     secrets: inherit
 
   release:
+    needs: guard
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -37,16 +80,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Validate CalVer tag
-        run: bash .forgejo/scripts/validate-calver-tag.sh "$TAG_NAME"
-      - name: In-app release notes must be renamed
-        run: |
-          if [ -f frontend/src/content/releases/unreleased.md ]; then
-            echo "Rename frontend/src/content/releases/unreleased.md to ${TAG_NAME#v}.md, or delete it if this release has no user-facing notes." >&2
-            exit 1
-          fi
       - name: Extract changelog section
-        run: bash .forgejo/scripts/changelog-section.sh "$TAG_NAME" > release-notes.md
+        run: bash scripts/release/changelog-section.sh "$TAG_NAME" > release-notes.md
       - name: Append container image links
         env:
           FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
@@ -83,17 +118,10 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      # Again here, not only in guard: a newer tag may have landed while this
+      # one was in CI.
       - name: Block downgrade (newest CalVer tag only)
-        run: bash .forgejo/scripts/assert-newest-calver-tag.sh "$FORGEJO_REF_NAME"
-      - name: Tag must be on main
-        run: |
-          set -euo pipefail
-          commit="$(git rev-list -n1 "$FORGEJO_REF_NAME")"
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$commit" origin/main; then
-            echo "Tag ${FORGEJO_REF_NAME} (commit ${commit}) is not on main; only main commits may go to production." >&2
-            exit 1
-          fi
+        run: bash scripts/release/assert-newest-calver-tag.sh "$FORGEJO_REF_NAME"
       - name: Image registry and version
         id: img
         run: |

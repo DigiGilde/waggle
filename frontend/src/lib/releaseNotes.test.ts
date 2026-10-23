@@ -51,7 +51,7 @@ describe('selectUnseenReleases', () => {
 });
 
 describe('loadReleaseNotes', () => {
-  it('reads the shipped notes newest first and skips unreleased.md', () => {
+  it('reads the shipped notes newest first and none that are unreleased', () => {
     const versions = loadReleaseNotes().map((n) => n.version);
     expect(versions).toContain('2026.8.7');
     expect(versions).toContain('2026.8.11');

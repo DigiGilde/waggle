@@ -18,7 +18,7 @@ describe('compareCalver', () => {
     expect(compareCalver('2026.8.11', '2026.8.11')).toBe(0);
   });
 
-  // release-promote.sh names a second release on one day YYYY.M.D.1.
+  // next-calver-tag.sh names a second release on one day YYYY.M.D.1.
   it('orders a later release on the same day after the first', () => {
     expect(compareCalver('2026.9.27', '2026.9.27.1')).toBeLessThan(0);
     expect(compareCalver('2026.9.27.2', '2026.9.27.1')).toBeGreaterThan(0);

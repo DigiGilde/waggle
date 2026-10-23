@@ -395,8 +395,10 @@ jobs:
           retention-days: 7
 
   release-scripts:
-    # Guards the release-workflow helper scripts (.forgejo/scripts) so a broken
-    # changelog-extractor or tag-validator is caught here, not on a tag push.
+    # Guards the release scripts (scripts/release/, plus the two CI helpers in
+    # .forgejo/scripts/ the release uses) so a broken changelog-extractor or
+    # tag-validator is caught here, not on a tag push, and the changelog
+    # fragments a PR adds, so a misnamed one fails here.
     # Full history and tags: changelog-frozen.sh compares every released
     # section against the file as it stood at that tag.
     runs-on: ubuntu-latest
@@ -406,8 +408,14 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Check changelog fragments
+        env:
+          # Empty outside a pull request.
+          HEAD_REF: ${{ forgejo.head_ref }}
+        run: bash scripts/release/changelog-check.sh
+
       - name: Check released CHANGELOG sections against their tags
-        run: bash .forgejo/scripts/changelog-frozen.sh
+        run: bash scripts/release/changelog-frozen.sh
 
       - name: Run release-script tests
-        run: bash .forgejo/scripts/test-release-scripts.sh
+        run: bash scripts/release/test-release-scripts.sh

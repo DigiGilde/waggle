@@ -100,8 +100,13 @@ By contributing to this project you agree to our
 - [ ] Schema changes as an Alembic revision (`uv run alembic revision
       --autogenerate`), with the model change and the revision in the same
       commit. `_ensure_schema()` applies `upgrade head` on the next start.
-- [ ] `CHANGELOG.md` updated under `## [Unreleased]`. Releases derive their
-      notes from that section and fail on a missing or empty one.
+- [ ] Fragments in [`changelog.d/`](changelog.d/README.md) for a product
+      change: a changelog entry (`<slug>.<kind>.md`, English, for
+      `CHANGELOG.md`, with kind `rollout`, `added`, `improved`, `fixed` or
+      `internal`; the README says which to pick) and, when users should hear
+      about it, a release note (`<slug>.note.md`, Dutch, for the in-app
+      "Nieuw in Waggle"). Both `CHANGELOG.md` and the in-app notes are written
+      only by a release.
 - [ ] A decision that is expensive to reverse gets a record in
       [`docs/wdr/`](docs/wdr/README.md) rather than a comment. That README has
       the format and the list of decisions still owed one.

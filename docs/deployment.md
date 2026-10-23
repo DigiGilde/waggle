@@ -46,103 +46,125 @@ no Swagger UI.
 
 The container build lives in a reusable workflow `_container-build.yaml`
 (`workflow_call`, input `push`), called by three consumers, each with a single
-purpose. `tag-release` builds nothing: it decides, and pushes the tag that runs
-`release-and-deploy`.
+purpose. The `release-tag` workflow builds nothing: it tags a merged release
+PR, and the tag runs `release-and-deploy`.
 
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
-| `tag-release`        | push to `main`   | decide; promote, tag, push the tag | - |
-| `publish-and-stage`  | push to `main` under a hold | build + push, deploy staging | `:latest` + `:<sha>` |
+| `publish-and-stage`  | push to `main`, not a release | build + push, deploy staging | `:latest` + `:<sha>` |
+| `release-tag`        | push to `main`   | tag a merged release PR           | -                      |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
 The `:<sha>` tag is set on every push (immutable, traceable). The version is
 injected into the image through the build arg `WAGGLE_VERSION` ->
 `SETUPTOOLS_SCM_PRETEND_VERSION` (the build context has no `.git`), so the
 version is tied to exactly that commit/tag. **Production** deploys happen only
-in `release-and-deploy` (on a tag); a push to `main` either releases (it
-pushes that tag) or, under a hold, deploys to the staging deployment. A pull
-request never deploys.
+in `release-and-deploy`, on a tag. Every other push to `main` deploys to the
+staging deployment; a merged release PR does not, because its tag builds that
+commit and a second build would push a differently versioned image under the
+same `:<sha>`. A pull request never deploys.
 
-### Cutting a release
+### Releasing
 
-Merging is releasing. Every PR that changes the product adds its entry under
-`## [Unreleased]` in `CHANGELOG.md`; `tag-release` reads that section on
-every push to `main` (`.forgejo/scripts/release-decide.sh`) and takes one of
-these routes:
+An ordinary merge is not a release. A PR that changes the product says so in
+a fragment in `changelog.d/` (see [changelog.d/README.md](../changelog.d/README.md)),
+and a change users should hear about adds an in-app note there too (kind
+`note`). Both pile up on `main`, which goes to staging, until a maintainer
+releases them:
 
-| Under `## [Unreleased]`                          | Route       | What happens |
-| ------------------------------------------------ | ----------- | ------------ |
-| entries, no hold                                 | **release** | promote the section to `## [vYYYY.M.D]`, commit, tag, push. No staging build: the tag builds and deploys production. |
-| `<!-- release: hold -->`                         | **stage**   | no release; `publish-and-stage` builds + pushes `:latest`/`:<sha>` and deploys staging. |
-| a `### Note when rolling out` section            | **stage**   | the same: this release needs a person (see below). |
-| nothing (or no `## [Unreleased]` heading at all), and the newest `## [vX]` has no tag yet | **tag** | tag this commit `vX` and push the tag. |
-| nothing else                                     | nothing     | a docs-only push, or the release commit itself. The change goes out with the next release. |
+1. **Prepare**, on a clean `main` that matches `origin/main`:
 
-The release route (`.forgejo/scripts/release-promote.sh`):
+   ```sh
+   just release-prepare          # today's tag, or: just release-prepare v2026.10.23
+   git push -u origin release/<tag>
+   ```
 
-- renames `## [Unreleased]` to `## [vYYYY.M.D]` (Europe/Amsterdam date; a
-  second release that day gets `.1`, then `.2`), puts a fresh empty
-  `## [Unreleased]` above it, moves the `[Unreleased]` compare link and adds
-  the `[vYYYY.M.D]` reference link;
-- renames `frontend/src/content/releases/unreleased.md` to `<version>.md` when
-  it has content, and deletes it when it is empty. That file is the in-app
-  "Waggle is bijgewerkt" banner;
-- commits as `Waggle Release Bot <release-bot@waggle.rijksapp.nl>`, tags, and
-  pushes branch and tag atomically.
+   Both `release-prepare` and `release-tag` go through `origin`, and refuse
+   unless it points at the repository `CHANGELOG.md` links to
+   (`release-remote.sh`). In a checkout where that remote has another name, set
+   `RELEASE_REMOTE=<name>`.
 
-The tag then runs `release-and-deploy.yaml` unchanged: `build` (`:VERSION` +
-`:sha`), `release` (the Forgejo release from the `## [vX]` section, failing if
-it is missing or empty), `ci`, and `deploy` to `productie` once all three pass.
+   `scripts/release/release-prepare.sh` turns the changelog fragments into a
+   `## [<tag>]` section above the newest version in `CHANGELOG.md`, one
+   heading per kind (`changelog-render.sh`), adds the `[<tag>]` reference
+   link and moves the `[unreleased]` comparison (`compare/<tag>...main`, what
+   is on `main` since this release) on to the new tag. It joins the in-app
+   notes into
+   `frontend/src/content/releases/<version>.md` (the "Waggle is bijgewerkt"
+   banner), deletes all fragments, commits the lot as "Release <tag>" on
+   branch `release/<tag>`, and lists the additions that have no in-app note.
+   `just changelog-draft` shows the same text beforehand without writing
+   anything.
 
-Runs are queued, never cancelled (`concurrency: tag-release`). A run that
-finds `main` already past its commit stops; the queued run for the newer push
-releases both changes at once.
+2. **Review and edit the release PR.** The section and `<version>.md` are
+   ordinary files on the branch: reword, reorder or merge bullets and notes,
+   and push more commits to `release/<tag>` until it reads right.
 
-#### Bundling several changes: the hold
+3. **Merge it. That is the release.** On every push to `main`,
+   `release-tag.yaml` runs `scripts/release/release-decide.sh`. When the
+   newest `## [<tag>]` section has no tag yet and is newer than every tag, it
+   finds the **release commit**: walking back along `main` (first parent), the
+   newest commit that still has that section on top and carries no fragments.
+   That is the merged release PR, edits made in it included, whether it landed
+   by rebase or with a merge commit. The workflow tags that commit and pushes
+   the tag with the deploy key. Otherwise the route is `none`.
 
-Put this line directly under `## [Unreleased]` in the first PR of the bundle:
+   Because it looks for the release commit rather than at the pushed one, a
+   tagging that failed is repaired by the next push, and a PR merged in
+   between is neither tagged nor blocks anything: its fragments wait for the
+   next release. The decision fails only when no commit qualifies: the release
+   PR itself carried fragments, or a fragment reached `main` before a release
+   PR with a merge commit landed on top of it. Prepare the release again then.
+   An in-app note is never required; this is only about the changelog text
+   matching what ships.
 
-```markdown
-<!-- release: hold -->
-```
+   `publish-and-stage` uses the same decision and skips only the push that is
+   itself the release commit; a failed decision stages as an ordinary push.
 
-Every merge after it goes to staging and not to production. The PR that removes
-the line releases everything under Unreleased in one go; that is the only way
-to lift a hold (`release-promote.sh` refuses a held section). It is an HTML comment,
-so it never shows up in rendered notes.
+The tag runs `release-and-deploy.yaml`. First `guard` decides whether the tag
+is a release at all: CalVer format, the newest tag, its commit on `main`, a
+non-empty `## [<tag>]` section, no fragments left. Only then do `build`
+(`:VERSION` + `:sha`), `release` (the Forgejo release from that section) and
+`ci` run, so a tag that fails pushes no image and creates no release. `deploy`
+to `productie` follows once all three pass, checking again that no newer tag
+landed in the meantime. The release is final from the
+tag on: `changelog-frozen.sh` fails CI on any later edit to a tagged section.
+
+**By hand, as a fallback**: when the `release-tag` workflow cannot push (the
+secret is missing, the run failed), `just release-tag` on `main` matching
+`origin/main` does the same with your own push: the same decision, the same
+release commit, an annotated tag (signed when `tag.gpgSign` is set).
+
+CI checks every PR with `scripts/release/changelog-check.sh`: a fragment with
+an unknown name or kind fails, and so does an entry or heading written
+straight into `CHANGELOG.md` above the newest version, which no release would
+ever pick up, and so does a stale `[unreleased]` comparison. Because merging an
+untagged version section releases it, a PR may only add one from the branch
+`release/<tag>` that `release-prepare` creates; any other branch fails.
 
 #### A release with a "Note when rolling out"
 
-That section records what is different about deploying a release: a migration
-that is not rolling-safe, a check query to run against production first. Its
-presence holds the release automatically. Do the work it describes, then
-release by hand in a PR: rename `## [Unreleased]` to the version, fix the two
-links and handle `unreleased.md`, exactly what `release-promote.sh` does. The
-merge takes the **tag** route and the deploy follows.
+A `rollout` fragment becomes a "Note when rolling out" section at the top of
+the release: a migration that is not rolling-safe, a check query to run
+against production first. Do the work it describes before merging the release
+PR.
 
 #### What it needs
 
 - A **deploy key with write access** on the repository, its private half in the
-  secret `RELEASE_PUSH_KEY`. The automatic token cannot do this: it cannot be
-  put on a protected branch's push allowlist, and a tag it pushes starts no
-  workflow. A deploy-key push counts as the repository owner's, so the tag
-  triggers `release-and-deploy`.
-- Branch protection on `main`: "Whitelist restricted push" with no users and
-  "Whitelist deploy keys with write access to push" on.
+  secret `RELEASE_PUSH_KEY`. The automatic token cannot do this: a tag it
+  pushes starts no workflow. A deploy-key push counts as the repository
+  owner's, so the tag triggers `release-and-deploy`. The key only pushes tags,
+  so branch protection on `main` needs no exception for it.
 - The host key of `code.overheid.nl` in `.forgejo/known_hosts`. The push
   refuses any other key; if the server's key ever changes, update that file.
-
-Without the secret the release job fails with a message saying so; tag by hand
-(`git tag -a vX -m vX <sha> && git push origin vX`) as a fallback. A run that
-failed for another reason (the push, say) can be re-run from the Actions tab;
-it stops on its own if `main` has moved on since.
 
 ### Multiple builds in one day
 
 CalVer has day resolution, so a second release on the same day gets an
 incrementing extra segment (PEP 440 conformant, still sorts correctly):
-`v2026.5.16`, `v2026.5.16.1`, `v2026.5.16.2`. `release-decide.sh` picks the
+`v2026.5.16`, `v2026.5.16.1`, `v2026.5.16.2`. `next-calver-tag.sh` picks the
 first free one. Every same-day tag has its own changelog header that matches
 exactly: `## [v2026.5.16.1]`.
 
@@ -155,15 +177,15 @@ after the first tag it becomes tidy. The `:<sha>` tag always works.
 ### Release notes and the Forgejo release
 
 Pushing a CalVer tag automatically creates a Forgejo release (the `release`
-job, alongside `build`; `deploy` has both as `needs`). The notes come from the
-changelog section whose header is exactly `## [<tag>]` (for example
-`## [v2026.5.12]`). The step **fails if that section is missing or empty**, so
-no empty releases come into being, and an empty changelog immediately blocks the
-deploy too.
+job, after `guard` and alongside `build`; `deploy` has both as `needs`). The
+notes come from the changelog section whose header is exactly `## [<tag>]`
+(for example `## [v2026.5.12]`). `guard` **fails if that section is missing or
+empty**, so no empty releases come into being, and nothing is built or
+deployed for such a tag either.
 
-- Helper scripts: `.forgejo/scripts/validate-calver-tag.sh` (tag format) and
+- Helper scripts: `scripts/release/validate-calver-tag.sh` (tag format) and
   `changelog-section.sh` (extraction + empty-notes guard rail), tested in CI
-  through `.forgejo/scripts/test-release-scripts.sh` (job `release-scripts`).
+  through `scripts/release/test-release-scripts.sh` (job `release-scripts`).
 - **Re-running a failed release**: *re-run* the `release-and-deploy` run for
   that tag (there is no separate manual release workflow any more).
 - Token: the automatic run token (`forgejo.token`) with
@@ -174,8 +196,8 @@ deploy too.
 ### ZAD auto-deploy (the `deploy` job)
 
 Deploying to **production** happens only on a CalVer tag. A PR runs
-`test-build` and does not deploy; a push to `main` releases, or under a
-hold deploys to the staging deployment (see below). You test locally with `just preview`. The `deploy`
+`test-build` and does not deploy; a push to `main` deploys to the staging
+deployment (see below). You test locally with `just preview`. The `deploy`
 job has `needs: [build, release]`, so it only starts after a successful build
 and Forgejo release. It then runs a guard (forward-only + tag-on-main) and puts
 backend + frontend on the `productie` deployment in one atomic
@@ -184,9 +206,9 @@ ZAD is not configured).
 
 #### The staging deployment (the `deploy-staging` job)
 
-A push to `main` under a hold (see "Cutting a release") puts that build on a
-second, long-lived ZAD deployment, so a change can be looked at on the platform
-before a release makes it production. A push that releases skips staging.
+Every push to `main` that is not a release puts that build on a second,
+long-lived ZAD deployment, so a change can be looked at on the platform before
+a release makes it production.
 
 - It deploys the **`:<sha>`** image, not `:latest`. The ref then differs on
   every push and ZAD always sees a changed component; a fixed `:latest` ref can
@@ -303,10 +325,9 @@ meanwhile.
 
 **A release that is not rolling-safe says so in the CHANGELOG**, in a "Note when
 rolling out" section under its version, together with any check query that has
-to run against production data first. Write that section in the same PR as the
-migration; it ends up in the release notes on its own. Its presence holds the
-automatic release, so the release is cut by hand after that work (see "Cutting
-a release").
+to run against production data first. Write it as a `rollout` fragment in the
+same PR as the migration; it ends up at the top of the release notes on its
+own. Do that work before merging the release PR (see "Releasing").
 
 ## Operations Manager UI - services
 

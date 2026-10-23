@@ -1,0 +1,76 @@
+# Tag a merged release PR. On every push to main, release-decide.sh looks at
+# CHANGELOG.md: when its newest '## [<tag>]' section has no tag yet (the PR
+# release-prepare.sh opened was merged), it names that release's commit, and
+# this tags it and pushes the tag with the RELEASE_PUSH_KEY deploy key. The tag
+# runs release-and-deploy.yaml, which builds and deploys production. Because the
+# decision looks for the release commit, a later push repairs a tagging that
+# failed. `just release-tag` does the same by hand.
+name: release-tag
+
+on:
+  push:
+    branches: [main]
+
+# Queued, never cancelled: a later run must see the tag of an earlier one, not
+# race it.
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      FORGEJO_SHA: ${{ forgejo.sha }}
+      FORGEJO_REPOSITORY: ${{ forgejo.repository }}
+      RELEASE_PUSH_KEY: ${{ secrets.RELEASE_PUSH_KEY }}
+      RELEASE_SSH_HOST: code.overheid.nl
+      RELEASE_BOT_NAME: Waggle Release Bot
+      RELEASE_BOT_EMAIL: release-bot@waggle.rijksapp.nl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          decision="$(bash scripts/release/release-decide.sh)"
+          read -r route tag commit <<<"$decision"
+          echo "route=$route" >> "$FORGEJO_OUTPUT"
+          echo "tag=$tag" >> "$FORGEJO_OUTPUT"
+          echo "commit=$commit" >> "$FORGEJO_OUTPUT"
+          case "$route" in
+            tag) echo "Tagging $tag on its release commit $commit." ;;
+            none) echo "Nothing to tag." ;;
+          esac
+      - name: Install ssh (not preinstalled on every runner image)
+        if: ${{ steps.decide.outputs.route == 'tag' }}
+        run: command -v ssh >/dev/null || (apt-get update && apt-get install -y openssh-client)
+      # A tag the automatic token pushes starts no workflow; a deploy-key push
+      # counts as the repo owner's, so this one starts release-and-deploy.
+      # The tag goes on the release commit release-decide.sh found: this push's
+      # commit, unless an earlier tagging failed. A later merge is not part of
+      # the release, and its fragments wait for the next one.
+      - name: Tag and push
+        if: ${{ steps.decide.outputs.route == 'tag' }}
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+          COMMIT: ${{ steps.decide.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_PUSH_KEY" ]; then
+            echo "The RELEASE_PUSH_KEY secret is not set; run 'just release-tag' or add the deploy key (docs/deployment.md)." >&2
+            exit 1
+          fi
+          key="$(mktemp)"
+          printf '%s\n' "$RELEASE_PUSH_KEY" > "$key"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$PWD/.forgejo/known_hosts"
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
+          git tag -a "$TAG" -m "$TAG" "$COMMIT"
+          git push "ssh://git@${RELEASE_SSH_HOST}/${FORGEJO_REPOSITORY}.git" "refs/tags/$TAG"
+          rm -f "$key"
+          echo "Pushed $TAG; release-and-deploy takes it from here."

@@ -418,39 +418,38 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 - **Language**: commit messages, branch names, PR titles/descriptions and the
   CHANGELOG are in English (see "Language conventions" above).
 - **PR titles**: plain descriptive names, no conventional-commits prefix
-  (`feat:`, `fix:`, etc.). No library, no semver automation, no changelog
-  tooling - a prefix adds nothing and misleads when one PR bundles several kinds
-  of change.
+  (`feat:`, `fix:`, etc.). No semver automation, and the changelog is built from
+  fragments, not from PR titles - a prefix adds nothing and misleads when one PR
+  bundles several kinds of change.
   - Yes: `Security hardening - review N1-N4 + downloadable attachments`
   - No: `feat: security hardening …`
 - **Commit messages**: conventional prefixes are allowed but not required. One
   commit per logical change.
-- **Update CHANGELOG.md**: there is a hand-maintained `CHANGELOG.md` (no
-  tooling, no semver automation). Notable changes go under `## Unreleased` in the
-  right subsection - "Under the hood" for CI/security/deps/infra, its own
-  `### heading` for user-visible features. Update it in the same PR as the
-  change. `git log` remains the source of truth for fine-grained history; the
-  CHANGELOG is the readable summary.
-- **A feature users should hear about also gets an in-app note**, in Dutch, in
-  `frontend/src/content/releases/unreleased.md`: the "Waggle is bijgewerkt"
-  banner. A `#### heading` per feature and a short paragraph on what the user
-  can do now, in the words of the interface. Create the file when it is
-  missing; the release renames it to `<version>.md`. Fixes and "Under the hood"
-  items stay out of it.
-- **An Unreleased entry is a release.** A merge to `main` with entries under
-  `## [Unreleased]` promotes and tags them automatically and deploys production
-  (`tag-release`, see `docs/deployment.md`). Docs-only PRs (a WDR, the
-  README, this file) get no entry. To bundle, put `<!-- release: hold -->`
-  under `## [Unreleased]`; the PR that removes it releases the lot. If
-  `## [Unreleased]` is missing (a release cut by hand without it), add it back
-  above the newest version heading, with its entry: an entry under an
-  already-tagged heading fails `changelog-frozen.sh`.
-- **A change that makes the release undeployable gets a "Note when rolling out"
-  section**, at the top of `## [Unreleased]`: a migration that is not
-  rolling-safe, a check query to run against production first. The section
-  also holds the automatic release: that release is cut by hand in a PR, after
-  the work it describes. It lands in the release notes for free. Rare - most
-  releases have no such section.
+- **A changelog fragment, not an edit to CHANGELOG.md**: a PR that changes the
+  product adds `changelog.d/<slug>.<kind>.md`, with `kind` one of `rollout`,
+  `added`, `improved`, `fixed`, `internal` ("Under the hood": CI, security,
+  deps, infra). The file holds only the text, no leading `- `. Never write in
+  `CHANGELOG.md` yourself: `changelog-check.sh` fails text above the newest
+  version, and a misnamed fragment. Docs-only PRs (a WDR, the README, this
+  file) get no fragment. `git log` remains the source of truth for
+  fine-grained history; the CHANGELOG is the readable summary. Format and
+  kinds: `changelog.d/README.md`.
+- **A feature users should hear about also gets an in-app note**, in Dutch, as
+  `changelog.d/<slug>.note.md`: the "Waggle is bijgewerkt" banner. A
+  `#### heading` per feature and a short paragraph on what the user can do now,
+  in the words of the interface. The release joins these into `<version>.md`.
+  Fixes and "Under the hood" items stay out of it.
+- **An ordinary merge is not a release.** It goes to staging only. Robbert
+  releases with `just release-prepare`, which opens a "Release <tag>" PR built
+  from the fragments; merging that PR is the release (the `release-tag`
+  workflow tags it and production follows). `just release-tag` is the same
+  step by hand, for when the workflow fails. Do not run either, or merge a
+  release PR, unless asked. See
+  `docs/deployment.md#releasing`.
+- **A change that makes the release undeployable gets a `rollout` fragment**:
+  a migration that is not rolling-safe, a check query to run against production
+  first. It becomes a "Note when rolling out" section at the top of the
+  release. Rare - most releases have none.
 - **Short and to the point**: release notes / CHANGELOG entries are terse - what
   changed plus a short why, ~1-2 lines per bullet. No elaboration, repetition or
   implementation detail (that belongs in `git log` / the PR description). One
@@ -458,19 +457,21 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 ## Changelog & releases
 
-- `CHANGELOG.md` uses version headers `## [vYYYY.M.D]` (plus `## [Unreleased]`)
-  with reference links at the bottom to the release pages. Keep that format - a
-  release workflow matches on it exactly.
+- `CHANGELOG.md` uses version headers `## [vYYYY.M.D]`, newest first, with
+  reference links at the bottom to the release pages, plus an `[unreleased]`
+  comparison from the newest version to `main`; the next release goes in above
+  the newest one. Keep that format - the release scripts and workflow match on
+  it exactly, and `changelog-check.sh` fails a stale comparison.
 - On a CalVer tag push, the `release` job in
   `.forgejo/workflows/release-and-deploy.yaml` automatically creates a Forgejo
   release with the notes from the matching `## [<tag>]` section; the step **fails
-  if that section is missing or empty** (and thereby blocks the deploy). Helper
-  scripts live in `.forgejo/scripts/` and are tested in CI via the
-  `release-scripts` job. Token = `forgejo.token` (the documented Forgejo
+  if that section is missing or empty** (and thereby blocks the deploy). The
+  release scripts live in `scripts/release/` (CI-only helpers stay in
+  `.forgejo/scripts/`) and are tested in CI via the `release-scripts` job. Token = `forgejo.token` (the documented Forgejo
   context), no manual token.
-- Releasing is automatic on merge (`release-decide.sh` +
-  `release-promote.sh`, run by `tag-release`); the routes, the hold, the
-  hand-cut case and the two-remotes push are described in `docs/deployment.md`.
+- A release is a PR from `release-prepare.sh`; the `release-tag` workflow (with
+  `release-decide.sh`) tags it on merge, `release-tag.sh` by hand. The steps
+  and their guards are in `docs/deployment.md`.
 
 ## Decision records
 

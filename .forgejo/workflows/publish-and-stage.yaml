@@ -1,8 +1,8 @@
-# On a push to main under a hold - '<!-- release: hold -->' or a "Note when
-# rolling out" section under Unreleased, as judged by release-decide.sh -
+# On a push to main that is not itself a release commit (release-decide.sh):
 # build + scan + push the dev images (:latest + :sha), then put the :sha image
-# on the ZAD staging deployment. Any other push releases through
-# tag-release.yaml, which builds nothing here: the tag builds production.
+# on the ZAD staging deployment. A merged release PR is skipped: release-tag.yaml
+# tags it and release-and-deploy.yaml builds that commit, so building it here
+# too would push a second, differently versioned image under the same :sha.
 # Why one staging deployment on the sha tag, not one per PR: docs/deployment.md.
 #
 # No-op until ZAD_STAGING_DEPLOYMENT_NAME names an existing ZAD deployment.
@@ -12,11 +12,17 @@ on:
   push:
     branches: [main]
 
+# Queued, never cancelled: two quick merges must reach staging in order, the
+# newer one last.
+concurrency:
+  group: publish-and-stage
+  cancel-in-progress: false
+
 jobs:
   decide:
     runs-on: ubuntu-latest
     outputs:
-      route: ${{ steps.decide.outputs.route }}
+      stage: ${{ steps.decide.outputs.stage }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,15 +31,25 @@ jobs:
           persist-credentials: false
       - name: Decide
         id: decide
+        env:
+          FORGEJO_SHA: ${{ forgejo.sha }}
         run: |
           set -euo pipefail
-          decision="$(bash .forgejo/scripts/release-decide.sh)"
-          read -r route _ <<<"$decision"
-          echo "route=$route" >> "$FORGEJO_OUTPUT"
+          # A decision that fails is no clean release, so this push stages.
+          if ! decision="$(bash scripts/release/release-decide.sh)"; then
+            decision="none -"
+          fi
+          read -r route _ commit <<<"$decision"
+          if [ "$route" = tag ] && [ "$commit" = "$FORGEJO_SHA" ]; then
+            echo "This push is the release commit; its tag builds it."
+            echo "stage=false" >> "$FORGEJO_OUTPUT"
+          else
+            echo "stage=true" >> "$FORGEJO_OUTPUT"
+          fi
 
   build:
     needs: decide
-    if: ${{ needs.decide.outputs.route == 'stage' }}
+    if: ${{ needs.decide.outputs.stage == 'true' }}
     uses: ./.forgejo/workflows/_container-build.yaml
     with:
       push: true
@@ -43,7 +59,7 @@ jobs:
     needs: [decide, build]
     # Job-level gate takes vars only; the secrets context is not available here,
     # so ZAD_API_KEY stays a step condition.
-    if: ${{ needs.decide.outputs.route == 'stage' && vars.GHCR_NAMESPACE != '' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
+    if: ${{ needs.decide.outputs.stage == 'true' && vars.GHCR_NAMESPACE != '' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
     runs-on: ubuntu-latest
     env:
       GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}

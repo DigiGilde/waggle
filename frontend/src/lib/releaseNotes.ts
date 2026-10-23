@@ -11,7 +11,7 @@ const FILES = import.meta.glob('../content/releases/*.md', {
   eager: true,
 }) as Record<string, string>;
 
-// A second release on one day gets `.1`, then `.2` (release-promote.sh).
+// A second release on one day gets `.1`, then `.2` (next-calver-tag.sh).
 const CALVER = /^\d{4}\.\d{1,2}\.\d{1,2}(\.\d+)?$/;
 
 const BLOCK_START = /^\s*([-*+]|\d+\.)\s|^#/;
@@ -32,8 +32,8 @@ export function unwrap(body: string): string {
   return out.join('\n');
 }
 
-/** Newest first. `unreleased.md` has no version to compare against; it is
- *  renamed to its CalVer name when the release is tagged. */
+/** Newest first. Notes not yet released are `changelog.d/*.note.md`, outside
+ *  this glob; release-prepare.sh joins them into `<version>.md`. */
 export function loadReleaseNotes(): ReleaseNote[] {
   return Object.entries(FILES)
     .map(([path, body]) => ({
