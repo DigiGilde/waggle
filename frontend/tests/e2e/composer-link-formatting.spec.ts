@@ -869,11 +869,16 @@ test('the reply composer offers a paperclip', async ({ page }) => {
 
 test('the composer spell-checks prose but not code, and follows the setting', async ({ page }) => {
   await login(page);
+  const settings = await (await page.context().request.get('/api/settings')).json();
+  expect(settings.spellcheck_enabled).toBe(true);
   const dialog = await seedCardAndOpenComposer(page, 'spellcheck');
   const content = dialog.locator('waggle-text-editor .cm-content');
 
   await expect(content).toHaveAttribute('spellcheck', 'true');
-  await expect(content).toHaveAttribute('autocorrect', 'off');
+  // NLDD's choice since 0.8.94: autocorrect and autocapitalize follow the
+  // user's own settings, with or without spell check.
+  await expect(content).toHaveAttribute('autocorrect', 'on');
+  await expect(content).toHaveAttribute('autocapitalize', 'sentences');
   await content.click();
   await page.keyboard.type('roep `fetchAll()` aan');
   await expect(content.locator('[spellcheck="false"]')).toContainText('fetchAll()');
@@ -884,10 +889,13 @@ test('the composer spell-checks prose but not code, and follows the setting', as
     const cardId = await findCardIdBySourceId(request, `e2e-src-spellcheck-${process.pid}`);
     await page.goto('/leeslijst');
     await page.locator(`nldd-card[data-card-id="${cardId}"]`).click();
-    await expect(page.locator('nldd-window waggle-text-editor .cm-content')).toHaveAttribute(
-      'spellcheck',
-      'false',
-    );
+    const off = page.locator('nldd-window waggle-text-editor .cm-content');
+    await expect(off).toHaveAttribute('spellcheck', 'false');
+    await expect(off).toHaveAttribute('autocorrect', 'on');
+    await off.click();
+    await page.keyboard.type('roep `fetchAll()` aan, @sam');
+    await expect(off).toContainText('@sam');
+    await expect(off.locator('[spellcheck="true"]')).toHaveCount(0);
   } finally {
     await request.put('/api/settings', { data: { spellcheck_enabled: true } });
   }

@@ -368,10 +368,6 @@ watch(
   },
 );
 
-watch(checkSpelling, (on) => {
-  if (editorEl.value) editorEl.value.checkSpelling = on;
-});
-
 /**
  * The element reports selection changes as well as edits. Without this a click
  * or an arrow key leaves the open list pointing at the range it was opened on,
@@ -418,7 +414,6 @@ onMounted(() => {
   el.value = props.value;
   el.readonly = props.readOnly;
   el.notesMarks = props.notesMarks;
-  el.checkSpelling = checkSpelling.value;
   el.addEventListener('nldd-text-editor-state', onEditorState);
   lastEmitted = props.value;
   // Fire once on mount so a caller that persists the value has it.
@@ -439,6 +434,7 @@ onBeforeUnmount(close);
       :rows="rows"
       :placeholder="placeholder"
       :accessible-label="accessibleLabel"
+      :no-spellcheck="!checkSpelling || undefined"
       @input="onInput"
       @keydown.capture="onKeyDownCapture"
       @focusout="close"

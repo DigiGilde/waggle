@@ -1,9 +1,9 @@
 /**
- * Keep the browser's spell check off what is not prose: code, URLs,
- * `@mentions`, `~channels` and `:shortcodes:`. A `spellcheck="false"` span
- * inside the contenteditable overrides the `true` on the content itself.
+ * Keep the browser's spell check off the Mattermost syntax NLDD does not know:
+ * `@mentions`, `~channels` and `:shortcodes:`. NLDD itself leaves out code and
+ * URLs. A `spellcheck="false"` span inside the contenteditable overrides the
+ * `true` on the content itself.
  */
-import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import {
   Decoration,
@@ -16,8 +16,6 @@ import {
 import { SHORTCODE_RE } from '../../../lib/markdown';
 import { MENTION_RE } from '../../../lib/mentions';
 
-const NOT_PROSE = new Set(['InlineCode', 'FencedCode', 'CodeBlock', 'URL', 'Autolink']);
-
 // Same lead set as MENTION_RE, so `a~b` and the `~~` of a strikethrough stay text.
 const CHANNEL_RE = /(^|[\s([{<"'])~([a-z0-9_-]+)/gi;
 
@@ -29,15 +27,6 @@ export function notProseRanges(
 ): [number, number][] {
   const out: [number, number][] = [];
   for (const { from, to } of ranges) {
-    syntaxTree(state).iterate({
-      from,
-      to,
-      enter: (node) => {
-        if (!NOT_PROSE.has(node.name)) return;
-        out.push([node.from, node.to]);
-        return false;
-      },
-    });
     const text = state.sliceDoc(from, to);
     for (const re of [MENTION_RE, CHANNEL_RE]) {
       for (const m of text.matchAll(re)) {
@@ -66,7 +55,7 @@ export const spellcheckRanges = ViewPlugin.fromClass(
       this.decorations = build(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.viewportChanged || syntaxTree(u.state) !== syntaxTree(u.startState)) {
+      if (u.docChanged || u.viewportChanged) {
         this.decorations = build(u.view);
       }
     }
