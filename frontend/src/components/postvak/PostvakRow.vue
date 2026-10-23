@@ -127,7 +127,7 @@ const ariaLabel = computed(() => {
             @click="emit('toggle')"
           >
             <nldd-icon
-              :name="open ? 'chevron-down-small' : 'chevron-right-small'"
+              :icon="open ? 'chevron-down-small' : 'chevron-right-small'"
               size="16"
               :class="$style.caret"
               aria-hidden="true"
@@ -153,7 +153,7 @@ const ariaLabel = computed(() => {
               />
               <nldd-icon
                 v-else-if="slotIcon"
-                :name="slotIcon"
+                :icon="slotIcon"
                 size="20"
                 :class="$style.slotIcon"
                 aria-hidden="true"
@@ -191,7 +191,7 @@ const ariaLabel = computed(() => {
              than about opening it. -->
         <nldd-icon-button
           size="sm"
-          variant="neutral-transparent"
+          appearance="neutral-transparent"
           icon="ellipsis"
           popup-type="menu"
           :class="$style.rowMenu"

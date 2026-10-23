@@ -555,7 +555,7 @@ describe('UnreadMessageList', () => {
     const line = wrapper.find('[data-testid="earlier-replies"]');
     expect(line.text()).toBe('Toon 2 eerdere antwoorden');
     // Upward, because that is where the replies appear.
-    expect(line.find('nldd-icon').attributes('name')).toBe('chevron-up-small');
+    expect(line.find('nldd-icon').attributes('icon')).toBe('chevron-up-small');
     expect(
       wrapper.find('li[data-thread-id="ta"]').findAll('li[data-post-id]').map((li) => li.attributes('data-post-id')),
     ).toEqual(['ta', 'h3', 'h4', 'h5', 'a2']);

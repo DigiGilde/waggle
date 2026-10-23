@@ -33,7 +33,7 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
         >
         <nldd-icon
           v-else
-          name="paperclip"
+          icon="paperclip"
           size="16"
           aria-hidden="true"
         />

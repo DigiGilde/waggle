@@ -209,14 +209,14 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
         >
           <nldd-icon
             v-if="open"
-            name="chevron-down-small"
+            icon="chevron-down-small"
             :class="$style.caret"
             size="16"
             aria-hidden="true"
           />
           <nldd-icon
             v-else
-            name="chevron-right-small"
+            icon="chevron-right-small"
             :class="$style.caret"
             size="16"
             aria-hidden="true"

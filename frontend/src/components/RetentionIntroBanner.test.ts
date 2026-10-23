@@ -77,10 +77,10 @@ describe('RetentionIntroBanner', () => {
 
     const enable = wrapper.get('[data-test="retention-enable"]');
     expect(enable.attributes('text')).toBe('Ruim berichten op na 90 dagen');
-    expect(enable.attributes('variant')).toBe('primary');
+    expect(enable.attributes('appearance')).toBe('primary');
     const dismissBtn = wrapper.get('[data-test="retention-dismiss"]');
     expect(dismissBtn.attributes('text')).toBe('Sluit dit bericht');
-    expect(dismissBtn.attributes('variant')).toBe('secondary');
+    expect(dismissBtn.attributes('appearance')).toBe('secondary');
   });
 
   it('zet beide termijnen op 90 en sluit zichzelf na succes', async () => {

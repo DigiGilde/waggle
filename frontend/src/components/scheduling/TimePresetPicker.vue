@@ -398,12 +398,12 @@ onBeforeUnmount(() => {
           </span>
           <div :class="$style.customActions">
             <nldd-button
-              variant="neutral-transparent"
+              appearance="neutral-transparent"
               :text="'Terug'"
               @click="showCustom = false"
             />
             <nldd-button
-              variant="primary"
+              appearance="primary"
               :text="displaySubmitLabel"
               :disabled="!combinedValue"
               @click="submitCustom"

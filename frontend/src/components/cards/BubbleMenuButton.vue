@@ -118,7 +118,7 @@ defineExpose({ open });
         @click.stop="toggleMenu"
       >
         <nldd-icon
-          :name="STAGE_ICON['bubble-up']"
+          :icon="STAGE_ICON['bubble-up']"
           size="16"
           aria-hidden="true"
         />
@@ -177,7 +177,7 @@ defineExpose({ open });
   height: 24px;
   border: 0;
   background: transparent;
-  /* Same tokens nldd-icon-button variant="neutral-transparent" uses, so this
+  /* Same tokens nldd-icon-button appearance="neutral-transparent" uses, so this
      hand-rolled sibling keeps matching the swapped buttons beside it. */
   color: var(--semantics-buttons-neutral-transparent-content-color);
   border-radius: var(--semantics-controls-xs-corner-radius);

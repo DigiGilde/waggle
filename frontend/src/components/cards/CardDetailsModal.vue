@@ -378,7 +378,7 @@ watch(
       </h2>
       <nldd-icon-button
         v-if="sourceLink"
-        variant="neutral-transparent"
+        appearance="neutral-transparent"
         icon="square-arrow-right-top"
         :accessible-label="sourceLink.label"
         :href="sourceLink.href"
@@ -533,7 +533,7 @@ watch(
             @click="toggleContext"
           >
             <nldd-icon
-              :name="PANEL_ICON.context"
+              :icon="PANEL_ICON.context"
               size="16"
             /> {{ contextToggleLabel }}
           </button>
@@ -546,7 +546,7 @@ watch(
           @click="toggleThread"
         >
           <nldd-icon
-            :name="PANEL_ICON.thread"
+            :icon="PANEL_ICON.thread"
             size="16"
           /> {{ threadToggleLabel }}
         </button>

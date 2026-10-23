@@ -129,7 +129,7 @@ onBeforeUnmount(removeListeners);
           @pointerdown.stop
         >
           <nldd-icon
-            name="ellipsis"
+            icon="ellipsis"
             size="16"
             aria-hidden="true"
           />

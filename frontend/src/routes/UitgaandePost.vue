@@ -187,20 +187,20 @@ function handleEdit(post: ScheduledPost): void {
         >
           <nldd-icon
             v-if="sectionState.open[s.collapseKey]"
-            name="chevron-down-small"
+            icon="chevron-down-small"
             :class="$style.caret"
             size="16"
             aria-hidden="true"
           />
           <nldd-icon
             v-else
-            name="chevron-right-small"
+            icon="chevron-right-small"
             :class="$style.caret"
             size="16"
             aria-hidden="true"
           />
           <nldd-icon
-            :name="s.icon"
+            :icon="s.icon"
             size="16"
             :class="$style.sectionIcon"
             aria-hidden="true"

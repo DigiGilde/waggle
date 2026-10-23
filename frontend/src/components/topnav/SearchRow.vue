@@ -45,7 +45,7 @@ function onKeyDown(e: KeyboardEvent) {
   >
     <div :class="$style.field">
       <nldd-icon
-        name="magnifier"
+        icon="magnifier"
         :class="$style.icon"
         size="16"
         aria-hidden="true"
@@ -68,7 +68,7 @@ function onKeyDown(e: KeyboardEvent) {
         @click="close"
       >
         <nldd-icon
-          name="dismiss"
+          icon="dismiss"
           size="16"
           aria-hidden="true"
         />

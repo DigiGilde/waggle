@@ -283,7 +283,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="setStage('doe-nu')"
         >
           <nldd-icon
-            :name="STAGE_ICON['doe-nu']"
+            :icon="STAGE_ICON['doe-nu']"
             size="16"
             aria-hidden="true"
           />
@@ -296,7 +296,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="setStage('nieuw')"
         >
           <nldd-icon
-            :name="STAGE_ICON.nieuw"
+            :icon="STAGE_ICON.nieuw"
             size="16"
             aria-hidden="true"
           />
@@ -309,7 +309,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="setStage('backlog')"
         >
           <nldd-icon
-            :name="STAGE_ICON.backlog"
+            :icon="STAGE_ICON.backlog"
             size="16"
             aria-hidden="true"
           />
@@ -329,7 +329,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="setStage('voltooid')"
         >
           <nldd-icon
-            :name="STAGE_ICON.voltooid"
+            :icon="STAGE_ICON.voltooid"
             size="16"
             aria-hidden="true"
           />
@@ -352,7 +352,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="setReadingStage('ongelezen')"
         >
           <nldd-icon
-            :name="STAGE_ICON.ongelezen"
+            :icon="STAGE_ICON.ongelezen"
             size="16"
             aria-hidden="true"
           />
@@ -372,7 +372,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="setReadingStage('gelezen')"
         >
           <nldd-icon
-            :name="STAGE_ICON.gelezen"
+            :icon="STAGE_ICON.gelezen"
             size="16"
             aria-hidden="true"
           />
@@ -392,7 +392,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="onToggleNotes"
         >
           <nldd-icon
-            :name="OVERVIEW_ICON.notes"
+            :icon="OVERVIEW_ICON.notes"
             size="16"
             aria-hidden="true"
           />
@@ -406,7 +406,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="moveToReadingList"
         >
           <nldd-icon
-            :name="TRACK_ICON.reading_list"
+            :icon="TRACK_ICON.reading_list"
             size="16"
           /> Verplaats naar leeslijst
         </button>
@@ -418,7 +418,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @click="returnToTodo"
         >
           <nldd-icon
-            :name="TRACK_ICON.todo"
+            :icon="TRACK_ICON.todo"
             size="16"
           /> Verplaats naar Nog te doen
         </button>

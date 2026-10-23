@@ -72,18 +72,13 @@ function vueFiles(dir: string): string[] {
   return out;
 }
 
-/** Literal icon names in templates: `name` on an nldd-icon (the tag may span
- *  lines, and attributes never contain `>`), and any `icon="…"` attribute.
- *  Bound values (`:name`, `:icon`) are covered by the icon maps above. */
+/** Literal `icon="…"` attributes in templates, nldd-icon's own included.
+ *  Bound values (`:icon`) are covered by the icon maps above. */
 function literalNamesInTemplates(): { name: string; where: string }[] {
   const found: { name: string; where: string }[] = [];
   for (const file of vueFiles(SRC)) {
     const src = readFileSync(file, 'utf8');
     const where = file.slice(SRC.length + 1);
-    for (const tag of src.matchAll(/<nldd-icon\b[^>]*>/g)) {
-      const name = tag[0].match(/\sname="([^"]+)"/)?.[1];
-      if (name) found.push({ name, where });
-    }
     // The lookbehind drops `:icon` / `:empty-icon` bindings; their values are
     // expressions, and the maps they read from are asserted above.
     for (const attr of src.matchAll(/(?<=\s)[a-z-]*icon="([^"]+)"/g)) {
@@ -116,6 +111,17 @@ describe('icon names resolve in the NLDD registry', () => {
   ])('%s maps every concept to a real icon', (label, map) => {
     const dead = Object.entries(map).filter(([, name]) => !known.has(name));
     expect(dead, `${label} has names NLDD does not know`).toEqual([]);
+  });
+
+  // nldd-icon took `name` until 0.8.93; a leftover one draws the placeholder
+  // circle. The tag may span lines, and attributes never contain `>`.
+  it('no nldd-icon still names its icon with `name`', () => {
+    const stale = vueFiles(SRC).filter((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/<nldd-icon\b[^>]*>/g)].some((tag) =>
+        /\s:?name=/.test(tag[0]),
+      ),
+    );
+    expect(stale).toEqual([]);
   });
 
   it('every literal icon name in a template is a real icon', () => {

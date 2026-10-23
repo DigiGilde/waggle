@@ -51,7 +51,7 @@ function render(el: HTMLElement, notification: NotificationSpec, generation: num
   if (notification.actionLabel && notification.onAction) {
     const button = document.createElement('nldd-button');
     button.slot = 'actions';
-    button.setAttribute('variant', 'secondary');
+    button.setAttribute('appearance', 'secondary');
     button.setAttribute('size', 'sm');
     button.setAttribute('text', notification.actionLabel);
     button.addEventListener('click', () => {

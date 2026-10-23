@@ -97,7 +97,7 @@ function onConfirmModalDownload() {
 
         <nldd-button-group orientation="horizontal">
           <nldd-button
-            variant="primary"
+            appearance="primary"
             text="Genereer & download"
             :loading="pending"
             @click="onExport"

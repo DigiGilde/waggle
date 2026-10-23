@@ -157,7 +157,7 @@ function onWindowOpen(e: Event) {
       <nldd-icon-button
         icon="dismiss"
         :accessible-label="closeLabel"
-        variant="neutral-transparent"
+        appearance="neutral-transparent"
         :class="$style.close"
         @click="windowRef?.hide?.()"
       />

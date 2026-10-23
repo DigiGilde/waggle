@@ -78,7 +78,7 @@ function handleDownload() {
 
       <div :class="$style.copyRow">
         <nldd-button
-          variant="neutral-tinted"
+          appearance="neutral-tinted"
           start-icon="copy"
           :text="copied ? 'Gekopieerd' : 'Kopieer naar klembord'"
           @click="handleCopy"
@@ -110,7 +110,7 @@ function handleDownload() {
 
     <template #actions>
       <nldd-button
-        variant="primary"
+        appearance="primary"
         text="Download bestand"
         :disabled="!confirmed"
         @click="handleDownload"

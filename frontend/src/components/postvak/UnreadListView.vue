@@ -255,7 +255,7 @@ watch(
     >
       <nldd-button
         slot="actions"
-        variant="secondary"
+        appearance="secondary"
         text="Opnieuw proberen"
         @click="unread.refetch"
       />
@@ -310,7 +310,7 @@ watch(
                that) - nldd-list's own empty state says so. -->
           <nldd-list
             v-else-if="visibleRowCount === 0"
-            variant="simple"
+            appearance="simple"
             :accessible-label="accessibleLabel"
           >
             <nldd-inline-dialog

@@ -91,14 +91,14 @@ const items = computed(() => data.value?.items ?? []);
           <template v-if="p.state === 'scheduled'">
             <nldd-icon-button
               size="sm"
-              variant="neutral-transparent"
+              appearance="neutral-transparent"
               icon="pencil"
               accessible-label="Bewerken (annuleert de planning en laadt de tekst terug in de composer)"
               @click="emit('edit', p)"
             />
             <nldd-icon-button
               size="sm"
-              variant="neutral-transparent"
+              appearance="neutral-transparent"
               icon="media-forward-end"
               accessible-label="Verzend nu"
               @click="sendNow.mutate(p.id)"
@@ -106,7 +106,7 @@ const items = computed(() => data.value?.items ?? []);
             <nldd-icon-button
               :class="$style.danger"
               size="sm"
-              variant="neutral-transparent"
+              appearance="neutral-transparent"
               icon="trash"
               accessible-label="Annuleren"
               @click="cancel.mutate(p.id)"

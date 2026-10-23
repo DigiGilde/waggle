@@ -27,7 +27,7 @@ const show = computed(() => count.value > 0 && route.path !== OUTBOX_PATH);
     >
       <nldd-button
         slot="actions"
-        variant="secondary"
+        appearance="secondary"
         size="sm"
         text="Bekijk in Uitgaande post"
         @click="router.push(OUTBOX_PATH)"

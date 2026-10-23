@@ -50,7 +50,7 @@ function openInNewTab() {
       <PreviewHeader :name="name">
         <nldd-toolbar-item slot="end">
           <nldd-button
-            variant="neutral-transparent"
+            appearance="neutral-transparent"
             start-icon="download"
             text="Download"
             :href="downloadUrl"
@@ -58,7 +58,7 @@ function openInNewTab() {
         </nldd-toolbar-item>
         <nldd-toolbar-item slot="end">
           <nldd-button
-            variant="neutral-transparent"
+            appearance="neutral-transparent"
             start-icon="external-link"
             text="Nieuw tabblad"
             @click="openInNewTab"

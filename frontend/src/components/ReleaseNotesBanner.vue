@@ -83,7 +83,7 @@ watchEffect(() => {
         v-if="expanded"
         slot="actions"
         data-test="release-notes-all"
-        variant="secondary"
+        appearance="secondary"
         text="Lees wat er eerder nieuw was"
         @click="router.push(RELEASES_PATH)"
       />
@@ -91,14 +91,14 @@ watchEffect(() => {
         v-else
         slot="actions"
         data-test="release-notes-expand"
-        variant="primary"
+        appearance="primary"
         text="Bekijk wat er nieuw is"
         @click="expanded = true"
       />
       <nldd-button
         slot="actions"
         data-test="release-notes-dismiss"
-        variant="secondary"
+        appearance="secondary"
         text="Verberg deze informatie"
         @click="dismiss"
       />

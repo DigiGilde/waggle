@@ -247,14 +247,14 @@ const hasContext = computed(() =>
         <nldd-icon-button
           v-if="hasCard"
           size="sm"
-          variant="neutral-transparent"
+          appearance="neutral-transparent"
           icon="pencil"
           accessible-label="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
           @click="emit('edit')"
         />
         <nldd-icon-button
           size="sm"
-          variant="neutral-transparent"
+          appearance="neutral-transparent"
           icon="media-forward-end"
           accessible-label="Verzend nu"
           @click="emit('sendNow')"
@@ -262,7 +262,7 @@ const hasContext = computed(() =>
         <nldd-icon-button
           :class="$style.danger"
           size="sm"
-          variant="neutral-transparent"
+          appearance="neutral-transparent"
           icon="trash"
           accessible-label="Annuleren"
           @click="emit('cancel')"
@@ -279,7 +279,7 @@ const hasContext = computed(() =>
           @click="emit('open')"
         >
           <nldd-icon
-            name="pencil"
+            icon="pencil"
             size="16"
           />
           <span :class="$style.btnLabel">Openen</span>
@@ -295,7 +295,7 @@ const hasContext = computed(() =>
           @click="emit('resend')"
         >
           <nldd-icon
-            name="arrow-clockwise"
+            icon="arrow-clockwise"
             size="16"
           />
           <span :class="$style.btnLabel">Opnieuw verzenden</span>
@@ -311,7 +311,7 @@ const hasContext = computed(() =>
           @click="emit('dismiss')"
         >
           <nldd-icon
-            name="trash"
+            icon="trash"
             size="16"
           />
           <span :class="$style.btnLabel">Verwijderen</span>

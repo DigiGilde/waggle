@@ -242,7 +242,7 @@ function handlePickerSelect(e: { name: string }) {
         @click="pickerOpen = !pickerOpen"
       >
         <nldd-icon
-          name="face-smiling-badge-plus"
+          icon="face-smiling-badge-plus"
           size="16"
           aria-hidden="true"
         />

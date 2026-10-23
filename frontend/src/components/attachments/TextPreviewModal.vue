@@ -131,7 +131,7 @@ function onViewChange(e: Event) {
                half of the choice, and two identical buttons is noise. -->
           <nldd-button
             v-if="!asking"
-            variant="neutral-transparent"
+            appearance="neutral-transparent"
             start-icon="download"
             text="Download"
             :href="downloadUrl"
@@ -148,13 +148,13 @@ function onViewChange(e: Event) {
     >
       <nldd-button
         slot="actions"
-        variant="secondary"
+        appearance="secondary"
         :text="beginOnly ? 'Begin tonen' : 'Toch tonen'"
         @click="showAnyway"
       />
       <nldd-button
         slot="actions"
-        variant="neutral-tinted"
+        appearance="neutral-tinted"
         start-icon="download"
         text="Download"
         :href="downloadUrl"
@@ -194,7 +194,7 @@ function onViewChange(e: Event) {
       />
       <nldd-code-viewer
         v-else
-        variant="simple"
+        appearance="simple"
         wrap
         :language="language"
       >{{ content }}</nldd-code-viewer>

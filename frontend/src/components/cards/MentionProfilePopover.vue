@@ -88,7 +88,7 @@ onBeforeUnmount(() => {
         @click="emit('close')"
       >
         <nldd-icon
-          name="dismiss"
+          icon="dismiss"
           size="16"
           aria-hidden="true"
         />
@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
         <nldd-button
           v-if="accountId"
           size="sm"
-          variant="primary"
+          appearance="primary"
           width="full"
           :start-icon="ACTION_ICON.compose"
           text="Stuur een bericht"
@@ -132,7 +132,7 @@ onBeforeUnmount(() => {
         <nldd-button
           v-if="user.url"
           size="sm"
-          variant="secondary"
+          appearance="secondary"
           width="full"
           start-icon="square-arrow-right-top"
           text="Open in Mattermost"

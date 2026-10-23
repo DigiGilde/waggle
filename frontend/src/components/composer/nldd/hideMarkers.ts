@@ -133,7 +133,7 @@ const taskBoxTheme = EditorView.theme({
   '.cm-wg-ordered, .cm-wg-ordered .cm-md-mark': {
     color: 'var(--semantics-content-color)',
   },
-  // The dot is a pseudo-element painted from the private `--_bullet-color`, so
+  // The dot is a pseudo-element painted from the private `--_text-editor-bullet-color`, so
   // only the colour declaration is overridden, not the token.
   // `.cm-line` in front is load-bearing: NLDD's own rule has the same
   // specificity, and stylesheet order in the shadow root is not ours to rely on.

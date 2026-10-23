@@ -68,7 +68,7 @@ describe('TopNav header', () => {
     expect(button.attributes('text')).toBe('Menu');
     expect(button.attributes('start-icon')).toBe('menu');
     // A solid variant: floating over the page, it carries its own surface.
-    expect(button.attributes('variant')).toBe('neutral-base');
+    expect(button.attributes('appearance')).toBe('neutral-base');
     // No chevron: the expandable attribute must be absent entirely.
     expect(button.attributes('expandable')).toBeUndefined();
   });

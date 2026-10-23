@@ -25,7 +25,7 @@ const emit = defineEmits<{ discard: [] }>();
 <template>
   <nldd-button
     v-if="labelled"
-    variant="critical-transparent"
+    appearance="critical-transparent"
     size="sm"
     start-icon="trash"
     :text="label"
@@ -34,7 +34,7 @@ const emit = defineEmits<{ discard: [] }>();
   />
   <nldd-icon-button
     v-else
-    variant="critical-transparent"
+    appearance="critical-transparent"
     size="sm"
     icon="trash"
     :text="label"

@@ -113,7 +113,7 @@ watch(showModal, async (open) => {
     </p>
     <nldd-button-group orientation="horizontal">
       <nldd-button
-        variant="destructive"
+        appearance="destructive"
         text="Account verwijderen"
         :disabled="!userEmail"
         @click="openModal"
@@ -185,13 +185,13 @@ watch(showModal, async (open) => {
 
       <template #actions>
         <nldd-button
-          variant="neutral-tinted"
+          appearance="neutral-tinted"
           text="Annuleren"
           :disabled="deleteMe.isPending.value"
           @click="closeModal"
         />
         <nldd-button
-          variant="destructive"
+          appearance="destructive"
           text="Verwijder definitief"
           :loading="deleteMe.isPending.value"
           :disabled="!canSubmit"

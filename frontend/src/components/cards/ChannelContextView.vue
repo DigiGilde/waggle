@@ -349,7 +349,6 @@ function afterLoad(
       size="20"
       show-text
       :text="copy.loading"
-      :class="$style.loader"
     />
 
     <!-- Error. The banner derives role="alert" from its variant; setting one
@@ -361,7 +360,7 @@ function afterLoad(
     >
       <nldd-button
         slot="actions"
-        variant="secondary"
+        appearance="secondary"
         text="Opnieuw proberen"
         @click="retry"
       />
@@ -429,7 +428,7 @@ function afterLoad(
           @click="loadEarlier"
         >
           <nldd-icon
-            name="chevron-up-small"
+            icon="chevron-up-small"
             size="16"
             aria-hidden="true"
           />
@@ -494,7 +493,7 @@ function afterLoad(
                          A failed row retries instead of folding, so it points
                          nowhere. -->
                     <nldd-icon
-                      :name="foldIcon(group)"
+                      :icon="foldIcon(group)"
                       size="16"
                       aria-hidden="true"
                     />
@@ -515,7 +514,7 @@ function afterLoad(
           @click="loadLater"
         >
           <nldd-icon
-            name="chevron-down-small"
+            icon="chevron-down-small"
             size="16"
             aria-hidden="true"
           />
@@ -622,22 +621,6 @@ function afterLoad(
   margin: 0 0 var(--primitives-space-8);
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-80);
-}
-
-/* The indicator holds its circle back 1000ms so a quick load does not flash.
-   Its host collapses to 0 until then, so without this the panel jumps twice:
-   once on the click, once when the delay passes. Measured at 42px in place -
-   the 20px circle, the component's own 4px gap and one 18px label line. */
-.loader {
-  /* NLDD's private token; nlddTokens.test.ts fails if a bump stops using it,
-     because a stale override silently does nothing. Content tier, like the
-     messages this stands in for. */
-  --_text-font: var(--primitives-font-body-md-regular-snug);
-
-  /* The indicator's host collapses to 0 during its 1000ms anti-flash delay, so
-     without a reserved box the panel jumps twice. 51px measured in place, and
-     it follows the font above: a bigger label makes a taller box. */
-  min-height: 51px;
 }
 
 .status {

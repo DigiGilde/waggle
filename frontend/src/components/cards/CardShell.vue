@@ -16,39 +16,32 @@ defineProps<{
 <style module>
 /* Visual identity for clickable list-cards used in Focus + Leeslijst.
  * NLDD-card's shadow DOM renders an inner <article class="card"> with its
- * own background+radius+shadow tokens. Putting our border/shadow on the
- * host as well produced a visible "card-in-card" rim. The fix: drive the
- * visual frame entirely through NLDD's --components-card-* tokens (which
- * style the inner element), and keep the host minimal (cursor + interaction
- * states + focus-target). Padding lives on the slotted .body wrapper so it
- * sits INSIDE the inner card, not between host and inner. */
+ * own background, radius and border. A border on the host as well produced a
+ * visible "card-in-card" rim, so the host only carries the lift shadows,
+ * rounded with the same surface radius so they hug the inner card. Padding
+ * lives on the slotted .body wrapper so it sits INSIDE the inner card. */
 .shell {
-  /* Radius, background and border come from NLDD's --components-card-* defaults;
-     the single visual source is the inner .card, so there is no card-in-card rim.
-     At rest NLDD draws no shadow (the default went to none in 0.8.71) - the card
-     is carried by its border. */
+  /* At rest NLDD draws no shadow - the card is carried by its border. */
   display: block;
   cursor: pointer;
-  border-radius: var(--components-card-corner-radius);
+  border-radius: var(--semantics-surfaces-corner-radius);
 }
 
 .shell:hover {
-  --components-card-box-shadow: var(--primitives-box-shadows-level-3);
+  box-shadow: var(--primitives-box-shadows-level-3);
 }
 
 .shell:focus-visible {
-  /* The ring is drawn through the card's own shadow token below. Clear BOTH
-     halves of the global :focus-visible rule, or its outline and halo draw a
-     second ring around this one. */
+  /* Replaces BOTH halves of the global :focus-visible rule, or its outline
+     and halo draw a second ring around this one. */
   outline: none;
-  box-shadow: none;
-  --components-card-box-shadow:
+  box-shadow:
     0 0 0 2px var(--semantics-links-color),
     var(--primitives-box-shadows-level-2);
 }
 
 .dragging {
-  --components-card-box-shadow: var(--semantics-overlays-box-shadow);
+  box-shadow: var(--semantics-overlays-box-shadow);
 }
 
 .body {

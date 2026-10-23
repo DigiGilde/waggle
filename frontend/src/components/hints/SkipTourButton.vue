@@ -10,7 +10,7 @@ const emit = defineEmits<{ skip: [] }>();
   <Teleport :to="overlayHost">
     <div :class="$style.dock">
       <nldd-button
-        variant="neutral-tinted"
+        appearance="neutral-tinted"
         text="Rondleiding overslaan"
         @click="emit('skip')"
       />

@@ -50,14 +50,14 @@ function enable() {
       <nldd-button
         slot="actions"
         data-test="retention-enable"
-        variant="primary"
+        appearance="primary"
         text="Ruim berichten op na 90 dagen"
         @click="enable"
       />
       <nldd-button
         slot="actions"
         data-test="retention-dismiss"
-        variant="secondary"
+        appearance="secondary"
         text="Sluit dit bericht"
         @click="hint.dismiss()"
       />

@@ -58,7 +58,7 @@ describe('Welkom', () => {
     const acceptMock = makeAcceptTermsMock();
     const wrapper = mountWelkom(acceptMock);
 
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await flushPromises();
 
     expect(acceptMock.mutateAsync).not.toHaveBeenCalled();
@@ -70,7 +70,7 @@ describe('Welkom', () => {
     const wrapper = mountWelkom(acceptMock);
 
     await tickCheckbox(wrapper);
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await flushPromises();
 
     expect(acceptMock.mutateAsync).toHaveBeenCalledWith({ version: 1 });
@@ -85,7 +85,7 @@ describe('Welkom', () => {
     const wrapper = mountWelkom(acceptMock);
 
     await tickCheckbox(wrapper);
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await flushPromises();
 
     expect(mockReplace).not.toHaveBeenCalled();

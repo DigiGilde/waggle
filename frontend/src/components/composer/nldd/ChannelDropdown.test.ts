@@ -72,8 +72,8 @@ describe('ChannelDropdown', () => {
     // nldd-icon as a bare HTMLElement; the real element gets a property.
     // channel-autocomplete.spec asserts the browser side.
     const icons = w.findAll('nldd-icon');
-    expect(icons[0].attributes('name')).toBe('lock-closed');
-    expect(icons[1].attributes('name')).toBe('globe');
+    expect(icons[0].attributes('icon')).toBe('lock-closed');
+    expect(icons[1].attributes('icon')).toBe('globe');
   });
 
   it('names the team instead of the slug for a channel in another team', () => {
@@ -110,8 +110,8 @@ describe('ChannelDropdown', () => {
     });
 
     const rows = w.findAll('li[role="option"]');
-    expect(rows[0].findAll('nldd-icon[name="link"]')).toHaveLength(0);
-    const link = rows[1].findAll('nldd-icon[name="link"]');
+    expect(rows[0].findAll('nldd-icon[icon="link"]')).toHaveLength(0);
+    const link = rows[1].findAll('nldd-icon[icon="link"]');
     expect(link).toHaveLength(1);
     expect(link[0].attributes('size')).toBe('16');
   });

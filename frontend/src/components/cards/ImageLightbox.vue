@@ -105,7 +105,7 @@ onUnmounted(() => {
         @click.stop="onPrev"
       >
         <nldd-icon
-          name="chevron-left-small"
+          icon="chevron-left-small"
           size="20"
           aria-hidden="true"
         />
@@ -118,7 +118,7 @@ onUnmounted(() => {
         @click.stop="onNext"
       >
         <nldd-icon
-          name="chevron-right-small"
+          icon="chevron-right-small"
           size="20"
           aria-hidden="true"
         />
@@ -141,7 +141,7 @@ onUnmounted(() => {
           :class="$style.downloadBtn"
         >
           <nldd-icon
-            name="download"
+            icon="download"
             size="16"
             aria-hidden="true"
           />
@@ -155,7 +155,7 @@ onUnmounted(() => {
           @click="onClose"
         >
           <nldd-icon
-            name="dismiss"
+            icon="dismiss"
             size="20"
           />
         </button>

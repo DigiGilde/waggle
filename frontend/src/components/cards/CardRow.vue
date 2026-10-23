@@ -519,7 +519,7 @@ const isDimmed = computed(() => {
                 <nldd-icon-button
                   v-if="action.show(buildCtx())"
                   size="xs"
-                  variant="neutral-transparent"
+                  appearance="neutral-transparent"
                   :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
                   :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
                   :disabled="action.disabled(buildCtx())"
@@ -535,7 +535,7 @@ const isDimmed = computed(() => {
                 v-if="meta.href"
                 data-mm-open
                 size="xs"
-                variant="neutral-transparent"
+                appearance="neutral-transparent"
                 icon="square-arrow-right-top"
                 accessible-label="Open in Mattermost"
                 :href="meta.href"
@@ -698,7 +698,7 @@ const isDimmed = computed(() => {
                 <nldd-icon-button
                   v-if="action.show(buildCtx())"
                   size="xs"
-                  variant="neutral-transparent"
+                  appearance="neutral-transparent"
                   :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
                   :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
                   :disabled="action.disabled(buildCtx())"
@@ -714,7 +714,7 @@ const isDimmed = computed(() => {
                 v-if="meta.href"
                 data-mm-open
                 size="xs"
-                variant="neutral-transparent"
+                appearance="neutral-transparent"
                 icon="square-arrow-right-top"
                 accessible-label="Open in Mattermost"
                 :href="meta.href"
@@ -766,7 +766,7 @@ const isDimmed = computed(() => {
           >
             <template v-if="isBubbled && card.bubble_up_at">
               <nldd-icon
-                :name="STAGE_ICON['bubble-up']"
+                :icon="STAGE_ICON['bubble-up']"
                 size="16"
                 aria-hidden="true"
               /> {{ formatUntil(card.bubble_up_at) }}

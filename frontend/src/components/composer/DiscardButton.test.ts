@@ -11,7 +11,7 @@ describe('DiscardButton', () => {
     expect(btn.exists()).toBe(true);
     expect(btn.attributes('start-icon')).toBe('trash');
     expect(btn.attributes('text')).toBe('Weggooien');
-    expect(btn.attributes('variant')).toBe('critical-transparent');
+    expect(btn.attributes('appearance')).toBe('critical-transparent');
   });
 
   it('renders an icon-button by default, still named for screen readers', () => {

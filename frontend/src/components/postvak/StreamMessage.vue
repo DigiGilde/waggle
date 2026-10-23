@@ -117,7 +117,7 @@ defineExpose({
         <template #extra>
           <nldd-icon-button
             size="sm"
-            variant="neutral-transparent"
+            appearance="neutral-transparent"
             icon="ellipsis"
             popup-type="menu"
             :class="$style.ellipsisMenu"

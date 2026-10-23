@@ -7,14 +7,14 @@ test.describe('Dev-login button', () => {
     await page.goto('/inloggen');
     await page.waitForLoadState('networkidle');
 
-    const primaryBtn = page.locator('nldd-button[variant="primary"]');
+    const primaryBtn = page.locator('nldd-button[appearance="primary"]');
     await expect(primaryBtn).toBeVisible();
 
     // WAGGLE_DEV_SYNTHETIC_AUTH=1 in start-stack.sh makes GET /api/config
     // return dev_login_available=true, so the secondary button renders.
     // NLDD's `text` attribute is a Lit property and not reflected to the DOM;
     // we locate the dev button by its variant attribute.
-    const devBtn = page.locator('nldd-button[variant="secondary"]');
+    const devBtn = page.locator('nldd-button[appearance="secondary"]');
     await expect(devBtn).toBeVisible();
   });
 
@@ -22,7 +22,7 @@ test.describe('Dev-login button', () => {
     await page.goto('/inloggen');
     await page.waitForLoadState('networkidle');
 
-    const devBtn = page.locator('nldd-button[variant="secondary"]');
+    const devBtn = page.locator('nldd-button[appearance="secondary"]');
     await expect(devBtn).toBeVisible();
 
     await devBtn.click();

@@ -80,7 +80,7 @@ const startDevLogin = async () => {
           :class="$style.error"
         >
           <nldd-icon
-            name="exclamation-triangle"
+            icon="exclamation-triangle"
             size="16"
             aria-hidden="true"
           />
@@ -89,7 +89,7 @@ const startDevLogin = async () => {
       </div>
 
       <nldd-button
-        variant="primary"
+        appearance="primary"
         width="full"
         text="Inloggen"
         @click="startLogin"
@@ -98,7 +98,7 @@ const startDevLogin = async () => {
       <template v-if="devLoginAvailable">
         <nldd-spacer size="4" />
         <nldd-button
-          variant="secondary"
+          appearance="secondary"
           width="full"
           text="Inloggen als synthetic dev-user"
           @click="startDevLogin"
@@ -113,7 +113,7 @@ const startDevLogin = async () => {
             :class="$style.error"
           >
             <nldd-icon
-              name="exclamation-triangle"
+              icon="exclamation-triangle"
               size="16"
               aria-hidden="true"
             />

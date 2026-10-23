@@ -21,7 +21,7 @@ defineProps<{ content: CardContentLookup }>();
   >
     <nldd-button
       slot="actions"
-      variant="secondary"
+      appearance="secondary"
       text="Opnieuw proberen"
       @click="content.refetch()"
     />

@@ -18,7 +18,7 @@ const startLogin = () => {
   <div :class="[$style.container, 'full-vh']">
     <main :class="$style.card">
       <nldd-icon
-        name="check-mark-circle"
+        icon="check-mark-circle"
         size="48"
         :class="$style.checkmark"
         aria-hidden="true"
@@ -31,7 +31,7 @@ const startLogin = () => {
         gebruik van Waggle.
       </p>
       <nldd-button
-        variant="primary"
+        appearance="primary"
         width="full"
         text="Inloggen met een ander account"
         @click="startLogin"

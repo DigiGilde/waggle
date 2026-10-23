@@ -434,7 +434,7 @@ onBeforeUnmount(close);
   <div :class="$style.wrap">
     <waggle-text-editor
       ref="editorEl"
-      variant="simple"
+      appearance="simple"
       resize="auto"
       :rows="rows"
       :placeholder="placeholder"
@@ -483,7 +483,7 @@ onBeforeUnmount(close);
 </template>
 
 <style module>
-/* `variant="simple"` is flush by design - the composition owns the chrome - so
+/* `appearance="simple"` is flush by design - the composition owns the chrome - so
    the text would sit 5px from the box border while the toolbar's button labels
    sit at 12px, and the row below would read as indented. On the wrapper, not
    the editor: NLDD drives .cm-content padding from private `--_` tokens we

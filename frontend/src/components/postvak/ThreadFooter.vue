@@ -60,7 +60,7 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
       @click="emit('toggle')"
     >
       <nldd-icon
-        :name="icon"
+        :icon="icon"
         size="16"
         aria-hidden="true"
       />
@@ -87,7 +87,7 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
       @click="!followBusy && emit('follow', !following)"
     >
       <nldd-icon
-        :name="following ? 'check-mark' : 'plus'"
+        :icon="following ? 'check-mark' : 'plus'"
         size="16"
         aria-hidden="true"
       />

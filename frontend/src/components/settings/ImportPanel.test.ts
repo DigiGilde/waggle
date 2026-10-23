@@ -70,7 +70,7 @@ describe('ImportPanel', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.text()).toContain('gesleept.json');
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     const disabled = startBtn.attributes('disabled');
     expect(disabled === undefined || disabled === 'false').toBe(true);
   });
@@ -86,7 +86,7 @@ describe('ImportPanel', () => {
     // The message is a text attribute on nldd-banner now, not slotted content.
     expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
       .toBe('Het bestand is geen geldige JSON.');
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     const disabled = startBtn.attributes('disabled');
     expect(disabled === '' || disabled === 'true').toBe(true);
   });
@@ -101,7 +101,7 @@ describe('ImportPanel', () => {
 
     expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
       .toBe('Dit lijkt geen Waggle-export.');
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     const disabled = startBtn.attributes('disabled');
     expect(disabled === '' || disabled === 'true').toBe(true);
   });
@@ -128,15 +128,15 @@ describe('ImportPanel', () => {
     expect(wrapper.text()).toContain('oud-bestand.json');
 
     // Walk the wizard: select -> dry-run preview -> import -> done.
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
     // Done step -> "Sluiten" resets the wizard back to select.
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find('[data-testid="import-dropzone"]').exists()).toBe(true);
@@ -171,7 +171,7 @@ describe('ImportPanel', () => {
     );
     await wrapper.vm.$nextTick();
 
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     await startBtn.trigger('click');
 
     await new Promise((r) => setTimeout(r, 0));
@@ -226,7 +226,7 @@ describe('ImportPanel', () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
     await selectEncryptedBundle(wrapper);
 
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
@@ -253,7 +253,7 @@ describe('ImportPanel', () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
     await selectEncryptedBundle(wrapper);
 
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
@@ -284,7 +284,7 @@ describe('ImportPanel', () => {
     await fileInput.trigger('change');
     await wrapper.vm.$nextTick();
 
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     await startBtn.trigger('click');
 
     await new Promise((r) => setTimeout(r, 0));
@@ -329,7 +329,7 @@ describe('ImportPanel', () => {
     );
     await wrapper.vm.$nextTick();
 
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     await startBtn.trigger('click');
 
     await new Promise((r) => setTimeout(r, 0));
@@ -367,14 +367,14 @@ describe('ImportPanel', () => {
     );
     await wrapper.vm.$nextTick();
 
-    const startBtn = wrapper.find('nldd-button[variant="primary"]');
+    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     await startBtn.trigger('click');
 
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
     // Find the Importeer button - it's the destructive variant
-    const importBtn = wrapper.find('nldd-button[variant="destructive"]');
+    const importBtn = wrapper.find('nldd-button[appearance="destructive"]');
     // disabled should be truthy ("" or "true")
     const disabledAttr = importBtn.attributes('disabled');
     expect(disabledAttr === '' || disabledAttr === 'true').toBe(true);
@@ -389,7 +389,7 @@ describe('ImportPanel', () => {
     await wrapper.vm.$nextTick();
 
     // After typing, disabled should be absent or "false"
-    const disabledAfter = wrapper.find('nldd-button[variant="destructive"]').attributes('disabled');
+    const disabledAfter = wrapper.find('nldd-button[appearance="destructive"]').attributes('disabled');
     expect(disabledAfter === undefined || disabledAfter === 'false').toBe(true);
   });
 });

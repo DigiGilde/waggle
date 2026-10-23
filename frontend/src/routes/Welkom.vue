@@ -67,7 +67,7 @@ async function handleAccept() {
             />
 
             <nldd-button
-              variant="primary"
+              appearance="primary"
               :text="acceptTerms.isPending.value ? 'Accepteren...' : 'Accepteren'"
               :disabled="!understood || acceptTerms.isPending.value"
               @click="handleAccept"

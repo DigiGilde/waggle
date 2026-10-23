@@ -49,7 +49,7 @@ const { open, isOpening } = useOpenStoppedPost((cardId) => emit('openCard', card
   >
     <header :class="$style.header">
       <nldd-icon
-        name="exclamation-triangle"
+        icon="exclamation-triangle"
         :class="$style.icon"
         size="16"
         aria-hidden="true"

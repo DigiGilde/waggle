@@ -793,7 +793,7 @@ const replyTarget = computed(() => {
                     @click="revealEarlier(entry.block)"
                   >
                     <nldd-icon
-                      name="chevron-up-small"
+                      icon="chevron-up-small"
                       size="16"
                       aria-hidden="true"
                     />
@@ -854,7 +854,7 @@ const replyTarget = computed(() => {
                land on something that can be pressed. -->
           <nldd-button
             size="sm"
-            variant="secondary"
+            appearance="secondary"
             start-icon="check-mark"
             :text="doneLabel"
             :disabled="!(plan.hasSeen || channelCountOnly) || undefined"
@@ -915,8 +915,8 @@ const replyTarget = computed(() => {
    swapping it for a plain element would remount the message and lose an open
    composer under it. */
 .thread:not(.threadOpen) nldd-box {
-  --components-box-background-color: transparent;
-  --components-box-border-width: 0;
+  --_box-background-color: transparent;
+  --_box-border-width: 0;
 }
 
 /* Two blocks in a row would otherwise read as one. Keyed on the block above,

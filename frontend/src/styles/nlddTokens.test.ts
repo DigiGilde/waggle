@@ -80,17 +80,31 @@ describe('CSS custom properties', () => {
   });
 
   /**
-   * The other direction, for the one place we set a component's private token
-   * rather than read a public one: ChannelContextView puts the activity
-   * indicator's label on the content tier, because 16px beside 18px messages
-   * reads as a mistake. An override of a name the component no longer uses is
-   * inert and invisible - the label would quietly shrink back.
+   * The other direction: a property we SET on an NLDD element (a private
+   * `--_*` token, or a public one we override) is inert once NLDD stops
+   * defining it, and nothing renders differently enough to notice. 0.8.96
+   * renamed every private token and dropped `--components-*`, which left the
+   * card lift, the folded thread box and the avatar colours doing nothing.
    */
-  it('the activity indicator still styles its label through --_text-font', () => {
-    const styles = filesUnder(NLDD, ['.js']).filter((f) => f.includes('activity-indicator.styles'));
-    expect(styles.length).toBeGreaterThan(0);
-    const source = styles.map((f) => readFileSync(f, 'utf8')).join('\n');
-    expect(source).toContain('--_text-font');
-    expect(source).toMatch(/\.activity-indicator__text\s*{[^}]*font:\s*var\(--_text-font\)/);
+  it('every NLDD property we set is one NLDD still defines', () => {
+    const nldd = definedIn(NLDD, ['.css', '.js']);
+    const ours = /(?<![\w-])(--(?:_|components-|semantics-|primitives-|context-)[a-zA-Z0-9_-]*)\s*:/g;
+    const inert: string[] = [];
+    const set = new Set<string>();
+    for (const file of filesUnder(SRC, ['.css', '.vue'])) {
+      readFileSync(file, 'utf8')
+        .split('\n')
+        .forEach((line, index) => {
+          for (const match of line.matchAll(ours)) {
+            set.add(match[1]);
+            if (!nldd.has(match[1])) inert.push(`${match[1]} at src/${file.slice(SRC.length + 1)}:${index + 1}`);
+          }
+        });
+    }
+    // The private overrides we rely on; if the scan stops seeing them, it checks nothing.
+    expect([...set]).toEqual(
+      expect.arrayContaining(['--_avatar-background-color', '--_avatar-content-color', '--_box-background-color', '--_box-border-width']),
+    );
+    expect(inert).toEqual([]);
   });
 });

@@ -236,7 +236,7 @@ watch(accountRef, () => {
       data-testid="target-chip"
     >
       <nldd-icon
-        :name="iconFor(modelValue)"
+        :icon="iconFor(modelValue)"
         size="16"
         aria-hidden="true"
       />
@@ -244,7 +244,7 @@ watch(accountRef, () => {
       <nldd-icon-button
         ref="chipRemoveEl"
         icon="dismiss"
-        variant="neutral-transparent"
+        appearance="neutral-transparent"
         size="sm"
         :accessible-label="`Verwijder ${modelValue.display_name}`"
         @click="clearSelection"
@@ -257,7 +257,7 @@ watch(accountRef, () => {
       :class="$style.comboWrap"
     >
       <nldd-icon
-        name="magnifier"
+        icon="magnifier"
         size="16"
         :class="$style.searchIcon"
         aria-hidden="true"
@@ -306,7 +306,7 @@ watch(accountRef, () => {
           @mousemove="activeIndex = i"
         >
           <nldd-icon
-            :name="iconFor(opt)"
+            :icon="iconFor(opt)"
             size="16"
             :class="$style.optIcon"
             aria-hidden="true"

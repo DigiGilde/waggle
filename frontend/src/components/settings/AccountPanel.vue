@@ -272,7 +272,7 @@ const bannerMessage = computed(() =>
           role="status"
         >
           <nldd-icon
-            name="exclamation-triangle"
+            icon="exclamation-triangle"
             size="16"
             aria-hidden="true"
           />
@@ -285,20 +285,20 @@ const bannerMessage = computed(() =>
         >
           <nldd-button
             type="button"
-            variant="secondary"
+            appearance="secondary"
             text="Token vervangen"
             @click="openEditForm(account)"
           />
           <nldd-button
             type="button"
-            variant="secondary"
+            appearance="secondary"
             :text="syncingId === account.id ? 'Synchroniseren…' : 'Nu synchroniseren'"
             :disabled="syncingId === account.id"
             @click="onSyncNow(account)"
           />
           <nldd-button
             type="button"
-            variant="critical-tinted"
+            appearance="critical-tinted"
             text="Loskoppelen"
             :disabled="deleteAccount.isPending.value"
             @click="openDisconnectDialog(account)"
@@ -346,14 +346,14 @@ const bannerMessage = computed(() =>
           <nldd-button-group orientation="horizontal">
             <nldd-button
               type="submit"
-              variant="primary"
+              appearance="primary"
               :text="isPending ? 'Opslaan...' : 'Opslaan en testen'"
               :disabled="isPending"
               @click="handleSubmit"
             />
             <nldd-button
               type="button"
-              variant="neutral-tinted"
+              appearance="neutral-tinted"
               text="Annuleren"
               @click="closeForm"
             />
@@ -368,7 +368,7 @@ const bannerMessage = computed(() =>
     >
       <nldd-button
         type="button"
-        variant="primary"
+        appearance="primary"
         text="Mattermost-server toevoegen"
         @click="openCreateForm"
       />
@@ -422,7 +422,7 @@ const bannerMessage = computed(() =>
       <nldd-button-group orientation="horizontal">
         <nldd-button
           type="submit"
-          variant="primary"
+          appearance="primary"
           :text="isPending ? 'Opslaan...' : 'Token opslaan en testen'"
           :disabled="!token || isPending"
           @click="handleSubmit"
@@ -430,7 +430,7 @@ const bannerMessage = computed(() =>
         <nldd-button
           v-if="hasAccounts"
           type="button"
-          variant="neutral-tinted"
+          appearance="neutral-tinted"
           text="Annuleren"
           @click="closeForm"
         />
@@ -456,13 +456,13 @@ const bannerMessage = computed(() =>
 
       <nldd-button
         slot="actions"
-        variant="neutral-tinted"
+        appearance="neutral-tinted"
         text="Annuleren"
         @click="closeDisconnectDialog"
       />
       <nldd-button
         slot="actions"
-        variant="destructive"
+        appearance="destructive"
         text="Verwijder koppeling"
         @click="confirmDisconnect"
       />
@@ -485,14 +485,14 @@ const bannerMessage = computed(() =>
         >
           <nldd-icon
             v-if="helpOpen"
-            name="chevron-down-small"
+            icon="chevron-down-small"
             :class="$style.helpCaret"
             size="16"
             aria-hidden="true"
           />
           <nldd-icon
             v-else
-            name="chevron-right-small"
+            icon="chevron-right-small"
             :class="$style.helpCaret"
             size="16"
             aria-hidden="true"

@@ -306,7 +306,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
               @change="onInputChange"
             >
             <nldd-icon
-              :name="fileName ? 'file-text' : 'cloud-arrow-up'"
+              :icon="fileName ? 'file-text' : 'cloud-arrow-up'"
               size="32"
               aria-hidden="true"
               :class="$style.dropIcon"
@@ -389,7 +389,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
           <nldd-button-group orientation="horizontal">
             <nldd-button
-              variant="primary"
+              appearance="primary"
               text="Start import"
               :loading="pending"
               :disabled="!bundle"
@@ -414,7 +414,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             :class="$style.warning"
           >
             <nldd-icon
-              name="exclamation-triangle"
+              icon="exclamation-triangle"
               size="20"
               aria-hidden="true"
             />
@@ -525,13 +525,13 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
           <nldd-button-group orientation="horizontal">
             <nldd-button
-              variant="neutral-base"
+              appearance="neutral-base"
               text="Terug"
               @click="() => step = 'select'"
             />
             <nldd-button
               v-if="!isEmpty"
-              :variant="effectiveMode === 'replace' ? 'destructive' : 'primary'"
+              :appearance="effectiveMode === 'replace' ? 'destructive' : 'primary'"
               text="Importeer"
               :loading="pending"
               :disabled="effectiveMode === 'replace' && replaceConfirm !== REPLACE_CONFIRM_TEXT"
@@ -565,7 +565,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
           </ul>
           <nldd-button-group orientation="horizontal">
             <nldd-button
-              variant="primary"
+              appearance="primary"
               text="Sluiten"
               @click="resetWizard"
             />

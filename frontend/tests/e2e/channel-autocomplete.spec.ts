@@ -14,7 +14,7 @@ import type { Locator } from '@playwright/test';
 function iconNames(row: Locator): Promise<string[]> {
   return row.evaluate((li) =>
     [...li.querySelectorAll('nldd-icon')].map(
-      (el) => (el as HTMLElement & { name?: string }).name ?? el.getAttribute('name') ?? '',
+      (el) => (el as HTMLElement & { icon?: string }).icon ?? el.getAttribute('icon') ?? '',
     ),
   );
 }
@@ -147,8 +147,8 @@ test('~ in reply-composer inserts ~slug in-team and a URL cross-team', async ({ 
     await expect(options.nth(1)).toContainText('Directie');
     await expect(options.nth(1)).toContainText('Ander Team');
     // Read the icon names off the property, not the attribute: nldd-icon
-    // declares `name`, so Vue sets a property on the upgraded element and
-    // `[name="link"]` never matches here (it does in vitest, where it is a stub).
+    // declares `icon`, so Vue sets a property on the upgraded element and
+    // `[icon="link"]` never matches here (it does in vitest, where it is a stub).
     expect(await iconNames(options.first())).toEqual(['globe']);
     expect(await iconNames(options.nth(1))).toEqual(['lock-closed', 'link']);
 

@@ -53,7 +53,7 @@ describe('RecoveryKeyModal', () => {
     const checkedAttr = checkbox.attributes('checked');
     expect(checkedAttr === undefined || checkedAttr === 'false').toBe(true);
 
-    const copyBtn = wrapper.find('nldd-button[variant="neutral-tinted"]');
+    const copyBtn = wrapper.find('nldd-button[appearance="neutral-tinted"]');
     await copyBtn.trigger('click');
 
     await wrapper.vm.$nextTick();

@@ -20,7 +20,7 @@ const router = useRouter();
       <nldd-button
         slot="actions"
         :class="$style.action"
-        variant="primary"
+        appearance="primary"
         text="Naar instellingen"
         @click="router.push('/instellingen')"
       />

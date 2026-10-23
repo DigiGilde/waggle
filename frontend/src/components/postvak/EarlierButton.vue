@@ -17,7 +17,7 @@ defineProps<{
 
 <template>
   <nldd-button
-    variant="accent-transparent"
+    appearance="accent-transparent"
     width="full"
     start-icon="chevron-up-small"
     :text="label"

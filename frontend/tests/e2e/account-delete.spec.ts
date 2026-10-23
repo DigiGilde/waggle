@@ -32,7 +32,7 @@ test.describe('Account verwijderen', () => {
 
     await expect(page.getByRole('heading', { name: 'Weet je het zeker?' })).toBeVisible();
 
-    const submit = page.locator('nldd-button[variant="destructive"]').last();
+    const submit = page.locator('nldd-button[appearance="destructive"]').last();
     await expect(submit).toHaveAttribute('disabled', /.*/);
 
     // Tick the two consent checkboxes via the host nldd-checkbox-field's
@@ -83,7 +83,7 @@ test.describe('Account verwijderen', () => {
     await consents.nth(1).locator('input[type="checkbox"]').check();
     await page.locator('#confirm-email').locator('input').fill(SYNTHETIC_EMAIL);
 
-    await page.locator('nldd-button[variant="destructive"]').last().click();
+    await page.locator('nldd-button[appearance="destructive"]').last().click();
 
     await page.waitForURL('**/account-verwijderd', { timeout: 5000 });
     await expect(page.getByRole('heading', { name: 'Account verwijderd' })).toBeVisible();

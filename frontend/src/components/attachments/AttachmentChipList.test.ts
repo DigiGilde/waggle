@@ -35,7 +35,7 @@ describe('AttachmentChipList', () => {
     expect(imgs).toHaveLength(1);
     expect(imgs[0].attributes('src')).toBe('blob:preview');
     // The non-image chip falls back to a paperclip nldd-icon.
-    expect(w.find('nldd-icon[name="paperclip"]').exists()).toBe(true);
+    expect(w.find('nldd-icon[icon="paperclip"]').exists()).toBe(true);
   });
 
   it('shows a "Mislukt" label and a retry button for an errored file', () => {

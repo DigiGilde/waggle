@@ -56,18 +56,18 @@ describe('PostvakRow', () => {
   // rows the reader had already decided about.
   it('puts no state icon in front of a private or a muted channel', () => {
     const priv = mount(PostvakRow, { props: { row: makeRow({ channel_type: 'P' }), open: false } });
-    expect(priv.find('nldd-icon[name="lock-closed"]').exists()).toBe(false);
+    expect(priv.find('nldd-icon[icon="lock-closed"]').exists()).toBe(false);
 
     const muted = mount(PostvakRow, { props: { row: makeRow({ muted: true }), open: false } });
-    expect(muted.find('nldd-icon[name="speaker-slash"]').exists()).toBe(false);
+    expect(muted.find('nldd-icon[icon="speaker-slash"]').exists()).toBe(false);
     expect(muted.find('button').attributes('aria-label')).toContain('gedempt');
   });
 
   it('anchors a channel row on its team logo, whatever the channel type', () => {
     for (const channel_type of ['O', 'P'] as const) {
       const wrapper = mount(PostvakRow, { props: { row: makeRow({ channel_type }), open: false } });
-      expect(wrapper.find('nldd-icon[name="person"]').exists()).toBe(false);
-      expect(wrapper.find('nldd-icon[name="person-2"]').exists()).toBe(false);
+      expect(wrapper.find('nldd-icon[icon="person"]').exists()).toBe(false);
+      expect(wrapper.find('nldd-icon[icon="person-2"]').exists()).toBe(false);
       const avatar = wrapper.find('nldd-avatar');
       expect(avatar.attributes('src')).toContain('/api/mm/team-image/t1');
       expect(avatar.attributes('src')).toContain('account_id=a1');
@@ -88,7 +88,7 @@ describe('PostvakRow', () => {
       props: { row: makeRow({ team_id: null, team_display_name: null }), open: false },
     });
     expect(wrapper.find('nldd-avatar').exists()).toBe(false);
-    expect(wrapper.find('nldd-icon[name="person"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-icon[icon="person"]').exists()).toBe(false);
   });
 
   it('shows a mention badge with icon="at" only when there are mentions', () => {
@@ -129,7 +129,7 @@ describe('PostvakRow', () => {
     expect(avatar.attributes('src')).toContain('account_id=a1');
     expect(avatar.attributes('initials')).toBe('ND');
     // The face replaces the generic person icon, it does not join it.
-    expect(dm.find('nldd-icon[name="person"]').exists()).toBe(false);
+    expect(dm.find('nldd-icon[icon="person"]').exists()).toBe(false);
 
     const group = mount(PostvakRow, {
       props: {
@@ -139,7 +139,7 @@ describe('PostvakRow', () => {
     });
     // One icon, not stacked faces: the name already lists the participants, and
     // two overlapping faces made the slot every row reserves twice as wide.
-    expect(group.find('nldd-icon[name="person-2"]').exists()).toBe(true);
+    expect(group.find('nldd-icon[icon="person-2"]').exists()).toBe(true);
     expect(group.find('nldd-avatar').exists()).toBe(false);
   });
 
@@ -147,7 +147,7 @@ describe('PostvakRow', () => {
     const dm = mount(PostvakRow, {
       props: { row: makeRow({ channel_type: 'D', participant_ids: [] }), open: false },
     });
-    expect(dm.find('nldd-icon[name="person"]').exists()).toBe(true);
+    expect(dm.find('nldd-icon[icon="person"]').exists()).toBe(true);
     expect(dm.find('nldd-avatar').exists()).toBe(false);
   });
 

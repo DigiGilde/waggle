@@ -63,7 +63,7 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
     <nldd-icon-button
       ref="reactButton"
       size="sm"
-      variant="neutral-base"
+      appearance="neutral-base"
       icon="face-smiling-badge-plus"
       :accessible-label="`Reageer met een emoji op het bericht van ${subject}`"
       :aria-expanded="pickerOpen"
@@ -73,7 +73,7 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
     <nldd-button
       ref="replyButton"
       size="sm"
-      variant="neutral-base"
+      appearance="neutral-base"
       start-icon="arrow-u-turn-backward"
       text="Antwoord"
       :expanded="replyOpen || undefined"

@@ -129,7 +129,7 @@ function saveCards(e: Event) {
     >
       <nldd-button
         slot="actions"
-        variant="secondary"
+        appearance="secondary"
         text="Opnieuw proberen"
         :disabled="pending"
         @click="onRetry"

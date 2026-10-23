@@ -82,7 +82,7 @@ function onKeydown(e: KeyboardEvent): void {
     >
     <nldd-button
       :text="isEditing ? 'Opslaan' : 'Toevoegen'"
-      variant="primary"
+      appearance="primary"
       size="sm"
       data-testid="linkbar-apply"
       @click="apply"
@@ -90,14 +90,14 @@ function onKeydown(e: KeyboardEvent): void {
     <nldd-button
       v-if="isEditing"
       text="Verwijderen"
-      variant="critical-tinted"
+      appearance="critical-tinted"
       size="sm"
       data-testid="linkbar-remove"
       @click="remove"
     />
     <nldd-button
       text="Annuleren"
-      variant="secondary"
+      appearance="secondary"
       size="sm"
       data-testid="linkbar-cancel"
       @click="emit('close')"

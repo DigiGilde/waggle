@@ -14,7 +14,7 @@ test.describe('Authenticatie', () => {
     // shadow DOM. Scope to the primary button: when WAGGLE_DEV_SYNTHETIC_AUTH is
     // on the page also renders a secondary "Inloggen als synthetic dev-user"
     // button, so a text match on /inloggen/i is ambiguous.
-    const btn = page.locator('nldd-button[variant="primary"]');
+    const btn = page.locator('nldd-button[appearance="primary"]');
     await expect(btn).toBeVisible();
 
     // Intercept the navigation: window.location.href = '/api/auth/login' fires

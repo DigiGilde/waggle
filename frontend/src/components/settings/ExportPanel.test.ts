@@ -26,7 +26,7 @@ describe('ExportPanel', () => {
     });
 
     const wrapper = mount(ExportPanel);
-    const button = wrapper.find('nldd-button[variant="primary"]');
+    const button = wrapper.find('nldd-button[appearance="primary"]');
     await button.trigger('click');
 
     // Wait for async
@@ -55,7 +55,7 @@ describe('ExportPanel', () => {
     );
     await wrapper.vm.$nextTick();
 
-    const button = wrapper.find('nldd-button[variant="primary"]');
+    const button = wrapper.find('nldd-button[appearance="primary"]');
     await button.trigger('click');
 
     await new Promise((r) => setTimeout(r, 0));
@@ -68,7 +68,7 @@ describe('ExportPanel', () => {
     vi.spyOn(meApi, 'exportData').mockRejectedValue(new Error('Export mislukt'));
 
     const wrapper = mount(ExportPanel);
-    const button = wrapper.find('nldd-button[variant="primary"]');
+    const button = wrapper.find('nldd-button[appearance="primary"]');
     await button.trigger('click');
 
     await new Promise((r) => setTimeout(r, 0));

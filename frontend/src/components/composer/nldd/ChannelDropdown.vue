@@ -31,7 +31,7 @@ const emit = defineEmits<{ pick: [item: ChannelCandidate] }>();
         @mousedown.prevent="emit('pick', item)"
       >
         <nldd-icon
-          :name="item.type === 'P' ? 'lock-closed' : 'globe'"
+          :icon="item.type === 'P' ? 'lock-closed' : 'globe'"
           size="16"
         />
         <span :class="styles.names">
@@ -45,7 +45,7 @@ const emit = defineEmits<{ pick: [item: ChannelCandidate] }>();
         <nldd-icon
           v-if="!item.same_team"
           :class="styles.linkIcon"
-          name="link"
+          icon="link"
           size="16"
         />
       </li>

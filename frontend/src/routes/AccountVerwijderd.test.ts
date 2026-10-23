@@ -39,12 +39,12 @@ describe('AccountVerwijderd', () => {
     const wrapper = mount(AccountVerwijderd);
     const icon = wrapper.find('nldd-icon');
     expect(icon.exists()).toBe(true);
-    expect(icon.attributes('name')).toBe('check-mark-circle');
+    expect(icon.attributes('icon')).toBe('check-mark-circle');
   });
 
   it('clicking the login button starts the OIDC flow', async () => {
     const wrapper = mount(AccountVerwijderd);
-    const button = wrapper.find('nldd-button[variant="primary"]');
+    const button = wrapper.find('nldd-button[appearance="primary"]');
     expect(button.attributes('text')).toBe('Inloggen met een ander account');
 
     await button.trigger('click');

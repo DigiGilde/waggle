@@ -263,7 +263,7 @@ function renderCard(sectionCards: Card[]) {
                   @hint-close="emit('sectionHintClose', $event)"
                 >
                   <template #icon><nldd-icon
-                    :name="sectionDef.icon"
+                    :icon="sectionDef.icon"
                     size="16"
                   /></template>
                 </SortableSection>

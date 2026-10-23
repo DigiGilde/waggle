@@ -93,7 +93,7 @@ const quoteBarTheme = EditorView.theme({
   '.cm-wg-quote': {
     position: 'relative',
     marginLeft: BAR_OFFSET,
-    paddingLeft: 'calc(var(--wg-quote-depth) * var(--_marker-advance)) !important',
+    paddingLeft: 'calc(var(--wg-quote-depth) * var(--_text-editor-marker-advance)) !important',
   },
   '.cm-wg-quote::before': {
     content: '""',

@@ -19,7 +19,7 @@ defineProps<{ name: string }>();
 <template>
   <nldd-toolbar
     size="md"
-    :label="`Acties voor ${name}`"
+    :accessible-label="`Acties voor ${name}`"
     :class="$style.bar"
   >
     <nldd-toolbar-title

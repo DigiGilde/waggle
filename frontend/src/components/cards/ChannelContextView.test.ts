@@ -365,9 +365,6 @@ describe('ChannelContextView', () => {
     q.isLoading = true;
     const w = mountView();
     expect(loadingText(w)).toContain('Berichten laden');
-    // The indicator's own 1000ms anti-flash delay collapses its host to 0 until
-    // it passes. Without the reserved height the panel jumps a second time.
-    expect(w.find('nldd-activity-indicator').classes().join(' ')).toContain('loader');
   });
 
   // The modal hides its own copy of the message on this signal, so a panel that
@@ -574,7 +571,7 @@ describe('ChannelContextView', () => {
   it('turns the caret up once the thread is open', async () => {
     t.data = threadResponse();
     const w = mountView(new QueryClient(), undefined, { hasThread: true });
-    const caret = () => buttonWith(w, '2 antwoorden')!.get('nldd-icon').attributes('name');
+    const caret = () => buttonWith(w, '2 antwoorden')!.get('nldd-icon').attributes('icon');
     expect(caret()).toBe('chevron-down-small');
     await buttonWith(w, '2 antwoorden')!.trigger('click');
     expect(caret()).toBe('chevron-up-small');
@@ -747,7 +744,7 @@ describe('ChannelContextView', () => {
       // The row is a retry, not a disclosure: it says nothing about expansion
       // and its icon points nowhere.
       expect(row.attributes('aria-expanded')).toBeUndefined();
-      expect(row.get('nldd-icon').attributes('name')).toBe('arrow-clockwise');
+      expect(row.get('nldd-icon').attributes('icon')).toBe('arrow-clockwise');
 
       await row.trigger('click');
       expect(refetchQueries).toHaveBeenCalledWith({ queryKey: qk.postThread('card-1', 'p-b1') });

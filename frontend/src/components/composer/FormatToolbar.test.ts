@@ -87,8 +87,8 @@ describe('FormatToolbar', () => {
         }),
       },
     });
-    expect(buttons(on, 'fmt-todo')[0].attributes('variant')).toBe('neutral-tinted');
-    expect(buttons(on, 'fmt-bulletList')[0].attributes('variant')).toBe('neutral-transparent');
+    expect(buttons(on, 'fmt-todo')[0].attributes('appearance')).toBe('neutral-tinted');
+    expect(buttons(on, 'fmt-bulletList')[0].attributes('appearance')).toBe('neutral-transparent');
   });
 
   it('lights the list button on a plain list line', () => {
@@ -99,7 +99,7 @@ describe('FormatToolbar', () => {
         }),
       },
     });
-    expect(buttons(on, 'fmt-bulletList')[0].attributes('variant')).toBe('neutral-tinted');
+    expect(buttons(on, 'fmt-bulletList')[0].attributes('appearance')).toBe('neutral-tinted');
   });
 
   it('shows the notes-only marks only when they are enabled', () => {

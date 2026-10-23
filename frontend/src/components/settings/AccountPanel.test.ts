@@ -105,7 +105,7 @@ describe('AccountPanel', () => {
     );
     await wrapper.vm.$nextTick();
 
-    const submitBtn = wrapper.find('nldd-button[variant="primary"]');
+    const submitBtn = wrapper.find('nldd-button[appearance="primary"]');
     await submitBtn.trigger('click');
 
     expect(mutate).toHaveBeenCalledWith(
@@ -231,7 +231,7 @@ describe('AccountPanel', () => {
     await wrapper.find('nldd-button[text="Token vervangen"]').trigger('click');
     await wrapper.vm.$nextTick();
 
-    const submitBtn = wrapper.find('nldd-button[variant="primary"]');
+    const submitBtn = wrapper.find('nldd-button[appearance="primary"]');
     await submitBtn.trigger('click');
 
     expect(updateMock.mutate).toHaveBeenCalled();

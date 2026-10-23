@@ -38,7 +38,7 @@ describe('Login', () => {
     vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
-    const btn = wrapper.find('nldd-button[variant="primary"]');
+    const btn = wrapper.find('nldd-button[appearance="primary"]');
     expect(btn.exists()).toBe(true);
     expect(btn.attributes('text')).toBe('Inloggen');
   });
@@ -47,7 +47,7 @@ describe('Login', () => {
     vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
-    await wrapper.find('nldd-button[variant="primary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     expect(window.location.href).toBe('/api/auth/login');
   });
 
@@ -55,14 +55,14 @@ describe('Login', () => {
     vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
-    expect(wrapper.find('nldd-button[variant="secondary"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-button[appearance="secondary"]').exists()).toBe(false);
   });
 
   it('dev button is present when dev_login_available is true', async () => {
     vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: true, dev_users: [] });
     const wrapper = mount(Login);
     await flushPromises();
-    const devBtn = wrapper.find('nldd-button[variant="secondary"]');
+    const devBtn = wrapper.find('nldd-button[appearance="secondary"]');
     expect(devBtn.exists()).toBe(true);
     expect(devBtn.attributes('text')).toBe('Inloggen als synthetic dev-user');
   });
@@ -71,7 +71,7 @@ describe('Login', () => {
     vi.mocked(configApi.getClientConfig).mockRejectedValue(new Error('network error'));
     const wrapper = mount(Login);
     await flushPromises();
-    expect(wrapper.find('nldd-button[variant="secondary"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-button[appearance="secondary"]').exists()).toBe(false);
   });
 
   it('clicking dev button POSTs and navigates to / on success', async () => {
@@ -81,7 +81,7 @@ describe('Login', () => {
     const wrapper = mount(Login);
     await flushPromises();
 
-    await wrapper.find('nldd-button[variant="secondary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="secondary"]').trigger('click');
     await flushPromises();
 
     expect(global.fetch).toHaveBeenCalledWith(
@@ -98,7 +98,7 @@ describe('Login', () => {
     const wrapper = mount(Login);
     await flushPromises();
 
-    await wrapper.find('nldd-button[variant="secondary"]').trigger('click');
+    await wrapper.find('nldd-button[appearance="secondary"]').trigger('click');
     await flushPromises();
 
     expect(wrapper.text()).toContain('Dev-login mislukt');
@@ -119,8 +119,8 @@ describe('Login', () => {
 
     // Button absence is independent of call-count pollution and proves the
     // gate held even though getClientConfig was mocked to return true.
-    expect(wrapper.find('nldd-button[variant="secondary"]').exists()).toBe(false);
-    expect(wrapper.find('nldd-button[variant="primary"]').exists()).toBe(true);
+    expect(wrapper.find('nldd-button[appearance="secondary"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-button[appearance="primary"]').exists()).toBe(true);
     expect(configApi.getClientConfig).not.toHaveBeenCalled();
   });
 });

@@ -105,7 +105,7 @@ const primaryLabel = computed(() => {
         @click="handleSend"
       >
         <nldd-icon
-          name="paper-plane"
+          icon="paper-plane"
           size="16"
           aria-hidden="true"
         />
@@ -124,7 +124,7 @@ const primaryLabel = computed(() => {
         @click="onChevronClick"
       >
         <nldd-icon
-          name="chevron-down"
+          icon="chevron-down"
           size="16"
           aria-hidden="true"
         />
