@@ -28,7 +28,7 @@
 
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:26.7@sha256:82a77884f3af238beab1e7afd63b5f530e1b5c0590bd7aa60b40a40463e29b2c
+    image: quay.io/keycloak/keycloak:26.8@sha256:79c623a22abacf3fe6c00a5fb30f5b7843d717b234033b80995891c06116d244
     container_name: waggle-keycloak-dev
     command: start-dev --import-realm --http-port=8080
     environment:
@@ -59,7 +59,7 @@ services:
       start_period: 30s
 
   postgres:
-    image: postgres:17@sha256:d74eeac9a635390a49bc21bd49fccd973de707e2a53a76ac49b552b8712ec46f
+    image: postgres:17@sha256:b8faeff7712663c2773a190181e1246e37e364b887611c04658c28b44e2408fe
     container_name: waggle-postgres-dev
     environment:
       POSTGRES_USER: waggle
