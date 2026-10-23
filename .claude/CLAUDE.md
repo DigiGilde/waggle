@@ -66,15 +66,15 @@ banner, a bar, a pill, a list row: look it up in the skill's `reference.md`
 first, and only hand-build what NLDD has no component for. The beta bar was
 first built as a styled `<p>` while `nldd-status-bar` already did exactly that.
 
-Invoke the `nldd` skill before building UI. It carries the component reference,
+Invoke the `nldd-design` skill before building UI. It carries the component reference,
 the changelog and the design guidelines, all generated from the design system
 itself. What follows here is only what the skill cannot know: Waggle's own
 conventions, and the traps we hit in this codebase.
 
 ### Collapsible headers / sections
 
-Consistent across the app: use `<nldd-icon name="chevron-right-small">`
-(closed) and `<nldd-icon name="chevron-down-small">` (open) before the label
+Consistent across the app: use `<nldd-icon icon="chevron-right-small">`
+(closed) and `<nldd-icon icon="chevron-down-small">` (open) before the label
 text. Examples:
 
 - `SortableSection.vue` - Focus and ReadingList sections with collapse + drag.
@@ -82,8 +82,8 @@ text. Examples:
 
 Do **not** use native `<details>`/`<summary>` or custom triangles (`>`/`v`):
 - `<button>` + `:aria-expanded` + state toggle
-- `<nldd-icon name="chevron-right-small" size="16">` closed,
-  `<nldd-icon name="chevron-down-small" size="16">` open. The `size` is not
+- `<nldd-icon icon="chevron-right-small" size="16">` closed,
+  `<nldd-icon icon="chevron-down-small" size="16">` open. The `size` is not
   decoration: leave it off and the caret fills the button (see "Icon sizes")
 - The caret typically gets `color: var(--semantics-content-secondary-color)`
 
@@ -145,7 +145,7 @@ spinner that still widens the chip.
 build yourself.** The component then draws the circle with the label under it,
 centred, as its own `role="status"` live region - which is why `Inbox.vue`,
 `ReadingList.vue` and `OverzichtShell.vue` need no wrapper and no CSS. The label
-wraps at 240px (`--_max-width`), so keep the string short if you want one line.
+wraps at 240px (`--_activity-indicator-max-width`), so keep the string short if you want one line.
 
 Only when the label cannot come from the component (it sits in a chip, a button,
 a table cell) does it need a box of its own: `flex: none` plus an explicit
@@ -160,8 +160,12 @@ lives in the component, not in the DOM text (`loadingText()` in
 ### Template types catch invalid attribute values
 
 `src/nldd-types.d.ts` imports `@nldd/design-system/vue`, NLDD's generated Vue
-template types. An invalid `variant`, `color`, `size` or icon `name` now fails
-`npm run typecheck` instead of rendering silently wrong.
+template types. An invalid `appearance`, `color`, `size` or `icon` value now
+fails `npm run typecheck` instead of rendering silently wrong. A renamed
+attribute does not: 0.8.93 to 0.8.99 turned `name` into `icon` on `nldd-icon`,
+`variant` into `appearance` on the buttons and `label` into `accessible-label`
+on `nldd-toolbar`, and typecheck stayed green on every leftover. Diff the
+attributes against `custom-elements.json` when you bump.
 
 Two consequences when writing templates:
 - **Numeric props need a binding.** `nldd-title` takes `size: 1..6`, so write
@@ -253,7 +257,7 @@ body { font: var(--primitives-font-body-md-regular-snug); }
 
 This is the only thing putting the app on 18px. Since 0.8.75 NLDD *does* ship
 document typography, in `document-reset.css` - but it is scoped to
-`html:has(nldd-app-view) body`, and Waggle does not use that shell. So the rule
+`html:has(nldd-shell) body`, and Waggle does not use that shell. So the rule
 never matches here and `base.css` is still carrying it alone. Delete this line
 and every "no font-size rule" element falls back to the UA default (measured on
 the built bundle: Times at 16px, line-height normal).
@@ -307,7 +311,7 @@ for cards that open a modal).
 
 ### NLDD components (preferred over custom CSS)
 
-**Look the API up, do not memorise it here.** The `nldd` skill ships
+**Look the API up, do not memorise it here.** The `nldd-design` skill ships
 `reference.md` with every element's attributes, slots and events, generated from
 the components themselves. A copy in this file goes stale silently: NLDD renamed
 `nldd-tag`'s `variant` to `color` and removed a button variant within 0.8.x, and
@@ -329,7 +333,7 @@ Two things the skill does not cover, because they are about our code:
   `body` and every element inherits. Measured on a `<p>` whose only rule is
   `margin: 0` - it resolves to the token, not to `rgb(0,0,0)`.
 
-  NLDD does supply this, in the same `html:has(nldd-app-view) body` rule that
+  NLDD does supply this, in the same `html:has(nldd-shell) body` rule that
   carries the document font - and that rule does not match Waggle. So the `color`
   line on `body` is load-bearing for exactly the same reason the `font` line is
   (see "Two rules that look deletable and are not").
@@ -790,7 +794,8 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   the app on Times at 16px app-wide; typecheck, eslint, vitest, the build and
   the Playwright e2e suite all stayed green. `--shadow-md` and `--color-focus`
   went the same way earlier. `src/styles/nlddTokens.test.ts` now fails on a
-  `var()` that has neither a definition nor a fallback - run it before believing
+  `var()` that has neither a definition nor a fallback, and on a property we
+  set (`--_card-*`, `--_avatar-*`) that NLDD no longer defines - run it before believing
   an NLDD bump is clean, and never conclude a bump is safe from CI alone.
 - **A design-system bump needs eyes, not only gates.** Names surviving does not
   mean values did. 0.8.71 flipped `--components-card-box-shadow` from level-1 to
