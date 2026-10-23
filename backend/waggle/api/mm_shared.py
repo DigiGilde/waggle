@@ -10,7 +10,7 @@ four routers import is not private to one of them.
 from __future__ import annotations
 
 import contextlib
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 
 from fastapi import HTTPException
 
@@ -21,7 +21,7 @@ from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error
 
 
 @contextlib.asynccontextmanager
-async def map_mm_errors() -> AsyncIterator[None]:
+async def map_mm_errors() -> AsyncGenerator[None]:
     """Map Mattermost failures onto our own statuses, without the upstream body.
 
     The Postvak speaks one dialect: the read, reply and reaction endpoints share
