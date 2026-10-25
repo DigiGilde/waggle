@@ -15,6 +15,12 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
   container-image and CI updates. NLDD 0.11 stays out: it needs its own
   review.
 - The backend runs on Python 3.15.
+- Renovate refreshes `backend/uv.lock` weekly. A dependency that only exists
+  in the lock was out of reach of every other rule, which is how a filelock
+  CVE reached main.
+- The security scan runs nightly instead of weekly, and a failed scheduled run
+  opens or updates an issue. A red cron posted no status anywhere, so nobody
+  saw it until the next push.
 
 ## [v2026.9.28]
 

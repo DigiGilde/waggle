@@ -12,7 +12,15 @@
     "description": "Renovate's pre-commit manager is disabled by default (still beta), so .pre-commit-config.yaml was invisible to it and every mirror rev froze where it was first written. Opt in so the remaining pinned repos (pre-commit-hooks, gitleaks) move with the rest.",
     "enabled": true
   },
+  "pep621": {
+    "description": "A transitive dependency that only exists in uv.lock is invisible to every other rule here: the manager bumps what pyproject.toml declares, and osvVulnerabilityAlerts covers direct dependencies only. filelock sat on 3.32.0 from July until three CVEs turned pip-audit red (PR #488), while every weekly Python PR passed it by. Lock file maintenance deletes uv.lock and re-resolves, which is the only documented route to those entries. Its own default schedule is monday, which would override the repo-level sunday, so it is spelled out. It never groups with other updates - expect a separate weekly PR.",
+    "lockFileMaintenance": {
+      "enabled": true,
+      "schedule": ["before 6am on sunday"]
+    }
+  },
   "osvVulnerabilityAlerts": true,
+  "dependencyDashboardOSVVulnerabilitySummary": "unresolved",
   "vulnerabilityAlerts": {
     "labels": ["dependencies", "security"]
   },

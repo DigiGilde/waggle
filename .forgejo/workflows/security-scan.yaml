@@ -1,4 +1,4 @@
-# NeRDS 6.1: SAST + SCA + SBOM in CI/CD. Runs on push + PR + weekly cron.
+# NeRDS 6.1: SAST + SCA + SBOM in CI/CD. Runs on push + PR + nightly cron.
 # zad-deploy-readiness-issue-11 trigger is temporary; drop once merged.
 # Supply-chain: every image is digest-pinned; the trivy SBOM binary is
 # verified against TRIVY_BIN_SHA256.
@@ -11,7 +11,9 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: '0 4 * * 0'  # Sunday 04:00 UTC
+    # Daily, not weekly: an advisory lands without anything in the repo moving,
+    # so the scan goes red on its own. A week of that is a week unseen.
+    - cron: '0 4 * * *'  # 04:00 UTC
   workflow_dispatch: {}
 
 jobs:
@@ -167,3 +169,35 @@ jobs:
           path: |
             sbom.spdx.json
             sbom.cyclonedx.json
+
+  report:
+    name: Report a failed nightly scan
+    needs: [python-sca, python-sast, js-sca, fs-scan, sbom]
+    # A cron run posts no commit status and opens no PR, so a red nightly scan
+    # is invisible until someone pushes. This is the only place it surfaces.
+    if: ${{ failure() && forgejo.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    # The runner host has no jq and no guaranteed python3; this image has one.
+    # No `permissions:` block: Forgejo does not document the key, and the
+    # automatic token already has write access to its own repository.
+    container:
+      image: ghcr.io/astral-sh/uv:0.13.5-python3.15-trixie-slim@sha256:86a05dd8f19b21368fbb160c7e2ad0576780bebbe89114b6deeba2506f7612e1
+      credentials:
+        username: ${{ secrets.GHCR_USER }}
+        password: ${{ secrets.GHCR_TOKEN }}
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
+          FORGEJO_REPOSITORY: ${{ forgejo.repository }}
+          FORGEJO_TOKEN: ${{ forgejo.token }}
+          RESULTS: >-
+            pip-audit=${{ needs.python-sca.result }}
+            bandit=${{ needs.python-sast.result }}
+            npm-audit=${{ needs.js-sca.result }}
+            trivy-fs=${{ needs.fs-scan.result }}
+            sbom=${{ needs.sbom.result }}
+        # No checkout: this step needs the API, not the repository. Issue
+        # labels take numeric ids in Forgejo's API, so the fixed title is the
+        # dedupe key instead - one issue, a comment per further failure.
+        run: python3 .forgejo/scripts/report_scan_failure.py
