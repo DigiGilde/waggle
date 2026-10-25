@@ -263,9 +263,12 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
   expect(await axeViolations(page), 'route /').toEqual([]);
 
   await page.goto('/nog-te-doen');
-  await expect(
-    page.locator(`[data-card-id="${cardId}"]`).getByRole('link', { name: 'het verslag' }),
-  ).toBeVisible();
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  await expect(card.getByRole('link', { name: 'het verslag' })).toBeVisible();
+  await expect(card).toHaveRole('article');
+  await expect(card).toHaveAccessibleDescription('');
+  await expect(page.getByRole('region', { name: 'Doe nu' }))
+    .toHaveAccessibleDescription('Enter opent een kaart');
   expect(await axeViolations(page), 'route /nog-te-doen').toEqual([]);
 
   await page.goto('/uitgaande-post');

@@ -34,6 +34,23 @@ describe('SortableSection', () => {
     expect(wrapper.text()).toContain('3');
   });
 
+  it('beschrijft de sectie met de Enter-hint zolang er kaarten in staan', () => {
+    const props = {
+      sectionId: 'test',
+      label: 'X',
+      count: 1,
+      open: true,
+      onToggle: () => {},
+      sortable: false,
+      cardIds: ['a'],
+      renderItem: makeRenderItem(['a']),
+    };
+    const filled = mount(SortableSection, { props });
+    expect(filled.find('section').attributes('aria-describedby')).toBe('card-open-hint');
+    const empty = mount(SortableSection, { props: { ...props, count: 0, cardIds: [] } });
+    expect(empty.find('section').attributes('aria-describedby')).toBeUndefined();
+  });
+
   it('rendert items als open=true', () => {
     const wrapper = mount(SortableSection, {
       props: {

@@ -193,6 +193,7 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
     :class="$style.section"
     role="region"
     :aria-label="label"
+    :aria-describedby="order.length ? 'card-open-hint' : undefined"
   >
     <div :class="$style.header">
       <Hint

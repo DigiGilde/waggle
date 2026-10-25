@@ -308,8 +308,11 @@ Composables in `frontend/src/composables/`:
 - `useCardKeyboardNav({ containerRef, getGroups })` - arrow keys within a
   section, Tab straight to the next section (not the next card)
 
-Cards get `data-card-id` + `tabindex="0"` + `role="article"` (or `role="button"`
-for cards that open a modal).
+Cards get `data-card-id` + `tabindex="0"` + `role="article"`, also when Enter or
+a click opens them: never `role="button"`, which flattens the links and buttons
+inside a card. The section or list around such cards takes
+`aria-describedby="card-open-hint"` (the hidden "Enter opent een kaart" in
+`App.vue`), once per section rather than on every card.
 
 ### NLDD components (preferred over custom CSS)
 

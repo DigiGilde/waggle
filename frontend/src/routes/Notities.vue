@@ -33,6 +33,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => ite
     </template>
     <OverzichtShell
       title="Notities"
+      cards-open-on-enter
       :loading="cards.isLoading.value"
       :error="cards.isError.value"
       :empty="items.length === 0"

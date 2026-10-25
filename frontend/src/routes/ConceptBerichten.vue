@@ -160,6 +160,7 @@ function discardRow(r: DraftRow): void {
     </template>
     <OverzichtShell
       title="Concepten"
+      cards-open-on-enter
       :loading="drafts.isLoading.value"
       :error="drafts.isError.value"
       :empty="rows.length === 0"

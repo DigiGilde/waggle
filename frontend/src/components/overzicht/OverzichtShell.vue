@@ -15,8 +15,9 @@ withDefaults(
     empty: boolean;
     emptyIcon: string;
     emptyText: string;
+    cardsOpenOnEnter?: boolean;
   }>(),
-  { error: false },
+  { error: false, cardsOpenOnEnter: false },
 );
 </script>
 
@@ -49,6 +50,9 @@ withDefaults(
       v-else
       layout="stack"
       gap="8"
+      :role="cardsOpenOnEnter ? 'region' : undefined"
+      :aria-label="cardsOpenOnEnter ? title : undefined"
+      :aria-describedby="cardsOpenOnEnter ? 'card-open-hint' : undefined"
     >
       <slot />
     </nldd-container>

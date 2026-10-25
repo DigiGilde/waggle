@@ -18,6 +18,19 @@ describe('OverzichtShell', () => {
     expect(wrapper.text()).toContain('rij');
   });
 
+  it('makes the rows a region described by the Enter hint when they open on Enter', () => {
+    const plain = mount(OverzichtShell, { props: { ...base, loading: false, empty: false } });
+    expect(plain.find('nldd-container').attributes('role')).toBeUndefined();
+
+    const cards = mount(OverzichtShell, {
+      props: { ...base, loading: false, empty: false, cardsOpenOnEnter: true },
+    });
+    const list = cards.find('nldd-container');
+    expect(list.attributes('role')).toBe('region');
+    expect(list.attributes('aria-label')).toBe('Concepten');
+    expect(list.attributes('aria-describedby')).toBe('card-open-hint');
+  });
+
   it('shows the empty state when the query succeeded with nothing', () => {
     const wrapper = mount(OverzichtShell, {
       props: { ...base, loading: false, empty: true },

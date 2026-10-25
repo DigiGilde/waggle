@@ -73,4 +73,9 @@ onUnmounted(() => {
     aria-atomic="true"
     class="visually-hidden"
   />
+  <!-- `hidden` still feeds aria-describedby, and keeps it out of reading order. -->
+  <span
+    id="card-open-hint"
+    hidden
+  >Enter opent een kaart</span>
 </template>
