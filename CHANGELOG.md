@@ -10,9 +10,10 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ### Under the hood
 
-- Security updates for dompurify (3.4.17), vite (8.3.5), @vitest/ui (5.0.5)
-  and markdown-it (15.0.3), plus the open npm, Python, container-image and CI
-  updates. Python 3.15 and NLDD 0.10 stay out: they need their own review.
+- Security updates for dompurify (3.4.17), vite (8.3.5), @vitest/ui (5.0.5),
+  markdown-it (15.0.3) and happy-dom (21), plus the open npm, Python,
+  container-image and CI updates. Python 3.15 and NLDD 0.11 stay out: they
+  need their own review.
 
 ## [v2026.9.28]
 
