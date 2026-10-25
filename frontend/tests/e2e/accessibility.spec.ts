@@ -1,4 +1,8 @@
+import type { Page } from '@playwright/test';
+
+import type { Card, CardList } from '../../src/types/api';
 import { expect, test } from './fixtures/stack';
+import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
 
 /**
@@ -34,38 +38,103 @@ const ROUTES = [
   '/account-verwijderd',
 ];
 
+// ROUTES scans /notities empty. Done and read cards render dimmed there, and
+// that dimming once took their text under 4.5:1, so this scan needs both.
+function noteCard(n: number, track: Card['track'], completed: boolean): Card {
+  const at = new Date(Date.now() - n * 60_000).toISOString();
+  return {
+    id: `a11y-note-${n}`,
+    account_id: null,
+    source: 'mattermost',
+    source_id: `a11y-note-${n}`,
+    track,
+    position: n * 100,
+    started_at: null,
+    completed_at: completed ? at : null,
+    bubble_up_at: null,
+    is_bubbled: false,
+    viewed_at: null,
+    cleanup_status: 'not_applicable',
+    cleanup_attempts: 0,
+    cleanup_last_error: null,
+    cleanup_last_attempt_at: null,
+    cleanup_scheduled_at: null,
+    source_data: {
+      post_id: `a11y-note-post-${n}`,
+      channel_id: 'ch1',
+      channel_name: 'town-square',
+      permalink: `https://example.com/team1/pl/a11y-note-post-${n}`,
+      thread_root_id: null,
+    },
+    notes: `Notitie bij kaart ${n}`,
+    created_at: at,
+    updated_at: at,
+  };
+}
+
+async function stubNotedCards(page: Page): Promise<void> {
+  const items = [
+    noteCard(1, 'reading_list', false),
+    noteCard(2, 'reading_list', true),
+    noteCard(3, 'todo', true),
+  ];
+  const body: CardList = { items, total: items.length, has_more: false };
+  await page.route('**/api/cards?has_notes=true', (route) => route.fulfill({ json: body }));
+  // The stub falls back to the card id when /api/cards does not list it.
+  const content = await ensureCardContentStub(page);
+  for (const card of items) {
+    content.set(card.id, {
+      message: 'Zie [het verslag](https://example.com/verslag) voor de details.',
+      author_display_name: 'Test User',
+      team_name: 'team1',
+    });
+  }
+}
+
+async function axeViolations(page: Page): Promise<string[]> {
+  // Routes are lazy-loaded; scanning too early reports a missing <main> that
+  // is merely not rendered yet.
+  await page.waitForLoadState('networkidle');
+  await page.waitForTimeout(300);
+
+  return page.evaluate(async () => {
+    const runner = (window as unknown as {
+      axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: unknown[] }[] }> };
+    }).axe;
+    // nldd-tooltip parks its aria-describedby target as a visually-hidden span on
+    // document.body, one per instance, outside every landmark. That is a
+    // description belonging to a control inside the page, not content of its own,
+    // so excluding it keeps this rule about what the rule is for.
+    // nldd-radio-button-field (0.8.90) puts role="radio" on the host and a
+    // native input in its shadow root, which is nested-interactive by the
+    // book. It is the design system's own markup on every settings radio, so
+    // excluding the element keeps the rule in force everywhere else.
+    const result = await runner.run({
+      include: ['html'],
+      exclude: ['[id^="nldd-tooltip-"]', 'nldd-radio-button-field'],
+    }, {
+      resultTypes: ['violations'],
+    });
+    return result.violations.map((v) => `${v.id} x${v.nodes.length}`);
+  });
+}
+
 test('every route is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);
   await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
 
   for (const route of ROUTES) {
     await page.goto(route);
-    // Routes are lazy-loaded; scanning too early reports a missing <main> that
-    // is merely not rendered yet.
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(300);
-
-    const violations = await page.evaluate(async () => {
-      const runner = (window as unknown as {
-        axe: { run: (ctx: object, opts: object) => Promise<{ violations: { id: string; nodes: unknown[] }[] }> };
-      }).axe;
-      // nldd-tooltip parks its aria-describedby target as a visually-hidden span on
-      // document.body, one per instance, outside every landmark. That is a
-      // description belonging to a control inside the page, not content of its own,
-      // so excluding it keeps this rule about what the rule is for.
-      // nldd-radio-button-field (0.8.90) puts role="radio" on the host and a
-      // native input in its shadow root, which is nested-interactive by the
-      // book. It is the design system's own markup on every settings radio, so
-      // excluding the element keeps the rule in force everywhere else.
-      const result = await runner.run({
-        include: ['html'],
-        exclude: ['[id^="nldd-tooltip-"]', 'nldd-radio-button-field'],
-      }, {
-        resultTypes: ['violations'],
-      });
-      return result.violations.map((v) => `${v.id} x${v.nodes.length}`);
-    });
-
-    expect(violations, `route ${route}`).toEqual([]);
+    expect(await axeViolations(page), `route ${route}`).toEqual([]);
   }
+});
+
+test('/notities with done and read cards is clean on axe-core\'s full ruleset', async ({ page }) => {
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await stubNotedCards(page);
+
+  await page.goto('/notities');
+  await expect(page.getByText('Zie het verslag voor de details.')).toHaveCount(3);
+  expect(await axeViolations(page)).toEqual([]);
 });

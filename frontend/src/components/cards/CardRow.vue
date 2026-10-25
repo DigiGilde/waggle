@@ -841,7 +841,12 @@ const isDimmed = computed(() => {
 <style module>
 /* ---- Todo variant ---- */
 
-.completed { opacity: 0.6; }
+/* Not opacity: that multiplies every child's contrast down, and secondary meta
+   text and links then fall under 4.5:1. The token covers rules that restate it. */
+.completed {
+  color: var(--semantics-content-secondary-color);
+  --semantics-content-color: var(--semantics-content-secondary-color);
+}
 
 .headerRow {
   display: flex;
@@ -1004,7 +1009,11 @@ const isDimmed = computed(() => {
 
 /* ---- Reading-list variant ---- */
 
-.rowRead { opacity: 0.6; }
+/* See .completed */
+.rowRead {
+  color: var(--semantics-content-secondary-color);
+  --semantics-content-color: var(--semantics-content-secondary-color);
+}
 
 .rowCrumb {
   display: flex;
