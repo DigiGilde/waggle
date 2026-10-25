@@ -6,14 +6,11 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 
 ## [Unreleased]
 
-<!-- release: hold -->
-
 ### Under the hood
 
 - Security updates for dompurify (3.4.17), vite (8.3.5), @vitest/ui (5.0.5),
   markdown-it (15.0.3) and happy-dom (21), plus the open npm, Python,
-  container-image and CI updates. NLDD 0.11 stays out: it needs its own
-  review.
+  container-image and CI updates.
 - The backend runs on Python 3.15.
 - Renovate refreshes `backend/uv.lock` weekly. A dependency that only exists
   in the lock was out of reach of every other rule, which is how a filelock
