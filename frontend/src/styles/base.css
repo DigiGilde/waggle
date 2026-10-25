@@ -86,8 +86,9 @@ nldd-avatar {
 }
 
 /* WAI-aria pattern: visible-to-screenreaders, off-screen for sighted users.
- * Used for status-region announcements and table-header labels that have
- * a visual icon but still need a textual label for assistive tech. */
+ * Hidden text that is only a label goes in <nldd-visually-hidden>. This class
+ * is for what that element cannot be: a live region (NLDD rules a status out),
+ * a native control or a <legend>. */
 .visually-hidden {
   position: absolute;
   width: 1px;

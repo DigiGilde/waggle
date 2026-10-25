@@ -48,6 +48,13 @@ test('keyboard-only import wizard completes a merge without mouse', async ({ pag
     // same preview step (no intermediate step), so go directly to Importeer.
     await expect(page.getByRole('status').filter({ hasText: /voorvertoning geladen/i })).toBeVisible();
 
+    // The checkbox column's header is named for a screen reader and takes no room.
+    const applyHeader = page.getByRole('columnheader', { name: 'Toepassen' });
+    await expect(applyHeader).toHaveCount(1);
+    const hidden = await applyHeader.locator('nldd-visually-hidden').boundingBox();
+    expect(hidden!.width).toBeLessThanOrEqual(1);
+    expect(hidden!.height).toBeLessThanOrEqual(1);
+
     const importBtn = page.getByRole('button', { name: /importeer/i });
     await expect(importBtn).toBeVisible();
     await importBtn.press('Enter');

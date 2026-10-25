@@ -465,7 +465,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
               <thead>
                 <tr>
                   <th scope="col">
-                    <span class="visually-hidden">Toepassen</span>
+                    <nldd-visually-hidden>Toepassen</nldd-visually-hidden>
                   </th>
                   <th scope="col">
                     Instelling

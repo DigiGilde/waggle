@@ -27,7 +27,7 @@ const NLDD_TAGS = [
   'nldd-banner', 'nldd-status-bar', 'nldd-notification', 'nldd-form-field-help-text', 'nldd-form-field-error-text',
   'nldd-activity-indicator',
   'nldd-validation-list', 'nldd-validation-item',
-  'nldd-skip-link', 'nldd-tab-bar', 'nldd-tab-bar-item',
+  'nldd-skip-link', 'nldd-tab-bar', 'nldd-tab-bar-item', 'nldd-visually-hidden',
 ];
 
 class NlddStub extends HTMLElement {}
