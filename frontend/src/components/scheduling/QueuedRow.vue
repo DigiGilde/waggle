@@ -127,13 +127,6 @@ const author = computed(() =>
     ? mmContent.value.author_display_name || mmContent.value.author_username || null
     : null,
 );
-
-
-// A card outside the loaded lists degrades to a context-less row; the open
-// button then needs a text label instead of the context it normally shows.
-const hasContext = computed(() =>
-  !!(channelLabel.value || author.value || mmContent.value?.message || mmContent.value?.attachments?.length),
-);
 </script>
 
 <template>
@@ -159,9 +152,9 @@ const hasContext = computed(() =>
     </div>
     <!-- The wrapper's click handler keeps the whole body mouse-clickable;
          keyboard and AT users get the real button, whose click bubbles up.
-         The reply lives outside the button on purpose: a button flattens
-         descendants for assistive tech and the Antwoord heading would
-         disappear. -->
+         The original and the reply live outside the button on purpose: a
+         button flattens descendants for assistive tech and the Antwoord
+         heading would disappear. -->
     <div
       :class="[$style.bodyCol, { [$style.clickable]: hasCard }]"
       @click="hasCard && emit('openCard')"
@@ -173,24 +166,32 @@ const hasContext = computed(() =>
       >
         <span :class="$style.channel">{{ targetLabel }}</span>
       </span>
-      <button
+      <div
         v-else
-        type="button"
-        :class="$style.openBtn"
+        :class="$style.openBlock"
       >
-        <span
-          v-if="channelLabel || author"
-          :class="$style.context"
+        <button
+          type="button"
+          :class="$style.openBtn"
         >
           <span
-            v-if="channelLabel"
-            :class="$style.channel"
-          >{{ channelLabel }}</span>
+            v-if="channelLabel || author"
+            :class="$style.context"
+          >
+            <span
+              v-if="channelLabel"
+              :class="$style.channel"
+            >{{ channelLabel }}</span>
+            <span
+              v-if="author"
+              :class="$style.author"
+            >{{ author }}</span>
+          </span>
           <span
-            v-if="author"
-            :class="$style.author"
-          >{{ author }}</span>
-        </span>
+            v-else
+            :class="$style.openFallback"
+          >Open kaart</span>
+        </button>
         <MmMessagePreview
           v-if="mmContent?.message && card?.source === 'mattermost'"
           :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
@@ -203,11 +204,7 @@ const hasContext = computed(() =>
           :account-id="card?.account_id"
           :class="$style.attachments"
         />
-        <span
-          v-if="!hasContext"
-          :class="$style.openFallback"
-        >Open kaart</span>
-      </button>
+      </div>
       <OwnContentBlock :label="ownContentLabel">
         <!-- The same slice as the original above it keeps DOMPurify's parse-cost
              bounded; a character cut would split a markdown link. -->
@@ -391,10 +388,15 @@ const hasContext = computed(() =>
   cursor: pointer;
 }
 
-.openBtn {
+.openBlock {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.openBtn {
+  display: flex;
+  flex-direction: column;
   /* Reset button defaults to look like text. */
   appearance: none;
   background: transparent;
@@ -409,6 +411,17 @@ const hasContext = computed(() =>
 
 .openBtn:hover {
   color: var(--semantics-links-color);
+}
+
+.row:has(.openBtn:focus-visible) {
+  outline: var(--semantics-focus-ring-outline);
+  outline-offset: var(--semantics-focus-ring-outline-offset);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
+}
+
+.openBtn:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .openFallback {
