@@ -164,8 +164,10 @@ template types. An invalid `appearance`, `color`, `size` or `icon` value now
 fails `npm run typecheck` instead of rendering silently wrong. A renamed
 attribute does not: 0.8.93 to 0.8.99 turned `name` into `icon` on `nldd-icon`,
 `variant` into `appearance` on the buttons and `label` into `accessible-label`
-on `nldd-toolbar`, and typecheck stayed green on every leftover. Diff the
-attributes against `custom-elements.json` when you bump.
+on `nldd-toolbar`, and typecheck stayed green on every leftover.
+`src/nlddAttributes.test.ts` holds every attribute on an `nldd-*` element
+against NLDD's `custom-elements.json`; an attribute NLDD reads without
+declaring it goes in its allowlist, with the reason.
 
 Two consequences when writing templates:
 - **Numeric props need a binding.** `nldd-title` takes `size: 1..6`, so write

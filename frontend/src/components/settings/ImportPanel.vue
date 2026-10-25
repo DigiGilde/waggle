@@ -509,7 +509,6 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
           >
             <nldd-text-field
               id="replace-confirm-input"
-              autocapitalize="characters"
               autocomplete="off"
               :value="replaceConfirm"
               :disabled="pending"

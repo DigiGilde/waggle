@@ -11,6 +11,7 @@ import type { Router } from 'vue-router';
 
 import { runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack } from './cardActionBridge';
 import { isEditableTarget } from './editableTarget';
+import { openMmLink } from './mmLinks';
 import { altKey, modifierKey } from './platform';
 import { undoLatest } from './statusNotification';
 import { focusFirstCardColdStart } from '../composables/useCardKeyboardNav';
@@ -130,8 +131,7 @@ function openFocusedCardInMattermost(): boolean | void {
   const card = active.closest('[data-post-id]') ?? active.closest('[data-card-id]');
   const href = card?.querySelector('[data-mm-open]')?.getAttribute('href');
   if (!href) return false;
-  if (href.startsWith('mattermost:')) window.location.assign(href);
-  else window.open(href, '_blank', 'noopener,noreferrer');
+  openMmLink(href);
 }
 
 export const SHORTCUTS: ShortcutDef[] = [

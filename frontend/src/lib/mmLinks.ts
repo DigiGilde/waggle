@@ -20,6 +20,13 @@ export function mmSchemeFor(preferDesktopApp: boolean): MmScheme {
   return preferDesktopApp ? 'mattermost' : 'https';
 }
 
+// Open a Mattermost link the way an `<a target="_blank" rel="noopener noreferrer">`
+// would: the desktop app through its own scheme, the web app in a new tab.
+export function openMmLink(href: string): void {
+  if (href.startsWith('mattermost:')) window.location.assign(href);
+  else window.open(href, '_blank', 'noopener,noreferrer');
+}
+
 // Convert an https permalink to the same URL under the requested scheme.
 // Returns null when the input is empty or not a valid URL.
 export function toMmUrl(

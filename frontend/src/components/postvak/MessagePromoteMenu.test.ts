@@ -66,6 +66,27 @@ describe('MessagePromoteMenu', () => {
     w.unmount();
   });
 
+  // The item's own link has no target, so a plain click would leave Waggle.
+  it('opens Mattermost in a new tab without an opener, and leaves a modified click alone', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const w = mount(MessagePromoteMenu, { props });
+    const item = w.find('[data-testid="message-open-mm"]').element;
+
+    const plain = new MouseEvent('click', { bubbles: true, cancelable: true });
+    item.dispatchEvent(plain);
+    expect(plain.defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledWith('https://mm.example.org/rijk/pl/p1', '_blank', 'noopener,noreferrer');
+
+    open.mockClear();
+    const withCtrl = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
+    item.dispatchEvent(withCtrl);
+    expect(withCtrl.defaultPrevented).toBe(false);
+    expect(open).not.toHaveBeenCalled();
+
+    open.mockRestore();
+    w.unmount();
+  });
+
   it('sends a stage with the task list and none with the reading list', async () => {
     const wrapper = mount(MessagePromoteMenu, { props });
 
