@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { Card, CardList } from '../../src/types/api';
 import { expect, test } from './fixtures/stack';
 import { ensureCardContentStub } from './fixtures/cardContent';
-import { login } from './fixtures/login';
+import { findCardIdBySourceId, login } from './fixtures/login';
 
 /**
  * axe-core check on every route, running axe's full default ruleset - WCAG 2.0/2.1
@@ -18,6 +18,8 @@ import { login } from './fixtures/login';
  *
  * axe is injected with addInitScript, not addScriptTag: the app's CSP is
  * script-src 'self' and blocks an injected inline <script> (see csp-strict.spec.ts).
+ *
+ * label-content-name-mismatch (WCAG 2.5.3) is experimental, so it is switched on by hand.
  */
 
 const ROUTES = [
@@ -114,6 +116,7 @@ async function axeViolations(page: Page): Promise<string[]> {
       exclude: ['[id^="nldd-tooltip-"]', 'nldd-radio-button-field'],
     }, {
       resultTypes: ['violations'],
+      rules: { 'label-content-name-mismatch': { enabled: true } },
     });
     return result.violations.map((v) => `${v.id} x${v.nodes.length}`);
   });
@@ -144,4 +147,128 @@ test('/notities with done and read cards is clean on axe-core\'s full ruleset', 
   await expect(page.locator('nldd-tag')).toHaveCount(2);
 
   expect(await axeViolations(page)).toEqual([]);
+});
+
+// The route scan runs on an empty account; this seeds what it never meets.
+test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page }) => {
+  await login(page);
+  const request = page.context().request;
+  const sourceId = `e2e-a11y-${process.pid}-${Date.now()}`;
+  const past = new Date(Date.now() - 60_000).toISOString();
+  const imported = await request.post('/api/me/import', {
+    data: {
+      mode: 'merge',
+      bundle: {
+        format_version: 1,
+        exported_at: new Date().toISOString(),
+        encrypted: false,
+        data: {
+          cards: [{
+            id: crypto.randomUUID(),
+            source: 'mattermost',
+            source_id: sourceId,
+            track: 'todo',
+            started_at: past,
+            completed_at: null,
+            position: 100,
+            bubble_up_at: null,
+            viewed_at: null,
+            source_data: {
+              post_id: `e2e-post-${sourceId}`,
+              channel_id: 'ch1',
+              channel_name: 'town-square',
+              permalink: 'https://mm.example.com/team1/pl/post1',
+              thread_root_id: null,
+            },
+            notes: '',
+            created_at: past,
+            updated_at: past,
+          }],
+          settings: { sync_interval_seconds: 300, theme: 'system', open_links_in_desktop_app: false },
+          outgoing_posts: [],
+        },
+      },
+    },
+  });
+  expect(imported.ok()).toBe(true);
+  const stub = await ensureCardContentStub(page);
+  stub.set(sourceId, {
+    message: 'Zie [het verslag](https://example.com/verslag) voor de details.',
+    author_display_name: 'Noor Bakker',
+    channel_display_name: 'Town Square',
+    team_name: 'team1',
+  });
+  const cardId = await findCardIdBySourceId(request, sourceId);
+  const scheduled = await request.post(`/api/cards/${cardId}/scheduled-posts`, {
+    data: {
+      content: 'Komt goed.',
+      scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      abort_on_thread_change: false,
+      mark_card_done_on_send: false,
+      file_refs: [],
+      sequence: 0,
+    },
+  });
+  expect(scheduled.ok()).toBe(true);
+
+  await page.route('**/api/accounts', (route) => route.fulfill({
+    json: {
+      accounts: [{
+        id: 'a1',
+        provider: 'mattermost',
+        label: 'Rijksoverheid',
+        base_url: 'https://mm.example.com',
+        connected: true,
+        status: 'ok',
+        status_detail: null,
+        username: 'sam',
+        last_verified_at: new Date().toISOString(),
+      }],
+    },
+  }));
+  const unreadRow = {
+    channel_type: 'O',
+    team_id: 't1',
+    team_name: 'rijk',
+    team_display_name: 'Digitale Overheid',
+    muted: false,
+    threads: [],
+    priority: 'top',
+    priority_source: 'default',
+    participant_ids: [],
+    last_activity_at: 1000,
+  };
+  await page.route('**/api/mm/unread?*', (route) => route.fulfill({
+    json: {
+      items: [
+        { ...unreadRow, channel_id: 'ch-1', display_name: 'algemeen', unread_count: 12, mention_count: 2 },
+        {
+          ...unreadRow,
+          channel_id: 'dm-1',
+          channel_type: 'D',
+          display_name: 'Noor Bakker',
+          team_display_name: '',
+          participant_ids: ['u1'],
+          unread_count: 3,
+          mention_count: 1,
+        },
+      ],
+    },
+  }));
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: /^algemeen, Digitale Overheid/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Noor Bakker/ })).toBeVisible();
+  expect(await axeViolations(page), 'route /').toEqual([]);
+
+  await page.goto('/nog-te-doen');
+  await expect(
+    page.locator(`[data-card-id="${cardId}"]`).getByRole('link', { name: 'het verslag' }),
+  ).toBeVisible();
+  expect(await axeViolations(page), 'route /nog-te-doen').toEqual([]);
+
+  await page.goto('/uitgaande-post');
+  await expect(page.getByRole('link', { name: 'het verslag' })).toBeVisible();
+  expect(await axeViolations(page), 'route /uitgaande-post').toEqual([]);
 });
