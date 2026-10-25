@@ -51,7 +51,8 @@ const props = defineProps<Props>();
 type WizardStep = 'select' | 'preview' | 'done';
 type ImportMode = 'merge' | 'replace';
 
-const REPLACE_CONFIRM_TEXT = 'VERVANG ALLES';
+const REPLACE_CONFIRM_TEXT = 'vervang alles';
+const REPLACE_CONFIRM_LABEL = `Typ "${REPLACE_CONFIRM_TEXT}" om te bevestigen.`;
 
 const step = ref<WizardStep>('select');
 const bundle = ref<Record<string, unknown> | null>(null);
@@ -64,6 +65,7 @@ const recoveryKeyError = ref<string | null>(null);
 const diff = ref<ImportResponse | null>(null);
 const applySettings = ref<string[]>([]);
 const replaceConfirm = ref('');
+const replaceConfirmed = computed(() => replaceConfirm.value.toLowerCase() === REPLACE_CONFIRM_TEXT);
 const result = ref<ImportResponse | null>(null);
 
 const recoveryKeyInputRef = ref<HTMLElement | null>(null);
@@ -181,7 +183,7 @@ async function onNextFromSelect() {
 
 async function onImport() {
   if (!bundle.value || pending.value) return;
-  if (effectiveMode.value === 'replace' && replaceConfirm.value !== REPLACE_CONFIRM_TEXT) return;
+  if (effectiveMode.value === 'replace' && !replaceConfirmed.value) return;
   pending.value = true;
   error.value = null;
   recoveryKeyError.value = null;
@@ -505,7 +507,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
 
           <nldd-form-field
             v-if="effectiveMode === 'replace' && !isEmpty"
-            :label="`Typ ${REPLACE_CONFIRM_TEXT} om te bevestigen.`"
+            :label="REPLACE_CONFIRM_LABEL"
           >
             <nldd-text-field
               id="replace-confirm-input"
@@ -533,7 +535,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
               :appearance="effectiveMode === 'replace' ? 'destructive' : 'primary'"
               text="Importeer"
               :loading="pending"
-              :disabled="effectiveMode === 'replace' && replaceConfirm !== REPLACE_CONFIRM_TEXT"
+              :disabled="effectiveMode === 'replace' && !replaceConfirmed"
               @click="onImport"
             />
           </nldd-button-group>

@@ -340,7 +340,7 @@ describe('ImportPanel', () => {
     expect(alert.text()).toMatch(/12.*items/i);
   });
 
-  it('replace step 2 keeps Importeer disabled until VERVANG ALLES typed', async () => {
+  it('replace step 2 keeps Importeer disabled until vervang alles is typed, in any case', async () => {
     vi.spyOn(meApi, 'importData').mockResolvedValue({
       dry_run: true, mode: 'replace',
       cards: { added: 1, skipped_existing: 0 },
@@ -383,8 +383,11 @@ describe('ImportPanel', () => {
     // dispatch a CustomEvent on the host so the @input handler reads
     // detail.value (matches the production binding).
     const confirmInput = wrapper.find('#replace-confirm-input');
+    expect(confirmInput.element.closest('nldd-form-field')!.getAttribute('label')).toBe(
+      'Typ "vervang alles" om te bevestigen.',
+    );
     confirmInput.element.dispatchEvent(
-      new CustomEvent('input', { detail: { value: 'VERVANG ALLES' }, bubbles: true }),
+      new CustomEvent('input', { detail: { value: 'Vervang Alles' }, bubbles: true }),
     );
     await wrapper.vm.$nextTick();
 

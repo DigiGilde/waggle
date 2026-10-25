@@ -1,11 +1,12 @@
 /**
  * Test 5: The "Importeer" button in replace-mode preview step is gated on the
- * exact text "VERVANG ALLES" being typed into the confirmation input.
+ * phrase "vervang alles" being typed into the confirmation input, in any case.
  *
  * Assertions:
+ * - The field's accessible name says what to type.
  * - Button starts disabled (aria-disabled="true" or :disabled).
- * - Typing "VERVANG" (partial) keeps it disabled.
- * - Completing to "VERVANG ALLES" enables it.
+ * - Typing "vervang" (partial) keeps it disabled.
+ * - Completing to "vervang alles" enables it, and so does any other case.
  * - Adding extra characters disables it again.
  */
 import { expect, test } from './fixtures/stack';
@@ -59,6 +60,7 @@ test('replace-confirm input gates the Importeer button with exact text match', a
     // directly, so target the inner input via the chained locator.
     const confirmInput = page.locator('#replace-confirm-input').locator('input');
     await expect(confirmInput).toBeVisible();
+    await expect(confirmInput).toHaveAccessibleName('Typ "vervang alles" om te bevestigen.');
 
     // The button uses NlddButton with disabled prop -> check native disabled attribute.
     const importBtn = page.getByRole('button', { name: /importeer/i });
@@ -67,20 +69,22 @@ test('replace-confirm input gates the Importeer button with exact text match', a
     // Initially disabled (empty field).
     await expect(importBtn).toBeDisabled();
 
-    // Partial: "VERVANG"
-    await confirmInput.fill('VERVANG');
+    // Partial: "vervang"
+    await confirmInput.fill('vervang');
     await expect(importBtn).toBeDisabled();
 
-    // Exact match: "VERVANG ALLES"
-    await confirmInput.fill('VERVANG ALLES');
-    await expect(importBtn).toBeEnabled();
+    // The phrase as shown, and in any other case.
+    for (const typed of ['vervang alles', 'VERVANG ALLES', 'Vervang Alles']) {
+      await confirmInput.fill(typed);
+      await expect(importBtn).toBeEnabled();
+    }
 
-    // Overshoot: "VERVANG ALLES " (trailing space) - must be disabled again.
-    await confirmInput.fill('VERVANG ALLES ');
+    // Overshoot: "vervang alles " (trailing space) - must be disabled again.
+    await confirmInput.fill('vervang alles ');
     await expect(importBtn).toBeDisabled();
 
     // Restore exact match to confirm the check is live.
-    await confirmInput.fill('VERVANG ALLES');
+    await confirmInput.fill('vervang alles');
     await expect(importBtn).toBeEnabled();
   } finally {
     await fs.unlink(tmpFile).catch(() => undefined);
