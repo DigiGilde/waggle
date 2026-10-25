@@ -395,10 +395,11 @@ jobs:
           retention-days: 7
 
   release-scripts:
-    # Guards the release scripts (scripts/release/, plus the two CI helpers in
-    # .forgejo/scripts/ the release uses) so a broken changelog-extractor or
-    # tag-validator is caught here, not on a tag push, and the changelog
-    # fragments a PR adds, so a misnamed one fails here.
+    # Guards the release scripts (scripts/release/) and the CI helpers in
+    # .forgejo/scripts/, so a broken changelog-extractor or tag-validator is
+    # caught here, not on a tag push, and a broken Renovate or nightly-scan
+    # helper here, not in someone else's PR or a silent cron run. Also the
+    # changelog fragments a PR adds, so a misnamed one fails here.
     # Full history and tags: changelog-frozen.sh compares every released
     # section against the file as it stood at that tag.
     runs-on: ubuntu-latest
@@ -407,6 +408,28 @@ jobs:
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      - name: Cache uv binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/uv-dist
+          key: uv-dist-${{ env.UV_SHA256 }}
+
+      # The runner host has no guaranteed python3; uv brings one.
+      - name: Install uv (pinned binary, sha256-verified)
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          dist="$HOME/.cache/uv-dist"
+          f="uv-x86_64-unknown-linux-gnu.tar.gz"
+          mkdir -p "$dist"
+          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          echo "${UV_SHA256}  $dist/$f" | sha256sum -c -
+          tar xzf "$dist/$f" -C "$tmp"
+          mkdir -p "$HOME/.local/bin"
+          install -m755 "$tmp/uv-x86_64-unknown-linux-gnu/uv" "$tmp/uv-x86_64-unknown-linux-gnu/uvx" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          rm -rf "$tmp"
 
       - name: Check changelog fragments
         env:
@@ -419,3 +442,10 @@ jobs:
 
       - name: Run release-script tests
         run: bash scripts/release/test-release-scripts.sh
+
+      - name: Run refresh-release-sha tests
+        run: bash .forgejo/scripts/test-refresh-release-sha.sh
+
+      # 3.15: the Python the nightly scan runs report_scan_failure.py with.
+      - name: Run report_scan_failure tests
+        run: uv run --no-project --python 3.15 python -m unittest discover -s .forgejo/scripts -p 'test_*.py' -v

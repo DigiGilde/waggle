@@ -99,10 +99,56 @@ done
 
 P=.forgejo/scripts/assert-public-image.sh
 
-# Offline assertions only; the happy path needs ghcr.io and would be flaky here.
 check "public-image fails on no args"       fail bash "$P"
 check "public-image rejects a non-ghcr ref" fail bash "$P" code.overheid.nl/o/r/waggle-backend:1.0
 check "public-image rejects a ref w/o tag"  fail bash "$P" ghcr.io/owner/waggle-backend
+
+# The pull check against a fake curl standing in for ghcr.io: an anonymous
+# token per repository, and a 200 on the manifest only for a ref listed in
+# PUBLIC_REFS, asked with that token and the OCI index Accept header.
+# TOKEN_DOWN makes the token endpoint fail like `curl -f`.
+tmp="$(mktemp -d)"
+cat > "$tmp/curl" <<'EOF'
+#!/usr/bin/env bash
+url="${*: -1}" auth="" accept=""
+while (( $# )); do
+  case "$1" in
+    -H) case "$2" in
+          Authorization:*) auth="$2" ;;
+          Accept:*) accept="$2" ;;
+        esac; shift ;;
+  esac
+  shift
+done
+case "$url" in
+  https://ghcr.io/token\?*)
+    [[ -z "${TOKEN_DOWN:-}" ]] || exit 22
+    scope="${url#*scope=repository:}"
+    printf '{"token":"anon-%s"}' "${scope%:pull}" ;;
+  https://ghcr.io/v2/*/manifests/*)
+    path="${url#https://ghcr.io/v2/}"; name="${path%/manifests/*}"; tag="${path##*/}"
+    if [[ "$auth" != "Authorization: Bearer anon-$name" ]]; then printf 401
+    elif [[ "$accept" != *application/vnd.oci.image.index.v1+json* ]]; then printf 404
+    elif [[ " ${PUBLIC_REFS:-} " == *" $name:$tag "* ]]; then printf 200
+    else printf 401; fi ;;
+  *) exit 6 ;;
+esac
+EOF
+chmod +x "$tmp/curl"
+pub() { PATH="$tmp:$PATH" PUBLIC_REFS="o/waggle-backend:1.0 o/waggle-frontend:1.0" bash "$P" "$@"; }
+check "public-image passes a public ref" pass pub ghcr.io/o/waggle-backend:1.0
+check "public-image passes when every ref is public" \
+  pass pub ghcr.io/o/waggle-backend:1.0 ghcr.io/o/waggle-frontend:1.0
+check "public-image fails a private ref" fail pub ghcr.io/o/private:1.0
+check "public-image fails a tag that is not public" fail pub ghcr.io/o/waggle-backend:2.0
+check "public-image fails when one of several refs is private" \
+  fail pub ghcr.io/o/waggle-backend:1.0 ghcr.io/o/private:1.0
+check "public-image still checks the refs after a private one" \
+  pass bash -c "PATH='$tmp':\"\$PATH\" PUBLIC_REFS=o/waggle-frontend:1.0 bash '$P' \
+    ghcr.io/o/private:1.0 ghcr.io/o/waggle-frontend:1.0 2>/dev/null | grep -q '^ok   - ghcr.io/o/waggle-frontend:1.0'"
+check "public-image fails when the token endpoint is down" \
+  fail env TOKEN_DOWN=1 PATH="$tmp:$PATH" PUBLIC_REFS="o/waggle-backend:1.0" bash "$P" ghcr.io/o/waggle-backend:1.0
+rm -rf "$tmp"
 
 # assert-newest-calver-tag.sh: tested in a throwaway repo with fabricated tags, so
 # it doesn't depend on the CI checkout fetching tags. Newest of {v2026.1.5,
