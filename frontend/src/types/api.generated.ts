@@ -1413,9 +1413,10 @@ export interface paths {
          *     priority seeded from the Mattermost sidebar plus where that came from, and
          *     the ids of the threads inside it that still have unread replies. Its count
          *     is the channel's own unread plus those threads', because the reader sees one
-         *     stream. A muted channel keeps only its mentions, which is what Mattermost
-         *     itself shows. `threads` is empty when Collapsed Reply Threads is off for
-         *     this user - with it off, replies are already inside the channel counts.
+         *     stream. A muted channel counts in full, unlike in Mattermost, and seeds
+         *     Meelezen; a channel the user hid gets a row only for a mention. `threads`
+         *     is empty when Collapsed Reply Threads is off for this user - with it off,
+         *     replies are already inside the channel counts.
          *
          *     Nothing here moves a read cursor. 401 when the linked token no longer works,
          *     404 when the account is not yours, 502 when Mattermost cannot be reached.
@@ -1666,10 +1667,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Mm Unread List Triage
+         * @description Your channel overrides on one server, named, optionally of one priority.
+         *
+         *     This is how a hidden channel is found again: it has no row on either page.
+         *     A rule for a channel you have left, or one that was archived, comes back
+         *     with `display_name` null - it can still be cleared.
+         *
+         *     401 when the linked token no longer works, 404 when the account is not
+         *     yours, 502 when Mattermost cannot be reached.
+         *
+         *     Rate limit: 60/minute.
+         */
+        get: operations["mm_unread_list_triage_api_mm_unread_triage_get"];
         /**
          * Mm Unread Set Triage
-         * @description Put a channel in the Postvak or in Meelezen yourself.
+         * @description Put a channel in the Postvak or in Meelezen yourself, or hide it.
          *
          *     The Postvak seeds that split from your Mattermost sidebar; this is how you
          *     disagree with it. The rule outranks the seed from here on, so reorganising
@@ -3554,10 +3568,30 @@ export interface components {
             saved_post_id: string;
         };
         /**
+         * TriageChannelRule
+         * @description A channel override, named so a list of them can be read.
+         */
+        TriageChannelRule: {
+            /** Channel Id */
+            channel_id: string;
+            /** Channel Type */
+            channel_type: string | null;
+            /** Display Name */
+            display_name: string | null;
+            priority: components["schemas"]["TriagePriority"];
+            /** Team Display Name */
+            team_display_name: string | null;
+        };
+        /** TriageChannelRuleList */
+        TriageChannelRuleList: {
+            /** Items */
+            items: components["schemas"]["TriageChannelRule"][];
+        };
+        /**
          * TriagePriority
          * @enum {string}
          */
-        TriagePriority: "top" | "feed";
+        TriagePriority: "top" | "feed" | "hidden";
         /** TriageRuleCleared */
         TriageRuleCleared: {
             /** Cleared */
@@ -3654,12 +3688,12 @@ export interface components {
              * Priority
              * @enum {string}
              */
-            priority: "top" | "feed";
+            priority: "top" | "feed" | "hidden";
             /**
              * Priority Source
              * @enum {string}
              */
-            priority_source: "channel_rule" | "team_rule" | "sidebar" | "default";
+            priority_source: "channel_rule" | "team_rule" | "muted" | "sidebar" | "default";
             /** Team Display Name */
             team_display_name?: string | null;
             /** Team Id */
@@ -3812,6 +3846,8 @@ export type ThreadReactor = components['schemas']['ThreadReactor'];
 export type ThreadReadRequest = components['schemas']['ThreadReadRequest'];
 export type ThreadReadResponse = components['schemas']['ThreadReadResponse'];
 export type ThreadResponse = components['schemas']['ThreadResponse'];
+export type TriageChannelRule = components['schemas']['TriageChannelRule'];
+export type TriageChannelRuleList = components['schemas']['TriageChannelRuleList'];
 export type TriagePriority = components['schemas']['TriagePriority'];
 export type TriageRuleCleared = components['schemas']['TriageRuleCleared'];
 export type TriageRuleRead = components['schemas']['TriageRuleRead'];
@@ -6247,6 +6283,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadReadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_unread_list_triage_api_mm_unread_triage_get: {
+        parameters: {
+            query: {
+                account_id: string;
+                priority?: components["schemas"]["TriagePriority"] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TriageChannelRuleList"];
                 };
             };
             /** @description Validation Error */

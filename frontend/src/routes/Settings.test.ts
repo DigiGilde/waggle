@@ -25,6 +25,7 @@ vi.mock('../api/hooks', () => ({
 vi.mock('../components/settings/AccountPanel.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/settings/AccountDeletePanel.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/settings/ExportPanel.vue', () => ({ default: { template: '<div />' } }));
+vi.mock('../components/settings/HiddenChannelsPanel.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/settings/ImportPanel.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/topnav/TopNav.vue', () => ({ default: { template: '<nav />' } }));
 

@@ -22,6 +22,7 @@ class TriageScope(StrEnum):
 class TriagePriority(StrEnum):
     TOP = "top"
     FEED = "feed"
+    HIDDEN = "hidden"
 
 
 class TriageRule(Base):

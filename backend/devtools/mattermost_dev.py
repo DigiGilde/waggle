@@ -624,9 +624,9 @@ _CHANNELS = [
 # last_viewed_at_ms, muted). The current-user's channel_member row, before any
 # write endpoint touches it. A count below the channel's own total_msg_count*
 # is what makes unread_service see something unread; equal counts mean read.
-# Aankondigingen is muted with a real total/count gap *and* a mention: that is
-# unread_service.mention_count's whole point (mute zeroes unread, never
-# mentions) and the only way the preview can show it.
+# Aankondigingen is muted with a real total/count gap *and* a mention, so it
+# shows on both pages; Backend is muted without one, so it shows in Meelezen
+# only.
 _INITIAL_MEMBERSHIPS: dict[str, MMChannelMembership] = {
     TIMELINE_CHANNEL_ID: MMChannelMembership(
         channel_id=TIMELINE_CHANNEL_ID,
@@ -698,7 +698,7 @@ _INITIAL_MEMBERSHIPS: dict[str, MMChannelMembership] = {
         mention_count=0,
         mention_count_root=0,
         last_viewed_at_ms=_TIMELINE_BASE_MS,
-        muted=False,
+        muted=True,
     ),
     _mmid("devincidenten"): MMChannelMembership(
         channel_id=_mmid("devincidenten"),

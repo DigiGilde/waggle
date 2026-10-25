@@ -156,12 +156,13 @@ def test_unread_count_crt_off_uses_non_root_counts() -> None:
     assert unread_count(channel, member, crt=False) == 6
 
 
-def test_unread_count_muted_is_always_zero() -> None:
-    channel = _channel(total_msg_count_root=10, total_msg_count=10)
-    member = _member(msg_count_root=0, msg_count=0, muted=True)
+def test_unread_count_muted_counts_like_any_other_channel() -> None:
+    """Mattermost zeroes it; Waggle needs the number to give the channel a row."""
+    channel = _channel(total_msg_count_root=10, total_msg_count=12)
+    member = _member(msg_count_root=4, msg_count=4, muted=True)
 
-    assert unread_count(channel, member, crt=True) == 0
-    assert unread_count(channel, member, crt=False) == 0
+    assert unread_count(channel, member, crt=True) == 6
+    assert unread_count(channel, member, crt=False) == 8
 
 
 def test_unread_count_clamps_negative_to_zero() -> None:
@@ -217,15 +218,20 @@ def test_seed_priority_puts_every_category_in_the_postvak() -> None:
     """The split is the user's to make with a triage rule; the sidebar only
     keeps muted channels out of the way."""
     for kind in ("favorites", "custom", "direct_messages", "channels", "something_new"):
-        assert seed_priority([_category(type=kind)], "c1") == "top", kind
+        assert seed_priority([_category(type=kind)], "c1", muted=False) == "top", kind
 
 
 def test_seed_priority_muted_category_is_feed_whatever_its_type() -> None:
     cats = [_category(type="favorites", muted=True)]
-    assert seed_priority(cats, "c1") == "feed"
+    assert seed_priority(cats, "c1", muted=False) == "feed"
 
 
 def test_seed_priority_uncategorised_channel_is_top() -> None:
     """No category at all is still a channel you are in."""
-    assert seed_priority([], "c1") == "top"
-    assert seed_priority([_category(channel_ids=("other",))], "c1") == "top"
+    assert seed_priority([], "c1", muted=False) == "top"
+    assert seed_priority([_category(channel_ids=("other",))], "c1", muted=False) == "top"
+
+
+def test_seed_priority_muted_channel_is_feed_in_any_category() -> None:
+    assert seed_priority([_category()], "c1", muted=True) == "feed"
+    assert seed_priority([], "c1", muted=True) == "feed"

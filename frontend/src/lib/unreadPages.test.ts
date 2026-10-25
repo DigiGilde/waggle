@@ -76,6 +76,18 @@ describe('splitUnreadByPage', () => {
     expect(meelezen).toEqual([]);
   });
 
+  it('shows a hidden row with a mention on the Postvak only', () => {
+    const rows = [
+      makeRow({ channel_id: 'a', priority: 'hidden', mention_count: 1 }),
+      makeRow({ channel_id: 'b', priority: 'hidden', mention_count: 0 }),
+    ];
+
+    const { postvak, meelezen } = splitUnreadByPage(rows);
+
+    expect(postvak.map((r) => r.channel_id)).toEqual(['a']);
+    expect(meelezen).toEqual([]);
+  });
+
   it('returns empty pages for an empty list', () => {
     expect(splitUnreadByPage([])).toEqual({ postvak: [], meelezen: [] });
   });

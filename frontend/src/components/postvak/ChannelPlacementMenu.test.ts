@@ -118,6 +118,26 @@ describe('ChannelPlacementMenu', () => {
     expect(overruled.text()).toContain('Je hebt dit kanaal zelf geplaatst.');
   });
 
+  it('says a muted channel sits in Meelezen because of the mute', () => {
+    const muted = mount(ChannelPlacementMenu, {
+      props: { row: makeRow({ priority: 'feed', priority_source: 'muted', muted: true }) },
+    });
+    expect(muted.find('p[slot="footer"]').text()).toContain('in Mattermost hebt gedempt');
+  });
+
+  it('hides a channel and says where to find it again', async () => {
+    const wrapper = mount(ChannelPlacementMenu, { props: { row: makeRow({ priority: 'feed' }) } });
+    expect(wrapper.find('nldd-menu-group nldd-menu-item[value="hidden"]').attributes('text')).toBe('Verborgen kanalen');
+
+    select(wrapper, 'hidden');
+    await flushPromises();
+
+    expect(setTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1', priority: 'hidden' });
+    const { message } = showStatusNotification.mock.calls[0][0];
+    expect(message).toContain('algemeen staat nu bij Verborgen kanalen in Instellingen.');
+    expect(message).toContain('Instellingen');
+  });
+
   it('picking the other placement calls the set mutation and says where it went', async () => {
     const wrapper = mount(ChannelPlacementMenu, { props: { row: makeRow({ priority: 'top' }) } });
     select(wrapper, 'feed');

@@ -6,6 +6,7 @@ import { usePutSettings, useSettings } from '../api/hooks';
 import AccountDeletePanel from '../components/settings/AccountDeletePanel.vue';
 import AccountPanel from '../components/settings/AccountPanel.vue';
 import ExportPanel from '../components/settings/ExportPanel.vue';
+import HiddenChannelsPanel from '../components/settings/HiddenChannelsPanel.vue';
 import ImportPanel from '../components/settings/ImportPanel.vue';
 import PageShell from '../components/PageShell.vue';
 import PreferencesPanel from '../components/settings/PreferencesPanel.vue';
@@ -100,6 +101,20 @@ const opruimen = useSettingsSaver();
         </nldd-card>
       </nldd-simple-section>
 
+      <nldd-simple-section
+        :class="$style.section"
+        aria-labelledby="sec-hidden"
+      >
+        <nldd-title
+          slot="header"
+          :size="4"
+        >
+          <h2 id="sec-hidden">Verborgen kanalen</h2>
+        </nldd-title>
+        <nldd-card>
+          <HiddenChannelsPanel />
+        </nldd-card>
+      </nldd-simple-section>
       <nldd-simple-section
         :class="$style.section"
         aria-labelledby="sec-data"

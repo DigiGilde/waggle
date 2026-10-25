@@ -37,11 +37,9 @@ async def resolve_crt_enabled(client: MattermostClient, mm_user_id: str) -> bool
 
 
 def unread_count(channel: MMChannelBrief, member: MMChannelMembership, *, crt: bool) -> int:
-    """Matches App.GetChannelUnread. A muted member always reads as zero -
-    the server zeroes the count before returning it, and mentions are the
-    separate channel that survives a mute (see mention_count)."""
-    if member.muted:
-        return 0
+    """App.GetChannelUnread without its mute: the server zeroes a muted
+    channel, which would leave it no row anywhere, while Meelezen is exactly
+    where a muted channel belongs."""
     if crt:
         raw = channel.total_msg_count_root - member.msg_count_root
     else:
@@ -57,12 +55,16 @@ def mention_count(member: MMChannelMembership, *, crt: bool) -> int:
     return member.mention_count_root if crt else member.mention_count
 
 
-def seed_priority(categories: list[MMSidebarCategory], channel_id: str) -> Literal["top", "feed"]:
+def seed_priority(
+    categories: list[MMSidebarCategory], channel_id: str, *, muted: bool
+) -> Literal["top", "feed"]:
     """Where a channel lands when the user has not said otherwise: the Postvak,
-    unless its sidebar category is muted. The category type decides nothing -
+    unless the channel or its sidebar category is muted. The category type decides nothing -
     a channel sorted into "Kanalen" is still one you are in, and hiding it
     behind a second page made the split depend on a sidebar few people arrange.
     A channel in no category at all lands in the Postvak for the same reason."""
+    if muted:
+        return "feed"
     for category in categories:
         if channel_id in category.channel_ids:
             return "feed" if category.muted else "top"

@@ -56,12 +56,14 @@ class UnreadRow(BaseModel):
     auto_follow_threads: bool = False
     # The threads inside this channel that carry unread replies, newest first.
     threads: list[UnreadThread] = []
-    priority: Literal["top", "feed"]
+    # `hidden` only reaches the client on a row with a mention: a hidden
+    # channel without one gets no row at all.
+    priority: Literal["top", "feed", "hidden"]
     # Where the priority came from: the user's own override on this channel or
-    # on its team, the MM sidebar, or the fallback for a channel that sits in
+    # on its team, a mute in MM, the MM sidebar, or the fallback for a channel that sits in
     # no category at all. The row says so, because an overridden row does not
     # follow a reorganised sidebar and has to be able to explain that.
-    priority_source: Literal["channel_rule", "team_rule", "sidebar", "default"]
+    priority_source: Literal["channel_rule", "team_rule", "muted", "sidebar", "default"]
     # ms epoch of the newest activity, for ordering.
     last_activity_at: int
 
@@ -138,6 +140,21 @@ class TriageRuleRead(BaseModel):
     scope: TriageScope
     scope_id: str
     priority: TriagePriority
+
+
+class TriageChannelRule(BaseModel):
+    """A channel override, named so a list of them can be read."""
+
+    channel_id: str
+    priority: TriagePriority
+    # None when the channel is gone from your channel list: left or archived.
+    display_name: str | None
+    channel_type: str | None
+    team_display_name: str | None
+
+
+class TriageChannelRuleList(BaseModel):
+    items: list[TriageChannelRule]
 
 
 class TriageRuleCleared(BaseModel):

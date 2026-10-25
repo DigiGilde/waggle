@@ -8,11 +8,22 @@ itself.
 
 from __future__ import annotations
 
+import uuid
+from dataclasses import replace
+
 import pytest
 
 from waggle.models.triage_rule import TriagePriority, TriageScope
 
-from .test_mm_unread_api import C_NOMEMBER, C_OPEN, TEAM, FakeMM, _seed_account
+from .test_mm_unread_api import (
+    C_GROUP,
+    C_NOMEMBER,
+    C_OPEN,
+    C_ORPHAN,
+    TEAM,
+    FakeMM,
+    _seed_account,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -281,6 +292,100 @@ async def test_the_rule_goes_with_the_account_it_belongs_to(logged_in_client, se
     assert remaining == 0
 
 
-def test_the_enums_carry_exactly_the_two_values_the_spec_names():
+def test_the_enums_carry_exactly_the_values_the_spec_names():
     assert [s.value for s in TriageScope] == ["team", "channel"]
-    assert [p.value for p in TriagePriority] == ["top", "feed"]
+    assert [p.value for p in TriagePriority] == ["top", "feed", "hidden"]
+
+
+async def _put(client, account_id, channel_id: str, priority: str) -> None:
+    r = await client.put(
+        "/api/mm/unread/triage",
+        json={
+            "account_id": str(account_id),
+            "scope": "channel",
+            "scope_id": channel_id,
+            "priority": priority,
+        },
+    )
+    assert r.status_code == 200, r.text
+
+
+async def test_a_rule_outranks_a_mute(logged_in_client, session, user_id, mm):
+    acct = await _seed_account(session, user_id)
+    mm.memberships = [replace(m, muted=True) for m in mm.memberships]
+
+    assert (await _rows(logged_in_client, acct.id))[C_OPEN]["priority_source"] == "muted"
+
+    await _put(logged_in_client, acct.id, C_OPEN, "top")
+
+    row = (await _rows(logged_in_client, acct.id))[C_OPEN]
+    assert row["priority"] == "top"
+    assert row["priority_source"] == "channel_rule"
+
+
+async def test_a_hidden_channel_without_a_mention_gets_no_row(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    await _put(logged_in_client, acct.id, C_GROUP, "hidden")
+    mm.calls.clear()
+
+    rows = await _rows(logged_in_client, acct.id)
+
+    assert C_GROUP not in rows
+    # Not named either: nobody sees the row the name would go on.
+    assert not any(C_GROUP in repr(call) for call in mm.calls)
+
+
+async def test_a_hidden_channel_keeps_its_row_for_a_mention(logged_in_client, session, user_id, mm):
+    acct = await _seed_account(session, user_id)
+    await _put(logged_in_client, acct.id, C_OPEN, "hidden")
+
+    row = (await _rows(logged_in_client, acct.id))[C_OPEN]
+
+    assert row["priority"] == "hidden"
+    assert row["mention_count"] > 0
+
+
+async def test_listing_rules_names_the_channels_and_filters_by_priority(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    await _put(logged_in_client, acct.id, C_OPEN, "hidden")
+    await _put(logged_in_client, acct.id, C_GROUP, "feed")
+    # A membership without a channel row: left, or archived.
+    await _put(logged_in_client, acct.id, C_ORPHAN, "hidden")
+
+    r = await logged_in_client.get(f"/api/mm/unread/triage?account_id={acct.id}&priority=hidden")
+
+    assert r.status_code == 200, r.text
+    items = {i["channel_id"]: i for i in r.json()["items"]}
+    assert set(items) == {C_OPEN, C_ORPHAN}
+    assert items[C_OPEN] == {
+        "channel_id": C_OPEN,
+        "priority": "hidden",
+        "display_name": "ontwikkeling",
+        "channel_type": "O",
+        "team_display_name": "Rijksoverheid",
+    }
+    assert items[C_ORPHAN]["display_name"] is None
+    assert items[C_ORPHAN]["team_display_name"] is None
+
+    r = await logged_in_client.get(f"/api/mm/unread/triage?account_id={acct.id}")
+    assert {i["channel_id"] for i in r.json()["items"]} == {C_OPEN, C_GROUP, C_ORPHAN}
+
+
+async def test_listing_no_rules_asks_mattermost_nothing(logged_in_client, session, user_id, mm):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(f"/api/mm/unread/triage?account_id={acct.id}&priority=hidden")
+
+    assert r.status_code == 200, r.text
+    assert r.json() == {"items": []}
+    assert mm.calls == []
+
+
+async def test_listing_rules_rejects_a_foreign_account(logged_in_client, session, user_id, mm):
+    r = await logged_in_client.get(f"/api/mm/unread/triage?account_id={uuid.uuid4()}")
+
+    assert r.status_code == 404

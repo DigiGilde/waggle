@@ -45,6 +45,8 @@ from ..schemas.unread import (
     ThreadFollowResponse,
     ThreadPostsResponse,
     ThreadReadResponse,
+    TriageChannelRule,
+    TriageChannelRuleList,
     TriageRuleCleared,
     TriageRuleRead,
     UnreadList,
@@ -204,8 +206,10 @@ async def _thread_legs(
 
 
 def _priority_source(
-    categories: list[MMSidebarCategory], channel_id: str
-) -> Literal["sidebar", "default"]:
+    categories: list[MMSidebarCategory], channel_id: str, *, muted: bool
+) -> Literal["muted", "sidebar", "default"]:
+    if muted:
+        return "muted"
     return "sidebar" if any(channel_id in c.channel_ids for c in categories) else "default"
 
 
@@ -220,15 +224,8 @@ class _ThreadRollup:
     last_activity_at: int
 
 
-def _threads_by_channel(
-    threads: list[MMThreadSummary], muted: dict[str, bool]
-) -> dict[str, list[_ThreadRollup]]:
-    """The unread threads of every channel, newest reply first.
-
-    A muted channel keeps only its mentions here too: the server zeroes a muted
-    channel's message count and the thread list does not, so counting replies
-    would put a number on the row that Mattermost itself never shows.
-    """
+def _threads_by_channel(threads: list[MMThreadSummary]) -> dict[str, list[_ThreadRollup]]:
+    """The unread threads of every channel, newest reply first."""
     out: dict[str, list[_ThreadRollup]] = {}
     for t in threads:
         if not (t.unread_replies or t.unread_mentions):
@@ -236,7 +233,7 @@ def _threads_by_channel(
         out.setdefault(t.channel_id, []).append(
             _ThreadRollup(
                 id=t.id,
-                unread_count=0 if muted.get(t.channel_id, False) else t.unread_replies,
+                unread_count=t.unread_replies,
                 mention_count=t.unread_mentions,
                 last_activity_at=t.last_reply_at_ms,
             )
@@ -274,9 +271,10 @@ async def mm_unread(
     priority seeded from the Mattermost sidebar plus where that came from, and
     the ids of the threads inside it that still have unread replies. Its count
     is the channel's own unread plus those threads', because the reader sees one
-    stream. A muted channel keeps only its mentions, which is what Mattermost
-    itself shows. `threads` is empty when Collapsed Reply Threads is off for
-    this user - with it off, replies are already inside the channel counts.
+    stream. A muted channel counts in full, unlike in Mattermost, and seeds
+    Meelezen; a channel the user hid gets a row only for a mention. `threads`
+    is empty when Collapsed Reply Threads is off for this user - with it off,
+    replies are already inside the channel counts.
 
     Nothing here moves a read cursor. 401 when the linked token no longer works,
     404 when the account is not yours, 502 when Mattermost cannot be reached.
@@ -300,14 +298,31 @@ async def mm_unread(
                 continue
             live.append((c, member))
 
-        counts = {c.id: (unread_count(c, m, crt=crt), mention_count(m, crt=crt)) for c, m in live}
-        muted = {c.id: m.muted for c, m in live}
-        by_channel = _threads_by_channel(threads, muted) if crt else {}
+        by_channel = _threads_by_channel(threads) if crt else {}
 
-        active = {cid for cid, (u, n) in counts.items() if u or n} | set(by_channel)
+        shown: list[
+            tuple[MMChannelBrief, MMChannelMembership, int, int, triage_service.Effective]
+        ] = []
+        for c, member in live:
+            rows_threads = by_channel.get(c.id, [])
+            unread = unread_count(c, member, crt=crt) + sum(t.unread_count for t in rows_threads)
+            mentions = mention_count(member, crt=crt) + sum(t.mention_count for t in rows_threads)
+            if not (unread or mentions):
+                continue
+            effective = triage_service.resolve(
+                rules,
+                channel_id=c.id,
+                team_id=c.team_id or None,
+                seed=seed_priority(categories, c.id, muted=member.muted),
+                seed_source=_priority_source(categories, c.id, muted=member.muted),
+            )
+            if effective.priority == TriagePriority.HIDDEN and not mentions:
+                continue
+            shown.append((c, member, unread, mentions, effective))
+
         labels, participants = await _labels(
             client,
-            [c for c, _ in live if c.id in active],
+            [c for c, *_ in shown],
             my_id,
             user_id=user.id,
             account_id=account_id,
@@ -318,20 +333,8 @@ async def mm_unread(
         team_slugs = {t.id: t.name for t in context.teams}
 
         rows: list[UnreadRow] = []
-        for c, member in live:
-            unread, mentions = counts[c.id]
+        for c, member, unread, mentions, effective in shown:
             rows_threads = by_channel.get(c.id, [])
-            unread += sum(t.unread_count for t in rows_threads)
-            mentions += sum(t.mention_count for t in rows_threads)
-            if not (unread or mentions):
-                continue
-            effective = triage_service.resolve(
-                rules,
-                channel_id=c.id,
-                team_id=c.team_id or None,
-                seed=seed_priority(categories, c.id),
-                seed_source=_priority_source(categories, c.id),
-            )
             rows.append(
                 UnreadRow(
                     channel_id=c.id,
@@ -358,6 +361,57 @@ async def mm_unread(
     return UnreadList(items=rows)
 
 
+@router.get("/unread/triage", response_model=TriageChannelRuleList, responses=RATE_LIMITED)
+@limiter.limit("60/minute")
+async def mm_unread_list_triage(
+    request: Request,
+    account_id: uuid.UUID,
+    session: Annotated[AsyncSession, Depends(db_session)],
+    user: Annotated[User, Depends(require_user)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+    priority: TriagePriority | None = None,
+) -> TriageChannelRuleList:
+    """Your channel overrides on one server, named, optionally of one priority.
+
+    This is how a hidden channel is found again: it has no row on either page.
+    A rule for a channel you have left, or one that was archived, comes back
+    with `display_name` null - it can still be cleared.
+
+    401 when the linked token no longer works, 404 when the account is not
+    yours, 502 when Mattermost cannot be reached.
+
+    Rate limit: 60/minute."""
+    client = await get_mm_client_for_card(session, settings, user.id, account_id)
+    rules = [
+        r
+        for r in await triage_service.list_rules(session, user.id, account_id)
+        if r.scope == TriageScope.CHANNEL and (priority is None or r.priority == priority)
+    ]
+    if not rules:
+        return TriageChannelRuleList(items=[])
+    async with map_mm_errors():
+        my_id = await my_mm_id(client)
+        wanted = {r.scope_id for r in rules}
+        channels = [c for c in await _channels(client) if c.id in wanted and c.delete_at == 0]
+        labels, _ = await _labels(client, channels, my_id, user_id=user.id, account_id=account_id)
+        context = await get_postvak_context(client, user.id, account_id, my_id=my_id)
+    teams = {t.id: t.display_name for t in context.teams}
+    by_id = {c.id: c for c in channels}
+    items: list[TriageChannelRule] = []
+    for r in rules:
+        c = by_id.get(r.scope_id)
+        items.append(
+            TriageChannelRule(
+                channel_id=r.scope_id,
+                priority=r.priority,
+                display_name=labels.get(r.scope_id) or None,
+                channel_type=c.type if c else None,
+                team_display_name=(teams.get(c.team_id) if c else None) or None,
+            )
+        )
+    return TriageChannelRuleList(items=items)
+
+
 @router.put("/unread/triage", response_model=TriageRuleRead, responses=RATE_LIMITED)
 @limiter.limit("60/minute")
 async def mm_unread_set_triage(
@@ -367,7 +421,7 @@ async def mm_unread_set_triage(
     user: Annotated[User, Depends(require_user)],
     settings: Annotated[Settings, Depends(settings_dep)],
 ) -> TriageRuleRead:
-    """Put a channel in the Postvak or in Meelezen yourself.
+    """Put a channel in the Postvak or in Meelezen yourself, or hide it.
 
     The Postvak seeds that split from your Mattermost sidebar; this is how you
     disagree with it. The rule outranks the seed from here on, so reorganising
@@ -478,8 +532,6 @@ async def mm_unread_channel_posts(
         messages: list[dict[str, Any]] = []
         users: dict[str, dict[str, Any]] = {}
         has_earlier = False
-        # A muted channel counts zero unread but keeps its mentions, and the row
-        # the listing gives it has to open on the message that holds them.
         if unread or mention_count(member, crt=crt):
             page = await client.get_unread_posts(
                 my_id,

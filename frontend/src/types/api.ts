@@ -55,6 +55,8 @@ export type {
   ThreadPostsResponse,
   ThreadReadResponse,
   ThreadResponse,
+  TriageChannelRule,
+  TriageChannelRuleList,
   TriagePriority,
   TriageRuleCleared,
   TriageRuleRead,

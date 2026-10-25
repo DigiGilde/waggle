@@ -1,5 +1,5 @@
 <!--
-  Where a channel lives: the Postvak or Meelezen. Meant for an nldd-icon-button's
+  Where a channel lives: the Postvak, Meelezen, or nowhere. Meant for an nldd-icon-button's
   `popup` slot on the row header. Also Mattermost's own "follow every new
   thread" setting for the channel: a thread you do not follow never makes a row
   unread, so for a channel where the replies matter this is what brings them in.
@@ -22,6 +22,7 @@ import {
   useSetTriage,
   type PostvakRowData,
 } from '../../api/unread';
+import type { TriagePriority } from '../../types/api';
 import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
 import { menuItemValue } from '../../lib/nlddMenu';
 import { showStatusNotification } from '../../lib/statusNotification';
@@ -33,15 +34,24 @@ const setTriage = useSetTriage();
 const clearTriage = useClearTriage();
 const setAutoFollow = useSetAutoFollowThreads();
 
-const PLACEMENT_OPTIONS: { value: 'top' | 'feed'; label: string }[] = [
+const PLACEMENT_OPTIONS: { value: TriagePriority; label: string }[] = [
   { value: 'top', label: 'Postvak' },
   { value: 'feed', label: 'Meelezen' },
+  { value: 'hidden', label: 'Verborgen kanalen' },
 ];
+
+const MOVED_TO: Record<TriagePriority, string> = {
+  top: 'staat nu op het Postvak.',
+  feed: 'staat nu in Meelezen.',
+  hidden:
+    'staat nu bij Verborgen kanalen in Instellingen. Berichten waarin je bij naam wordt genoemd, zie je nog wel op je Postvak.',
+};
 
 const name = computed(() => props.row.display_name || 'Dit kanaal');
 /** Only an override can be cleared: a sidebar-derived or default placement has
  *  nothing of the user's in it. */
 const hasOverride = computed(() => props.row.priority_source === 'channel_rule');
+const seededByMute = computed(() => props.row.priority_source === 'muted');
 
 function vars() {
   return { accountId: props.row.accountId, channelId: props.row.channel_id };
@@ -54,14 +64,14 @@ function fail(what: string): void {
 /** Put the row back exactly as it stood: an override goes back as an override,
  *  a sidebar-derived placement back to the sidebar. Snapshotted before the
  *  move - undo runs seconds later, against a row the mutation has refreshed. */
-function restore(before: { priority: 'top' | 'feed'; override: boolean }): void {
+function restore(before: { priority: TriagePriority; override: boolean }): void {
   const back = before.override
     ? setTriage.mutateAsync({ ...vars(), priority: before.priority })
     : clearTriage.mutateAsync(vars());
   void back.catch(() => fail('Terugzetten'));
 }
 
-async function choose(to: 'top' | 'feed'): Promise<void> {
+async function choose(to: TriagePriority): Promise<void> {
   const before = { priority: props.row.priority, override: hasOverride.value };
   const key = rowKey(props.row);
   try {
@@ -74,7 +84,7 @@ async function choose(to: 'top' | 'feed'): Promise<void> {
   await nextTick();
   focusAdjacentCard(key);
   showStatusNotification({
-    message: `${name.value} staat nu ${to === 'feed' ? 'in Meelezen' : 'op het Postvak'}.`,
+    message: `${name.value} ${MOVED_TO[to]}`,
     undo: () => restore(before),
   });
 }
@@ -115,7 +125,7 @@ async function toggleAutoFollow(): Promise<void> {
 
 function onSelect(e: Event): void {
   const value = menuItemValue(e);
-  if (value === 'top' || value === 'feed') {
+  if (value === 'top' || value === 'feed' || value === 'hidden') {
     if (value !== props.row.priority) void choose(value);
   } else if (value === 'clear') {
     void clear();
@@ -162,6 +172,13 @@ function onSelect(e: Event): void {
     >
       Je hebt dit kanaal zelf geplaatst. Je Mattermost-zijbalk verplaatst het
       niet meer.
+    </p>
+    <p
+      v-else-if="seededByMute"
+      slot="footer"
+      :class="$style.note"
+    >
+      Dit kanaal staat in Meelezen omdat je het in Mattermost hebt gedempt.
     </p>
   </nldd-menu>
 </template>

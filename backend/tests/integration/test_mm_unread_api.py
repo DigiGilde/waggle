@@ -809,7 +809,7 @@ async def test_listing_names_a_group_that_only_becomes_active_later(
     assert mm.count("list_channel_members") == 2
 
 
-async def test_listing_muted_channel_keeps_only_its_mentions(
+async def test_listing_counts_a_muted_channel_in_full_and_seeds_meelezen(
     logged_in_client, session, user_id, mm
 ):
     acct = await _seed_account(session, user_id)
@@ -827,11 +827,13 @@ async def test_listing_muted_channel_keeps_only_its_mentions(
 
     assert r.status_code == 200, r.text
     row = next(row for row in r.json()["items"] if row["channel_id"] == C_OPEN)
-    # The thread inside it is muted too: only its mention survives, so 0 unread
-    # and the thread's single mention on top of the channel's.
-    assert row["unread_count"] == 0
+    # Mattermost would show 0 here; the row counts the same as an unmuted one,
+    # thread replies included, and lands in Meelezen whatever its category.
+    assert row["unread_count"] == 4
     assert row["mention_count"] == 2
     assert row["muted"] is True
+    assert row["priority"] == "feed"
+    assert row["priority_source"] == "muted"
 
 
 async def test_listing_rejects_a_foreign_account(logged_in_client, session, user_id, mm):
@@ -968,7 +970,7 @@ async def test_channel_posts_with_nothing_unread_never_asks_mattermost(
     assert not mm.called("get_unread_posts")
 
 
-async def test_channel_posts_opens_a_muted_channel_on_its_mention(
+async def test_channel_posts_opens_a_muted_channel_on_its_unread(
     logged_in_client, session, user_id, mm
 ):
     acct = await _seed_account(session, user_id)
@@ -986,9 +988,7 @@ async def test_channel_posts_opens_a_muted_channel_on_its_mention(
 
     assert r.status_code == 200, r.text
     body = r.json()
-    # Muted, so nothing counts as unread - but the listing shows the row for its
-    # mention, and an empty window would leave nothing to mark read.
-    assert body["unread_count"] == 0
+    assert body["unread_count"] == 2
     assert body["unread_post_ids"] == [P_NEW]
     assert mm.called("get_unread_posts")
 

@@ -26,6 +26,7 @@ import type {
   ThreadFollowResponse,
   ThreadPostsResponse,
   ThreadReadResponse,
+  TriageChannelRuleList,
   TriagePriority,
   TriageRuleCleared,
   TriageRuleRead,
@@ -42,6 +43,8 @@ export const unreadQk = {
     ['unread', accountId, 'channel', channelId] as const,
   threadPosts: (accountId: string, threadId: string) =>
     ['unread', accountId, 'thread', threadId] as const,
+  triageRules: (accountId: string, priority: TriagePriority) =>
+    ['unread', accountId, 'triage', priority] as const,
 };
 
 function unreadUrl(accountId: string): string {
@@ -444,8 +447,35 @@ interface ClearTriageVars {
   channelId: string;
 }
 
-/** Put a channel on the Postvak (`top`) or in Meelezen (`feed`) by hand. The
- *  rule outranks the sidebar-derived seed from here on. */
+/** Your channel overrides of one priority on one server, named. A hidden
+ *  channel has no row anywhere, so this list is the only way back to it. */
+function triageRulesQuery(accountId: string, priority: TriagePriority) {
+  return {
+    queryKey: unreadQk.triageRules(accountId, priority),
+    queryFn: () =>
+      api.get<TriageChannelRuleList>(
+        `/api/mm/unread/triage?account_id=${encodeURIComponent(accountId)}&priority=${priority}`,
+      ),
+  };
+}
+
+export function useTriageRules(accountId: MaybeRefOrGetter<string>, priority: TriagePriority) {
+  return useQuery(computed(() => triageRulesQuery(toValue(accountId), priority)));
+}
+
+/** The same lists for several servers at once, sharing their cache: one per
+ *  account id, in order. */
+export function useTriageRulesPerAccount(
+  accountIds: MaybeRefOrGetter<string[]>,
+  priority: TriagePriority,
+) {
+  return useQueries({
+    queries: computed(() => toValue(accountIds).map((id) => triageRulesQuery(id, priority))),
+  });
+}
+
+/** Put a channel on the Postvak (`top`), in Meelezen (`feed`) or nowhere
+ *  (`hidden`) by hand. The rule outranks the seed from here on. */
 export function useSetTriage() {
   const client = useQueryClient();
   return useMutation({

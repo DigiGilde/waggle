@@ -117,14 +117,14 @@ def test_an_absent_row_is_not_the_same_as_a_row_that_agrees_with_the_seed() -> N
 
     overridden = [_rule(TriageScope.CHANNEL, CHANNEL, TriagePriority.FEED)]
 
-    before_seed = seed_priority([_category(muted=True)], CHANNEL)
+    before_seed = seed_priority([_category(muted=True)], CHANNEL, muted=False)
     assert _resolve([], seed=before_seed, seed_source="sidebar") == ("feed", "sidebar")
     assert _resolve(overridden, seed=before_seed, seed_source="sidebar") == (
         "feed",
         "channel_rule",
     )
 
-    after_seed = seed_priority([_category(muted=False)], CHANNEL)
+    after_seed = seed_priority([_category(muted=False)], CHANNEL, muted=False)
     assert _resolve([], seed=after_seed, seed_source="sidebar") == ("top", "sidebar")
     # The override does not move with the sidebar. That asymmetry is the feature.
     assert _resolve(overridden, seed=after_seed, seed_source="sidebar") == (

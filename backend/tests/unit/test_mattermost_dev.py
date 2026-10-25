@@ -694,15 +694,13 @@ async def test_list_my_channel_memberships_covers_every_channel() -> None:
     assert {m.channel_id for m in memberships} == {c.id for c in _CHANNELS}
 
 
-async def test_a_muted_channel_zeroes_unread_but_not_mentions() -> None:
-    """The asymmetry unread_service.mention_count exists for: mute hides the
-    unread count, never a mention."""
+async def test_a_muted_channel_keeps_its_unread_and_its_mentions() -> None:
     channel = _AANKOND
     member = next(
         m for m in await _client().list_my_channel_memberships() if m.channel_id == channel.id
     )
     assert member.muted
-    assert unread_count(channel, member, crt=True) == 0
+    assert unread_count(channel, member, crt=True) > 0
     assert mention_count(member, crt=True) > 0
 
 
@@ -755,8 +753,8 @@ async def test_a_muted_category_still_seeds_feed_priority() -> None:
     from waggle.services.unread_service import seed_priority
 
     cats = await _client().list_sidebar_categories(_ME.id, _TEAM.id)
-    assert seed_priority(cats, _PROJECT_X.id) == "feed"
-    assert seed_priority(cats, TIMELINE_CHANNEL_ID) == "top"
+    assert seed_priority(cats, _PROJECT_X.id, muted=False) == "feed"
+    assert seed_priority(cats, TIMELINE_CHANNEL_ID, muted=False) == "top"
 
 
 async def test_list_unread_threads_reports_two_threads_in_one_channel() -> None:

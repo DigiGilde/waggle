@@ -1,8 +1,9 @@
 """Triage overrides: where the user put a channel, against where it lands by
 itself.
 
-By itself a channel lands in the Postvak; only a category the user muted in
-Mattermost seeds Meelezen. A `triage_rule` row is the user disagreeing with
+By itself a channel lands in the Postvak; only a channel or category the user
+muted in Mattermost seeds Meelezen. A `hidden` rule keeps a channel off both
+pages, except for a mention. A `triage_rule` row is the user disagreeing with
 that, and only where they said so: resolution reads a channel rule, then a team
 rule, then the seed. Because the absence of a row is what lets Mattermost keep
 deciding, a rule is never written to record agreement.
@@ -20,10 +21,10 @@ from ..models import TriageRule
 from ..models.base import utcnow
 from ..models.triage_rule import TriagePriority, TriageScope
 
-PriorityValue = Literal["top", "feed"]
+PriorityValue = Literal["top", "feed", "hidden"]
 # Where the effective priority came from, so the UI can say whether a row sits
 # where the user put it or where Mattermost's sidebar put it.
-PrioritySource = Literal["channel_rule", "team_rule", "sidebar", "default"]
+PrioritySource = Literal["channel_rule", "team_rule", "muted", "sidebar", "default"]
 
 RuleIndex = dict[tuple[str, str], TriageRule]
 
@@ -54,7 +55,7 @@ def resolve(
     channel_id: str,
     team_id: str | None,
     seed: PriorityValue,
-    seed_source: Literal["sidebar", "default"],
+    seed_source: Literal["muted", "sidebar", "default"],
 ) -> Effective:
     """The effective priority of one channel, and where it came from."""
     channel_rule = rules.get((TriageScope.CHANNEL.value, channel_id))
