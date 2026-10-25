@@ -188,7 +188,10 @@ async def _thread_legs(
     client: MattermostClient, my_id: str, team_ids: list[str]
 ) -> list[MMThreadSummary]:
     """Unread threads for every team, concurrently. The only per-team leg left
-    on the poll path: the sidebar categories come from the cached context."""
+    on the poll path: the sidebar categories come from the cached context.
+
+    Every team's list also carries all DM and group threads, so those arrive
+    once per team and are kept once."""
     sem = asyncio.Semaphore(_THREAD_FANOUT)
 
     async def leg(tid: str) -> list[MMThreadSummary]:
@@ -196,7 +199,8 @@ async def _thread_legs(
             threads, _total = await client.list_unread_threads(my_id, tid)
         return threads
 
-    return [t for ts in await asyncio.gather(*[leg(t) for t in team_ids]) for t in ts]
+    legs = await asyncio.gather(*[leg(t) for t in team_ids])
+    return list({t.id: t for ts in legs for t in ts}.values())
 
 
 def _priority_source(

@@ -300,6 +300,7 @@ class FakeMM:
                 channel_id=C_OPEN,
             ),
         ]
+        self.team_ids = [TEAM]
         self.crt_config = "always_on"
         self.channels_error: Exception | None = None
         self.unread_page: dict[str, Any] | None = None
@@ -356,7 +357,9 @@ class FakeMM:
             from waggle.integrations.mattermost import MMTeam
 
             # Slug and display name differ, so a row carrying the slug fails.
-            return [MMTeam(id=TEAM, name="rijk", display_name="Rijksoverheid")]
+            return [
+                MMTeam(id=tid, name="rijk", display_name="Rijksoverheid") for tid in fake.team_ids
+            ]
 
         @record("list_sidebar_categories")
         async def list_sidebar_categories(user_id, team_id):
@@ -364,7 +367,10 @@ class FakeMM:
 
         @record("list_unread_threads")
         async def list_unread_threads(user_id, team_id):
-            return fake.threads, len(fake.threads)
+            # Like Mattermost: a team's list also carries every DM and group thread.
+            team_of = {c.id: c.team_id for c in fake.channels}
+            threads = [t for t in fake.threads if team_of.get(t.channel_id, TEAM) in (team_id, "")]
+            return threads, len(threads)
 
         @record("get_users_by_ids")
         async def get_users_by_ids(user_ids):
@@ -528,6 +534,41 @@ async def test_listing_makes_a_row_of_a_channel_that_is_unread_only_in_a_thread(
     assert rows[C_READ]["unread_count"] == 1
     assert rows[C_READ]["display_name"] == "stil"
     assert [t["id"] for t in rows[C_READ]["threads"]] == [THREAD]
+
+
+async def test_listing_counts_a_dm_thread_once_however_many_teams_list_it(
+    logged_in_client, session, user_id, mm
+):
+    """Mattermost returns DM and group threads in the thread list of every team,
+    so a user in three teams gets the same DM thread three times."""
+    acct = await _seed_account(session, user_id)
+    mm.team_ids = [TEAM, _id("team2"), _id("team3")]
+    # The DM itself is read, so every count on its row comes from the thread.
+    mm.memberships = [
+        replace(m, msg_count=4, msg_count_root=4) if m.channel_id == C_DM else m
+        for m in mm.memberships
+    ]
+    mm.threads = [
+        MMThreadSummary(
+            id=THREAD,
+            reply_count=4,
+            last_reply_at_ms=9_500,
+            last_viewed_at_ms=VIEWED_AT,
+            unread_replies=1,
+            unread_mentions=1,
+            is_urgent=False,
+            channel_id=C_DM,
+        )
+    ]
+
+    r = await logged_in_client.get(f"/api/mm/unread?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    rows = {row["channel_id"]: row for row in r.json()["items"]}
+    assert mm.count("list_unread_threads") == 3
+    assert rows[C_DM]["unread_count"] == 1
+    assert rows[C_DM]["mention_count"] == 1
+    assert rows[C_DM]["threads"] == [{"id": THREAD}]
 
 
 async def test_listing_carries_the_channels_auto_follow_setting(
