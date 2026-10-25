@@ -16,13 +16,17 @@ dir="${FRAGMENTS_DIR:-changelog.d}"
 
 # The kinds, in the order their headings appear under a version.
 KINDS=(rollout added improved fixed internal)
-declare -A HEADING=(
-  [rollout]="Note when rolling out"
-  [added]="Added"
-  [improved]="Improved"
-  [fixed]="Fixed"
-  [internal]="Under the hood"
-)
+# A case, not `declare -A`: macOS ships bash 3.2, and `just release-prepare`
+# runs on a maintainer's machine.
+heading() {
+  case "$1" in
+    rollout) echo "Note when rolling out" ;;
+    added) echo "Added" ;;
+    improved) echo "Improved" ;;
+    fixed) echo "Fixed" ;;
+    internal) echo "Under the hood" ;;
+  esac
+}
 NAME='^[a-z0-9][a-z0-9-]*\.(rollout|added|improved|fixed|internal|note)\.md$'
 
 # Every line of a file except its trailing blank ones.
@@ -76,7 +80,7 @@ case "${1:-}" in
     for kind in "${KINDS[@]}"; do
       files=("$dir"/*."$kind".md)
       [[ ${#files[@]} -gt 0 ]] || continue
-      printf '\n### %s\n\n' "${HEADING[$kind]}"
+      printf '\n### %s\n\n' "$(heading "$kind")"
       while IFS= read -r f; do
         trimmed "$f" | awk 'NR == 1 { print "- " $0; next } /^[[:space:]]*$/ { print ""; next } { print "  " $0 }'
       done < <(landed "${files[@]}")

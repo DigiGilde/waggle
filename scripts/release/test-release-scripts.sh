@@ -597,9 +597,11 @@ check "changelog-check passes on well-named fragments" pass bash -c "cd '$tmp' &
 touch "$tmp/changelog.d/thing.feature.md"
 check "changelog-check fails on an unknown kind" fail bash -c "cd '$tmp' && bash '$CK'"
 rm "$tmp/changelog.d/thing.feature.md"
-sed -i 's/^Intro\.$/&\n\n- Written straight into the file./' "$tmp/CHANGELOG.md"
+# awk, not sed: `\n` in a sed replacement is not POSIX.
+after_intro() { printf '%s\n' "$SEED_CHANGELOG" | awk -v add="$1" '{ print } /^Intro\.$/ { print ""; print add }'; }
+after_intro '- Written straight into the file.' > "$tmp/CHANGELOG.md"
 check "changelog-check fails on an entry above the newest version" fail bash -c "cd '$tmp' && bash '$CK'"
-printf '%s\n' "$SEED_CHANGELOG" | sed 's/^Intro\.$/&\n\n### Added/' > "$tmp/CHANGELOG.md"
+after_intro '### Added' > "$tmp/CHANGELOG.md"
 check "changelog-check fails on a heading above the newest version" fail bash -c "cd '$tmp' && bash '$CK'"
 printf '%s\n' "$SEED_CHANGELOG" | sed 's/^Intro\.$/Intro, now rewritten./' > "$tmp/CHANGELOG.md"
 check "changelog-check lets the introduction change" pass bash -c "cd '$tmp' && bash '$CK'"
@@ -624,7 +626,8 @@ tmp="$(mktemp -d)"
   printf '%s\n' "$SEED_CHANGELOG" > CHANGELOG.md
   git add -A && git commit -q -m seed && git tag v2000.1.1
   printf '%s\n' "$SEED_CHANGELOG" \
-    | sed 's/^## \[v2000.1.1\]$/## [v2000.2.2]\n\n- New.\n\n&/; s#compare/v2000.1.1#compare/v2000.2.2#' > CHANGELOG.md
+    | awk '/^## \[v2000\.1\.1\]$/ { print "## [v2000.2.2]"; print ""; print "- New."; print "" } { print }' \
+    | sed 's#compare/v2000.1.1#compare/v2000.2.2#' > CHANGELOG.md
 )
 check "changelog-check refuses a new version section from an ordinary branch" \
   fail bash -c "cd '$tmp' && HEAD_REF=postvak-fix bash '$CK'"
