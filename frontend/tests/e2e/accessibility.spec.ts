@@ -136,5 +136,12 @@ test('/notities with done and read cards is clean on axe-core\'s full ruleset', 
 
   await page.goto('/notities');
   await expect(page.getByText('Zie het verslag voor de details.')).toHaveCount(3);
+
+  // The grey alone would say "done" by colour only (WCAG 1.4.1).
+  const cards = page.getByRole('article');
+  await expect(cards.nth(1).getByText('Gelezen', { exact: true })).toBeVisible();
+  await expect(cards.nth(2).getByText('Voltooid', { exact: true })).toBeVisible();
+  await expect(page.locator('nldd-tag')).toHaveCount(2);
+
   expect(await axeViolations(page)).toEqual([]);
 });

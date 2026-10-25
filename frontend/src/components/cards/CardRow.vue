@@ -48,6 +48,8 @@ const props = defineProps<{
   setSize?: number;
   actionsHintActive?: boolean;
   rowHintActive?: boolean;
+  /** The section heading already says every card in it is done or read. */
+  hideStateTag?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -441,6 +443,13 @@ const isDimmed = computed(() => {
   if (props.config.bodyStyleVariant === 'todo') return isCompleted.value;
   return isRead.value;
 });
+
+// The grey says done or read by colour alone (WCAG 1.4.1). By track, not
+// variant: Notities renders todo cards in the reading-list variant.
+const stateTag = computed(() => {
+  if (!isDimmed.value || props.hideStateTag) return null;
+  return props.card.track === 'reading_list' ? 'Gelezen' : 'Voltooid';
+});
 </script>
 
 <template>
@@ -582,6 +591,13 @@ const isDimmed = computed(() => {
             v-else-if="!contentLoading"
             :class="$style.muted"
           >{{ formatRelative(meta.postedAt ?? card.updated_at) }}</span>
+          <nldd-tag
+            v-if="stateTag"
+            :class="$style.stateTag"
+            color="neutral"
+            size="sm"
+            :text="stateTag"
+          />
         </div>
 
         <p
@@ -775,6 +791,13 @@ const isDimmed = computed(() => {
               {{ formatRelative(meta.postedAt ?? card.updated_at) }}
             </template>
           </span>
+          <nldd-tag
+            v-if="stateTag"
+            :class="$style.stateTag"
+            color="neutral"
+            size="sm"
+            :text="stateTag"
+          />
         </div>
 
         <p
@@ -1106,6 +1129,8 @@ const isDimmed = computed(() => {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-links-color);
 }
+
+.stateTag { flex-shrink: 0; }
 
 /* ---- Note block (Notities overview) ---- */
 

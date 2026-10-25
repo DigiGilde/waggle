@@ -49,7 +49,7 @@ vi.mock('../sections/SortableSection.vue', () => ({
 vi.mock('./CardRow.vue', () => ({
   default: {
     name: 'CardRow',
-    props: ['card', 'config', 'content', 'onOpen', 'posInSet', 'setSize', 'actionsHintActive', 'rowHintActive'],
+    props: ['card', 'config', 'content', 'onOpen', 'posInSet', 'setSize', 'hideStateTag', 'actionsHintActive', 'rowHintActive'],
     emits: ['actionsHintClose', 'rowHintClose'],
     template: '<div />',
   },
@@ -172,5 +172,29 @@ describe('CardListView tour hint', () => {
     });
     const rows = wrapper.findAllComponents({ name: 'CardRow' });
     expect(rows[0].props('actionsHintActive')).toBe(true);
+  });
+});
+
+describe('CardListView state tag', () => {
+  beforeEach(() => {
+    resetSectionCollapseState();
+    localStorage.setItem('waggle:section-collapse-v1', JSON.stringify({ voltooid: true }));
+  });
+
+  it('hides the row state tag in "Voltooid", whose label already says it', () => {
+    const wrapper = mount(CardListView, {
+      props: {
+        cards: [
+          makeCard({ id: 'open' }),
+          makeCard({ id: 'done', completed_at: '2026-01-02T00:00:00Z' }),
+        ],
+        contextCards: [],
+        content: lookup,
+        config: nogTeDoenCardListConfig,
+      },
+    });
+    const rows = wrapper.findAllComponents({ name: 'CardRow' });
+    const hide = Object.fromEntries(rows.map((r) => [r.props('card').id, r.props('hideStateTag')]));
+    expect(hide).toEqual({ open: false, done: true });
   });
 });

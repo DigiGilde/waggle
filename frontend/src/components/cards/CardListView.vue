@@ -185,7 +185,7 @@ const handleReorder = useSectionReorder(patch);
 // Card renderer
 // ---------------------------------------------------------------------------
 
-function renderCard(sectionCards: Card[]) {
+function renderCard(sectionCards: Card[], hideStateTag = false) {
   return (id: string, posInSet: number, setSize: number) => {
     const card = sectionCards.find((c) => c.id === id);
     if (!card) return null;
@@ -196,6 +196,7 @@ function renderCard(sectionCards: Card[]) {
       onOpen: () => emit('openCard', id),
       posInSet,
       setSize,
+      hideStateTag,
       actionsHintActive: !!props.actionsHintActive && id === firstCardId.value,
       rowHintActive: !!props.rowHintActive && id === firstCardId.value,
       onActionsHintClose: (reason: string) => emit('actionsHintClose', reason),
@@ -254,7 +255,7 @@ function renderCard(sectionCards: Card[]) {
                   :on-toggle="() => collapseState.toggle(sectionDef.key)"
                   :sortable="sectionDef.sortable"
                   :card-ids="sectionDef.pick(partitioned).map((c) => c.id)"
-                  :render-item="renderCard(sectionDef.pick(partitioned))"
+                  :render-item="renderCard(sectionDef.pick(partitioned), sectionDef.labelNamesState)"
                   :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
                   :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
                   :hint-active="!!sectionHintActive && sectionDef.key === hintSectionKey"

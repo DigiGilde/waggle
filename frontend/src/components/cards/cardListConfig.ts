@@ -119,6 +119,9 @@ export interface CardSectionDef {
   // the loaded-card count. The completed list is capped server-side, so its
   // length would otherwise plateau at the cap. Ignored while searching.
   countFromTotal?: boolean;
+  /** Every card here is done or read and the label says so: rows skip their
+   *  own state tag. */
+  labelNamesState?: boolean;
 }
 
 export type SectionDef =
@@ -357,6 +360,7 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
       pick: (p) => p['voltooid'] ?? [],
       emptyText: 'Nog niks voltooid.',
       countFromTotal: true,
+      labelNamesState: true,
     },
   ],
   collapseDefaults: TODO_SECTION_DEFAULTS,
@@ -412,6 +416,7 @@ export const readingListCardListConfig: CardListViewConfig = {
       sortable: false,
       pick: (p) => p['leeslijst-gelezen'] ?? [],
       emptyText: 'Niks gelezen.',
+      labelNamesState: true,
     },
   ],
   collapseDefaults: {

@@ -661,6 +661,75 @@ describe('CardRow note block (config.showNotes)', () => {
   });
 });
 
+describe('CardRow state tag', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  function tags(
+    track: Card['track'],
+    completed: boolean,
+    config: CardRowConfig,
+    hideStateTag?: boolean,
+  ): (string | undefined)[] {
+    const card: Card = {
+      ...makeCard(makeSourceData()),
+      track,
+      completed_at: completed ? '2026-04-28T00:00:00Z' : null,
+    };
+    const wrapper = mount(CardRow, {
+      props: { card, config, content: makeLookup(), onOpen: () => {}, hideStateTag },
+    });
+    return wrapper.findAll('nldd-tag').map((t) => t.attributes('text'));
+  }
+
+  it('tags a completed todo card "Voltooid"', () => {
+    expect(tags('todo', true, todoCardRowConfig)).toEqual(['Voltooid']);
+  });
+
+  it('tags a read reading-list card "Gelezen"', () => {
+    expect(tags('reading_list', true, readingListCardRowConfig)).toEqual(['Gelezen']);
+  });
+
+  it('names the state by track on Notities, where both tracks share one variant', () => {
+    expect(tags('todo', true, notesCardRowConfig)).toEqual(['Voltooid']);
+    expect(tags('reading_list', true, notesCardRowConfig)).toEqual(['Gelezen']);
+  });
+
+  it('tags no open card', () => {
+    expect(tags('todo', false, todoCardRowConfig)).toEqual([]);
+    expect(tags('reading_list', false, readingListCardRowConfig)).toEqual([]);
+    expect(tags('todo', false, notesCardRowConfig)).toEqual([]);
+  });
+
+  it('leaves the tag out when the section heading already says it', () => {
+    expect(tags('todo', true, todoCardRowConfig, true)).toEqual([]);
+    expect(tags('reading_list', true, readingListCardRowConfig, true)).toEqual([]);
+  });
+});
+
 describe('CardRow keyboard action bridge (cardActionBridge)', () => {
   let patchMutate: ReturnType<typeof vi.fn>;
   let markViewedMutate: ReturnType<typeof vi.fn>;
