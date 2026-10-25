@@ -1212,8 +1212,10 @@ test('a team avatar keeps its light disc in dark mode, as Mattermost draws its l
   await login(page);
   await page.goto('/');
 
-  const logo = page.getByRole('button', { name: /^algemeen,/ }).locator('nldd-avatar');
-  const fallback = page.getByRole('button', { name: /^beleid,/ }).locator('nldd-avatar');
+  const rowOf = (name: RegExp) =>
+    page.locator('li[data-nav-id]').filter({ has: page.getByRole('button', { name }) });
+  const logo = rowOf(/^algemeen,/).locator('nldd-avatar');
+  const fallback = rowOf(/^beleid,/).locator('nldd-avatar');
   await expect(logo.locator('img')).toBeVisible();
   await expect(fallback.locator('.avatar__initials')).toBeVisible();
 

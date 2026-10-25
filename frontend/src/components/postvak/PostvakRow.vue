@@ -118,12 +118,9 @@ const ariaLabel = computed(() => {
           placement="bottom"
           @close="emit('rowHintClose', $event)"
         >
-          <button
-            type="button"
+          <!-- Only text the aria-label starts with may sit in the button (WCAG 2.5.3). -->
+          <div
             :class="$style.header"
-            :aria-expanded="open"
-            :aria-controls="bodyId"
-            :aria-label="ariaLabel"
             @click="emit('toggle')"
           >
             <nldd-icon
@@ -159,21 +156,28 @@ const ariaLabel = computed(() => {
                 aria-hidden="true"
               />
             </span>
-            <span :class="$style.labels">
-              <span :class="$style.name">{{ row.display_name || 'Kanaal' }}</span>
-              <span
-                v-if="teamName"
-                :class="$style.team"
-              >{{ teamName }}</span>
-            </span>
-            <span :class="$style.spacer" />
+            <button
+              type="button"
+              :class="$style.toggle"
+              :aria-expanded="open"
+              :aria-controls="bodyId"
+              :aria-label="ariaLabel"
+            >
+              <span :class="$style.labels">
+                <span :class="$style.name">{{ row.display_name || 'Kanaal' }}</span>{{ ' ' }}<span
+                  v-if="teamName"
+                  :class="$style.team"
+                >{{ teamName }}</span>
+              </span>
+              <span :class="$style.spacer" />
+            </button>
             <nldd-badge
               v-if="row.mention_count > 0"
               color="critical"
               icon="at"
               :number="row.mention_count"
               :max="99"
-              :accessible-label="`${row.mention_count} vermeldingen`"
+              decorative
             />
             <!-- Mattermost zeroes a muted channel's unread count but keeps its
                mentions, so an unconditional badge renders a bare "0". -->
@@ -182,9 +186,9 @@ const ariaLabel = computed(() => {
               color="neutral"
               :number="row.unread_count"
               :max="99"
-              :accessible-label="`${row.unread_count} ongelezen berichten`"
+              decorative
             />
-          </button>
+          </div>
         </Hint>
         <!-- Beside the header button, never inside it: a button in a button is
              invalid, and this menu is about where the channel lives rather
@@ -233,9 +237,7 @@ const ariaLabel = computed(() => {
   gap: var(--primitives-space-4);
 }
 
-/* On the button itself: the Hint around it is `display: contents`. Without
-   min-width the button keeps its text's full width and pushes the menu off a
-   phone screen. */
+/* On the wrapper: the Hint around it is `display: contents`. */
 .header {
   display: flex;
   align-items: center;
@@ -244,16 +246,38 @@ const ariaLabel = computed(() => {
   min-width: 0;
   min-height: 36px;
   padding: var(--primitives-space-8) var(--primitives-space-4);
-  background: transparent;
-  border: 0;
   border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
-  text-align: left;
   color: var(--semantics-content-color);
 }
 
 .header:hover {
   background: var(--semantics-surfaces-base-background-color);
+}
+
+.header:has(.toggle:focus-visible) {
+  outline: var(--semantics-focus-ring-outline);
+  outline-offset: var(--semantics-focus-ring-outline-offset);
+  box-shadow: var(--semantics-focus-ring-box-shadow);
+}
+
+.toggle:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--primitives-space-4);
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
 }
 
 .caret,
