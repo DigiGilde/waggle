@@ -465,7 +465,7 @@ const stateTag = computed(() => {
       :is-dragging="isDragging"
       :data-card-id="card.id"
       tabindex="0"
-      :role="config.role"
+      role="article"
       :aria-label="ariaLabel"
       :aria-posinset="posInSet"
       :aria-setsize="setSize"

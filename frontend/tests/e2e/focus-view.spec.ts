@@ -116,14 +116,14 @@ test.describe('Focus-view', () => {
     await expect(breadcrumbLink).toHaveAttribute('href', /^(https|mattermost):\/\//);
   });
 
-  test('inbox-kaart heeft role=button + data-card-id + tabindex=0', async ({ page }) => {
+  test('inbox-kaart heeft role=article + data-card-id + tabindex=0', async ({ page }) => {
     await login(page);
     await seedTodoCards(page);
     await page.goto('/nog-te-doen');
 
     const card = page.locator('nldd-card[data-card-id]').first();
     await expect(card).toBeVisible();
-    await expect(card).toHaveAttribute('role', 'button');
+    await expect(card).toHaveAttribute('role', 'article');
     await expect(card).toHaveAttribute('tabindex', '0');
   });
 

@@ -85,7 +85,6 @@ export interface CardRowQuickAction {
 export type CardRowMetaDate = { kind: 'posted' } | { kind: 'bubble-aware' };
 
 export interface CardRowConfig {
-  role: 'button' | 'article';
   ariaLabel: (m: { author: string; channel: string }) => string;
   markViewedOnOpen: boolean;
   bodyClamp: 'none' | 'measure';
@@ -254,7 +253,6 @@ const readingListQuickActions: CardRowQuickAction[] = [
 // ---------------------------------------------------------------------------
 
 export const todoCardRowConfig: CardRowConfig = {
-  role: 'button',
   ariaLabel: ({ author }) => `Mattermost bericht van ${author}`,
   markViewedOnOpen: true,
   bodyClamp: 'none',
@@ -269,7 +267,6 @@ export const todoCardRowConfig: CardRowConfig = {
 };
 
 export const readingListCardRowConfig: CardRowConfig = {
-  role: 'article',
   ariaLabel: ({ author, channel }) => `Leeslijst-item van ${author} in ${channel}`,
   markViewedOnOpen: false,
   bodyClamp: 'measure',
