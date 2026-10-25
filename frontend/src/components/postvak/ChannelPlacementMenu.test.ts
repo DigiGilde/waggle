@@ -100,8 +100,8 @@ describe('ChannelPlacementMenu', () => {
     expect(overruled.find('nldd-menu-item[value="clear"]').exists()).toBe(true);
     // An action, not a third place a channel can be: it stays out of the group.
     expect(overruled.find('nldd-menu-group nldd-menu-item[value="clear"]').exists()).toBe(false);
-    // The row itself cannot show that the sidebar no longer moves it.
-    expect(overruled.text()).toContain('Mattermost-zijbalk verplaatst het');
+    // The row itself cannot show that Mattermost no longer moves it.
+    expect(overruled.text()).toContain('Je Mattermost-instellingen verplaatsen');
   });
 
   // The default needs no explaining; only a placement of the user's own has a
@@ -210,7 +210,7 @@ describe('ChannelPlacementMenu', () => {
     await flushPromises();
 
     expect(clearTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1' });
-    expect(showStatusNotification.mock.calls[0]![0].message).toContain('zijbalk');
+    expect(showStatusNotification.mock.calls[0]![0].message).toBe('Mattermost bepaalt weer waar algemeen staat.');
 
     showStatusNotification.mock.calls[0]![0].undo();
     expect(setTriage).toHaveBeenCalledWith({ accountId: 'a1', channelId: 'c1', priority: 'feed' });

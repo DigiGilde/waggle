@@ -896,12 +896,12 @@ test('a channel the user placed itself offers the sidebar its say back', async (
   await page.goto('/');
   await page.getByTestId('row-menu').click();
 
-  // Why the channel did not move along with the Mattermost sidebar, and how to
-  // hand it back.
-  await expect(page.getByText('Mattermost-zijbalk verplaatst het niet meer')).toBeVisible();
-  await page.getByRole('menuitem', { name: 'Volg mijn Mattermost-zijbalk weer' }).click();
+  // Why the channel did not move along with Mattermost, and how to hand it
+  // back.
+  await expect(page.getByText('Je Mattermost-instellingen verplaatsen het niet meer')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Laat Mattermost weer bepalen' }).click();
 
-  await expect(page.getByRole('status').filter({ hasText: 'zijbalk' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Mattermost bepaalt weer' })).toBeVisible();
   expect(cleared).toBe(true);
 });
 

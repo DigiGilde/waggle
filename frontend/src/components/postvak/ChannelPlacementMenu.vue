@@ -94,11 +94,11 @@ async function clear(): Promise<void> {
   try {
     await clearTriage.mutateAsync(vars());
   } catch {
-    fail('Terugzetten naar je zijbalk');
+    fail('Mattermost weer laten bepalen');
     return;
   }
   showStatusNotification({
-    message: `Je Mattermost-zijbalk bepaalt weer waar ${name.value} staat.`,
+    message: `Mattermost bepaalt weer waar ${name.value} staat.`,
     undo: () => {
       void setTriage.mutateAsync({ ...vars(), priority }).catch(() => fail('Terugzetten'));
     },
@@ -154,7 +154,7 @@ function onSelect(e: Event): void {
     <nldd-menu-item
       v-if="hasOverride"
       value="clear"
-      text="Volg mijn Mattermost-zijbalk weer"
+      text="Laat Mattermost weer bepalen"
       icon="arrow-u-turn-backward"
     />
     <nldd-menu-group text="Antwoorden">
@@ -170,8 +170,8 @@ function onSelect(e: Event): void {
       slot="footer"
       :class="$style.note"
     >
-      Je hebt dit kanaal zelf geplaatst. Je Mattermost-zijbalk verplaatst het
-      niet meer.
+      Je hebt dit kanaal zelf geplaatst. Je Mattermost-instellingen verplaatsen
+      het niet meer.
     </p>
     <p
       v-else-if="seededByMute"
