@@ -385,6 +385,7 @@ function discardRow(r: DraftRow): void {
 
 .content {
   margin: 0;
+  white-space: pre-line;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
