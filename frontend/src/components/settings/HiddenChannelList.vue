@@ -115,7 +115,7 @@ function hideAgain(vars: { accountId: string; channelId: string }): void {
         <nldd-button
           v-if="rule.display_name === null"
           type="button"
-          variant="secondary"
+          appearance="secondary"
           size="sm"
           text="Verwijderen"
           accessible-label="Kanaal niet meer gevonden verwijderen"
@@ -124,7 +124,7 @@ function hideAgain(vars: { accountId: string; channelId: string }): void {
         <nldd-button
           v-else
           type="button"
-          variant="secondary"
+          appearance="secondary"
           size="sm"
           text="Afleveren in"
           expandable
