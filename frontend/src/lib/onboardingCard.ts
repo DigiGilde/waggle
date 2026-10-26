@@ -97,6 +97,7 @@ export function buildOnboardingTimeline(now: Date): OnboardingTimeline {
     author_avatar_version: 0,
     is_root: true,
     is_saved: false,
+    root_id: '',
     reply_count: 0,
     attachments: [],
     reactions: [],
@@ -143,6 +144,7 @@ export function buildOnboardingTimeline(now: Date): OnboardingTimeline {
           message: 'Zo ziet een antwoord in de thread eruit.',
           posted_at: at(1),
           is_root: false,
+          root_id: root.post_id,
         },
         {
           ...waggle,
@@ -150,6 +152,7 @@ export function buildOnboardingTimeline(now: Date): OnboardingTimeline {
           message: 'Je leest het hele gesprek hier, zonder Mattermost te openen.',
           posted_at: at(2),
           is_root: false,
+          root_id: root.post_id,
         },
       ],
     },

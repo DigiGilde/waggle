@@ -129,6 +129,9 @@ def _serialize_draft(op) -> DraftRead:
         channel_display_name=op.channel_display_name,
         team_display_name=op.team_display_name,
         dm_display_name=op.dm_display_name,
+        account_id=op.account_id,
+        channel_id=op.channel_id,
+        root_id=op.root_id,
     )
 
 

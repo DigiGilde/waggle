@@ -50,6 +50,10 @@ class DraftRead(BaseModel):
     channel_display_name: str | None = None
     team_display_name: str | None = None
     dm_display_name: str | None = None
+    account_id: uuid.UUID | None = None
+    channel_id: str | None = None
+    # Set on a card-less draft only when it is a Postvak reply to this thread.
+    root_id: str | None = None
 
 
 class DraftWrite(BaseModel):

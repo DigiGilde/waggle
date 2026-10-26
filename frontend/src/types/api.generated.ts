@@ -1238,6 +1238,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/reply-drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Postvak Reply Drafts
+         * @description Your concepts of replies to this thread, newest edit first.
+         */
+        get: operations["list_postvak_reply_drafts_api_mm_reply_drafts_get"];
+        put?: never;
+        /**
+         * Create Postvak Reply Draft
+         * @description Start the concept of a reply you are typing in the Postvak.
+         *
+         *     Answers 201 with the concept, including the id the other routes take. It
+         *     shows in Concepten, where it can be finished after the message it answers
+         *     has been read. Nothing here reaches Mattermost; the thread is checked when
+         *     the reply is sent.
+         *
+         *     400 for an `account_id` that is not yours or a ref that does not exist.
+         *     Rate limit: 60/minute.
+         */
+        post: operations["create_postvak_reply_draft_api_mm_reply_drafts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/mm/reply-drafts/{draft_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Postvak Reply Draft
+         * @description One concept of a reply. 404 when it is gone (deleted or sent).
+         */
+        get: operations["get_postvak_reply_draft_api_mm_reply_drafts__draft_id__get"];
+        /**
+         * Update Postvak Reply Draft
+         * @description Replace a concept's text, and its attachments unless `file_refs` is
+         *     left out. The composer calls this while you type.
+         *
+         *     404 when the concept is gone (deleted or sent), 400 for a ref that does not
+         *     exist. Rate limit: 60/minute.
+         */
+        put: operations["update_postvak_reply_draft_api_mm_reply_drafts__draft_id__put"];
+        post?: never;
+        /**
+         * Delete Postvak Reply Draft
+         * @description Throw away a concept of a reply. 204, no body.
+         *
+         *     Idempotent. Files the concept held are released with it, unless a
+         *     scheduled post still refers to them.
+         */
+        delete: operations["delete_postvak_reply_draft_api_mm_reply_drafts__draft_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/reply/scheduled": {
         parameters: {
             query?: never;
@@ -2625,10 +2692,14 @@ export interface components {
         };
         /** DraftRead */
         DraftRead: {
+            /** Account Id */
+            account_id?: string | null;
             /** Card Id */
             card_id: string | null;
             /** Channel Display Name */
             channel_display_name?: string | null;
+            /** Channel Id */
+            channel_id?: string | null;
             channel_type?: components["schemas"]["ChannelType"] | null;
             /** Content */
             content: string;
@@ -2641,6 +2712,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Root Id */
+            root_id?: string | null;
             /** Team Display Name */
             team_display_name?: string | null;
             /** Updated At */
@@ -3024,6 +3097,45 @@ export interface components {
             message: string;
             /** Post Id */
             post_id: string;
+        };
+        /**
+         * PostvakReplyDraftCreate
+         * @description A new concept of a reply to the thread `root_id`. A thread may hold
+         *     several; each is addressed by its own id from then on. Sending resolves the
+         *     thread from the message again, as any Postvak reply does.
+         */
+        PostvakReplyDraftCreate: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Display Name */
+            channel_display_name?: string | null;
+            /** Channel Id */
+            channel_id: string;
+            channel_type?: components["schemas"]["ChannelType"] | null;
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /** File Refs */
+            file_refs?: string[] | null;
+            /** Root Id */
+            root_id: string;
+            /** Team Display Name */
+            team_display_name?: string | null;
+        };
+        /** PostvakReplyDraftUpdate */
+        PostvakReplyDraftUpdate: {
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /** File Refs */
+            file_refs?: string[] | null;
         };
         /** PostvakReplyResponse */
         PostvakReplyResponse: {
@@ -3494,6 +3606,11 @@ export interface components {
              * @default 0
              */
             reply_count: number;
+            /**
+             * Root Id
+             * @default
+             */
+            root_id: string;
         };
         /**
          * ThreadPostsResponse
@@ -3810,6 +3927,8 @@ export type PeopleSearchRequest = components['schemas']['PeopleSearchRequest'];
 export type PostvakReaction = components['schemas']['PostvakReaction'];
 export type PostvakReactionResponse = components['schemas']['PostvakReactionResponse'];
 export type PostvakReply = components['schemas']['PostvakReply'];
+export type PostvakReplyDraftCreate = components['schemas']['PostvakReplyDraftCreate'];
+export type PostvakReplyDraftUpdate = components['schemas']['PostvakReplyDraftUpdate'];
 export type PostvakReplyResponse = components['schemas']['PostvakReplyResponse'];
 export type PostvakReplyScheduled = components['schemas']['PostvakReplyScheduled'];
 export type PromoteRequest = components['schemas']['PromoteRequest'];
@@ -5668,6 +5787,200 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    list_postvak_reply_drafts_api_mm_reply_drafts_get: {
+        parameters: {
+            query: {
+                account_id: string;
+                root_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_postvak_reply_draft_api_mm_reply_drafts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostvakReplyDraftCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    get_postvak_reply_draft_api_mm_reply_drafts__draft_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_postvak_reply_draft_api_mm_reply_drafts__draft_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostvakReplyDraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    delete_postvak_reply_draft_api_mm_reply_drafts__draft_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -127,6 +127,10 @@ async def test_thread_returns_chronological_messages(
     assert saved["is_root"] is True
     assert saved["is_saved"] is True
     assert saved["author_display_name"] == "Alice A"
+    # The thread travels with each message, so a client can tell which one a
+    # reply belongs to without the thread around it.
+    assert saved["root_id"] == ""
+    assert body["messages"][1]["root_id"] == "post-saved"
 
     # Bob has empty name → fallback to username.
     reply = body["messages"][1]
@@ -259,6 +263,7 @@ async def test_thread_payload_key_sets_are_exact(
         "posted_at",
         "is_root",
         "is_saved",
+        "root_id",
         "reply_count",
         "last_reply_at",
         "is_following",

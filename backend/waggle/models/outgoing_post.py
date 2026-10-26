@@ -226,6 +226,7 @@ Index(
     postgresql_where=OutgoingPost.state == OutgoingState.DRAFT,
 )
 
-# There is deliberately no one-draft-per-user unique index on new-message
-# drafts: a user can keep several unfinished messages open at once, each
-# reopened by its own id.
+# There is deliberately no unique index on new-message drafts, nor on Postvak
+# reply drafts (card-less, with a root_id): a user can keep several unfinished
+# messages open at once, also several replies to one thread, each reopened by
+# its own id.

@@ -1062,3 +1062,92 @@ async def test_bundle_without_destination_key_imports_as_thread(session, user_id
     posts = (await session.execute(select(OutgoingPost))).scalars().all()
     assert len(posts) == 1
     assert posts[0].destination == OutgoingDestination.THREAD
+
+
+def _reply_draft_dict(label: str, content: str, root_id: str | None = "draad-1") -> dict:
+    return _post_dict(
+        id=_uid(label),
+        card_id=None,
+        state="draft",
+        content=content,
+        channel_id="kanaal-1",
+        root_id=root_id,
+    )
+
+
+async def test_reply_drafts_round_trip_with_their_thread(session, user_id) -> None:
+    """Two concepts for one thread both land: a thread may hold several."""
+    session.add(SettingsRow(user_id=user_id))
+    body = json.dumps(
+        {
+            "mode": "replace",
+            "bundle": json.loads(
+                _bundle(
+                    outgoing_posts=[
+                        _reply_draft_dict("rd-1", "eerste"),
+                        _reply_draft_dict("rd-2", "tweede"),
+                    ]
+                ).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert sorted((p.root_id, p.content) for p in posts) == [
+        ("draad-1", "eerste"),
+        ("draad-1", "tweede"),
+    ]
+
+
+async def test_merge_reimport_skips_a_reply_draft_it_already_has(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    bundle = json.loads(
+        _bundle(outgoing_posts=[_reply_draft_dict("rd-1", "half af")]).model_dump_json()
+    )
+    for _ in range(2):
+        body = json.dumps({"mode": "merge", "bundle": bundle}).encode()
+        result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert [p.content for p in posts] == ["half af"]
+    assert result.drafts.skipped_existing == 1
+
+
+async def test_a_reply_draft_is_not_taken_for_a_new_message_with_the_same_text(
+    session, user_id
+) -> None:
+    """Same channel, same text: only the thread tells them apart, so it is part
+    of the merge key."""
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    session.add(
+        OutgoingPost(
+            id=_uid("nm-existing"),
+            user_id=user_id,
+            card_id=None,
+            channel_id="kanaal-1",
+            state="draft",
+            content="zelfde tekst",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+    body = json.dumps(
+        {
+            "mode": "merge",
+            "bundle": json.loads(
+                _bundle(
+                    outgoing_posts=[_reply_draft_dict("rd-1", "zelfde tekst")]
+                ).model_dump_json()
+            ),
+        }
+    ).encode()
+
+    result = await perform_import(session, body, user_id=user_id, dry_run=False)
+
+    posts = (await session.execute(select(OutgoingPost))).scalars().all()
+    assert sorted((p.root_id or "") for p in posts) == ["", "draad-1"]
+    assert result.drafts.added == 1

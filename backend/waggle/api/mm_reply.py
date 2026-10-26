@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,23 +32,35 @@ from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error, refuse_dr
 from ..mm_ids import MM_ID_PATTERN
 from ..models import User
 from ..models.audit_event import AuditEventType
+from ..models.outgoing_post import ChannelType
 from ..schemas._types import UtcDatetime
-from ..schemas.outgoing_post import ScheduledPostRead
+from ..schemas.outgoing_post import DraftList, DraftRead, ScheduledPostRead
 from ..services import audit_service, mm_targets_service
 from ..services import outgoing_post_service as ops
 from .auth import limiter
-from .deps import _ip_hash, db_session, get_mm_client_for_card, require_terms_accepted, settings_dep
+from .deps import (
+    _ip_hash,
+    db_session,
+    get_mm_client_for_card,
+    require_terms_accepted,
+    require_user,
+    settings_dep,
+)
 from .mm_shared import map_mm_errors, membership_map, require_member
 from .outgoing_posts import (
     _resolve_target_or_http,
+    _serialize_draft,
     _serialize_scheduled,
+    _verify_account_owned,
     snapshot_thread,
 )
 from .rate_limits import RATE_LIMITED
 
 router = APIRouter(prefix="/mm", tags=["messages"])
+draft_router = APIRouter(prefix="/mm", tags=["drafts"])
 
 MmIdField = Annotated[str, Field(pattern=MM_ID_PATTERN)]
+MmIdQuery = Annotated[str, Query(pattern=MM_ID_PATTERN)]
 
 
 class PostvakReply(BaseModel):
@@ -79,6 +91,32 @@ class PostvakReplyScheduled(PostvakReply):
     # Anchored on the stored root rather than on a card, so a Postvak reply gets
     # the same guard a card reply has.
     abort_on_thread_change: bool = False
+
+
+class PostvakReplyDraftCreate(BaseModel):
+    """A new concept of a reply to the thread `root_id`. A thread may hold
+    several; each is addressed by its own id from then on. Sending resolves the
+    thread from the message again, as any Postvak reply does."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    account_id: uuid.UUID
+    channel_id: MmIdField
+    root_id: MmIdField
+    content: str = Field(default="", max_length=200_000)
+    file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
+    # Only for the Concepten list, which draws the row without a Mattermost call.
+    channel_type: ChannelType | None = None
+    channel_display_name: str | None = Field(default=None, max_length=255)
+    team_display_name: str | None = Field(default=None, max_length=255)
+
+
+class PostvakReplyDraftUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(default="", max_length=200_000)
+    # None leaves the attachments untouched, [] clears them (see DraftWrite).
+    file_refs: list[str] | None = Field(default=None, max_length=MAX_FILE_REFS)
 
 
 class PostvakReplyResponse(BaseModel):
@@ -298,3 +336,117 @@ async def schedule_postvak_reply(
         ) from exc
     await session.commit()
     return _serialize_scheduled(op)
+
+
+# ---------- The concepts of a reply -----------------------------------------
+
+
+@draft_router.get("/reply-drafts")
+async def list_postvak_reply_drafts(
+    account_id: uuid.UUID,
+    root_id: MmIdQuery,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftList:
+    """Your concepts of replies to this thread, newest edit first."""
+    rows = await ops.list_reply_drafts(session, user.id, account_id, root_id)
+    return DraftList(items=[_serialize_draft(op) for op in rows])
+
+
+@draft_router.post("/reply-drafts", status_code=201, responses=RATE_LIMITED)
+@limiter.limit("60/minute")
+async def create_postvak_reply_draft(
+    request: Request,
+    body: PostvakReplyDraftCreate,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftRead:
+    """Start the concept of a reply you are typing in the Postvak.
+
+    Answers 201 with the concept, including the id the other routes take. It
+    shows in Concepten, where it can be finished after the message it answers
+    has been read. Nothing here reaches Mattermost; the thread is checked when
+    the reply is sent.
+
+    400 for an `account_id` that is not yours or a ref that does not exist.
+    Rate limit: 60/minute.
+    """
+    await _verify_account_owned(session, user.id, body.account_id)
+    try:
+        op = await ops.create_reply_draft(
+            session,
+            user.id,
+            account_id=body.account_id,
+            channel_id=body.channel_id,
+            root_id=body.root_id,
+            content=body.content,
+            file_refs=body.file_refs,
+            channel_type=body.channel_type,
+            channel_display_name=body.channel_display_name,
+            team_display_name=body.team_display_name,
+        )
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_draft(op)
+
+
+@draft_router.get("/reply-drafts/{draft_id}")
+async def get_postvak_reply_draft(
+    draft_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftRead:
+    """One concept of a reply. 404 when it is gone (deleted or sent)."""
+    op = await ops.get_reply_draft(session, user.id, draft_id)
+    if op is None:
+        raise HTTPException(status_code=404, detail="Dit concept is niet gevonden.")
+    return _serialize_draft(op)
+
+
+@draft_router.put("/reply-drafts/{draft_id}", responses=RATE_LIMITED)
+@limiter.limit("60/minute")
+async def update_postvak_reply_draft(
+    request: Request,
+    draft_id: uuid.UUID,
+    body: PostvakReplyDraftUpdate,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> DraftRead:
+    """Replace a concept's text, and its attachments unless `file_refs` is
+    left out. The composer calls this while you type.
+
+    404 when the concept is gone (deleted or sent), 400 for a ref that does not
+    exist. Rate limit: 60/minute.
+    """
+    try:
+        op = await ops.update_reply_draft(
+            session, user.id, draft_id, content=body.content, file_refs=body.file_refs
+        )
+    except ops.FileRefMissingError as exc:
+        raise HTTPException(
+            status_code=400, detail=f"Deze bijlage is niet gevonden: {exc}"
+        ) from exc
+    if op is None:
+        raise HTTPException(status_code=404, detail="Dit concept is niet gevonden.")
+    await session.commit()
+    await session.refresh(op)
+    return _serialize_draft(op)
+
+
+@draft_router.delete("/reply-drafts/{draft_id}", status_code=204)
+async def delete_postvak_reply_draft(
+    draft_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    """Throw away a concept of a reply. 204, no body.
+
+    Idempotent. Files the concept held are released with it, unless a
+    scheduled post still refers to them.
+    """
+    await ops.delete_reply_draft(session, user.id, draft_id)
+    await session.commit()

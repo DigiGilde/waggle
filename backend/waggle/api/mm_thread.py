@@ -186,6 +186,7 @@ def shape_messages(
                     "posted_at": posted_iso,
                     "is_root": pid == root_post_id,
                     "is_saved": pid == saved_post_id,
+                    "root_id": as_str(p.get("root_id")),
                     # Root-only: GET /posts/{id} counts by RootId, so a reply
                     # arrives carrying its whole thread's count.
                     "reply_count": 0 if p.get("root_id") else as_int(p.get("reply_count")),

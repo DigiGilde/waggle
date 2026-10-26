@@ -194,6 +194,9 @@ async def get_new_message_draft_by_id(
         OutgoingPost.id == draft_id,
         OutgoingPost.user_id == user_id,
         OutgoingPost.card_id.is_(None),
+        # A Postvak reply concept is card-less too; sent as a new message it
+        # would land outside its thread.
+        OutgoingPost.root_id.is_(None),
         OutgoingPost.state == OutgoingState.DRAFT,
     )
     return (await session.execute(q)).scalar_one_or_none()
@@ -299,6 +302,108 @@ async def delete_new_message_draft_by_id(
     session: AsyncSession, user_id: uuid.UUID, draft_id: uuid.UUID
 ) -> bool:
     op = await get_new_message_draft_by_id(session, user_id, draft_id)
+    if op is None:
+        return False
+    refs = {f["ref"] for f in (op.files or [])}
+    await session.delete(op)
+    await session.flush()
+    await _delete_orphan_refs(session, refs, user_id)
+    return True
+
+
+# ---------- Postvak reply drafts: by id, several per thread may exist ---------
+
+
+def _reply_drafts():
+    """Card-less drafts with a thread: the concepts of Postvak replies."""
+    return select(OutgoingPost).where(
+        OutgoingPost.card_id.is_(None),
+        OutgoingPost.root_id.is_not(None),
+        OutgoingPost.state == OutgoingState.DRAFT,
+    )
+
+
+async def list_reply_drafts(
+    session: AsyncSession, user_id: uuid.UUID, account_id: uuid.UUID, root_id: str
+) -> list[OutgoingPost]:
+    """The concepts of replies to one thread, newest edit first."""
+    q = (
+        _reply_drafts()
+        .where(
+            OutgoingPost.user_id == user_id,
+            OutgoingPost.account_id == account_id,
+            OutgoingPost.root_id == root_id,
+        )
+        .order_by(OutgoingPost.updated_at.desc())
+    )
+    return list((await session.execute(q)).scalars().all())
+
+
+async def get_reply_draft(
+    session: AsyncSession, user_id: uuid.UUID, draft_id: uuid.UUID
+) -> OutgoingPost | None:
+    q = _reply_drafts().where(OutgoingPost.id == draft_id, OutgoingPost.user_id == user_id)
+    return (await session.execute(q)).scalar_one_or_none()
+
+
+async def create_reply_draft(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    account_id: uuid.UUID,
+    channel_id: str,
+    root_id: str,
+    content: str,
+    file_refs: list[str] | None,
+    channel_type: str | None,
+    channel_display_name: str | None,
+    team_display_name: str | None,
+) -> OutgoingPost:
+    """A new concept of a Postvak reply to the thread `root_id`."""
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=None,
+        account_id=account_id,
+        channel_id=channel_id,
+        root_id=root_id,
+        channel_type=ChannelType(channel_type) if channel_type is not None else None,
+        channel_display_name=channel_display_name,
+        team_display_name=team_display_name,
+        state=OutgoingState.DRAFT,
+        content=content,
+        files=_file_entries_from_refs(file_refs, user_id) if file_refs else [],
+    )
+    session.add(op)
+    await session.flush()
+    return op
+
+
+async def update_reply_draft(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    *,
+    content: str,
+    file_refs: list[str] | None,
+) -> OutgoingPost | None:
+    """Replace a concept's text and, unless `file_refs` is None, its files.
+    None when it no longer exists (deleted or sent). Its thread never changes."""
+    op = await get_reply_draft(session, user_id, draft_id)
+    if op is None:
+        return None
+    op.content = content
+    op.updated_at = utcnow()
+    if file_refs is not None:
+        await _replace_files(session, op, file_refs, user_id)
+    else:
+        await session.flush()
+    return op
+
+
+async def delete_reply_draft(
+    session: AsyncSession, user_id: uuid.UUID, draft_id: uuid.UUID
+) -> bool:
+    op = await get_reply_draft(session, user_id, draft_id)
     if op is None:
         return False
     refs = {f["ref"] for f in (op.files or [])}

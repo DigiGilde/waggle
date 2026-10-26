@@ -510,11 +510,13 @@ def _norm_dt(dt: datetime | None) -> str | None:
     return dt.astimezone(UTC).isoformat()
 
 
-def _new_message_key(record) -> tuple[str | None, str | None, str | None, str]:
-    """Merge-dedup key for a new-message row: target identity + schedule + content."""
+def _new_message_key(record) -> tuple[str | None, str | None, str | None, str | None, str]:
+    """Merge-dedup key for a card-less row: target identity (with the thread, so
+    a Postvak reply is not taken for a new message) + schedule + content."""
     return (
         record.channel_id,
         record.dm_user_id,
+        record.root_id,
         _norm_dt(record.scheduled_at),
         record.content,
     )
@@ -544,21 +546,23 @@ async def _single_mm_account_id(session: AsyncSession, user_id: uuid.UUID) -> uu
 
 async def _existing_new_message_keys(
     session: AsyncSession, user_id: uuid.UUID
-) -> set[tuple[str | None, str | None, str | None, str]]:
-    """(channel_id, dm_user_id, scheduled_at, content) of the user's new-message rows."""
+) -> set[tuple[str | None, str | None, str | None, str | None, str]]:
+    """(channel_id, dm_user_id, root_id, scheduled_at, content) of the user's
+    card-less rows."""
     rows = (
         await session.execute(
             select(
                 OutgoingPost.channel_id,
                 OutgoingPost.dm_user_id,
+                OutgoingPost.root_id,
                 OutgoingPost.scheduled_at,
                 OutgoingPost.content,
             ).where(OutgoingPost.user_id == user_id, OutgoingPost.card_id.is_(None))
         )
     ).all()
     return {
-        (channel_id, dm_user_id, _norm_dt(scheduled_at), content)
-        for channel_id, dm_user_id, scheduled_at, content in rows
+        (channel_id, dm_user_id, root_id, _norm_dt(scheduled_at), content)
+        for channel_id, dm_user_id, root_id, scheduled_at, content in rows
     }
 
 
@@ -637,7 +641,7 @@ async def _insert_outgoing_posts(
     if mode == "merge":
         # Dedup keys for a second import, same keys _post_will_skip uses for the
         # preview count. Card rows key on (card_id, scheduled_at, content),
-        # new-message rows on (channel_id, dm_user_id, scheduled_at, content).
+        # card-less rows on (channel_id, dm_user_id, root_id, scheduled_at, content).
         existing_card_keys = await _existing_card_keys(session, user_id)
         existing_new_message = await _existing_new_message_keys(session, user_id)
         # One draft per card (ux_outgoing_one_draft_per_card): a second insert

@@ -365,3 +365,27 @@ async def test_export_only_includes_requesters_own_data(session, user_id) -> Non
     for c in bundle.data.cards:
         assert "noor" not in str(c.source_data).lower()
         assert "noor" not in (c.notes or "").lower()
+
+
+async def test_build_bundle_carries_the_thread_of_a_reply_draft(session, user_id) -> None:
+    session.add(SettingsRow(user_id=user_id))
+    now = datetime.now(UTC)
+    session.add(
+        OutgoingPost(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            card_id=None,
+            channel_id="kanaal-1",
+            root_id="draad-1",
+            state="draft",
+            content="half af",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await session.commit()
+
+    bundle = await build_export_bundle(session, user_id)
+
+    [record] = bundle.data.outgoing_posts
+    assert (record.card_id, record.root_id, record.content) == (None, "draad-1", "half af")
