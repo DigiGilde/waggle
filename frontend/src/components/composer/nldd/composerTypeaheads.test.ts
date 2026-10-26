@@ -1,0 +1,258 @@
+import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/text-editor';
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { recentChannels, recentMentions } from '../../../lib/recentPicks';
+import type { ChannelCandidate, MentionCandidate } from '../../../types/api';
+import {
+  EMOJI_QUERY,
+  MENTION_QUERY,
+  composerTypeaheads,
+  emojiStarterSet,
+  recordTypeaheadChoice,
+} from './composerTypeaheads';
+import { loadRecents } from './emojiRecents';
+
+/** The element anchors a list's query the same way: whole text after the trigger. */
+const accepts = (query: string, text: string) => new RegExp(`^(?:${query})$`, 'u').test(text);
+
+function person(overrides: Partial<MentionCandidate> = {}): MentionCandidate {
+  return { id: 'u-sam', username: 'sam', display_name: 'Sam Vega', avatar_version: 0, ...overrides };
+}
+
+function channel(overrides: Partial<ChannelCandidate> = {}): ChannelCandidate {
+  return {
+    id: 'ch1',
+    display_name: 'Algemeen',
+    type: 'O',
+    same_team: true,
+    team_display_name: '',
+    reference: '~algemeen',
+    ...overrides,
+  };
+}
+
+function list(lists: Typeahead[], trigger: string): Typeahead {
+  const found = lists.find((t) => t.trigger === trigger);
+  if (!found) throw new Error(`no ${trigger} list`);
+  return found;
+}
+
+async function rows(t: Typeahead, query: string): Promise<TypeaheadCandidate[]> {
+  return t.source(query);
+}
+
+function insert(t: Typeahead, c: TypeaheadCandidate): string {
+  return t.insert?.(c) ?? '';
+}
+
+beforeEach(() => localStorage.clear());
+
+describe('queries', () => {
+  it('lets a mention carry accents, a + and one space', () => {
+    expect(accepts(MENTION_QUERY, 'josé')).toBe(true);
+    expect(accepts(MENTION_QUERY, 'Ærø')).toBe(true);
+    expect(accepts(MENTION_QUERY, 'plus+one')).toBe(true);
+    expect(accepts(MENTION_QUERY, 'anne schuth')).toBe(true);
+    expect(accepts(MENTION_QUERY, 'anne de vries')).toBe(false);
+    expect(accepts(MENTION_QUERY, 'anne ')).toBe(false);
+  });
+
+  it('keeps a shortcode lower case, so :D and :P stay kaomoji', () => {
+    expect(accepts(EMOJI_QUERY, '+1')).toBe(true);
+    expect(accepts(EMOJI_QUERY, 'smile_cat')).toBe(true);
+    expect(accepts(EMOJI_QUERY, 'D')).toBe(false);
+    expect(accepts(EMOJI_QUERY, 'P')).toBe(false);
+  });
+});
+
+describe('which lists', () => {
+  it('offers only emoji without a mention or channel source', () => {
+    const lists = composerTypeaheads({ mentions: null, channels: null, mentionUnavailableHint: null });
+    expect(lists.map((t) => t.trigger)).toEqual([':']);
+  });
+
+  it('adds @ and ~ when their sources are there', () => {
+    const lists = composerTypeaheads({
+      mentions: { fetch: async () => [], accountId: null },
+      channels: { fetch: async () => [] },
+      mentionUnavailableHint: null,
+    });
+    expect(lists.map((t) => t.trigger)).toEqual([':', '@', '~']);
+  });
+});
+
+describe('emoji', () => {
+  const emoji = () =>
+    list(composerTypeaheads({ mentions: null, channels: null, mentionUnavailableHint: null }), ':');
+
+  it('shows the full shortcode and inserts the emoji itself with a space', async () => {
+    const [first] = await rows(emoji(), '+1');
+    expect(first.text).toBe('+1:');
+    expect(first.symbol).toBe('👍');
+    expect(insert(emoji(), first)).toBe('👍 ');
+  });
+
+  it('closes without a word when nothing matches', () => {
+    expect(emoji().emptyText?.('qqqqq')).toBeNull();
+  });
+
+  it('remembers a pick and puts it first on a bare colon', async () => {
+    const t = emoji();
+    const [rocket] = await rows(t, 'rocket');
+    recordTypeaheadChoice(rocket);
+    expect(loadRecents()[0]).toBe('rocket');
+
+    const starter = await rows(t, '');
+    expect(starter[0].id).toBe('rocket');
+    expect(starter).toHaveLength(25);
+  });
+
+  it('lists a recent once in the starter set', () => {
+    localStorage.setItem('waggle:emoji-recents', JSON.stringify(['smile']));
+    const ids = emojiStarterSet().map((e) => e.shortcode);
+    expect(ids.filter((s) => s === 'smile')).toHaveLength(1);
+  });
+});
+
+describe('@-mention', () => {
+  const mentionList = (
+    fetch: (q: string) => Promise<MentionCandidate[]>,
+    accountId: string | null = 'acc1',
+    hint: string | null = null,
+  ) =>
+    list(
+      composerTypeaheads({ mentions: { fetch, accountId }, channels: null, mentionUnavailableHint: hint }),
+      '@',
+    );
+
+  it('leads with the username it inserts, the display name under it', async () => {
+    const t = mentionList(async () => [person()]);
+    const [row] = await rows(t, 'sa');
+    expect(row.text).toBe('sam');
+    expect(row.supportingText).toBe('Sam Vega');
+    expect(insert(t, row)).toBe('@sam ');
+  });
+
+  it('leaves the second line out when there is no display name', async () => {
+    const [row] = await rows(mentionList(async () => [person({ display_name: '' })]), 'sa');
+    expect(row.text).toBe('sam');
+    expect(row.supportingText).toBeUndefined();
+  });
+
+  it('asks the source with the query as typed, accents and spaces included', async () => {
+    const asked: string[] = [];
+    const t = mentionList(async (q) => {
+      asked.push(q);
+      return [];
+    });
+    await rows(t, 'josé');
+    await rows(t, 'anne schuth');
+    expect(asked).toEqual(['josé', 'anne schuth']);
+  });
+
+  it('loads the avatar through the proxy only with an account', async () => {
+    const [withAccount] = await rows(mentionList(async () => [person({ avatar_version: 7 })]), 'sa');
+    expect(withAccount.avatar?.src).toBe('/api/mm/avatar/u-sam?v=7&account_id=acc1');
+
+    const [without] = await rows(mentionList(async () => [person()], null), 'sa');
+    expect(without.avatar).toEqual({});
+  });
+
+  it('hoists recent people on a bare @, not on a query', async () => {
+    recentMentions.record('noor');
+    const t = mentionList(async () => [person(), person({ id: 'u-noor', username: 'noor' })]);
+    expect((await rows(t, '')).map((r) => r.text)).toEqual(['noor', 'sam']);
+    expect((await rows(t, 'n')).map((r) => r.text)).toEqual(['sam', 'noor']);
+  });
+
+  it('records the username once a row is chosen', async () => {
+    const [row] = await rows(mentionList(async () => [person()]), 'sa');
+    expect(recentMentions.read()).toEqual([]);
+    recordTypeaheadChoice(row);
+    expect(recentMentions.read()).toEqual(['sam']);
+  });
+
+  it('explains an empty list', () => {
+    const t = mentionList(async () => []);
+    expect(t.emptyText?.('')).toBe('Begin met typen om iemand te vinden in dit kanaal');
+    expect(t.emptyText?.('zzz')).toBe('Geen personen in dit kanaal gevonden');
+  });
+
+  it('puts the hint first, typed query or not', () => {
+    const hint = 'Kies eerst een kanaal bij Aan';
+    const t = mentionList(async () => [], 'acc1', hint);
+    expect(t.emptyText?.('')).toBe(hint);
+    expect(t.emptyText?.('no')).toBe(hint);
+  });
+
+  it('says so when the people could not be loaded, and recovers', async () => {
+    let fail = true;
+    const t = mentionList(async () => {
+      if (fail) throw new Error('502');
+      return [];
+    });
+    expect(await rows(t, 'sa')).toEqual([]);
+    expect(t.emptyText?.('sa')).toBe('Personen konden niet worden geladen');
+
+    fail = false;
+    await rows(t, 'sa');
+    expect(t.emptyText?.('sa')).toBe('Geen personen in dit kanaal gevonden');
+  });
+});
+
+describe('~channel', () => {
+  const channelList = (fetch: (q: string) => Promise<ChannelCandidate[]>) =>
+    list(composerTypeaheads({ mentions: null, channels: { fetch }, mentionUnavailableHint: null }), '~');
+
+  it('inserts the literal ~slug for a channel in the team being posted in', async () => {
+    const t = channelList(async () => [channel()]);
+    const [row] = await rows(t, 'alg');
+    expect(row.text).toBe('Algemeen');
+    expect(row.supportingText).toBe('~algemeen');
+    expect(row.icon).toBe('globe');
+    expect(insert(t, row)).toBe('~algemeen ');
+  });
+
+  it('inserts the URL for a channel in another team, and says so in the row', async () => {
+    const other = channel({
+      id: 'ch2',
+      display_name: 'Directie',
+      type: 'P',
+      same_team: false,
+      team_display_name: 'Ander Team',
+      reference: 'https://mm.example.com/team2/channels/directie',
+    });
+    const t = channelList(async () => [other]);
+    const [row] = await rows(t, 'dir');
+    expect(row.supportingText).toBe('Ander Team, voegt een link in');
+    expect(row.icon).toBe('lock-closed');
+    expect(insert(t, row)).toBe('https://mm.example.com/team2/channels/directie ');
+  });
+
+  it('hoists recent channels on a bare ~ and records by id', async () => {
+    const t = channelList(async () => [channel(), channel({ id: 'ch2', reference: '~random' })]);
+    const initial = await rows(t, '');
+    recordTypeaheadChoice(initial[1]);
+    expect(recentChannels.read()).toEqual(['ch2']);
+    expect((await rows(t, '')).map((r) => r.id)).toEqual(['ch2', 'ch1']);
+  });
+
+  it('explains an empty list, without the @ hint', () => {
+    const lists = composerTypeaheads({
+      mentions: null,
+      channels: { fetch: async () => [] },
+      mentionUnavailableHint: 'Kies eerst een kanaal bij Aan',
+    });
+    const t = list(lists, '~');
+    expect(t.emptyText?.('')).toBe('Begin met typen om een kanaal te vinden');
+    expect(t.emptyText?.('x')).toBe('Geen kanalen gevonden');
+  });
+
+  it('says so when the channels could not be loaded', async () => {
+    const t = channelList(async () => {
+      throw new Error('502');
+    });
+    expect(await rows(t, 'x')).toEqual([]);
+    expect(t.emptyText?.('x')).toBe('Kanalen konden niet worden geladen');
+  });
+});
