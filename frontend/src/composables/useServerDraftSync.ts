@@ -9,13 +9,104 @@
  * If the server-side mirror fails (offline, server down), the LocalStorage
  * copy survives and the next successful PUT reconciles.
  */
-import { onUnmounted, ref, watch, type Ref } from 'vue';
+import { computed, onUnmounted, ref, watch, type Ref } from 'vue';
 
 import { ApiError } from '../api/client';
-import type { OutgoingFile } from '../types/api';
-import { useDraft, useSaveDraft } from '../api/outgoingPosts';
+import type { Draft, OutgoingFile } from '../types/api';
+import {
+  useCreatePostvakReplyDraft,
+  useDeleteDraft,
+  useDeletePostvakReplyDraft,
+  useDraft,
+  usePostvakReplyDraft,
+  useSaveDraft,
+  useUpdatePostvakReplyDraft,
+  type PostvakReplyDraftTarget,
+} from '../api/outgoingPosts';
 
 const DEBOUNCE_MS = 500;
+
+/** Where the concept is stored: on a card, or as one of the concepts of a
+ *  Postvak thread - the one with `draftId`, else the thread's newest. */
+export type DraftOwner =
+  | { cardId: string }
+  | { reply: PostvakReplyDraftTarget; draftId: string | null };
+
+interface SaveCallbacks {
+  onSuccess: (data: Draft) => void;
+  onError: (err: Error) => void;
+}
+
+function useDraftEndpoint(owner: DraftOwner) {
+  if ('cardId' in owner) {
+    const save = useSaveDraft();
+    const del = useDeleteDraft();
+    return {
+      query: useDraft(owner.cardId),
+      isPending: save.isPending,
+      save: (content: string, fileRefs: string[], cb: SaveCallbacks) =>
+        save.mutate({ cardId: owner.cardId, content, fileRefs }, cb),
+      remove: () => del.mutate(owner.cardId),
+    };
+  }
+  return useReplyDraftEndpoint(owner.reply, owner.draftId);
+}
+
+/** A Postvak concept is addressed by id: given, found as the thread's newest,
+ *  or created by the first save. Saves run one after another, so a keystroke
+ *  during the first create cannot start a second concept. */
+function useReplyDraftEndpoint(target: PostvakReplyDraftTarget, draftId: string | null) {
+  const query = usePostvakReplyDraft(target, draftId);
+  const create = useCreatePostvakReplyDraft();
+  const update = useUpdatePostvakReplyDraft();
+  const del = useDeletePostvakReplyDraft();
+  let id = draftId;
+  // From the first load only, like the text: a reload after a send or discard
+  // can name another concept of the thread, whose text this composer never had.
+  let adopted = draftId !== null;
+  watch(
+    [() => query.isLoading.value, () => query.data.value],
+    () => {
+      if (adopted || query.isLoading.value) return;
+      adopted = true;
+      if (query.data.value) id = query.data.value.id;
+    },
+    { immediate: true },
+  );
+  let queue: Promise<unknown> = Promise.resolve();
+
+  async function write(content: string, fileRefs: string[]): Promise<Draft> {
+    if (id) {
+      try {
+        return await update.mutateAsync({ id, target, content, fileRefs });
+      } catch (err) {
+        // Thrown away elsewhere (Concepten) while still being typed here: what is
+        // typed now becomes a new concept rather than being lost.
+        if (!(err instanceof ApiError && err.status === 404)) throw err;
+      }
+    }
+    const created = await create.mutateAsync({ target, content, fileRefs });
+    id = created.id;
+    return created;
+  }
+
+  return {
+    query,
+    isPending: computed(() => create.isPending.value || update.isPending.value),
+    save: (content: string, fileRefs: string[], cb: SaveCallbacks) => {
+      queue = queue.then(() => write(content, fileRefs)).then(cb.onSuccess, cb.onError);
+    },
+    remove: () => {
+      queue = queue
+        .then(() => {
+          const gone = id;
+          id = null;
+          return gone ? del.mutateAsync(gone) : undefined;
+        })
+        .catch(() => {});
+    },
+  };
+}
 
 export interface UseServerDraftSyncReturn {
   savedAt: Ref<string | null>;
@@ -25,17 +116,19 @@ export interface UseServerDraftSyncReturn {
    * pending save and re-baseline on empty, so the clear() that follows cannot
    * resurrect an empty draft row. */
   markConsumed: () => void;
+  /** Delete the stored concept, after any save still on its way. */
+  remove: () => void;
 }
 
 export function useServerDraftSync(
-  cardId: string,
+  owner: DraftOwner,
   text: Ref<string>,
   onLoadedFromServer: (content: string) => void,
   fileRefs: Ref<string[]> = ref([]),
   onFilesLoaded: (files: OutgoingFile[]) => void = () => {},
 ): UseServerDraftSyncReturn {
-  const draftQuery = useDraft(cardId);
-  const saveMut = useSaveDraft();
+  const endpoint = useDraftEndpoint(owner);
+  const draftQuery = endpoint.query;
   const savedAt = ref<string | null>(null);
   const error = ref<string | null>(null);
   let debounceRef: ReturnType<typeof setTimeout> | null = null;
@@ -48,20 +141,17 @@ export function useServerDraftSync(
     if (pending === null) return;
     const { content, refsKey, refs } = pending;
     pending = null;
-    saveMut.mutate(
-      { cardId, content, fileRefs: [...refs] },
-      {
-        onSuccess: (data) => {
-          lastSaved = content;
-          lastSavedRefs = refsKey;
-          savedAt.value = data.updated_at;
-          error.value = null;
-        },
-        onError: (err) => {
-          error.value = err instanceof ApiError ? err.message : 'Opslaan mislukt';
-        },
+    endpoint.save(content, [...refs], {
+      onSuccess: (data) => {
+        lastSaved = content;
+        lastSavedRefs = refsKey;
+        savedAt.value = data.updated_at;
+        error.value = null;
       },
-    );
+      onError: (err) => {
+        error.value = err instanceof ApiError ? err.message : 'Opslaan mislukt';
+      },
+    });
   }
 
   function scheduleSave(): void {
@@ -130,8 +220,9 @@ export function useServerDraftSync(
 
   return {
     savedAt,
-    isPending: saveMut.isPending,
+    isPending: endpoint.isPending,
     error,
     markConsumed,
+    remove: endpoint.remove,
   };
 }

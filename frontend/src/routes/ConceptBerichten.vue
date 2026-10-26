@@ -1,9 +1,14 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 
 import { useAccounts, useCards, useReadingList, useSettings } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
-import { useDeleteDraft, useDeleteNewMessageDraft, useDrafts } from '../api/outgoingPosts';
+import {
+  useDeleteDraft,
+  useDeleteNewMessageDraft,
+  useDeletePostvakReplyDraft,
+  useDrafts,
+} from '../api/outgoingPosts';
 import CardShell from '../components/cards/CardShell.vue';
 import MmMessagePreview from '../components/cards/MmMessagePreview.vue';
 import MmSourceBreadcrumb from '../components/cards/MmSourceBreadcrumb.vue';
@@ -17,6 +22,7 @@ import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
 import { discardKeyFor, scheduleDelayedDiscard } from '../lib/delayedDiscard';
+import { channelTargetFromPost } from '../lib/channelLabel';
 import { mmSchemeFor } from '../lib/mmLinks';
 import { isDraftDiscarding, isDraftPending } from '../lib/pendingDrafts';
 import { formatRelative } from '../lib/timeFormat';
@@ -27,6 +33,9 @@ import type { Card, CardContent, Draft, MattermostSourceData } from '../types/ap
 // eagerly-loaded shared chunk.
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
+);
+const PostvakReplyDialog = defineAsyncComponent(
+  () => import('../components/postvak/PostvakReplyDialog.vue'),
 );
 
 const drafts = useDrafts();
@@ -40,6 +49,7 @@ const accounts = useAccounts();
 const composer = useComposer();
 const deleteCardDraft = useDeleteDraft();
 const deleteNewMessageDraft = useDeleteNewMessageDraft();
+const deletePostvakReplyDraft = useDeletePostvakReplyDraft();
 
 const cardsById = computed(() => {
   const m = new Map<string, Card>();
@@ -59,10 +69,24 @@ const cardContent = useCardsContent(computed(() => [
   ),
 ]));
 
+type PostvakReplyDraft = Draft & {
+  account_id: string;
+  channel_id: string;
+  root_id: string;
+};
+
+/** A reply typed in the Postvak: no card, but a thread it answers. */
+function asPostvakReply(d: Draft): PostvakReplyDraft | null {
+  return d.card_id === null && d.root_id && d.account_id && d.channel_id
+    ? (d as PostvakReplyDraft)
+    : null;
+}
+
 interface DraftRow {
   draft: Draft;
   key: string;
   isNewMessage: boolean;
+  postvakReply: PostvakReplyDraft | null;
   targetLabel: string;
   sd: MattermostSourceData | null;
   content: CardContent | null;
@@ -84,6 +108,16 @@ function targetLabelFor(d: Draft): string {
   return 'Nog geen ontvanger gekozen';
 }
 
+function replyLabelFor(d: Draft): string {
+  const where = channelTargetFromPost({
+    channel_type: d.channel_type,
+    channel_display_name: d.channel_display_name,
+    team_display_name: d.team_display_name,
+  });
+  if (!where.name) return 'Antwoord in Postvak';
+  return where.kind === 'channel' ? `Antwoord in ${where.name}` : `Antwoord aan ${where.name}`;
+}
+
 const rows = computed<DraftRow[]>(() =>
   (drafts.data.value?.items ?? [])
     // A concept locked by an in-progress send is being delivered; hide it until
@@ -91,7 +125,8 @@ const rows = computed<DraftRow[]>(() =>
     // One inside its discard-undo window disappears the same way.
     .filter((draft) => !isDraftPending(draft.id) && !isDraftDiscarding(discardKeyFor(draft)))
     .map((draft) => {
-    const isNewMessage = draft.card_id === null;
+    const postvakReply = asPostvakReply(draft);
+    const isNewMessage = draft.card_id === null && !postvakReply;
     const card = draft.card_id ? cardsById.value.get(draft.card_id) ?? null : null;
     const sd = card?.source === 'mattermost' ? card.source_data : null;
     const content = card ? cardContent.value.content(card.id) ?? null : null;
@@ -99,7 +134,12 @@ const rows = computed<DraftRow[]>(() =>
       draft,
       key: draft.id,
       isNewMessage,
-      targetLabel: isNewMessage ? targetLabelFor(draft) : '',
+      postvakReply,
+      targetLabel: isNewMessage
+        ? targetLabelFor(draft)
+        : postvakReply
+          ? replyLabelFor(draft)
+          : '',
       sd,
       content,
       contentMissing: card ? cardContent.value.isMissing(card.id) : false,
@@ -121,10 +161,13 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
   ...(readingList.data.value?.items ?? []),
 ]);
 
-// A reply draft opens its card; the new-message draft re-opens the
-// composer, which re-seeds itself from the server draft.
+const openReply = ref<PostvakReplyDraft | null>(null);
+
+// A reply draft opens its card, a Postvak reply its thread; the new-message
+// draft re-opens the composer, which re-seeds itself from the server draft.
 function openRow(r: DraftRow): void {
-  if (r.isNewMessage) composer.open(r.draft.id);
+  if (r.postvakReply) openReply.value = r.postvakReply;
+  else if (r.isNewMessage) composer.open(r.draft.id);
   else if (r.draft.card_id) openCard(r.draft.card_id);
 }
 
@@ -142,7 +185,9 @@ function discardRow(r: DraftRow): void {
     fire: () =>
       r.draft.card_id
         ? deleteCardDraft.mutateAsync(r.draft.card_id)
-        : deleteNewMessageDraft.mutateAsync(r.draft.id),
+        : r.postvakReply
+          ? deletePostvakReplyDraft.mutateAsync(r.draft.id)
+          : deleteNewMessageDraft.mutateAsync(r.draft.id),
     onError: () => {
       notificationBus.add({
         message: 'Weggooien mislukt. Probeer het opnieuw.',
@@ -174,13 +219,13 @@ function discardRow(r: DraftRow): void {
         v-for="r in rows"
         :key="r.key"
         role="article"
-        :aria-label="r.isNewMessage ? 'Concept: nieuw bericht' : r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
+        :aria-label="r.isNewMessage ? 'Concept: nieuw bericht' : r.postvakReply ? `Concept: ${r.targetLabel}` : r.author ? `Concept voor bericht van ${r.author}` : 'Concept'"
         tabindex="0"
         @click="openRow(r)"
         @keydown="onKey($event, r)"
       >
         <div
-          v-if="r.isNewMessage"
+          v-if="r.isNewMessage || r.postvakReply"
           :class="$style.context"
         >
           <span :class="$style.crumb">{{ r.targetLabel }}</span>
@@ -237,7 +282,7 @@ function discardRow(r: DraftRow): void {
           <!-- The whole row opens the concept on click AND on Enter, so both
                have to stop here: Enter would otherwise discard and open at once. -->
           <DiscardButton
-            :label="`Concept weggooien: ${r.isNewMessage ? r.targetLabel : 'antwoord'}`"
+            :label="`Concept weggooien: ${r.isNewMessage || r.postvakReply ? r.targetLabel : 'antwoord'}`"
             @discard="discardRow(r)"
             @click.stop
             @keydown.stop
@@ -249,6 +294,11 @@ function discardRow(r: DraftRow): void {
       v-if="selected"
       :card="selected"
       :on-close="closeCard"
+    />
+    <PostvakReplyDialog
+      v-if="openReply"
+      :draft="openReply"
+      :on-close="() => (openReply = null)"
     />
   </PageShell>
 </template>

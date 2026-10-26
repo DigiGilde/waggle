@@ -28,6 +28,7 @@
 -->
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
 
 import {
   DEFAULT_UNREAD_WINDOW,
@@ -122,6 +123,7 @@ const isFetching = computed(() => channelPosts.isFetching.value);
 const isLoadingMore = computed(() => isFetching.value && channelPosts.isPlaceholderData.value);
 /** Busy until the refetch has landed: the row changing is the confirmation. */
 const marking = ref(false);
+const router = useRouter();
 /** A thread that will not load is said out loud: its replies are missing from
  *  the stream, and its cursor stays where it is. */
 const failedThreads = computed(() => threadPosts.value.failedCount);
@@ -371,11 +373,22 @@ async function onDone(e: Event): Promise<void> {
   if (marking.value || readBusy.value.size > 0) return;
   const rowEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('li[data-card-id]');
   const neighbour = rowEl?.nextElementSibling ?? rowEl?.previousElementSibling ?? null;
+  const openConcept = replyingTo.value
+    ? (messageRefs.get(replyingTo.value)?.composerHasContent() ?? false)
+    : false;
   marking.value = true;
   try {
     await markSeenRead();
   } finally {
     marking.value = false;
+  }
+  // The row took the composer with it; the concept is kept, but out of sight.
+  if (openConcept && rowEl && !rowEl.isConnected) {
+    notificationBus.add({
+      message: 'Je antwoord is bewaard in Concepten.',
+      actionLabel: 'Bekijken',
+      onAction: () => void router.push({ name: 'drafts' }),
+    });
   }
   // A row read to the end leaves the Postvak and drops focus on <body>.
   const active = document.activeElement;
@@ -418,7 +431,26 @@ const replyableMessages = computed<ThreadMessage[]>(() =>
 /** The message being answered, if any. One composer at a time: a second open
  *  composer under a message further down reads as a second draft. */
 const replyingTo = ref<string | null>(null);
+
+/** The thread a message is in: the block it is drawn in, else the one
+ *  Mattermost says it replies in, else its own. */
+function threadOfMessage(m: ThreadMessage): string {
+  return threadOf.value.get(m.post_id) ?? (m.root_id || m.post_id);
+}
+
+function threadOfPost(postId: string): string {
+  const m = replyableMessages.value.find((x) => x.post_id === postId);
+  return m ? threadOfMessage(m) : postId;
+}
+
 async function toggleReply(postId: string): Promise<void> {
+  const current = replyingTo.value;
+  // A thread has one reply in progress: "Antwoord" anywhere in it goes back
+  // to that reply instead of starting another under this message.
+  if (current && current !== postId && threadOfPost(current) === threadOfPost(postId)) {
+    messageRefs.get(current)?.focusComposer();
+    return;
+  }
   const opening = replyingTo.value !== postId;
   replyingTo.value = opening ? postId : null;
   if (!opening) {
@@ -738,6 +770,12 @@ const replyTarget = computed(() => {
       channel_display_name: props.row.display_name,
     }),
     threadId: threadOf.value.get(m.post_id) ?? null,
+    draft: {
+      rootId: threadOfMessage(m),
+      channelType: props.row.channel_type as ChannelType,
+      channelDisplayName: props.row.display_name,
+      teamDisplayName: props.row.team_display_name ?? null,
+    },
   });
 });
 </script>

@@ -72,11 +72,21 @@ vi.mock('../composer/EmojiPicker.vue', () => ({
 // The shared composer needs a query client and the editor custom element;
 // what this file tests is which message it is mounted under, and with which
 // target - so it is stubbed down to exactly that.
+const { composerContent, routerPush } = vi.hoisted(() => ({
+  composerContent: { value: false },
+  routerPush: vi.fn(),
+}));
+vi.mock('vue-router', () => ({ useRouter: () => ({ push: routerPush }) }));
 vi.mock('../composer/ReplyComposer.vue', () => ({
   default: {
     name: 'ReplyComposer',
     props: { target: { type: Object, required: true } },
-    methods: { focus() {} },
+    methods: {
+      focus() {},
+      hasContent() {
+        return composerContent.value;
+      },
+    },
     template: '<div data-testid="reply-composer">{{ target.accessibleLabel }}</div>',
   },
 }));
@@ -89,7 +99,10 @@ vi.mock('../composer/replyTarget', async (importOriginal) => {
 });
 
 vi.mock('../../lib/statusNotification', () => ({ showStatusNotification: vi.fn(), STATUS_UNDO_WINDOW_MS: 5_000 }));
-vi.mock('../notifications', () => ({ notificationBus: { add: vi.fn() } }));
+vi.mock('../notifications', () => ({
+  notificationBus: { add: vi.fn() },
+  NOTIFICATION_DURATION_MS: 5000,
+}));
 
 import { notificationBus } from '../notifications';
 import { _resetMentionCache } from '../../lib/mentionCache';
@@ -906,6 +919,99 @@ describe('UnreadMessageList', () => {
     expect(document.activeElement).toBe(next);
     wrapper.unmount();
     list.remove();
+  });
+
+  // The concept outlives the row, but the row was the only place it showed:
+  // without a word it reads as lost.
+  describe('a reply being written when the row is read', () => {
+    async function readWithComposerOpen(content: boolean) {
+      composerContent.value = content;
+      vi.mocked(notificationBus.add).mockClear();
+      mockChannel(channelData());
+      const own = document.createElement('li');
+      own.setAttribute('data-card-id', 'r1');
+      document.body.append(own);
+      markChannel.mockImplementationOnce(async () => {
+        own.remove();
+        return null;
+      });
+      const wrapper = mount(UnreadMessageList, { props: { row: makeRow() }, attachTo: own });
+      await wrapper.find('li[data-post-id="p1"] [data-testid="message-action-reply"]').trigger('click');
+      await scrollPast('p2');
+      await wrapper.find('[data-testid="done-here"]').trigger('click');
+      await flushPromises();
+      wrapper.unmount();
+    }
+
+    it('says where the concept went, with a way there', async () => {
+      await readWithComposerOpen(true);
+
+      expect(notificationBus.add).toHaveBeenCalledTimes(1);
+      const spec = vi.mocked(notificationBus.add).mock.calls[0]![0];
+      expect(spec.message).toBe('Je antwoord is bewaard in Concepten.');
+      spec.onAction?.();
+      expect(routerPush).toHaveBeenCalledWith({ name: 'drafts' });
+    });
+
+    it('says nothing when the composer was empty', async () => {
+      await readWithComposerOpen(false);
+
+      expect(notificationBus.add).not.toHaveBeenCalled();
+    });
+  });
+
+  // Which message the composer opened under does not change where the reply
+  // lands, so it does not change which thread its concept is kept with.
+  it('keeps the concept on the thread root, or on a message outside any thread', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+
+    await wrapper
+      .find('li[data-post-id="ta"] [data-testid="message-action-reply"]')
+      .trigger('click');
+    expect(vi.mocked(postReplyTarget).mock.calls.at(-1)?.[0].draft.rootId).toBe('ta');
+
+    mockChannel(channelData());
+    const plain = mount(UnreadMessageList, { props: { row: makeRow() } });
+    await plain.find('li[data-post-id="p1"] [data-testid="message-action-reply"]').trigger('click');
+    expect(vi.mocked(postReplyTarget).mock.calls.at(-1)?.[0].draft).toMatchObject({
+      rootId: 'p1',
+      channelDisplayName: makeRow().display_name,
+    });
+  });
+
+  it('goes back to the reply already being written in a thread, not a second composer', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+    await wrapper.find('li[data-post-id="ta"] [data-testid="message-action-reply"]').trigger('click');
+    const opened = vi.mocked(postReplyTarget).mock.calls.length;
+
+    await wrapper.find('li[data-post-id="a2"] [data-testid="message-action-reply"]').trigger('click');
+
+    expect(wrapper.findAll('[data-testid="reply-composer"]')).toHaveLength(1);
+    expect(vi.mocked(postReplyTarget).mock.calls.length).toBe(opened);
+  });
+
+  it('opens a composer of its own for a message in another thread', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+    await wrapper.find('li[data-post-id="ta"] [data-testid="message-action-reply"]').trigger('click');
+
+    await wrapper.find('li[data-post-id="p1"] [data-testid="message-action-reply"]').trigger('click');
+
+    expect(wrapper.findAll('[data-testid="reply-composer"]')).toHaveLength(1);
+    expect(vi.mocked(postReplyTarget).mock.calls.at(-1)?.[0]).toMatchObject({
+      postId: 'p1',
+      draft: { rootId: 'p1' },
+    });
+  });
+
+  // Without Collapsed Reply Threads a reply shows as a channel message; its
+  // concept still belongs to the thread it replies in.
+  it('keeps the concept of a reply shown in the channel on its thread', async () => {
+    mockChannel(channelData({ messages: [{ ...message('p1', 40), root_id: 'tx' }] }));
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
+
+    await wrapper.find('li[data-post-id="p1"] [data-testid="message-action-reply"]').trigger('click');
+
+    expect(vi.mocked(postReplyTarget).mock.calls.at(-1)?.[0].draft.rootId).toBe('tx');
   });
 
   // The hard part of one row per channel: one button, several ledgers. Each

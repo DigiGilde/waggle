@@ -9,6 +9,7 @@ import { useServerDraftSync } from './useServerDraftSync';
 vi.mock('../api/outgoingPosts', () => ({
   useDraft: vi.fn(),
   useSaveDraft: vi.fn(),
+  useDeleteDraft: vi.fn(() => ({ mutate: vi.fn() })),
 }));
 
 function makeDraft(over: Partial<Draft> = {}): Draft {
@@ -45,7 +46,7 @@ function mountSync(args: {
   const Comp = defineComponent({
     setup() {
       useServerDraftSync(
-        'c-1',
+        { cardId: 'c-1' },
         args.text,
         args.onLoaded ?? (() => {}),
         args.fileRefs,
@@ -143,7 +144,7 @@ describe('useServerDraftSync', () => {
     let sync!: ReturnType<typeof useServerDraftSync>;
     const Comp = defineComponent({
       setup() {
-        sync = useServerDraftSync('c-1', text, (c) => {
+        sync = useServerDraftSync({ cardId: 'c-1' }, text, (c) => {
           text.value = c;
         });
         return () => null;

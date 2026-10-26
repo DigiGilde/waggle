@@ -10,10 +10,12 @@ function keyFor(cardId: string): string {
 /**
  * Draft store for reply composer - reads initial value from LocalStorage on
  * mount and debounces writes. `clear()` is synchronous (no debounce) so callers
- * can guarantee the draft is gone after a successful send.
+ * can guarantee the draft is gone after a successful send. With `persist` off
+ * it only holds the text in memory.
  */
-export function useReplyDraft(cardId: string) {
+export function useReplyDraft(cardId: string, persist = true) {
   function readFromStorage(): string {
+    if (!persist) return '';
     try {
       return window.localStorage.getItem(keyFor(cardId)) ?? '';
     } catch {
@@ -27,6 +29,7 @@ export function useReplyDraft(cardId: string) {
   function setText(next: string): void {
     text.value = next;
     if (pendingWrite !== null) window.clearTimeout(pendingWrite);
+    if (!persist) return;
     pendingWrite = window.setTimeout(() => {
       try {
         if (next) {

@@ -55,7 +55,7 @@ const emit = defineEmits<{ hintClose: [reason: string]; sent: []; scheduled: [] 
 // Read once: the capabilities are wired in setup, so a new target needs a new
 // instance (every call site keys the component).
 const target = props.target;
-const draft = useReplyDraft(target.key);
+const draft = useReplyDraft(target.key, target.keepLocalCopy);
 // Attachment core (uploads + doneRefs/uploadingCount/erroredFiles + the
 // aria-live attachmentStatus), shared with ComposeOverlay. doneRefs also feeds
 // the draft sync so a bijlage survives a reload.
@@ -376,7 +376,11 @@ const { isDraggingFile, events: dropzoneEvents } = useFileDropzone(addFilesUpToC
 // MessageEditor's own focus(), the same one the chip-removal fallback above uses.
 // `destination` is exposed too, so the modal's section header can follow it
 // without a second copy of this state.
-defineExpose({ focus: () => editorRef.value?.focus(), destination });
+defineExpose({
+  focus: () => editorRef.value?.focus(),
+  destination,
+  hasContent: () => !!draft.text.value.trim() || doneRefs.value.length > 0,
+});
 
 // Ctrl/Cmd+Shift+Enter (MessageEditor's `schedule` emit): open the same
 // popover the chevron does. Not gated by shortcutsEnabled - it's a modifier

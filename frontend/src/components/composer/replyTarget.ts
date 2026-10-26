@@ -7,7 +7,7 @@
  * The `use*` members are called inside ReplyComposer's own setup, so they may
  * use composables and query hooks; the factories below must not.
  */
-import { computed, ref, type ComputedRef, type Ref } from 'vue';
+import { computed, type ComputedRef, type Ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useCancelCleanup, useCreateReply, usePatchCard } from '../../api/hooks';
@@ -17,12 +17,14 @@ import {
   useCreateScheduled,
   useDeleteDraft,
   useSendMessage,
+  type PostvakReplyDraftTarget,
 } from '../../api/outgoingPosts';
 import { useCreatePostvakReply, useCreatePostvakReplyScheduled } from '../../api/postvakReply';
 import { unreadQk } from '../../api/unread';
 import { api } from '../../api/client';
 import { channelTargetFromContent, type ChannelTarget } from '../../lib/channelLabel';
 import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
+import { postvakReplyKey } from '../../lib/delayedDiscard';
 import { useServerDraftSync } from '../../composables/useServerDraftSync';
 import type {
   Card,
@@ -99,6 +101,9 @@ export const SCHEDULE_ONLY: ReplyScheduleOptions = {
 export interface ReplyTarget {
   /** Identity for the local draft, the undo-window key and idempotency. */
   key: string;
+  /** Keep a copy of what is typed in localStorage under `key`. Off where `key`
+   *  does not name one stored concept, or the copy could seed the wrong one. */
+  keepLocalCopy: boolean;
   accessibleLabel: string;
   placeholder: string;
   options: ReplyScheduleOptions;
@@ -127,6 +132,7 @@ export function cardReplyTarget(args: CardReplyTargetArgs): ReplyTarget {
   const { cardId } = args;
   return {
     key: `card:${cardId}`,
+    keepLocalCopy: true,
     accessibleLabel: 'Antwoord',
     placeholder: 'Reageer op dit bericht...',
     options: {
@@ -178,7 +184,7 @@ export function cardReplyTarget(args: CardReplyTargetArgs): ReplyTarget {
     useDraftStore(seed) {
       const deleteDraft = useDeleteDraft();
       const sync = useServerDraftSync(
-        cardId,
+        { cardId },
         seed.text,
         seed.onTextLoaded,
         seed.fileRefs,
@@ -247,12 +253,21 @@ export interface PostReplyTargetArgs {
   channelTarget: ChannelTarget | null;
   /** Invalidated after a send so the new reply joins the thread it answers. */
   threadId?: string | null;
+  /** The thread the concept belongs to, and the labels Concepten draws it with. */
+  draft: Omit<PostvakReplyDraftTarget, 'accountId' | 'channelId'>;
+  /** The concept to continue, from Concepten. Without it the composer takes the
+   *  thread's newest concept, or starts one. */
+  draftId?: string | null;
 }
 
 export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
   const { accountId, channelId, postId } = args;
+  const draftTarget: PostvakReplyDraftTarget = { accountId, channelId, ...args.draft };
   return {
-    key: `post:${postId}`,
+    key: postvakReplyKey(accountId, args.draft.rootId),
+    // A thread may hold several concepts, so a copy kept per thread could put
+    // one concept's text in another; the server copy is the only one.
+    keepLocalCopy: false,
     accessibleLabel: `Antwoord aan ${args.authorName}`,
     placeholder: 'Schrijf een antwoord...',
     options: { destination: true, abortOnThreadChange: true, completion: null },
@@ -282,15 +297,23 @@ export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
         })),
       };
     },
-    // No card, so no server-side concept row: the local draft is the whole
-    // store. A null savedAt is what tells the composer there is nothing to
-    // clean up when it is emptied.
-    useDraftStore: () => ({
-      error: ref(null),
-      savedAt: ref(null),
-      markConsumed: () => {},
-      discard: () => {},
-    }),
+    // Kept on the server rather than in the row: marking the message read
+    // closes the row, and the concept has to outlive it (Concepten reopens it).
+    useDraftStore(seed) {
+      const sync = useServerDraftSync(
+        { reply: draftTarget, draftId: args.draftId ?? null },
+        seed.text,
+        seed.onTextLoaded,
+        seed.fileRefs,
+        seed.onFilesLoaded,
+      );
+      return {
+        error: sync.error,
+        savedAt: sync.savedAt,
+        markConsumed: sync.markConsumed,
+        discard: sync.remove,
+      };
+    },
     useSender() {
       const queryClient = useQueryClient();
       const createReply = useCreatePostvakReply();

@@ -15,6 +15,7 @@ import {
 } from '@tanstack/vue-query';
 
 import type {
+  ChannelType,
   Draft,
   DraftList,
   MessageSentResponse,
@@ -28,6 +29,8 @@ import { ApiError, api } from './client';
 
 export const outgoingQk = {
   draft: (cardId: string) => ['outgoing', 'draft', cardId] as const,
+  replyDraft: (accountId: string, rootId: string, draftId: string | null) =>
+    ['outgoing', 'reply-draft', accountId, rootId, draftId ?? 'newest'] as const,
   drafts: ['outgoing', 'drafts'] as const,
   cardScheduled: (cardId: string) => ['outgoing', 'card-scheduled', cardId] as const,
   topLevel: (state: string | undefined) => ['outgoing', 'list', state ?? 'all'] as const,
@@ -79,6 +82,105 @@ export function useDeleteDraft() {
       qc.setQueryData(outgoingQk.draft(cardId), null);
       // Returned, so mutateAsync resolves only once the list has caught up: the
       // discard drops its row-hiding marker the moment the mutation settles.
+      return qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+    },
+  });
+}
+
+/** The thread a Postvak reply answers, and the labels Concepten draws it with. */
+export interface PostvakReplyDraftTarget {
+  accountId: string;
+  channelId: string;
+  rootId: string;
+  channelType: ChannelType | null;
+  channelDisplayName: string | null;
+  teamDisplayName: string | null;
+}
+
+/** One concept of a reply: the one with `draftId`, or else the thread's newest.
+ *  A thread may hold several; this round the Postvak shows one per thread. */
+export function usePostvakReplyDraft(
+  target: PostvakReplyDraftTarget,
+  draftId: string | null,
+): UseQueryReturnType<Draft | null, Error> {
+  return useQuery({
+    queryKey: outgoingQk.replyDraft(target.accountId, target.rootId, draftId),
+    queryFn: async () => {
+      if (draftId) return api.get<Draft>(`/api/mm/reply-drafts/${encodeURIComponent(draftId)}`);
+      const list = await api.get<DraftList>(
+        `/api/mm/reply-drafts?account_id=${encodeURIComponent(target.accountId)}&root_id=${encodeURIComponent(target.rootId)}`,
+      );
+      return list.items[0] ?? null;
+    },
+    staleTime: 5_000,
+  });
+}
+
+/** A composer that opens again reads its concept from the cache: left at what
+ *  the first open found (often nothing), it would start a second concept. */
+function cacheReplyDraft(
+  qc: ReturnType<typeof useQueryClient>,
+  target: PostvakReplyDraftTarget,
+  saved: Draft,
+): void {
+  // A save moves the concept to the top of its thread, so it is the newest too.
+  qc.setQueryData(outgoingQk.replyDraft(target.accountId, target.rootId, null), saved);
+  qc.setQueryData(outgoingQk.replyDraft(target.accountId, target.rootId, saved.id), saved);
+}
+
+export function useCreatePostvakReplyDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ target, content, fileRefs }: {
+      target: PostvakReplyDraftTarget;
+      content: string;
+      fileRefs: string[];
+    }) =>
+      api.post<Draft>('/api/mm/reply-drafts', {
+        account_id: target.accountId,
+        channel_id: target.channelId,
+        root_id: target.rootId,
+        content,
+        file_refs: fileRefs,
+        channel_type: target.channelType,
+        channel_display_name: target.channelDisplayName,
+        team_display_name: target.teamDisplayName,
+      }),
+    onSuccess: (saved, { target }) => {
+      cacheReplyDraft(qc, target, saved);
+      void qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+    },
+  });
+}
+
+export function useUpdatePostvakReplyDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, content, fileRefs }: {
+      id: string;
+      target: PostvakReplyDraftTarget;
+      content: string;
+      fileRefs: string[];
+    }) =>
+      api.put<Draft>(`/api/mm/reply-drafts/${encodeURIComponent(id)}`, {
+        content,
+        file_refs: fileRefs,
+      }),
+    onSuccess: (saved, { target }) => {
+      cacheReplyDraft(qc, target, saved);
+      void qc.invalidateQueries({ queryKey: outgoingQk.drafts });
+    },
+  });
+}
+
+export function useDeletePostvakReplyDraft() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<void>(`/api/mm/reply-drafts/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      // Which concept is now its thread's newest is the server's to say.
+      void qc.resetQueries({ queryKey: ['outgoing', 'reply-draft'] });
+      // Returned for the same reason as useDeleteDraft's.
       return qc.invalidateQueries({ queryKey: outgoingQk.drafts });
     },
   });

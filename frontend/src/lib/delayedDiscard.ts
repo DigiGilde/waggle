@@ -13,10 +13,23 @@ import { markDraftDiscarding, unmarkDraftDiscarding } from './pendingDrafts';
 
 export const DISCARD_UNDO_WINDOW_MS = NOTIFICATION_DURATION_MS;
 
+/** A Postvak reply is keyed by its thread: the Postvak shows one concept per
+ *  thread, whichever message the composer was opened under. */
+export function postvakReplyKey(accountId: string, rootId: string): string {
+  return `postvak:${accountId}:${rootId}`;
+}
+
 /** One key space across surfaces, so the reply bar, the list row and the
  * composer all recognise the same pending discard. */
-export function discardKeyFor(draft: { id: string; card_id: string | null }): string {
-  return draft.card_id ? `card:${draft.card_id}` : `nm:${draft.id}`;
+export function discardKeyFor(draft: {
+  id: string;
+  card_id: string | null;
+  account_id?: string | null;
+  root_id?: string | null;
+}): string {
+  if (draft.card_id) return `card:${draft.card_id}`;
+  if (draft.root_id && draft.account_id) return postvakReplyKey(draft.account_id, draft.root_id);
+  return `nm:${draft.id}`;
 }
 
 const runner = createDelayedRunner({

@@ -51,7 +51,7 @@ const target = computed(() => postvakReactionTarget(props.accountId, props.chann
 // and the parent's own ref callback asks for `element()` before that.
 const message = shallowRef<InstanceType<typeof MessageItem> | null>(null);
 const bar = shallowRef<InstanceType<typeof MessageActionBar> | null>(null);
-const composer = shallowRef<{ focus: () => void } | null>(null);
+const composer = shallowRef<{ focus: () => void; hasContent: () => boolean } | null>(null);
 
 /** The action bar reveals on hover, and a menu whose trigger fades out from
  *  under the pointer is a trap. */
@@ -83,6 +83,7 @@ defineExpose({
   },
   focusReply: () => bar.value?.focusReply(),
   focusComposer: () => composer.value?.focus(),
+  composerHasContent: () => composer.value?.hasContent() ?? false,
 });
 </script>
 

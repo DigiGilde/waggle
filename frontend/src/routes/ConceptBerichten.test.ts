@@ -72,6 +72,7 @@ const cardsData = ref<{ items: Card[]; total: number; has_more: boolean }>({
 
 const deleteCardDraftMutateAsync = vi.fn();
 const deleteNewMessageDraftMutateAsync = vi.fn();
+const deletePostvakReplyDraftMutateAsync = vi.fn();
 const draftsData = ref<{ items: Draft[] }>({ items: [] });
 
 // The quoted original resolves its mentions; none to resolve here.
@@ -82,6 +83,12 @@ vi.mock('../api/outgoingPosts', () => ({
   useDrafts: vi.fn(() => ({ data: draftsData, isLoading: ref(false), isError: ref(false) })),
   useDeleteDraft: vi.fn(() => ({ mutateAsync: deleteCardDraftMutateAsync })),
   useDeleteNewMessageDraft: vi.fn(() => ({ mutateAsync: deleteNewMessageDraftMutateAsync })),
+  useDeletePostvakReplyDraft: vi.fn(() => ({ mutateAsync: deletePostvakReplyDraftMutateAsync })),
+}));
+
+vi.mock('../components/postvak/PostvakReplyDialog.vue', () => ({
+  __esModule: true,
+  default: { name: 'PostvakReplyDialog', props: ['draft', 'onClose'], template: '<div />' },
 }));
 
 const openCard = vi.fn();
@@ -271,5 +278,69 @@ describe('ConceptBerichten reply context', () => {
 
     expect(wrapper.text()).toContain('Antwoord-tekst');
     expect(wrapper.text()).not.toContain('De oorspronkelijke vraag');
+  });
+});
+
+// A reply typed in the Postvak: no card, but the thread it answers. Its
+// message may be read and its row gone, so this page is where it lives on.
+describe('ConceptBerichten Postvak reply', () => {
+  const replyDraft = makeDraft({
+    id: 'd-reply',
+    card_id: null,
+    content: 'Half antwoord',
+    account_id: 'acc-1',
+    channel_id: 'chan-1',
+    root_id: 'root-1',
+    channel_type: 'O',
+    channel_display_name: 'Ontwikkeling',
+    team_display_name: 'Dev',
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    _resetPendingDraftsForTests();
+    notificationBus.clear();
+    deletePostvakReplyDraftMutateAsync.mockReset().mockResolvedValue(undefined);
+    deleteNewMessageDraftMutateAsync.mockReset().mockResolvedValue(undefined);
+    draftsData.value = { items: [replyDraft] };
+    useComposer().close();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('names the channel it answers in, not a new message', () => {
+    const wrapper = mount(ConceptBerichten);
+
+    expect(wrapper.text()).toContain('Antwoord in Ontwikkeling · Dev');
+    expect(wrapper.text()).toContain('Half antwoord');
+    expect(wrapper.find('[role="article"]').attributes('aria-label')).toBe(
+      'Concept: Antwoord in Ontwikkeling · Dev',
+    );
+  });
+
+  it('opens its thread rather than the new-message composer', async () => {
+    const wrapper = mount(ConceptBerichten);
+
+    await wrapper.find('[role="article"]').trigger('click');
+    await vi.dynamicImportSettled();
+    await flushPromises();
+
+    expect(useComposer().isOpen.value).toBe(false);
+    const dialog = wrapper.findComponent({ name: 'PostvakReplyDialog' });
+    expect(dialog.exists()).toBe(true);
+    expect(dialog.props('draft')).toMatchObject({ id: 'd-reply', root_id: 'root-1' });
+  });
+
+  it('is thrown away through its own endpoint', async () => {
+    const wrapper = mount(ConceptBerichten);
+
+    await wrapper.find('nldd-icon-button').trigger('click');
+    await vi.advanceTimersByTimeAsync(DISCARD_UNDO_WINDOW_MS);
+    await flushPromises();
+
+    expect(deletePostvakReplyDraftMutateAsync).toHaveBeenCalledWith('d-reply');
+    expect(deleteNewMessageDraftMutateAsync).not.toHaveBeenCalled();
   });
 });

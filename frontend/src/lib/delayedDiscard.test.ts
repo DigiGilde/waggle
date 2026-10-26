@@ -30,6 +30,10 @@ describe('delayedDiscard', () => {
   it('keys card drafts by card and new-message drafts by draft id', () => {
     expect(discardKeyFor({ id: 'd1', card_id: 'c1' })).toBe('card:c1');
     expect(discardKeyFor({ id: 'd1', card_id: null })).toBe('nm:d1');
+    // The Postvak composer keys the same concept by its thread.
+    expect(discardKeyFor({ id: 'd1', card_id: null, account_id: 'a1', root_id: 'r1' })).toBe(
+      'postvak:a1:r1',
+    );
   });
 
   it('fires the delete only after the window, and marks the draft meanwhile', async () => {
