@@ -1398,9 +1398,13 @@ class DevMockMattermostClient(MattermostClient):
         if neighbour is not None:
             return neighbour
         parsed = _parse_unread_post_id(post_id)
-        if parsed is not None and parsed[1] in _ROOTED_THREADS:
+        if parsed is not None:
+            # Any other unread post stands alone, as Mattermost answers for a
+            # post without replies: a card's synthetic thread would sit in
+            # Town Square and be refused for every other channel.
             root = await self.get_post(post_id)
-            replies = _rooted_thread(root, _ROOTED_THREADS[parsed[1]][0])
+            rooted = _ROOTED_THREADS.get(parsed[1])
+            replies = _rooted_thread(root, rooted[0]) if rooted else []
             return _post_list([root, *replies, *_created_replies(post_id)])
 
         reply_count, anchor_pos = self._thread_shape(post_id)

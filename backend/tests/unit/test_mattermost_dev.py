@@ -31,6 +31,7 @@ from devtools.mattermost_dev import (
     DevMockMattermostClient,
     _timeline_post,
     _timeline_post_id,
+    _unread_post_id,
     channel_tagged_post_id,
     dev_channels,
     reset_dev_mock_state,
@@ -809,6 +810,17 @@ async def test_get_post_resolves_a_synthetic_unread_post_to_its_channel() -> Non
     fetched = await _client().get_post(post_id)
     assert fetched["channel_id"] == _PROJECT_X.id
     assert fetched["id"] == post_id
+
+
+async def test_an_unread_post_without_replies_is_its_own_thread_in_its_own_channel() -> None:
+    """A Postvak concept on a standalone message opens that message's thread;
+    a thread from Town Square would be refused as another channel's."""
+    post_id = _unread_post_id(_PROJECT_X.id, 5)
+
+    thread = await _client().get_thread(post_id)
+
+    assert thread["order"] == [post_id]
+    assert thread["posts"][post_id]["channel_id"] == _PROJECT_X.id
 
 
 async def test_get_post_of_an_unread_id_with_an_out_of_range_channel_index_falls_back() -> None:
