@@ -1,0 +1,1 @@
+Waggle pinned to a phone's home screen picks up a new version again, and a page like "Instellingen" no longer fails to open after a deploy: the app now reloads itself instead of asking for files the deploy removed.

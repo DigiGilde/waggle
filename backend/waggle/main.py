@@ -7,7 +7,7 @@ from importlib.metadata import version as _pkg_version
 from pathlib import Path
 
 import structlog
-from fastapi import APIRouter, FastAPI, Request
+from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -53,6 +53,17 @@ from .sync_runner import lifespan
 STATIC_DIR_ENV = "WAGGLE_STATIC_DIR"
 
 log = structlog.get_logger(__name__)
+
+_REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class _HashedAssets(StaticFiles):
+    """Vite's /assets output is content-hashed, so a file never changes."""
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
 
 
 def _resolve_version() -> str:
@@ -289,7 +300,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             index_file = static_dir / "index.html"
             app.mount(
                 "/assets",
-                StaticFiles(directory=str(static_dir / "assets")),
+                _HashedAssets(directory=str(static_dir / "assets")),
                 name="assets",
             )
 
@@ -305,10 +316,10 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
                     target = (static_root / full_path).resolve()
                     target.relative_to(static_root)
                 except (ValueError, OSError):
-                    return FileResponse(str(index_file))
+                    return FileResponse(str(index_file), headers=_REVALIDATE)
                 if target.is_file():
-                    return FileResponse(str(target))
-                return FileResponse(str(index_file))
+                    return FileResponse(str(target), headers=_REVALIDATE)
+                return FileResponse(str(index_file), headers=_REVALIDATE)
 
     return app
 

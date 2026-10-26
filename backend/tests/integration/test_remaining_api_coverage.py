@@ -1076,6 +1076,38 @@ async def test_spa_fallback_serves_index_for_unknown_path(tmp_path, monkeypatch)
         assert r.status_code == 404
 
 
+async def test_spa_index_revalidates_and_hashed_assets_are_immutable(tmp_path, monkeypatch) -> None:
+    static_dir = tmp_path / "frontend"
+    static_dir.mkdir()
+    (static_dir / "index.html").write_text("<html>SPA</html>")
+    (static_dir / "manifest.webmanifest").write_text("{}")
+    (static_dir / "assets").mkdir()
+    (static_dir / "assets" / "Settings-abc123.js").write_text("export {}")
+
+    monkeypatch.setenv("WAGGLE_STATIC_DIR", str(static_dir))
+    get_settings.cache_clear()
+    from waggle.main import create_app
+
+    app = create_app(enable_lifespan=False)
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://testserver",
+    ) as c:
+        for path in ("/", "/instellingen", "/index.html", "/manifest.webmanifest", "/..%2Fx"):
+            r = await c.get(path)
+            assert r.status_code == 200, path
+            assert r.headers["cache-control"] == "no-cache", path
+
+        r = await c.get("/assets/Settings-abc123.js")
+        assert r.status_code == 200
+        assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+
+        # A chunk a later deploy dropped must 404, not fall back to index.html.
+        r = await c.get("/assets/Settings-old999.js")
+        assert r.status_code == 404
+        assert "immutable" not in r.headers.get("cache-control", "")
+
+
 async def test_app_factory_dev_mode_adds_cors(monkeypatch) -> None:
     monkeypatch.setenv("WAGGLE_ENVIRONMENT", "development")
     get_settings.cache_clear()
