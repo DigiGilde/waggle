@@ -212,6 +212,143 @@ test('a channel row weaves its thread replies in, and clears both cursors', asyn
   expect(channelRead).toBeNull();
 });
 
+/** "Draadje tot hier gelezen", once the replies above it were on screen. */
+async function clickThreadDone(page: Page): Promise<void> {
+  const button = page.getByTestId('thread-done-here');
+  await expect
+    .poll(() => button.evaluate((el) => (el as unknown as { disabled?: boolean }).disabled))
+    .toBe(false);
+  await button.click();
+}
+
+test('a thread is marked read on its own, up to the last reply seen', async ({ page }) => {
+  await stubAccounts(page);
+  let threadRead: { timestamp: number; channel_id: string } | null = null;
+  // Read again once the write landed: Mattermost drops the thread from the list.
+  await page.route('**/api/mm/unread?*', (route) =>
+    route.fulfill({
+      json: { items: [row({ unread_count: 1, threads: threadRead ? [] : [{ id: 'root-1' }] })] },
+    }),
+  );
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 1,
+        unread_post_ids: ['p2'],
+        messages: [message('p1', 30), message('p2', 5)],
+        current_user: currentUser(),
+      },
+    }),
+  );
+  const replies = [
+    message('r1', 15, { message: 'eerste antwoord', is_root: false }),
+    message('r2', 10, { message: 'tweede antwoord', is_root: false }),
+  ];
+  await page.route('**/api/mm/unread/threads/root-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        thread_id: 'root-1',
+        channel_id: 'ch-1',
+        unread_post_ids: threadRead ? [] : ['r1', 'r2'],
+        messages: [message('root-1', 40, { message: 'de vraag' }), ...replies],
+        current_user: currentUser(),
+      },
+    }),
+  );
+  let channelWrites = 0;
+  await page.route('**/api/mm/unread/channels/ch-1/read*', (route) => {
+    channelWrites += 1;
+    return route.fulfill({ json: { channel_id: 'ch-1', previous_last_viewed_at: 0 } });
+  });
+  await page.route('**/api/mm/unread/threads/root-1/read', (route) => {
+    threadRead = route.request().postDataJSON();
+    return route.fulfill({ json: { previous_last_viewed_at: 0 } });
+  });
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  await expect(page.getByTestId('thread-footer-new')).toHaveText('2 nieuw');
+
+  await clickThreadDone(page);
+
+  await expect.poll(() => threadRead).not.toBeNull();
+  expect(threadRead!.channel_id).toBe('ch-1');
+  expect(threadRead!.timestamp).toBe(Date.parse(replies[1]!.posted_at as string));
+  expect(channelWrites).toBe(0);
+  // The thread left the row; the channel's own unread message did not.
+  await expect(page.getByTestId('thread-block')).toHaveCount(0);
+  await expect(page.locator('li[data-post-id="p2"]')).toBeVisible();
+  // Where the block was, not the row's header a scroll away.
+  await expect(page.locator('li[data-post-id="p2"]')).toBeFocused();
+});
+
+test('a reply that arrives after the thread loaded survives marking it read', async ({ page }) => {
+  await stubAccounts(page);
+  await stubUnread(page, [row({ unread_count: 1, threads: [{ id: 'root-1' }] })]);
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 1,
+        unread_post_ids: ['p2'],
+        messages: [message('p1', 30), message('p2', 5)],
+        current_user: currentUser(),
+      },
+    }),
+  );
+  const loaded = [
+    message('root-1', 40, { message: 'de vraag' }),
+    message('r1', 15, { message: 'eerste antwoord', is_root: false }),
+    message('r2', 10, { message: 'tweede antwoord', is_root: false }),
+  ];
+  const late = message('r3', 1, { message: 'laat antwoord', is_root: false });
+  let threadRead: { timestamp: number } | null = null;
+  // r3 is on the server from the start, but only the fetch after the write
+  // carries it: it came in after the reader loaded the thread.
+  await page.route('**/api/mm/unread/threads/root-1/posts*', (route) =>
+    route.fulfill({
+      json: threadRead
+        ? {
+            thread_id: 'root-1',
+            channel_id: 'ch-1',
+            unread_post_ids: ['r3'],
+            messages: [...loaded, late],
+            current_user: currentUser(),
+          }
+        : {
+            thread_id: 'root-1',
+            channel_id: 'ch-1',
+            unread_post_ids: ['r1', 'r2'],
+            messages: loaded,
+            current_user: currentUser(),
+          },
+    }),
+  );
+  await page.route('**/api/mm/unread/threads/root-1/read', (route) => {
+    threadRead = route.request().postDataJSON();
+    return route.fulfill({ json: { previous_last_viewed_at: 0 } });
+  });
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  await expect(page.getByTestId('thread-footer-new')).toHaveText('2 nieuw');
+
+  await clickThreadDone(page);
+
+  await expect.poll(() => threadRead).not.toBeNull();
+  expect(threadRead!.timestamp).toBe(Date.parse(loaded[2]!.posted_at as string));
+  expect(threadRead!.timestamp).toBeLessThan(Date.parse(late.posted_at as string));
+  await expect(page.getByTestId('thread-footer-new')).toHaveText('1 nieuw');
+  await expect(page.locator('li[data-post-id="r3"][data-unread="true"]')).toBeVisible();
+  await expect(page.getByTestId('thread-done-here')).toHaveAttribute(
+    'text',
+    'Draadje tot hier gelezen - 1 blijft ongelezen',
+  );
+});
+
 /** `count` unread messages, oldest first, as the window endpoint answers. */
 function unreadWindow(count: number) {
   const ids = Array.from({ length: count }, (_, i) => `u${i + 1}`);

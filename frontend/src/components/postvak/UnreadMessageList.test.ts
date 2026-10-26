@@ -625,6 +625,144 @@ describe('UnreadMessageList', () => {
     expect(markThread).not.toHaveBeenCalled();
   });
 
+  // "Tot hier gelezen" for one thread: bounded by the last reply seen in it.
+  const threadDone = (w: ReturnType<typeof mount>) =>
+    w.find('li[data-thread-id="ta"] [data-testid="thread-done-here"]');
+
+  it('offers "Draadje tot hier gelezen" once a reply in the thread was seen', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+    expect(threadDone(wrapper).attributes('disabled')).toBeDefined();
+    expect(threadDone(wrapper).attributes('text')).toBe('Draadje tot hier gelezen');
+
+    await scrollPast('a2');
+    await threadDone(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(markThread).toHaveBeenCalledTimes(1);
+    expect(markThread.mock.calls[0]![0]).toEqual({
+      accountId: 'a1',
+      threadId: 'ta',
+      channelId: 'c1',
+      timestamp: Date.parse(message('a2', 20).posted_at),
+    });
+    expect(markChannel).not.toHaveBeenCalled();
+    expect(markChannelReadAll).not.toHaveBeenCalled();
+  });
+
+  // The same promise as the row's button: what was not seen stays unread, and
+  // the button says how much.
+  it('leaves the replies that were not seen unread, and names them', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: interleavedRow() } });
+
+    await scrollPast('a1');
+    expect(threadDone(wrapper).attributes('text')).toBe('Draadje tot hier gelezen - 1 blijft ongelezen');
+    await threadDone(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(markThread).toHaveBeenCalledTimes(1);
+    expect(markThread.mock.calls[0]![0].timestamp).toBe(Date.parse(message('a1', 25).posted_at));
+  });
+
+  it('leaves a reply that arrived after loading unread', async () => {
+    const row = threadWithHistory();
+    const threads = ref({
+      threads: [
+        threadData(
+          'ta',
+          [{ ...message('ta', 60), is_root: true }, message('a1', 30), message('a2', 20)],
+          ['a2'],
+        ),
+      ],
+      isLoading: false,
+      failedCount: 0,
+      refetch: vi.fn(async () => {}),
+    });
+    useUnreadThreadPosts.mockReturnValue(threads);
+    // Mattermost answers the write with the newest reply still unread, as it
+    // does for a cursor that stops short of it.
+    markThread.mockImplementation(async () => {
+      threads.value = {
+        ...threads.value,
+        threads: [
+          threadData(
+            'ta',
+            [
+              { ...message('ta', 60), is_root: true },
+              message('a1', 30),
+              message('a2', 20),
+              message('a3', 1),
+            ],
+            ['a3'],
+          ),
+        ],
+      };
+      return { previous_last_viewed_at: 0 };
+    });
+    const wrapper = mount(UnreadMessageList, { props: { row } });
+
+    await scrollPast('a2');
+    await threadDone(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(markThread.mock.calls[0]![0].timestamp).toBe(Date.parse(message('a2', 20).posted_at));
+    expect(wrapper.find('[data-testid="thread-footer-new"]').text()).toBe('1 nieuw');
+    expect(wrapper.find('li[data-post-id="a3"]').attributes('data-unread')).toBe('true');
+    expect(threadDone(wrapper).attributes('text')).toBe('Draadje tot hier gelezen - 1 blijft ongelezen');
+  });
+
+  // Folded, nothing in it can be seen, so there is nothing to bound a write with.
+  it('offers no "Draadje tot hier gelezen" on a folded thread', async () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+    await wrapper.find('li[data-thread-id="ta"] [data-testid="thread-footer-toggle"]').trigger('click');
+
+    expect(threadDone(wrapper).exists()).toBe(false);
+  });
+
+  it('offers no "Draadje tot hier gelezen" on a thread with nothing new', () => {
+    mockChannel(channelData({ messages: [message('p1', 40)], unread_post_ids: [] }));
+    mockThreads([
+      threadData('ta', [{ ...message('ta', 60), is_root: true }, message('a1', 30)], []),
+    ]);
+    const wrapper = mount(UnreadMessageList, { props: { row: makeRow({ threads: [{ id: 'ta' }] }) } });
+
+    expect(wrapper.find('[data-testid="thread-footer"]').exists()).toBe(true);
+    expect(threadDone(wrapper).exists()).toBe(false);
+  });
+
+  it('says so when marking a thread read fails', async () => {
+    markThread.mockRejectedValue(new Error('502'));
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+
+    await scrollPast('a2');
+    await threadDone(wrapper).trigger('click');
+    await flushPromises();
+
+    expect(vi.mocked(notificationBus.add)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toBe(
+      'Bijwerken van het draadje is mislukt.',
+    );
+  });
+
+  // "Tot hier gelezen" names the same thread; landing after this write with an
+  // older plan it would move the cursor back.
+  it('holds "Tot hier gelezen" while a thread is being marked read', async () => {
+    let resolve: (v: unknown) => void = () => {};
+    markThread.mockReturnValueOnce(new Promise((r) => { resolve = r; }));
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+    await scrollPast('a2');
+
+    await threadDone(wrapper).trigger('click');
+    const done = wrapper.find('[data-testid="done-here"]');
+    expect(done.attributes('disabled')).toBeDefined();
+    await done.trigger('click');
+    await flushPromises();
+    expect(markThread).toHaveBeenCalledTimes(1);
+
+    resolve({ previous_last_viewed_at: 0 });
+    await flushPromises();
+    expect(wrapper.find('[data-testid="done-here"]').attributes('disabled')).toBeUndefined();
+  });
+
   it('keeps a thread you stop following until the next visit', async () => {
     setFollowing.mockResolvedValue({ thread_id: 'ta', following: false });
     const row = threadWithHistory();

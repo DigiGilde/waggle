@@ -20,6 +20,9 @@
   (see lib/unreadStream.ts). When messages are left behind the button names
   them and the row stays with a smaller count - no dialog, no confirmation.
 
+  "Draadje tot hier gelezen" at the end of an open thread block is the same
+  write for that thread alone.
+
   There is no "mark everything read" control: every cursor this view moves is
   bounded by what was on screen.
 -->
@@ -49,6 +52,7 @@ import {
   type CardActionRunner,
 } from '../../lib/cardActionBridge';
 import { mmSchemeFor, postPermalink } from '../../lib/mmLinks';
+import { ACTION_ICON } from '../../lib/cardIcons';
 import { holdPosition } from '../../lib/scrollport';
 import { formatRelative } from '../../lib/timeFormat';
 import {
@@ -364,7 +368,7 @@ async function markSeenRead(): Promise<void> {
 }
 
 async function onDone(e: Event): Promise<void> {
-  if (marking.value) return;
+  if (marking.value || readBusy.value.size > 0) return;
   const rowEl = (e.currentTarget as HTMLElement).closest<HTMLElement>('li[data-card-id]');
   const neighbour = rowEl?.nextElementSibling ?? rowEl?.previousElementSibling ?? null;
   marking.value = true;
@@ -568,6 +572,65 @@ function toggleThread(block: ThreadBlock): void {
     return;
   }
   toggledOpen.value = new Map(toggledOpen.value).set(block.rootId, !block.open);
+}
+
+/** Threads being marked read on their own. "Tot hier gelezen" waits for
+ *  them: it may name an older reply in the same thread, and a thread write
+ *  that lands last moves the cursor back. */
+const readBusy = ref(new Set<string>());
+
+/** "Tot hier gelezen" for one thread: its own ledger, through the same plan. */
+function threadPlan(rootId: string) {
+  const source = sources.value.find((s) => s.threadId === rootId);
+  return planCursors(source ? [source] : [], seen.value);
+}
+
+function threadDoneLabel(rootId: string): string {
+  const { hasSeen, unseenCount } = threadPlan(rootId);
+  return hasSeen && unseenCount > 0
+    ? `Draadje tot hier gelezen - ${unseenCount} ${unseenCount === 1 ? 'blijft' : 'blijven'} ongelezen`
+    : 'Draadje tot hier gelezen';
+}
+
+async function readThread(block: ThreadBlock): Promise<void> {
+  const { rootId } = block;
+  const write = threadPlan(rootId).threads[0];
+  if (marking.value || readBusy.value.has(rootId) || !write) return;
+  const blockLi = blockRefs.get(rootId)?.closest<HTMLElement>('li[data-thread-id]') ?? null;
+  const entries = [blockLi?.nextElementSibling, blockLi?.previousElementSibling];
+  const rowEl = blockLi?.closest<HTMLElement>('li[data-card-id]') ?? null;
+  const neighbour = rowEl?.nextElementSibling ?? rowEl?.previousElementSibling ?? null;
+  readBusy.value = new Set(readBusy.value).add(rootId);
+  try {
+    await markThreadRead.mutateAsync({
+      accountId: props.row.accountId,
+      threadId: rootId,
+      channelId: props.row.channel_id,
+      timestamp: write.timestampMs,
+    });
+  } catch {
+    notificationBus.add({ message: 'Bijwerken van het draadje is mislukt.' });
+  } finally {
+    const busy = new Set(readBusy.value);
+    busy.delete(rootId);
+    readBusy.value = busy;
+  }
+  // The block or the whole row may leave with the replies. Focus stays where the reader is: the block, else the entry
+  // that took its place - the row's own header is a scroll away.
+  await nextTick();
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) return;
+  const blockEl = blockRefs.get(rootId);
+  const entry = entries.find((el): el is HTMLElement => el instanceof HTMLElement && el.isConnected);
+  if (blockEl?.isConnected) blockEl.focus();
+  else if (entry) {
+    const message = entry.matches('[data-nav-id]') ? entry : entry.querySelector<HTMLElement>('[data-nav-id]');
+    (message ?? getFocusableWithin(entry)[0] ?? entry).focus();
+  }
+  else if (rowEl?.isConnected) (getFocusableWithin(rowEl)[0] ?? rowEl).focus();
+  else if (neighbour instanceof HTMLElement && neighbour.isConnected) {
+    (getFocusableWithin(neighbour)[0] ?? neighbour).focus();
+  }
 }
 
 async function setFollowing(block: ThreadBlock, following: boolean): Promise<void> {
@@ -818,6 +881,22 @@ const replyTarget = computed(() => {
                     indented
                   />
                 </template>
+                <li
+                  v-if="entry.block.open && entry.block.newCount > 0"
+                  :class="$style.threadDone"
+                >
+                  <nldd-button
+                    size="sm"
+                    appearance="secondary"
+                    :start-icon="ACTION_ICON.complete"
+                    :text="threadDoneLabel(entry.block.rootId)"
+                    :disabled="!threadPlan(entry.block.rootId).hasSeen || marking || undefined"
+                    :loading="readBusy.has(entry.block.rootId) || undefined"
+                    :data-nav-id="`${row.accountId}-${row.channel_id}-${entry.block.rootId}-done`"
+                    data-testid="thread-done-here"
+                    @click="readThread(entry.block)"
+                  />
+                </li>
               </ul>
             </nldd-box>
           </li>
@@ -857,7 +936,7 @@ const replyTarget = computed(() => {
             appearance="secondary"
             start-icon="check-mark"
             :text="doneLabel"
-            :disabled="!(plan.hasSeen || channelCountOnly) || undefined"
+            :disabled="!(plan.hasSeen || channelCountOnly) || readBusy.size > 0 || undefined"
             :loading="marking || undefined"
             :data-nav-id="`${row.accountId}-${row.channel_id}-done`"
             data-testid="done-here"
@@ -970,13 +1049,20 @@ const replyTarget = computed(() => {
   flex: 1;
 }
 
+/* Under the last reply, on the replies' text axis. */
+.threadDone {
+  margin-left: calc(var(--primitives-space-12) + 32px + var(--primitives-space-12));
+  padding: var(--primitives-space-4) 0 var(--primitives-space-12);
+}
+
 /* MessageItem drops the reply indent below 640px; the replies follow it, and
    "Nieuw" stays with the replies it marks. */
 @media (max-width: 640px) {
   .threadOpen li[data-indented='true'] {
     margin-left: 0;
   }
-  .newDivider {
+  .newDivider,
+  .threadDone {
     margin-left: var(--primitives-space-12);
   }
 }
