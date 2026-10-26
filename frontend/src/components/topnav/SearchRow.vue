@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 
+import { shortcutKey } from '../../lib/shortcuts';
 import { useSearchOverlay } from '../../stores/searchOverlay';
 
 const props = defineProps<{
@@ -57,7 +58,7 @@ function onKeyDown(e: KeyboardEvent) {
         :placeholder="placeholder"
         :value="value"
         :aria-label="label"
-        aria-keyshortcuts="/"
+        :aria-keyshortcuts="shortcutKey('search')"
         @input="onChange(($event.target as HTMLInputElement).value)"
         @keydown="onKeyDown"
       >

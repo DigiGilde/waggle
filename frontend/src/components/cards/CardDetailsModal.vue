@@ -18,7 +18,7 @@ import { PANEL_ICON } from '../../lib/cardIcons';
 import { channelTargetFromContent, channelTargetParts } from '../../lib/channelLabel';
 import { isEditableTarget } from '../../lib/editableTarget';
 import { mmAvatarUrl, mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
-import { shortcutsEnabled } from '../../lib/shortcuts';
+import { shortcutKey, shortcutsEnabled } from '../../lib/shortcuts';
 import { undoLatest } from '../../lib/statusNotification';
 import { consumeReplyFocus } from '../../stores/replyFocus';
 import { isNestedOverlayOpen } from '../../stores/overlayHost';
@@ -53,10 +53,21 @@ const emit = defineEmits<{ tourClose: [reason: string]; step: [id: string] }>();
 // j/k step to the next/previous card in the section; v/l/w/d/b act on this
 // card via CardActions' own mutations (see its "Keyboard shortcuts" block);
 // z undoes the last status notification; r focuses the reply field. None of this
-// goes through the shortcuts registry: the document dispatcher refuses while
-// an overlay is open (shortcuts.ts), so the modal owns these itself - same
-// guards minus that check. Arrows stay free for thread scrolling.
-const HANDLED_KEYS = new Set(['j', 'k', 'z', 'r', 'v', 'l', 'w', 'd', 'b']);
+// goes through the shortcut dispatcher: it refuses while an overlay is open
+// (shortcuts.ts), so the modal owns these itself - same guards minus that
+// check. Arrows stay free for thread scrolling.
+const KEY = {
+  next: shortcutKey('kaart.next'),
+  previous: shortcutKey('kaart.previous'),
+  undo: shortcutKey('undo'),
+  reply: shortcutKey('kaart.reply'),
+  complete: shortcutKey('kaart.complete'),
+  backlog: shortcutKey('kaart.backlog'),
+  switchTrack: shortcutKey('kaart.switchTrack'),
+  doeNu: shortcutKey('kaart.doeNu'),
+  bubble: shortcutKey('kaart.bubble'),
+};
+const HANDLED_KEYS = new Set(Object.values(KEY));
 
 // v/l/w/b leave this card's section, so "done" means move on - to the next
 // card in the pre-mutation group, or close if this was the last one. d stays
@@ -76,8 +87,8 @@ function onStepKeydown(e: KeyboardEvent) {
   // closing it; acting on the card underneath would be invisible and wrong.
   if (isNestedOverlayOpen()) return;
 
-  if (e.key === 'j' || e.key === 'k') {
-    const nextId = getAdjacentCardInGroup(props.card.id, e.key === 'j' ? 1 : -1);
+  if (e.key === KEY.next || e.key === KEY.previous) {
+    const nextId = getAdjacentCardInGroup(props.card.id, e.key === KEY.next ? 1 : -1);
     if (!nextId) return;
     e.preventDefault();
     emit('step', nextId);
@@ -86,7 +97,7 @@ function onStepKeydown(e: KeyboardEvent) {
 
   // Undo works from inside the open card too: the document-level 'z'
   // (shortcuts.ts) refuses to fire while this modal is open.
-  if (e.key === 'z') {
+  if (e.key === KEY.undo) {
     if (!undoLatest()) return;
     e.preventDefault();
     return;
@@ -97,7 +108,7 @@ function onStepKeydown(e: KeyboardEvent) {
   // just call the composer's own focus(), which already tolerates its Tiptap
   // editor not existing yet (see MessageEditor.vue). Absent entirely for
   // non-Mattermost cards (ReplyComposer is v-if'd), hence the guard.
-  if (e.key === 'r') {
+  if (e.key === KEY.reply) {
     if (!replyComposerRef.value) return;
     e.preventDefault();
     replyComposerRef.value.focus();
@@ -112,23 +123,23 @@ function onStepKeydown(e: KeyboardEvent) {
   // it is no longer findable as "adjacent" to itself.
   const nextId = getAdjacentCardInGroup(props.card.id, 1);
 
-  if (e.key === 'v') {
+  if (e.key === KEY.complete) {
     if (cardActionsRef.value?.runComplete()) { e.preventDefault(); advanceOrClose(nextId); }
     return;
   }
-  if (e.key === 'l') {
+  if (e.key === KEY.backlog) {
     if (cardActionsRef.value?.runBacklog()) { e.preventDefault(); advanceOrClose(nextId); }
     return;
   }
-  if (e.key === 'w') {
+  if (e.key === KEY.switchTrack) {
     if (cardActionsRef.value?.runSwitchTrack()) { e.preventDefault(); advanceOrClose(nextId); }
     return;
   }
-  if (e.key === 'd') {
+  if (e.key === KEY.doeNu) {
     if (cardActionsRef.value?.runDoeNu()) e.preventDefault();
     return;
   }
-  if (e.key === 'b') {
+  if (e.key === KEY.bubble) {
     if (cardActionsRef.value?.runOpenBubble(() => advanceOrClose(nextId))) e.preventDefault();
     return;
   }

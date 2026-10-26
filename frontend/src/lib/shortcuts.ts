@@ -21,6 +21,17 @@ import { isOverlayOpen } from '../stores/overlayHost';
 import { useSearchOverlay } from '../stores/searchOverlay';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 
+export type ShortcutId =
+  | 'search' | 'compose' | 'help' | 'undo'
+  | 'nav.postvak' | 'nav.todo' | 'nav.meelezen' | 'nav.readingList'
+  | 'nav.drafts' | 'nav.outbox' | 'nav.notes' | 'nav.settings'
+  | 'item.openMm' | 'item.complete' | 'item.doeNu' | 'item.backlog'
+  | 'item.bubble' | 'item.switchTrack' | 'item.reply'
+  | 'kaart.next' | 'kaart.previous' | 'kaart.complete' | 'kaart.backlog'
+  | 'kaart.switchTrack' | 'kaart.doeNu' | 'kaart.bubble' | 'kaart.reply'
+  | 'editor.send' | 'editor.schedule' | 'editor.link'
+  | 'editor.bold' | 'editor.italic' | 'editor.code';
+
 export type ShortcutGroup = 'algemeen' | 'navigatie' | 'item' | 'kaart' | 'editor';
 
 export interface ShortcutContext {
@@ -28,6 +39,7 @@ export interface ShortcutContext {
 }
 
 export interface ShortcutDef {
+  id?: ShortcutId;
   /** `event.key` values that trigger this entry; for helpOnly rows: display strings. */
   keys: string[];
   /**
@@ -141,20 +153,20 @@ function openFocusedCardInMattermost(): boolean | void {
 
 export const SHORTCUTS: ShortcutDef[] = [
   // -- algemeen --------------------------------------------------------------
-  { keys: ['/'], label: 'Zoeken', group: 'algemeen', run: () => { useSearchOverlay().open(); } },
-  { keys: ['c'], label: 'Nieuw bericht opstellen', group: 'algemeen', run: () => { useComposer().open(); } },
-  { keys: ['?'], label: 'Deze sneltoetsen tonen', group: 'algemeen', run: () => { useShortcutHelp().open(); } },
-  { keys: ['z'], label: 'Laatste statuswijziging ongedaan maken', group: 'algemeen', run: () => undoLatest() },
+  { id: 'search', keys: ['/'], label: 'Zoeken', group: 'algemeen', run: () => { useSearchOverlay().open(); } },
+  { id: 'compose', keys: ['c'], label: 'Nieuw bericht opstellen', group: 'algemeen', run: () => { useComposer().open(); } },
+  { id: 'help', keys: ['?'], label: 'Deze sneltoetsen tonen', group: 'algemeen', run: () => { useShortcutHelp().open(); } },
+  { id: 'undo', keys: ['z'], label: 'Laatste statuswijziging ongedaan maken', group: 'algemeen', run: () => undoLatest() },
   { keys: ['Esc'], label: 'Sluiten', group: 'algemeen', helpOnly: true },
   // -- navigatie (g-chords) --------------------------------------------------
-  { keys: ['p'], chord: 'g', label: 'Naar postvak', group: 'navigatie', run: goTo('postvak') },
-  { keys: ['t'], chord: 'g', label: 'Naar nog te doen', group: 'navigatie', run: goTo('nog-te-doen') },
-  { keys: ['m'], chord: 'g', label: 'Naar meelezen', group: 'navigatie', run: goTo('meelezen') },
-  { keys: ['l'], chord: 'g', label: 'Naar leeslijst', group: 'navigatie', run: goTo('reading-list') },
-  { keys: ['c'], chord: 'g', label: 'Naar concepten', group: 'navigatie', run: goTo('drafts') },
-  { keys: ['u'], chord: 'g', label: 'Naar uitgaande post', group: 'navigatie', run: goTo('outbox') },
-  { keys: ['n'], chord: 'g', label: 'Naar notities', group: 'navigatie', run: goTo('notes') },
-  { keys: ['s'], chord: 'g', label: 'Naar instellingen', group: 'navigatie', run: goTo('settings') },
+  { id: 'nav.postvak', keys: ['p'], chord: 'g', label: 'Naar postvak', group: 'navigatie', run: goTo('postvak') },
+  { id: 'nav.todo', keys: ['t'], chord: 'g', label: 'Naar nog te doen', group: 'navigatie', run: goTo('nog-te-doen') },
+  { id: 'nav.meelezen', keys: ['m'], chord: 'g', label: 'Naar meelezen', group: 'navigatie', run: goTo('meelezen') },
+  { id: 'nav.readingList', keys: ['l'], chord: 'g', label: 'Naar leeslijst', group: 'navigatie', run: goTo('reading-list') },
+  { id: 'nav.drafts', keys: ['c'], chord: 'g', label: 'Naar concepten', group: 'navigatie', run: goTo('drafts') },
+  { id: 'nav.outbox', keys: ['u'], chord: 'g', label: 'Naar uitgaande post', group: 'navigatie', run: goTo('outbox') },
+  { id: 'nav.notes', keys: ['n'], chord: 'g', label: 'Naar notities', group: 'navigatie', run: goTo('notes') },
+  { id: 'nav.settings', keys: ['s'], chord: 'g', label: 'Naar instellingen', group: 'navigatie', run: goTo('settings') },
   { keys: ['↓', 'j'], relation: 'alias', label: 'Volgende kaart of bericht', group: 'navigatie', helpOnly: true },
   { keys: ['↑', 'k'], relation: 'alias', label: 'Vorige kaart of bericht', group: 'navigatie', helpOnly: true },
   { keys: ['→'], label: 'Meteen naar het eerste bericht van een rij', group: 'navigatie', appliesTo: 'postvak', helpOnly: true },
@@ -162,13 +174,13 @@ export const SHORTCUTS: ShortcutDef[] = [
   { keys: ['Home', 'End'], relation: 'alias', label: 'Eerste/laatste van de sectie', group: 'navigatie', helpOnly: true },
   { keys: ['Enter'], label: 'Kaart openen, of een rij in- en uitklappen', group: 'navigatie', helpOnly: true },
   // -- op het item met focus -------------------------------------------------
-  { keys: ['m'], label: 'Openen in Mattermost', group: 'item', run: openFocusedCardInMattermost },
-  { keys: ['v'], label: 'Voltooien / als gelezen markeren', group: 'item', appliesTo: 'kaart', run: () => runAction('v') },
-  { keys: ['d'], label: 'Naar doe nu / nog te lezen', group: 'item', appliesTo: 'kaart', run: () => runAction('d') },
-  { keys: ['l'], label: 'Naar backlog', group: 'item', appliesTo: 'kaart', run: () => runAction('l') },
-  { keys: ['b'], label: 'Bubble up plannen', group: 'item', appliesTo: 'kaart', run: () => runOpenBubblePopover() },
-  { keys: ['w'], label: 'Verplaats naar andere lijst', group: 'item', appliesTo: 'kaart', run: () => runSwitchTrack() },
-  { keys: ['r'], label: 'Beantwoorden (kaart of bericht)', group: 'item', run: () => runOpenForReply() },
+  { id: 'item.openMm', keys: ['m'], label: 'Openen in Mattermost', group: 'item', run: openFocusedCardInMattermost },
+  { id: 'item.complete', keys: ['v'], label: 'Voltooien / als gelezen markeren', group: 'item', appliesTo: 'kaart', run: () => runAction('v') },
+  { id: 'item.doeNu', keys: ['d'], label: 'Naar doe nu / nog te lezen', group: 'item', appliesTo: 'kaart', run: () => runAction('d') },
+  { id: 'item.backlog', keys: ['l'], label: 'Naar backlog', group: 'item', appliesTo: 'kaart', run: () => runAction('l') },
+  { id: 'item.bubble', keys: ['b'], label: 'Bubble up plannen', group: 'item', appliesTo: 'kaart', run: () => runOpenBubblePopover() },
+  { id: 'item.switchTrack', keys: ['w'], label: 'Verplaats naar andere lijst', group: 'item', appliesTo: 'kaart', run: () => runSwitchTrack() },
+  { id: 'item.reply', keys: ['r'], label: 'Beantwoorden (kaart of bericht)', group: 'item', run: () => runOpenForReply() },
   {
     keys: [],
     keyGroups: [[altKey(), '↑'], [altKey(), 'k']],
@@ -191,33 +203,44 @@ export const SHORTCUTS: ShortcutDef[] = [
   // Bound in CardDetailsModal.vue, not through the runtime dispatcher below (it
   // refuses while the modal is open) - these rows are helpOnly documentation of
   // that component's own listener.
-  { keys: ['j'], label: 'Volgende kaart (blijft open)', group: 'kaart', helpOnly: true },
-  { keys: ['k'], label: 'Vorige kaart (blijft open)', group: 'kaart', helpOnly: true },
-  { keys: ['v'], label: 'Voltooien / als gelezen markeren, dan volgende kaart', group: 'kaart', helpOnly: true },
-  { keys: ['l'], label: 'Naar backlog, dan volgende kaart', group: 'kaart', helpOnly: true },
-  { keys: ['w'], label: 'Verplaats naar andere lijst, dan volgende kaart', group: 'kaart', helpOnly: true },
-  { keys: ['d'], label: 'Naar doe nu / nog te lezen (blijft op deze kaart)', group: 'kaart', helpOnly: true },
-  { keys: ['b'], label: 'Bubble up plannen, dan volgende kaart', group: 'kaart', helpOnly: true },
-  { keys: ['r'], label: 'Cursor in antwoordveld zetten', group: 'kaart', helpOnly: true },
+  { id: 'kaart.next', keys: ['j'], label: 'Volgende kaart (blijft open)', group: 'kaart', helpOnly: true },
+  { id: 'kaart.previous', keys: ['k'], label: 'Vorige kaart (blijft open)', group: 'kaart', helpOnly: true },
+  { id: 'kaart.complete', keys: ['v'], label: 'Voltooien / als gelezen markeren, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { id: 'kaart.backlog', keys: ['l'], label: 'Naar backlog, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { id: 'kaart.switchTrack', keys: ['w'], label: 'Verplaats naar andere lijst, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { id: 'kaart.doeNu', keys: ['d'], label: 'Naar doe nu / nog te lezen (blijft op deze kaart)', group: 'kaart', helpOnly: true },
+  { id: 'kaart.bubble', keys: ['b'], label: 'Bubble up plannen, dan volgende kaart', group: 'kaart', helpOnly: true },
+  { id: 'kaart.reply', keys: ['r'], label: 'Cursor in antwoordveld zetten', group: 'kaart', helpOnly: true },
   // -- opstellen en bewerken -------------------------------------------------
-  { keys: [modifierKey(), 'Enter'], relation: 'combo', label: 'Bericht verzenden', group: 'editor', helpOnly: true },
+  { id: 'editor.send', keys: [modifierKey(), 'Enter'], relation: 'combo', label: 'Bericht verzenden', group: 'editor', helpOnly: true },
   {
+    id: 'editor.schedule',
     keys: [modifierKey(), 'Shift', 'Enter'],
     relation: 'combo',
     label: 'Bericht inplannen',
     group: 'editor',
     helpOnly: true,
   },
-  { keys: [modifierKey(), 'k'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
+  { id: 'editor.link', keys: [modifierKey(), 'k'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
   // Bound by nldd-text-editor's own keymap, not by Waggle.
-  { keys: [modifierKey(), 'b'], relation: 'combo', label: 'Vet', group: 'editor', helpOnly: true },
-  { keys: [modifierKey(), 'i'], relation: 'combo', label: 'Cursief', group: 'editor', helpOnly: true },
-  { keys: [modifierKey(), 'e'], relation: 'combo', label: 'Code', group: 'editor', helpOnly: true },
+  { id: 'editor.bold', keys: [modifierKey(), 'b'], relation: 'combo', label: 'Vet', group: 'editor', helpOnly: true },
+  { id: 'editor.italic', keys: [modifierKey(), 'i'], relation: 'combo', label: 'Cursief', group: 'editor', helpOnly: true },
+  { id: 'editor.code', keys: [modifierKey(), 'e'], relation: 'combo', label: 'Code', group: 'editor', helpOnly: true },
   // Tab is left out on purpose: nesting a list item with it is what every
   // editor does; Escape is listed because it is the only way out where Tab
   // indents.
   { keys: ['Esc'], label: 'Tekstveld verlaten', group: 'editor', helpOnly: true },
 ];
+
+function shortcutDef(id: ShortcutId): ShortcutDef {
+  const def = SHORTCUTS.find((s) => s.id === id);
+  if (!def) throw new Error(`unknown shortcut id: ${id}`);
+  return def;
+}
+
+export function shortcutKey(id: ShortcutId): string {
+  return shortcutDef(id).keys[0];
+}
 
 // j/k cold-start: focuses the first card when nothing inside the list has
 // focus yet. Not in SHORTCUTS - the helpOnly j/k rows above already document
