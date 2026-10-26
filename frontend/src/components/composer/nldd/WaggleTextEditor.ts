@@ -13,8 +13,9 @@
  * schuth"), leaves out `+` (no `:+1:`), and a query without hits closes the
  * list where ours says why.
  */
+import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { EditorView, keymap } from '@codemirror/view';
-import { Compartment, type EditorState, type Extension, Prec } from '@codemirror/state';
+import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
 import { NLDDTextEditor } from '@nldd/design-system/text-editor';
 
 import {
@@ -59,6 +60,24 @@ const kaomojiInput = EditorView.inputHandler.of((view, from, to, text) => {
   return false;
 });
 
+// NLDD's typeahead list grows with its longest row, past a phone's width.
+const typeaheadWidth = EditorView.theme({
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    maxWidth: 'calc(100vw - 32px)',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li > :is(.cm-completionLabel, .cm-completionDetail)': {
+    minWidth: '0',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  // On a one-line row the supporting text gives way before the name does.
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li > .cm-completionLabel': {
+    flexShrink: '0',
+    maxWidth: '100%',
+  },
+});
+
 /**
  * Whether the caret's line is a list item. Not `canIndent`: that is false on the
  * first item of a list, which would make Tab move focus on one bullet and
@@ -72,6 +91,7 @@ function onListLine(state: EditorState): boolean {
 export class WaggleTextEditor extends NLDDTextEditor {
   private _notes = new Compartment();
   private _notesMarks = false;
+  private _typeaheadStatus = '';
 
   /**
    * `<u>` and `<mark>`, for the notes editor only: Mattermost renders neither,
@@ -93,8 +113,32 @@ export class WaggleTextEditor extends NLDDTextEditor {
       this._notes.of(this._notesMarks ? notesMarks : []),
       // Mattermost syntax NLDD's spell check does not know; inert while it is off.
       spellcheckRanges,
+      // CodeMirror names the typeahead listbox "Completions" unless translated.
+      EditorState.phrases.of({ Completions: 'Suggesties' }),
+      typeaheadWidth,
       this.indentKeymap(),
+      EditorView.updateListener.of((update) => {
+        // After the update is drawn, so the empty-state message is in the DOM.
+        requestAnimationFrame(() => this.publishTypeaheadStatus(update.view));
+      }),
     ];
+  }
+
+  /**
+   * The list's size or its empty-state message, as a `waggle-typeahead-status`
+   * event for a live region. The element announces neither reliably: the count
+   * not at all, and the message is inserted with its text already in it, which
+   * screen readers tend to skip. The highlighted row is left to
+   * aria-activedescendant, so it is not read twice.
+   */
+  private publishTypeaheadStatus(view: EditorView): void {
+    const n = completionStatus(view.state) === 'active' ? currentCompletions(view.state).length : 0;
+    const text = n
+      ? n === 1 ? '1 resultaat' : `${n} resultaten`
+      : (view.dom.querySelector('.cm-nldd-typeahead-empty')?.textContent ?? '');
+    if (text === this._typeaheadStatus) return;
+    this._typeaheadStatus = text;
+    this.dispatchEvent(new CustomEvent('waggle-typeahead-status', { detail: text }));
   }
 
   /**
@@ -124,7 +168,7 @@ export class WaggleTextEditor extends NLDDTextEditor {
       keymap.of([
         { key: 'Mod-]', run: fromShortcut(true) },
         { key: 'Mod-[', run: fromShortcut(false) },
-        { key: 'Tab', run: (v) => this.indentFromTab(v, true) },
+        { key: 'Tab', run: (v) => this.acceptFromTab(v) || this.indentFromTab(v, true) },
         { key: 'Shift-Tab', run: (v) => this.indentFromTab(v, false) },
       ]),
     );
@@ -146,6 +190,23 @@ export class WaggleTextEditor extends NLDDTextEditor {
     if (nest) this.indent();
     else this.outdent();
     return true;
+  }
+
+  /** CodeMirror picks a typeahead row on Enter only; Tab would indent or leave the field. */
+  private acceptFromTab(view: EditorView): boolean {
+    if (completionStatus(view.state) !== 'active') return false;
+    acceptCompletion(view);
+    return true;
+  }
+
+  /** Whether a typeahead list, or its empty-state message, is showing. */
+  typeaheadOpen(): boolean {
+    const view = this.view;
+    if (!view) return false;
+    return (
+      completionStatus(view.state) === 'active' ||
+      view.dom.querySelector('.cm-nldd-typeahead-empty') !== null
+    );
   }
 
   /** False when there was nothing to change, so the key stays unconsumed. */
