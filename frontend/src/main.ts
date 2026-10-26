@@ -71,6 +71,7 @@ import { api } from './api/client';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
+import { installStaleBundleRecovery } from './lib/staleBundle';
 
 const routes: RouteRecordRaw[] = [
   { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue'), meta: { title: 'Inloggen' } },
@@ -101,6 +102,8 @@ const router = createRouter({
     return savedPosition ?? { top: 0 };
   },
 });
+
+installStaleBundleRecovery(router);
 
 // Auth guard: redirect to /inloggen if not authenticated;
 // redirect to /welkom if authenticated but terms not yet accepted.
