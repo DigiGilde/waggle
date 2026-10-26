@@ -88,6 +88,11 @@ export function keyGroupsFor(s: ShortcutDef): string[][] {
   return [s.keys];
 }
 
+// Letters as keycaps: a lone "l" in a tooltip reads as "I".
+export function keyGroupLabel(group: string[]): string {
+  return group.map((k) => (/^[a-z]$/.test(k) ? k.toUpperCase() : k)).join('+');
+}
+
 /**
  * True when this specific way of pressing the row only works through the
  * character-key dispatcher: a plain letter/digit/punctuation key with no

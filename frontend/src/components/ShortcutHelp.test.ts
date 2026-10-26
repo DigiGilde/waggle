@@ -81,7 +81,7 @@ describe('ShortcutHelp', () => {
     const wrapper = mount(ShortcutHelp, { attachTo: document.body });
 
     const keysSpan = keysSpanFor(wrapper, 'Kaart omhoog verplaatsen');
-    expect(keysAttrs(keysSpan)).toEqual([`${altKey()}+↑`, `${altKey()}+k`]);
+    expect(keysAttrs(keysSpan)).toEqual([`${altKey()}+↑`, `${altKey()}+K`]);
     expect(seps(keysSpan)).toEqual(['of']);
 
     wrapper.unmount();
@@ -122,7 +122,7 @@ describe('ShortcutHelp', () => {
     }
     // A chord renders its prefix.
     expect(wrapper.text()).toContain('Naar leeslijst');
-    expect(wrapper.findAll('nldd-keyboard-shortcut').some((el) => el.attributes('keys') === 'g')).toBe(true);
+    expect(wrapper.findAll('nldd-keyboard-shortcut').some((el) => el.attributes('keys') === 'G')).toBe(true);
 
     wrapper.unmount();
   });
@@ -137,7 +137,7 @@ describe('ShortcutHelp', () => {
 
     // Alias: down-arrow/j ("either key").
     const aliasKeys = keysSpanFor(wrapper, 'Volgende kaart of bericht');
-    expect(keysAttrs(aliasKeys)).toEqual(['↓', 'j']);
+    expect(keysAttrs(aliasKeys)).toEqual(['↓', 'J']);
     expect(seps(aliasKeys)).toEqual(['of']);
 
     // Combo: Cmd/Ctrl+Enter ("press together") - one element, no separator.
@@ -147,7 +147,7 @@ describe('ShortcutHelp', () => {
 
     // Chord: g then p ("press in sequence").
     const chordKeys = keysSpanFor(wrapper, 'Naar postvak');
-    expect(keysAttrs(chordKeys)).toEqual(['g', 'p']);
+    expect(keysAttrs(chordKeys)).toEqual(['G', 'P']);
     expect(seps(chordKeys)).toEqual(['daarna']);
 
     wrapper.unmount();
@@ -235,14 +235,14 @@ describe('ShortcutHelp', () => {
     // Only the 'j' badge is marked dead, not '↓'.
     const badges = wrapper.findAll('nldd-keyboard-shortcut');
     const arrowBadge = badges.find((b) => b.attributes('keys') === '↓');
-    const jBadge = badges.find((b) => b.attributes('keys') === 'j');
+    const jBadge = badges.find((b) => b.attributes('keys') === 'J');
     expect(arrowBadge!.classes()).toEqual([]);
     expect(jBadge!.classes().length).toBeGreaterThan(0);
 
     // Same asymmetry for the Alt+arrow / Alt+letter card-move row: Alt+arrow
     // stays alive (SortableSection never gates it), Alt+k is gated.
     const altArrowBadge = badges.find((b) => b.attributes('keys') === `${altKey()}+↑`);
-    const altKBadge = badges.find((b) => b.attributes('keys') === `${altKey()}+k`);
+    const altKBadge = badges.find((b) => b.attributes('keys') === `${altKey()}+K`);
     expect(altArrowBadge!.classes()).toEqual([]);
     expect(altKBadge!.classes().length).toBeGreaterThan(0);
 
@@ -259,7 +259,7 @@ describe('ShortcutHelp', () => {
 
     const label = wrapper.findAll('span').find((s) => s.text() === 'Link invoegen');
     expect(label).toBeTruthy();
-    const badge = wrapper.findAll('nldd-keyboard-shortcut').find((b) => b.attributes('keys') === `${modifierKey()}+k`);
+    const badge = wrapper.findAll('nldd-keyboard-shortcut').find((b) => b.attributes('keys') === `${modifierKey()}+K`);
     expect(badge!.classes()).toEqual([]);
 
     wrapper.unmount();

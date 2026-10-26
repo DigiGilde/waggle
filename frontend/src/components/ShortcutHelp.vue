@@ -4,7 +4,7 @@
 -->
 <script setup lang="ts">
 import {
-  isGroupDead, isRowDead, keyGroupsFor, shortcutsEnabled, SHORTCUTS, type ShortcutDef, type ShortcutGroup,
+  isGroupDead, isRowDead, keyGroupLabel, keyGroupsFor, shortcutsEnabled, SHORTCUTS, type ShortcutDef, type ShortcutGroup,
 } from '../lib/shortcuts';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 import Modal from './Modal.vue';
@@ -79,7 +79,7 @@ function groupDead(group: string[]): boolean {
           <span :class="[$style.keys, rowDead(s) && $style.dead]">
             <template v-if="s.chord">
               <nldd-keyboard-shortcut
-                :keys="s.chord"
+                :keys="keyGroupLabel([s.chord])"
                 size="sm"
                 always-visible
               />
@@ -98,7 +98,7 @@ function groupDead(group: string[]): boolean {
                 aria-hidden="true"
               >of</span>
               <nldd-keyboard-shortcut
-                :keys="grp.join('+')"
+                :keys="keyGroupLabel(grp)"
                 size="sm"
                 always-visible
                 :class="!rowDead(s) && groupDead(grp) && $style.dead"

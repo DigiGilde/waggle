@@ -9,6 +9,7 @@ import {
 import {
   CHORD_TIMEOUT_MS,
   createShortcutDispatcher,
+  keyGroupLabel,
   setShortcutsEnabled,
   SHORTCUTS,
 } from './shortcuts';
@@ -304,5 +305,14 @@ describe('SHORTCUTS registry', () => {
 
   it('every entry has a Dutch label for the help dialog', () => {
     for (const s of SHORTCUTS) expect(s.label.length).toBeGreaterThan(0);
+  });
+});
+
+describe('keyGroupLabel', () => {
+  it('capitalises letters and leaves everything else as written', () => {
+    expect(keyGroupLabel(['Ctrl', 'b'])).toBe('Ctrl+B');
+    expect(keyGroupLabel(['⌘', 'Shift', 'Enter'])).toBe('⌘+Shift+Enter');
+    expect(keyGroupLabel(['v'])).toBe('V');
+    expect(keyGroupLabel(['?'])).toBe('?');
   });
 });
