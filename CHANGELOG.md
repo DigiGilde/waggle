@@ -7,6 +7,34 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.10.26]
+
+### Added
+
+- Muted Mattermost channels show in Meelezen with their full unread count,
+  instead of nowhere. "Verborgen kanalen" in a row's menu hides a channel from
+  both pages (a mention still reaches the Postvak); Instellingen lists the
+  hidden channels and brings one back with "Afleveren in".
+
+### Improved
+
+- A row's "Volg mijn Mattermost-zijbalk weer" is now "Laat Mattermost weer
+  bepalen", since the mute now decides too, not only the sidebar.
+
+### Fixed
+
+- An unread reply in a direct message or group thread counts once, not once
+  per team you are in.
+
+### Under the hood
+
+- An ordinary merge to `main` goes to staging; a release is a PR from
+  `just release-prepare`, and merging it tags and deploys. What a PR changes
+  goes in fragments in `changelog.d/`, changelog and in-app note alike, so open
+  PRs no longer collide in CHANGELOG.md.
+- NLDD design system 0.8.92 -> 0.11.0: lighter status bars, and on a phone
+  the Postvak server tabs sit behind a "Meer tabs" menu.
+
 ## [v2026.10.25]
 
 ### Under the hood
@@ -1616,7 +1644,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.25...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.26...main
+[v2026.10.26]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.26
 [v2026.10.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.25
 [v2026.9.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.28
 [v2026.9.27.5]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.27.5
