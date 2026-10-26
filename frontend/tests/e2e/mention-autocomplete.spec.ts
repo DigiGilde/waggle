@@ -3,8 +3,8 @@
  *
  * The e2e backend has no connected Mattermost account, so the real
  * /mention-candidates endpoint would 404. We stub it via page.route so the
- * test exercises the full frontend flow: trigger `@`, debounced fetch,
- * dropdown render with initials+name (no connected account in e2e, so no
+ * test exercises the full frontend flow: trigger `@`, fetch, the editor's
+ * typeahead list with initials+name (no connected account in e2e, so no
  * avatar proxy), keyboard/mouse selection, and the literal `@username `
  * insertion that MM parses server-side.
  */
@@ -73,9 +73,22 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
   });
 
   // Stub the channel-scoped mention-candidates endpoint.
+  const asked: string[] = [];
   await page.route('**/api/mm/cards/*/mention-candidates*', async (route) => {
     // POST body carries the typed prefix (kept out of access logs).
     const q = (route.request().postDataJSON() as { q?: string } | null)?.q ?? '';
+    asked.push(q);
+    if (q === 'evil') {
+      // Display names come from Mattermost and are untrusted.
+      const evil = {
+        id: 'mm-evil',
+        username: 'evil',
+        display_name: '<img src=x onerror="window.__xss=1">Evil',
+        avatar_version: 0,
+      };
+      await route.fulfill({ json: { users: [evil] } });
+      return;
+    }
     const alice = {
       id: 'mm-alice',
       username: 'alice',
@@ -120,19 +133,24 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await replyEditor.click();
     await page.keyboard.type('hoi @al');
 
-    // Dropdown opens (appended into the open modal, so it clears the top layer).
-    const dropdown = page.locator('[role="listbox"][aria-label="Mention-suggesties"]');
+    // The editor's own list, in the top layer so the modal does not clip it.
+    const dropdown = dialog.getByRole('listbox', { name: 'Suggesties' });
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
 
-    const options = dropdown.locator('[role="option"]');
+    const options = dropdown.getByRole('option');
     await expect(options).toHaveCount(2);
+    // The count reaches a screen reader through the composer's own live region.
+    await expect(dialog.getByTestId('typeahead-status')).toHaveText('2 resultaten');
     await expect(options.first()).toContainText('Alice Anderson');
-    await expect(options.first()).toContainText('@alice');
+    await expect(options.first().locator('.cm-completionLabel')).toHaveText('@alice');
+    await expect(options.first().locator('.cm-completionDetail')).toHaveText('Alice Anderson');
 
     // No connected Mattermost account in the e2e env, so the avatar proxy is
-    // unaddressable (it needs account_id) and the dropdown shows initials.
-    await expect(dropdown.locator('img')).toHaveCount(0);
-    await expect(options.first()).toContainText('AA');
+    // unaddressable (it needs account_id) and the row shows initials. NLDD takes
+    // them from the row's text, which is the username.
+    const avatar = options.first().locator('nldd-avatar');
+    await expect(avatar).not.toHaveAttribute('src');
+    await expect(avatar.locator('.avatar__initials')).toHaveText('A');
 
     // Pick the first suggestion with Enter.
     await page.keyboard.press('Enter');
@@ -143,9 +161,8 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     // ("anne schuth") can disambiguate same-first-name colleagues.
     await page.keyboard.type(' @anne schuth');
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
-    await expect(dropdown.locator('[role="option"]').first()).toContainText(
-      'Alice Anderson',
-    );
+    await expect(dropdown.getByRole('option').first()).toContainText('Alice Anderson');
+    expect(asked).toContain('anne schuth');
 
     // #6: a pointerdown outside the editor + dropdown dismisses it
     // (without closing the modal).
@@ -159,9 +176,34 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await page.keyboard.press('Control+End');
     await page.keyboard.type(' @');
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
-    const prefill = dropdown.locator('[role="option"]');
+    const prefill = dropdown.getByRole('option');
     await expect(prefill).toHaveCount(2);
     await expect(prefill.first()).toContainText('Alice Anderson');
+
+    // Tab picks the highlighted row too, as Enter does.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Tab');
+    await expect(dropdown).toBeHidden();
+    await expect(replyEditor).toContainText('@bob');
+
+    // An accented name reaches the source whole.
+    await page.keyboard.type(' @josé');
+    await expect(dropdown).toBeVisible({ timeout: 5_000 });
+    expect(asked).toContain('josé');
+
+    // Escape closes the list and nothing else: the modal stays, the text too.
+    await page.keyboard.press('Escape');
+    await expect(dropdown).toBeHidden();
+    await expect(dialog).toBeVisible();
+    await expect(replyEditor).toContainText('@josé');
+
+    // A display name is shown as text, never parsed as markup.
+    await page.keyboard.type(' @evil');
+    await expect(dropdown.getByRole('option')).toContainText('<img src=x');
+    await expect(dropdown.locator('img')).toHaveCount(0);
+    await page.keyboard.press('Enter');
+    await expect(replyEditor).toContainText('@evil');
+    expect(await page.evaluate(() => (window as { __xss?: number }).__xss)).toBeUndefined();
   } finally {
     await fs.unlink(tmpFile).catch(() => undefined);
   }

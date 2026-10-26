@@ -6,12 +6,6 @@
  * a documented seam for subclasses - and `connectedCallback` re-runs
  * `buildExtensions()` after a detach/reattach, so an override survives being
  * moved in the DOM.
- *
- * The public API has no caret anchor, which our own typeahead needs to position
- * itself. The element's `typeaheads` cannot replace it yet (checked against
- * 0.8.92): their query stops at a space and at an accented letter (no "@anne
- * schuth"), leaves out `+` (no `:+1:`), and a query without hits closes the
- * list where ours says why.
  */
 import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { EditorView, keymap } from '@codemirror/view';

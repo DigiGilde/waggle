@@ -203,10 +203,11 @@ test('a click on the composer padding puts the caret where you clicked', async (
   // Inside the box, past the end of the text, level with the last line.
   await page.mouse.click(boxBox.x + boxBox.width - 4, target.y + target.height / 2);
 
-  const caret = await editor.evaluate((el: Element) =>
-    (el as unknown as { caretContext: () => { textBefore: string } | null }).caretContext(),
-  );
-  expect(caret?.textBefore).toBe('regel twee');
+  const textBefore = await editor.evaluate((el: Element) => {
+    const ed = el as unknown as { value: string; getSelection: () => { start: number } };
+    return ed.value.slice(0, ed.getSelection().start);
+  });
+  expect(textBefore).toBe('regel een\nregel twee');
 });
 
 /**
@@ -650,17 +651,23 @@ test('the emoji list and the picker stay on screen when the page is scrolled', a
   await editor.locator('.cm-content').click();
   await page.keyboard.type('hoi :smi');
   await expect(dialog.getByRole('listbox')).toBeVisible();
-  const list = await onScreen('[class*="_pop_"]');
-  expect(list?.fits, `suggestion list ${list?.rect}`).toBe(true);
+  // The list lives in the editor's shadow root, out of reach of querySelector.
+  const pop = await dialog.getByRole('listbox').boundingBox();
+  const viewport = page.viewportSize();
+  if (!pop || !viewport) throw new Error('no layout');
+  expect(
+    pop.y >= 0 && pop.y + pop.height <= viewport.height && pop.x >= 0 && pop.x + pop.width <= viewport.width,
+    `suggestion list ${JSON.stringify(pop)}`,
+  ).toBe(true);
 
-  // On screen is not enough: `shift` clamps a badly placed list back into the
-  // viewport, so it can be visible and still nowhere near the caret.
-  const gap = await editor.evaluate((el: Element) => {
-    const caret = (el as { caretRect?: () => DOMRect }).caretRect?.();
-    const pop = document.querySelector('[class*="_pop_"]')?.getBoundingClientRect();
-    return caret && pop ? Math.round(pop.top - caret.bottom) : NaN;
-  });
-  expect(gap, 'the suggestion list is not under the caret').toBeLessThan(20);
+  // On screen is not enough: a list clamped back into the viewport can be
+  // visible and still nowhere near the caret.
+  const caretBottom = await editor.evaluate(
+    (el: Element) =>
+      (el as unknown as { getSelection: () => { rect: DOMRect | null } }).getSelection().rect?.bottom ?? null,
+  );
+  if (caretBottom === null) throw new Error('no caret rect');
+  expect(Math.round(pop.y - caretBottom), 'the suggestion list is not under the caret').toBeLessThan(20);
 
   await page.keyboard.press('Escape');
   await dialog.locator('[data-testid="fmt-emoji"]').click();

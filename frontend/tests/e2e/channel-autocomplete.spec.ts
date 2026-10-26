@@ -10,7 +10,7 @@ import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 import type { Locator } from '@playwright/test';
 
-/** The icon names in one row, read off the element property (see #1). */
+/** The icon names in one row, read off the element property or attribute. */
 function iconNames(row: Locator): Promise<string[]> {
   return row.evaluate((li) =>
     [...li.querySelectorAll('nldd-icon')].map(
@@ -135,22 +135,20 @@ test('~ in reply-composer inserts ~slug in-team and a URL cross-team', async ({ 
       .last();
     await replyEditor.click();
 
-    const dropdown = page.locator('[role="listbox"][aria-label="Kanaal-suggesties"]');
+    const dropdown = dialog.getByRole('listbox', { name: 'Suggesties' });
 
     // #1: `~alg` opens the channel list.
     await page.keyboard.type('hoi ~alg');
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
-    const options = dropdown.locator('[role="option"]');
+    const options = dropdown.getByRole('option');
     await expect(options).toHaveCount(2);
     await expect(options.first()).toContainText('Algemeen');
     await expect(options.first()).toContainText('~algemeen');
     await expect(options.nth(1)).toContainText('Directie');
-    await expect(options.nth(1)).toContainText('Ander Team');
-    // Read the icon names off the property, not the attribute: nldd-icon
-    // declares `icon`, so Vue sets a property on the upgraded element and
-    // `[icon="link"]` never matches here (it does in vitest, where it is a stub).
+    // The cross-team row says in words that it inserts a link.
+    await expect(options.nth(1)).toContainText('Ander Team, voegt een link in');
     expect(await iconNames(options.first())).toEqual(['globe']);
-    expect(await iconNames(options.nth(1))).toEqual(['lock-closed', 'link']);
+    expect(await iconNames(options.nth(1))).toEqual(['lock-closed']);
 
     // #2: Enter inserts the literal ~slug (plus trailing space).
     await page.keyboard.press('Enter');
@@ -264,8 +262,9 @@ test('in the new-message composer ~ works without a target and @ does not', asyn
   await editor.click();
 
   const hint = 'Kies eerst een kanaal bij Aan';
-  const channelList = page.locator('[role="listbox"][aria-label="Kanaal-suggesties"]');
-  const mentionList = page.locator('[role="listbox"][aria-label="Mention-suggesties"]');
+  const channelList = dialog.getByRole('listbox', { name: 'Suggesties' });
+  // An empty list is a status message in the list's place, not a listbox.
+  const mentionList = dialog.locator('.cm-nldd-typeahead-empty');
 
   // `~` searches every team, so it offers candidates with "Aan" still empty. A
   // momentary snapshot for the hint: not.toContainText polls and would pass
@@ -281,6 +280,8 @@ test('in the new-message composer ~ works without a target and @ does not', asyn
   // `@` still needs a channel to resolve members against, so it keeps the hint.
   await page.keyboard.type('@');
   await expect(mentionList).toContainText(hint, { timeout: 5_000 });
+  // The element inserts that message already filled; the live region reads it.
+  await expect(dialog.getByTestId('typeahead-status')).toHaveText(hint);
   await page.keyboard.type('no');
   await expect(mentionList).toContainText(hint);
   expect(await mentionList.textContent()).not.toContain('Begin met typen');
