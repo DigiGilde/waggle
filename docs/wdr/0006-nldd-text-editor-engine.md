@@ -1,6 +1,6 @@
 # WDR-0006: The composer edits markdown source, on nldd-text-editor
 
-- **Status**: Accepted
+- **Status**: Accepted; the typeahead part superseded by [WDR-0015](0015-composer-typeaheads-are-nldds.md)
 - **Date**: 2026-08-10
 
 ## Context
