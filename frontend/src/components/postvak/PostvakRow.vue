@@ -245,14 +245,14 @@ const ariaLabel = computed(() => {
   flex: 1;
   min-width: 0;
   min-height: 36px;
-  padding: var(--primitives-space-8) var(--primitives-space-4);
+  padding: var(--primitives-space-8) var(--primitives-space-8) var(--primitives-space-8) var(--primitives-space-4);
   border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
   color: var(--semantics-content-color);
 }
 
 .header:hover {
-  background: var(--semantics-surfaces-base-background-color);
+  background: var(--semantics-list-items-is-hovered-background-color);
 }
 
 .header:has(.toggle:focus-visible) {
