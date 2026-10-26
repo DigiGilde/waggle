@@ -620,6 +620,13 @@ inert affordance in production.
   `mention_count_root` is absent from the schema, and `ignore_channel_mentions`
   is missing from `ChannelNotifyProps`. Read the server source (verified
   against `mattermost/mattermost` at `80a0d4d`).
+- **`posts/unread` is empty for a channel you never opened.** A member someone
+  else added starts with `last_viewed_at` 0, and
+  `GetPostsForChannelAroundLastUnread` returns an empty list on 0 before it
+  looks at a single post, while the counters still run, so the row has a count
+  and no messages. `mm_unread_channel_posts` reads the newest page from
+  `GET /channels/{id}/posts` instead. Verified against `mattermost/mattermost`
+  master on 2026-10-26 (`app/post.go`).
 - **There are more memberships than channels, and that is correct.**
   `GET /users/me/channel_members` returns every membership, archived channels
   and channels of a deleted team included; `GET /users/me/channels` leaves

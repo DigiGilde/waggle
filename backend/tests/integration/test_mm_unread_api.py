@@ -306,6 +306,8 @@ class FakeMM:
         self.unread_page: dict[str, Any] | None = None
         self.unread_limits: tuple[int, int] | None = None
         self.unread_collapsed: bool | None = None
+        self.channel_page: dict[str, Any] | None = None
+        self.channel_page_args: dict[str, Any] | None = None
         self.thread_posts: list[dict[str, Any]] | None = None
         self.verify_error: Exception | None = None
         # Where a post lives, for the endpoints that check the claimed channel.
@@ -397,6 +399,20 @@ class FakeMM:
             posts = [_post(P_OLD, 4_000), _post(P_NEW, 9_000)]
             return {"order": [p["id"] for p in posts], "posts": {p["id"]: p for p in posts}}
 
+        @record("get_channel_posts")
+        async def get_channel_posts(
+            channel_id, *, before=None, after=None, per_page=5, collapsed_threads=True
+        ):
+            fake.channel_page_args = {
+                "before": before,
+                "after": after,
+                "per_page": per_page,
+                "collapsed_threads": collapsed_threads,
+            }
+            if fake.channel_page is not None:
+                return fake.channel_page
+            return {"order": [], "posts": {}}
+
         @record("get_thread")
         async def get_thread(post_id):
             posts = fake.thread_posts
@@ -448,6 +464,7 @@ class FakeMM:
             ("get_users_by_ids", get_users_by_ids),
             ("list_channel_members", list_channel_members),
             ("get_unread_posts", get_unread_posts),
+            ("get_channel_posts", get_channel_posts),
             ("get_thread", get_thread),
             ("get_post", get_post),
             ("set_post_unread", set_post_unread),
@@ -991,6 +1008,76 @@ async def test_channel_posts_opens_a_muted_channel_on_its_unread(
     assert body["unread_count"] == 2
     assert body["unread_post_ids"] == [P_NEW]
     assert mm.called("get_unread_posts")
+
+
+def _never_opened(fake: FakeMM) -> None:
+    """A member someone else added: cursor and counts all start at zero."""
+    fake.memberships[0] = MMChannelMembership(
+        channel_id=C_OPEN,
+        msg_count=0,
+        msg_count_root=0,
+        mention_count=1,
+        mention_count_root=1,
+        last_viewed_at_ms=0,
+        muted=False,
+    )
+    # posts/unread answers cursor 0 with an empty list.
+    fake.unread_page = {"order": [], "posts": {}}
+
+
+async def test_channel_posts_of_a_never_opened_channel_come_from_the_newest_page(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    _never_opened(mm)
+    added = {**_post(P_OLD, 4_000), "type": "system_add_to_channel"}
+    posts = [_post(P_NEW, 9_000), added]
+    mm.channel_page = {
+        "order": [p["id"] for p in posts],
+        "posts": {p["id"]: p for p in posts},
+        "prev_post_id": "",
+    }
+
+    r = await logged_in_client.get(f"/api/mm/unread/channels/{C_OPEN}/posts?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [m["post_id"] for m in body["messages"]] == [P_OLD, P_NEW]
+    # Cursor 0: everything is unread, the "you were added" message included.
+    assert body["unread_post_ids"] == [P_OLD, P_NEW]
+    assert body["has_earlier"] is False
+    assert not mm.called("get_unread_posts")
+    assert mm.channel_page_args == {
+        "before": None,
+        "after": None,
+        "per_page": 30,
+        "collapsed_threads": True,
+    }
+
+
+async def test_channel_posts_of_a_never_opened_channel_widen_with_earlier_and_follow_crt(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    _never_opened(mm)
+    mm.crt_config = "disabled"
+    posts = [_post(P_NEW, 9_000)]
+    mm.channel_page = {
+        "order": [p["id"] for p in posts],
+        "posts": {p["id"]: p for p in posts},
+        "prev_post_id": P_OLD,
+    }
+
+    r = await logged_in_client.get(
+        f"/api/mm/unread/channels/{C_OPEN}/posts?account_id={acct.id}"
+        "&limit_before=180&limit_after=60"
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["has_earlier"] is True
+    assert mm.channel_page_args is not None
+    assert mm.channel_page_args["per_page"] == 200
+    assert mm.channel_page_args["collapsed_threads"] is False
 
 
 async def test_channel_posts_treats_a_membership_without_a_channel_as_read(

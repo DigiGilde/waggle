@@ -46,6 +46,19 @@ async def test_get_channel_posts_after_only():
 
 
 @pytest.mark.asyncio
+async def test_get_channel_posts_newest_page_with_replies():
+    seen: dict[str, str] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.update(dict(request.url.params))
+        return httpx.Response(200, json={"order": [], "posts": {}})
+
+    await _client(handler).get_channel_posts("c1", per_page=30, collapsed_threads=False)
+
+    assert seen == {"per_page": "30", "skipFetchThreads": "true"}
+
+
+@pytest.mark.asyncio
 async def test_get_channel_posts_raises_on_401():
     async def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={})

@@ -520,18 +520,18 @@ class MattermostClient:
         before: str | None = None,
         after: str | None = None,
         per_page: int = 5,
+        collapsed_threads: bool = True,
     ) -> dict[str, Any]:
-        """Fetch a page of channel posts around `before`/`after`, exclusive.
+        """Fetch a page of channel posts around `before`/`after`, exclusive,
+        or the newest page when neither is given.
 
         `collapsedThreads` keeps thread replies out of the window and
         `skipFetchThreads` keeps their siblings out of the `posts` map; without
         both, a five-post window can return entire neighbouring threads.
         """
-        params: dict[str, str] = {
-            "per_page": str(per_page),
-            "collapsedThreads": "true",
-            "skipFetchThreads": "true",
-        }
+        params: dict[str, str] = {"per_page": str(per_page), "skipFetchThreads": "true"}
+        if collapsed_threads:
+            params["collapsedThreads"] = "true"
         if before:
             params["before"] = before
         if after:

@@ -533,13 +533,23 @@ async def mm_unread_channel_posts(
         users: dict[str, dict[str, Any]] = {}
         has_earlier = False
         if unread or mention_count(member, crt=crt):
-            page = await client.get_unread_posts(
-                my_id,
-                channel_id,
-                limit_before=limit_before,
-                limit_after=limit_after,
-                collapsed_threads=crt,
-            )
+            if member.last_viewed_at_ms == 0:
+                # A member someone else added and who never opened the channel
+                # has cursor 0, which posts/unread answers with an empty list.
+                # Every post is unread then, so the newest page is the window.
+                page = await client.get_channel_posts(
+                    channel_id,
+                    per_page=min(limit_before + limit_after, 200),
+                    collapsed_threads=crt,
+                )
+            else:
+                page = await client.get_unread_posts(
+                    my_id,
+                    channel_id,
+                    limit_before=limit_before,
+                    limit_after=limit_after,
+                    collapsed_threads=crt,
+                )
             has_earlier = bool(as_str(page.get("prev_post_id")))
             collected = ordered_posts(page)
             users = await client.get_users_by_ids(
