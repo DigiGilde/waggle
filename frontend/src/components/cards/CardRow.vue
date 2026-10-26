@@ -4,7 +4,9 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import type { Card } from '../../types/api';
 import type { CardContentLookup } from '../../api/cardContent';
 import type { CardActionKeySpec } from '../../lib/cardActionBridge';
-import { registerCardActionRunner, unregisterCardActionRunner } from '../../lib/cardActionBridge';
+import {
+  matchQuickAction, registerCardActionRunner, unregisterCardActionRunner,
+} from '../../lib/cardActionBridge';
 import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
 import { requestReplyFocus } from '../../stores/replyFocus';
 import { STAGE_ICON } from '../../lib/cardIcons';
@@ -244,10 +246,7 @@ function runCardAction(actionKeys: readonly CardActionKeySpec[]): boolean {
   // match that here so a shortcut can't do what a click can't.
   if (isDemo.value) return false;
   const ctx = buildCtx();
-  const action = props.config.quickActions.find((a) => {
-    const spec = actionKeys.find((s) => s.key === a.key);
-    return spec && a.show(ctx) && (!spec.guard || spec.guard(ctx.buckets));
-  });
+  const action = matchQuickAction(props.config.quickActions, actionKeys, (a) => a.show(ctx), ctx.buckets);
   if (!action || action.disabled(ctx)) return false;
   const before: CardActionSnapshot = {
     started_at: props.card.started_at,

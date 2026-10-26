@@ -70,6 +70,18 @@ const ACTION_KEYS = {
 
 export type CardActionName = keyof typeof ACTION_KEYS;
 
+export function matchQuickAction<A extends { key: string }>(
+  actions: readonly A[],
+  specs: readonly CardActionKeySpec[],
+  isShown: (action: A) => boolean,
+  buckets: { isRead: boolean },
+): A | undefined {
+  return actions.find((a) => {
+    const spec = specs.find((s) => s.key === a.key);
+    return !!spec && isShown(a) && (!spec.guard || spec.guard(buckets));
+  });
+}
+
 /** Runs the focused card's quick action for `name`. False - and the key is
  * not consumed - when no card is focused, or its config has no matching
  * action shown right now. */
