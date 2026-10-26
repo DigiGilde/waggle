@@ -317,6 +317,9 @@ describe('ShortcutHelp', () => {
     { label: 'Bericht verzenden', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+Enter
     { label: 'Bericht inplannen', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+Shift+Enter
     { label: 'Link invoegen', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+k
+    { label: 'Vet', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+b
+    { label: 'Cursief', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+i
+    { label: 'Code', rowDead: false, deadGroups: [] }, // Cmd/Ctrl+e
     { label: 'Tekstveld verlaten', rowDead: false, deadGroups: [] }, // Esc
   ];
 

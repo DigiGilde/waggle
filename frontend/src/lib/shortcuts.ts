@@ -209,6 +209,10 @@ export const SHORTCUTS: ShortcutDef[] = [
     helpOnly: true,
   },
   { keys: [modifierKey(), 'k'], relation: 'combo', label: 'Link invoegen', group: 'editor', helpOnly: true },
+  // Bound by nldd-text-editor's own keymap, not by Waggle.
+  { keys: [modifierKey(), 'b'], relation: 'combo', label: 'Vet', group: 'editor', helpOnly: true },
+  { keys: [modifierKey(), 'i'], relation: 'combo', label: 'Cursief', group: 'editor', helpOnly: true },
+  { keys: [modifierKey(), 'e'], relation: 'combo', label: 'Code', group: 'editor', helpOnly: true },
   // Tab is left out on purpose: nesting a list item with it is what every
   // editor does; Escape is listed because it is the only way out where Tab
   // indents.
