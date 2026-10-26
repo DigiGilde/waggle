@@ -1282,3 +1282,39 @@ test('an @-mention in the stream resolves on the row\'s channel and opens a prof
     'https://mm.example.com/rijk/messages/@alice',
   );
 });
+
+test('a long code block, URL or table stays inside its message on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await stubAccounts(page);
+  await stubUnread(page, [row({ unread_count: 1 })]);
+  const long =
+    'Zie https://gitlab.example.org/organisatie/team/project/-/merge_requests/12345/diffs?commit_id=abcdef0123456789abcdef0123456789abcdef01\n\n' +
+    '```\n<nldd-menu variant="listbox" accessible-label="Zoeksuggesties" anchor="q"><nldd-menu-item text="Suggestie 1"></nldd-menu-item></nldd-menu>\n```\n\n' +
+    '| kolom | https://example.org/een/hele/lange/url/in/een/tabelcel/die/niet/breekt |\n|---|---|\n| a | b |';
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 1,
+        unread_post_ids: ['p1'],
+        messages: [message('p1', 5, { message: long })],
+        current_user: currentUser(),
+      },
+    }),
+  );
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  const item = page.locator('li[data-post-id="p1"]');
+  await expect(item.locator('pre')).toBeVisible();
+
+  const spill = await item.evaluate((li) => {
+    const edge = li.getBoundingClientRect().right;
+    return [...li.querySelectorAll('.wg-prose, .wg-prose > *')]
+      .map((el) => Math.round(el.getBoundingClientRect().right - edge))
+      .filter((px) => px > 0);
+  });
+  expect(spill).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

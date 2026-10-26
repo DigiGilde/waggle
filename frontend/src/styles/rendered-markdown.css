@@ -126,6 +126,13 @@
   margin-bottom: 0;
 }
 
+/* A table cannot shrink below its content; scroll it like a code block. */
+.wg-prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .wg-prose img {
   max-width: 100%;
   height: auto;

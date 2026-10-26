@@ -161,7 +161,7 @@ function lightboxImages(): LightboxImage[] {
   /* An action bar the caller slots in overlays this corner. */
   position: relative;
   display: grid;
-  grid-template-columns: 32px 1fr;
+  grid-template-columns: 32px minmax(0, 1fr);
   gap: var(--primitives-space-8) var(--primitives-space-12);
   padding: var(--primitives-space-12);
   border-radius: var(--primitives-corner-radius-sm);

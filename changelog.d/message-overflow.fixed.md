@@ -1,0 +1,1 @@
+A code block, table or long URL in a message no longer runs past the message's frame in the Postvak, Meelezen and a card's surrounding messages; code blocks and tables scroll sideways instead, which mostly mattered on a phone.
