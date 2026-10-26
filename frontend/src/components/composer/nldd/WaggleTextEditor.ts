@@ -221,23 +221,6 @@ export class WaggleTextEditor extends NLDDTextEditor {
     return this.view && !this.view.state.readOnly ? this.view : undefined;
   }
 
-  /** Caret offset plus the line text before it, to drive a typeahead. */
-  caretContext(): { pos: number; textBefore: string; inCode: boolean } | null {
-    const view = this.view;
-    if (!view) return null;
-    const pos = view.state.selection.main.head;
-    const line = view.state.doc.lineAt(pos);
-    return { pos, textBefore: view.state.sliceDoc(line.from, pos), inCode: caretInCode(view.state) };
-  }
-
-  /** Viewport rect of the caret, to anchor a consumer popover. */
-  caretRect(): DOMRect | null {
-    const view = this.view;
-    if (!view) return null;
-    const c = view.coordsAtPos(view.state.selection.main.head);
-    return c ? new DOMRect(c.left, c.top, c.right - c.left, c.bottom - c.top) : null;
-  }
-
   /** One toggle: taking a task off takes its bullet too (see linePrefix). */
   toggleTaskLine(): void {
     if (!this.writableView || this.applyLinePrefix('todo')) return;

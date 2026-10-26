@@ -47,8 +47,7 @@ const ANY_CODE = new Set(['FencedCode', 'CodeBlock', 'InlineCode']);
 
 /**
  * The caret sits in code of any kind: fenced, indented or an inline span.
- * Mattermost renders none of the three, so a `:shortcode` or an `@name` typed
- * there stays literal text and must not be offered as a completion.
+ * Mattermost shows all three verbatim, so a smiley typed there stays as typed.
  */
 export function caretInCode(state: EditorState): boolean {
   return enclosing(state, ANY_CODE) !== null;
