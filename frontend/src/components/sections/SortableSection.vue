@@ -72,9 +72,16 @@ const dnd = useSectionDnd({
   },
 });
 
+// Debounced commit: a burst of moves updates the local order immediately
+// (for responsiveness) but only PATCHes once, 500ms after the last move.
+let pendingCommit: { activeId: string } | null = null;
+let commitTimer: ReturnType<typeof setTimeout> | null = null;
+
 watch(
   () => props.cardIds,
   (next) => {
+    // A refetch mid-burst still carries the order from before these moves.
+    if (pendingCommit) return;
     if (sameOrder(next, lastWritten)) return;
     order.value = [...next];
     lastWritten = [...next];
@@ -85,11 +92,6 @@ function handlePointerDown(e: PointerEvent): void {
   if (!props.sortable || !containerRef.value) return;
   dnd.onPointerDown(e, containerRef.value);
 }
-
-// Debounced commit: a burst of moves updates the local order immediately
-// (for responsiveness) but only PATCHes once, 500ms after the last move.
-let pendingCommit: { activeId: string } | null = null;
-let commitTimer: ReturnType<typeof setTimeout> | null = null;
 
 function commitPendingMove(): void {
   if (commitTimer !== null) {

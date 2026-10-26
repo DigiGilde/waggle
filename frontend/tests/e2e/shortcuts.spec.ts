@@ -152,6 +152,14 @@ async function seedDoeNuCards(page: Page, tag: string, count: number): Promise<s
   return ids;
 }
 
+// While "Berichten laden" shows, the list is inert and Chrome drops focus from its cards.
+async function waitForCardContent(page: Page) {
+  await expect(page.locator('nldd-activity-indicator[text="Berichten laden"]')).toHaveAttribute(
+    'complete',
+    '',
+  );
+}
+
 /** DOM order of cards inside the "Doe nu" region, top to bottom. */
 function doeNuCardIds(page: Page) {
   return page.locator('section[aria-label="Doe nu"] nldd-card[data-card-id]').evaluateAll(
@@ -305,6 +313,7 @@ test('Space scrolls the page instead of grabbing a card, even in a sortable sect
   await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
+  await waitForCardContent(page);
   // "Doe nu" sorts by position desc and the worker-scoped DB may carry cards
   // from other tests too; this batch has the highest position of anything
   // seeded so far, so it's the top slice of the section, not the whole thing.
@@ -314,12 +323,16 @@ test('Space scrolls the page instead of grabbing a card, even in a sortable sect
   const first = page.locator(`nldd-card[data-card-id="${before[0]}"]`);
   await first.focus();
   await expect(first).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  // Earlier specs on this worker can leave rows above "Doe nu", so the page may start scrolled.
+  const startY = await page.evaluate(() => window.scrollY);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight),
+  ).toBeGreaterThan(startY);
 
   await page.keyboard.press('Space');
 
   // Space is the browser's own scroll key again - no grab mode intercepts it.
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(startY);
   const after = (await doeNuCardIds(page)).slice(0, seeded.length);
   expect(after).toEqual(before);
 });
@@ -333,6 +346,7 @@ test('Alt+ArrowDown moves a card and the debounced commit survives a reload', as
   await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
+  await waitForCardContent(page);
   // Same reasoning as the Space test: this batch is the top slice, and its
   // three cards are mutually adjacent there, so a one-step move stays within
   // the set instead of swapping with a card some other test left behind.
@@ -378,6 +392,7 @@ test('Alt+J moves a card down, same as Alt+ArrowDown', async ({ page }) => {
   await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
+  await waitForCardContent(page);
   const before = (await doeNuCardIds(page)).slice(0, seeded.length);
   expect(new Set(before)).toEqual(new Set(seeded));
 
@@ -402,6 +417,7 @@ test('Alt+ArrowUp and Alt+ArrowDown both keep the moved card focused', async ({
   await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
+  await waitForCardContent(page);
   const before = (await doeNuCardIds(page)).slice(0, seeded.length);
   expect(new Set(before)).toEqual(new Set(seeded));
 
@@ -437,13 +453,19 @@ test('Alt+ArrowDown scrolls the page to keep the moved card in view', async ({
   await page.goto('/nog-te-doen');
 
   await expect(page.locator('nldd-card[data-card-id]').first()).toBeVisible();
+  await waitForCardContent(page);
   const before = (await doeNuCardIds(page)).slice(0, seeded.length);
   expect(new Set(before)).toEqual(new Set(seeded));
 
   const movingCard = page.locator(`nldd-card[data-card-id="${before[0]}"]`);
   await movingCard.focus();
   await expect(movingCard).toBeFocused();
-  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const viewportHeight = page.viewportSize()?.height ?? 0;
+  const startBox = await movingCard.boundingBox();
+  expect(startBox!.y).toBeGreaterThanOrEqual(0);
+  expect(startBox!.y + startBox!.height).toBeLessThanOrEqual(viewportHeight);
+  const lastCard = page.locator(`nldd-card[data-card-id="${before[before.length - 1]}"]`);
+  expect((await lastCard.boundingBox())!.y).toBeGreaterThan(viewportHeight);
 
   for (let i = 0; i < seeded.length - 1; i++) {
     await page.keyboard.press('Alt+ArrowDown');
@@ -453,7 +475,6 @@ test('Alt+ArrowDown scrolls the page to keep the moved card in view', async ({
     .poll(async () => (await doeNuCardIds(page)).slice(0, seeded.length))
     .toEqual([...before.slice(1), before[0]]);
 
-  const viewportHeight = page.viewportSize()?.height ?? 0;
   await expect.poll(async () => {
     const box = await movingCard.boundingBox();
     if (!box) return null;

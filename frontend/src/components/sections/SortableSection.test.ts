@@ -397,6 +397,25 @@ describe('SortableSection', () => {
       vi.useRealTimers();
     });
 
+    it('keeps an uncommitted move when a refetch with the old order lands mid-burst', async () => {
+      vi.useFakeTimers();
+      const onReorder = vi.fn();
+      const { wrapper } = mountThree(onReorder);
+      const ids = () => wrapper.findAll('li').map((li) => li.attributes('data-sortable-id'));
+
+      press(wrapper.find('[data-sortable-id="a"]').element, 'ArrowDown', true);
+      await wrapper.vm.$nextTick();
+      await wrapper.setProps({ cardIds: ['a', 'b', 'c'] });
+      expect(ids()).toEqual(['b', 'a', 'c']);
+
+      vi.advanceTimersByTime(500);
+      expect(onReorder).toHaveBeenCalledWith({ activeId: 'a', overId: 'b', dropPosition: 'after' });
+
+      await wrapper.setProps({ cardIds: ['c', 'b', 'a'] });
+      expect(ids()).toEqual(['c', 'b', 'a']);
+      vi.useRealTimers();
+    });
+
     it('flushes a pending move on unmount instead of losing it', async () => {
       const onReorder = vi.fn();
       const { wrapper } = mountThree(onReorder);

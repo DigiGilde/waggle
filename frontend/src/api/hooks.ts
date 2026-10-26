@@ -126,9 +126,12 @@ interface PatchCardContext {
   prevReading: CardList | undefined;
 }
 
+const PATCH_CARD_KEY = ['patchCard'];
+
 export function usePatchCard() {
   const qc = useQueryClient();
   return useMutation<Card, Error, PatchCardArgs, PatchCardContext>({
+    mutationKey: PATCH_CARD_KEY,
     mutationFn: (args) => {
       // Build body; omit undefined fields so the backend leaves them unchanged.
       const body: Record<string, unknown> = {};
@@ -200,6 +203,8 @@ export function usePatchCard() {
       // and error. On success this fills in server-only fields the
       // optimistic patch couldn't compute (e.g. cleanup_status="pending"
       // for MM cards marked done server-side).
+      // An earlier patch's refetch would undo the later patches' optimistic state.
+      if (qc.isMutating({ mutationKey: PATCH_CARD_KEY }) > 1) return;
       qc.invalidateQueries({ queryKey: qk.cards });
       qc.invalidateQueries({ queryKey: qk.readingList });
     },

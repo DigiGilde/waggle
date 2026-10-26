@@ -180,6 +180,33 @@ describe('usePatchCard - optimistic updates', () => {
     expect(list?.items).toHaveLength(1);
     expect(list?.items[0].id).toBe('other');
   });
+
+  it('refetches only once the last of overlapping patches settles', async () => {
+    const card = makeCard({ id: 'c1' });
+    qc.setQueryData(qk.cards, makeList([card]));
+    const invalidateSpy = vi.spyOn(qc, 'invalidateQueries');
+
+    let resolveSecond!: (r: Response) => void;
+    const ok = () => new Response(JSON.stringify(card), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    fetchMock
+      .mockResolvedValueOnce(ok())
+      .mockReturnValueOnce(new Promise<Response>((r) => { resolveSecond = r; }));
+
+    const result = withQueryClient(() => usePatchCard(), qc);
+    result.mutate({ id: 'c1', position: 200 });
+    result.mutate({ id: 'c1', position: 300 });
+    await flushPromises();
+
+    expect(invalidateSpy).not.toHaveBeenCalled();
+    expect(qc.getQueryData<CardList>(qk.cards)?.items[0].position).toBe(300);
+
+    resolveSecond(ok());
+    await flushPromises();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: qk.cards });
+  });
 });
 
 describe('useCancelCleanup', () => {
