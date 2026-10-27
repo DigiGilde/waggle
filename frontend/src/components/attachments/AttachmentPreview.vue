@@ -21,15 +21,14 @@ export type AttachmentKind = 'image' | 'video' | 'html' | 'pdf' | 'markdown' | '
 /** Icon per attachment kind. `image` is unreachable in practice - images go to
  *  the thumbnail row, never to the file-card grid - but the map stays total.
  *
- *  `text` gets the code-block glyph rather than a second document glyph: the
- *  registry has no PDF-specific icon, so `file-text` stays with PDF, and what
- *  clicking a text card opens really is a code view. */
+ *  `text` gets the code-block glyph rather than a document glyph: what clicking
+ *  a text card opens really is a code view. */
 export const ATTACHMENT_ICON: Record<AttachmentKind, string> = {
   image: 'photo',
   video: 'play',
   html: 'code',
-  pdf: 'file-text',
-  markdown: 'markdown',
+  pdf: 'file-pdf',
+  markdown: 'file-markdown',
   text: 'code-block',
   other: 'file',
 };
