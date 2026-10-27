@@ -1,4 +1,5 @@
 import { ref, computed, defineComponent, h } from 'vue';
+import type { Router } from 'vue-router';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -7,6 +8,7 @@ import type { CardContentLookup } from '../../api/cardContent';
 import {
   _resetCardActionBridgeForTests, runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack,
 } from '../../lib/cardActionBridge';
+import { createShortcutDispatcher } from '../../lib/shortcuts';
 import { _resetStatusNotificationForTests, undoLatest } from '../../lib/statusNotification';
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
@@ -785,6 +787,47 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
     el.focus();
     return { wrapper, el };
   }
+
+  // Timestamps differ per run; compare which fields each action sets.
+  function normalize(calls: unknown[][]): Record<string, unknown>[] {
+    return calls.map(([arg]) => (typeof arg === 'object' && arg !== null
+      ? Object.fromEntries(Object.entries(arg).map(([k, v]) => [k, typeof v === 'string' && /^\d{4}-/.test(v) ? 'ts' : v]))
+      : { arg }));
+  }
+
+  it.each([
+    ['a new todo card', todoCardRowConfig, { track: 'todo' as const, completed_at: null, started_at: null, viewed_at: null }],
+    ['a todo card in Doe nu', todoCardRowConfig, { track: 'todo' as const, started_at: '2026-04-27T00:00:00Z', viewed_at: '2026-04-27T00:00:00Z' }],
+    ['an unread reading-list card', readingListCardRowConfig, { track: 'reading_list' as const, completed_at: null }],
+    ['a read reading-list card', readingListCardRowConfig, { track: 'reading_list' as const, completed_at: '2026-04-27T00:00:00Z' }],
+  ])('on %s, each quick action\'s shortcut hint is a key that does what its button does', async (_name, config, overrides) => {
+    const card = cardWithId('hint-card', overrides);
+    const { wrapper, el } = mountFocused(card, config);
+    const dispatch = createShortcutDispatcher({ router: { push: vi.fn() } as unknown as Router });
+    const hinted = wrapper.findAll('nldd-icon-button[shortcut]:not([data-mm-open])');
+    expect(hinted.length).toBeGreaterThan(0);
+    for (const button of hinted) {
+      const key = button.attributes('shortcut')!.toLowerCase();
+      patchMutate.mockClear();
+      markViewedMutate.mockClear();
+      await button.trigger('click');
+      const byClick = [...normalize(patchMutate.mock.calls), ...normalize(markViewedMutate.mock.calls)];
+      expect(byClick.length, key).toBeGreaterThan(0);
+
+      patchMutate.mockClear();
+      markViewedMutate.mockClear();
+      el.focus();
+      dispatch(new KeyboardEvent('keydown', { key, cancelable: true }));
+      const byKey = [...normalize(patchMutate.mock.calls), ...normalize(markViewedMutate.mock.calls)];
+      expect(byKey.length, key).toBe(byClick.length);
+      byClick.forEach((fields, n) => expect(byKey[n], key).toMatchObject(fields));
+    }
+  });
+
+  it('labels the Mattermost link with the key that opens it', () => {
+    const { wrapper } = mountFocused(cardWithId('hint-mm'), todoCardRowConfig);
+    expect(wrapper.get('nldd-icon-button[data-mm-open]').attributes('shortcut')).toBe('M');
+  });
 
   it('"v" runs the same mutation the Voltooi button runs, and shows the undo notification', async () => {
     const card = cardWithId('inbox-1', { completed_at: null, source: 'mattermost' });

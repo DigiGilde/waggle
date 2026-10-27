@@ -242,6 +242,16 @@ export function shortcutKey(id: ShortcutId): string {
   return shortcutDef(id).keys[0];
 }
 
+// Empty for a row that is dead while letter shortcuts are off; NLDD then drops the hint.
+export function shortcutFor(id: ShortcutId): string {
+  const def = shortcutDef(id);
+  if (!shortcutsEnabled.value && isRowDead(def)) return '';
+  const group = keyGroupsFor(def).find((g) => shortcutsEnabled.value || !isGroupDead(g));
+  if (!group) return '';
+  const keys = keyGroupLabel(group);
+  return def.chord ? `${keyGroupLabel([def.chord])} ${keys}` : keys;
+}
+
 // j/k cold-start: focuses the first card when nothing inside the list has
 // focus yet. Not in SHORTCUTS - the helpOnly j/k rows above already document
 // list navigation, and this is only the entry point into it, not a new

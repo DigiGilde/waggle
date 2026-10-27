@@ -5,6 +5,8 @@
 // as `activeNav` in useCardKeyboardNav.ts: a stale unregister (e.g. from an
 // unmount race) must never clear a newer registration.
 
+import type { ShortcutId } from './shortcuts';
+
 export interface CardActionKeySpec {
   key: string;
   /**
@@ -80,6 +82,27 @@ export function matchQuickAction<A extends { key: string }>(
     const spec = specs.find((s) => s.key === a.key);
     return !!spec && isShown(a) && (!spec.guard || spec.guard(buckets));
   });
+}
+
+const ACTION_SHORTCUT: Record<CardActionName, ShortcutId> = {
+  v: 'item.complete',
+  d: 'item.doeNu',
+  l: 'item.backlog',
+};
+
+const SWITCH_TRACK_ACTIONS = new Set(['to-reading-list']);
+
+export function quickActionShortcut<A extends { key: string }>(
+  action: A,
+  actions: readonly A[],
+  isShown: (action: A) => boolean,
+  buckets: { isRead: boolean },
+): ShortcutId | null {
+  if (SWITCH_TRACK_ACTIONS.has(action.key)) return 'item.switchTrack';
+  for (const name of Object.keys(ACTION_KEYS) as CardActionName[]) {
+    if (matchQuickAction(actions, ACTION_KEYS[name], isShown, buckets) === action) return ACTION_SHORTCUT[name];
+  }
+  return null;
 }
 
 /** Runs the focused card's quick action for `name`. False - and the key is

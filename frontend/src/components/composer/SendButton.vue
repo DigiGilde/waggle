@@ -15,8 +15,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
-import { shortcutHint } from '../../lib/platform';
 import type { ChannelTarget } from '../../lib/channelLabel';
+import { shortcutFor } from '../../lib/shortcuts';
 import type { OutgoingDestination } from '../../types/api';
 import { SCHEDULE_ONLY, type ReplyScheduleOptions } from './replyTarget';
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
@@ -56,7 +56,6 @@ const emit = defineEmits<{
 
 const showMenu = ref(false);
 const chevronRef = ref<HTMLElement | null>(null);
-const sendHint = shortcutHint('Enter');
 
 function onChevronClick() {
   // The chevron stays focusable (aria-disabled, not the disabled attribute) so a
@@ -97,7 +96,7 @@ const primaryLabel = computed(() => {
 
 <template>
   <div :class="$style.wrapper">
-    <nldd-tooltip :text="sendHint">
+    <nldd-tooltip :shortcut="shortcutFor('editor.send')">
       <button
         type="button"
         :class="$style.primary"
@@ -112,7 +111,10 @@ const primaryLabel = computed(() => {
         <span>{{ primaryLabel }}</span>
       </button>
     </nldd-tooltip>
-    <nldd-tooltip :text="scheduleDisabledReason ?? ''">
+    <nldd-tooltip
+      :text="scheduleDisabledReason ?? ''"
+      :shortcut="disabled || scheduleDisabledReason ? '' : shortcutFor('editor.schedule')"
+    >
       <button
         ref="chevronRef"
         type="button"

@@ -30,6 +30,7 @@ const props = defineProps<{
   active?: boolean;
   /** The reply composer for this message is open: "Antwoord" toggles it. */
   replyOpen?: boolean;
+  replyShortcut?: string;
 }>();
 
 const emit = defineEmits<{ react: [emoji: string]; reply: [] }>();
@@ -70,17 +71,20 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
       data-testid="message-action-react"
       @click="pickerOpen = !pickerOpen"
     />
-    <nldd-button
-      ref="replyButton"
-      size="sm"
-      appearance="neutral-base"
-      start-icon="arrow-u-turn-backward"
-      text="Antwoord"
-      :expanded="replyOpen || undefined"
-      :accessible-label="`Antwoord op het bericht van ${subject}`"
-      data-testid="message-action-reply"
-      @click="emit('reply')"
-    />
+    <!-- Tooltip only: an inline hint crowds a bar shown on every message. -->
+    <nldd-tooltip :shortcut="replyShortcut ?? ''">
+      <nldd-button
+        ref="replyButton"
+        size="sm"
+        appearance="neutral-base"
+        start-icon="arrow-u-turn-backward"
+        text="Antwoord"
+        :expanded="replyOpen || undefined"
+        :accessible-label="`Antwoord op het bericht van ${subject}`"
+        data-testid="message-action-reply"
+        @click="emit('reply')"
+      />
+    </nldd-tooltip>
     <!-- Controls only this caller has: it brings the whole button, so the bar
          stays free of what the action means. -->
     <div

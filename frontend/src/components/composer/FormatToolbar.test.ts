@@ -28,6 +28,14 @@ function buttons(w: ReturnType<typeof mount>, testid: string) {
 }
 
 describe('FormatToolbar', () => {
+  it('names the editor keys in the button tooltips, never inline in the overflow menu', () => {
+    const w = mount(FormatToolbar, { props: { editor: fakeEditor() } });
+    for (const key of ['bold', 'italic', 'code', 'link']) {
+      expect(w.get(`nldd-icon-button[data-testid="fmt-${key}"]`).attributes('shortcut'), key).toMatch(/^(Ctrl|⌘)\+[BIEK]$/);
+    }
+    expect(w.findAll('nldd-menu-item[shortcut]')).toHaveLength(0);
+  });
+
   it('renders no paperclip without an attach handler', () => {
     const w = mount(FormatToolbar, { props: { editor: fakeEditor() } });
     expect(buttons(w, 'fmt-attach')).toHaveLength(0);

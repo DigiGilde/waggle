@@ -1020,3 +1020,103 @@ test('b on a list card scrolled out of view scrolls the bubble popover into view
 
   await page.keyboard.press('Escape');
 });
+
+// A lone keycap letter is the unshifted key; Playwright would add Shift for "C".
+function pressesFor(hint: string): string[] {
+  const names: Record<string, string> = { Ctrl: 'Control', '⌘': 'Meta', '⌥': 'Alt' };
+  return hint.split(' ').map((step) => (/^[A-Z]$/.test(step)
+    ? step.toLowerCase()
+    : step.split('+').map((k) => names[k] ?? k).join('+')));
+}
+
+async function pressHint(page: Page, hint: string | null) {
+  expect(hint, 'shortcut hint').toBeTruthy();
+  for (const p of pressesFor(hint!)) await page.keyboard.press(p);
+}
+
+test('keys show in tooltips only: none in the menu or on the undo button', async ({ page }) => {
+  await login(page);
+  const [cardId] = await seedNieuwCards(page, `hint-rest-${test.info().workerIndex}`, 1);
+  await page.goto('/leeslijst');
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await expect(page.locator('nldd-menu-item[value="compose"]')).toBeVisible();
+  await expect(page.locator('nldd-menu-item[shortcut]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.goto('/nog-te-doen');
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  await expect(card).toBeVisible();
+  await waitForCardContent(page);
+  // An icon button draws its key in the tooltip, so that one keeps it.
+  await expect(card.locator('nldd-icon-button[accessible-label="Voltooi"]')).toHaveAttribute('shortcut', 'V');
+  await card.focus();
+  const moved = page.waitForResponse((r) => r.url().includes('/api/cards/') && r.request().method() !== 'GET');
+  await page.keyboard.press('l');
+  await moved;
+
+  const action = page.locator('nldd-notification nldd-button[slot="actions"]');
+  await expect(action).toBeVisible();
+  await expect(action).not.toHaveAttribute('shortcut');
+});
+
+test('the open card\'s status buttons name the keys that act on it', async ({ page }) => {
+  await login(page);
+  const tag = `hint-open-${test.info().workerIndex}`;
+  const [, cardId] = await seedDoeNuCards(page, tag, 2);
+  await page.goto('/nog-te-doen');
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  await expect(card).toBeVisible();
+  await waitForCardContent(page);
+  await card.click();
+  const dialog = cardModal(page);
+  await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
+
+  // Modifier combos belong to the composer, covered by the toolbar test.
+  const hints = await dialog.locator('nldd-tooltip[shortcut]').evaluateAll(
+    (els) => els.map((el) => el.getAttribute('shortcut')!).filter((h) => !h.includes('+')),
+  );
+  expect(hints.sort()).toEqual(['B', 'D', 'L', 'V', 'W']);
+
+  const backlogHint = await dialog
+    .locator('nldd-tooltip:has(> button:has-text("Backlog"))')
+    .getAttribute('shortcut');
+  const toBacklog = cardPatched(page, cardId);
+  await pressHint(page, backlogHint);
+  expect((await toBacklog).request().postDataJSON()).toMatchObject({
+    started_at: null, completed_at: null, bubble_up_at: null,
+  });
+});
+
+async function openCardEditor(page: Page, tag: string) {
+  await login(page);
+  const [cardId] = await seedDoeNuCards(page, `${tag}-${test.info().workerIndex}`, 1);
+  await page.goto('/nog-te-doen');
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  await expect(card).toBeVisible();
+  await waitForCardContent(page);
+  await card.click();
+  const dialog = cardModal(page);
+  await dialog.locator('.cm-content').click();
+  return dialog;
+}
+
+for (const key of ['bold', 'italic', 'code']) {
+  test(`the ${key} toolbar button names the key the editor binds`, async ({ page }) => {
+    const dialog = await openCardEditor(page, `hint-${key}`);
+    const button = dialog.locator(`[data-testid="fmt-${key}"]`);
+    const hint = await button.getAttribute('shortcut');
+    await page.keyboard.type('woord');
+    await page.keyboard.press('Shift+Home');
+    await expect(button).toHaveAttribute('appearance', 'neutral-transparent');
+    await pressHint(page, hint);
+    await expect(button).not.toHaveAttribute('appearance', 'neutral-transparent');
+    await pressHint(page, hint);
+    await expect(button).toHaveAttribute('appearance', 'neutral-transparent');
+  });
+}
+
+test('the link toolbar button names the key that opens the link bar', async ({ page }) => {
+  const dialog = await openCardEditor(page, 'hint-link');
+  await pressHint(page, await dialog.locator('[data-testid="fmt-link"]').getAttribute('shortcut'));
+  await expect(dialog.locator('[data-testid="linkbar-apply"]')).toBeVisible();
+});

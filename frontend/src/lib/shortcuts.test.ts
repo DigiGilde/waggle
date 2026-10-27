@@ -11,6 +11,7 @@ import {
   createShortcutDispatcher,
   keyGroupLabel,
   setShortcutsEnabled,
+  shortcutFor,
   shortcutKey,
   SHORTCUTS,
 } from './shortcuts';
@@ -327,5 +328,37 @@ describe('shortcut ids', () => {
   it('hands a listener outside the dispatcher the same key the help dialog shows', () => {
     expect(shortcutKey('kaart.complete')).toBe('v');
     expect(shortcutKey('undo')).toBe('z');
+  });
+});
+
+describe('shortcutFor', () => {
+  afterEach(() => setShortcutsEnabled(true));
+
+  it('spells a key as its keycap and a chord as "G P"', () => {
+    setShortcutsEnabled(true);
+    expect(shortcutFor('compose')).toBe('C');
+    expect(shortcutFor('search')).toBe('/');
+    expect(shortcutFor('nav.postvak')).toBe('G P');
+  });
+
+  it('drops a character-key hint once those shortcuts are off, and keeps a modifier combo', () => {
+    setShortcutsEnabled(false);
+    expect(shortcutFor('compose')).toBe('');
+    expect(shortcutFor('nav.postvak')).toBe('');
+    expect(shortcutFor('item.complete')).toBe('');
+    expect(shortcutFor('editor.send')).toMatch(/^(Ctrl|⌘)\+Enter$/);
+  });
+
+  it('shows exactly the keys that run the action: pressing a hint fires its row', () => {
+    const router = fakeRouter();
+    const dispatch = createShortcutDispatcher({ router });
+    for (const def of SHORTCUTS.filter((s) => s.id && !s.helpOnly)) {
+      const run = vi.spyOn(def, 'run').mockReturnValue(undefined);
+      for (const cap of shortcutFor(def.id!).split(' ')) {
+        dispatch(new KeyboardEvent('keydown', { key: cap.toLowerCase(), cancelable: true }));
+      }
+      expect(run, def.id).toHaveBeenCalledOnce();
+      run.mockRestore();
+    }
   });
 });

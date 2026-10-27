@@ -14,6 +14,7 @@ import { computed, ref, shallowRef } from 'vue';
 
 import type { LightboxImage } from '../../composables/useImageLightbox';
 import { isEditableTarget } from '../../lib/editableTarget';
+import { shortcutFor } from '../../lib/shortcuts';
 import type { MentionMap } from '../../lib/mentions';
 import type { StreamItem } from '../../lib/unreadStream';
 import type { Reactor } from '../../types/api';
@@ -112,6 +113,7 @@ defineExpose({
         :subject="subject"
         :active="replying || menuOpen"
         :reply-open="replying"
+        :reply-shortcut="item.tracked ? shortcutFor('item.reply') : ''"
         @react="message?.toggleReaction($event)"
         @reply="emit('reply')"
       >

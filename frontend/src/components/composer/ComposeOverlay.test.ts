@@ -26,7 +26,8 @@ async function fireLast(): Promise<void> {
   await send.fire().catch(send.onError);
 }
 
-vi.mock('../notifications', () => ({
+vi.mock('../notifications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../notifications')>()),
   notificationBus: { add: vi.fn(), remove: vi.fn() },
 }));
 

@@ -109,6 +109,7 @@ import { _resetMentionCache } from '../../lib/mentionCache';
 
 import { postReplyTarget } from '../composer/replyTarget';
 import { runOpenForReply } from '../../lib/cardActionBridge';
+import { createShortcutDispatcher } from '../../lib/shortcuts';
 
 import UnreadMessageList from './UnreadMessageList.vue';
 
@@ -1509,6 +1510,28 @@ describe('UnreadMessageList', () => {
     await nextTick();
     expect(runOpenForReply()).toBe(false);
 
+    wrapper.unmount();
+  });
+
+  it('labels a message\'s reply control with the key that opens the same composer', async () => {
+    // A lightbox left by an earlier test would block the dispatcher.
+    document.body.replaceChildren();
+    mockChannel(channelData());
+    const wrapper = mount(UnreadMessageList, {
+      props: { row: makeRow() },
+      attachTo: document.body,
+    });
+    await flushPromises();
+
+    const message = wrapper.find('li[data-post-id="p2"]');
+    const hint = message.find('nldd-tooltip:has(> [data-testid="message-action-reply"])').attributes('shortcut');
+    expect(hint).toBe('R');
+    (message.element as HTMLElement).focus();
+    await nextTick();
+    const dispatch = createShortcutDispatcher({ router: { push: vi.fn() } as never });
+    dispatch(new KeyboardEvent('keydown', { key: hint!.toLowerCase(), cancelable: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-testid="reply-composer"]').exists()).toBe(true);
     wrapper.unmount();
   });
 

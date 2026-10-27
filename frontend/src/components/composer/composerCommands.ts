@@ -1,5 +1,6 @@
 // The toolbar's button set, as data. The command each key runs lives on the
 // editor element (WaggleTextEditor.runFormat).
+import type { ShortcutId } from '../../lib/shortcuts';
 
 export interface FormatItem {
   /** stable key (data-testid, active-set membership, the command to run) */
@@ -10,13 +11,14 @@ export interface FormatItem {
   label: string;
   /** Collapses into the "..." overflow menu on narrow widths. */
   overflow?: boolean;
+  shortcut?: ShortcutId;
 }
 
 export const FORMAT_ITEMS: FormatItem[] = [
-  { key: 'bold', icon: 'bold', label: 'Vet' },
-  { key: 'italic', icon: 'italic', label: 'Cursief' },
+  { key: 'bold', icon: 'bold', label: 'Vet', shortcut: 'editor.bold' },
+  { key: 'italic', icon: 'italic', label: 'Cursief', shortcut: 'editor.italic' },
   { key: 'strike', icon: 'strikethrough', label: 'Doorhalen', overflow: true },
-  { key: 'code', icon: 'code', label: 'Code', overflow: true },
+  { key: 'code', icon: 'code', label: 'Code', overflow: true, shortcut: 'editor.code' },
   { key: 'bulletList', icon: 'bullet-list', label: 'Opsomming', overflow: true },
   { key: 'orderedList', icon: 'numbered-list', label: 'Genummerde lijst', overflow: true },
   { key: 'blockquote', icon: 'blockquote', label: 'Citaat', overflow: true },
@@ -35,11 +37,17 @@ export const OVERFLOW_FORMAT_ITEMS = FORMAT_ITEMS.filter((i) => i.overflow);
 export const COMPOSER_WORKSPACE_ROWS = 5;
 
 /** The insert group: actions that open something rather than toggle a format. */
-export const INSERT_ITEMS = [
-  { key: 'link', icon: 'link', label: 'Link', accessible: 'Link toevoegen' },
+export const INSERT_ITEMS: readonly {
+  key: 'link' | 'attach' | 'emoji';
+  icon: string;
+  label: string;
+  accessible: string;
+  shortcut?: ShortcutId;
+}[] = [
+  { key: 'link', icon: 'link', label: 'Link', accessible: 'Link toevoegen', shortcut: 'editor.link' },
   { key: 'attach', icon: 'paperclip', label: 'Bijlage', accessible: 'Bijlage toevoegen' },
   { key: 'emoji', icon: 'face-smiling', label: 'Emoji', accessible: 'Emoji toevoegen' },
-] as const;
+];
 
 export const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
 export type HeadingLevel = (typeof HEADING_LEVELS)[number];

@@ -62,6 +62,8 @@ describe('MessagePromoteMenu', () => {
     expect(item.exists()).toBe(true);
     expect(item.attributes('href')).toBe('https://mm.example.org/rijk/pl/p1');
     expect(item.attributes('data-mm-open')).toBeDefined();
+    // A menu item would show the key inline; shortcuts live in tooltips only.
+    expect(item.attributes('shortcut')).toBeUndefined();
 
     w.unmount();
   });

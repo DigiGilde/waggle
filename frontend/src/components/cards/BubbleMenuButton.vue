@@ -20,9 +20,11 @@ const props = withDefaults(defineProps<{
   // -1 keeps the trigger button out of the Tab order. Used in card lists
   // where Tab is reserved for cross-section navigation.
   tabIndex?: number;
+  shortcut?: string;
 }>(), {
   variant: 'full',
   tabIndex: undefined,
+  shortcut: '',
 });
 
 const patch = usePatchCard();
@@ -102,7 +104,10 @@ defineExpose({ open });
 
 <template>
   <div :class="$style.wrapper">
-    <nldd-tooltip :text="triggerTooltip">
+    <nldd-tooltip
+      :text="triggerTooltip"
+      :shortcut="shortcut"
+    >
       <button
         ref="triggerRef"
         type="button"

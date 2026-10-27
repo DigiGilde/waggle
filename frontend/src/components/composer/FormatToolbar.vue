@@ -22,6 +22,7 @@ import {
   PRIMARY_FORMAT_ITEMS,
   type BlockLevel,
 } from './composerCommands';
+import { shortcutFor, type ShortcutId } from '../../lib/shortcuts';
 import { menuItemValue } from '../../lib/nlddMenu';
 import type { WaggleTextEditor } from './nldd/WaggleTextEditor';
 
@@ -151,6 +152,10 @@ function variantFor(key: string) {
   return activeMarks.value.has(key) ? 'neutral-tinted' : 'neutral-transparent';
 }
 
+function hintFor(id: ShortcutId | undefined): string {
+  return id ? shortcutFor(id) : '';
+}
+
 function onFormat(key: string): void {
   props.editor?.runFormat(key);
 }
@@ -245,6 +250,7 @@ onBeforeUnmount(() => {
         :appearance="variantFor(item.key)"
         :data-testid="`fmt-${item.key}`"
         :disabled="!editor"
+        :shortcut="hintFor(item.shortcut)"
         @click="onFormat(item.key)"
       />
     </span>
@@ -273,6 +279,7 @@ onBeforeUnmount(() => {
         :appearance="variantFor(item.key)"
         :data-testid="`fmt-${item.key}`"
         :disabled="!editor"
+        :shortcut="hintFor(item.shortcut)"
         @click="onFormat(item.key)"
       />
       <nldd-icon-button
@@ -304,6 +311,7 @@ onBeforeUnmount(() => {
         :appearance="variantFor(item.key)"
         :data-testid="`fmt-${item.key}`"
         :disabled="!editor"
+        :shortcut="hintFor(item.shortcut)"
         @click="onFormat(item.key)"
       />
       <nldd-icon-button
@@ -352,6 +360,7 @@ onBeforeUnmount(() => {
         :appearance="variantFor(item.key)"
         :data-testid="`fmt-${item.key}`"
         :disabled="!editor"
+        :shortcut="hintFor(item.shortcut)"
         @click="onFormat(item.key)"
       />
     </span>
@@ -372,6 +381,7 @@ onBeforeUnmount(() => {
         appearance="neutral-transparent"
         :data-testid="`fmt-${item.key}`"
         :disabled="item.key !== 'attach' && !editor"
+        :shortcut="hintFor(item.shortcut)"
         @click="onInsert(item.key)"
       />
     </span>

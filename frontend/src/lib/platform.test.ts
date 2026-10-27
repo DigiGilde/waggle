@@ -1,15 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { altKey, isMacPlatform, modifierKey, pointerIsCoarse, shortcutHint } from './platform';
+import { altKey, isMacPlatform, modifierKey } from './platform';
 
 /** navigator.platform is read-only, so redefine it per case. */
 function setPlatform(platform: string, userAgent = '') {
   vi.stubGlobal('navigator', { platform, userAgent });
 }
 
-function setPointer(coarse: boolean) {
-  vi.stubGlobal('matchMedia', (q: string) => ({ matches: coarse && q.includes('coarse') }));
-}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -55,34 +52,5 @@ describe('altKey', () => {
     expect(altKey()).toBe('Alt');
     setPlatform('Linux x86_64');
     expect(altKey()).toBe('Alt');
-  });
-});
-
-describe('shortcutHint', () => {
-  it('spells out the combination on a fine pointer', () => {
-    setPlatform('MacIntel');
-    setPointer(false);
-    expect(shortcutHint('Enter')).toBe('⌘ + Enter');
-  });
-
-  it('uses Ctrl on a Linux desktop', () => {
-    setPlatform('Linux x86_64');
-    setPointer(false);
-    expect(shortcutHint('Enter')).toBe('Ctrl + Enter');
-  });
-
-  // A phone or tablet cannot act on the advice, and an empty string is what makes
-  // nldd-tooltip drop both the popover and its aria-describedby.
-  it('is empty on a touch device', () => {
-    setPlatform('iPhone');
-    setPointer(true);
-    expect(shortcutHint('Enter')).toBe('');
-  });
-
-  it('treats a missing matchMedia as a fine pointer rather than throwing', () => {
-    setPlatform('Win32');
-    vi.stubGlobal('matchMedia', undefined);
-    expect(pointerIsCoarse()).toBe(false);
-    expect(shortcutHint('Enter')).toBe('Ctrl + Enter');
   });
 });

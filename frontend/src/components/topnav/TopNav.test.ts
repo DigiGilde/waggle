@@ -163,6 +163,11 @@ describe('TopNav menu actions', () => {
     expect(logoutMutate).toHaveBeenCalledOnce();
   });
 
+  it('names no keys on its items, which would show them inline', () => {
+    const wrapper = mountTopNav({ showSearch: true });
+    expect(wrapper.findAll('nldd-menu-item[shortcut]')).toHaveLength(0);
+  });
+
   it('leaves a nav item to its link handler', () => {
     selectItem('leeslijst');
     expect(openComposer).not.toHaveBeenCalled();

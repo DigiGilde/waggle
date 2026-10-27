@@ -12,6 +12,7 @@ import { computed, ref } from 'vue';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
 import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
+import { shortcutFor } from '../../lib/shortcuts';
 import { showStatusNotification } from '../../lib/statusNotification';
 import { OVERVIEW_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import type { Card } from '../../types/api';
@@ -276,19 +277,21 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
     >
       <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
-        <button
-          type="button"
-          :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeStage === 'doe-nu'"
-          @click="setStage('doe-nu')"
-        >
-          <nldd-icon
-            :icon="STAGE_ICON['doe-nu']"
-            size="16"
-            aria-hidden="true"
-          />
-          Doe nu
-        </button>
+        <nldd-tooltip :shortcut="shortcutFor('kaart.doeNu')">
+          <button
+            type="button"
+            :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
+            :disabled="patch.isPending.value || activeStage === 'doe-nu'"
+            @click="setStage('doe-nu')"
+          >
+            <nldd-icon
+              :icon="STAGE_ICON['doe-nu']"
+              size="16"
+              aria-hidden="true"
+            />
+            Doe nu
+          </button>
+        </nldd-tooltip>
         <button
           type="button"
           :class="[$style.btn, activeStage === 'nieuw' ? $style.btnActive : '']"
@@ -302,39 +305,44 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           />
           Nieuw
         </button>
-        <button
-          type="button"
-          :class="[$style.btn, activeStage === 'backlog' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeStage === 'backlog'"
-          @click="setStage('backlog')"
-        >
-          <nldd-icon
-            :icon="STAGE_ICON.backlog"
-            size="16"
-            aria-hidden="true"
-          />
-          Backlog
-        </button>
+        <nldd-tooltip :shortcut="shortcutFor('kaart.backlog')">
+          <button
+            type="button"
+            :class="[$style.btn, activeStage === 'backlog' ? $style.btnActive : '']"
+            :disabled="patch.isPending.value || activeStage === 'backlog'"
+            @click="setStage('backlog')"
+          >
+            <nldd-icon
+              :icon="STAGE_ICON.backlog"
+              size="16"
+              aria-hidden="true"
+            />
+            Backlog
+          </button>
+        </nldd-tooltip>
         <BubbleMenuButton
           ref="bubbleRef"
           :card="card"
           variant="full"
+          :shortcut="shortcutFor('kaart.bubble')"
           @confirmed="onBubbleConfirmed"
           @cancelled="onBubbleCancelled"
         />
-        <button
-          type="button"
-          :class="[$style.btn, activeStage === 'voltooid' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeStage === 'voltooid'"
-          @click="setStage('voltooid')"
-        >
-          <nldd-icon
-            :icon="STAGE_ICON.voltooid"
-            size="16"
-            aria-hidden="true"
-          />
-          Voltooid
-        </button>
+        <nldd-tooltip :shortcut="shortcutFor('kaart.complete')">
+          <button
+            type="button"
+            :class="[$style.btn, activeStage === 'voltooid' ? $style.btnActive : '']"
+            :disabled="patch.isPending.value || activeStage === 'voltooid'"
+            @click="setStage('voltooid')"
+          >
+            <nldd-icon
+              :icon="STAGE_ICON.voltooid"
+              size="16"
+              aria-hidden="true"
+            />
+            Voltooid
+          </button>
+        </nldd-tooltip>
       </div>
     </div>
 
@@ -345,39 +353,44 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
     >
       <div :class="$style.sectionTitle">Status</div>
       <div :class="$style.btnGroup">
-        <button
-          type="button"
-          :class="[$style.btn, activeReadingStage === 'ongelezen' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
-          @click="setReadingStage('ongelezen')"
-        >
-          <nldd-icon
-            :icon="STAGE_ICON.ongelezen"
-            size="16"
-            aria-hidden="true"
-          />
-          Ongelezen
-        </button>
+        <nldd-tooltip :shortcut="shortcutFor('kaart.doeNu')">
+          <button
+            type="button"
+            :class="[$style.btn, activeReadingStage === 'ongelezen' ? $style.btnActive : '']"
+            :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
+            @click="setReadingStage('ongelezen')"
+          >
+            <nldd-icon
+              :icon="STAGE_ICON.ongelezen"
+              size="16"
+              aria-hidden="true"
+            />
+            Ongelezen
+          </button>
+        </nldd-tooltip>
         <BubbleMenuButton
           ref="bubbleRef"
           :card="card"
           variant="full"
+          :shortcut="shortcutFor('kaart.bubble')"
           @confirmed="onBubbleConfirmed"
           @cancelled="onBubbleCancelled"
         />
-        <button
-          type="button"
-          :class="[$style.btn, activeReadingStage === 'gelezen' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
-          @click="setReadingStage('gelezen')"
-        >
-          <nldd-icon
-            :icon="STAGE_ICON.gelezen"
-            size="16"
-            aria-hidden="true"
-          />
-          Gelezen
-        </button>
+        <nldd-tooltip :shortcut="shortcutFor('kaart.complete')">
+          <button
+            type="button"
+            :class="[$style.btn, activeReadingStage === 'gelezen' ? $style.btnActive : '']"
+            :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
+            @click="setReadingStage('gelezen')"
+          >
+            <nldd-icon
+              :icon="STAGE_ICON.gelezen"
+              size="16"
+              aria-hidden="true"
+            />
+            Gelezen
+          </button>
+        </nldd-tooltip>
       </div>
     </div>
 
@@ -398,30 +411,38 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           />
           {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
         </button>
-        <button
+        <nldd-tooltip
           v-if="!isReadingList"
-          type="button"
-          :class="$style.btn"
-          :disabled="patch.isPending.value"
-          @click="moveToReadingList"
+          :shortcut="shortcutFor('kaart.switchTrack')"
         >
-          <nldd-icon
-            :icon="TRACK_ICON.reading_list"
-            size="16"
-          /> Verplaats naar leeslijst
-        </button>
-        <button
+          <button
+            type="button"
+            :class="$style.btn"
+            :disabled="patch.isPending.value"
+            @click="moveToReadingList"
+          >
+            <nldd-icon
+              :icon="TRACK_ICON.reading_list"
+              size="16"
+            /> Verplaats naar leeslijst
+          </button>
+        </nldd-tooltip>
+        <nldd-tooltip
           v-else
-          type="button"
-          :class="$style.btn"
-          :disabled="patch.isPending.value"
-          @click="returnToTodo"
+          :shortcut="shortcutFor('kaart.switchTrack')"
         >
-          <nldd-icon
-            :icon="TRACK_ICON.todo"
-            size="16"
-          /> Verplaats naar Nog te doen
-        </button>
+          <button
+            type="button"
+            :class="$style.btn"
+            :disabled="patch.isPending.value"
+            @click="returnToTodo"
+          >
+            <nldd-icon
+              :icon="TRACK_ICON.todo"
+              size="16"
+            /> Verplaats naar Nog te doen
+          </button>
+        </nldd-tooltip>
       </div>
     </div>
   </div>

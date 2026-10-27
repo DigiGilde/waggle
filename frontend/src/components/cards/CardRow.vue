@@ -5,7 +5,7 @@ import type { Card } from '../../types/api';
 import type { CardContentLookup } from '../../api/cardContent';
 import type { CardActionKeySpec } from '../../lib/cardActionBridge';
 import {
-  matchQuickAction, registerCardActionRunner, unregisterCardActionRunner,
+  matchQuickAction, quickActionShortcut, registerCardActionRunner, unregisterCardActionRunner,
 } from '../../lib/cardActionBridge';
 import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
 import { requestReplyFocus } from '../../stores/replyFocus';
@@ -14,6 +14,7 @@ import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
 } from '../../api/hooks';
 import { refElement } from '../../lib/refElement';
+import { shortcutFor } from '../../lib/shortcuts';
 import { showStatusNotification } from '../../lib/statusNotification';
 import { useAccountBadge } from '../../composables/useAccountBadge';
 import { focusAdjacentCard } from '../../composables/useCardKeyboardNav';
@@ -30,7 +31,7 @@ import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
 import ImageLightbox from './ImageLightbox.vue';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 import { initials } from './cardViewUtils';
-import type { CardRowConfig, CardRowActionCtx, CardRowBuckets } from './cardListConfig';
+import type { CardRowConfig, CardRowActionCtx, CardRowBuckets, CardRowQuickAction } from './cardListConfig';
 import Hint from '../hints/Hint.vue';
 import { isOnboardingCard } from '../../lib/onboardingCard';
 import SafeMarkdown from '../SafeMarkdown.vue';
@@ -260,6 +261,12 @@ function runCardAction(actionKeys: readonly CardActionKeySpec[]): boolean {
   // The action usually moves this card out of the section it's in.
   focusAdjacentCard(props.card.id);
   return true;
+}
+
+function quickActionHint(action: CardRowQuickAction): string {
+  const ctx = buildCtx();
+  const id = quickActionShortcut(action, props.config.quickActions, (a) => a.show(ctx), ctx.buckets);
+  return id ? shortcutFor(id) : '';
 }
 
 // 'b': opens the same popover the card's own "Bubble up..." button opens.
@@ -531,6 +538,7 @@ const stateTag = computed(() => {
                   :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
                   :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
                   :disabled="action.disabled(buildCtx())"
+                  :shortcut="quickActionHint(action)"
                   @click.stop="action.run(buildCtx())"
                 />
               </template>
@@ -538,6 +546,7 @@ const stateTag = computed(() => {
                 ref="bubbleMenuRef"
                 :card="card"
                 variant="icon"
+                :shortcut="shortcutFor('item.bubble')"
               />
               <nldd-icon-button
                 v-if="meta.href"
@@ -546,6 +555,7 @@ const stateTag = computed(() => {
                 appearance="neutral-transparent"
                 icon="square-arrow-right-top"
                 accessible-label="Open in Mattermost"
+                :shortcut="shortcutFor('item.openMm')"
                 :href="meta.href"
                 :target="scheme === 'https' ? '_blank' : undefined"
                 @click.stop
@@ -717,6 +727,7 @@ const stateTag = computed(() => {
                   :icon="typeof action.icon === 'function' ? action.icon(buildCtx()) : action.icon"
                   :accessible-label="typeof action.label === 'function' ? action.label(buildCtx()) : action.label"
                   :disabled="action.disabled(buildCtx())"
+                  :shortcut="quickActionHint(action)"
                   @click.stop="action.run(buildCtx())"
                 />
               </template>
@@ -724,6 +735,7 @@ const stateTag = computed(() => {
                 ref="bubbleMenuRef"
                 :card="card"
                 variant="icon"
+                :shortcut="shortcutFor('item.bubble')"
               />
               <nldd-icon-button
                 v-if="meta.href"
@@ -732,6 +744,7 @@ const stateTag = computed(() => {
                 appearance="neutral-transparent"
                 icon="square-arrow-right-top"
                 accessible-label="Open in Mattermost"
+                :shortcut="shortcutFor('item.openMm')"
                 :href="meta.href"
                 :target="scheme === 'https' ? '_blank' : undefined"
                 @click.stop

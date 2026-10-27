@@ -28,6 +28,13 @@ describe('showStatusNotification / undoLatest', () => {
     expect(list.value[0].message).toBe('Gelezen');
   });
 
+  it('names no key on its undo button: a hint there would sit on screen at rest', () => {
+    showStatusNotification({ message: 'Voltooid', undo: vi.fn() });
+    const button = document.querySelector('nldd-notification nldd-button[slot="actions"]');
+    expect(button?.getAttribute('text')).toBe('Ongedaan maken');
+    expect(button?.hasAttribute('shortcut')).toBe(false);
+  });
+
   it('does not remove a send notification, and a send notification does not remove it', () => {
     showStatusNotification({ message: 'Voltooid', undo: vi.fn() });
     scheduleDelayedSend({
