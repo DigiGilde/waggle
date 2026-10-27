@@ -77,7 +77,7 @@ test('wrong recovery key shows a field error and focuses the key field', async (
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
 
     // Upload the encrypted bundle; the recovery-key field should appear.
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
 
     // Resolves to the native <input> inside nldd-password-field's shadow root -

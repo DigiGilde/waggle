@@ -20,18 +20,51 @@ function mountPanel(options: ComponentMountingOptions<typeof ImportPanel> = {}) 
   });
 }
 
+// nldd-file-field is stubbed as a bare HTMLElement, so a pick or a drop is its
+// `change` event, dispatched on the element that carries the handler.
+async function chooseFile(wrapper: ReturnType<typeof mountPanel>, files: File[]) {
+  wrapper.find('nldd-file-field').element.dispatchEvent(
+    new CustomEvent('change', { detail: { files } }),
+  );
+  // handleFile() awaits File.text(), so let the microtask settle.
+  await new Promise((r) => setTimeout(r, 0));
+  await wrapper.vm.$nextTick();
+}
+
+function plainBundle(name: string) {
+  return new File(
+    [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
+    name,
+    { type: 'application/json' },
+  );
+}
+
+function startDisabled(wrapper: ReturnType<typeof mountPanel>): boolean {
+  const disabled = wrapper.find('nldd-button[appearance="primary"]').attributes('disabled');
+  return disabled === '' || disabled === 'true';
+}
+
+// Same stub caveat: `invalid` lands as an attribute string here.
+function fileFieldInvalid(wrapper: ReturnType<typeof mountPanel>): boolean {
+  const attr = wrapper.find('nldd-file-field').attributes('invalid');
+  return attr === '' || attr === 'true';
+}
+
 describe('ImportPanel', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('renders step 1 with file input and mode radios', () => {
+  it('renders step 1 with a JSON file field and mode radios', () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    expect(fileInput.exists()).toBe(true);
-    // Stable accessible name: e2e specs locate this input via
-    // getByLabel(/bestand selecteren/i); keep it findable.
-    expect(fileInput.attributes('aria-label')).toBe('Bestand selecteren');
+    const field = wrapper.find('nldd-file-field');
+    expect(field.attributes('accept')).toBe('.json,application/json');
+    expect(field.attributes('multiple')).toBeUndefined();
+    // nldd-form-field hands its label to the inner input as its accessible name;
+    // e2e specs locate the input via getByLabel('Exportbestand', { exact: true }).
+    expect(field.element.closest('nldd-form-field')!.getAttribute('label')).toBe('Exportbestand');
+    expect(fileFieldInvalid(wrapper)).toBe(false);
+    expect(startDisabled(wrapper)).toBe(true);
     // Two nldd-radio-button-field elements for merge/replace
     const radios = wrapper.findAll('nldd-radio-button-field');
     expect(radios.length).toBe(2);
@@ -39,74 +72,62 @@ describe('ImportPanel', () => {
     expect(radios[1].attributes('value')).toBe('replace');
   });
 
-  it('shows the selected filename after choosing a file', async () => {
+  it('accepts a chosen or dropped Waggle export and enables Start import', async () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'mijn-backup.json',
-      { type: 'application/json' },
-    );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [plainBundle('gesleept.json')]);
 
-    expect(wrapper.text()).toContain('mijn-backup.json');
+    expect(startDisabled(wrapper)).toBe(false);
+    expect(fileFieldInvalid(wrapper)).toBe(false);
+    expect(wrapper.find('nldd-banner[variant="critical"]').exists()).toBe(false);
   });
 
-  it('accepts a dropped JSON file: shows its name and enables Start import', async () => {
+  it('marks the field invalid with its message for a non-JSON file', async () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const zone = wrapper.find('[data-testid="import-dropzone"]');
-    expect(zone.exists()).toBe(true);
+    await chooseFile(wrapper, [new File(['this is not json'], 'kapot.json', { type: 'application/json' })]);
 
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'gesleept.json',
-      { type: 'application/json' },
-    );
-    await zone.trigger('drop', { dataTransfer: { files: [file] } });
-    // handleFile() awaits File.text(), so let the microtask settle.
-    await new Promise((r) => setTimeout(r, 0));
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.text()).toContain('gesleept.json');
-    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
-    const disabled = startBtn.attributes('disabled');
-    expect(disabled === undefined || disabled === 'false').toBe(true);
-  });
-
-  it('shows an error and keeps Start import disabled for a non-JSON file', async () => {
-    const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const zone = wrapper.find('[data-testid="import-dropzone"]');
-    const file = new File(['this is not json'], 'kapot.json', { type: 'application/json' });
-    await zone.trigger('drop', { dataTransfer: { files: [file] } });
-    await new Promise((r) => setTimeout(r, 0));
-    await wrapper.vm.$nextTick();
-
-    // The message is a text attribute on nldd-banner now, not slotted content.
-    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
-      .toBe('Het bestand is geen geldige JSON.');
-    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
-    const disabled = startBtn.attributes('disabled');
-    expect(disabled === '' || disabled === 'true').toBe(true);
+    expect(fileFieldInvalid(wrapper)).toBe(true);
+    expect(wrapper.find('nldd-file-field').attributes('unmet')).toBe('import-file-error');
+    expect(wrapper.find('#import-file-error').text()).toBe('Het bestand is geen geldige JSON.');
+    expect(wrapper.find('nldd-banner[variant="critical"]').exists()).toBe(false);
+    expect(startDisabled(wrapper)).toBe(true);
   });
 
   it('rejects a valid JSON file that is not a Waggle export', async () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const zone = wrapper.find('[data-testid="import-dropzone"]');
-    const file = new File([JSON.stringify({ foo: 'bar', items: [1, 2, 3] })], 'random.json', { type: 'application/json' });
-    await zone.trigger('drop', { dataTransfer: { files: [file] } });
-    await new Promise((r) => setTimeout(r, 0));
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [new File([JSON.stringify({ foo: 'bar', items: [1, 2, 3] })], 'random.json', { type: 'application/json' })]);
 
-    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text'))
-      .toBe('Dit lijkt geen Waggle-export.');
-    const startBtn = wrapper.find('nldd-button[appearance="primary"]');
-    const disabled = startBtn.attributes('disabled');
-    expect(disabled === '' || disabled === 'true').toBe(true);
+    expect(fileFieldInvalid(wrapper)).toBe(true);
+    expect(wrapper.find('#import-file-error').text()).toBe('Dit lijkt geen Waggle-export.');
+    expect(startDisabled(wrapper)).toBe(true);
   });
 
-  it('clears the chosen filename after finishing and returning to select', async () => {
+  it('drops the error once a valid file replaces a rejected one', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    await chooseFile(wrapper, [new File(['this is not json'], 'kapot.json', { type: 'application/json' })]);
+    await chooseFile(wrapper, [plainBundle('goed.json')]);
+
+    expect(fileFieldInvalid(wrapper)).toBe(false);
+    expect(wrapper.find('nldd-file-field').attributes('unmet')).toBeUndefined();
+    expect(wrapper.find('#import-file-error').text()).toBe('');
+    expect(startDisabled(wrapper)).toBe(false);
+  });
+
+  it('forgets the bundle when the field is cleared', async () => {
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    await chooseFile(wrapper, [new File(
+      [JSON.stringify({ format_version: 1, encrypted: true, cipher: 'aes-256-gcm', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'abc' })],
+      'waggle-encrypted.json',
+      { type: 'application/json' },
+    )]);
+    expect(wrapper.find('nldd-password-field').exists()).toBe(true);
+
+    await chooseFile(wrapper, []);
+
+    expect(startDisabled(wrapper)).toBe(true);
+    expect(wrapper.find('nldd-password-field').exists()).toBe(false);
+  });
+
+  it('starts over with an empty field after finishing the import', async () => {
     vi.spyOn(meApi, 'importData').mockResolvedValue({
       dry_run: true, mode: 'merge',
       cards: { added: 1, skipped_existing: 0 },
@@ -117,15 +138,8 @@ describe('ImportPanel', () => {
     });
 
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'oud-bestand.json',
-    );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await wrapper.vm.$nextTick();
-    expect(wrapper.text()).toContain('oud-bestand.json');
+    await chooseFile(wrapper, [plainBundle('oud-bestand.json')]);
+    const firstField = wrapper.find('nldd-file-field').element;
 
     // Walk the wizard: select -> dry-run preview -> import -> done.
     await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
@@ -139,8 +153,34 @@ describe('ImportPanel', () => {
     await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.find('[data-testid="import-dropzone"]').exists()).toBe(true);
-    expect(wrapper.text()).not.toContain('oud-bestand.json');
+    // A file input cannot be emptied from outside, so the field is a new element.
+    expect(wrapper.find('nldd-file-field').element).not.toBe(firstField);
+    expect(startDisabled(wrapper)).toBe(true);
+  });
+
+  it('keeps the chosen file when going back from the preview', async () => {
+    vi.spyOn(meApi, 'importData').mockResolvedValue({
+      dry_run: true, mode: 'merge',
+      cards: { added: 1, skipped_existing: 0 },
+      drafts: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      scheduled: { added: 0, skipped_existing: 0, schedule_expired: 0 },
+      notes: 0,
+      settings_diff: [], settings_applied: [], replaced_existing: null,
+    });
+
+    const wrapper = mountPanel( { props: { mode: 'settings' } });
+    await chooseFile(wrapper, [plainBundle('blijft.json')]);
+    const field = wrapper.find('nldd-file-field').element;
+
+    await wrapper.find('nldd-button[appearance="primary"]').trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    await wrapper.vm.$nextTick();
+    await wrapper.find('nldd-button[appearance="neutral-base"]').trigger('click');
+    await wrapper.vm.$nextTick();
+
+    // The same element, so it still shows the file the bundle came from.
+    expect(wrapper.find('nldd-file-field').element).toBe(field);
+    expect(startDisabled(wrapper)).toBe(false);
   });
 
   it('selecting plain bundle file then "Start import" calls dry-run import', async () => {
@@ -154,15 +194,7 @@ describe('ImportPanel', () => {
     });
 
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'waggle-export.json',
-      { type: 'application/json' },
-    );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [plainBundle('waggle-export.json')]);
 
     // Select merge (already default, but be explicit) - dispatch on the group
     const group = wrapper.find('nldd-radio-button-group');
@@ -183,16 +215,12 @@ describe('ImportPanel', () => {
 
   // Picks an encrypted bundle so the recovery-key field renders.
   async function selectEncryptedBundle(wrapper: ReturnType<typeof mountPanel>) {
-    const fileInput = wrapper.find('input[type="file"]');
     const file = new File(
       [JSON.stringify({ format_version: 1, encrypted: true, cipher: 'aes-256-gcm', nonce: 'AAAAAAAAAAAAAAAA', ciphertext: 'abc' })],
       'waggle-encrypted.json',
       { type: 'application/json' },
     );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await new Promise((r) => setTimeout(r, 0));
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [file]);
   }
 
   function problem(type: string, detail: string) {
@@ -275,14 +303,7 @@ describe('ImportPanel', () => {
     });
 
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'f.json',
-    );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [plainBundle('f.json')]);
 
     const startBtn = wrapper.find('nldd-button[appearance="primary"]');
     await startBtn.trigger('click');
@@ -314,14 +335,7 @@ describe('ImportPanel', () => {
     });
 
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'f.json',
-    );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [plainBundle('f.json')]);
 
     const group = wrapper.find('nldd-radio-button-group');
     group.element.dispatchEvent(
@@ -352,14 +366,7 @@ describe('ImportPanel', () => {
     });
 
     const wrapper = mountPanel( { props: { mode: 'settings' } });
-    const fileInput = wrapper.find('input[type="file"]');
-    const file = new File(
-      [JSON.stringify({ format_version: 1, encrypted: false, exported_at: 'x', data: { cards: [], settings: {} } })],
-      'f.json',
-    );
-    Object.defineProperty(fileInput.element, 'files', { value: [file], configurable: true });
-    await fileInput.trigger('change');
-    await wrapper.vm.$nextTick();
+    await chooseFile(wrapper, [plainBundle('f.json')]);
 
     const group = wrapper.find('nldd-radio-button-group');
     group.element.dispatchEvent(

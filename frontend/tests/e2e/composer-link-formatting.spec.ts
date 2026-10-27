@@ -71,7 +71,7 @@ async function seedCardAndOpenComposer(page: Page, tag: string, message = 'Een b
   try {
     await page.goto('/instellingen');
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
-    await page.getByLabel(/bestand selecteren/i).setInputFiles(tmpFile);
+    await page.getByLabel('Exportbestand', { exact: true }).setInputFiles(tmpFile);
     await page.getByRole('radio', { name: /samenvoegen/i }).check();
     await page.getByRole('button', { name: /start import/i }).first().click();
     await expect(

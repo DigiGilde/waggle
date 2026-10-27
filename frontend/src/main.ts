@@ -22,6 +22,7 @@ import '@nldd/design-system/date-field';
 import '@nldd/design-system/date-picker';
 import '@nldd/design-system/divider';
 import '@nldd/design-system/dropdown';
+import '@nldd/design-system/file-field';
 import '@nldd/design-system/form-field';
 import '@nldd/design-system/icon';
 import '@nldd/design-system/icon-button';

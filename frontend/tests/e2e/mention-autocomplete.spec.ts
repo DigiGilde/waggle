@@ -91,7 +91,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await page.goto('/instellingen');
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
 
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
     await page.getByRole('radio', { name: /samenvoegen/i }).check();
     await page.getByRole('button', { name: /start import/i }).first().click();

@@ -32,7 +32,7 @@ test('keyboard-only import wizard completes a merge without mouse', async ({ pag
   try {
     // Step 1: Upload file (file inputs are not focusable via Tab in most browsers,
     // but setInputFiles works for keyboard-focused flows too).
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
 
     // Select "Samenvoegen" radio via keyboard.

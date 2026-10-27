@@ -92,7 +92,7 @@ test('schedule-expired post becomes failed after import and API confirms cancell
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
 
     // Upload bundle, use merge mode.
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
 
     const mergeRadio = page.getByRole('radio', { name: /samenvoegen/i });

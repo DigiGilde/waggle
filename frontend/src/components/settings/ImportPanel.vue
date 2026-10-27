@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { ApiError, importData } from '../../api/me';
@@ -69,45 +69,41 @@ const replaceConfirmed = computed(() => replaceConfirm.value.toLowerCase() === R
 const result = ref<ImportResponse | null>(null);
 
 const recoveryKeyInputRef = ref<HTMLElement | null>(null);
-const fileInputRef = ref<HTMLInputElement | null>(null);
-const fileName = ref<string | null>(null);
-const isDragging = ref(false);
+const fileError = ref<string | null>(null);
+// The field cannot be cleared from outside; a fresh key remounts it empty.
+const fileFieldKey = ref(0);
 
 // In onboarding mode, always merge.
 const effectiveMode = computed(
   () => props.mode === 'onboarding' ? 'merge' : importMode.value,
 );
 
-// The chosen file failed to parse - distinct from a valid (encrypted) bundle
-// that still has `bundle` set while awaiting a recovery key.
-const fileInvalid = computed(() => !!fileName.value && !bundle.value && !!error.value);
-
-// Only highlight for an actual file drag, not text/link drags.
-function onDragOver(e: DragEvent) {
-  if (e.dataTransfer?.types?.includes('Files')) isDragging.value = true;
+function onFileChange(e: CustomEvent<{ files: File[] }>) {
+  const f = e.detail.files[0];
+  if (f) {
+    handleFile(f);
+  } else {
+    clearFile();
+  }
 }
 
-function onInputChange(e: Event) {
-  const f = (e.target as HTMLInputElement).files?.[0];
-  if (f) handleFile(f);
-}
-
-function onDrop(e: DragEvent) {
-  isDragging.value = false;
-  const f = e.dataTransfer?.files?.[0];
-  if (f) handleFile(f);
-}
-
-// Reject the chosen file: show an error and drop the bundle so the zone reads
-// as invalid. Clears the input so re-picking the same (corrected) file re-fires.
+// Reject the chosen file: show the error on the field and drop the bundle.
 function rejectFile(message: string) {
-  error.value = message;
+  fileError.value = message;
   bundle.value = null;
-  if (fileInputRef.value) fileInputRef.value.value = '';
+}
+
+function clearFile() {
+  bundle.value = null;
+  fileError.value = null;
+  error.value = null;
+  showRecoveryKeyField.value = false;
+  recoveryKey.value = '';
+  recoveryKeyError.value = null;
 }
 
 async function handleFile(f: File) {
-  fileName.value = f.name;
+  fileError.value = null;
   error.value = null;
   let parsed: Record<string, unknown>;
   try {
@@ -130,20 +126,6 @@ async function handleFile(f: File) {
     recoveryKeyInputRef.value?.focus();
   }
 }
-
-// A file dropped outside the zone would otherwise make the browser navigate to
-// it and tear down the app; swallow off-target file drops while mounted.
-function preventStrayFileDrop(e: DragEvent) {
-  if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
-}
-onMounted(() => {
-  window.addEventListener('dragover', preventStrayFileDrop);
-  window.addEventListener('drop', preventStrayFileDrop);
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('dragover', preventStrayFileDrop);
-  window.removeEventListener('drop', preventStrayFileDrop);
-});
 
 async function onNextFromSelect() {
   if (!bundle.value || pending.value) return;
@@ -225,10 +207,8 @@ function resetWizard() {
   showRecoveryKeyField.value = false;
   error.value = null;
   recoveryKeyError.value = null;
-  fileName.value = null;
-  isDragging.value = false;
-  // Clear the native input so re-selecting the same file fires `change` again.
-  if (fileInputRef.value) fileInputRef.value.value = '';
+  fileError.value = null;
+  fileFieldKey.value += 1;
 }
 
 const stepNumber = computed(() => (step.value === 'select' ? 1 : 2));
@@ -286,59 +266,29 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
           Stap {{ stepNumber }} van {{ totalSteps }}
         </p>
 
-        <!-- Step 1: Select -->
-        <template v-if="step === 'select'">
-          <label
-            :class="[$style.dropZone, { [$style.dragActive]: isDragging, [$style.dropError]: fileInvalid }]"
-            data-testid="import-dropzone"
-            @dragenter.prevent="onDragOver"
-            @dragover.prevent="onDragOver"
-            @dragleave.prevent="isDragging = false"
-            @drop.prevent="onDrop"
-          >
-            <input
-              id="import-file-input"
-              ref="fileInputRef"
-              type="file"
-              accept="application/json,.json"
-              class="visually-hidden"
-              aria-label="Bestand selecteren"
-              aria-describedby="import-file-prompt import-file-hint"
-              :disabled="pending"
-              @change="onInputChange"
-            >
-            <nldd-icon
-              :icon="fileName ? 'file-text' : 'cloud-arrow-up'"
-              size="32"
-              aria-hidden="true"
-              :class="$style.dropIcon"
-            />
-            <span
-              v-if="fileName"
-              :class="$style.dropFilename"
-            >{{ fileName }}</span>
-            <span
-              v-else
-              id="import-file-prompt"
-              :class="$style.dropPrompt"
-            >
-              Sleep een bestand hierheen of <span :class="$style.dropBrowse">klik om een bestand te zoeken</span>
-            </span>
-            <span
-              id="import-file-hint"
-              :class="$style.dropHint"
-            >
-              {{ fileName ? 'Sleep of klik om een ander bestand te kiezen' : 'JSON-export van Waggle' }}
-            </span>
-          </label>
-          <div
-            role="status"
-            aria-live="polite"
-            class="visually-hidden"
-          >
-            {{ fileName ? `Bestand geselecteerd: ${fileName}` : '' }}
-          </div>
+        <!-- Step 1: Select. The field outlives the step (v-show), so "Terug"
+             still shows the chosen file: a file input cannot be refilled. -->
+        <nldd-form-field
+          v-show="step === 'select'"
+          :key="fileFieldKey"
+          label="Exportbestand"
+        >
+          <nldd-file-field
+            accept=".json,application/json"
+            :disabled="pending || undefined"
+            :invalid="!!fileError || undefined"
+            :unmet="fileError ? 'import-file-error' : undefined"
+            @change="onFileChange"
+          />
+          <nldd-validation-list>
+            <nldd-validation-item id="import-file-error">
+              {{ fileError }}
+            </nldd-validation-item>
+          </nldd-validation-list>
+          <nldd-form-field-help-text>JSON-export van Waggle</nldd-form-field-help-text>
+        </nldd-form-field>
 
+        <template v-if="step === 'select'">
           <nldd-banner
             v-if="error"
             variant="critical"
@@ -587,79 +537,6 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   font-size: var(--primitives-font-size-80);
   margin: 0;
 }
-
-.dropZone {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-20) var(--primitives-space-16);
-  border: 2px dashed var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
-  background: var(--semantics-surfaces-base-background-color);
-  text-align: center;
-  cursor: pointer;
-  transition:
-    border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default),
-    background-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-}
-
-.dropZone:hover {
-  border-color: var(--semantics-links-color);
-}
-
-.dropZone:focus-within {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-  box-shadow: var(--semantics-focus-ring-box-shadow);
-}
-
-.dragActive {
-  border-style: solid;
-  border-color: var(--semantics-links-color);
-  background: var(--semantics-surfaces-tinted-background-color);
-}
-
-/* `.dropZone.dropError` (not just `.dropError`) so the critical border wins over
- * `.dropZone:hover`, which is otherwise more specific. */
-.dropZone.dropError {
-  border-color: var(--semantics-content-critical-color);
-}
-
-.dropError .dropIcon {
-  color: var(--semantics-content-critical-color);
-}
-
-/* Inner content must not capture drag events, otherwise dragleave fires as the
- * pointer crosses a child and the highlight flickers. */
-.dropZone > * {
-  pointer-events: none;
-}
-
-.dropIcon {
-  color: var(--semantics-links-color);
-}
-
-.dropPrompt,
-.dropFilename {
-  color: var(--semantics-content-color);
-}
-
-.dropFilename {
-  font-weight: var(--primitives-font-weight-body-bold);
-  word-break: break-all;
-}
-
-.dropBrowse {
-  color: var(--semantics-links-color);
-  text-decoration: underline;
-}
-
-.dropHint {
-  font-size: var(--primitives-font-size-80);
-}
-
 
 .summaryHeading {
   font-weight: var(--primitives-font-weight-body-bold);

@@ -104,7 +104,7 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
     await page.goto('/instellingen');
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
 
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
     await page.getByRole('radio', { name: /samenvoegen/i }).check();
     await page.getByRole('button', { name: /start import/i }).first().click();

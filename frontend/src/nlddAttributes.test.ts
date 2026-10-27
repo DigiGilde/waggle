@@ -28,6 +28,7 @@ const ALLOWED: Record<string, string> = {
   // nldd-validation-list reads `unmet` off the control it validates (validation-list.js).
   'nldd-text-field unmet': 'read by nldd-validation-list',
   'nldd-password-field unmet': 'read by nldd-validation-list',
+  'nldd-file-field unmet': 'read by nldd-validation-list',
 };
 
 interface Manifest {

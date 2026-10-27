@@ -41,7 +41,7 @@ test('replace-confirm input gates the Importeer button with exact text match', a
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
 
     // Upload bundle and select "Vervang alles".
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
 
     const replaceRadio = page.getByRole('radio', { name: /vervang alles/i });

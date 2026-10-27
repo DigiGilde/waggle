@@ -73,7 +73,7 @@ test('plain export contains outgoing_posts array with seeded draft', async ({
     await page.goto('/instellingen');
     await page.getByRole('heading', { name: 'Mijn data' }).scrollIntoViewIfNeeded();
 
-    const fileInput = page.getByLabel(/bestand selecteren/i);
+    const fileInput = page.getByLabel('Exportbestand', { exact: true });
     await fileInput.setInputFiles(tmpFile);
 
     const mergeRadio = page.getByRole('radio', { name: /samenvoegen/i });
