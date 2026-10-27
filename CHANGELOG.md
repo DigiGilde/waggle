@@ -7,6 +7,55 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.10.27]
+
+### Added
+
+- Postvak: "Draadje tot hier gelezen" under an open thread marks its replies
+  read up to the last one you scrolled past; the rest stays unread.
+- A reply you start typing in the Postvak or Meelezen is saved as a concept,
+  so marking the message read no longer loses it. It shows in "Concepten",
+  where you can finish it with the thread beside it.
+
+### Improved
+
+- Done and read cards outside their own section, as on "Notities", carry a
+  "Voltooid" or "Gelezen" tag, so their state no longer rests on colour alone.
+- Replacing all data on import asks you to type "vervang alles", shown in
+  lowercase and accepted in any case, so caps lock is no longer needed.
+
+### Fixed
+
+- Done and read cards, as on "Notities", are greyed with the secondary text
+  colour instead of faded: the fade took their text under WCAG AA contrast.
+- A code block, table or long URL in a message no longer runs past the
+  message's frame in the Postvak, Meelezen and a card's surrounding
+  messages; code blocks and tables scroll sideways instead, which mostly
+  mattered on a phone.
+- Moving a card with Alt+ArrowUp/ArrowDown no longer snaps it back to an
+  earlier position when a list refresh lands in the middle of a burst of
+  moves.
+- "Openen in Mattermost" in a message's menu opened Mattermost in Waggle's
+  own tab; it opens a new tab, or the desktop app, now.
+- Screen readers: cards are articles instead of one big button, and each card
+  section says "Enter opent een kaart"; a Postvak row's name starts with the
+  text it shows; a queued post's original message sits outside its button.
+- Waggle pinned to a phone's home screen picks up a new version again, and a
+  page like "Instellingen" no longer fails to open after a deploy: the app
+  now reloads itself instead of asking for files the deploy removed.
+- "Concepten" keeps the line breaks of a concept instead of running its
+  lines together.
+- A Postvak row for a channel someone added you to, and that you never
+  opened, now shows its messages instead of "Geen berichten om te tonen."
+
+### Under the hood
+
+- `just release-prepare` and `just changelog-draft` run on macOS's bash 3.2
+  again, and the release-script tests pass there too.
+- The CI helpers in `.forgejo/scripts/` are tested offline in CI: the
+  Renovate sha refresh, the nightly-scan issue reporter and the anonymous
+  ghcr.io pull check.
+
 ## [v2026.10.26]
 
 ### Added
@@ -1644,7 +1693,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.26...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.27...main
+[v2026.10.27]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.27
 [v2026.10.26]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.26
 [v2026.10.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.25
 [v2026.9.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.9.28
