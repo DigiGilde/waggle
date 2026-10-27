@@ -36,15 +36,6 @@
   font-weight: var(--primitives-font-weight-body-bold);
 }
 
-.wg-prose em {
-  font-style: italic;
-}
-
-.wg-prose s,
-.wg-prose del {
-  text-decoration: line-through;
-}
-
 /* Message scale, in em so it follows the surface it sits on. Without these a
    `# Kop` falls through to the UA default of 2em. */
 .wg-prose :is(h1, h2, h3, h4, h5, h6) {
@@ -106,14 +97,15 @@
   accent-color: var(--semantics-links-color);
 }
 
+/* NLDD's quote line, the one the composer draws while you write it. */
 .wg-prose blockquote {
-  border-left: 3px solid var(--semantics-dividers-color);
+  border-left: var(--semantics-blockquotes-border);
   padding-left: var(--primitives-space-8);
-  color: var(--semantics-content-secondary-color);
+  font-style: italic;
 }
 
-/* A bot's message attachment. Unlike a quote the text keeps the content colour;
-   only the bar carries the colour the bot sent (set by markdown.ts). */
+/* A bot's message attachment. Unlike a quote the text stays upright; only the
+   bar carries the colour the bot sent (set by markdown.ts). */
 .wg-prose .mm-attachment {
   border-left: 3px solid var(--mm-attachment-color, var(--semantics-dividers-color));
   padding-left: var(--primitives-space-12);

@@ -674,10 +674,10 @@ function openScheduleFromShortcut(): void {
   padding-left: var(--primitives-space-20);
 }
 .preview :global(blockquote) {
-  border-left: 3px solid var(--semantics-dividers-color);
+  border-left: var(--semantics-blockquotes-border);
   padding-left: var(--primitives-space-12);
   margin: 0 0 var(--primitives-space-8) 0;
-  color: var(--semantics-content-secondary-color);
+  font-style: italic;
 }
 .preview :global(li:has(> input[type="checkbox"])) {
   list-style: none;
