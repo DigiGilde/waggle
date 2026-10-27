@@ -14,6 +14,7 @@
 
 .item {
   composes: item from './dropdown.module.css';
+  border-left: 3px solid transparent;
 }
 
 /* composes cannot target a pseudo-selector, so this stays local
@@ -22,11 +23,8 @@
   background: var(--semantics-surfaces-tinted-background-color);
 }
 
-/* Denser rows than mention/channel: a background tint, not the border-left
-   gutter, is the selection cue here. */
 .itemSelected {
-  background: var(--semantics-buttons-primary-tinted-background-color, var(--semantics-surfaces-tinted-background-color));
-  color: var(--semantics-content-color);
+  composes: itemSelectedGutter from './dropdown.module.css';
 }
 
 .glyph {
