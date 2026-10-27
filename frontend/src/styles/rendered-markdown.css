@@ -106,8 +106,6 @@
   accent-color: var(--semantics-links-color);
 }
 
-/* Same bar the composer draws (see nldd/quoteBar.ts), so a quote looks the same
-   while you write it and after it is sent. */
 .wg-prose blockquote {
   border-left: 3px solid var(--semantics-dividers-color);
   padding-left: var(--primitives-space-8);

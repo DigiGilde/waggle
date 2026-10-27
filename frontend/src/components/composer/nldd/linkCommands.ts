@@ -34,7 +34,7 @@ interface LinkGeometry extends LinkAtCaret {
  * The `Link` node the caret sits in, or null.
  *
  * Resolved from both sides so a caret that merely *touches* a link still counts,
- * the same inclusive rule hideMarkers uses to reveal a construct's markers: the
+ * the same inclusive rule `syntax="hidden"` uses to reveal a construct's markers: the
  * two have to agree, or the bar prefills a URL whose syntax is still hidden.
  */
 function enclosingLink(state: EditorState, pos: number): SyntaxNode | null {

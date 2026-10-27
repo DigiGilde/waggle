@@ -120,7 +120,7 @@ export interface NotesMarkRange {
 
 /**
  * The content to style plus the tags to hide, unsorted. Tags stay visible on
- * the pair the caret is in, the way `hideMarkers` reveals the source of the
+ * the pair the caret is in, the way `syntax="hidden"` reveals the source of the
  * inline construct being edited.
  */
 export function notesMarkRanges(

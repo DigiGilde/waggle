@@ -25,12 +25,10 @@ import {
   outdentCodeChange,
 } from './codeIndent';
 import { fileDropGuard } from './fileDrops';
-import { hideMarkdownMarkers } from './hideMarkers';
 import { linePrefixChange } from './linePrefix';
 import { KAOMOJI_MAP } from './kaomoji';
 import { applyLink, linkAt, removeLink, type LinkAtCaret } from './linkCommands';
 import { isNotesMarkActive, notesMarks, toggleNotesMark } from './notesMarks';
-import { quoteBar } from './quoteBar';
 import { spellcheckRanges } from './spellcheckRanges';
 
 /** Longest first, so a shorter pattern cannot win inside a longer one. */
@@ -89,10 +87,8 @@ export class WaggleTextEditor extends NLDDTextEditor {
   protected buildExtensions(): Extension[] {
     return [
       ...super.buildExtensions(),
-      quoteBar,
       kaomojiInput,
       fileDropGuard,
-      hideMarkdownMarkers,
       this._notes.of(this._notesMarks ? notesMarks : []),
       // Mattermost syntax NLDD's spell check does not know; inert while it is off.
       spellcheckRanges,

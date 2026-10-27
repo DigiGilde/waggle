@@ -2,7 +2,7 @@
   Markdown editor on NLDD's <nldd-text-editor> (CodeMirror 6), the typing
   surface behind MessageEditor. A *source* editor: `value` is the document, so
   there is no parse/serialise round-trip and what you type is what Mattermost
-  receives. The syntax markers are hidden by default (see hideMarkers.ts).
+  receives. The syntax markers are hidden by NLDD's `syntax="hidden"`.
 
   The @-mention, ~channel and :shortcode typeaheads are ours rather than the
   element's; see WaggleTextEditor.ts.
@@ -430,6 +430,7 @@ onBeforeUnmount(close);
     <waggle-text-editor
       ref="editorEl"
       appearance="simple"
+      syntax="hidden"
       resize="auto"
       :rows="rows"
       :placeholder="placeholder"

@@ -84,7 +84,7 @@ describe('linkAt', () => {
   });
 
   it('counts a caret touching either edge', () => {
-    // Same inclusive rule hideMarkers uses to reveal a construct's markers.
+    // Same inclusive rule `syntax="hidden"` uses to reveal a construct's markers.
     expect(linkAt(stateFor('zie |[de docs](https://example.org) hier'))?.href).toBe('https://example.org');
     expect(linkAt(stateFor('zie [de docs](https://example.org)| hier'))?.href).toBe('https://example.org');
   });

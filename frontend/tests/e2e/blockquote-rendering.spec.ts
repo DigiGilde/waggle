@@ -120,18 +120,18 @@ test('blockquote in card body and notes renders with left border', async ({ page
     await dialog.getByRole('button', { name: /toon mijn notities/i }).click();
     const notesSection = dialog.locator('section').filter({ hasText: 'Mijn notities' });
     // The editor is a source editor, so a quote is a decorated line and not a
-    // <blockquote>; the bar is a pseudo-element in the line's left margin (see
-    // nldd/quoteBar.ts). Locators pierce the shadow root on their own.
+    // <blockquote>; NLDD's syntax="hidden" draws the line as a background
+    // gradient, and only while the caret is outside the quote. insertText rather than
+    // type: Enter inside a quote would continue it. Locators pierce the shadow
+    // root on their own.
     const notesArea = notesSection.locator('waggle-text-editor .cm-content');
     await notesArea.click();
-    await page.keyboard.type('> notitie quote');
-    const noteQuote = notesSection.locator('waggle-text-editor .cm-line.cm-wg-quote').first();
+    await page.keyboard.insertText('> notitie quote\n\nerna');
+    const noteQuote = notesSection.locator('waggle-text-editor .cm-line.cm-md-quote-line').first();
     await expect(noteQuote).toBeVisible();
     await expect(noteQuote).toHaveText(/notitie quote/);
-    const noteBorder = await noteQuote.evaluate(
-      (el) => window.getComputedStyle(el, '::before').borderLeftWidth,
-    );
-    expect(noteBorder).not.toBe('0px');
+    const noteBorder = await noteQuote.evaluate((el) => window.getComputedStyle(el).backgroundImage);
+    expect(noteBorder).toContain('gradient');
   } finally {
     await fs.unlink(tmpFile).catch(() => undefined);
   }

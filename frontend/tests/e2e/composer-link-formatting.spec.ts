@@ -3,6 +3,7 @@
  * markdown link is sent as clean markdown rather than escaped `\[text\](url)`.
  */
 import { expect, test } from './fixtures/stack';
+import type { EditorState } from '@codemirror/state';
 import type { Page } from '@playwright/test';
 import { promises as fs } from 'fs';
 import os from 'os';
@@ -506,106 +507,60 @@ test('no emoji typeahead inside a code block', async ({ page }) => {
 });
 
 /**
- * The ``` is hidden like every other marker, which only works because the code
- * surface is extended over the fence rows first. An empty block has no content
- * lines at all, so without that it would render as nothing - text in the
- * document that the user cannot see.
+ * syntax="hidden" keeps the opening fence line as the head of the block, with
+ * only its backticks gone: the language stays as a label. With the caret in the
+ * block the backticks come back, so what you edit is the markdown as it is.
  */
-test('a code block stays visible once its fences are hidden', async ({ page }) => {
+test('a code block keeps its language as a label once its fences are hidden', async ({ page }) => {
   await login(page);
-  const dialog = await seedCardAndOpenComposer(page, 'fence-surface');
+  const dialog = await seedCardAndOpenComposer(page, 'fence-label');
   const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
-  const rows = () =>
-    editor.evaluate((el: Element) =>
-      [...(el.shadowRoot?.querySelectorAll('.cm-content .cm-line') ?? [])].map((line) => ({
-        text: line.textContent ?? '',
-        tinted: getComputedStyle(line).backgroundColor !== 'rgba(0, 0, 0, 0)',
-      })),
-    );
+  const head = () =>
+    editor.evaluate((el: Element) => {
+      const line = el.shadowRoot?.querySelector('.cm-content .cm-line');
+      return {
+        label: line?.querySelector('.cm-md-code-language')?.textContent ?? null,
+        backticks: line?.textContent?.includes('```') ?? false,
+      };
+    });
 
   await editor.locator('.cm-content').click();
-  await page.keyboard.type('```python\nprint("hi")\n```\n\nerna\n\n```\n```');
-  // Out of every block, so nothing is revealed for being edited.
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowUp');
+  await page.keyboard.insertText('```python\nprint("hi")\n```\n\nerna');
+  await expect.poll(head).toEqual({ label: 'python', backticks: false });
 
-  await expect.poll(rows).toEqual([
-    { text: 'python', tinted: true },
-    { text: 'print("hi")', tinted: true },
-    { text: '', tinted: true },
-    { text: '', tinted: false },
-    { text: 'erna', tinted: false },
-    { text: '', tinted: false },
-    { text: '', tinted: true },
-    { text: '', tinted: true },
-  ]);
-
-  // The label lines up with the code it labels. NLDD's inline padding is
-  // `0.3em`, so anything that changes the fence row's font size moves the label
-  // out from under the first character without touching anything else.
-  const [labelX, codeX] = await editor.evaluate((el: Element) => {
-    const lines = [...(el.shadowRoot?.querySelectorAll('.cm-content .cm-line') ?? [])];
-    const label = lines[0].querySelector('.cm-wg-code-lang');
-    const text = document.createRange();
-    text.selectNodeContents(lines[1]);
-    return [label?.getBoundingClientRect().left ?? -1, text.getBoundingClientRect().left];
-  });
-  expect(labelX).toBeCloseTo(codeX, 1);
-
-  // The fence the caret lands on comes back, and only that one: the opening
-  // fence two lines up keeps its label.
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowUp');
-  await expect.poll(async () => (await rows()).slice(0, 3)).toEqual([
-    { text: 'python', tinted: true },
-    { text: 'print("hi")', tinted: true },
-    { text: '```', tinted: true },
-  ]);
+  await expect.poll(head).toMatchObject({ backticks: true });
 });
 
 /**
- * The hidden fence rows are the block's padding, so they are short - but a row
- * shorter than CodeMirror's vertical-motion probe is stepped straight over by
- * the arrow keys, which no unit test can see. Measured: at 12px three rows are
- * skipped, at 18px none are.
+ * A hidden fence line is no line at all to the arrow keys, so a caret walking
+ * down must still reach every line of the document - the block reveals its
+ * fences the moment the caret enters it.
  */
 test('every line of a code block is reachable with the arrow keys', async ({ page }) => {
   await login(page);
   const dialog = await seedCardAndOpenComposer(page, 'fence-nav');
   const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
-  // rawCaretLine puts cm-wg-raw on the caret's line, straight from the state.
   const caretLine = () =>
-    editor.evaluate((el: Element) =>
-      [...(el.shadowRoot?.querySelectorAll('.cm-content .cm-line') ?? [])].findIndex((line) =>
-        line.classList.contains('cm-wg-raw'),
-      ),
-    );
-  const heights = () =>
-    editor.evaluate((el: Element) =>
-      [...(el.shadowRoot?.querySelectorAll('.cm-content .cm-line') ?? [])].map((line) =>
-        Math.round(line.getBoundingClientRect().height),
-      ),
-    );
+    editor.evaluate((el: Element) => {
+      const { state } = (el as unknown as { view: { state: EditorState } }).view;
+      return state.doc.lineAt(state.selection.main.head).number;
+    });
 
   await editor.locator('.cm-content').click();
-  await page.keyboard.type('Voor\n\n```\ncode\n```\n\n```\n```\n\nNa');
-  for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowUp');
-  await expect.poll(caretLine).toBe(0);
+  await page.keyboard.insertText('Voor\n\n```\ncode\n```\n\n```\n```\n\nNa');
+  await page.keyboard.press('ControlOrMeta+Home');
+  await expect.poll(caretLine).toBe(1);
 
   const walked: number[] = [];
   for (let i = 0; i < 9; i++) {
     await page.keyboard.press('ArrowDown');
     walked.push(await caretLine());
   }
-  expect(walked).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-
-  // And they really are padding: shorter than the line of code they wrap.
-  // Against a paragraph this would pass at full height too - 26.4 is under 27.
-  const rows = await heights();
-  expect(rows[4], `fence row ${rows[4]}px vs code row ${rows[3]}px`).toBeLessThan(rows[3]);
+  expect(walked).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
 });
 
 /**

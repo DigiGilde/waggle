@@ -883,7 +883,7 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   that reaches it fails on `the name "nldd-icon" has already been used`. Mock
   `nldd/NlddMarkdownEditor.vue` as a `<textarea>` (see `MessageEditor.test.ts`)
   and test the editor logic against a bare CodeMirror `EditorState`/`EditorView`,
-  which happy-dom does run (`hideMarkers.test.ts`, `linkCommands.test.ts`).
+  which happy-dom does run (`notesMarks.test.ts`, `linkCommands.test.ts`).
 - **Keep the element in a `shallowRef`**: it is a web component, not reactive
   data, and a Vue proxy around it hands CodeMirror new identities for its own
   state objects.
