@@ -7,6 +7,14 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.10.28]
+
+### Improved
+
+- The composer hides markdown syntax through NLDD's own `syntax="hidden"`
+  (NLDD 0.13): code blocks get syntax highlighting, a language label and a
+  "Kopieer" button. Replaces Waggle's own marker hiding and quote bar.
+
 ## [v2026.10.27]
 
 ### Added
@@ -1693,7 +1701,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.27...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.28...main
+[v2026.10.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.28
 [v2026.10.27]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.27
 [v2026.10.26]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.26
 [v2026.10.25]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.25
