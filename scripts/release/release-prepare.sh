@@ -7,8 +7,8 @@
 # - the in-app notes (changelog.d/*.note.md) are joined into
 #   frontend/src/content/releases/<version>.md;
 # - all fragments are deleted.
-# Push the branch and open a PR. Its merge is the release: release-tag.yaml
-# tags it (release-tag.sh does the same by hand).
+# It pushes the branch and opens the release PR with tea. Its merge is the
+# release: release-tag.yaml tags it (release-tag.sh does the same by hand).
 #
 # $1 is the tag; without it next-calver-tag.sh picks today's. Run from the
 # repository root, on a clean main that matches the release remote
@@ -30,6 +30,7 @@ remote="$(bash "$scripts/release-remote.sh")"
 git fetch --quiet "$remote" main --tags
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse "$remote/main")" ]] \
   || die "main here is not $remote/main; pull first"
+command -v tea >/dev/null || die "tea is not installed; it opens the release PR (brew install tea)"
 
 tag="${1:-$(bash "$scripts/next-calver-tag.sh")}"
 bash "$scripts/validate-calver-tag.sh" "$tag"
@@ -98,4 +99,16 @@ fi
 if command grep -q '\.rollout\.md$' <<<"$changes"; then
   echo "This release has a Note when rolling out: do the work it describes before merging the release PR."
 fi
-echo "Next: git push -u $remote release/$tag and open a PR. Merging it releases: the release-tag workflow tags it and production follows."
+
+body="Changelog section for $tag"
+[[ -z "$notes" ]] || body="Changelog section and in-app note for $tag"
+body="$body, built from the fragments in \`changelog.d/\`. Merging this releases: the release-tag workflow tags it and production follows."
+if command grep -q '\.rollout\.md$' <<<"$changes"; then
+  body="$body"$'\n\n'"This release has a Note when rolling out: do the work it describes before merging."
+fi
+git push --quiet -u "$remote" "release/$tag" \
+  || die "pushing release/$tag to $remote failed; push it and open the PR by hand"
+tea pr create --remote "$remote" --base main --head "release/$tag" \
+  --title "Release $tag" --description "$body" \
+  || die "release/$tag is pushed, but opening the PR failed; open it by hand (base main)"
+echo "Merging the PR releases: the release-tag workflow tags it and production follows."

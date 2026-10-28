@@ -77,7 +77,6 @@ releases them:
 
    ```sh
    just release-prepare          # today's tag, or: just release-prepare v2026.10.23
-   git push -u origin release/<tag>
    ```
 
    Both `release-prepare` and `release-tag` go through `origin`, and refuse
@@ -94,6 +93,10 @@ releases them:
    `frontend/src/content/releases/<version>.md` (the "Waggle is bijgewerkt"
    banner), deletes all fragments, commits the lot as "Release <tag>" on
    branch `release/<tag>`, and lists the additions that have no in-app note.
+   It then pushes the branch and opens the release PR with
+   [`tea`](https://gitea.com/gitea/tea), which needs a login for
+   code.overheid.nl (`tea login add`); without `tea` it refuses before it
+   writes anything.
    `just changelog-draft` shows the same text beforehand without writing
    anything.
 

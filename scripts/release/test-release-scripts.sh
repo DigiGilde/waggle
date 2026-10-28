@@ -529,6 +529,17 @@ make_checkout() {
 RP="$ROOT/scripts/release/release-prepare.sh"
 RT="$ROOT/scripts/release/release-tag.sh"
 
+# A fake tea stands in for Forgejo: it logs its arguments, one per line, and
+# fails when TEA_FAILS is set.
+fake="$(mktemp -d)"
+cat > "$fake/tea" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$TEA_LOG"
+[[ -z "${TEA_FAILS:-}" ]]
+EOF
+chmod +x "$fake/tea"
+export TEA_LOG="$fake/args" PATH="$fake:$PATH"
+
 base="$(mktemp -d)"
 make_checkout "$base"
 (
@@ -563,6 +574,26 @@ if command grep -q '^  reply-drafts$' <<<"$out"; then
 else
   echo "FAIL - prepare did not name reply-drafts as an addition without a note:"; echo "$out"; fail=1
 fi
+check "prepare says in the PR that there are no in-app notes" \
+  pass command grep -q '^Changelog section for v2000.2.2, built' "$TEA_LOG"
+check "prepare puts the Note when rolling out in the PR" \
+  pass command grep -q 'Note when rolling out: do the work it describes before merging' "$TEA_LOG"
+rm -rf "$base"
+
+base="$(mktemp -d)"
+make_checkout "$base"
+# Every directory with a tea in it goes, the fake one and a real one alike.
+no_tea="$(tr ':' '\n' <<<"$PATH" | while IFS= read -r d; do [[ -x "$d/tea" ]] || printf '%s:' "$d"; done)"
+check "prepare refuses without tea" \
+  fail env PATH="${no_tea%:}" bash -c "cd '$base/work' && RELEASE_DATE=2000.2.2 bash '$RP'"
+check "prepare refuses without tea before it creates the branch" \
+  fail git -C "$base/work" rev-parse -q --verify refs/heads/release/v2000.2.2
+out="$(cd "$base/work" && TEA_FAILS=1 RELEASE_DATE=2000.2.2 bash "$RP" 2>&1)"
+check "prepare fails when tea cannot open the PR" pass test $? -ne 0
+check "prepare has pushed the branch before tea fails" \
+  pass git -C "$base/origin.git" rev-parse -q --verify refs/heads/release/v2000.2.2
+check "prepare says to open the PR by hand when tea fails" \
+  pass command grep -q 'open it by hand' <<<"$out"
 rm -rf "$base"
 
 base="$(mktemp -d)"
@@ -589,6 +620,14 @@ check "release-remote names the remote given in RELEASE_REMOTE" \
 (cd "$w" && git remote remove origin && git remote rename forgejo origin)
 
 check "prepare succeeds" pass bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
+check "prepare pushes release/v2000.2.2 to origin" \
+  pass test "$(git -C "$base/origin.git" rev-parse -q --verify refs/heads/release/v2000.2.2)" = "$(git -C "$w" rev-parse HEAD)"
+want=$'pr\ncreate\n--remote\norigin\n--base\nmain\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--description\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows.'
+if [[ "$(cat "$TEA_LOG" 2>/dev/null)" == "$want" ]]; then
+  echo "ok   - prepare opens the release PR from release/v2000.2.2 into main"
+else
+  echo "FAIL - prepare called tea unexpectedly:"; diff <(printf '%s\n' "$want") "$TEA_LOG"; fail=1
+fi
 check "prepare works on branch release/v2000.2.2" \
   pass test "$(cd "$w" && git rev-parse --abbrev-ref HEAD)" = release/v2000.2.2
 check "prepare commits it as 'Release v2000.2.2'" \
@@ -630,7 +669,7 @@ check "tag pushes v2000.2.2 to origin" \
 check "tag puts v2000.2.2 on the release commit, not on the later merge" \
   pass test "$(git -C "$base/origin.git" rev-list -n1 v2000.2.2)" = "$release_commit"
 check "tag refuses a release that is already tagged" fail bash -c "cd '$w' && bash '$RT'"
-rm -rf "$base"
+rm -rf "$base" "$fake"
 
 # changelog-check.sh
 CK="$ROOT/scripts/release/changelog-check.sh"

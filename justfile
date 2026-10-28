@@ -53,7 +53,7 @@ changelog-draft:
     @echo "--- In-app notes, next release ---"
     @notes="$(bash scripts/release/changelog-render.sh --notes)"; if [ -n "$notes" ]; then printf '%s\n' "$notes"; else echo "(none)"; fi
 
-# On main: commit the fragments as a new release on branch release/<tag>, for a PR
+# On main: commit the fragments as a new release on branch release/<tag> and open its PR
 release-prepare *tag:
     bash scripts/release/release-prepare.sh {{tag}}
 
