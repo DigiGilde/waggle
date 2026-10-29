@@ -60,7 +60,7 @@ jobs:
 
       - name: Sync backend deps (ruff)
         working-directory: backend
-        run: uv sync
+        run: uv sync --locked
 
       - name: Cache Node
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -153,7 +153,7 @@ jobs:
           rm -rf "$tmp"
 
       - name: Sync deps
-        run: uv sync
+        run: uv sync --locked
 
       - name: Cache Node
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -352,7 +352,7 @@ jobs:
 
       - name: Sync backend deps
         working-directory: backend
-        run: uv sync
+        run: uv sync --locked
 
       - name: Install frontend deps
         run: npm ci
