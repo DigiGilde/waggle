@@ -263,3 +263,25 @@ describe('BubbleMenuButton', () => {
     });
   });
 });
+
+describe('BubbleMenuButton current status', () => {
+  const future = () => new Date(Date.now() + 86_400_000).toISOString();
+
+  it('marks the full trigger as current while the card is bubbled', () => {
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: { ...mockCard, bubble_up_at: future() }, variant: 'full' },
+      ...makeWrapper(),
+    });
+    expect(wrapper.find('button').attributes('aria-current')).toBe('true');
+  });
+
+  it('leaves aria-current off when not bubbled, and on the icon variant', () => {
+    const idle = mount(BubbleMenuButton, { props: { card: mockCard, variant: 'full' }, ...makeWrapper() });
+    expect(idle.find('button').attributes('aria-current')).toBeUndefined();
+    const icon = mount(BubbleMenuButton, {
+      props: { card: { ...mockCard, bubble_up_at: future() }, variant: 'icon' },
+      ...makeWrapper(),
+    });
+    expect(icon.find('button').attributes('aria-current')).toBeUndefined();
+  });
+});

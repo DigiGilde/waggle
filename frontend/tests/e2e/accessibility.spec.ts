@@ -14,7 +14,8 @@ import { findCardIdBySourceId, login } from './fixtures/login';
  * them out of the default set.
  *
  * This scans each route as it first renders. A route's dialogs, expanded rows and
- * composers are not in scope here - those live in their own specs.
+ * composers are not in scope here - those live in their own specs. The one
+ * exception is the open card, scanned in the seeded test below.
  *
  * axe is injected with addInitScript, not addScriptTag: the app's CSP is
  * script-src 'self' and blocks an injected inline <script> (see csp-strict.spec.ts).
@@ -280,6 +281,20 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
   await expect(page.getByRole('region', { name: 'Doe nu' }))
     .toHaveAccessibleDescription('Enter opent een kaart');
   expect(await axeViolations(page), 'route /nog-te-doen').toEqual([]);
+
+  await card.click();
+  const modal = page.locator('nldd-window');
+  const current = modal.getByRole('button', { name: 'Doe nu', exact: true });
+  await expect(current).toHaveAttribute('aria-current', 'true');
+  await expect(current).toHaveAttribute('aria-disabled', 'true');
+  await current.focus();
+  await expect(current).toBeFocused();
+  await expect(modal.locator('button[aria-current]')).toHaveCount(1);
+  const notes = modal.getByRole('button', { name: 'Toon mijn notities' });
+  await expect(notes).toHaveAttribute('aria-expanded', 'false');
+  await expect(notes).not.toHaveAttribute('aria-pressed', /.*/);
+  expect(await axeViolations(page), 'open card on /nog-te-doen').toEqual([]);
+  await page.keyboard.press('Escape');
 
   await page.goto('/uitgaande-post');
   const outboxLink = page.getByRole('link', { name: 'het verslag' });

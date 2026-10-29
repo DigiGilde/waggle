@@ -119,6 +119,7 @@ defineExpose({ open });
         :disabled="patch.isPending.value"
         aria-haspopup="dialog"
         :aria-expanded="showMenu"
+        :aria-current="variant === 'full' && isBubbled ? 'true' : undefined"
         :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
         @click.stop="toggleMenu"
       >

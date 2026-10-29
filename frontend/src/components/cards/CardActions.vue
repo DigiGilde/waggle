@@ -73,7 +73,13 @@ function completeWithCleanup() {
   props.onCompleted?.();
 }
 
+// Not native disabled: Tab would skip the current status and never announce it.
+function currentStatusAttrs(isCurrent: boolean) {
+  return isCurrent ? ({ 'aria-current': 'true', 'aria-disabled': 'true' } as const) : {};
+}
+
 function setStage(stage: Exclude<TodoStage, 'bubble-up'>) {
+  if (stage === activeStage.value) return;
   if (stage === 'nieuw') {
     patch.mutate({
       id: props.card.id,
@@ -102,6 +108,7 @@ function setStage(stage: Exclude<TodoStage, 'bubble-up'>) {
 }
 
 function setReadingStage(stage: Exclude<ReadingStage, 'bubble-up'>) {
+  if (stage === activeReadingStage.value) return;
   if (stage === 'ongelezen') {
     patch.mutate({ id: props.card.id, completed_at: null });
   } else {
@@ -281,7 +288,8 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           <button
             type="button"
             :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value || activeStage === 'doe-nu'"
+            :disabled="patch.isPending.value"
+            v-bind="currentStatusAttrs(activeStage === 'doe-nu')"
             @click="setStage('doe-nu')"
           >
             <nldd-icon
@@ -295,7 +303,8 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
         <button
           type="button"
           :class="[$style.btn, activeStage === 'nieuw' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value || activeStage === 'nieuw'"
+          :disabled="patch.isPending.value"
+          v-bind="currentStatusAttrs(activeStage === 'nieuw')"
           @click="setStage('nieuw')"
         >
           <nldd-icon
@@ -309,7 +318,8 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           <button
             type="button"
             :class="[$style.btn, activeStage === 'backlog' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value || activeStage === 'backlog'"
+            :disabled="patch.isPending.value"
+            v-bind="currentStatusAttrs(activeStage === 'backlog')"
             @click="setStage('backlog')"
           >
             <nldd-icon
@@ -332,7 +342,8 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           <button
             type="button"
             :class="[$style.btn, activeStage === 'voltooid' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value || activeStage === 'voltooid'"
+            :disabled="patch.isPending.value"
+            v-bind="currentStatusAttrs(activeStage === 'voltooid')"
             @click="setStage('voltooid')"
           >
             <nldd-icon
@@ -357,7 +368,8 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           <button
             type="button"
             :class="[$style.btn, activeReadingStage === 'ongelezen' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value || activeReadingStage === 'ongelezen'"
+            :disabled="patch.isPending.value"
+            v-bind="currentStatusAttrs(activeReadingStage === 'ongelezen')"
             @click="setReadingStage('ongelezen')"
           >
             <nldd-icon
@@ -380,7 +392,8 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           <button
             type="button"
             :class="[$style.btn, activeReadingStage === 'gelezen' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value || activeReadingStage === 'gelezen'"
+            :disabled="patch.isPending.value"
+            v-bind="currentStatusAttrs(activeReadingStage === 'gelezen')"
             @click="setReadingStage('gelezen')"
           >
             <nldd-icon
@@ -489,16 +502,15 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
   border-radius: var(--primitives-corner-radius-sm);
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   border-color: var(--semantics-dividers-color);
 }
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
 
 .btnActive {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-color: var(--semantics-links-color);
 }
-.btnActive:hover:not(:disabled) { background: var(--semantics-links-color); }
 </style>

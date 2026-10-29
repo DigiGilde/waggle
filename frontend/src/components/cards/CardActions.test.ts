@@ -84,6 +84,40 @@ describe('CardActions onCompleted', () => {
   });
 });
 
+describe('CardActions current status', () => {
+  const done = '2026-06-29T10:00:00Z';
+
+  function statusButtons(w: ReturnType<typeof mount>) {
+    return w.findAll('button').filter((b) => !/notities|Verplaats/.test(b.text()));
+  }
+
+  it.each([
+    [mkCard({ started_at: done }), 'Doe nu'],
+    [mkCard(), 'Backlog'],
+    [mkCard({ completed_at: done }), 'Voltooid'],
+    [mkCard({ track: 'reading_list' }), 'Ongelezen'],
+    [mkCard({ track: 'reading_list', completed_at: done }), 'Gelezen'],
+  ])('marks only the current status "%s" as current and keeps it focusable', (card, label) => {
+    const { w } = mountActions(card);
+    const current = statusButtons(w).filter((b) => b.attributes('aria-current') === 'true');
+    expect(current.map((b) => b.text())).toEqual([label]);
+    expect(current[0].attributes('aria-disabled')).toBe('true');
+    expect(current[0].attributes('disabled')).toBeUndefined();
+    for (const b of statusButtons(w)) {
+      if (b.text() !== label) expect(b.attributes('aria-disabled')).toBeUndefined();
+    }
+  });
+
+  it('does nothing when the current status is clicked', async () => {
+    const { w, onCompleted } = mountActions(mkCard({ completed_at: done }));
+    await clickByText(w, 'Voltooid');
+    expect(patchMutate).not.toHaveBeenCalled();
+    expect(onCompleted).not.toHaveBeenCalled();
+    await clickByText(w, 'Backlog');
+    expect(patchMutate).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('CardActions notes toggle', () => {
   // The label already says what a click does; aria-pressed would contradict it.
   it.each([
