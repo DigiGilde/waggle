@@ -156,8 +156,11 @@ test.describe("Overzichtspagina's", () => {
     // The reply sits under a real "Antwoord" heading, like the other overviews.
     await expect(page.getByRole('heading', { name: 'Antwoord' }).first()).toBeVisible();
 
-    // The whole row body is clickable; the reply text sits inside it.
-    await page.getByText(scheduledContent).click();
+    // The whole card is one button, laid over the reply text and the rest.
+    await page
+      .locator('nldd-card', { hasText: scheduledContent })
+      .getByRole('button', { name: /^Open kaart/ })
+      .click();
     // The modal opens on the page itself; the URL must not jump to Nog te doen.
     const outboxDialog = page.locator('nldd-window');
     await expect(outboxDialog).toBeVisible();

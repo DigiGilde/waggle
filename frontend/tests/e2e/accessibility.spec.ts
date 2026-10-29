@@ -282,6 +282,9 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
   expect(await axeViolations(page), 'route /nog-te-doen').toEqual([]);
 
   await page.goto('/uitgaande-post');
-  await expect(page.getByRole('link', { name: 'het verslag' })).toBeVisible();
+  const outboxLink = page.getByRole('link', { name: 'het verslag' });
+  await expect(outboxLink).toBeVisible();
+  // A trial click fails when the card's overlay button covers the link.
+  await outboxLink.click({ trial: true });
   expect(await axeViolations(page), 'route /uitgaande-post').toEqual([]);
 });

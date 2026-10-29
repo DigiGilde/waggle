@@ -346,21 +346,53 @@ function makeNewMessagePost(overrides: Partial<ScheduledPost> = {}): ScheduledPo
 
 
 describe('QueuedRow new-message rows', () => {
-  it('shows the stored target instead of card context and has no card to open', () => {
+  it('shows the stored target instead of card context and has no card to open', async () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makeNewMessagePost(), card: null },
     });
     expect(wrapper.text()).toContain('kanaal Town Square · Dev');
-    // The card-opening button is the row body itself; a new-message row renders a
-    // plain span there instead, so there is nothing to open.
-    expect(wrapper.find('[class*="openBtn"]').exists()).toBe(false);
+    const card = wrapper.find('nldd-card');
+    expect(card.attributes('button')).toBeUndefined();
+    expect(card.attributes('accessible-label')).toBeUndefined();
+    await card.trigger('click');
+    expect(wrapper.emitted('openCard')).toBeUndefined();
   });
 
-  it('a card row does render that card-opening button', () => {
+  it('a card row is a card-opening button, named after what it opens', async () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: makeCard(), cardContent: makeContent() },
+    });
+    const card = wrapper.find('nldd-card');
+    expect(card.attributes('button')).toBeDefined();
+    expect(card.attributes('accessible-label')).toBe('Open kaart: kanaal Town Square, Sam Example');
+    await card.trigger('click');
+    expect(wrapper.emitted('openCard')).toHaveLength(1);
+  });
+
+  it('names the card-opening button plainly when there is no context to name', () => {
     const wrapper = mount(QueuedRow, {
       props: { post: makePost(), card: null },
     });
-    expect(wrapper.find('[class*="openBtn"]').exists()).toBe(true);
+    expect(wrapper.find('nldd-card').attributes('accessible-label')).toBe('Open kaart');
+  });
+
+  it('an action click bubbling up to the card does not open it', async () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost(), card: makeCard() },
+    });
+    await wrapper.find(iconBtn('Verzend nu')).trigger('click');
+    expect(wrapper.emitted('sendNow')).toHaveLength(1);
+    expect(wrapper.emitted('openCard')).toBeUndefined();
+  });
+
+  it('tints the surface of a stopped row only', () => {
+    const tinted = (state: ScheduledPost['state']) =>
+      mount(QueuedRow, { props: { post: makePost({ state }), card: null } })
+        .find('nldd-card')
+        .attributes('background');
+    expect(tinted('failed')).toBe('tinted');
+    expect(tinted('cancelled')).toBe('tinted');
+    expect(tinted('scheduled')).toBe('base');
   });
 
   it('labels a DM target with the stored display name', () => {

@@ -4,7 +4,7 @@
 
   Body shows context for the thread the post replies to (channel, author,
   original-message snippet) so the user can identify what they're queued to
-  answer. Clicking the body opens the card modal.
+  answer. Clicking the card opens the card modal.
 
   Action buttons are right-aligned:
     - Edit:       cancel the schedule + load content back into the composer
@@ -127,52 +127,56 @@ const author = computed(() =>
     ? mmContent.value.author_display_name || mmContent.value.author_username || null
     : null,
 );
+
+const openLabel = computed(() => {
+  const context = [channelLabel.value, author.value].filter(Boolean).join(', ');
+  return context ? `Open kaart: ${context}` : 'Open kaart';
+});
+
+// The lifted actions and links bubble here too; only the overlay button's
+// click arrives with the card itself as its target.
+function onCardClick(e: MouseEvent) {
+  if (hasCard.value && e.target === e.currentTarget) emit('openCard');
+}
 </script>
 
 <template>
-  <div
-    :class="$style.row"
+  <nldd-card
+    :class="{ [$style.clickable]: hasCard }"
     :data-state="post.state"
+    :background="canRetry ? 'tinted' : 'base'"
+    :button="hasCard || undefined"
+    :accessible-label="hasCard ? openLabel : undefined"
+    @click="onCardClick"
   >
-    <div :class="$style.timeCol">
-      <nldd-tag
-        v-if="stateTag"
-        :class="$style.stateTag"
-        :color="STATE_LABEL[post.state].color"
-        size="sm"
-        :text="STATE_LABEL[post.state].text"
-      />
-      <template v-if="post.scheduled_at">
-        <span :class="$style.absolute">{{ formatScheduleLabel(post.scheduled_at) }}</span>
+    <div :class="$style.row">
+      <div :class="$style.timeCol">
+        <nldd-tag
+          v-if="stateTag"
+          :class="$style.stateTag"
+          :color="STATE_LABEL[post.state].color"
+          size="sm"
+          :text="STATE_LABEL[post.state].text"
+        />
+        <template v-if="post.scheduled_at">
+          <span :class="$style.absolute">{{ formatScheduleLabel(post.scheduled_at) }}</span>
+          <span
+            v-if="isPending"
+            :class="$style.relative"
+          >{{ formatTimeUntil(post.scheduled_at) }}</span>
+        </template>
+      </div>
+      <div :class="$style.bodyCol">
+        <!-- No card to open: the stored target is all the context there is. -->
         <span
-          v-if="isPending"
-          :class="$style.relative"
-        >{{ formatTimeUntil(post.scheduled_at) }}</span>
-      </template>
-    </div>
-    <!-- The wrapper's click handler keeps the whole body mouse-clickable;
-         keyboard and AT users get the real button, whose click bubbles up.
-         The original and the reply live outside the button on purpose: a
-         button flattens descendants for assistive tech and the Antwoord
-         heading would disappear. -->
-    <div
-      :class="[$style.bodyCol, { [$style.clickable]: hasCard }]"
-      @click="hasCard && emit('openCard')"
-    >
-      <!-- No card to open: the stored target is all the context there is. -->
-      <span
-        v-if="!hasCard"
-        :class="$style.context"
-      >
-        <span :class="$style.channel">{{ targetLabel }}</span>
-      </span>
-      <div
-        v-else
-        :class="$style.openBlock"
-      >
-        <button
-          type="button"
-          :class="$style.openBtn"
+          v-if="!hasCard"
+          :class="$style.context"
+        >
+          <span :class="$style.channel">{{ targetLabel }}</span>
+        </span>
+        <div
+          v-else
+          :class="$style.openBlock"
         >
           <span
             v-if="channelLabel || author"
@@ -191,131 +195,131 @@ const author = computed(() =>
             v-else
             :class="$style.openFallback"
           >Open kaart</span>
-        </button>
-        <MmMessagePreview
-          v-if="mmContent?.message && card?.source === 'mattermost'"
-          :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
-          :message="mmContent.message"
-          :account-id="card.account_id"
-          :channel-id="card.source_data.channel_id"
-        />
-        <AttachmentPreview
-          :attachments="mmContent?.attachments"
-          :account-id="card?.account_id"
-          :class="$style.attachments"
-        />
+          <MmMessagePreview
+            v-if="mmContent?.message && card?.source === 'mattermost'"
+            :class="[$style.original, 'wg-prose', 'wg-prose-inline']"
+            :message="mmContent.message"
+            :account-id="card.account_id"
+            :channel-id="card.source_data.channel_id"
+          />
+          <AttachmentPreview
+            :attachments="mmContent?.attachments"
+            :account-id="card?.account_id"
+            :class="$style.attachments"
+          />
+        </div>
+        <OwnContentBlock :label="ownContentLabel">
+          <!-- The same slice as the original above it keeps DOMPurify's parse-cost
+               bounded; a character cut would split a markdown link. -->
+          <SafeMarkdown
+            v-if="post.content.trim()"
+            :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
+            :source="post.content.slice(0, 500)"
+            :account-id="post.account_id ?? card?.account_id"
+          />
+          <p
+            v-else
+            :class="$style.replyText"
+          >
+            <em :class="$style.replyEmpty">(leeg bericht)</em>
+          </p>
+        </OwnContentBlock>
+        <span
+          v-if="post.cancellation_detail"
+          :class="$style.detail"
+        >
+          <strong :class="$style.detailLabel">Probleem:</strong>
+          {{ post.cancellation_detail }}
+        </span>
+        <span
+          v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
+          :class="$style.detail"
+        >
+          <strong :class="$style.detailLabel">Fout:</strong> {{ post.last_error }}
+        </span>
       </div>
-      <OwnContentBlock :label="ownContentLabel">
-        <!-- The same slice as the original above it keeps DOMPurify's parse-cost
-             bounded; a character cut would split a markdown link. -->
-        <SafeMarkdown
-          v-if="post.content.trim()"
-          :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
-          :source="post.content.slice(0, 500)"
-          :account-id="post.account_id ?? card?.account_id"
-        />
-        <p
-          v-else
-          :class="$style.replyText"
-        >
-          <em :class="$style.replyEmpty">(leeg bericht)</em>
-        </p>
-      </OwnContentBlock>
-      <span
-        v-if="post.cancellation_detail"
-        :class="$style.detail"
-      >
-        <strong :class="$style.detailLabel">Probleem:</strong>
-        {{ post.cancellation_detail }}
-      </span>
-      <span
-        v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
-        :class="$style.detail"
-      >
-        <strong :class="$style.detailLabel">Fout:</strong> {{ post.last_error }}
-      </span>
-    </div>
-    <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
-      <span
-        v-if="isSending"
-        :class="$style.muted"
-      >Wordt nu verzonden...</span>
-      <template v-if="isPending">
-        <nldd-icon-button
-          v-if="hasCard"
-          size="sm"
-          appearance="neutral-transparent"
-          icon="pencil"
-          accessible-label="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
-          @click="emit('edit')"
-        />
-        <nldd-icon-button
-          size="sm"
-          appearance="neutral-transparent"
-          icon="media-forward-end"
-          accessible-label="Verzend nu"
-          @click="emit('sendNow')"
-        />
-        <nldd-icon-button
-          :class="$style.danger"
-          size="sm"
-          appearance="neutral-transparent"
-          icon="trash"
-          accessible-label="Annuleren"
-          @click="emit('cancel')"
-        />
-      </template>
-      <nldd-tooltip
-        v-if="canRetry"
-        text="Zet het bericht terug als concept om het te lezen of aan te passen"
-      >
-        <button
-          type="button"
-          :class="$style.btn"
-          :disabled="opening"
-          @click="emit('open')"
-        >
-          <nldd-icon
+      <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
+        <span
+          v-if="isSending"
+          :class="$style.muted"
+        >Wordt nu verzonden...</span>
+        <template v-if="isPending">
+          <nldd-icon-button
+            v-if="hasCard"
+            size="sm"
+            appearance="neutral-transparent"
             icon="pencil"
-            size="16"
+            accessible-label="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
+            @click="emit('edit')"
           />
-          <span :class="$style.btnLabel">Openen</span>
-        </button>
-      </nldd-tooltip>
-      <nldd-tooltip
-        v-if="canRetry"
-        text="Verstuur het bericht ongewijzigd opnieuw"
-      >
-        <button
-          type="button"
-          :class="$style.btn"
-          @click="emit('resend')"
-        >
-          <nldd-icon
-            icon="arrow-clockwise"
-            size="16"
+          <nldd-icon-button
+            size="sm"
+            appearance="neutral-transparent"
+            icon="media-forward-end"
+            accessible-label="Verzend nu"
+            @click="emit('sendNow')"
           />
-          <span :class="$style.btnLabel">Opnieuw verzenden</span>
-        </button>
-      </nldd-tooltip>
-      <nldd-tooltip
-        v-if="canRetry"
-        text="Haal het bericht weg zonder het te versturen"
-      >
-        <button
-          type="button"
-          :class="[$style.btn, $style.danger]"
-          @click="emit('dismiss')"
-        >
-          <nldd-icon
+          <nldd-icon-button
+            :class="$style.danger"
+            size="sm"
+            appearance="neutral-transparent"
             icon="trash"
-            size="16"
+            accessible-label="Annuleren"
+            @click="emit('cancel')"
           />
-          <span :class="$style.btnLabel">Verwijderen</span>
-        </button>
-      </nldd-tooltip>
+        </template>
+        <nldd-tooltip
+          v-if="canRetry"
+          text="Zet het bericht terug als concept om het te lezen of aan te passen"
+        >
+          <button
+            type="button"
+            :class="$style.btn"
+            :disabled="opening"
+            @click="emit('open')"
+          >
+            <nldd-icon
+              icon="pencil"
+              size="16"
+            />
+            <span :class="$style.btnLabel">Openen</span>
+          </button>
+        </nldd-tooltip>
+        <nldd-tooltip
+          v-if="canRetry"
+          text="Verstuur het bericht ongewijzigd opnieuw"
+        >
+          <button
+            type="button"
+            :class="$style.btn"
+            @click="emit('resend')"
+          >
+            <nldd-icon
+              icon="arrow-clockwise"
+              size="16"
+            />
+            <span :class="$style.btnLabel">Opnieuw verzenden</span>
+          </button>
+        </nldd-tooltip>
+        <nldd-tooltip
+          v-if="canRetry"
+          text="Haal het bericht weg zonder het te versturen"
+        >
+          <button
+            type="button"
+            :class="[$style.btn, $style.danger]"
+            @click="emit('dismiss')"
+          >
+            <nldd-icon
+              icon="trash"
+              size="16"
+            />
+            <span :class="$style.btnLabel">Verwijderen</span>
+          </button>
+        </nldd-tooltip>
+      </div>
     </div>
-  </div>
+  </nldd-card>
 </template>
 
 <style module>
@@ -325,17 +329,6 @@ const author = computed(() =>
   align-items: flex-start;
   gap: var(--primitives-space-12);
   padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-sm);
-  background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-}
-
-/* A tinted surface (not whole-row opacity) marks a dead row: fading the row
-   dropped the "Probleem:"/"Fout:" text below the WCAG-AA 4.5:1 contrast
-   minimum, on exactly the rows where the failure reason must be readable. */
-.row[data-state="cancelled"],
-.row[data-state="failed"] {
-  background: var(--semantics-surfaces-tinted-background-color);
 }
 
 /* Narrow screens: the fixed 3-column grid squeezes the body and pushes the
@@ -388,40 +381,17 @@ const author = computed(() =>
   cursor: pointer;
 }
 
+/* :where() keeps this below AttachmentPreview's absolute download link. */
+:where(.bodyCol) :is(a, button),
+.actions {
+  position: relative;
+  z-index: 1;
+}
+
 .openBlock {
   display: flex;
   flex-direction: column;
   gap: 4px;
-}
-
-.openBtn {
-  display: flex;
-  flex-direction: column;
-  /* Reset button defaults to look like text. */
-  appearance: none;
-  background: transparent;
-  border: 0;
-  text-align: left;
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
-  border-radius: var(--primitives-corner-radius-xs);
-}
-
-.openBtn:hover {
-  color: var(--semantics-links-color);
-}
-
-.row:has(.openBtn:focus-visible) {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-  box-shadow: var(--semantics-focus-ring-box-shadow);
-}
-
-.openBtn:focus-visible {
-  outline: none;
-  box-shadow: none;
 }
 
 .openFallback {
