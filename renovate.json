@@ -19,6 +19,13 @@
       "schedule": ["before 6am on sunday"]
     }
   },
+  "npm": {
+    "description": "The same gap as pep621 above, for package-lock.json: the manager bumps what package.json declares, so a transitive entry only moves through lock file maintenance. Same sunday window, its own weekly PR.",
+    "lockFileMaintenance": {
+      "enabled": true,
+      "schedule": ["before 6am on sunday"]
+    }
+  },
   "osvVulnerabilityAlerts": true,
   "dependencyDashboardOSVVulnerabilitySummary": "unresolved",
   "vulnerabilityAlerts": {
