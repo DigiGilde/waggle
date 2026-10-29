@@ -122,6 +122,14 @@ jobs:
           git clone "${FORGEJO_SERVER_URL}/${FORGEJO_REPOSITORY}.git" .
           git fetch --tags --force origin
           git checkout -q "${FORGEJO_SHA}"
+      - name: Download vulnerability DB
+        # A failed DB download exits 1, the same code as a finding, so it gets its own retried step.
+        run: |
+          for attempt in 1 2 3; do
+            trivy fs --download-db-only --no-progress && exit 0
+            [ "$attempt" = 3 ] && exit 1
+            sleep $((attempt * 15))
+          done
       - name: Trivy filesystem scan
         # vuln + secret + misconfig; misconfig false positives use scoped #trivy:ignore.
         run: |
@@ -130,6 +138,7 @@ jobs:
             --severity HIGH,CRITICAL \
             --exit-code 1 \
             --ignore-unfixed \
+            --skip-db-update \
             --skip-dirs node_modules,.venv
 
   sbom:
