@@ -401,7 +401,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
         <button
           type="button"
           :class="$style.btn"
-          :aria-pressed="showNotes"
+          :aria-expanded="showNotes"
           @click="onToggleNotes"
         >
           <nldd-icon

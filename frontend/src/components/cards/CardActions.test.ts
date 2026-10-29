@@ -84,6 +84,23 @@ describe('CardActions onCompleted', () => {
   });
 });
 
+describe('CardActions notes toggle', () => {
+  // The label already says what a click does; aria-pressed would contradict it.
+  it.each([
+    [false, 'Toon mijn notities', 'false'],
+    [true, 'Verberg mijn notities', 'true'],
+  ])('with showNotes=%s reads "%s", expanded=%s, never pressed', (showNotes, label, expanded) => {
+    const w = mount(CardActions, {
+      props: { card: mkCard(), showNotes, onToggleNotes: vi.fn() },
+      global: { config: { compilerOptions: { isCustomElement: (t: string) => t.startsWith('nldd-') } } },
+    });
+    const btn = w.findAll('button').find((b) => b.text() === label);
+    expect(btn).toBeDefined();
+    expect(btn!.attributes('aria-expanded')).toBe(expanded);
+    expect(btn!.attributes('aria-pressed')).toBeUndefined();
+  });
+});
+
 describe('CardActions channel-context toggle', () => {
   // The toggle lives in CardDetailsModal now, directly above "Antwoord in
   // thread" - this guards against it drifting back into the action row.
