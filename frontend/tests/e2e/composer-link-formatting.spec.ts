@@ -506,6 +506,21 @@ test('no emoji typeahead inside a code block', async ({ page }) => {
   await expect.poll(source).toBe('```\n  let x = 1 :smi');
 });
 
+test('a smiley stays as typed inside a code block', async ({ page }) => {
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'code-kaomoji');
+  const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  const source = () => editor.evaluate((el: Element) => (el as { value?: string }).value ?? '');
+
+  await editor.locator('.cm-content').click();
+  await page.keyboard.type('mooi :) ');
+  await expect.poll(source).toBe('mooi \u{1F642} ');
+
+  await page.keyboard.press('ControlOrMeta+KeyA');
+  await page.keyboard.type('```\nprint(":) ok")\nx = :) \n');
+  await expect.poll(source).toBe('```\nprint(":) ok")\nx = :) \n');
+});
+
 /**
  * syntax="hidden" keeps the opening fence line as the head of the block, with
  * only its backticks gone: the language stays as a label. With the caret in the

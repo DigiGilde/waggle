@@ -41,6 +41,7 @@ const KAOMOJI = [...KAOMOJI_MAP].sort((a, b) => b.pattern.length - a.pattern.len
  */
 const kaomojiInput = EditorView.inputHandler.of((view, from, to, text) => {
   if (text !== ' ' && text !== '\n') return false;
+  if (caretInCode(view.state)) return false;
   const line = view.state.doc.lineAt(from);
   const before = view.state.sliceDoc(line.from, from);
   for (const { pattern, emoji } of KAOMOJI) {
