@@ -104,6 +104,13 @@ export const test = base.extend<object, { stackUrl: string }>({
   baseURL: async ({ stackUrl }, use) => {
     await use(stackUrl);
   },
+
+  // A test can end while a route handler is still awaiting (the card-content
+  // stub fetches /api/cards), and closing the context then fails that test.
+  page: async ({ page }, use) => {
+    await use(page);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  },
 });
 
 export { expect } from '@playwright/test';
