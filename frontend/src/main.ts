@@ -1,6 +1,6 @@
 import { createApp } from 'vue';
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 
 // NLDD design-system (npm: @nldd/design-system): register <nldd-*> custom elements + load global styles/fonts/tokens.
 // A la carte, not the `@nldd/design-system` barrel: the barrel is one pre-bundled chunk of every component, and a
@@ -68,7 +68,8 @@ import './styles/rendered-markdown.css';
 import App from './App.vue';
 import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
-import { api } from './api/client';
+import { api, ApiError } from './api/client';
+import { qk } from './api/hooks';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
@@ -110,6 +111,7 @@ installStaleBundleRecovery(router);
 // redirect to /welkom if authenticated but terms not yet accepted.
 // /welkom only exists to accept the terms: once accepted it redirects home
 // to the Postvak, which is also where the first-run tour now lives.
+const queryClient = new QueryClient();
 router.beforeEach(async (to) => {
   if (!to.meta.requiresAuth) return true;
   try {
@@ -121,8 +123,12 @@ router.beforeEach(async (to) => {
     if (!me.terms_accepted && to.name !== 'welkom') return { name: 'welkom' };
     if (me.terms_accepted && to.name === 'welkom') return { name: 'postvak' };
     return true;
-  } catch {
-    return { name: 'login' };
+  } catch (error) {
+    if (error instanceof ApiError && error.status < 500) return { name: 'login' };
+    // Unreachable or failing is not logged out: the API still checks the
+    // session. Refetching `me` puts a server error in BackendStatusBanner.
+    if (error instanceof ApiError) void queryClient.invalidateQueries({ queryKey: qk.me });
+    return true;
   }
 });
 
@@ -163,7 +169,7 @@ nlddElementObserver.observe(document.body, { childList: true, subtree: true });
 
 const app = createApp(App);
 app.use(router);
-app.use(VueQueryPlugin);
+app.use(VueQueryPlugin, { queryClient });
 
 // On 401 from a protected page, kick off the OIDC code-flow with a
 // full-page redirect to /api/auth/login. When Keycloak still has its outer
