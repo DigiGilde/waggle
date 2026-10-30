@@ -361,7 +361,7 @@ describe('TimePresetPicker', () => {
     expect(item.textContent?.trim()).toBe('Vul een datum in vanaf 30-10-2026');
 
     const plan = actionButton(/^Plannen/)!;
-    expect(plan.hasAttribute('disabled')).toBe(true);
+    expect(plan.getAttribute('disabled')).toBe('true');
     plan.click();
     await flushPromises();
     expect(wrapper.emitted('select')).toBeFalsy();
@@ -389,7 +389,7 @@ describe('TimePresetPicker', () => {
     expect(timeField.hasAttribute('invalid')).toBe(true);
     expect(timeField.parentElement!.querySelector('nldd-validation-item')!.textContent?.trim())
       .toBe('Vul een tijd in als uu:mm');
-    expect(actionButton(/^Plannen/)!.hasAttribute('disabled')).toBe(true);
+    expect(actionButton(/^Plannen/)!.getAttribute('disabled')).toBe('true');
 
     // The remounted field no longer holds the rejected text, so no stale error.
     actionButton('Terug')!.click();
