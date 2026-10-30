@@ -33,7 +33,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0003](0003-documentation-language.md) | Documentation in English, interface in Dutch | Accepted | 2026-08-07 |
 | [0004](0004-generated-api-types.md) | Generated API types, and what still isn't typed | Accepted | 2026-08-09 |
 | [0005](0005-nldd-a-la-carte-imports.md) | NLDD imported per component, not through the barrel | Accepted | 2026-08-09 |
-| [0006](0006-nldd-text-editor-engine.md) | The composer edits markdown source, on nldd-text-editor | Accepted; typeaheads superseded by 0015 | 2026-08-10 |
+| [0006](0006-nldd-text-editor-engine.md) | The composer edits markdown source, on nldd-text-editor | Accepted; typeaheads superseded by 0015, marker hiding by 0016 | 2026-08-10 |
 | [0007](0007-card-bound-outgoing-post-route.md) | A card-bound outgoing post derives its route from its card | Accepted | 2026-08-16 |
 | [0008](0008-rijkssans-is-not-ours-to-ship.md) | Waggle does not ship RijksSans | Accepted | 2026-08-18 |
 | [0009](0009-session-revalidation-not-a-ceiling.md) | A session is re-checked at Keycloak, not capped by a clock | Accepted | 2026-09-20 |
@@ -43,6 +43,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0013](0013-client-address-keys-the-audit-throttle.md) | The client address keys the login-failure audit throttle again | Accepted | 2026-09-25 |
 | [0014](0014-vue-for-the-application-nldd-for-the-components.md) | Vue for the application, NLDD for the components | Accepted | 2026-09-25 |
 | [0015](0015-composer-typeaheads-are-nldds.md) | The composer's typeaheads run in nldd-text-editor | Accepted | 2026-10-25 |
+| [0016](0016-nldd-hides-markdown-syntax.md) | The composer hides markdown syntax with NLDD's `syntax="hidden"` | Accepted | 2026-10-27 |
 
 ## Candidates not yet written
 
