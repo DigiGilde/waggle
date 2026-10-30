@@ -93,7 +93,7 @@ describe('MentionProfilePopover', () => {
       attachTo: document.body,
     });
 
-    const close = document.querySelector('[aria-label="Sluiten"]') as HTMLElement;
+    const close = document.querySelector('nldd-icon-button[accessible-label="Sluiten"]') as HTMLElement;
     close.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(w.emitted('close')).toBeTruthy();
@@ -124,7 +124,7 @@ describe('MentionProfilePopover', () => {
     });
 
     const popover = backdrop.querySelector('nldd-popover') as HTMLElement;
-    expect(popover.contains(backdrop.querySelector('[aria-label="Sluiten"]'))).toBe(true);
+    expect(popover.contains(backdrop.querySelector('nldd-icon-button[accessible-label="Sluiten"]'))).toBe(true);
     popover.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     expect(onBackdrop).not.toHaveBeenCalled();

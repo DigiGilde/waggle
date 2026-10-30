@@ -2,8 +2,9 @@
   Profile card for a clicked @-mention, built on nldd-popover (native Popover
   API top-layer + Floating UI positioning + light-dismiss). Parent mounts this
   on click (v-if); we open it against the clicked anchor and
-  emit close on the popover's native close (Escape / outside click). Focus
-  returns to the mention on unmount (opening from code does not auto-restore).
+  emit close on the popover's native close (Escape / outside click) or its
+  close button. Focus returns to the mention on unmount (opening from code
+  does not auto-restore).
 -->
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
@@ -81,19 +82,6 @@ onBeforeUnmount(() => {
     @click.stop
   >
     <div :class="$style.body">
-      <button
-        type="button"
-        :class="$style.close"
-        aria-label="Sluiten"
-        @click="emit('close')"
-      >
-        <nldd-icon
-          icon="dismiss"
-          size="16"
-          aria-hidden="true"
-        />
-      </button>
-
       <div :class="$style.head">
         <nldd-avatar
           size="44"
@@ -113,6 +101,15 @@ onBeforeUnmount(() => {
           >{{ user.position }}</span>
           <span :class="$style.sub">@{{ user.username }}</span>
         </div>
+
+        <nldd-icon-button
+          :class="$style.close"
+          icon="dismiss"
+          appearance="neutral-transparent"
+          size="sm"
+          accessible-label="Sluiten"
+          @click="emit('close')"
+        />
       </div>
 
       <div
@@ -148,9 +145,7 @@ onBeforeUnmount(() => {
 /* nldd-popover provides the panel chrome (background, border, shadow, radius,
  * top-layer, positioning); we only lay out + pad the slotted content. */
 .body {
-  position: relative;
   padding: var(--primitives-space-16);
-  padding-right: var(--primitives-space-20); /* room for the corner close button */
 }
 
 .head {
@@ -165,29 +160,12 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
+/* The 32px hit area reaches into the padding, so the 20px icon sits on the
+ * content edge, level with the avatar. */
 .close {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  background: none;
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
-}
-.close:hover {
-  color: var(--semantics-content-color);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-.close:focus-visible {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
-  box-shadow: var(--semantics-focus-ring-box-shadow);
+  flex: none;
+  margin-block-start: calc(-1 * var(--primitives-space-6));
+  margin-inline: auto calc(-1 * var(--primitives-space-6));
 }
 
 .name {

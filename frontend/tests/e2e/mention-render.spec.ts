@@ -152,9 +152,26 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
       page.locator('nldd-window').filter({ hasText: 'Mijn notities' }),
     ).toHaveCount(0);
 
-    // The subtle close button dismisses it.
-    await popover.getByRole('button', { name: 'Sluiten' }).click();
+    // Its close button closes it and focus goes back to the mention, anchored
+    // and as a bottom sheet on a phone.
+    await popover.getByRole('button', { name: 'Sluiten', exact: true }).click();
     await expect(popover).toBeHidden();
+    await expect(rowMention).toBeFocused();
+
+    // A click outside dismisses it too.
+    await rowMention.click();
+    await expect(popover).toBeVisible();
+    await page.mouse.click(5, 360);
+    await expect(popover).toBeHidden();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await rowMention.scrollIntoViewIfNeeded();
+    await rowMention.click();
+    await expect(popover).toBeVisible();
+    await popover.getByRole('button', { name: 'Sluiten', exact: true }).click();
+    await expect(popover).toBeHidden();
+    await expect(rowMention).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 720 });
 
     // Keyboard-operable (WCAG 2.1.1 / EN 301 549): focus the mention and
     // open it with Enter. It must open ONLY the profile card - the Enter
