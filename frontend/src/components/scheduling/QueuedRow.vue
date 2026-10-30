@@ -7,8 +7,8 @@
   answer. Clicking the card opens the card modal.
 
   Action buttons are right-aligned:
-    - Edit:       cancel the schedule + load content back into the composer
-                  (only on pending state)
+    - Edit:       cancel the schedule + put the content back on its card as a
+                  draft (pending card rows only)
     - Send now:   bypass the scheduled time and trigger the runner
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
     - Open:       failed/cancelled rows: take the message back as a draft,
@@ -74,8 +74,7 @@ const emit = defineEmits<{
 
 const isPending = computed(() => props.post.state === 'scheduled');
 const isSending = computed(() => props.post.state === 'sending');
-// "Opnieuw" reloads the content into the composer for a fresh schedule.
-// Only makes sense for a post that never reached Mattermost.
+// Only a post that never reached Mattermost can be taken back or sent again.
 const canRetry = computed(() => props.post.state === 'failed' || props.post.state === 'cancelled');
 
 // Three kinds of row, and card_id alone tells only two of them apart. A
@@ -324,9 +323,7 @@ function onCardClick(e: MouseEvent) {
   padding: var(--primitives-space-8) var(--primitives-space-12);
 }
 
-/* Narrow screens: the fixed 3-column grid squeezes the body and pushes the
-   action buttons off-edge. Stack into one column instead — time as a compact
-   header, body full-width, actions below. */
+/* Narrow screens: the 3-column grid pushes the actions off-edge, so stack it. */
 @media (max-width: 700px) {
   .row {
     grid-template-columns: 1fr;
@@ -420,11 +417,6 @@ function onCardClick(e: MouseEvent) {
   overflow: hidden;
 }
 
-/* The HTML we get out of renderSafeMarkdown wraps text in <p>; flatten
-   margins so the line-clamp clip is consistent and the chip fits the row. */
-/* List items must inline too, or they stay display:list-item inside the
-   -webkit-box clamp and stack on top of each other. A separator keeps them
-   readable once flattened onto one line. */
 /* Spacing-only wrapper; visual styling lives in AttachmentPreview. */
 .attachments {
   margin-top: 4px;
