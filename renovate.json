@@ -39,10 +39,10 @@
       "schedule": ["at any time"]
     },
     {
-      "description": "The default rangeStrategy=replace only rewrites a constraint when the new version falls OUTSIDE the declared range. npm caret ranges and Python >= floors both keep satisfying newer releases, so replace never bumps them and the lockfile stays on whatever it once resolved (routine freshness updates - including in-range security patches - are silently skipped). rangeStrategy=bump rewrites the range to the new version so these grouped PRs actually fire. Majors still split into their own (major) PR (separateMajorMinor default).",
+      "description": "Direct npm dependencies are pinned exactly (rangeStrategy=pin), so each one moves only as a named line in this grouped PR. Inside a caret range the weekly lock file maintenance would move them too, unnamed. Majors still split into their own (major) PR (separateMajorMinor default).",
       "matchManagers": ["npm"],
       "matchDepTypes": ["dependencies"],
-      "rangeStrategy": "bump",
+      "rangeStrategy": "pin",
       "groupName": "npm dependencies",
       "groupSlug": "npm"
     },
@@ -54,6 +54,7 @@
       "dependencyDashboardApproval": true
     },
     {
+      "description": "The default rangeStrategy=replace only rewrites a constraint when the new version falls OUTSIDE it, and a >= floor keeps satisfying newer releases, so routine updates (in-range security patches included) would be silently skipped. bump rewrites the floor so this grouped PR fires. Floors, not pins: an == pin can leave uv lock unable to resolve.",
       "matchManagers": ["pep621"],
       "rangeStrategy": "bump",
       "groupName": "Python dependencies",
@@ -61,7 +62,7 @@
     },
     {
       "matchDepTypes": ["devDependencies"],
-      "rangeStrategy": "bump",
+      "rangeStrategy": "pin",
       "groupName": "npm dev dependencies",
       "groupSlug": "npm-dev"
     },
@@ -71,9 +72,8 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "@nldd/design-system ships features and visual changes in patch releases, and a bump needs eyes, not only green CI. It is pinned exactly in package.json, because inside a caret range lock file maintenance would move it past this lane. Its own lane so every release shows up as its own PR and the changelog can be reviewed per release.",
+      "description": "@nldd/design-system ships features and visual changes in patch releases, and a bump needs eyes, not only green CI. Its own lane so every release shows up as its own PR and the changelog can be reviewed per release.",
       "matchPackageNames": ["@nldd/design-system"],
-      "rangeStrategy": "bump",
       "groupName": "nldd-design-system",
       "groupSlug": "nldd"
     },
