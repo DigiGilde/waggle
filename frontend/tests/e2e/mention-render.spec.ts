@@ -191,6 +191,20 @@ test('a resolved @-mention opens a profile card; unknown literal; @here recogniz
     await expect(
       page.getByRole('dialog', { name: /Profiel van/ }),
     ).toHaveCount(0);
+
+    // Inside the card-detail modal, Escape closes only the profile card: the
+    // modal's native <dialog> must not take the same key as its close request.
+    // The non-interactive @here click above fell through to the card and
+    // opened its modal.
+    const modal = page.locator('nldd-window').filter({ hasText: 'Mijn notities' });
+    await expect(modal).toBeVisible();
+    const modalMention = modal.locator('button.mm-mention[data-mm-user="alice"]').first();
+    await modalMention.click();
+    await expect(popover).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(popover).toBeHidden();
+    await expect(modal).toBeVisible();
+    await expect(modalMention).toBeFocused();
   } finally {
     await fs.unlink(tmpFile).catch(() => undefined);
   }
