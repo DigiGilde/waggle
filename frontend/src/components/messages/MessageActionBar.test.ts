@@ -36,6 +36,22 @@ describe('MessageActionBar', () => {
     ).toBe('Reageer met een emoji op het bericht van Noor Bakker');
   });
 
+  it('names the reply key in the accessible name, and only when there is one', () => {
+    const withKey = mount(MessageActionBar, {
+      props: { subject: 'Noor Bakker', replyShortcut: 'R' },
+    });
+    expect(
+      withKey.find('[data-testid="message-action-reply"]').attributes('accessible-label'),
+    ).toBe('Antwoord op het bericht van Noor Bakker R');
+
+    const withoutKey = mount(MessageActionBar, {
+      props: { subject: 'Noor Bakker', replyShortcut: '' },
+    });
+    expect(
+      withoutKey.find('[data-testid="message-action-reply"]').attributes('accessible-label'),
+    ).toBe('Antwoord op het bericht van Noor Bakker');
+  });
+
   // It toggles the composer, so it says whether that is open - to the eye and
   // to a screen reader. `undefined` when closed: NLDD reads the attribute with
   // hasAttribute(), so a written "false" would count as open.

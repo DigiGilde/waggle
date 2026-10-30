@@ -622,6 +622,10 @@ test('replying to an unread message posts it into the thread, without a card', a
   await expect
     .poll(() => bar.evaluate((el) => getComputedStyle(el).opacity))
     .toBe('1');
+  // The key the tooltip shows reaches the inner button a screen reader meets.
+  await expect(bar.getByTestId('message-action-reply').getByRole('button')).toHaveAccessibleName(
+    'Antwoord op het bericht van Sam Bakker, 5 min geleden R',
+  );
   await bar.getByTestId('message-action-reply').click();
 
   // The shared composer, with its destination and scheduling controls.

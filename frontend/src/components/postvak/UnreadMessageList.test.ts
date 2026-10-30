@@ -1545,8 +1545,18 @@ describe('UnreadMessageList', () => {
     const bar = wrapper.find('li[data-post-id="p1"] .wg-message-actions');
     expect(bar.exists()).toBe(true);
     expect(bar.find('[data-testid="message-action-reply"]').attributes('accessible-label')).toBe(
-      'Antwoord op het bericht van Sam Jansen, 40 min geleden',
+      'Antwoord op het bericht van Sam Jansen, 40 min geleden R',
     );
+  });
+
+  // R only works on a message the stream tracks, so read history names no key.
+  it('names the reply key to a screen reader only where R opens the composer', () => {
+    const wrapper = mount(UnreadMessageList, { props: { row: threadWithHistory() } });
+    const reply = (postId: string) =>
+      wrapper.find(`li[data-post-id="${postId}"] [data-testid="message-action-reply"]`);
+
+    expect(reply('a2').attributes('accessible-label')).toMatch(/^Antwoord op het bericht van .+ R$/);
+    expect(reply('a1').attributes('accessible-label')).toMatch(/^Antwoord op het bericht van .+geleden$/);
   });
 
   // The thread's own message is a message like the others: it is answered and

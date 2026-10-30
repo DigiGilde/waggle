@@ -72,6 +72,7 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
       @click="pickerOpen = !pickerOpen"
     />
     <!-- Tooltip only: an inline hint crowds a bar shown on every message. -->
+    <!-- The key is in the name by hand: the tooltip's description stops at the nldd-button host. -->
     <nldd-tooltip :shortcut="replyShortcut ?? ''">
       <nldd-button
         ref="replyButton"
@@ -80,7 +81,7 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
         start-icon="arrow-u-turn-backward"
         text="Antwoord"
         :expanded="replyOpen || undefined"
-        :accessible-label="`Antwoord op het bericht van ${subject}`"
+        :accessible-label="[`Antwoord op het bericht van ${subject}`, replyShortcut].filter(Boolean).join(' ')"
         data-testid="message-action-reply"
         @click="emit('reply')"
       />
