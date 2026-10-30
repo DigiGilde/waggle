@@ -286,7 +286,6 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
               {{ fileError }}
             </nldd-validation-item>
           </nldd-validation-list>
-          <nldd-form-field-help-text>JSON-export van Waggle</nldd-form-field-help-text>
         </nldd-form-field>
 
         <template v-if="step === 'select'">
