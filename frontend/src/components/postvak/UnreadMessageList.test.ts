@@ -427,7 +427,7 @@ describe('UnreadMessageList', () => {
     // The file proxy is scoped to the linked account, so the row's own id has
     // to reach the URL - without it the fetch is a 404.
     expect(
-      first.find('a[href="/api/mm/file/f-1?account_id=a1&disposition=attachment"]').exists(),
+      first.find('nldd-icon-button[href="/api/mm/file/f-1?account_id=a1&disposition=attachment"]').exists(),
     ).toBe(true);
     expect(first.find('img[src="/api/mm/file/f-2?account_id=a1"]').exists()).toBe(true);
   });

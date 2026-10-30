@@ -112,7 +112,7 @@ describe('AttachmentPreview - account_id threading', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments: makePdfs(1), accountId: 'acc-9' },
     });
-    expect(wrapper.find('a').attributes('href')).toBe(
+    expect(wrapper.find('nldd-icon-button').attributes('href')).toBe(
       '/api/mm/file/pdf0?account_id=acc-9&disposition=attachment',
     );
   });
@@ -122,14 +122,14 @@ describe('AttachmentPreview - file chip rendering', () => {
   it('renders all chips at or below the threshold', () => {
     const attachments = makePdfs(MAX_VISIBLE_ATTACHMENTS);
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
-    expect(wrapper.findAll('a').length).toBe(MAX_VISIBLE_ATTACHMENTS);
+    expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS);
     expect(wrapper.text()).not.toMatch(/\+\d/);
   });
 
   it('renders MAX-1 chips + +2 chip when count = MAX+1', () => {
     const attachments = makePdfs(MAX_VISIBLE_ATTACHMENTS + 1);
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
-    expect(wrapper.findAll('a').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
+    expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
     expect(wrapper.text()).toContain('+2');
   });
 
@@ -179,7 +179,7 @@ describe('AttachmentPreview - file cards', () => {
     });
     expect(wrapper.text()).toContain('clip.mp4');
     expect(wrapper.text()).toContain('Video');
-    const dl = wrapper.find('a');
+    const dl = wrapper.find('nldd-icon-button');
     expect(dl.attributes('href')).toBe('/api/mm/file/v1?account_id=a1&disposition=attachment');
     expect(dl.attributes('download')).toBeDefined();
   });
@@ -255,7 +255,7 @@ describe('AttachmentPreview - mixed', () => {
       props: { attachments, onOpenImages: vi.fn() },
     });
     expect(wrapper.findAll('img').length).toBe(2);
-    expect(wrapper.findAll('a').length).toBe(2);
+    expect(wrapper.findAll('nldd-icon-button').length).toBe(2);
   });
 
   it('thresholds apply per group, not combined', () => {
@@ -267,7 +267,7 @@ describe('AttachmentPreview - mixed', () => {
       props: { attachments, onOpenImages: vi.fn() },
     });
     expect(wrapper.findAll('img').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
-    expect(wrapper.findAll('a').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
+    expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
     const matches = wrapper.text().match(/\+2/g) ?? [];
     expect(matches.length).toBeGreaterThanOrEqual(2);
   });

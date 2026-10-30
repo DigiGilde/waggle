@@ -256,21 +256,17 @@ function cardActionHint(att: CardAttachment): string {
             </span>
           </span>
         </button>
-        <nldd-tooltip text="Downloaden">
-          <a
-            :class="$style.fileCardDownload"
-            :href="fileUrl(att.id, { download: true })"
-            download
-            :aria-label="`${att.name || 'bijlage'} downloaden`"
-            @click.stop
-          >
-            <nldd-icon
-              icon="download"
-              size="16"
-              aria-hidden="true"
-            />
-          </a>
-        </nldd-tooltip>
+        <nldd-icon-button
+          :class="$style.fileCardDownload"
+          icon="download"
+          size="sm"
+          appearance="neutral-transparent"
+          text="Downloaden"
+          :accessible-label="`${att.name || 'bijlage'} downloaden`"
+          :href="fileUrl(att.id, { download: true })"
+          download=""
+          @click.stop
+        />
       </div>
       <span
         v-if="hiddenFileCount > 0"
@@ -447,18 +443,6 @@ function cardActionHint(att: CardAttachment): string {
   top: 50%;
   right: var(--primitives-space-8);
   transform: translateY(-50%);
-  width: 30px;
-  height: 30px;
-  border-radius: var(--primitives-corner-radius-xs);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--semantics-content-secondary-color);
-  text-decoration: none;
-}
-.fileCardDownload:hover {
-  background: var(--semantics-surfaces-base-background-color, white);
-  color: var(--semantics-content-color);
 }
 
 .moreCard {
