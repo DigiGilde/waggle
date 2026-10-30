@@ -97,6 +97,15 @@
   accent-color: var(--semantics-links-color);
 }
 
+/* A task reads as its box alone, in the place of the bullet, as in the
+   composer. */
+.wg-prose li:has(> input[type="checkbox"]:first-child) {
+  list-style: none;
+}
+.wg-prose li > input[type="checkbox"]:first-child {
+  margin-inline-start: calc(-1 * var(--primitives-space-20));
+}
+
 /* NLDD's quote line, the one the composer draws while you write it. */
 .wg-prose blockquote {
   border-left: var(--semantics-blockquotes-border);
@@ -156,6 +165,9 @@
   padding: 0;
   background: none;
   border-left: 0;
+}
+.wg-prose-inline li > input[type="checkbox"]:first-child {
+  margin-inline-start: 0;
 }
 /* A long URL would otherwise wrap across the whole clamp and hide the text
    after it; cut it off on one line instead. */
