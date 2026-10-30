@@ -42,7 +42,7 @@ export interface TimePresetPickerProps {
   anchor?: 'above' | 'below-right';
   /** Custom-input default when "Zelf kiezen..." is opened. Defaults to tomorrow 08:00. */
   customDefault?: Date;
-  /** Min ISO for the custom input (defaults to now). */
+  /** Min ISO for the custom input (defaults to a minute from now). */
   minDate?: Date;
   /** Bottom-of-list clear action (e.g. "Pop!" / "Annuleer planning"). */
   clearAction?: { label: string; onClick: () => void };
@@ -62,6 +62,8 @@ export interface TimePresetPickerProps {
 
 const FAR_FUTURE_THRESHOLD_DAYS = 60;
 const DEFAULT_TIME = '08:00';
+// The backend refuses a moment less than a minute ahead.
+const MIN_LEAD_MS = 60_000;
 
 /** Split a Date into local `yyyy-mm-dd` and `hh:mm` strings. */
 function splitLocalDatetime(d: Date): { date: string; time: string } {
@@ -104,7 +106,6 @@ const dateErrorId = useId();
 // is NLDD's own.
 const timeError = ref('');
 const dateError = ref('');
-const timeInvalid = computed(() => !!timeError.value || undefined);
 const dateInvalid = computed(() => !!dateError.value || undefined);
 
 // The host has no `validity`/`validationMessage`; NLDD exposes `internals`.
@@ -113,12 +114,17 @@ function fieldError(e: Event): string {
     ?.validationMessage ?? '';
 }
 
+// Refreshed on each edit and on submit, not on a timer.
+const now = ref(Date.now());
+
 function onTimeChange(e: CustomEvent<{ value: string }>) {
+  now.value = Date.now();
   customTime.value = e.detail.value;
   timeError.value = fieldError(e);
 }
 
 function onDateChange(e: CustomEvent<{ value: string }>) {
+  now.value = Date.now();
   customDate.value = e.detail.value;
   dateError.value = fieldError(e);
 }
@@ -146,9 +152,24 @@ const displaySubmitLabel = computed(() =>
     : props.submitLabel,
 );
 
-const minDateString = computed(() =>
-  splitLocalDatetime(props.minDate ?? new Date()).date,
+const earliest = computed(
+  () => props.minDate ?? new Date(Math.ceil((now.value + MIN_LEAD_MS) / 60_000) * 60_000),
 );
+
+const minDateString = computed(() => splitLocalDatetime(earliest.value).date);
+
+const tooSoon = computed(
+  () => !!combinedValue.value && new Date(combinedValue.value) < earliest.value,
+);
+
+// Not NLDD's `min` on the time field: a time it rejected under that min keeps
+// value '' after the min is lifted again (today -> tomorrow).
+const timeMessage = computed(() => {
+  if (timeError.value) return timeError.value;
+  if (!tooSoon.value || customDate.value !== minDateString.value) return '';
+  return `Vul een tijd in vanaf ${splitLocalDatetime(earliest.value).time}`;
+});
+const timeInvalid = computed(() => !!timeMessage.value || undefined);
 
 // --- Teleport positioning ---
 // The menu is rendered in <body> via <Teleport> to escape overflow:hidden on
@@ -231,7 +252,8 @@ watch(showCustom, () => nextTick(reposition)); // preset<->custom changes height
 // ---
 
 function submitCustom() {
-  if (!combinedValue.value) return;
+  now.value = Date.now();
+  if (!combinedValue.value || tooSoon.value) return;
   const iso = new Date(combinedValue.value).toISOString();
   emit('select', iso);
 }
@@ -245,6 +267,7 @@ watch(showCustom, async () => {
   // The fields remount without the rejected text, so its error would be stale.
   timeError.value = '';
   dateError.value = '';
+  now.value = Date.now();
   await nextTick();
   rootRef.value?.focus();
 });
@@ -402,7 +425,7 @@ onBeforeUnmount(() => {
                 />
                 <nldd-validation-list>
                   <nldd-validation-item :id="timeErrorId">
-                    {{ timeError }}
+                    {{ timeMessage }}
                   </nldd-validation-item>
                 </nldd-validation-list>
               </nldd-form-field>
@@ -452,7 +475,7 @@ onBeforeUnmount(() => {
             <nldd-button
               appearance="primary"
               :text="displaySubmitLabel"
-              :disabled="!combinedValue"
+              :disabled="!combinedValue || tooSoon"
               @click="submitCustom"
             />
           </div>

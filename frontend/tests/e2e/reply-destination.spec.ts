@@ -236,3 +236,41 @@ test('a typed date the field rejects shows why, and cannot be planned', async ({
   await expect(panel.getByText(/Vul een datum in/)).toHaveCount(0);
   await expect(plan).toBeEnabled();
 });
+
+test('a time already past today shows why, also when today is picked second', async ({ page }) => {
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'past-time');
+  await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
+  await page.keyboard.type('later');
+  await dialog.getByRole('button', { name: 'Bestemming en planning' }).click();
+  const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
+  await panel.getByRole('button', { name: 'Zelf kiezen…' }).click();
+
+  const timeField = panel.locator('nldd-time-field');
+  const timeInput = timeField.locator('input').first();
+  const dateInput = panel.locator('nldd-date-field').locator('input').first();
+  const plan = panel.getByRole('button', { name: /^Klaarzetten/ });
+  const ddmmyyyy = (d: Date) =>
+    [d.getDate(), d.getMonth() + 1].map((n) => String(n).padStart(2, '0')).join('-') +
+    `-${d.getFullYear()}`;
+  const today = new Date();
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+
+  // 00:00 today is always behind us; the default date is tomorrow.
+  await timeInput.fill('00:00');
+  await timeInput.press('Tab');
+  await expect(plan).toBeEnabled();
+
+  await dateInput.fill(ddmmyyyy(today));
+  await dateInput.press('Tab');
+  await expect(timeField).toHaveAttribute('invalid', '');
+  await expect(timeInput).toHaveAttribute('aria-invalid', 'true');
+  await expect(panel.getByText(/Vul een tijd in vanaf \d{2}:\d{2}/)).toBeVisible();
+  await expect(plan).toBeDisabled();
+
+  await dateInput.fill(ddmmyyyy(tomorrow));
+  await dateInput.press('Tab');
+  await expect(timeField).not.toHaveAttribute('invalid');
+  await expect(panel.getByText(/Vul een tijd in/)).toHaveCount(0);
+  await expect(plan).toBeEnabled();
+});

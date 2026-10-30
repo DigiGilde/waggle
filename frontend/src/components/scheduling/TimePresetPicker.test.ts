@@ -305,7 +305,7 @@ describe('TimePresetPicker', () => {
 
     const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
     // nldd-date-field emits a CustomEvent('change') carrying the ISO date in detail.
-    dateField.dispatchEvent(new CustomEvent('change', { detail: { value: '2026-12-31' }, bubbles: true }));
+    dateField.dispatchEvent(new CustomEvent('change', { detail: { value: '2099-12-31' }, bubbles: true }));
     await wrapper.vm.$nextTick();
 
     // Enter in either field must NOT schedule - submission is via the button only.
@@ -321,7 +321,7 @@ describe('TimePresetPicker', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.emitted('select')).toBeTruthy();
     // ISO van local 2026-12-31 12:30 - matcht op datum-deel.
-    expect(wrapper.emitted('select')![0][0] as string).toMatch(/^2026-12-31T/);
+    expect(wrapper.emitted('select')![0][0] as string).toMatch(/^2099-12-31T/);
 
     wrapper.unmount();
   });
@@ -367,14 +367,14 @@ describe('TimePresetPicker', () => {
     expect(wrapper.emitted('select')).toBeFalsy();
 
     // A valid date clears the error and lets the plan through.
-    commitField(dateField, '2026-12-31', '');
+    commitField(dateField, '2099-12-31', '');
     await flushPromises();
     expect(dateField.hasAttribute('invalid')).toBe(false);
     expect(dateField.hasAttribute('unmet')).toBe(false);
     expect(item.textContent?.trim()).toBe('');
     actionButton(/^Plannen/)!.click();
     await flushPromises();
-    expect(wrapper.emitted('select')![0][0] as string).toMatch(/^2026-12-31T/);
+    expect(wrapper.emitted('select')![0][0] as string).toMatch(/^2099-12-31T/);
 
     wrapper.unmount();
   });
@@ -399,6 +399,89 @@ describe('TimePresetPicker', () => {
     expect(fresh.hasAttribute('invalid')).toBe(false);
 
     wrapper.unmount();
+  });
+
+  describe('with a fixed clock at 30-10-2026 14:31:20', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date(2026, 9, 30, 14, 31, 20));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // The stub gets `disabled="false"` for false, so hasAttribute() is always true.
+    const planDisabled = () => actionButton(/^Plannen/)!.getAttribute('disabled') === 'true';
+    const timeItem = (field: HTMLElement) =>
+      field.parentElement!.querySelector('nldd-validation-item')!.textContent?.trim();
+
+    it('rejects a time already past today, also when today is picked after the time', async () => {
+      const wrapper = mount(TimePresetPicker, {
+        props: { presets, submitLabel: 'Plannen' },
+        attachTo: document.body,
+      });
+      await openCustom();
+      const timeField = document.querySelector('[role="dialog"] nldd-time-field') as HTMLElement;
+      const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
+
+      // Tomorrow 09:00 is fine.
+      commitField(timeField, '09:00', '');
+      await flushPromises();
+      expect(timeField.hasAttribute('invalid')).toBe(false);
+      expect(planDisabled()).toBe(false);
+
+      commitField(dateField, '2026-10-30', '');
+      await flushPromises();
+      expect(timeField.hasAttribute('invalid')).toBe(true);
+      expect(timeField.getAttribute('unmet')).toBe(
+        timeField.parentElement!.querySelector('nldd-validation-item')!.id,
+      );
+      // A minute ahead, rounded up: the backend refuses anything sooner.
+      expect(timeItem(timeField)).toBe('Vul een tijd in vanaf 14:33');
+      expect(planDisabled()).toBe(true);
+      actionButton(/^Plannen/)!.click();
+      await flushPromises();
+      expect(wrapper.emitted('select')).toBeFalsy();
+
+      commitField(dateField, '2026-10-31', '');
+      await flushPromises();
+      expect(timeField.hasAttribute('invalid')).toBe(false);
+      expect(timeItem(timeField)).toBe('');
+
+      commitField(dateField, '2026-10-30', '');
+      commitField(timeField, '14:33', '');
+      await flushPromises();
+      expect(timeField.hasAttribute('invalid')).toBe(false);
+      actionButton(/^Plannen/)!.click();
+      await flushPromises();
+      expect(wrapper.emitted('select')![0][0]).toBe(new Date(2026, 9, 30, 14, 33).toISOString());
+
+      wrapper.unmount();
+    });
+
+    it('checks the clock again on submit', async () => {
+      const wrapper = mount(TimePresetPicker, {
+        props: { presets, submitLabel: 'Plannen' },
+        attachTo: document.body,
+      });
+      await openCustom();
+      const timeField = document.querySelector('[role="dialog"] nldd-time-field') as HTMLElement;
+      const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
+      commitField(dateField, '2026-10-30', '');
+      commitField(timeField, '14:40', '');
+      await flushPromises();
+      expect(planDisabled()).toBe(false);
+
+      // The popover stayed open while 14:40 came within a minute.
+      vi.setSystemTime(new Date(2026, 9, 30, 14, 39, 30));
+      actionButton(/^Plannen/)!.click();
+      await flushPromises();
+      expect(wrapper.emitted('select')).toBeFalsy();
+      expect(timeItem(timeField)).toBe('Vul een tijd in vanaf 14:41');
+      expect(planDisabled()).toBe(true);
+
+      wrapper.unmount();
+    });
   });
 
   it('shows far-future hint in submit button label when date is >60 days ahead', async () => {
