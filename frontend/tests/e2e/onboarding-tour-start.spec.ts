@@ -184,4 +184,34 @@ test.describe('Onboarding-rondleiding', () => {
 
     await markSeen(page, ['hint.inbox-tour.v1']);
   });
+
+  test('wacht met de stap terwijl je een popover gebruikt', async ({ page }) => {
+    await login(page, { onboarding: true });
+    await seedTodoCard(page);
+    await unseeTourOnly(page);
+    await page.goto('/nog-te-doen');
+
+    const step = page.locator('nldd-just-in-time-education[active]');
+    await expect(step).toContainText('Secties', { timeout: 15_000 });
+
+    const card = page.locator('[data-card-id]').filter({ hasText: 'tour seed' }).first();
+    await card.hover();
+    const box = await card.getByRole('button', { name: 'Bubble up' }).boundingBox();
+    if (!box) throw new Error('no bubble-up button on the seeded card');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    const picker = page.locator('[role="dialog"][aria-modal="true"]');
+    await expect(picker).toBeVisible();
+
+    // That click lands beside the step. Putting it straight back lifted it over the
+    // popover and pulled focus out of it.
+    await page.waitForTimeout(500);
+    await expect(step).toHaveCount(0);
+    expect(await picker.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+
+    await page.keyboard.press('Escape');
+    await expect(picker).toHaveCount(0);
+    await expect(step).toContainText('Secties');
+
+    await markSeen(page, ['hint.inbox-tour.v1']);
+  });
 });

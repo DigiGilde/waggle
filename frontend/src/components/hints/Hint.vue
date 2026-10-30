@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 type Placement = 'auto' | 'top' | 'bottom' | 'left' | 'right';
 
@@ -17,7 +17,81 @@ const props = withDefaults(
 
 const emit = defineEmits<{ close: [reason: string] }>();
 
-const host = ref<HTMLElement | null>(null);
+const host = ref<(HTMLElement & { updateComplete?: Promise<unknown> }) | null>(null);
+
+// After an 'ignored' close the tours put the step straight back. NLDD's re-open
+// lands above whatever that click opened and takes focus, so a re-shown step waits
+// until the user is done elsewhere and leaves focus and scroll alone.
+let reshowing = false;
+let quietReveal = false;
+const held = ref(false);
+const shown = computed(() => props.active && !held.value);
+
+const OVERLAY = '[aria-modal="true"], :popover-open:not(#nldd-notifications-area)';
+const TEXT_ENTRY =
+  'textarea, select, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"])';
+const RECHECK = ['focusin', 'focusout', 'pointerup', 'keyup'] as const;
+
+function deepActiveElement(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+function busyElsewhere(): boolean {
+  if (document.querySelector(OVERLAY)) return true;
+  const el = deepActiveElement();
+  return el instanceof HTMLElement && (el.isContentEditable || el.matches(TEXT_ENTRY));
+}
+
+let recheckTimer: ReturnType<typeof setTimeout> | undefined;
+
+// A timeout, not a microtask: the click that opens a popover has to land first.
+function scheduleRecheck() {
+  clearTimeout(recheckTimer);
+  recheckTimer = setTimeout(() => {
+    if (!busyElsewhere()) void release();
+  }, 0);
+}
+
+function hold() {
+  held.value = true;
+  for (const type of RECHECK) document.addEventListener(type, scheduleRecheck, true);
+  scheduleRecheck();
+}
+
+function stopHolding() {
+  clearTimeout(recheckTimer);
+  for (const type of RECHECK) document.removeEventListener(type, scheduleRecheck, true);
+  held.value = false;
+}
+
+async function release() {
+  if (!held.value) return;
+  const focused = deepActiveElement();
+  const { scrollX, scrollY } = window;
+  quietReveal = true;
+  stopHolding();
+  await nextTick();
+  await host.value?.updateComplete;
+  if (host.value?.shadowRoot?.activeElement && focused instanceof HTMLElement && focused !== document.body) {
+    focused.focus({ preventScroll: true });
+  }
+  window.scrollTo(scrollX, scrollY);
+}
+
+watch(
+  () => props.active,
+  (active) => {
+    if (!active) return stopHolding();
+    if (reshowing) {
+      reshowing = false;
+      hold();
+    }
+  },
+);
+
+onBeforeUnmount(stopHolding);
 
 // NLDD exposes no ::part, so a \n in text/supporting-text only breaks if we style
 // inside its shadow root. Scope it to the paragraphs: white-space on the host
@@ -96,7 +170,7 @@ function reveal(callout: Element) {
 
 // NLDD reveals the callout 200ms after activation, so wait that out before measuring.
 watch(
-  () => props.active,
+  shown,
   (active) => {
     if (!active) {
       flipped.value = false;
@@ -104,6 +178,10 @@ watch(
       return;
     }
     styleCallout();
+    if (quietReveal) {
+      quietReveal = false;
+      return;
+    }
     setTimeout(() => {
       styleCallout();
       const callout = host.value?.shadowRoot?.querySelector('[role="dialog"], [role="region"]');
@@ -131,6 +209,7 @@ function onClose(e: Event) {
   // one click produced dozens of these and a tour consumer counted every one.
   if (!props.active) return;
   const reason = (e as CustomEvent<{ reason?: string }>).detail?.reason ?? 'dismissed';
+  reshowing = reason === 'ignored';
   emit('close', reason);
 }
 
@@ -144,7 +223,7 @@ function onClick(e: MouseEvent) {
 <template>
   <nldd-just-in-time-education
     ref="host"
-    :active="active"
+    :active="shown"
     :text="text"
     :supporting-text="supportingText"
     :placement="placement"

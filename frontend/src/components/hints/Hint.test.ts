@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 
 import Hint from './Hint.vue';
 
@@ -87,5 +87,92 @@ describe('Hint', () => {
     expect(slotClick.cancelBubble).toBe(false);
 
     wrapper.unmount();
+  });
+
+  // NLDD closes the callout on a click or key press beside it and the tours put the
+  // step straight back. Re-opening lifts it above whatever that click opened and
+  // pulls focus into it, so typing in a composer went nowhere.
+  describe('a step put back after a click beside it', () => {
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    afterEach(() => {
+      document.body.innerHTML = '';
+    });
+
+    async function ignoredAndPutBack() {
+      const wrapper = mount(Hint, {
+        props: { active: true, text: 'Titel' },
+        slots: { default: '<button>Knop</button>' },
+        attachTo: document.body,
+      });
+      const host = () => wrapper.find('nldd-just-in-time-education');
+      host().element.dispatchEvent(
+        new CustomEvent('nldd-close', { detail: { reason: 'ignored' }, bubbles: true }),
+      );
+      await wrapper.setProps({ active: false });
+      await wrapper.setProps({ active: true });
+      return { wrapper, host };
+    }
+
+    it('waits while a text field elsewhere has focus', async () => {
+      const field = document.createElement('textarea');
+      document.body.append(field);
+      field.focus();
+
+      const { wrapper, host } = await ignoredAndPutBack();
+      await tick();
+      expect(host().attributes('active')).toBe('false');
+
+      field.blur();
+      await tick();
+      await wrapper.vm.$nextTick();
+      expect(host().attributes('active')).toBe('true');
+      wrapper.unmount();
+    });
+
+    it('waits while an overlay is open', async () => {
+      const overlay = document.createElement('div');
+      overlay.setAttribute('aria-modal', 'true');
+      document.body.append(overlay);
+
+      const { wrapper, host } = await ignoredAndPutBack();
+      await tick();
+      expect(host().attributes('active')).toBe('false');
+
+      overlay.remove();
+      document.dispatchEvent(new Event('pointerup'));
+      await tick();
+      await wrapper.vm.$nextTick();
+      expect(host().attributes('active')).toBe('true');
+      wrapper.unmount();
+    });
+
+    it('comes straight back when nothing else is going on', async () => {
+      const { wrapper, host } = await ignoredAndPutBack();
+      await tick();
+      await wrapper.vm.$nextTick();
+      expect(host().attributes('active')).toBe('true');
+      wrapper.unmount();
+    });
+
+    it('does not hold back a step the user moved on to', async () => {
+      const field = document.createElement('textarea');
+      document.body.append(field);
+      field.focus();
+
+      const wrapper = mount(Hint, {
+        props: { active: true, text: 'Titel' },
+        slots: { default: '<button>Knop</button>' },
+        attachTo: document.body,
+      });
+      const host = wrapper.find('nldd-just-in-time-education');
+      host.element.dispatchEvent(
+        new CustomEvent('nldd-close', { detail: { reason: 'dismissed' }, bubbles: true }),
+      );
+      await wrapper.setProps({ active: false });
+      await wrapper.setProps({ active: true });
+      expect(host.attributes('active')).toBe('true');
+      wrapper.unmount();
+    });
   });
 });
