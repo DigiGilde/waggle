@@ -274,6 +274,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
           label="Exportbestand"
         >
           <nldd-file-field
+            variant="area"
             accept=".json,application/json"
             :disabled="pending || undefined"
             :invalid="!!fileError || undefined"

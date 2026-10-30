@@ -59,6 +59,7 @@ describe('ImportPanel', () => {
     const wrapper = mountPanel( { props: { mode: 'settings' } });
     const field = wrapper.find('nldd-file-field');
     expect(field.attributes('accept')).toBe('.json,application/json');
+    expect(field.attributes('variant')).toBe('area');
     expect(field.attributes('multiple')).toBeUndefined();
     // nldd-form-field hands its label to the inner input as its accessible name;
     // e2e specs locate the input via getByLabel('Exportbestand', { exact: true }).
