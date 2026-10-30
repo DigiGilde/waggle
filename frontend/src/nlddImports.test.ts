@@ -34,6 +34,8 @@ const NLDD_IMPORT = /['"]@nldd\/design-system(\/[a-z0-9/-]+)?['"]/g;
 // Most components register through Lit's `customElement('nldd-x')` decorator,
 // a few through a plain `customElements.define('nldd-x', …)`.
 const TAG_DEFINITION = /\bcustomElement(?:s\.define)?\(\s*['"](nldd-[a-z0-9-]+)['"]/g;
+/** `export { NLDDMenuItem } from './menu-item.js'`: since 0.13.2 a child tag lives in its own file. */
+const RE_EXPORT = /^export\s*\{[^}]*\}\s*from\s*['"](\.\/[a-z0-9.-]+\.js)['"]/gm;
 
 function filesUnder(dir: string, keep: (file: string) => boolean): string[] {
   const out: string[] = [];
@@ -83,17 +85,23 @@ function exportTarget(subpath: string): string | undefined {
 }
 
 /**
- * Tags the subpath's own module registers. Deliberately not transitive: a
- * component module also pulls in the ones it renders internally (`./icon-button`
- * brings `nldd-icon` and `nldd-tooltip`), and leaning on that would let a tag we
- * render ourselves stop being registered the day NLDD reshuffles an internal
- * import. Import the module that owns the tag.
+ * Tags the subpath's own module registers, plus the modules it re-exports.
+ * Deliberately not transitive over plain imports: a component module also pulls
+ * in the ones it renders internally (`./icon-button` brings `nldd-icon` and
+ * `nldd-tooltip`), and leaning on that would let a tag we render ourselves stop
+ * being registered the day NLDD reshuffles an internal import. A re-export is
+ * the subpath's public API, so it counts. Import the module that owns the tag.
  */
 export function tagsFromSubpath(subpath: string): string[] {
   const target = exportTarget(subpath);
   if (!target) return [];
-  const source = readFileSync(target, 'utf8');
-  return [...new Set([...source.matchAll(TAG_DEFINITION)].map((m) => m[1]))].sort();
+  return [...new Set(tagsDefinedIn(target))].sort();
+}
+
+function tagsDefinedIn(file: string): string[] {
+  const source = readFileSync(file, 'utf8');
+  const reExported = [...source.matchAll(RE_EXPORT)].flatMap((m) => tagsDefinedIn(join(dirname(file), m[1])));
+  return [...[...source.matchAll(TAG_DEFINITION)].map((m) => m[1]), ...reExported];
 }
 
 describe('NLDD a-la-carte imports', () => {
@@ -101,7 +109,11 @@ describe('NLDD a-la-carte imports', () => {
   const mainSubpaths = nlddImportsIn(MAIN);
   // Registration may also live next to the component that needs it - the
   // markdown editor subclasses NLDDTextEditor and imports ./text-editor itself.
-  const allSubpaths = new Set(filesUnder(SRC, (f) => /\.(ts|vue)$/.test(f)).flatMap(nlddImportsIn));
+  // Tests are excluded: they register nothing in the app, and this file names
+  // '@nldd/design-system/menu' in its own docs.
+  const allSubpaths = new Set(
+    filesUnder(SRC, (f) => /\.(ts|vue)$/.test(f) && !f.endsWith('.test.ts')).flatMap(nlddImportsIn),
+  );
   const provided = new Set([...allSubpaths].flatMap(tagsFromSubpath));
 
   it('reads both sides', () => {
@@ -118,8 +130,9 @@ describe('NLDD a-la-carte imports', () => {
   });
 
   it('resolves a subpath to every tag its module defines', () => {
-    // There is no ./menu-item: one module, four tags. If this stops holding,
-    // the checks below are measuring something else.
+    // There is no ./menu-item: one subpath, four tags, three of them in
+    // re-exported files. If this stops holding, the checks below are measuring
+    // something else.
     expect(tagsFromSubpath('menu')).toEqual([
       'nldd-menu',
       'nldd-menu-divider',

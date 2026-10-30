@@ -71,7 +71,7 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "@nldd/design-system ships feature-carrying 0.8.x releases that fall inside the caret range, so the default replace strategy never bumps them (the lockfile stays on whatever version it once resolved). Give it its own lane with rangeStrategy=bump so every release shows up as its own PR and the changelog can be reviewed per release.",
+      "description": "@nldd/design-system ships features and visual changes in patch releases, and a bump needs eyes, not only green CI. It is pinned exactly in package.json, because inside a caret range lock file maintenance would move it past this lane. Its own lane so every release shows up as its own PR and the changelog can be reviewed per release.",
       "matchPackageNames": ["@nldd/design-system"],
       "rangeStrategy": "bump",
       "groupName": "nldd-design-system",
