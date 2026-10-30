@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter, type Router } from 'vue-router';
 
 import {
+  deployedBuild,
   entryScriptOf,
   installStaleBundleRecovery,
   isChunkLoadError,
-  isNewerBuildDeployed,
+  OFFLINE_NOTIFICATION_ID,
   reloadOnce,
   type RecoveryDeps,
 } from './staleBundle';
@@ -35,6 +36,8 @@ function makeDeps(overrides: Partial<RecoveryDeps> = {}) {
     assign: vi.fn<(url: string) => void>(),
     runningEntry: () => '/assets/index-old.js',
     fetchIndex: vi.fn(async () => '<script type="module" crossorigin src="/assets/index-new.js"></script>'),
+    isOnline: () => true,
+    notifier: { add: vi.fn(), remove: vi.fn() },
     ...overrides,
   };
   return { deps, advance: (ms: number) => (clock += ms) };
@@ -84,7 +87,7 @@ describe('reloadOnce', () => {
   });
 });
 
-describe('entryScriptOf / isNewerBuildDeployed', () => {
+describe('entryScriptOf / deployedBuild', () => {
   const built = '<head><script type="module" crossorigin src="/assets/index-abc.js"></script></head>';
 
   it('reads the entry bundle from a built index.html', () => {
@@ -93,17 +96,23 @@ describe('entryScriptOf / isNewerBuildDeployed', () => {
   });
 
   it('reports a newer build only when the entry changed', async () => {
-    expect(await isNewerBuildDeployed('/assets/index-old.js', async () => built)).toBe(true);
-    expect(await isNewerBuildDeployed('/assets/index-abc.js', async () => built)).toBe(false);
-    expect(await isNewerBuildDeployed(null, async () => built)).toBe(false);
+    expect(await deployedBuild('/assets/index-old.js', async () => built)).toBe('newer');
+    expect(await deployedBuild('/assets/index-abc.js', async () => built)).toBe('current');
+    expect(await deployedBuild(null, async () => built)).toBe('current');
   });
 
-  it('treats a failed or unparseable fetch as nothing new', async () => {
+  it('treats a failed or unparseable fetch as unreachable', async () => {
     const offline = async () => {
       throw new TypeError('Load failed');
     };
-    expect(await isNewerBuildDeployed('/assets/index-old.js', offline)).toBe(false);
-    expect(await isNewerBuildDeployed('/assets/index-old.js', async () => 'bad gateway')).toBe(false);
+    expect(await deployedBuild('/assets/index-old.js', offline)).toBe('unreachable');
+    expect(await deployedBuild('/assets/index-old.js', async () => 'bad gateway')).toBe('unreachable');
+  });
+
+  it('does not fetch when the browser knows it is offline', async () => {
+    const fetchIndex = vi.fn(async () => built);
+    expect(await deployedBuild('/assets/index-old.js', fetchIndex, () => false)).toBe('unreachable');
+    expect(fetchIndex).not.toHaveBeenCalled();
   });
 });
 
@@ -126,47 +135,148 @@ describe('installStaleBundleRecovery', () => {
     return router;
   }
 
+  const missingChunk = () => Promise.reject(new TypeError('Importing a module script failed.'));
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** Vite's preload helper: announce the failure, rethrow unless a listener prevents it. */
+  function failingPreload(seen: Event[]) {
+    return async () => {
+      const event = new Event('vite:preloadError', { cancelable: true });
+      seen.push(event);
+      window.dispatchEvent(event);
+      if (!event.defaultPrevented) throw new TypeError('Unable to preload CSS for /assets/Settings-abc.css');
+      return Stub;
+    };
+  }
+
   it('reloads to the intended route when its chunk is gone', async () => {
     const { deps } = makeDeps();
-    makeRouter(() =>
-      Promise.reject(new TypeError('Importing a module script failed.')),
-    );
+    makeRouter(missingChunk);
     installStaleBundleRecovery(router, deps);
     await router.push('/');
 
     await router.push('/instellingen').catch(() => {});
+    await settle();
 
     expect(deps.assign).toHaveBeenCalledWith('/instellingen');
   });
 
-  it('reloads to the pending route on vite:preloadError and cancels the throw', async () => {
+  it('reloads to the pending route when a preload fails during navigation', async () => {
     const { deps } = makeDeps();
-    let event: Event | undefined;
-    makeRouter(async () => {
-      event = new Event('vite:preloadError', { cancelable: true });
-      window.dispatchEvent(event);
-      return Stub;
-    });
+    const events: Event[] = [];
+    makeRouter(failingPreload(events));
     installStaleBundleRecovery(router, deps);
     await router.push('/');
 
-    await router.push('/instellingen?tab=account');
+    await router.push('/instellingen?tab=account').catch(() => {});
+    await settle();
 
     expect(deps.assign).toHaveBeenCalledWith('/instellingen?tab=account');
-    expect(event?.defaultPrevented).toBe(true);
+    expect(events[0]?.defaultPrevented).toBe(false);
+  });
+
+  it('stays on the current page and says why when the server cannot be reached', async () => {
+    const { deps } = makeDeps({
+      fetchIndex: vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    });
+    makeRouter(missingChunk);
+    installStaleBundleRecovery(router, deps);
+    await router.push('/');
+
+    await router.push('/instellingen').catch(() => {});
+    await settle();
+
+    expect(deps.assign).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.fullPath).toBe('/');
+    expect(deps.notifier.add).toHaveBeenCalledWith(
+      expect.objectContaining({ id: OFFLINE_NOTIFICATION_ID, sticky: true }),
+    );
+
+    deps.notifier.remove.mockClear();
+    window.dispatchEvent(new Event('online'));
+    expect(deps.notifier.remove).toHaveBeenCalledWith(OFFLINE_NOTIFICATION_ID);
+  });
+
+  it('does not fetch or reload when the browser reports it is offline', async () => {
+    const { deps } = makeDeps({ isOnline: () => false });
+    makeRouter(missingChunk);
+    installStaleBundleRecovery(router, deps);
+    await router.push('/');
+
+    await router.push('/instellingen').catch(() => {});
+    await settle();
+
+    expect(deps.fetchIndex).not.toHaveBeenCalled();
+    expect(deps.assign).not.toHaveBeenCalled();
+  });
+
+  it('opens the page on the next click once back online', async () => {
+    const { deps } = makeDeps();
+    let online = false;
+    makeRouter(() => (online ? Promise.resolve(Stub) : missingChunk()));
+    installStaleBundleRecovery(router, { ...deps, isOnline: () => online });
+    await router.push('/');
+    await router.push('/instellingen').catch(() => {});
+    await settle();
+
+    // No `online` event: behind a captive portal the browser never sends one.
+    deps.notifier.remove.mockClear();
+    online = true;
+    await router.push('/instellingen');
+
+    expect(router.currentRoute.value.fullPath).toBe('/instellingen');
+    expect(deps.assign).not.toHaveBeenCalled();
+    expect(deps.notifier.remove).toHaveBeenCalledWith(OFFLINE_NOTIFICATION_ID);
+  });
+
+  it('does not reload a build that is current, but says the page failed', async () => {
+    const { deps } = makeDeps({
+      fetchIndex: vi.fn(async () => '<script type="module" src="/assets/index-old.js"></script>'),
+    });
+    makeRouter(missingChunk);
+    installStaleBundleRecovery(router, deps);
+    await router.push('/');
+
+    await router.push('/instellingen').catch(() => {});
+    await settle();
+
+    expect(deps.assign).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.fullPath).toBe('/');
+    expect(deps.notifier.add).toHaveBeenCalledWith(expect.objectContaining({ variant: 'critical' }));
+  });
+
+  it('reloads a current build when the chunk first failed offline', async () => {
+    const { deps } = makeDeps({
+      fetchIndex: vi.fn(async () => '<script type="module" src="/assets/index-old.js"></script>'),
+    });
+    let online = false;
+    makeRouter(missingChunk);
+    installStaleBundleRecovery(router, { ...deps, isOnline: () => online });
+    await router.push('/');
+    await router.push('/instellingen').catch(() => {});
+    await settle();
+    expect(deps.assign).not.toHaveBeenCalled();
+
+    online = true;
+    await router.push('/instellingen').catch(() => {});
+    await settle();
+
+    expect(deps.assign).toHaveBeenCalledWith('/instellingen');
   });
 
   it('does not reuse the target of a failed navigation for a later preload error', async () => {
     const { deps, advance } = makeDeps();
-    makeRouter(() =>
-      Promise.reject(new TypeError('Importing a module script failed.')),
-    );
+    makeRouter(missingChunk);
     installStaleBundleRecovery(router, deps);
     await router.push('/');
     await router.push('/instellingen').catch(() => {});
+    await settle();
 
     advance(60_000);
     window.dispatchEvent(new Event('vite:preloadError', { cancelable: true }));
+    await settle();
 
     expect(deps.assign).toHaveBeenLastCalledWith('/');
   });
@@ -201,6 +311,21 @@ describe('installStaleBundleRecovery', () => {
     await router.push('/leeslijst');
     expect(deps.assign).toHaveBeenCalledWith('/leeslijst');
     expect(router.currentRoute.value.fullPath).toBe('/');
+  });
+
+  it('reloads on a preload error at once, and cancels the throw, when a newer build is known', async () => {
+    const { deps, advance } = makeDeps();
+    makeRouter(async () => Stub);
+    installStaleBundleRecovery(router, deps);
+    await router.push('/');
+    advance(10 * 60_000);
+    await returnToForeground();
+
+    const event = new Event('vite:preloadError', { cancelable: true });
+    window.dispatchEvent(event);
+
+    expect(deps.assign).toHaveBeenCalledWith('/');
+    expect(event.defaultPrevented).toBe(true);
   });
 
   it('does not check again within a few minutes, nor reload when the build is current', async () => {
