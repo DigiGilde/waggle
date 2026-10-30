@@ -133,15 +133,15 @@ async function axeViolations(page: Page): Promise<string[]> {
   });
 }
 
-test('every route is clean on axe-core\'s full ruleset', async ({ page }) => {
-  await login(page);
-  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+for (const route of ROUTES) {
+  test(`route ${route} is clean on axe-core's full ruleset`, async ({ page }) => {
+    await login(page);
+    await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
 
-  for (const route of ROUTES) {
     await page.goto(route);
-    expect(await axeViolations(page), `route ${route}`).toEqual([]);
-  }
-});
+    expect(await axeViolations(page)).toEqual([]);
+  });
+}
 
 test('/notities with done and read cards is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);
