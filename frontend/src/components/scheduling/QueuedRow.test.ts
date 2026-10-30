@@ -95,11 +95,12 @@ function iconBtn(label: string): string {
   return `nldd-icon-button[accessible-label^="${label}"]`;
 }
 
-// Retry and restore are plain buttons with a visible label. Their hint lives on a
-// wrapping nldd-tooltip, so matching the label keeps these assertions about the
-// action rather than about the hint copy.
+// The labelled actions are nldd-buttons whose label is their `text` attribute.
+// Their hint lives on a wrapping nldd-tooltip, so matching the label keeps these
+// assertions about the action rather than about the hint copy.
 function labelledBtn(wrapper: VueWrapper, label: string) {
-  return wrapper.findAll('button').find((b) => b.text().trim() === label);
+  const btn = wrapper.find(`nldd-button[text="${label}"]`);
+  return btn.exists() ? btn : undefined;
 }
 
 describe('QueuedRow state tag (stateTag prop)', () => {

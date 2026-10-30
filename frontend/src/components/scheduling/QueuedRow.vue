@@ -26,6 +26,7 @@ import {
   channelTargetLabel,
   channelTargetParts,
 } from '../../lib/channelLabel';
+import { ACTION_ICON } from '../../lib/cardIcons';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
@@ -272,50 +273,42 @@ function onCardClick(e: MouseEvent) {
           v-if="canRetry"
           text="Zet het bericht terug als concept om het te lezen of aan te passen"
         >
-          <button
-            type="button"
-            :class="$style.btn"
-            :disabled="opening"
+          <nldd-button
+            size="sm"
+            appearance="neutral-transparent"
+            width="full"
+            :start-icon="ACTION_ICON.edit"
+            text="Openen"
+            :disabled="opening || undefined"
             @click="emit('open')"
-          >
-            <nldd-icon
-              icon="pencil"
-              size="16"
-            />
-            <span :class="$style.btnLabel">Openen</span>
-          </button>
+          />
         </nldd-tooltip>
         <nldd-tooltip
           v-if="canRetry"
           text="Verstuur het bericht ongewijzigd opnieuw"
         >
-          <button
-            type="button"
-            :class="$style.btn"
+          <nldd-button
+            size="sm"
+            appearance="neutral-transparent"
+            width="full"
+            :start-icon="ACTION_ICON.resend"
+            text="Opnieuw verzenden"
             @click="emit('resend')"
-          >
-            <nldd-icon
-              icon="arrow-clockwise"
-              size="16"
-            />
-            <span :class="$style.btnLabel">Opnieuw verzenden</span>
-          </button>
+          />
         </nldd-tooltip>
         <nldd-tooltip
           v-if="canRetry"
           text="Haal het bericht weg zonder het te versturen"
         >
-          <button
-            type="button"
-            :class="[$style.btn, $style.danger]"
+          <nldd-button
+            :class="$style.danger"
+            size="sm"
+            appearance="neutral-transparent"
+            width="full"
+            :start-icon="ACTION_ICON.delete"
+            text="Verwijderen"
             @click="emit('dismiss')"
-          >
-            <nldd-icon
-              icon="trash"
-              size="16"
-            />
-            <span :class="$style.btnLabel">Verwijderen</span>
-          </button>
+          />
         </nldd-tooltip>
       </div>
     </div>
@@ -478,44 +471,11 @@ function onCardClick(e: MouseEvent) {
   align-items: stretch;
 }
 
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 8px;
-  border: 0;
-  background: transparent;
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-secondary-color);
-  font-family: inherit;
-}
-
-.btnLabel {
-  font-weight: var(--primitives-font-weight-body-medium);
-}
-
-.btn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-content-color);
-}
-
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 /* A document rule cannot reach the shadow root, so the red-on-hover comes from
    the component's own token instead. Resting stays neutral: critical-transparent
    would paint the trash red at rest, which it never was. */
 .danger:hover {
   --semantics-buttons-neutral-transparent-is-hovered-content-color: var(--semantics-content-critical-color);
-}
-
-.btn.danger:hover:not(:disabled) {
-  color: var(--semantics-content-critical-color);
 }
 
 .muted {
