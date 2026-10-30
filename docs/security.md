@@ -453,6 +453,15 @@ notes and no unsent drafts. The trade: SQL cannot filter on these columns,
 so the note filter and the retention sweep's note check run in Python after
 load - which they already did.
 
+Every draft and scheduled message is such an `outgoing_posts` row, a reply
+typed in the Postvak included: it is saved as you type and survives logout on
+purpose, so an unsent reply can be picked up again from "Concepten". It goes
+when it is sent or discarded, or with its card, Mattermost account or user
+(cascade);
+retention never removes a draft by age. Only the text is encrypted: where it
+goes stays readable in SQL, namely the channel, team and DM display names and
+the Mattermost ids (`channel_id`, `root_id`, `dm_user_id`).
+
 Source: `backend/waggle/models/base.py` (`EncryptedJSON`/`EncryptedText`) +
 the model columns in `models/card.py` and `models/outgoing_post.py`.
 
@@ -508,8 +517,8 @@ lines outlive it at the edge. Three rules keep those surfaces small:
   segment and nothing else, and showing the real name there weighs heavier
   than keeping filenames out of the edge log.
 - **Logout and session expiry sweep the browser's own traces**: the TanStack
-  query cache, the mention cache, reply drafts in localStorage, per-card
-  visibility keys and the recent-mention/emoji lists. Theme and layout
+  query cache, the mention cache, the local copy of a card reply's draft,
+  per-card visibility keys and the recent-mention/emoji lists. Theme and layout
   preferences stay (theme rehydrates from the settings table). The logout
   response additionally sends `Clear-Site-Data: "cache", "storage"`, which
   purges the origin's HTTP disk cache and DOM storage in Chromium and
@@ -525,8 +534,8 @@ every request line without a raw address in our own logs.
 
 **Shared workstations are in scope.** The concrete scenario: a flexplek
 machine with one browser profile. Without these rules, a colleague opening
-the browser after you could read your unsent reply drafts in localStorage,
-and the disk cache would serve them your attachment bytes for a day without
+the browser after you could read the local copies of your unsent card
+replies, and the disk cache would serve them your attachment bytes for a day without
 any request reaching the server (the cache is keyed on the URL alone). The
 no-store defaults, the one-hour image ceiling and the logout sweep bound that
 exposure; on a machine left without logging out, what remains is bounded by
