@@ -510,9 +510,10 @@ so the volume carries nothing but those attachments.
 - **Encryption and privacy**: attachment content is encrypted at the app level
   (Fernet, its own HKDF domain `waggle-parkedfile-v1`), so a volume snapshot or
   backup does not give the content away. Encrypt the volume itself as defence in
-  depth. Attachments may contain personal data (possibly special categories):
-  record this processing and its retention period in the processing register /
-  the DPIA.
+  depth. Attachments, notes and the text of drafts and scheduled messages may
+  contain personal data (possibly special categories): record the processing in
+  the processing register / the DPIA. [`privacy.md`](privacy.md) lists what
+  Waggle stores, for how long, and what the operator still has to fill in.
 - **Retention**: the user chooses per category whether and when Waggle cleans
   up: never, or after 30, 90, 180 or 365 days. New accounts default to 90 days;
   accounts predating this change are off until the user switches it on
@@ -596,8 +597,8 @@ One list, run before the first production deploy.
       writable by uid 10001 - verified with a test upload or job pod, not just a
       healthy pod.
 - [ ] Volume encrypted at rest (defence in depth alongside the app-level
-      encryption), and the attachment processing + retention period recorded in
-      the processing register / DPIA.
+      encryption), and the processing described in `docs/privacy.md` recorded
+      in the processing register / DPIA.
 
 **Accessibility**
 

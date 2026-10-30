@@ -226,7 +226,9 @@ Requires `WAGGLE_SECRET_KEY` in `.env` or the environment.
 
 For the ZAD deployment (`waggle.rijksapp.nl`), see
 [`docs/deployment.md`](docs/deployment.md). Platform findings and open questions
-are in [`docs/zad-platform.md`](docs/zad-platform.md); decisions that are
+are in [`docs/zad-platform.md`](docs/zad-platform.md); what Waggle stores about
+whom, for a processing register or DPIA, is in
+[`docs/privacy.md`](docs/privacy.md); decisions that are
 expensive to reverse are recorded in [`docs/wdr/`](docs/wdr/README.md).
 
 ## Licence

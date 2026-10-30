@@ -3,7 +3,8 @@
 An overview of the security primitives and design choices in Waggle. Intended
 for reviewers (internal audit, NCSC, external consultancy) and for developers
 adding new security-relevant code. For production deploy steps and environment
-variables, see [`deployment.md`](deployment.md).
+variables, see [`deployment.md`](deployment.md); for what is stored about whom
+and for how long, [`privacy.md`](privacy.md).
 
 ## Threat model
 
