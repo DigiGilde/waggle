@@ -1425,3 +1425,63 @@ describe('CardRow keyboard action bridge - focus advance', () => {
     wrapper.unmount();
   });
 });
+
+describe('CardRow body clamp while hidden by a search', () => {
+  // happy-dom lays nothing out, so the body's height is whatever this says.
+  let bodyHeight = 0;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => bodyHeight);
+    const realStyle = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (el) => ({ ...realStyle(el), lineHeight: '20px' }) as CSSStyleDeclaration,
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('measures the clamp once a row mounted hidden is shown', async () => {
+    bodyHeight = 0;
+    const wrapper = mount(CardRow, {
+      props: {
+        card: makeCard(makeSourceData()),
+        config: readingListCardRowConfig,
+        content: makeLookup(),
+        onOpen: () => {},
+        hidden: true,
+      },
+    });
+    await wrapper.vm.$nextTick();
+
+    bodyHeight = 400;
+    await wrapper.setProps({ hidden: false });
+    await wrapper.vm.$nextTick();
+
+    expect((wrapper.find('.wg-prose-clamped').element as HTMLElement).style.maxHeight).toBe('240px');
+  });
+});

@@ -26,7 +26,8 @@ watch(
 );
 
 function close() {
-  if (props.value) props.onChange('');
+  // Unconditional: `value` may still trail a term the parent has not applied yet.
+  props.onChange('');
   overlay.close();
 }
 

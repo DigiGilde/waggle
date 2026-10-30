@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, ref, watch } from 'vue';
+import { computed, h, onUnmounted, ref, watch } from 'vue';
 
 import { usePatchCard } from '../../api/hooks';
 import type { CardContentLookup } from '../../api/cardContent';
@@ -61,7 +61,20 @@ const { open } = collapseState;
 // Search
 // ---------------------------------------------------------------------------
 
+// The field echoes every key at once; the list follows once typing pauses, so a
+// word costs one pass over a long list instead of one per letter. SearchRow gets
+// the applied term: binding `input` would re-render the whole list per key.
+const SEARCH_DEBOUNCE_MS = 150;
+const input = ref('');
 const query = ref('');
+let applyTimer: ReturnType<typeof setTimeout> | undefined;
+watch(input, (v) => {
+  clearTimeout(applyTimer);
+  if (!v) query.value = '';
+  else applyTimer = setTimeout(() => { query.value = v; }, SEARCH_DEBOUNCE_MS);
+});
+onUnmounted(() => clearTimeout(applyTimer));
+
 const preSearchSnapshot = ref<Record<string, boolean> | null>(null);
 
 // Snapshot/restore open state around search - todo only (searchExpand config).
@@ -81,12 +94,36 @@ watch(query, (q) => {
 // Section partitioning
 // ---------------------------------------------------------------------------
 
-const partitioned = computed(() => {
-  const filtered = query.value
-    ? props.cards.filter((c) => cardMatchesQuery(c, query.value, props.content.content(c.id)))
-    : props.cards;
-  return props.config.buildSections(filtered, Date.now());
+// Every card, matching or not: a search hides rows instead of unmounting them,
+// so clearing it does not remount a long list on the keystroke.
+const partitionedAll = computed(() => props.config.buildSections(props.cards, Date.now()));
+
+const hiddenIds = computed(() => {
+  const q = query.value;
+  const hidden = new Set<string>();
+  if (!q) return hidden;
+  for (const c of props.cards) {
+    if (!cardMatchesQuery(c, q, props.content.content(c.id))) hidden.add(c.id);
+  }
+  return hidden;
 });
+
+const partitioned = computed(() => {
+  const hidden = hiddenIds.value;
+  if (!hidden.size) return partitionedAll.value;
+  const visible: Record<string, Card[]> = {};
+  for (const [key, cards] of Object.entries(partitionedAll.value)) {
+    visible[key] = cards.filter((c) => !hidden.has(c.id));
+  }
+  return visible;
+});
+
+// A section the search itself opened collapses again when it is cleared, so
+// mounting its hidden rows would only add a mount and unmount per search.
+function sectionCardIds(def: CardSectionDef): string[] {
+  const openedBySearch = !!preSearchSnapshot.value && !preSearchSnapshot.value[def.key];
+  return def.pick(openedBySearch ? partitioned.value : partitionedAll.value).map((c) => c.id);
+}
 
 const cardSectionDefs = computed(() =>
   props.config.sections.filter((s): s is CardSectionDef => s.kind === 'cards'),
@@ -186,8 +223,9 @@ const handleReorder = useSectionReorder(patch);
 // ---------------------------------------------------------------------------
 
 function renderCard(sectionCards: Card[], hideStateTag = false) {
+  const byId = new Map(sectionCards.map((c) => [c.id, c]));
   return (id: string, posInSet: number, setSize: number) => {
-    const card = sectionCards.find((c) => c.id === id);
+    const card = byId.get(id);
     if (!card) return null;
     return h(CardRow, {
       card,
@@ -197,6 +235,7 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
       posInSet,
       setSize,
       hideStateTag,
+      hidden: hiddenIds.value.has(id),
       actionsHintActive: !!props.actionsHintActive && id === firstCardId.value,
       rowHintActive: !!props.rowHintActive && id === firstCardId.value,
       onActionsHintClose: (reason: string) => emit('actionsHintClose', reason),
@@ -210,7 +249,7 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
   <div :class="$style.view">
     <SearchRow
       :value="query"
-      :on-change="(v: string) => { query = v; }"
+      :on-change="(v: string) => { input = v; }"
       :placeholder="config.searchPlaceholder"
       :label="config.searchLabel"
     />
@@ -254,8 +293,9 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
                   :open="open[sectionDef.key]"
                   :on-toggle="() => collapseState.toggle(sectionDef.key)"
                   :sortable="sectionDef.sortable"
-                  :card-ids="sectionDef.pick(partitioned).map((c) => c.id)"
-                  :render-item="renderCard(sectionDef.pick(partitioned), sectionDef.labelNamesState)"
+                  :card-ids="sectionCardIds(sectionDef)"
+                  :hidden-ids="hiddenIds"
+                  :render-item="renderCard(sectionDef.pick(partitionedAll), sectionDef.labelNamesState)"
                   :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
                   :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
                   :hint-active="!!sectionHintActive && sectionDef.key === hintSectionKey"

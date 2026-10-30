@@ -23,6 +23,10 @@ export interface SortableSectionProps {
   sortable: boolean;
   /** Ordered list of card IDs - drives the sort order. */
   cardIds: string[];
+  /** Cards filtered out by a search: they stay mounted but hidden, so clearing
+   *  the search does not remount every row. Moves, positions and the empty
+   *  text only count the visible ones. */
+  hiddenIds?: ReadonlySet<string>;
   /** Renderer for a single card via renderItem prop (function-as-prop). */
   renderItem: (id: string, posInSet: number, setSize: number) => unknown;
   /** Fired after a successful drag-drop within this section. */
@@ -59,16 +63,32 @@ function sameOrder(a: string[], b: string[]): boolean {
   return true;
 }
 
+const visibleOrder = computed(() => {
+  const hidden = props.hiddenIds;
+  return hidden?.size ? order.value.filter((id) => !hidden.has(id)) : order.value;
+});
+
+const visiblePos = computed(() => new Map(visibleOrder.value.map((id, idx) => [id, idx + 1])));
+
+// A move only reorders the visible cards; hidden ones keep their slots.
+function withVisibleOrder(nextVisible: string[]): string[] {
+  const hidden = props.hiddenIds;
+  if (!hidden?.size) return nextVisible;
+  let i = 0;
+  return order.value.map((id) => (hidden.has(id) ? id : nextVisible[i++]));
+}
+
 const containerRef = ref<HTMLElement | null>(null);
 
 const dnd = useSectionDnd({
-  getOrder: () => order.value,
+  getOrder: () => visibleOrder.value,
   onReorder: (event) => {
     props.onReorder?.(event);
   },
-  onOrderChange: (newOrder) => {
-    order.value = newOrder;
-    lastWritten = [...newOrder];
+  onOrderChange: (newVisible) => {
+    const next = withVisibleOrder(newVisible);
+    order.value = next;
+    lastWritten = [...next];
   },
 });
 
@@ -101,7 +121,7 @@ function commitPendingMove(): void {
   if (!pendingCommit) return;
   const { activeId } = pendingCommit;
   pendingCommit = null;
-  const current = order.value;
+  const current = visibleOrder.value;
   const idx = current.indexOf(activeId);
   if (idx < 0) return;
   // Same neighbour convention as a pointer drop: sit AFTER the card above,
@@ -150,8 +170,8 @@ function handleKeyDown(e: KeyboardEvent): void {
 
   e.preventDefault();
   e.stopPropagation();
-  const pos = order.value.indexOf(id) + 1;
-  announce(`Verplaatst naar positie ${pos} van ${order.value.length}`);
+  const pos = visibleOrder.value.indexOf(id) + 1;
+  announce(`Verplaatst naar positie ${pos} van ${visibleOrder.value.length}`);
   scheduleCommit(id);
 
   void keepCardInViewAfterMove(id, focusedBeforeMove);
@@ -193,7 +213,7 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
     :class="$style.section"
     role="region"
     :aria-label="label"
-    :aria-describedby="order.length ? 'card-open-hint' : undefined"
+    :aria-describedby="visibleOrder.length ? 'card-open-hint' : undefined"
   >
     <div :class="$style.header">
       <Hint
@@ -240,14 +260,15 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
       @keydown="handleKeyDown"
     >
       <li
-        v-if="order.length === 0 && emptyText"
+        v-if="visibleOrder.length === 0 && emptyText"
         :class="$style.empty"
       >
         {{ emptyText }}
       </li>
       <li
-        v-for="(id, idx) in order"
+        v-for="id in order"
         :key="id"
+        :data-filtered="hiddenIds?.has(id) || undefined"
         :data-sortable-id="id"
         :data-card-id="id"
         :class="[
@@ -260,7 +281,7 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
           dnd.activeId.value === id ? $style.isDragging : '',
         ]"
       >
-        <ItemSlot :node="renderItem(id, idx + 1, order.length)" />
+        <ItemSlot :node="renderItem(id, visiblePos.get(id) ?? 0, visibleOrder.length)" />
       </li>
     </ul>
   </section>
@@ -323,6 +344,14 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
    the top. */
 .list > li {
   scroll-margin-block: var(--primitives-space-64) var(--primitives-space-16);
+}
+
+/* Not display: none - that tears down and rebuilds the layout tree of every
+   card a search hides or shows, which measured 5x slower on a long list. */
+.list > li[data-filtered] {
+  content-visibility: hidden;
+  visibility: hidden;
+  position: absolute;
 }
 
 /* No text-selection of cards under an active drag. */

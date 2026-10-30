@@ -1,6 +1,6 @@
 import { h, ref } from 'vue';
 import { mount } from '@vue/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CardListView from './CardListView.vue';
 import { nogTeDoenCardListConfig } from './cardListConfig';
@@ -27,7 +27,7 @@ vi.mock('../../composables/useSectionReorder', () => ({
 vi.mock('../sections/SortableSection.vue', () => ({
   default: {
     name: 'SortableSection',
-    props: ['sectionId', 'cardIds', 'renderItem', 'open', 'hintActive'],
+    props: ['sectionId', 'cardIds', 'hiddenIds', 'renderItem', 'open', 'hintActive'],
     setup(p: { cardIds: string[]; renderItem: (id: string, pos: number, size: number) => unknown; open: boolean }) {
       return () =>
         h(
@@ -60,7 +60,7 @@ vi.mock('../scheduling/ProblemsSection.vue', () => ({
 }));
 
 vi.mock('../topnav/SearchRow.vue', () => ({
-  default: { name: 'SearchRow', template: '<div />' },
+  default: { name: 'SearchRow', props: ['value', 'onChange', 'placeholder', 'label'], template: '<div />' },
 }));
 
 // Settled content lookup: this suite is about sectioning and hints, not about
@@ -196,5 +196,101 @@ describe('CardListView state tag', () => {
     const rows = wrapper.findAllComponents({ name: 'CardRow' });
     const hide = Object.fromEntries(rows.map((r) => [r.props('card').id, r.props('hideStateTag')]));
     expect(hide).toEqual({ open: false, done: true });
+  });
+});
+
+describe('CardListView search', () => {
+  beforeEach(() => {
+    resetSectionCollapseState();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function search(wrapper: ReturnType<typeof mount>, term: string) {
+    wrapper.findComponent({ name: 'SearchRow' }).props('onChange')(term);
+    await vi.advanceTimersByTimeAsync(150);
+  }
+
+  it('filters only once typing pauses, and clears at once', async () => {
+    const wrapper = mount(CardListView, {
+      props: {
+        cards: [makeCard({ id: 'hit', position: 200, notes: 'zoekwoord' }), makeCard({ id: 'miss', position: 100 })],
+        contextCards: [],
+        content: lookup,
+        config: nogTeDoenCardListConfig,
+      },
+    });
+    const hidden = () =>
+      [...wrapper.findAllComponents({ name: 'SortableSection' }).find((s) => s.props('sectionId') === 'doe-nu')!.props('hiddenIds')];
+    const onChange = wrapper.findComponent({ name: 'SearchRow' }).props('onChange');
+
+    onChange('zoek');
+    await vi.advanceTimersByTimeAsync(100);
+    onChange('zoekwoord');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(hidden()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(hidden()).toEqual(['miss']);
+
+    onChange('');
+    await wrapper.vm.$nextTick();
+    expect(hidden()).toEqual([]);
+
+    // Closing the field before a term lands must cancel it.
+    onChange('zoekwoord');
+    onChange('');
+    await vi.advanceTimersByTimeAsync(150);
+    expect(hidden()).toEqual([]);
+  });
+
+  it('hides non-matching cards instead of unmounting them', async () => {
+    const wrapper = mount(CardListView, {
+      props: {
+        cards: [
+          makeCard({ id: 'hit', position: 200, notes: 'zoekwoord' }),
+          makeCard({ id: 'miss', position: 100 }),
+        ],
+        contextCards: [],
+        content: lookup,
+        config: nogTeDoenCardListConfig,
+      },
+    });
+    const section = () =>
+      wrapper.findAllComponents({ name: 'SortableSection' }).find((s) => s.props('sectionId') === 'doe-nu')!;
+    const rowVm = (id: string) =>
+      wrapper.findAllComponents({ name: 'CardRow' }).find((r) => r.props('card').id === id)!.vm;
+    const missRow = rowVm('miss');
+    await search(wrapper, 'zoekwoord');
+    expect(section().props('cardIds')).toEqual(['hit', 'miss']);
+    expect([...section().props('hiddenIds')]).toEqual(['miss']);
+
+    await search(wrapper, '');
+    expect(section().props('hiddenIds').size).toBe(0);
+    expect(rowVm('miss')).toBe(missRow);
+  });
+
+  it('mounts only the matches in a section the search opened', async () => {
+    const backlog = { started_at: null, viewed_at: '2026-01-01T00:00:00Z' };
+    const wrapper = mount(CardListView, {
+      props: {
+        cards: [
+          makeCard({ id: 'hit', position: 200, notes: 'zoekwoord', ...backlog }),
+          makeCard({ id: 'miss', position: 100, ...backlog }),
+        ],
+        contextCards: [],
+        content: lookup,
+        config: nogTeDoenCardListConfig,
+      },
+    });
+    const section = () =>
+      wrapper.findAllComponents({ name: 'SortableSection' }).find((s) => s.props('sectionId') === 'backlog')!;
+    expect(section().props('open')).toBe(false);
+
+    await search(wrapper, 'zoekwoord');
+    expect(section().props('open')).toBe(true);
+    expect(section().props('cardIds')).toEqual(['hit']);
   });
 });

@@ -137,6 +137,79 @@ describe('SortableSection', () => {
     expect(wrapper.find('button').attributes('aria-expanded')).toBe('true');
   });
 
+  describe('hiddenIds', () => {
+    function mountHidden(hiddenIds: Set<string>, onReorder = vi.fn()) {
+      const renderItem = vi.fn((id: string) => h('div', { 'data-testid': `item-${id}` }, id));
+      const wrapper = mount(SortableSection, {
+        attachTo: document.body,
+        props: {
+          sectionId: 'test',
+          label: 'X',
+          count: 4 - hiddenIds.size,
+          open: true,
+          onToggle: () => {},
+          sortable: true,
+          cardIds: ['a', 'b', 'c', 'd'],
+          hiddenIds,
+          renderItem,
+          onReorder,
+          emptyText: 'niks gevonden',
+        },
+      });
+      const live = document.createElement('div');
+      live.id = 'waggle-live';
+      document.body.appendChild(live);
+      return { wrapper, renderItem, onReorder, live };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+      document.body.innerHTML = '';
+    });
+
+    // The CSS that hides a filtered row is a module class happy-dom does not
+    // apply, so read the marker it keys on.
+    const shown = (w: ReturnType<typeof mount>) =>
+      w.findAll('li[data-sortable-id]:not([data-filtered])').map((li) => li.attributes('data-sortable-id'));
+
+    it('keeps hidden cards mounted and numbers only the visible ones', () => {
+      const { wrapper, renderItem } = mountHidden(new Set(['b']));
+      expect(wrapper.findAll('li[data-sortable-id]')).toHaveLength(4);
+      expect(shown(wrapper)).toEqual(['a', 'c', 'd']);
+      const positions = Object.fromEntries(
+        renderItem.mock.calls.slice(-4).map(([id, pos, size]) => [id, [pos, size]]),
+      );
+      expect(positions).toMatchObject({ a: [1, 3], c: [2, 3], d: [3, 3] });
+    });
+
+    it('does not remount a row when the search is cleared', async () => {
+      const { wrapper } = mountHidden(new Set(['b', 'c']));
+      const before = wrapper.find('[data-sortable-id="a"]').element;
+      await wrapper.setProps({ hiddenIds: new Set() });
+      expect(shown(wrapper)).toEqual(['a', 'b', 'c', 'd']);
+      expect(wrapper.find('[data-sortable-id="a"]').element).toBe(before);
+    });
+
+    it('shows the empty text when every card is hidden', () => {
+      const { wrapper } = mountHidden(new Set(['a', 'b', 'c', 'd']));
+      expect(wrapper.text()).toContain('niks gevonden');
+      expect(wrapper.find('section').attributes('aria-describedby')).toBeUndefined();
+    });
+
+    it('moves past a hidden card and leaves it in its slot', async () => {
+      vi.useFakeTimers();
+      const { wrapper, onReorder, live } = mountHidden(new Set(['b']));
+      press(wrapper.find('[data-sortable-id="a"]').element, 'ArrowDown', true);
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.findAll('li[data-sortable-id]').map((li) => li.attributes('data-sortable-id')))
+        .toEqual(['c', 'b', 'a', 'd']);
+      vi.advanceTimersByTime(500);
+      expect(live.textContent).toBe('Verplaatst naar positie 2 van 3');
+      expect(onReorder).toHaveBeenCalledWith({ activeId: 'a', overId: 'c', dropPosition: 'after' });
+    });
+  });
+
   describe('Alt-move', () => {
     function mountThree(onReorder = vi.fn()) {
       const wrapper = mount(SortableSection, {

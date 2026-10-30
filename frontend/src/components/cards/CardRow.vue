@@ -53,6 +53,8 @@ const props = defineProps<{
   rowHintActive?: boolean;
   /** The section heading already says every card in it is done or read. */
   hideStateTag?: boolean;
+  /** Filtered out by a search but kept mounted (display: none). */
+  hidden?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -398,10 +400,19 @@ function setBodyEl(el: unknown) {
   bindMentions(el);
 }
 
+// A display: none body measures 0, so a row hidden by a search measures once it
+// is shown again - and only then, or clearing a search forces a layout per row.
+let clampStale = false;
+
 function measureClamp() {
   if (props.config.bodyClamp !== 'measure') return;
   const el = bodyElRef.value;
   if (!el) return;
+  if (props.hidden) {
+    clampStale = true;
+    return;
+  }
+  clampStale = false;
   if (expanded.value) {
     el.style.maxHeight = 'none';
     clamped.value = false;
@@ -425,6 +436,9 @@ onMounted(() => measureClamp());
 // flush: 'post' - the body has to be in the DOM before it can be measured, and
 // the message arrives after the row first paints.
 watch([() => props.card.id, message, expanded], () => measureClamp(), { flush: 'post' });
+watch(() => props.hidden, (hidden) => {
+  if (!hidden && clampStale) measureClamp();
+}, { flush: 'post' });
 
 function toggleExpanded(e: Event) {
   e.stopPropagation();
