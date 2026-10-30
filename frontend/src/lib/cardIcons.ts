@@ -13,8 +13,7 @@ export const STAGE_ICON = {
   nieuw: 'sparkles',
   // Not 'clipboard' (TRACK_ICON.todo owns it, and both sit in one card menu) and
   // not 'rectangle-stack', which at 16px is the same lidded box as file-box two
-  // rows below. The composer's task-list button shares this glyph, but the two
-  // never appear together.
+  // rows below.
   backlog: 'check-list',
   'bubble-up': 'timer',
   voltooid: 'file-box',

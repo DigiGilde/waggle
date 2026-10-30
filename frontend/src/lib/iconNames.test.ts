@@ -27,7 +27,7 @@ const TOOLBAR_ICONS = {
   ...Object.fromEntries(FORMAT_ITEMS.map((i) => [i.key, i.icon])),
   ...Object.fromEntries(INSERT_ITEMS.map((i) => [i.key, i.icon])),
   ...Object.fromEntries(HEADING_LEVELS.map((l) => [`kop-${l}`, `heading-${l}`])),
-  todo: 'check-list',
+  todo: 'checkbox-list',
   indent: 'indent-increase',
   outdent: 'indent-decrease',
   underline: 'underlined',

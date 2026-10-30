@@ -315,7 +315,7 @@ onBeforeUnmount(() => {
         @click="onFormat(item.key)"
       />
       <nldd-icon-button
-        icon="check-list"
+        icon="checkbox-list"
         text="Takenlijst"
         accessible-label="Takenlijst"
         size="sm"
@@ -448,7 +448,7 @@ onBeforeUnmount(() => {
             :class="$style.mBlock"
             value="todo"
             text="Takenlijst"
-            icon="check-list"
+            icon="checkbox-list"
           />
           <nldd-menu-item
             v-for="item in OVERFLOW_OTHER_BLOCKS"
