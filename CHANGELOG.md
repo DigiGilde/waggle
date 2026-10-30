@@ -7,6 +7,91 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.10.30]
+
+### Added
+
+- The tooltip of a button names the key that does the same thing: a card's
+  actions, the status buttons of an open card, "Antwoord" in the Postvak and
+  the editor toolbar.
+
+### Improved
+
+- PDF and markdown attachments show their own file icons ("PDF", "MD")
+  instead of a generic document and the markdown logo.
+- A quote in a message now has the same line as in the composer, NLDD's
+  quote border, with the text in the normal colour instead of grey.
+- The import file picker is NLDD's `nldd-file-field`: a file can be cleared
+  again, a drop of the wrong type is refused on the spot, and a rejected file
+  shows its error under the field instead of in a banner.
+- The "@", "~" and ":" suggestions run in the design system's own typeahead
+  instead of Waggle's: real combobox semantics for screen readers, Tab picks
+  like Enter, names in any script or with a "+" are found, and a failed load
+  says so.
+- A post on "Uitgaande post" is now an NLDD card that opens its card from
+  anywhere on it, like the cards on "Nog te doen"; a link in the message
+  opens the link only.
+- A mention's profile card closes with an NLDD icon button beside the name
+  instead of a small hand-built cross in the corner.
+- The download button on a file card names the file in its tooltip and matches Waggle's other icon buttons.
+- "Takenlijst" in the formatting toolbar shows an empty checkbox, like the list it inserts.
+- The reply preview after sending now looks like the message in the thread: same heading sizes, lists, quotes and code.
+- The import file picker is now a large drop area with an upload icon and the accepted type ("Toegestaan: JSON").
+- A task-list item in a message shows its checkbox in place of the bullet, as the
+  composer does.
+- A failed or cancelled post on "Uitgaande post" offers "Openen", "Opnieuw
+  verzenden" and "Verwijderen" as NLDD buttons instead of hand-styled ones.
+
+### Fixed
+
+- A smiley such as `:)` typed in a code block stays as typed instead of
+  turning into an emoji.
+- A screen reader now announces the open card's current status as current,
+  and Tab no longer skips it. "Toon mijn notities" no longer announces itself
+  as pressed while its label already says what it does.
+- Tab past the last item of a menu (the main menu, the formatting toolbar) goes
+  on after the button that opened it instead of jumping to the top of the page,
+  and VoiceOver in Safari reads the requirements under a field (NLDD 0.13.2).
+- Escape on a mention's profile card inside an open card closes only the
+  profile card, not the card as well.
+- "Zelf kiezen…" in the planner marks a date or time it cannot use, such as
+  one before today, and says why; it used to leave the text standing and
+  only grey out the plan button.
+- A screen reader now hears the R that opens a reply on a Postvak message,
+  which until now only the tooltip showed.
+- A click beside an onboarding step no longer brings it back on top of the
+  popover you just opened, or pulls focus out of the field you are typing in:
+  the step waits until you are done.
+- "Zelf kiezen…" no longer lets you plan a time already past today; the time
+  field says from when it can, where "Klaarzetten" used to end in an English
+  server error.
+- Offline, a page already visited still opens, and one not loaded yet keeps
+  the current page and says "Geen verbinding". Waggle used to reload into the
+  browser's offline error page or send you to "Inloggen". A server error no
+  longer sends you there either; it shows in the outage bar instead.
+- Searching a long Leeslijst or Nog te doen no longer freezes the page:
+  typed letters show at once, and clearing the search term no longer rebuilds
+  every card.
+
+### Under the hood
+
+- `just release-prepare` pushes the release branch and opens the release PR
+  itself, with `tea`.
+- The trivy filesystem scan downloads its vulnerability database in a retried
+  step of its own, so a failed download no longer fails the scan as a finding.
+- Node 26 (Active LTS) for the frontend build and CI, plus the open minor and
+  patch updates for npm (vite, @tanstack/vue-query, happy-dom) and Python
+  (pydantic-settings, cachetools, pytest, ruff, ty).
+- CI installs the backend with `uv sync --locked`, so a `uv.lock` that no longer
+  matches `pyproject.toml` fails the build instead of being re-resolved silently.
+- Renovate refreshes `package-lock.json` weekly too, so transitive npm
+  dependencies move along. Direct dependencies are pinned exactly, so that
+  refresh cannot move them: each one moves only as a named Renovate update.
+- Refreshed `uv.lock` and `package-lock.json`: 22 Python and 66 npm transitive
+  dependencies moved to their newest release within range.
+- The e2e suite no longer fails a test that ends while a stubbed route is
+  still in flight (the reading-list smoke tests failed about one run in three).
+
 ## [v2026.10.28]
 
 ### Improved
@@ -1701,7 +1786,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.28...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.30...main
+[v2026.10.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.30
 [v2026.10.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.28
 [v2026.10.27]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.27
 [v2026.10.26]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.26
