@@ -8,6 +8,7 @@ import os from 'os';
 import path from 'path';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { letTypeaheadTakeKeys } from './fixtures/typeahead';
 import type { Locator } from '@playwright/test';
 
 /** The icon names in one row, read off the element property or attribute. */
@@ -151,6 +152,7 @@ test('~ in reply-composer inserts ~slug in-team and a URL cross-team', async ({ 
     expect(await iconNames(options.nth(1))).toEqual(['lock-closed']);
 
     // #2: Enter inserts the literal ~slug (plus trailing space).
+    await letTypeaheadTakeKeys(page);
     await page.keyboard.press('Enter');
     await expect(dropdown).toBeHidden();
     await expect(replyEditor).toContainText('hoi ~algemeen');
@@ -160,6 +162,7 @@ test('~ in reply-composer inserts ~slug in-team and a URL cross-team', async ({ 
     await page.keyboard.type(' ~alg');
     await expect(dropdown).toBeVisible({ timeout: 5_000 });
     await expect(options).toHaveCount(2);
+    await letTypeaheadTakeKeys(page);
     await page.keyboard.press('ArrowDown'); // moves keyboard selection to row 2 (Directie)
     await options.first().click(); // but click row 1 (Algemeen)
     await expect(dropdown).toBeHidden();
@@ -176,6 +179,7 @@ test('~ in reply-composer inserts ~slug in-team and a URL cross-team', async ({ 
 
     // #5: the cross-team row inserts its URL; `~directie` would resolve against
     // the reader's own team, or against nothing at all.
+    await letTypeaheadTakeKeys(page);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
     await expect(dropdown).toBeHidden();
@@ -274,6 +278,7 @@ test('in the new-message composer ~ works without a target and @ does not', asyn
   expect(await channelList.textContent()).not.toContain(hint);
 
   // Enter inserts the URL: with no target, no channel is in "this team".
+  await letTypeaheadTakeKeys(page);
   await page.keyboard.press('Enter');
   await expect(editor).toContainText('https://mm.example.com/team1/channels/algemeen');
 

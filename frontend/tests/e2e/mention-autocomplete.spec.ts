@@ -14,6 +14,7 @@ import os from 'os';
 import path from 'path';
 import { stubCardContent } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { letTypeaheadTakeKeys } from './fixtures/typeahead';
 
 test('@ in reply-composer opens a channel-scoped dropdown and inserts @username', async ({
   page,
@@ -153,6 +154,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await expect(avatar.locator('.avatar__initials')).toHaveText('A');
 
     // Pick the first suggestion with Enter.
+    await letTypeaheadTakeKeys(page);
     await page.keyboard.press('Enter');
     await expect(dropdown).toBeHidden();
     await expect(replyEditor).toContainText('hoi @alice');
@@ -181,6 +183,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await expect(prefill.first()).toContainText('Alice Anderson');
 
     // Tab picks the highlighted row too, as Enter does.
+    await letTypeaheadTakeKeys(page);
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Tab');
     await expect(dropdown).toBeHidden();
@@ -201,6 +204,7 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
     await page.keyboard.type(' @evil');
     await expect(dropdown.getByRole('option')).toContainText('<img src=x');
     await expect(dropdown.locator('img')).toHaveCount(0);
+    await letTypeaheadTakeKeys(page);
     await page.keyboard.press('Enter');
     await expect(replyEditor).toContainText('@evil');
     expect(await page.evaluate(() => (window as { __xss?: number }).__xss)).toBeUndefined();
