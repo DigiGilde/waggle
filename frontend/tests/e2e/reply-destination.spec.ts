@@ -202,3 +202,37 @@ test('a reply can be aimed at the channel, and the choice resets per compose', a
   await expect.poll(() => sentCount, { timeout: 15_000 }).toBe(2);
   expect(sentDestination).toBe('thread');
 });
+
+test('a typed date the field rejects shows why, and cannot be planned', async ({ page }) => {
+  // The unit test stubs the field; only a real nldd-date-field proves its
+  // ElementInternals carry the message the popover shows.
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'date-validity');
+  await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
+  await page.keyboard.type('later');
+  await dialog.getByRole('button', { name: 'Bestemming en planning' }).click();
+  const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
+  await panel.getByRole('button', { name: 'Zelf kiezen…' }).click();
+
+  const dateField = panel.locator('nldd-date-field');
+  const input = dateField.locator('input').first();
+  const plan = panel.getByRole('button', { name: /^Klaarzetten/ });
+
+  await input.fill('blabla');
+  await input.press('Tab');
+  await expect(dateField).toHaveAttribute('invalid', '');
+  await expect(input).toHaveAttribute('aria-invalid', 'true');
+  await expect(panel.getByText('Vul een datum in als dd-mm-jjjj')).toBeVisible();
+  await expect(plan).toBeDisabled();
+
+  await input.fill('01-01-2020');
+  await input.press('Tab');
+  await expect(panel.getByText(/Vul een datum in vanaf \d{2}-\d{2}-\d{4}/)).toBeVisible();
+  await expect(plan).toBeDisabled();
+
+  await input.fill('31-12-2099');
+  await input.press('Tab');
+  await expect(dateField).not.toHaveAttribute('invalid');
+  await expect(panel.getByText(/Vul een datum in/)).toHaveCount(0);
+  await expect(plan).toBeEnabled();
+});

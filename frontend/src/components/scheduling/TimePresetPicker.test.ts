@@ -326,6 +326,81 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
+  /**
+   * Fire the change a real nldd-date-field/-time-field sends: the stub has no
+   * ElementInternals, so give it the one NLDD exposes, with its verdict.
+   */
+  function commitField(field: HTMLElement, value: string, validationMessage: string) {
+    Object.defineProperty(field, 'internals', {
+      configurable: true,
+      value: { validationMessage },
+    });
+    field.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true }));
+  }
+
+  async function openCustom() {
+    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
+    buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    await flushPromises();
+  }
+
+  it('marks a rejected date invalid with its message and blocks planning', async () => {
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, submitLabel: 'Plannen' },
+      attachTo: document.body,
+    });
+    await openCustom();
+
+    const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
+    commitField(dateField, '', 'Vul een datum in vanaf 30-10-2026');
+    await flushPromises();
+
+    expect(dateField.hasAttribute('invalid')).toBe(true);
+    const item = dateField.parentElement!.querySelector('nldd-validation-item')!;
+    expect(dateField.getAttribute('unmet')).toBe(item.id);
+    expect(item.textContent?.trim()).toBe('Vul een datum in vanaf 30-10-2026');
+
+    const plan = actionButton(/^Plannen/)!;
+    expect(plan.hasAttribute('disabled')).toBe(true);
+    plan.click();
+    await flushPromises();
+    expect(wrapper.emitted('select')).toBeFalsy();
+
+    // A valid date clears the error and lets the plan through.
+    commitField(dateField, '2026-12-31', '');
+    await flushPromises();
+    expect(dateField.hasAttribute('invalid')).toBe(false);
+    expect(dateField.hasAttribute('unmet')).toBe(false);
+    expect(item.textContent?.trim()).toBe('');
+    actionButton(/^Plannen/)!.click();
+    await flushPromises();
+    expect(wrapper.emitted('select')![0][0] as string).toMatch(/^2026-12-31T/);
+
+    wrapper.unmount();
+  });
+
+  it('marks a rejected time invalid, and drops both errors on stepping back', async () => {
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    await openCustom();
+
+    const timeField = document.querySelector('[role="dialog"] nldd-time-field') as HTMLElement;
+    commitField(timeField, '', 'Vul een tijd in als uu:mm');
+    await flushPromises();
+    expect(timeField.hasAttribute('invalid')).toBe(true);
+    expect(timeField.parentElement!.querySelector('nldd-validation-item')!.textContent?.trim())
+      .toBe('Vul een tijd in als uu:mm');
+    expect(actionButton(/^Plannen/)!.hasAttribute('disabled')).toBe(true);
+
+    // The remounted field no longer holds the rejected text, so no stale error.
+    actionButton('Terug')!.click();
+    await flushPromises();
+    await openCustom();
+    const fresh = document.querySelector('[role="dialog"] nldd-time-field') as HTMLElement;
+    expect(fresh.hasAttribute('invalid')).toBe(false);
+
+    wrapper.unmount();
+  });
+
   it('shows far-future hint in submit button label when date is >60 days ahead', async () => {
     // ~120 dagen vooruit, ruim boven de 60-dagen-drempel.
     const farFuture = new Date(Date.now() + 120 * 86_400_000);

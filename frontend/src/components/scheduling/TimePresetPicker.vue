@@ -97,6 +97,31 @@ const customTime = ref(props.customDefault ? splitLocalDatetime(props.customDefa
 
 const rootRef = ref<HTMLElement | null>(null);
 const groupHeadingId = useId();
+const timeErrorId = useId();
+const dateErrorId = useId();
+
+// A rejected entry stays in the field while its value reads ''; the message
+// is NLDD's own.
+const timeError = ref('');
+const dateError = ref('');
+const timeInvalid = computed(() => !!timeError.value || undefined);
+const dateInvalid = computed(() => !!dateError.value || undefined);
+
+// The host has no `validity`/`validationMessage`; NLDD exposes `internals`.
+function fieldError(e: Event): string {
+  return (e.currentTarget as HTMLElement & { internals?: ElementInternals }).internals
+    ?.validationMessage ?? '';
+}
+
+function onTimeChange(e: CustomEvent<{ value: string }>) {
+  customTime.value = e.detail.value;
+  timeError.value = fieldError(e);
+}
+
+function onDateChange(e: CustomEvent<{ value: string }>) {
+  customDate.value = e.detail.value;
+  dateError.value = fieldError(e);
+}
 
 // The popover is Teleported to <body>, outside any modal's focus trap, so it
 // gets its own: focus enters the dialog on open and returns to the trigger on
@@ -217,6 +242,9 @@ function submitCustom() {
 // the date field is not auto-highlighted as if it were the active control.
 // Submitting is via the explicit button, so the fields need no Enter handler.
 watch(showCustom, async () => {
+  // The fields remount without the rejected text, so its error would be stale.
+  timeError.value = '';
+  dateError.value = '';
   await nextTick();
   rootRef.value?.focus();
 });
@@ -361,13 +389,23 @@ onBeforeUnmount(() => {
           <div :class="$style.fields">
             <div :class="$style.field">
               <span :class="$style.fieldLabel">Tijd</span>
-              <nldd-time-field
-                accessible-label="Tijd"
-                size="md"
-                width="full"
-                :value="customTime"
-                @change="(e: CustomEvent<{ value: string }>) => customTime = e.detail.value"
-              />
+              <!-- Unlabelled: it only wires the error in as a description. -->
+              <nldd-form-field>
+                <nldd-time-field
+                  accessible-label="Tijd"
+                  size="md"
+                  width="full"
+                  :value="customTime"
+                  :invalid="timeInvalid"
+                  :unmet="timeInvalid && timeErrorId"
+                  @change="onTimeChange"
+                />
+                <nldd-validation-list>
+                  <nldd-validation-item :id="timeErrorId">
+                    {{ timeError }}
+                  </nldd-validation-item>
+                </nldd-validation-list>
+              </nldd-form-field>
             </div>
             <div :class="$style.field">
               <span :class="$style.fieldLabel">Datum</span>
@@ -375,19 +413,28 @@ onBeforeUnmount(() => {
                    target-size guidance). Its font comes from
                    --semantics-input-fields-md-text-font, which .field overrides
                    to keep the whole popover on NLDD's 16px tier. -->
-              <nldd-date-field
-                accessible-label="Datum"
-                size="md"
-                width="full"
-                :value="customDate"
-                :min="minDateString"
-                @change="(e: CustomEvent<{ value: string }>) => customDate = e.detail.value"
-              >
-                <nldd-date-picker
-                  slot="picker"
-                  week-numbers
-                />
-              </nldd-date-field>
+              <nldd-form-field>
+                <nldd-date-field
+                  accessible-label="Datum"
+                  size="md"
+                  width="full"
+                  :value="customDate"
+                  :min="minDateString"
+                  :invalid="dateInvalid"
+                  :unmet="dateInvalid && dateErrorId"
+                  @change="onDateChange"
+                >
+                  <nldd-date-picker
+                    slot="picker"
+                    week-numbers
+                  />
+                </nldd-date-field>
+                <nldd-validation-list>
+                  <nldd-validation-item :id="dateErrorId">
+                    {{ dateError }}
+                  </nldd-validation-item>
+                </nldd-validation-list>
+              </nldd-form-field>
             </div>
           </div>
           <span
@@ -520,7 +567,8 @@ onBeforeUnmount(() => {
   display: grid;
   /* max-content so a longer label cannot be clipped by the fixed track. */
   grid-template-columns: minmax(60px, max-content) 1fr;
-  align-items: center;
+  /* Not center: keeps the label on the input's line when an error wraps below. */
+  align-items: baseline;
   gap: var(--primitives-space-8);
   /* Steer nldd-date-field's text to the popover's 16px tier via NLDD's own
      public token, instead of dropping it to size=sm and losing 12px of
