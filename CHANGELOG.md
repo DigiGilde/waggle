@@ -7,6 +7,13 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.11.1]
+
+### Under the hood
+
+- The backend image moves to Python 3.15.2 and CI to uv 0.13.6, plus the open
+  Python, npm, container-image and CI updates.
+
 ## [v2026.10.30]
 
 ### Added
@@ -1779,7 +1786,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.10.30...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.11.1...main
+[v2026.11.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.1
 [v2026.10.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.30
 [v2026.10.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.28
 [v2026.10.27]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.27
