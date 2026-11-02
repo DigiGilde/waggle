@@ -5,8 +5,8 @@
 #
 # To run locally:
 #   gitleaks detect --config .gitleaks.toml
-# Pre-commit invokes the lightweight `protect` mode which only scans staged
-# changes; CI may run `detect` against the full history.
+# Pre-commit only scans staged changes; CI runs the `gitleaks-history` hook
+# against the full history of HEAD.
 
 [extend]
 useDefault = true
