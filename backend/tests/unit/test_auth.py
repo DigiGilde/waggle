@@ -72,3 +72,16 @@ def test_legacy_secret_allows_verification_during_rotation(
     # Sanity: verifying without legacy key should fail.
     with pytest.raises(InvalidSessionError):
         verify_session(new_key, legacy_token, max_age=60)
+
+
+def test_rotation_window_signs_with_the_new_key(secret_key_bytes: bytes) -> None:
+    """A cookie re-signed during the rotation window must still verify once
+    WAGGLE_SECRET_KEY_LEGACY is removed, so it is signed with the new key."""
+    legacy_key = secret_key_bytes
+    new_key = b"Zm9v" * 16  # different 64-byte key
+
+    token = sign_session(new_key, {"sub": "rotating-user"}, secret_legacy=legacy_key)
+
+    assert verify_session(new_key, token, max_age=60) == {"sub": "rotating-user"}
+    with pytest.raises(InvalidSessionError):
+        verify_session(legacy_key, token, max_age=60)

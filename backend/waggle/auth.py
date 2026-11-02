@@ -24,12 +24,13 @@ def _serializer(
 ) -> TimedSerializer[str]:
     """Build a TimedSerializer; supports key-rotation via secret_legacy.
 
-    itsdangerous accepts a list of secrets natively: the first is used for
-    signing, all are tried for verification.
+    itsdangerous accepts a list of secrets natively, oldest first: it signs
+    with the last and verifies with all of them (MultiFernet encrypts with the
+    first).
     """
     keys: list[bytes] | bytes = cookie_signing_key(secret)
     if secret_legacy:
-        keys = [cookie_signing_key(secret), cookie_signing_key(secret_legacy)]
+        keys = [cookie_signing_key(secret_legacy), cookie_signing_key(secret)]
     return TimedSerializer[str](keys, salt=SESSION_SALT)
 
 
