@@ -40,7 +40,7 @@ jobs:
           git fetch --tags --force origin
           git checkout -q "${FORGEJO_SHA}"
       - name: pip-audit
-        run: cd backend && uv sync --frozen && uv run pip-audit --strict --vulnerability-service osv
+        run: cd backend && uv sync --frozen --group ci && uv run pip-audit --strict --vulnerability-service osv
 
   python-sast:
     name: Python SAST (bandit)
@@ -66,7 +66,7 @@ jobs:
           git checkout -q "${FORGEJO_SHA}"
       - name: Run bandit
         run: |
-          cd backend && uv run --with bandit bandit -r waggle/ \
+          cd backend && uv run --locked --group ci bandit -r waggle/ \
             -ll \
             --skip B101  # B101 = assert; pytest-style asserts are fine
 

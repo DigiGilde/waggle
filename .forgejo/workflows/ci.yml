@@ -81,7 +81,7 @@ jobs:
         run: npm ci
 
       - name: Run pre-commit
-        run: uvx pre-commit run --all-files --show-diff-on-failure
+        run: uv run --locked --project backend --group ci pre-commit run --all-files --show-diff-on-failure
 
   backend-test:
     # Runs the full backend suite against Postgres, the only supported
