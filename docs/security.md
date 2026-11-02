@@ -413,10 +413,14 @@ cron:
 - `syft`: SBOM generation (SPDX + CycloneDX as an artifact)
 
 Plus `trivy image` in the `_container-build` workflow against the built images,
-before the push to the registry.
+before the push to the registry, and `gitleaks` over the full history of HEAD in
+the `pre-commit` job of `ci.yml`.
 
-Tool versions are pinned with `# renovate:` markers; Renovate raises weekly PRs
-for version bumps.
+Tool versions are pinned with `# renovate:` markers, and `bandit` and
+`pre-commit` through the `ci` group in `uv.lock`; Renovate raises weekly PRs for
+version bumps. It holds a new npm or PyPI release back for three days, except
+for a security fix. Lock file maintenance is exempt, so its transitive updates
+can be fresher than that.
 
 ## Parked attachments
 
