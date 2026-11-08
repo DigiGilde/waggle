@@ -14,7 +14,8 @@ env:
   # renovate: datasource=github-releases depName=astral-sh/uv
   UV_VERSION: 0.13.6
   # sha256 of uv-x86_64-unknown-linux-gnu.tar.gz - refresh on bump,
-  # or the install step fails closed.
+  # or the install step fails closed. The steps fetch it from Astral's mirror
+  # first, as setup-uv does: anonymous GitHub downloads fail during outages.
   UV_SHA256: f29c3e94ffabd7e6f3ba521dba169a9b7ec12100bf3257087f0f24f6123f3645
 
 jobs:
@@ -52,7 +53,8 @@ jobs:
           dist="$HOME/.cache/uv-dist"
           f="uv-x86_64-unknown-linux-gnu.tar.gz"
           mkdir -p "$dist"
-          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$f" \
+            || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
           echo "${UV_SHA256}  $dist/$f" | sha256sum -c -
           tar xzf "$dist/$f" -C "$tmp"
           mkdir -p "$HOME/.local/bin"
@@ -149,7 +151,8 @@ jobs:
           dist="$HOME/.cache/uv-dist"
           f="uv-x86_64-unknown-linux-gnu.tar.gz"
           mkdir -p "$dist"
-          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$f" \
+            || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
           echo "${UV_SHA256}  $dist/$f" | sha256sum -c -
           tar xzf "$dist/$f" -C "$tmp"
           mkdir -p "$HOME/.local/bin"
@@ -347,7 +350,8 @@ jobs:
           dist="$HOME/.cache/uv-dist"
           f="uv-x86_64-unknown-linux-gnu.tar.gz"
           mkdir -p "$dist"
-          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$f" \
+            || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
           echo "${UV_SHA256}  $dist/$f" | sha256sum -c -
           tar xzf "$dist/$f" -C "$tmp"
           mkdir -p "$HOME/.local/bin"
@@ -428,7 +432,8 @@ jobs:
           dist="$HOME/.cache/uv-dist"
           f="uv-x86_64-unknown-linux-gnu.tar.gz"
           mkdir -p "$dist"
-          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
+          [ -f "$dist/$f" ] || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://releases.astral.sh/github/uv/releases/download/${UV_VERSION}/$f" \
+            || curl -fsSL --retry 3 --retry-all-errors -o "$dist/$f" "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/$f"
           echo "${UV_SHA256}  $dist/$f" | sha256sum -c -
           tar xzf "$dist/$f" -C "$tmp"
           mkdir -p "$HOME/.local/bin"
