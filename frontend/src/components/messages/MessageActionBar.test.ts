@@ -88,6 +88,22 @@ describe('MessageActionBar', () => {
     expect(wrapper.find('.wg-message-actions').element.contains(extra.element)).toBe(true);
   });
 
+  it('marks the react action expanded while its picker is open', async () => {
+    const wrapper = mountBar();
+    const react = () => wrapper.find('[data-testid="message-action-react"]');
+    // `expanded`, not `aria-expanded`: only the property reaches the button in
+    // the shadow root.
+    expect(react().attributes('expanded')).toBeUndefined();
+    expect(react().attributes('aria-expanded')).toBeUndefined();
+    expect(react().attributes('popup-type')).toBe('dialog');
+
+    await react().trigger('click');
+    expect(react().attributes('expanded')).toBe('true');
+
+    await react().trigger('click');
+    expect(react().attributes('expanded')).toBeUndefined();
+  });
+
   it('emits the Mattermost emoji name, not the character', async () => {
     const wrapper = mountBar();
     await wrapper.find('[data-testid="message-action-react"]').trigger('click');

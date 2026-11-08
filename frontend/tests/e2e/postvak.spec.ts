@@ -952,7 +952,13 @@ test('reacting to an unread message is keyboard-operable and writes no card', as
   await page.keyboard.press('Tab');
   const react = page.locator('li[data-post-id="p1"] [data-testid="message-action-react"]');
   await expect(react).toBeFocused();
+  // The state reaches the button inside the shadow root, as screen readers read it.
+  const reactButton = page
+    .locator('li[data-post-id="p1"]')
+    .getByRole('button', { name: /^Reageer met een emoji/ });
+  await expect(reactButton).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
+  await expect(reactButton).toHaveAttribute('aria-expanded', 'true');
 
   // The picker hands focus to its search field, so the emoji is typed for, not
   // hunted for.
@@ -974,6 +980,7 @@ test('reacting to an unread message is keyboard-operable and writes no card', as
   // The picker is gone and focus is back where it started, not on <body>.
   await expect(page.getByRole('dialog', { name: 'Emoji kiezen' })).toHaveCount(0);
   await expect(react).toBeFocused();
+  await expect(reactButton).toHaveAttribute('aria-expanded', 'false');
 
   expect(reactionCalls).toHaveLength(1);
   expect(JSON.parse(reactionCalls[0]!)).toMatchObject({ channel_id: 'ch-1', emoji: 'rocket' });

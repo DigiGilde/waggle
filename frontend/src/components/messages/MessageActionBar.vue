@@ -69,7 +69,8 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
       appearance="neutral-base"
       icon="face-smiling-badge-plus"
       :accessible-label="`Reageer met een emoji op het bericht van ${subject}`"
-      :aria-expanded="pickerOpen"
+      popup-type="dialog"
+      :expanded="pickerOpen || undefined"
       data-testid="message-action-react"
       @click="pickerOpen = !pickerOpen"
     />
