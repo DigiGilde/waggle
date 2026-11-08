@@ -79,6 +79,45 @@ describe('ReactorPopover', () => {
     expect(w.emitted('leave')).toBeTruthy();
   });
 
+  describe('focus', () => {
+    // What NLDD does on open, which the stub does not: focus the popover, then emit `open`.
+    function nlddOpens() {
+      const pop = document.querySelector('nldd-popover') as HTMLElement;
+      pop.tabIndex = -1;
+      pop.focus();
+      pop.dispatchEvent(new CustomEvent('open', { bubbles: true, composed: true }));
+      return pop;
+    }
+    const sam = mk({ user_id: 'a', display_name: 'Sam' });
+
+    it('leaves focus where it was when the list opens on hover or focus', () => {
+      const field = document.createElement('input');
+      document.body.appendChild(field);
+      field.focus();
+      mountPop([sam]);
+      nlddOpens();
+      expect(document.activeElement).toBe(field);
+      field.remove();
+    });
+
+    it('takes focus off the list when nothing had it', () => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      mountPop([sam]);
+      nlddOpens();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('lets the long-press sheet keep focus: it is a dialog', () => {
+      const field = document.createElement('input');
+      document.body.appendChild(field);
+      field.focus();
+      mountPop([sam], 'acc-1', { groups: [{ emoji: 'tada', count: 1, mine: false, reactors: [sam] }], selected: 'tada' });
+      const pop = nlddOpens();
+      expect(document.activeElement).toBe(pop);
+      field.remove();
+    });
+  });
+
   describe('with tabs', () => {
     const sam = mk({ user_id: 'a', display_name: 'Sam' });
     const groups: ReactionGroup[] = [

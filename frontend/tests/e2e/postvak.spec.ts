@@ -982,6 +982,15 @@ test('reacting to an unread message is keyboard-operable and writes no card', as
   await expect(react).toBeFocused();
   await expect(reactButton).toHaveAttribute('aria-expanded', 'false');
 
+  // Tab reaches the new reaction and stays there while the list of who
+  // reacted opens beside it: NLDD focuses a popover it opens.
+  const badge = page.locator('li[data-post-id="p1"] button[aria-label="rocket 1"]');
+  for (let i = 0; i < 6 && !(await badge.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(page.getByRole('tooltip', { name: 'Reageerders' })).toBeVisible();
+  await expect(badge).toBeFocused();
+
   expect(reactionCalls).toHaveLength(1);
   expect(JSON.parse(reactionCalls[0]!)).toMatchObject({ channel_id: 'ch-1', emoji: 'rocket' });
   expect(cardWrites).toEqual([]);

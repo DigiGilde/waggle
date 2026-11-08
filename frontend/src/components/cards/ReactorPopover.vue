@@ -46,9 +46,27 @@ function onTabChange(event: Event) {
   if (emoji) emit('select', emoji);
 }
 
+// NLDD moves focus into every popover it opens. The list a hover or a focus
+// shows is a tooltip: focus stays on the badge, or in the field being typed in.
+let focusBefore: HTMLElement | null = null;
+function deepActiveElement(): HTMLElement | null {
+  let el = document.activeElement as HTMLElement | null;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement as HTMLElement;
+  return el;
+}
+function onOpen() {
+  if (props.tabs) return;
+  if (focusBefore?.isConnected && focusBefore !== document.body) {
+    focusBefore.focus({ preventScroll: true });
+  } else {
+    popoverRef.value?.blur();
+  }
+}
+
 onMounted(() => {
   const el = popoverRef.value;
   if (!el) return;
+  focusBefore = deepActiveElement();
   el.anchorElement = props.anchor;
   // Not show(): before the element's first render, that render closes it again.
   el.open = true;
@@ -66,6 +84,7 @@ watch(() => props.anchor, (anchor) => {
     :width="tabs ? '20rem' : '14rem'"
     :role="tabs ? 'dialog' : 'tooltip'"
     :accessible-label="tabs ? 'Reacties' : 'Reageerders'"
+    @open="onOpen"
     @close="emit('close')"
     @mouseenter="emit('enter')"
     @mouseleave="emit('leave')"
