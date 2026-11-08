@@ -165,6 +165,21 @@ describe('MessageEditor', () => {
     expect(fakeEditor.insertAtCursor).toHaveBeenCalledWith('⚡');
   });
 
+  it('inserts a custom emoji as :name: and a space, offering the mentions account', async () => {
+    fakeEditor.insertAtCursor.mockClear();
+    const w = mount(MessageEditor, {
+      props: {
+        value: '',
+        accessibleLabel: 'X',
+        mentions: { fetch: async () => [], accountId: 'acc-1' },
+      },
+    });
+    await w.get('[data-testid="tb-emoji"]').trigger('click');
+    expect(w.get('[data-testid="emoji"]').attributes('account-id')).toBe('acc-1');
+    w.findComponent({ name: 'EmojiPicker' }).vm.$emit('select', { name: 'partyparrot', unicode: null });
+    expect(fakeEditor.insertAtCursor).toHaveBeenCalledWith(':partyparrot: ');
+  });
+
   // The element sizes its typing surface from `rows`, not from CSS on the box.
   it('passes rows through to the editor', () => {
     const dflt = mount(MessageEditor, { props: { value: '', accessibleLabel: 'X' } });

@@ -99,6 +99,13 @@ describe('MessageActionBar', () => {
     expect(wrapper.find('.wg-message-actions').attributes('data-open')).toBeUndefined();
   });
 
+  it('hands the account to the picker, for its custom emoji', async () => {
+    const wrapper = mount(MessageActionBar, { props: { subject: 'Noor Bakker', accountId: 'acc-1' } });
+    await wrapper.find('[data-testid="message-action-react"]').trigger('click');
+
+    expect(wrapper.findComponent({ name: 'EmojiPicker' }).attributes('account-id')).toBe('acc-1');
+  });
+
   it('holds itself open while the picker is up, and while the caller is busy', async () => {
     const wrapper = mountBar();
     expect(wrapper.find('.wg-message-actions').attributes('data-open')).toBeUndefined();

@@ -1,5 +1,5 @@
 import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/text-editor';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recentChannels, recentMentions } from '../../../lib/recentPicks';
 import type { ChannelCandidate, MentionCandidate } from '../../../types/api';
@@ -109,7 +109,7 @@ describe('emoji', () => {
 
   it('lists a recent once in the starter set', () => {
     localStorage.setItem('waggle:emoji-recents', JSON.stringify(['smile']));
-    const ids = emojiStarterSet().map((e) => e.shortcode);
+    const ids = emojiStarterSet().map((c) => c.id);
     expect(ids.filter((s) => s === 'smile')).toHaveLength(1);
   });
 });
@@ -264,5 +264,60 @@ describe('~channel', () => {
     });
     expect(await rows(t, 'x')).toEqual([]);
     expect(t.emptyText?.('x')).toBe('Kanalen konden niet worden geladen');
+  });
+});
+
+describe('custom emoji', () => {
+  const emojiWith = (names: () => readonly string[]) =>
+    list(
+      composerTypeaheads({
+        mentions: null,
+        channels: null,
+        mentionUnavailableHint: null,
+        customEmoji: names,
+      }),
+      ':',
+    );
+
+  it('answers synchronously, a custom row as text that inserts :name: with a space', () => {
+    const t = emojiWith(() => ['partyparrot']);
+    const found = t.source('partyp');
+    expect(found).toBeInstanceOf(Array);
+    const [row] = found as TypeaheadCandidate[];
+    expect(row).toMatchObject({ id: 'custom:partyparrot', text: 'partyparrot:', supportingText: 'Zelfgemaakte emoji' });
+    expect(row.symbol).toBeUndefined();
+    expect(insert(t, row)).toBe(':partyparrot: ');
+  });
+
+  it('ranks a custom prefix hit among the unicode ones, before the substring hits', async () => {
+    const ids = (await rows(emojiWith(() => ['partyparrot', 'shipit', 'waggle']), 'par')).map((r) => r.id);
+    const at = ids.indexOf('custom:partyparrot');
+    expect(ids.slice(at - 1, at + 2)).toEqual(['partying_face', 'custom:partyparrot', 'department_store']);
+  });
+
+  it('reads the list on every key, so one that loads later is used', async () => {
+    let names: readonly string[] = [];
+    const t = emojiWith(() => names);
+    expect((await rows(t, 'shipi')).map((r) => r.id)).toEqual([]);
+
+    names = ['shipit'];
+    expect((await rows(t, 'shipi')).map((r) => r.id)).toEqual(['custom:shipit']);
+  });
+
+  it('does not read the list on a bare colon', async () => {
+    const names = vi.fn(() => ['partyparrot']);
+    await rows(emojiWith(names), '');
+    expect(names).not.toHaveBeenCalled();
+  });
+
+  it('remembers a custom pick and offers it on a bare colon, only with a server', async () => {
+    const t = emojiWith(() => ['partyparrot']);
+    const [row] = await rows(t, 'partyparrot');
+    recordTypeaheadChoice(row);
+    expect(loadRecents()[0]).toBe('partyparrot');
+
+    expect((await rows(t, ''))[0].id).toBe('custom:partyparrot');
+    expect(emojiStarterSet().map((c) => c.id)).not.toContain('custom:partyparrot');
+    expect(emojiStarterSet()).toHaveLength(25);
   });
 });

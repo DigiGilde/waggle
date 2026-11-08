@@ -16,6 +16,8 @@ Endpoints based on the Mattermost v4 REST API:
 - PUT .../threads/{thread_id}/read/{timestamp} - move a thread's read cursor
 - PUT/DELETE .../threads/{thread_id}/following - follow or unfollow a thread
 - PUT /channels/{channel_id}/members/{user_id}/notify_props - channel notify props
+- GET /emoji                                    - custom emoji
+- GET /emoji/name/{name}, GET /emoji/{id}/image - a custom emoji's image
 """
 
 from __future__ import annotations
@@ -117,6 +119,18 @@ class MMChannel:
     type: str  # "O"=open, "P"=private, "D"=direct, "G"=group
 
 
+@dataclass(frozen=True)
+class MMCustomEmoji:
+    id: str
+    name: str
+
+
+@dataclass(frozen=True)
+class MMEmojiImage:
+    content: bytes
+    content_type: str
+
+
 @dataclass
 class MMTeam:
     id: str
@@ -197,11 +211,53 @@ _MEMBERSHIP_PAGE = 200
 _MEMBERSHIP_MAX_PAGES = 50
 
 
+# What Mattermost answers with ServiceSettings.EnableCustomEmoji off, on the
+# list, by-name and image routes alike (api4/emoji.go).
+_CUSTOM_EMOJI_DISABLED = 501
+_CUSTOM_EMOJI_NAME_RE = re.compile(r"^[A-Za-z0-9_+-]{1,64}$")
+_CUSTOM_EMOJI_ID_RE = re.compile(r"^[A-Za-z0-9]{1,32}$")
+
+# A server's whole custom emoji list as name -> id, per account: the same key
+# as _CHANNEL_CACHE without the id. A dict, so the image proxy can add an emoji
+# it resolved by name.
+_CUSTOM_EMOJI_CACHE: dict[tuple[str, str], tuple[dict[str, str], float]] = {}
+# One fill per key at a time: a second miss waits and then reads the cache.
+_CUSTOM_EMOJI_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+_CUSTOM_EMOJI_TTL = 600.0
+# Mattermost's PerPageMaximum; the cap bounds the walk and the entry size.
+_CUSTOM_EMOJI_PAGE = 200
+_CUSTOM_EMOJI_MAX = 2000
+_CUSTOM_EMOJI_MAX_ACCOUNTS = 1000
+
+
+def _parse_custom_emoji(raw: object) -> list[MMCustomEmoji]:
+    out: list[MMCustomEmoji] = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        emoji_id, name = item.get("id"), item.get("name")
+        if (
+            isinstance(emoji_id, str)
+            and isinstance(name, str)
+            and _CUSTOM_EMOJI_ID_RE.fullmatch(emoji_id)
+            and _CUSTOM_EMOJI_NAME_RE.fullmatch(name)
+        ):
+            out.append(MMCustomEmoji(id=emoji_id, name=name))
+    return out
+
+
 def reset_channel_caches() -> None:
     """Drop the cached channel/team labels. Tests need it - the cache outlives
     them and they would inherit each other's answers."""
     _CHANNEL_CACHE.clear()
     _TEAM_CACHE.clear()
+
+
+def reset_custom_emoji_cache() -> None:
+    """Drop the cached custom emoji lists, and their locks: a lock binds to the
+    event loop it was first contended on, and every test has its own."""
+    _CUSTOM_EMOJI_CACHE.clear()
+    _CUSTOM_EMOJI_LOCKS.clear()
 
 
 # Set by devtools.mattermost_dev, from create_app, when WAGGLE_DEV_MM_MOCK is
@@ -382,14 +438,14 @@ class MattermostClient:
         self._first_team_slug: str | None = None
         self._first_team_fetched_at: float = 0.0
 
-    def _client(self) -> httpx.AsyncClient:
+    def _client(self, timeout: float = 30.0) -> httpx.AsyncClient:
         return httpx.AsyncClient(
             base_url=self.base_url,
             headers={
                 "Authorization": f"Bearer {self._token}",
                 "Accept": "application/json",
             },
-            timeout=30.0,
+            timeout=timeout,
             transport=self._transport,
         )
 
@@ -1000,6 +1056,131 @@ class MattermostClient:
             if r.status_code not in (200, 204):
                 # Do not embed r.text - see upload_file for rationale.
                 raise MattermostError(f"remove_reaction failed: HTTP {r.status_code}")
+
+    # ---- Custom emoji ----------------------------------------------------------
+
+    def _fresh_custom_emoji(self) -> dict[str, str] | None:
+        cached = _CUSTOM_EMOJI_CACHE.get((self._cache_scope, self.base_url))
+        if cached and (time() - cached[1]) < _CUSTOM_EMOJI_TTL:
+            return cached[0]
+        return None
+
+    async def list_custom_emoji(self) -> list[str]:
+        """The names of the server's custom emoji, sorted. Cached per account;
+        empty when the server has custom emoji switched off. A 401 or an
+        upstream failure raises and leaves nothing cached."""
+        by_name = self._fresh_custom_emoji()
+        if by_name is None:
+            key = (self._cache_scope, self.base_url)
+            lock = _CUSTOM_EMOJI_LOCKS.setdefault(key, asyncio.Lock())
+            try:
+                async with lock:
+                    by_name = self._fresh_custom_emoji()
+                    if by_name is None:
+                        by_name = {e.name: e.id for e in await self.fetch_custom_emoji()}
+                        if len(_CUSTOM_EMOJI_CACHE) >= _CUSTOM_EMOJI_MAX_ACCOUNTS:
+                            _CUSTOM_EMOJI_CACHE.clear()
+                        _CUSTOM_EMOJI_CACHE[key] = (by_name, time())
+            finally:
+                if _CUSTOM_EMOJI_LOCKS.get(key) is lock:
+                    del _CUSTOM_EMOJI_LOCKS[key]
+        return sorted(by_name)
+
+    async def get_custom_emoji_image(self, name: str) -> MMEmojiImage | None:
+        """A custom emoji's image by name, or None when there is no such emoji
+        (or custom emoji are switched off). `name` must already be validated.
+
+        One hop when the account's cached list knows the id. Otherwise two,
+        because Mattermost has no image-by-name route, and the id found then
+        joins the cached list. A cached id that no longer resolves is dropped
+        and the name looked up once."""
+        by_name = self._fresh_custom_emoji()
+        emoji_id = by_name.get(name) if by_name is not None else None
+        if by_name is not None and emoji_id is not None:
+            img = await self.fetch_custom_emoji_image(emoji_id)
+            if img is not None:
+                return img
+            by_name.pop(name, None)
+        found = await self.fetch_custom_emoji_by_name(name)
+        if found is None:
+            return None
+        emoji_id, img = found
+        by_name = self._fresh_custom_emoji()
+        if by_name is not None:
+            by_name[name] = emoji_id
+        return img
+
+    async def fetch_custom_emoji(self) -> list[MMCustomEmoji]:
+        """Every custom emoji on the server by name, up to _CUSTOM_EMOJI_MAX,
+        uncached. Empty when the server has custom emoji switched off."""
+        found: list[MMCustomEmoji] = []
+        async with self._client() as client:
+            for page in range(_CUSTOM_EMOJI_MAX // _CUSTOM_EMOJI_PAGE):
+                params = {"page": str(page), "per_page": str(_CUSTOM_EMOJI_PAGE), "sort": "name"}
+                r = await client.get("/emoji", params=params)
+                if r.status_code == 401:
+                    raise MattermostTokenInvalidError("unauthorized")
+                if r.status_code == _CUSTOM_EMOJI_DISABLED:
+                    return []
+                if r.status_code >= 400:
+                    raise MattermostError(
+                        f"list custom emoji failed: HTTP {r.status_code}",
+                        status_code=r.status_code,
+                    )
+                try:
+                    raw = r.json()
+                except ValueError:
+                    raise MattermostError("list custom emoji failed: not JSON") from None
+                found.extend(_parse_custom_emoji(raw))
+                # The raw length, not the parsed one: a skipped item is no last page.
+                if not isinstance(raw, list) or len(raw) < _CUSTOM_EMOJI_PAGE:
+                    break
+        return found
+
+    async def fetch_custom_emoji_by_name(self, name: str) -> tuple[str, MMEmojiImage] | None:
+        """A custom emoji's id and image by name, uncached, or None when there
+        is no such emoji. `name` must already be validated."""
+        async with self._client(timeout=15.0) as client:
+            meta = await client.get(f"/emoji/name/{name}")
+            if meta.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if meta.status_code in (404, _CUSTOM_EMOJI_DISABLED):
+                return None
+            if meta.status_code >= 400:
+                raise MattermostError(
+                    f"custom emoji lookup failed: HTTP {meta.status_code}",
+                    status_code=meta.status_code,
+                )
+            try:
+                data = meta.json()
+            except ValueError:
+                return None
+            emoji_id = data.get("id") if isinstance(data, dict) else None
+            if not isinstance(emoji_id, str) or not _CUSTOM_EMOJI_ID_RE.fullmatch(emoji_id):
+                return None
+            img = self._custom_emoji_image_from(await client.get(f"/emoji/{emoji_id}/image"))
+        return None if img is None else (emoji_id, img)
+
+    async def fetch_custom_emoji_image(self, emoji_id: str) -> MMEmojiImage | None:
+        """A custom emoji's image by id, uncached, or None when it is gone."""
+        async with self._client(timeout=15.0) as client:
+            return self._custom_emoji_image_from(await client.get(f"/emoji/{emoji_id}/image"))
+
+    @staticmethod
+    def _custom_emoji_image_from(img: httpx.Response) -> MMEmojiImage | None:
+        if img.status_code == 401:
+            raise MattermostTokenInvalidError("unauthorized")
+        if img.status_code in (404, _CUSTOM_EMOJI_DISABLED):
+            return None
+        if img.status_code >= 400:
+            raise MattermostError(
+                f"custom emoji image failed: HTTP {img.status_code}",
+                status_code=img.status_code,
+            )
+        return MMEmojiImage(
+            content=img.content,
+            content_type=img.headers.get("content-type", "image/png"),
+        )
 
     # ---- New-message composer: target & people lookups, DM resolution ----------
 

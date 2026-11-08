@@ -30,11 +30,14 @@ import uuid
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from devtools.fake_files import png_bytes
 from waggle.integrations.mattermost import (
     MattermostClient,
     MMChannel,
     MMChannelBrief,
     MMChannelMembership,
+    MMCustomEmoji,
+    MMEmojiImage,
     MMFileUploaded,
     MMPost,
     MMSidebarCategory,
@@ -132,6 +135,19 @@ _THREAD_FILES: dict[int, dict[str, Any]] = {
     3: {"id": "devpdfthread03", **_PDF_FILE},
 }
 _THREAD_REACTIONS: dict[int, tuple[str, ...]] = {2: ("rocket", "eyes"), 3: ("white_check_mark",)}
+
+# The server's custom emoji, by name. The images are generated, so each name
+# gets its own colours.
+_CUSTOM_EMOJI = tuple(
+    MMCustomEmoji(id=_mmid(f"devemoji{name}"), name=name)
+    for name in ("partyparrot", "shipit", "waggle")
+)
+_CUSTOM_EMOJI_BY_NAME = {e.name: e for e in _CUSTOM_EMOJI}
+_CUSTOM_EMOJI_BY_ID = {e.id: e for e in _CUSTOM_EMOJI}
+
+
+def _custom_emoji_png(name: str) -> MMEmojiImage:
+    return MMEmojiImage(content=png_bytes(name, 64, 64), content_type="image/png")
 
 
 def _timeline_post_id(index: int) -> str:
@@ -930,6 +946,11 @@ _UNREAD_FILES: dict[int, dict[str, Any]] = {
     5: {"id": "devhtmlpostvak05", "name": "rapport.html", "mime_type": "text/html", "size": 8192},
 }
 
+# The first unread post in every channel uses a custom emoji, in its text and
+# as a reaction.
+_UNREAD_CUSTOM_EMOJI_POS = 1
+_UNREAD_REACTIONS: dict[int, tuple[str, ...]] = {_UNREAD_CUSTOM_EMOJI_POS: ("partyparrot",)}
+
 # A bot post with an empty message and everything in a message attachment, the
 # shape Bouwmeester's parliamentary alerts take.
 _BOT_ATTACHMENT_POS = 4
@@ -982,10 +1003,13 @@ def _make_unread_post(channel_id: str, pos: int, create_at: int) -> dict[str, An
         "channel_id": channel_id,
         "user_id": _PEOPLE[abs(pos) % len(_PEOPLE)].id,
         "message": f"Postvak dev-bericht {pos} ({state}) in dit kanaal"
-        + (", vraag voor @noor en @alex" if pos % 2 == 0 else ""),
+        + (", vraag voor @noor en @alex" if pos % 2 == 0 else "")
+        + (" :partyparrot:" if pos == _UNREAD_CUSTOM_EMOJI_POS else ""),
         "create_at": create_at,
         "root_id": "",
-        "metadata": _metadata(post_id, create_at, _UNREAD_FILES.get(pos), ()),
+        "metadata": _metadata(
+            post_id, create_at, _UNREAD_FILES.get(pos), _UNREAD_REACTIONS.get(pos, ())
+        ),
         "reply_count": 0,
     }
     if pos == _BOT_ATTACHMENT_POS:
@@ -1209,6 +1233,20 @@ class DevMockMattermostClient(MattermostClient):
         # anyway so a direct call does not fall through to the unroutable
         # base client.
         return "on"
+
+    # The upstream calls only: the base client's per-account cache sits on top.
+    async def fetch_custom_emoji(self) -> list[MMCustomEmoji]:
+        return sorted(_CUSTOM_EMOJI, key=lambda e: e.name)
+
+    async def fetch_custom_emoji_by_name(self, name: str) -> tuple[str, MMEmojiImage] | None:
+        emoji = _CUSTOM_EMOJI_BY_NAME.get(name)
+        if emoji is None:
+            return None
+        return emoji.id, _custom_emoji_png(name)
+
+    async def fetch_custom_emoji_image(self, emoji_id: str) -> MMEmojiImage | None:
+        emoji = _CUSTOM_EMOJI_BY_ID.get(emoji_id)
+        return None if emoji is None else _custom_emoji_png(emoji.name)
 
     async def get_channel(self, channel_id: str, ttl: float = 3600.0) -> MMChannel:
         # An unknown id falls back to the timeline channel, so a card whose

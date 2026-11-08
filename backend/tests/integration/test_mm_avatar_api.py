@@ -33,6 +33,7 @@ from waggle.api.mm_avatar import (
 )
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
+from waggle.integrations.mattermost import MattermostClient
 from waggle.models import ConnectedAccount
 
 
@@ -72,6 +73,12 @@ def _patch_upstream(monkeypatch, handler: Callable[[httpx.Request], httpx.Respon
         )
 
     monkeypatch.setattr(mm_avatar_module, "_make_http_client", _factory)
+
+    # The emoji routes go through MattermostClient, so the same handler serves those.
+    def _mm_client(self, timeout: float = 30.0) -> httpx.AsyncClient:
+        return _factory(self.base_url, self._token, timeout)
+
+    monkeypatch.setattr(MattermostClient, "_client", _mm_client)
 
 
 # ---------------------------------------------------------------------------

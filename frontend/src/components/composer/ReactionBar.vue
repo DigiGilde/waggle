@@ -358,6 +358,7 @@ function handlePickerSelect(e: { name: string }) {
     </nldd-tooltip>
     <EmojiPicker
       v-if="pickerOpen"
+      :account-id="accountId ?? null"
       @select="handlePickerSelect"
       @close="closePicker"
     />

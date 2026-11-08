@@ -11,6 +11,7 @@
 import type { TypeaheadChosenDetail } from '@nldd/design-system/text-editor';
 import { computed, onMounted, shallowRef, watch } from 'vue';
 
+import { useCustomEmoji } from '../../../api/customEmoji';
 import { useSettings } from '../../../api/hooks';
 import type { ChannelSource, MentionSource } from '../../../types/api';
 import { composerTypeaheads, recordTypeaheadChoice } from './composerTypeaheads';
@@ -65,6 +66,15 @@ let lastEmitted = props.value;
 
 /* ---------------------------------------------------------------- typeahead */
 
+/** The custom emoji of the server the message goes to, which mentions already name. */
+const customEmoji = useCustomEmoji(() => props.mentions?.accountId);
+
+// A getter, not the list: it arrives after mount, and the typeahead reads it per key.
+function customEmojiSource(): (() => readonly string[]) | null {
+  if (!props.mentions?.accountId) return null;
+  return () => customEmoji.data.value ?? [];
+}
+
 function applyTypeaheads(): void {
   const el = editorEl.value;
   if (!el) return;
@@ -72,6 +82,7 @@ function applyTypeaheads(): void {
     mentions: props.mentions,
     channels: props.channels,
     mentionUnavailableHint: props.mentionUnavailableHint,
+    customEmoji: customEmojiSource(),
   });
 }
 

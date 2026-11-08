@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { customEmojiImageUrl, emojiFromName, nameFromEmoji } from './emojiLookup';
+import {
+  customEmojiImageUrl,
+  emojiFromName,
+  nameFromEmoji,
+  searchEmojiByShortcode,
+  searchEmojiWithCustom,
+  type EmojiMatch,
+} from './emojiLookup';
 
 describe('emojiFromName', () => {
   it('returns the unicode emoji for a known shortcode', () => {
@@ -64,5 +71,62 @@ describe('customEmojiImageUrl', () => {
     expect(customEmojiImageUrl('a+b', 'acc-1')).toBe(
       '/api/mm/emoji/name/a%2Bb?account_id=acc-1',
     );
+  });
+});
+
+describe('searchEmojiWithCustom', () => {
+  const custom = ['waggle', 'shipit', 'partyparrot'];
+  const keys = (matches: EmojiMatch[]) =>
+    matches.map((m) => (m.kind === 'unicode' ? m.entry.shortcode : `custom:${m.name}`));
+
+  it('sorts a custom prefix hit among the unicode prefix hits, before the substring ones', () => {
+    const found = keys(searchEmojiWithCustom('par', custom, 48));
+    const at = found.indexOf('custom:partyparrot');
+    expect(found.slice(at - 2, at + 2)).toEqual([
+      'partly_sunny',
+      'partying_face',
+      'custom:partyparrot',
+      'department_store',
+    ]);
+  });
+
+  it('puts a custom substring hit after every prefix hit, alphabetically among the others', () => {
+    expect(keys(searchEmojiWithCustom('ship', custom, 48))).toEqual([
+      'ship',
+      'custom:shipit',
+      'passenger_ship',
+      'place_of_worship',
+    ]);
+    expect(keys(searchEmojiWithCustom('ggl', custom, 48))).toEqual([
+      'goggles',
+      'juggling_person',
+      'man_juggling',
+      'custom:waggle',
+      'woman_juggling',
+    ]);
+  });
+
+  it('keeps the unicode ranking when there are no custom emoji', () => {
+    const unicode = searchEmojiByShortcode('par', 48).map((e) => e.shortcode);
+    expect(keys(searchEmojiWithCustom('par', [], 48))).toEqual(unicode);
+  });
+
+  it('ignores case, in the query and in a custom name', () => {
+    expect(keys(searchEmojiWithCustom('SHIP', ['ShipIt'], 48))).toContain('custom:ShipIt');
+    expect(keys(searchEmojiWithCustom('PAR', custom, 48))).toEqual(
+      keys(searchEmojiWithCustom('par', custom, 48)),
+    );
+  });
+
+  it('keeps a custom emoji named like a unicode one, the unicode one first', () => {
+    expect(keys(searchEmojiWithCustom('rocket', ['rocket'], 48))).toEqual(['rocket', 'custom:rocket']);
+  });
+
+  it('cuts at the limit, across both kinds', () => {
+    expect(keys(searchEmojiWithCustom('ship', custom, 2))).toEqual(['ship', 'custom:shipit']);
+  });
+
+  it('finds nothing for an empty query', () => {
+    expect(searchEmojiWithCustom('', custom, 48)).toEqual([]);
   });
 });

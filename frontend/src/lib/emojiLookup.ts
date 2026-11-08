@@ -141,3 +141,52 @@ export function searchEmojiByShortcode(query: string, limit = 10): EmojiEntry[] 
   substring.sort((a, b) => a.shortcode.localeCompare(b.shortcode));
   return [...prefix, ...substring].slice(0, limit);
 }
+
+/** A row of {@link searchEmojiWithCustom}: a unicode emoji or a server's custom one. */
+export type EmojiMatch = { kind: 'unicode'; entry: EmojiEntry } | { kind: 'custom'; name: string };
+
+function matchKey(m: EmojiMatch): string {
+  return m.kind === 'unicode' ? m.entry.shortcode : m.name;
+}
+
+function mergeSorted(a: EmojiMatch[], b: EmojiMatch[]): EmojiMatch[] {
+  const out: EmojiMatch[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length) {
+    out.push(matchKey(a[i]).localeCompare(matchKey(b[j])) <= 0 ? a[i++] : b[j++]);
+  }
+  return [...out, ...a.slice(i), ...b.slice(j)];
+}
+
+/**
+ * {@link searchEmojiByShortcode} with `customNames` ranked in: prefix matches
+ * first, then substring matches, each group alphabetical across both kinds.
+ * A custom name equal to a unicode shortcode is a different emoji; both stay,
+ * the unicode one first.
+ */
+export function searchEmojiWithCustom(
+  query: string,
+  customNames: readonly string[],
+  limit = 10,
+): EmojiMatch[] {
+  const q = query.toLowerCase();
+  if (!q) return [];
+  const unicodePrefix: EmojiMatch[] = [];
+  const unicodeSubstring: EmojiMatch[] = [];
+  for (const entry of searchEmojiByShortcode(q, limit)) {
+    const isPrefix = entry.aliases.some((a) => a.toLowerCase().startsWith(q));
+    (isPrefix ? unicodePrefix : unicodeSubstring).push({ kind: 'unicode', entry });
+  }
+  const customPrefix: EmojiMatch[] = [];
+  const customSubstring: EmojiMatch[] = [];
+  for (const name of [...customNames].sort((a, b) => a.localeCompare(b))) {
+    const n = name.toLowerCase();
+    if (n.startsWith(q)) customPrefix.push({ kind: 'custom', name });
+    else if (n.includes(q)) customSubstring.push({ kind: 'custom', name });
+  }
+  return [
+    ...mergeSorted(unicodePrefix, customPrefix),
+    ...mergeSorted(unicodeSubstring, customSubstring),
+  ].slice(0, limit);
+}

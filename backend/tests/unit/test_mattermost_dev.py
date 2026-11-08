@@ -25,6 +25,7 @@ from devtools.mattermost_dev import (
     _TEAM2,
     _THREAD_ROOT_INDEX,
     _TIMELINE_LEN,
+    _UNREAD_CUSTOM_EMOJI_POS,
     CONTEXT_VARIANTS,
     TIMELINE_CHANNEL_ID,
     VARIANT_POST_ID_PREFIX,
@@ -1115,3 +1116,45 @@ async def test_a_reply_comes_back_from_a_timeline_neighbour_thread_too() -> None
     assert posted.id not in before["posts"]
     assert after["posts"][posted.id]["message"] == "antwoord in een buurdraadje"
     assert after["order"][-1] == posted.id
+
+
+# --- Custom emoji ---------------------------------------------------------------
+
+
+async def test_list_custom_emoji_serves_the_whole_list_by_name() -> None:
+    assert await _client().list_custom_emoji() == ["partyparrot", "shipit", "waggle"]
+    emoji = await _client().fetch_custom_emoji()
+    assert all(_MM_ID.fullmatch(e.id) for e in emoji)
+
+
+async def test_get_custom_emoji_image_serves_a_png_for_a_known_name() -> None:
+    img = await _client().get_custom_emoji_image("partyparrot")
+    assert img is not None
+    assert img.content_type == "image/png"
+    assert img.content.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+async def test_get_custom_emoji_image_takes_the_cached_id() -> None:
+    client = _client()
+    await client.list_custom_emoji()
+    img = await client.get_custom_emoji_image("shipit")
+    assert img is not None
+    found = await client.fetch_custom_emoji_by_name("shipit")
+    assert found is not None
+    assert img.content == found[1].content
+
+
+async def test_get_custom_emoji_image_of_an_unknown_name_is_none() -> None:
+    assert await _client().get_custom_emoji_image("nope") is None
+    assert await _client().fetch_custom_emoji_image("nope") is None
+
+
+async def test_the_first_unread_post_of_a_channel_uses_a_custom_emoji() -> None:
+    client = _client()
+    first = await client.get_post(_unread_post_id(_PROJECT_X.id, _UNREAD_CUSTOM_EMOJI_POS))
+    second = await client.get_post(_unread_post_id(_PROJECT_X.id, _UNREAD_CUSTOM_EMOJI_POS + 1))
+
+    assert first["message"].endswith(" :partyparrot:")
+    assert [r["emoji_name"] for r in first["metadata"]["reactions"]] == ["partyparrot"]
+    assert ":partyparrot:" not in second["message"]
+    assert "partyparrot" not in {r["emoji_name"] for r in second["metadata"].get("reactions", [])}

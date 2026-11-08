@@ -280,6 +280,8 @@ body,
   text-decoration: none;
 }
 img.custom-emoji {
+  /* The global img reset sets display: block, which puts it on a line of its own. */
+  display: inline-block;
   width: 1.25em;
   height: 1.25em;
   object-fit: contain;

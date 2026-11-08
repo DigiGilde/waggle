@@ -3,28 +3,44 @@
   which has no Vue equivalent.
 
   Props/events surface matches what ReactionBar and ReplyComposer expect:
-  - emit('select', { name: string, unicode: string }) on emoji click
+  - emit('select', { name: string, unicode: string | null }) on emoji click;
+    `unicode` is null for a custom emoji, which Mattermost renders from `:name:`
   - emit('close') for outside-click and Escape
+
+  With an `accountId` it also offers that server's custom emoji.
 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
+import { useCustomEmoji } from '../../api/customEmoji';
 import {
+  customEmojiImageUrl,
   getAllEmojiEntries,
   nameFromEmoji,
-  searchEmojiByShortcode,
+  searchEmojiWithCustom,
   type EmojiEntry,
+  type EmojiMatch,
 } from '../../lib/emojiLookup';
 import styles from './EmojiPicker.module.css';
 
+const props = defineProps<{
+  /** The Mattermost account whose custom emoji to offer; none without it. */
+  accountId?: string | null;
+}>();
+
 const emit = defineEmits<{
-  select: [emoji: { name: string; unicode: string }];
+  select: [emoji: { name: string; unicode: string | null }];
   close: [];
 }>();
 
 const wrapperRef = ref<HTMLDivElement | null>(null);
 const searchQuery = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
+
+const customEmoji = useCustomEmoji(() => props.accountId);
+const customAll = computed(() =>
+  [...(customEmoji.data.value ?? [])].sort((a, b) => a.localeCompare(b)),
+);
 
 // Categories matching emojibase-data groups (0-9, excluding group 2 = components/modifiers)
 // We filter these from emojibase-data via hexcode group info.
@@ -82,15 +98,24 @@ const categories = computed<EmojiCategory[]>(() => {
   return [{ label: 'Populair', emojis: popular }];
 });
 
-const searchResults = computed<EmojiEntry[]>(() => {
+const searchResults = computed<EmojiMatch[]>(() => {
   const q = searchQuery.value.trim();
   if (!q) return [];
-  return searchEmojiByShortcode(q, 48);
+  return searchEmojiWithCustom(q, customAll.value, 48);
 });
 
 function handleSelect(entry: EmojiEntry) {
   const name = nameFromEmoji(entry.emoji) ?? entry.shortcode;
   emit('select', { name, unicode: entry.emoji });
+}
+
+// Only reached with an account: the custom list stays empty without one.
+function imageUrl(name: string): string {
+  return customEmojiImageUrl(name, props.accountId ?? '');
+}
+
+function handleSelectCustom(name: string) {
+  emit('select', { name, unicode: null });
 }
 
 function onDocClick(e: MouseEvent) {
@@ -144,15 +169,35 @@ onUnmounted(() => {
       aria-label="Emoji resultaten"
     >
       <template v-if="searchQuery.trim()">
-        <button
-          v-for="entry in searchResults"
-          :key="entry.shortcode"
-          type="button"
-          :class="styles.emojiBtn"
-          :aria-label="entry.shortcode"
-          role="option"
-          @click="handleSelect(entry)"
-        >{{ entry.emoji }}</button>
+        <template
+          v-for="hit in searchResults"
+          :key="hit.kind === 'unicode' ? hit.entry.shortcode : `custom:${hit.name}`"
+        >
+          <button
+            v-if="hit.kind === 'unicode'"
+            type="button"
+            :class="styles.emojiBtn"
+            :aria-label="hit.entry.shortcode"
+            role="option"
+            @click="handleSelect(hit.entry)"
+          >{{ hit.entry.emoji }}</button>
+          <button
+            v-else
+            type="button"
+            :class="styles.emojiBtn"
+            :aria-label="hit.name"
+            role="option"
+            data-custom-emoji
+            @click="handleSelectCustom(hit.name)"
+          >
+            <img
+              class="custom-emoji"
+              :src="imageUrl(hit.name)"
+              :alt="hit.name"
+              loading="lazy"
+            >
+          </button>
+        </template>
         <p
           v-if="searchResults.length === 0"
           :class="styles.empty"
@@ -173,6 +218,26 @@ onUnmounted(() => {
             role="option"
             @click="handleSelect(entry)"
           >{{ entry.emoji }}</button>
+        </template>
+        <template v-if="accountId && customAll.length">
+          <div :class="styles.categoryLabel">Zelfgemaakte emoji</div>
+          <button
+            v-for="name in customAll"
+            :key="`custom:${name}`"
+            type="button"
+            :class="styles.emojiBtn"
+            :aria-label="name"
+            role="option"
+            data-custom-emoji
+            @click="handleSelectCustom(name)"
+          >
+            <img
+              class="custom-emoji"
+              :src="imageUrl(name)"
+              :alt="name"
+              loading="lazy"
+            >
+          </button>
         </template>
       </template>
     </div>

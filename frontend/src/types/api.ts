@@ -27,6 +27,7 @@ export type {
   ChannelReadAllResponse,
   ChannelReadResponse,
   ChannelType,
+  CustomEmoji,
   DraftList,
   ImportResponse,
   MeResponse,

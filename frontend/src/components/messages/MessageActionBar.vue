@@ -31,6 +31,8 @@ const props = defineProps<{
   /** The reply composer for this message is open: "Antwoord" toggles it. */
   replyOpen?: boolean;
   replyShortcut?: string;
+  /** Offers this account's custom emoji in the picker. */
+  accountId?: string | null;
 }>();
 
 const emit = defineEmits<{ react: [emoji: string]; reply: [] }>();
@@ -99,6 +101,7 @@ defineExpose({ focusReply: () => replyButton.value?.focus() });
       :class="$style.picker"
     >
       <EmojiPicker
+        :account-id="accountId ?? null"
         @select="pick"
         @close="closePicker"
       />

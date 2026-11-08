@@ -1,10 +1,15 @@
 /** The composer's @-mention, ~channel and :shortcode lists for nldd-text-editor's typeahead. */
 import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/text-editor';
 
-import { getAllEmojiEntries, searchEmojiByShortcode, type EmojiEntry } from '../../../lib/emojiLookup';
+import { getAllEmojiEntries, searchEmojiWithCustom, type EmojiEntry } from '../../../lib/emojiLookup';
 import { mmAvatarUrl } from '../../../lib/mmLinks';
 import { recentChannels, recentMentions } from '../../../lib/recentPicks';
-import type { ChannelCandidate, ChannelSource, MentionCandidate, MentionSource } from '../../../types/api';
+import type {
+  ChannelCandidate,
+  ChannelSource,
+  MentionCandidate,
+  MentionSource,
+} from '../../../types/api';
 import { addRecent, loadRecents } from './emojiRecents';
 
 const NAME_CHAR = '[\\p{L}\\p{M}\\p{N}_.+-]';
@@ -19,6 +24,8 @@ export interface ComposerTypeaheadOptions {
   channels: ChannelSource | null;
   /** Why `@` cannot produce candidates yet; `~` spans every team and needs no channel. */
   mentionUnavailableHint: string | null;
+  /** The server's custom emoji names, read on every key so a late list is used; omit for unicode only. */
+  customEmoji?: (() => readonly string[]) | null;
 }
 
 interface Pick {
@@ -105,31 +112,50 @@ export function emojiCandidate(entry: EmojiEntry): TypeaheadCandidate {
   );
 }
 
-/** What a bare `:` shows: recent emoji first, then the head of the full list. */
-export function emojiStarterSet(): EmojiEntry[] {
+/** A custom emoji has no character to show (the element has no image slot), so
+ *  the row says what it is; the pick writes `:name:`, which Mattermost renders. */
+export function customEmojiCandidate(name: string): TypeaheadCandidate {
+  return offer(
+    { id: `custom:${name}`, text: `${name}:`, supportingText: 'Zelfgemaakte emoji' },
+    { insert: `:${name}: `, record: () => addRecent(name) },
+  );
+}
+
+/** What a bare `:` shows: recent emoji first, then the head of the full list.
+ *  A recent that is no unicode emoji is a custom one, offered only `withCustom`. */
+export function emojiStarterSet(withCustom = false): TypeaheadCandidate[] {
   const all = getAllEmojiEntries();
   const byShortcode = new Map(all.map((e) => [e.shortcode, e]));
-  const recents = loadRecents()
-    .map((s) => byShortcode.get(s))
-    .filter((e): e is EmojiEntry => !!e);
-  const seen = new Set(recents.map((e) => e.shortcode));
-  const rest = all.filter((e) => !seen.has(e.shortcode));
+  const seen = new Set<string>();
+  const recents = loadRecents().flatMap((name) => {
+    const entry = byShortcode.get(name);
+    if (entry) {
+      seen.add(entry.shortcode);
+      return [emojiCandidate(entry)];
+    }
+    return withCustom ? [customEmojiCandidate(name)] : [];
+  });
+  const rest = all.filter((e) => !seen.has(e.shortcode)).map(emojiCandidate);
   return [...recents, ...rest].slice(0, MAX_INITIAL);
 }
 
 export function composerTypeaheads(options: ComposerTypeaheadOptions): Typeahead[] {
+  const { mentions, channels, mentionUnavailableHint, customEmoji } = options;
   const lists: Typeahead[] = [
     {
       trigger: ':',
       query: EMOJI_QUERY,
-      source: (query) =>
-        (query ? searchEmojiByShortcode(query, MAX_EMOJI) : emojiStarterSet()).map(emojiCandidate),
+      source: (query) => {
+        if (!query) return emojiStarterSet(!!customEmoji);
+        return searchEmojiWithCustom(query, customEmoji?.() ?? [], MAX_EMOJI).map((m) =>
+          m.kind === 'unicode' ? emojiCandidate(m.entry) : customEmojiCandidate(m.name),
+        );
+      },
       emptyText: () => null,
       insert: insertOf,
     },
   ];
 
-  const { mentions, channels, mentionUnavailableHint } = options;
   if (mentions) {
     const people = guarded(mentions.fetch);
     lists.push({

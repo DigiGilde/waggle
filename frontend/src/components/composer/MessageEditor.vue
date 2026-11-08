@@ -39,7 +39,10 @@ const props = withDefaults(
      * renders neither, so a message using them would change on send.
      */
     notesMarks?: boolean;
-    /** @-mention candidates; omit to disable mentions for this editor. */
+    /**
+     * @-mention candidates; omit to disable mentions for this editor. Its
+     * `accountId` also brings that server's custom emoji to `:` and the picker.
+     */
     mentions?: MentionSource | null;
     /** ~channel candidates; omit to disable channel links for this editor. */
     channels?: ChannelSource | null;
@@ -109,8 +112,9 @@ function openEmojiPicker(): void {
   if (props.disabled) return;
   emojiPickerOpen.value = !emojiPickerOpen.value;
 }
-function insertEmoji(emoji: { name: string; unicode: string }): void {
-  nlddEl.value?.insertAtCursor(emoji.unicode);
+function insertEmoji(emoji: { name: string; unicode: string | null }): void {
+  // A custom emoji has no character: Mattermost renders `:name:` itself.
+  nlddEl.value?.insertAtCursor(emoji.unicode ?? `:${emoji.name}: `);
   emojiPickerOpen.value = false;
 }
 
@@ -231,6 +235,7 @@ defineExpose({ focus });
       :class="$style.emojiPop"
     >
       <EmojiPicker
+        :account-id="mentions?.accountId ?? null"
         @select="insertEmoji"
         @close="closePopover('emoji')"
       />

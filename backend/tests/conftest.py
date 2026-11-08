@@ -165,12 +165,14 @@ def _clear_mm_label_caches():
     this a test that warms one channel id silently answers for the next test
     using the same id - including one asserting a 401."""
     from waggle.api.mm_avatar import reset_avatar_failure_cache
-    from waggle.integrations.mattermost import reset_channel_caches
+    from waggle.integrations.mattermost import reset_channel_caches, reset_custom_emoji_cache
 
     reset_channel_caches()
+    reset_custom_emoji_cache()
     reset_avatar_failure_cache()
     yield
     reset_channel_caches()
+    reset_custom_emoji_cache()
     reset_avatar_failure_cache()
 
 

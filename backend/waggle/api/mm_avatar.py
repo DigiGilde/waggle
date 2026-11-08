@@ -17,8 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings
 from ..crypto import decrypt_token
+from ..integrations.mattermost import MattermostError, MattermostTokenInvalidError
 from ..mm_ids import MM_ID_PATTERN
 from ..models import ConnectedAccount, User
+from ..schemas.emoji import CustomEmoji
 from ..security import mm_api_base_url, validate_base_url_safe
 from .auth import limiter
 from .deps import (
@@ -490,6 +492,37 @@ async def mm_file_named(
     )
 
 
+@router.get("/emoji/custom", response_model=list[CustomEmoji], responses=RATE_LIMITED)
+@limiter.limit("60/minute")
+async def mm_custom_emoji_list(
+    request: Request,
+    account_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> list[CustomEmoji]:
+    """Every custom emoji of the server `account_id` names, sorted by name, up
+    to 2000; the client filters. Cached per account for ten minutes, and an
+    emoji the image proxy resolves joins the list sooner. The image of each
+    comes from `GET /api/mm/emoji/name/{name}`.
+
+    A server with custom emoji switched off answers an empty list, not an
+    error. 401 when the linked token no longer works, 404 when the account is
+    not yours, 502 when Mattermost fails. Rate limit: 60/minute.
+    """
+    account = await mm_account_or_404(session, user.id, account_id)
+    client = mm_client_for_account(account, settings)
+    try:
+        names = await client.list_custom_emoji()
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="token invalid") from None
+    except MattermostError:
+        raise HTTPException(status_code=502, detail="mattermost error") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="mattermost unreachable") from None
+    return [CustomEmoji(name=name) for name in names]
+
+
 @router.get("/emoji/name/{emoji_name}")
 async def mm_custom_emoji(
     emoji_name: str,
@@ -507,40 +540,28 @@ async def mm_custom_emoji(
     Answers a transparent 1x1 PNG rather than an error when the emoji resolves
     to something that is not an image. 400 on a name outside Mattermost's
     charset, 401 when the linked token no longer works, 404 when no such emoji
-    exists.
+    exists or the server has custom emoji switched off, 502 when Mattermost
+    fails.
     """
     # Strict name charset: matches Mattermost IsValidEmojiName and blocks any
     # path/URL injection into the upstream request.
     if not _EMOJI_NAME_RE.fullmatch(emoji_name):
         raise HTTPException(status_code=400, detail="invalid emoji name")
 
-    base_url, token = await _require_mm_account(session, settings, user.id, account_id)
+    account = await mm_account_or_404(session, user.id, account_id)
+    client = mm_client_for_account(account, settings)
+    try:
+        img = await client.get_custom_emoji_image(emoji_name)
+    except MattermostTokenInvalidError:
+        raise HTTPException(status_code=401, detail="token invalid") from None
+    except MattermostError:
+        raise HTTPException(status_code=502, detail="mattermost error") from None
+    except httpx.RequestError:
+        raise HTTPException(status_code=502, detail="mattermost unreachable") from None
+    if img is None:
+        raise HTTPException(status_code=404, detail="emoji not found")
 
-    async with _make_http_client(base_url, token, 15.0) as client:
-        # Hop 1: resolve the name to an emoji id (no image-by-name endpoint in MM).
-        meta = await client.get(f"/emoji/name/{emoji_name}")
-        if meta.status_code == 401:
-            raise HTTPException(status_code=401, detail="token invalid")
-        if meta.status_code == 404:
-            raise HTTPException(status_code=404, detail="emoji not found")
-        meta.raise_for_status()
-        try:
-            data = meta.json()
-        except ValueError:
-            raise HTTPException(status_code=404, detail="emoji not found") from None
-        emoji_id = data.get("id") if isinstance(data, dict) else None
-        if not isinstance(emoji_id, str) or not emoji_id.isalnum() or len(emoji_id) > 32:
-            raise HTTPException(status_code=404, detail="emoji not found")
-
-        # Hop 2: fetch the image bytes by id.
-        img = await client.get(f"/emoji/{emoji_id}/image")
-        if img.status_code == 401:
-            raise HTTPException(status_code=401, detail="token invalid")
-        if img.status_code == 404:
-            raise HTTPException(status_code=404, detail="emoji not found")
-        img.raise_for_status()
-
-    content_type = img.headers.get("content-type", "image/png").split(";")[0].strip().lower()
+    content_type = img.content_type.split(";")[0].strip().lower()
     if content_type not in _RASTER_IMAGE_MIMES:
         return Response(
             content=_TRANSPARENT_PNG,

@@ -997,6 +997,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/emoji/custom": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm Custom Emoji List
+         * @description Every custom emoji of the server `account_id` names, sorted by name, up
+         *     to 2000; the client filters. Cached per account for ten minutes, and an
+         *     emoji the image proxy resolves joins the list sooner. The image of each
+         *     comes from `GET /api/mm/emoji/name/{name}`.
+         *
+         *     A server with custom emoji switched off answers an empty list, not an
+         *     error. 401 when the linked token no longer works, 404 when the account is
+         *     not yours, 502 when Mattermost fails. Rate limit: 60/minute.
+         */
+        get: operations["mm_custom_emoji_list_api_mm_emoji_custom_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/emoji/name/{emoji_name}": {
         parameters: {
             query?: never;
@@ -1015,7 +1042,8 @@ export interface paths {
          *     Answers a transparent 1x1 PNG rather than an error when the emoji resolves
          *     to something that is not an image. 400 on a name outside Mattermost's
          *     charset, 401 when the linked token no longer works, 404 when no such emoji
-         *     exists.
+         *     exists or the server has custom emoji switched off, 502 when Mattermost
+         *     fails.
          */
         get: operations["mm_custom_emoji_api_mm_emoji_name__emoji_name__get"];
         put?: never;
@@ -2698,6 +2726,15 @@ export interface components {
             /** Dev Users */
             dev_users: components["schemas"]["DevUser"][];
         };
+        /**
+         * CustomEmoji
+         * @description A Mattermost custom emoji. The image comes from
+         *     `GET /api/mm/emoji/name/{name}`, so only the name leaves the backend.
+         */
+        CustomEmoji: {
+            /** Name */
+            name: string;
+        };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
             /**
@@ -3928,6 +3965,7 @@ export type ChannelReadRequest = components['schemas']['ChannelReadRequest'];
 export type ChannelReadResponse = components['schemas']['ChannelReadResponse'];
 export type ChannelType = components['schemas']['ChannelType'];
 export type ConfigResponse = components['schemas']['ConfigResponse'];
+export type CustomEmoji = components['schemas']['CustomEmoji'];
 export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
 export type DevUser = components['schemas']['DevUser'];
 export type DraftList = components['schemas']['DraftList'];
@@ -5437,6 +5475,54 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_custom_emoji_list_api_mm_emoji_custom_get: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEmoji"][];
                 };
             };
             /** @description Validation Error */

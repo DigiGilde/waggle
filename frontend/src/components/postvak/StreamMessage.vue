@@ -114,6 +114,7 @@ defineExpose({
         :active="replying || menuOpen"
         :reply-open="replying"
         :reply-shortcut="item.tracked ? shortcutFor('item.reply') : ''"
+        :account-id="accountId"
         @react="message?.toggleReaction($event)"
         @reply="emit('reply')"
       >
