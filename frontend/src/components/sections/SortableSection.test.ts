@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { h } from 'vue';
+import { h, nextTick } from 'vue';
 
 import SortableSection from './SortableSection.vue';
 import { setShortcutsEnabled } from '../../lib/shortcuts';
@@ -280,14 +280,18 @@ describe('SortableSection', () => {
     });
 
     // happy-dom lays nothing out - every rect is zero - so each of these
-    // stands in a rect for the case it is about. The move measures a frame
-    // after the DOM settles, hence the extra wait.
+    // stands in a rect for the case it is about. The move measures in a frame
+    // queued after nextTick; ours is queued after it, so it runs second. A fixed
+    // timeout raced that frame on a loaded runner.
     function stubRect(el: HTMLElement, top: number, height: number) {
       el.getBoundingClientRect = () =>
         ({ top, bottom: top + height, height }) as DOMRect;
     }
 
-    const afterMove = () => new Promise((resolve) => setTimeout(resolve, 20));
+    const afterMove = async () => {
+      await nextTick();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
 
     it('scrolls a card hanging off the bottom back into view after an Alt-move', async () => {
       const { wrapper } = mountThree();
