@@ -1,12 +1,11 @@
 # NeRDS 6.1: SAST + SCA + SBOM in CI/CD. Runs on push + PR + nightly cron.
-# zad-deploy-readiness-issue-11 trigger is temporary; drop once merged.
 # Supply-chain: every image is digest-pinned.
 
 name: security-scan
 
 on:
   push:
-    branches: [main, zad-deploy-readiness-issue-11]
+    branches: [main]
   pull_request:
     branches: [main]
   schedule:
