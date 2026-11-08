@@ -419,8 +419,10 @@ before the push to the registry, and `gitleaks` over the full history of HEAD in
 the `pre-commit` job of `ci.yml`.
 
 `trivy fs` and `trivy image` fail on a HIGH or CRITICAL finding that has a fix
-(`--ignore-unfixed`). The nightly run covers the repository, not the images:
-those are scanned only when they are built (PRs, pushes to `main`, tags).
+(`--ignore-unfixed`). The images are scanned when they are built (PRs, pushes
+to `main`, tags), and the nightly and manual runs scan the newest release's
+images again (`image-scan`, pulled from `ghcr.io`), so an advisory published
+after a release turns the scan red. A new release clears it.
 
 Tool versions are pinned by image digest (`trivy`, `uv`), and `bandit` and
 `pre-commit` through the `ci` group in `uv.lock`. `ci.yml` installs the `uv`
