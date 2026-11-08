@@ -77,7 +77,9 @@ async def test_cleanup_interrupted_logs_marks_unfinished_rows(session, user_id) 
 # ---------------------------------------------------------------------------
 
 
-async def _seed_account_for_runner(session, user_id: str):
+async def _seed_account_for_runner(
+    session, user_id: str, base_url: str = "https://mm.example/api/v4"
+):
     from waggle.crypto import encrypt_token
     from waggle.models import ConnectedAccount
 
@@ -85,10 +87,10 @@ async def _seed_account_for_runner(session, user_id: str):
     account = ConnectedAccount(
         user_id=user_id,
         provider="mattermost",
-        base_url="https://mm.example/api/v4",
+        base_url=base_url,
         token_encrypted=encrypt_token("token", secret),
         status="ok",
-        meta={"user_id": "u1", "base_url": "https://mm.example/api/v4"},
+        meta={"user_id": "u1", "base_url": base_url},
     )
     session.add(account)
     await session.commit()
@@ -238,6 +240,42 @@ async def test_sync_one_account_finally_block_swallows_settings_failure(
 
     # Should not raise.
     await sync_runner._sync_one_account(account.id)
+
+
+async def test_sync_one_account_schedules_both_accounts_of_a_new_user(
+    session, user_id, monkeypatch
+) -> None:
+    """Both syncs reach the first settings-row read at once; neither may lose
+    its next_sync_at to the other's insert."""
+    first = await _seed_account_for_runner(session, user_id)
+    second = await _seed_account_for_runner(session, user_id, "https://mm2.example/api/v4")
+
+    arrived = 0
+    both_in = asyncio.Event()
+
+    async def fake_run_sync(s, acc, secret):
+        nonlocal arrived
+        arrived += 1
+        if arrived == 2:
+            both_in.set()
+        await both_in.wait()
+        return []
+
+    from waggle.services import sync_service
+
+    monkeypatch.setattr(sync_service, "run_sync", fake_run_sync)
+
+    results = await asyncio.gather(
+        sync_runner._sync_one_account(first.id),
+        sync_runner._sync_one_account(second.id),
+        return_exceptions=True,
+    )
+
+    assert results == [None, None]
+    await session.refresh(first)
+    await session.refresh(second)
+    assert first.next_sync_at is not None
+    assert second.next_sync_at is not None
 
 
 # ---------------------------------------------------------------------------

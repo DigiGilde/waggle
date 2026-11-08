@@ -3,6 +3,7 @@
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import SettingsRow
@@ -29,13 +30,16 @@ KEEP = _Keep()
 
 async def get_settings_row(session: AsyncSession, user_id: uuid.UUID) -> SettingsRow:
     """Fetch this user's settings row, creating with defaults if absent."""
-    row = (
-        await session.execute(select(SettingsRow).where(SettingsRow.user_id == user_id))
-    ).scalar_one_or_none()
+    query = select(SettingsRow).where(SettingsRow.user_id == user_id)
+    row = (await session.execute(query)).scalar_one_or_none()
     if row is None:
-        row = SettingsRow(user_id=user_id)
-        session.add(row)
-        await session.flush()
+        # Concurrent syncs of one user's accounts can both get here first.
+        await session.execute(
+            insert(SettingsRow)
+            .values(user_id=user_id)
+            .on_conflict_do_nothing(index_elements=[SettingsRow.user_id])
+        )
+        row = (await session.execute(query)).scalar_one()
     return row
 
 

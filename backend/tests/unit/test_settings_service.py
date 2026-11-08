@@ -1,5 +1,11 @@
 """Unit tests for settings_service defaults."""
 
+import asyncio
+
+from sqlalchemy import func, inspect, select, text
+
+from waggle.db import get_session_factory
+from waggle.models import SettingsRow, User
 from waggle.services import settings_service
 
 
@@ -88,3 +94,61 @@ async def test_spellcheck_enabled_defaults_on_and_can_be_switched_off(session, u
     await settings_service.update_settings(session, user_id, theme="dark")
 
     assert (await settings_service.get_settings_row(session, user_id)).spellcheck_enabled is False
+
+
+async def _until_waiting_on_lock(pid: int) -> None:
+    async with get_session_factory()() as watcher:
+        for _ in range(500):
+            wait = (
+                await watcher.execute(
+                    text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                    {"pid": pid},
+                )
+            ).scalar_one()
+            if wait == "Lock":
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"backend {pid} never blocked on a lock")
+
+
+async def test_concurrent_creators_both_get_the_one_row(session, user_id) -> None:
+    """Two syncs of one user's accounts create the row at the same time."""
+    await session.commit()
+    factory = get_session_factory()
+    async with factory() as first, factory() as second:
+        second_pid = (await second.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+        await settings_service.get_settings_row(first, user_id)
+        racer = asyncio.create_task(settings_service.get_settings_row(second, user_id))
+        await _until_waiting_on_lock(second_pid)
+        await first.commit()
+        row = await racer
+        await second.commit()
+
+    assert row.user_id == user_id
+    count = (
+        await session.execute(
+            select(func.count()).select_from(SettingsRow).where(SettingsRow.user_id == user_id)
+        )
+    ).scalar_one()
+    assert count == 1
+
+
+async def test_created_row_carries_the_same_defaults_as_an_orm_insert(session, user_id) -> None:
+    reference_user = User(oidc_sub="settings-defaults-reference", email="ref@example.com")
+    session.add(reference_user)
+    await session.flush()
+    reference = SettingsRow(user_id=reference_user.id)
+    session.add(reference)
+    await session.flush()
+
+    created = await settings_service.get_settings_row(session, user_id)
+    await session.refresh(reference)
+    await session.refresh(created)
+
+    columns = [a.key for a in inspect(SettingsRow).column_attrs if a.key != "user_id"]
+    assert {c: getattr(created, c) for c in columns if c != "updated_at"} == {
+        c: getattr(reference, c) for c in columns if c != "updated_at"
+    }
+    assert created.updated_at is not None
+    assert created.sync_interval_seconds == 300
+    assert created.hints_seen == []
