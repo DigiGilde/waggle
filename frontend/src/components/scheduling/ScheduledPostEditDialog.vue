@@ -210,7 +210,7 @@ function discard(): void {
         data-test="overdue-warning"
         variant="warning"
         size="sm"
-        :text="`Dit bericht had om ${formatScheduleLabel(scheduledAt)} verstuurd moeten worden. Het wacht tot je opslaat of annuleert.`"
+        :text="`Dit bericht had om ${formatScheduleLabel(scheduledAt)} verstuurd moeten worden. Kies welke versie nu weggaat. Sluit je dit venster, dan gaat de oorspronkelijke versie.`"
       />
       <nldd-container
         v-if="scheduledAt"
@@ -285,14 +285,14 @@ function discard(): void {
       <nldd-button-group orientation="horizontal">
         <nldd-button
           appearance="primary"
-          text="Opslaan"
+          :text="overdue ? 'Opslaan en versturen' : 'Opslaan'"
           :disabled="!canSave || undefined"
           :loading="patch.isPending.value || undefined"
           @click="save"
         />
         <nldd-button
           appearance="secondary"
-          text="Annuleren"
+          :text="overdue ? 'Oorspronkelijke versie versturen' : 'Annuleren'"
           @click="discard"
         />
       </nldd-button-group>

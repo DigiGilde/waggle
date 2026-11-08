@@ -88,7 +88,7 @@ function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
     team_display_name: null,
     state: 'scheduled',
     content: 'Hallo daar',
-    scheduled_at: '2026-05-01T09:00:00.000Z',
+    scheduled_at: '2099-05-01T09:00:00.000Z',
     sequence: 0,
     abort_on_thread_change: false,
     mark_card_done_on_send: false,
@@ -263,9 +263,26 @@ describe('ScheduledPostEditDialog', () => {
       const warning = wrapper.get('[data-test="overdue-warning"]');
       expect(warning.attributes('variant')).toBe('warning');
       expect(warning.attributes('text')).toMatch(
-        /^Dit bericht had om .+ verstuurd moeten worden\. Het wacht tot je opslaat of annuleert\.$/,
+        /^Dit bericht had om .+ verstuurd moeten worden\. Kies welke versie nu weggaat\. Sluit je dit venster, dan gaat de oorspronkelijke versie\.$/,
       );
       expect(wrapper.text()).not.toContain('Wordt verzonden op');
+    });
+
+    it('names both ways out once the time has passed', async () => {
+      const { wrapper, onClose } = setup(makePost({ scheduled_at: at(-60_000) }));
+      expect(wrapper.find('nldd-button[text="Opslaan"]').exists()).toBe(false);
+      expect(wrapper.find('nldd-button[text="Opslaan en versturen"]').exists()).toBe(true);
+
+      await click(wrapper, 'Oorspronkelijke versie versturen');
+      expect(mutateAsync).not.toHaveBeenCalled();
+      expect(releaseScheduledEditHold).toHaveBeenCalledWith('post-1');
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('"Opslaan en versturen" saves the new version', async () => {
+      const { wrapper } = setup(makePost({ scheduled_at: at(-60_000) }));
+      await click(wrapper, 'Opslaan en versturen');
+      expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({ id: 'post-1' }));
     });
 
     it('offers "Opslaan" and "Annuleren" while the time is ahead', async () => {
