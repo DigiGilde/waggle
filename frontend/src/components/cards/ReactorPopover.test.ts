@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 
 vi.mock('@floating-ui/dom', () => ({
   computePosition: vi.fn().mockResolvedValue({
@@ -85,11 +86,36 @@ describe('ReactorPopover', () => {
       { emoji: 'partyparrot', count: 3, mine: false, reactors: [sam] },
     ];
 
-    it('labels each tab with the glyph and the count, :name: for a custom emoji', () => {
+    const item = (emoji: string) => document.querySelector(`nldd-tab-bar-item[data-emoji="${emoji}"]`);
+
+    it('labels a tab with the glyph and the count', () => {
+      mountPop([sam], 'acc-1', { groups, selected: 'tada' });
+      expect(item('tada')?.getAttribute('text')).toBe('🎉 1');
+      expect(item('tada')?.getAttribute('current')).toBe('true');
+      expect(item('tada')?.querySelector('img')).toBeNull();
+    });
+
+    it('shows a custom emoji as its image beside its name and count', () => {
       mountPop([sam], 'acc-1', { groups, selected: 'partyparrot' });
-      const labels = [...document.querySelectorAll('nldd-tab-bar-item')].map((t) => t.getAttribute('text'));
-      expect(labels).toEqual(['🎉 1', ':partyparrot: 3']);
-      expect(document.querySelector('nldd-tab-bar-item[data-emoji="partyparrot"]')?.getAttribute('current')).toBe('true');
+      expect(item('partyparrot')?.getAttribute('text')).toBe('partyparrot 3');
+      expect(item('partyparrot')?.getAttribute('variant')).toBe('icon-and-text');
+      expect(item('partyparrot')?.querySelector('img[slot="icon"]')?.getAttribute('src')).toBe(
+        '/api/mm/emoji/name/partyparrot?account_id=acc-1',
+      );
+    });
+
+    it('falls back to :name: text when the custom emoji image fails', async () => {
+      mountPop([sam], 'acc-1', { groups, selected: 'tada' });
+      item('partyparrot')!.querySelector('img')!.dispatchEvent(new Event('error'));
+      await nextTick();
+      expect(item('partyparrot')?.getAttribute('text')).toBe(':partyparrot: 3');
+      expect(item('partyparrot')?.hasAttribute('variant')).toBe(false);
+      expect(item('partyparrot')?.querySelector('img')).toBeNull();
+    });
+
+    it('has no image without an account', () => {
+      mountPop([sam], null, { groups, selected: 'tada' });
+      expect(item('partyparrot')?.getAttribute('text')).toBe(':partyparrot: 3');
     });
 
     it('emits the chosen emoji on tabchange', () => {

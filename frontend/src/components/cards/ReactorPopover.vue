@@ -9,10 +9,10 @@
   reaction group above the list.
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 
 import type { ReactionGroup, Reactor } from '../../types/api';
-import { emojiFromName } from '../../lib/emojiLookup';
+import { customEmojiImageUrl, emojiFromName } from '../../lib/emojiLookup';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { reactorLabel, sortReactorsMineFirst } from '../../lib/reactors';
 import { initials } from './cardViewUtils';
@@ -35,6 +35,10 @@ interface NlddPopoverEl extends HTMLElement {
 const popoverRef = ref<NlddPopoverEl | null>(null);
 const ordered = computed(() => sortReactorsMineFirst(props.reactors));
 
+const emojiErrors = reactive(new Set<string>());
+function showImage(emoji: string): boolean {
+  return emojiFromName(emoji) === `:${emoji}:` && !!props.accountId && !emojiErrors.has(emoji);
+}
 const tabId = (emoji: string) => `${props.id}-tab-${emoji}`;
 
 function onTabChange(event: Event) {
@@ -75,16 +79,27 @@ watch(() => props.anchor, (anchor) => {
         variant="text"
         @tabchange="onTabChange"
       >
-        <!-- Glyph in the text, not the icon slot: the text is the tab's accessible
-             name and the overflow menu's label, the icon slot is neither. -->
+        <!-- Glyph or name in the text, not only the icon slot: the text is the
+             tab's accessible name and the overflow menu's label, the icon slot is
+             neither. A failed image re-keys the item: its variant is read once. -->
         <nldd-tab-bar-item
           v-for="g in tabs.groups"
           :id="tabId(g.emoji)"
-          :key="g.emoji"
+          :key="showImage(g.emoji) ? `${g.emoji}-image` : g.emoji"
           :data-emoji="g.emoji"
-          :text="`${emojiFromName(g.emoji)} ${g.count}`"
+          :variant="showImage(g.emoji) ? 'icon-and-text' : undefined"
+          :text="`${showImage(g.emoji) ? g.emoji : emojiFromName(g.emoji)} ${g.count}`"
           :current="g.emoji === tabs.selected || undefined"
-        />
+        >
+          <img
+            v-if="showImage(g.emoji)"
+            slot="icon"
+            :class="$style.tabEmoji"
+            :src="customEmojiImageUrl(g.emoji, accountId!)"
+            alt=""
+            @error="emojiErrors.add(g.emoji)"
+          >
+        </nldd-tab-bar-item>
       </nldd-tab-bar>
     </div>
     <!-- The tab's button lives in the item's shadow root, so no aria-controls
@@ -120,6 +135,11 @@ watch(() => props.anchor, (anchor) => {
  * top-layer, positioning); we only lay out + pad the slotted list. */
 .tabs {
   padding: var(--primitives-space-8) var(--primitives-space-8) 0;
+}
+.tabEmoji {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 .list {
   list-style: none;
