@@ -52,8 +52,24 @@ vi.mock('../Modal.vue', () => ({
     name: 'Modal',
     props: ['title', 'size'],
     emits: ['close'],
-    setup(_, { slots }) {
-      return () => h('div', [slots.default?.(), slots.actions?.()]);
+    setup(_, { emit, slots }) {
+      return () =>
+        h('div', [
+          h('button', { 'data-test': 'modal-close', onClick: () => emit('close') }),
+          slots.default?.(),
+          slots.actions?.(),
+        ]);
+    },
+  }),
+}));
+// The real picker teleports into the overlay host; one preset is enough here.
+const PICKED = '2030-01-02T08:00:00.000Z';
+vi.mock('./TimePresetPicker.vue', () => ({
+  default: defineComponent({
+    name: 'TimePresetPicker',
+    emits: ['select', 'close'],
+    setup(_, { emit }) {
+      return () => h('button', { 'data-test': 'pick-time', onClick: () => emit('select', PICKED) });
     },
   }),
 }));
@@ -107,6 +123,10 @@ async function typeText(wrapper: Wrapper, text: string) {
 }
 async function removeHeld(wrapper: Wrapper) {
   await wrapper.find('button[aria-label="Verwijder a.pdf"]').trigger('click');
+}
+async function closeDialog(wrapper: Wrapper) {
+  await wrapper.get('[data-test="modal-close"]').trigger('click');
+  await flushPromises();
 }
 async function click(wrapper: Wrapper, label: string) {
   await wrapper.find(`nldd-button[text="${label}"]`).trigger('click');
@@ -164,10 +184,10 @@ describe('ScheduledPostEditDialog', () => {
     expect(apiDelete).not.toHaveBeenCalled();
   });
 
-  it('removing a held attachment then cancelling leaves the row untouched', async () => {
+  it('removing a held attachment then closing leaves the row untouched', async () => {
     const { wrapper, onClose } = setup();
     await removeHeld(wrapper);
-    await click(wrapper, 'Annuleren');
+    await closeDialog(wrapper);
     expect(apiDelete).not.toHaveBeenCalled();
     expect(mutateAsync).not.toHaveBeenCalled();
     expect(onClose).toHaveBeenCalledOnce();
@@ -218,9 +238,9 @@ describe('ScheduledPostEditDialog', () => {
     expect(releaseScheduledEditHold).toHaveBeenCalledWith('post-1');
   });
 
-  it('releases the hold on Annuleren', async () => {
+  it('releases the hold on closing', async () => {
     const { wrapper } = setup();
-    await click(wrapper, 'Annuleren');
+    await closeDialog(wrapper);
     expect(releaseScheduledEditHold).toHaveBeenCalledWith('post-1');
   });
 
@@ -238,20 +258,57 @@ describe('ScheduledPostEditDialog', () => {
   describe('send time', () => {
     const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
 
-    it('warns when the send time has passed and drops the "Dat blijft zo" line', () => {
+    it('warns when the send time has passed and drops the send-time sentence', () => {
       const { wrapper } = setup(makePost({ scheduled_at: at(-60_000) }));
       const warning = wrapper.get('[data-test="overdue-warning"]');
       expect(warning.attributes('variant')).toBe('warning');
       expect(warning.attributes('text')).toMatch(
         /^Dit bericht had om .+ verstuurd moeten worden\. Het wacht tot je opslaat of annuleert\.$/,
       );
-      expect(wrapper.text()).not.toContain('Dat blijft zo');
+      expect(wrapper.text()).not.toContain('Wordt verzonden op');
     });
 
-    it('shows the "Dat blijft zo" line while the time is ahead', () => {
+    it('offers "Opslaan" and "Annuleren" while the time is ahead', async () => {
+      const { wrapper, onClose } = setup(makePost({ scheduled_at: at(3_600_000) }));
+      expect(wrapper.find('nldd-button[text="Opslaan"]').exists()).toBe(true);
+      expect(wrapper.find('nldd-button[text="Oorspronkelijke versie versturen"]').exists()).toBe(false);
+
+      await click(wrapper, 'Annuleren');
+      expect(mutateAsync).not.toHaveBeenCalled();
+      expect(releaseScheduledEditHold).toHaveBeenCalledWith('post-1');
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it('states the send time while it is ahead', () => {
       const { wrapper } = setup(makePost({ scheduled_at: at(3_600_000) }));
       expect(wrapper.find('[data-test="overdue-warning"]').exists()).toBe(false);
-      expect(wrapper.text()).toContain('Dat blijft zo');
+      expect(wrapper.text()).toContain('Wordt verzonden op');
+    });
+
+    it('saves a picked time with the text, and says so before saving', async () => {
+      const { wrapper } = setup(makePost({ scheduled_at: at(3_600_000) }));
+      await wrapper.get('nldd-button[text="Tijdstip wijzigen"]').trigger('click');
+      await wrapper.get('[data-test="pick-time"]').trigger('click');
+      expect(wrapper.text()).toContain('Wordt na opslaan verzonden op');
+
+      await click(wrapper, 'Opslaan');
+      expect(mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'post-1', scheduledAt: PICKED }),
+      );
+    });
+
+    it('leaves the time alone when it was not changed', async () => {
+      const { wrapper } = setup(makePost({ scheduled_at: at(3_600_000) }));
+      await click(wrapper, 'Opslaan');
+      expect(mutateAsync.mock.calls[0][0].scheduledAt).toBeUndefined();
+    });
+
+    it('a new time clears the overdue warning', async () => {
+      const { wrapper } = setup(makePost({ scheduled_at: at(-60_000) }));
+      expect(wrapper.find('[data-test="overdue-warning"]').exists()).toBe(true);
+      await wrapper.get('nldd-button[text="Tijdstip wijzigen"]').trigger('click');
+      await wrapper.get('[data-test="pick-time"]').trigger('click');
+      expect(wrapper.find('[data-test="overdue-warning"]').exists()).toBe(false);
     });
   });
 });

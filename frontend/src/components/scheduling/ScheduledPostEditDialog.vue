@@ -18,7 +18,7 @@ import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useNow } from '../../composables/useNow';
 import { isOverdue } from '../../lib/editHold';
-import { formatScheduleLabel } from '../../lib/scheduledTime';
+import { formatScheduleLabel, schedulePresets } from '../../lib/scheduledTime';
 import type {
   ChannelCandidate,
   ChannelSource,
@@ -31,6 +31,7 @@ import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
 import MessageEditor from '../composer/MessageEditor.vue';
 import { useCardTypeahead } from '../composer/replyTarget';
 import Modal from '../Modal.vue';
+import TimePresetPicker from './TimePresetPicker.vue';
 
 const EDIT_HOLD_RENEW_MS = 60_000;
 
@@ -41,7 +42,19 @@ const props = defineProps<{
 
 const qc = useQueryClient();
 const now = useNow();
-const overdue = computed(() => isOverdue(props.post, now.value));
+
+const scheduledAt = ref(props.post.scheduled_at ?? null);
+const timeChanged = computed(() => scheduledAt.value !== (props.post.scheduled_at ?? null));
+const overdue = computed(() =>
+  isOverdue({ ...props.post, scheduled_at: scheduledAt.value }, now.value),
+);
+const showTimePicker = ref(false);
+const timeTriggerRef = ref<HTMLElement | null>(null);
+
+function pickTime(iso: string): void {
+  scheduledAt.value = iso;
+  showTimePicker.value = false;
+}
 const patch = usePatchScheduled();
 
 const content = ref(props.post.content);
@@ -153,7 +166,12 @@ async function save(): Promise<void> {
   if (!canSave.value) return;
   errorMsg.value = null;
   try {
-    await patch.mutateAsync({ id: props.post.id, content: content.value, fileRefs: doneRefs.value });
+    await patch.mutateAsync({
+      id: props.post.id,
+      content: content.value,
+      fileRefs: doneRefs.value,
+      scheduledAt: timeChanged.value ? scheduledAt.value ?? undefined : undefined,
+    });
     release();
     props.onClose();
   } catch (err) {
@@ -188,18 +206,40 @@ function discard(): void {
     >
       <AttachmentDropOverlay v-if="isDraggingFile" />
       <nldd-banner
-        v-if="overdue && post.scheduled_at"
+        v-if="overdue && scheduledAt"
         data-test="overdue-warning"
         variant="warning"
         size="sm"
-        :text="`Dit bericht had om ${formatScheduleLabel(post.scheduled_at)} verstuurd moeten worden. Het wacht tot je opslaat of annuleert.`"
+        :text="`Dit bericht had om ${formatScheduleLabel(scheduledAt)} verstuurd moeten worden. Het wacht tot je opslaat of annuleert.`"
       />
-      <p
-        v-else-if="post.scheduled_at"
-        :class="$style.when"
+      <nldd-container
+        v-if="scheduledAt"
+        layout="wrap"
+        gap="8"
+        vertical-alignment="center"
       >
-        Wordt verzonden op {{ formatScheduleLabel(post.scheduled_at) }}. Dat blijft zo.
-      </p>
+        <span v-if="!overdue">
+          {{ timeChanged ? 'Wordt na opslaan verzonden op' : 'Wordt verzonden op' }}
+          {{ formatScheduleLabel(scheduledAt) }}.
+        </span>
+        <nldd-button
+          ref="timeTriggerRef"
+          size="sm"
+          appearance="neutral-tinted"
+          text="Tijdstip wijzigen"
+          @click="showTimePicker = !showTimePicker"
+        />
+        <TimePresetPicker
+          v-if="showTimePicker"
+          :presets="schedulePresets()"
+          anchor="below-right"
+          dialog-label="Tijdstip wijzigen"
+          submit-label="Kies tijdstip"
+          :trigger-ref="timeTriggerRef"
+          @select="pickTime"
+          @close="showTimePicker = false"
+        />
+      </nldd-container>
       <MessageEditor
         :value="content"
         :rows="6"
@@ -264,12 +304,6 @@ function discard(): void {
 /* AttachmentDropOverlay covers its nearest positioned ancestor. */
 .fields {
   position: relative;
-}
-
-.when {
-  margin: 0;
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
 }
 
 .status {

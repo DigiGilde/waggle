@@ -7,7 +7,7 @@
   answer. Clicking the card opens the card modal.
 
   Action buttons are right-aligned:
-    - Edit:       change text and attachments in place; the time stays
+    - Edit:       change text, attachments and time in place
     - Send now:   bypass the scheduled time and trigger the runner
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
     - Open:       failed/cancelled rows: take the message back as a draft,
