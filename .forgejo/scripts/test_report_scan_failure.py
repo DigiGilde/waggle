@@ -103,6 +103,16 @@ class ReportScanFailureTest(unittest.TestCase):
         self.run_main(fake, RESULTS="pip-audit=success bandit=cancelled")
         self.assertIn("see the run", fake.posts()[0]["payload"]["body"])
 
+    def test_trivy_image_failure_says_a_new_release_clears_it(self):
+        fake = FakeApi()
+        self.run_main(fake, RESULTS="pip-audit=success trivy-image=failure")
+        self.assertIn("clears with a new release", fake.posts()[0]["payload"]["body"])
+
+    def test_dependency_only_failure_does_not_mention_a_new_release(self):
+        fake = FakeApi()
+        self.run_main(fake)
+        self.assertNotIn("new release", fake.posts()[0]["payload"]["body"])
+
     def test_comments_on_existing_open_issue(self):
         fake = FakeApi(lambda page: [issue(3), issue(7, mod.TITLE)])
         self.run_main(fake)

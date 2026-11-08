@@ -60,12 +60,20 @@ def main() -> int:
     failed = [r.split("=", 1)[0] for r in results if r.endswith("=failure")]
     server = os.environ["FORGEJO_SERVER_URL"].rstrip("/")
     repo = os.environ["FORGEJO_REPOSITORY"]
+    image_note = (
+        "`trivy-image` scans the images of the newest release, which do not "
+        "change after it ships: a finding there clears with a new release, "
+        "which rebuilds them with upgraded packages.\n\n"
+        if "trivy-image" in failed
+        else ""
+    )
     body = (
         f"The scheduled security scan failed: {', '.join(failed) or 'see the run'}.\n\n"
         f"A cron run posts no commit status, so this issue is the only signal. "
         f"Most often it is a new advisory against a dependency that nothing in "
         f"the repo moved; `pip-audit` also covers the dev group, where the fix "
         f"is usually `uv lock --upgrade-package <name>`.\n\n"
+        f"{image_note}"
         f"Runs: {server}/{repo}/actions\n\n"
         f"Close this issue once the scan is green again."
     )
