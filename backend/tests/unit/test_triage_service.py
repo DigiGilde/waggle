@@ -8,13 +8,16 @@ Mattermost sidebar.
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from waggle.config import get_settings
 from waggle.crypto import encrypt_token
+from waggle.db import get_session_factory
 from waggle.integrations.mattermost import MMSidebarCategory
 from waggle.models import ConnectedAccount, TriageRule
 from waggle.models.triage_rule import TriagePriority, TriageScope
@@ -240,3 +243,79 @@ async def test_both_scopes_are_storable(
     await session.flush()
 
     assert rule.scope == scope
+
+
+async def _until_waiting_on_lock(pid: int) -> None:
+    async with get_session_factory()() as watcher:
+        for _ in range(500):
+            wait = (
+                await watcher.execute(
+                    text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                    {"pid": pid},
+                )
+            ).scalar_one()
+            if wait == "Lock":
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"backend {pid} never blocked on a lock")
+
+
+async def test_concurrent_set_rule_for_one_scope_keeps_the_last_writer(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    """A double click: both requests miss the row, the second insert must not fail."""
+    account = await _account(session, user_id)
+    await session.commit()
+    factory = get_session_factory()
+    async with factory() as first, factory() as second:
+        second_pid = (await second.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+        await triage_service.set_rule(
+            first,
+            user_id,
+            account.id,
+            scope=TriageScope.CHANNEL,
+            scope_id=CHANNEL,
+            priority=TriagePriority.TOP,
+        )
+        racer = asyncio.create_task(
+            triage_service.set_rule(
+                second,
+                user_id,
+                account.id,
+                scope=TriageScope.CHANNEL,
+                scope_id=CHANNEL,
+                priority=TriagePriority.HIDDEN,
+            )
+        )
+        await _until_waiting_on_lock(second_pid)
+        await first.commit()
+        rule = await racer
+        await second.commit()
+
+    assert rule.priority == TriagePriority.HIDDEN
+    rules = await triage_service.list_rules(session, user_id, account.id)
+    assert [(r.scope_id, r.priority) for r in rules] == [(CHANNEL, TriagePriority.HIDDEN)]
+
+
+async def test_set_rule_writes_enum_values_and_refreshes_a_loaded_row(
+    session: AsyncSession, user_id: uuid.UUID
+) -> None:
+    account = await _account(session, user_id)
+    kwargs = {"scope": TriageScope.CHANNEL, "scope_id": CHANNEL}
+    first = await triage_service.set_rule(
+        session, user_id, account.id, priority=TriagePriority.TOP, **kwargs
+    )
+    stamp = first.updated_at
+    second = await triage_service.set_rule(
+        session, user_id, account.id, priority=TriagePriority.FEED, **kwargs
+    )
+
+    assert second is first
+    assert first.priority == TriagePriority.FEED
+    assert first.updated_at > stamp
+    raw = (
+        await session.execute(
+            text("SELECT scope, priority FROM triage_rules WHERE id = :id"), {"id": first.id}
+        )
+    ).one()
+    assert tuple(raw) == ("channel", "feed")

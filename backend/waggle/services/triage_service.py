@@ -15,6 +15,7 @@ import uuid
 from typing import Literal, NamedTuple, cast
 
 from sqlalchemy import CursorResult, delete, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import TriageRule
@@ -70,23 +71,6 @@ def resolve(
     return Effective(seed, seed_source)
 
 
-async def _find(
-    session: AsyncSession,
-    user_id: uuid.UUID,
-    account_id: uuid.UUID,
-    *,
-    scope: TriageScope,
-    scope_id: str,
-) -> TriageRule | None:
-    q = select(TriageRule).where(
-        TriageRule.user_id == user_id,
-        TriageRule.account_id == account_id,
-        TriageRule.scope == scope,
-        TriageRule.scope_id == scope_id,
-    )
-    return (await session.execute(q)).scalar_one_or_none()
-
-
 async def set_rule(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -97,21 +81,29 @@ async def set_rule(
     priority: TriagePriority,
 ) -> TriageRule:
     """Store the override, replacing the one already there for this scope."""
-    rule = await _find(session, user_id, account_id, scope=scope, scope_id=scope_id)
-    if rule is None:
-        rule = TriageRule(
+    # An upsert: a double click sends two requests that both find no row.
+    await session.execute(
+        insert(TriageRule)
+        .values(
             user_id=user_id,
             account_id=account_id,
             scope=scope,
             scope_id=scope_id,
             priority=priority,
         )
-        session.add(rule)
-    else:
-        rule.priority = priority
-        rule.updated_at = utcnow()
-    await session.flush()
-    return rule
+        .on_conflict_do_update(
+            index_elements=[TriageRule.account_id, TriageRule.scope, TriageRule.scope_id],
+            set_={"priority": priority, "updated_at": utcnow()},
+        )
+    )
+    q = select(TriageRule).where(
+        TriageRule.user_id == user_id,
+        TriageRule.account_id == account_id,
+        TriageRule.scope == scope,
+        TriageRule.scope_id == scope_id,
+    )
+    # populate_existing: the row may already sit in this session with the old value.
+    return (await session.execute(q.execution_options(populate_existing=True))).scalar_one()
 
 
 async def clear_rule(
