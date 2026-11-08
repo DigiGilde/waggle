@@ -54,26 +54,26 @@ and the code since the last release in [this comparison][unreleased].
   locked in `uv.lock` and audited, npm runs no install scripts, and Renovate
   holds new npm and PyPI releases back for three days (except security fixes
   and lock file maintenance).
-- NLDD design system 0.13.2 to 0.18.0. The composer's own typeahead live
-  region and @-mention insert give way to NLDD's, and the axe exception for
-  the file field is gone now that NLDD names its button correctly.
-- CI downloads uv from Astral's own mirror first and falls back to GitHub, so a
-  GitHub outage no longer stops CI at the uv install.
-- The SBOM job runs in the digest-pinned trivy image from GHCR instead of
-  downloading a trivy binary from GitHub Releases, which failed in an outage.
-- NLDD design system 0.18.0 to 0.19.0. Its one breaking change, the
-  search-field button appearances, does not reach Waggle; the time picker
-  behind "Zelf kiezen…" no longer stalls on a quick second tap mid-glide.
-- The `release-scripts` job no longer fails at random on a busy runner, and the
-  `npm audit` step no longer retries a report it already had: both piped into
-  `grep -q` under `pipefail`.
+- The nightly security scan also runs `trivy image` on the newest release's
+  images, so a CVE published after the release opens the failing-scan issue.
+- The backend image picks up Debian's fixes for apt and zlib, which that scan
+  found in v2026.11.1. Dependencies move on too: authlib 1.9.5, cachetools 8,
+  SQLAlchemy 2.1.8, marked 18.1.3 and @tanstack/vue-query 5.107.1 among them,
+  plus refreshed base images and the open dev and CI updates.
+- NLDD design system 0.13.2 to 0.19.0. The composer's own typeahead live
+  region and @-mention insert give way to NLDD's, the axe exception for the
+  file field is gone now that NLDD names its button correctly, and the time
+  picker behind "Zelf kiezen…" no longer stalls on a quick second tap
+  mid-glide.
+- A GitHub outage no longer stops CI: uv comes from Astral's own mirror first,
+  and the SBOM job runs in the digest-pinned trivy image from GHCR instead of
+  downloading a trivy binary from GitHub Releases.
+- CI holds up on a busy shared runner: the backend tests run on two workers
+  instead of one per runner core, and the `release-scripts` job and the
+  `npm audit` step no longer trip over `grep -q` under `pipefail`.
 - Two syncs creating one user's settings row at once no longer collide on
   `settings_pkey`, which left one account re-syncing 30 s later instead of
   after its interval.
-- The nightly security scan also runs `trivy image` on the newest release's
-  images, so a CVE published after the release opens the failing-scan issue.
-- The backend tests in CI run on two workers instead of one per runner core,
-  so jobs sharing the runner no longer starve each other.
 - Two quick clicks setting the same triage rule no longer fail with a 500
   on `ux_triage_rules_scope`; the last one wins.
 - Two OIDC callbacks for one new user (two tabs, a double submit) no
