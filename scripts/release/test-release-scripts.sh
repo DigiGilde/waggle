@@ -58,13 +58,18 @@ check "changelog fails on empty input"    fail "${CS[@]}"
 # `command grep` bypasses a shell function/alias `grep` (some dev shells shadow
 # it), so these asserts are deterministic in CI and locally.
 
+# Not `cmd | grep -q`: grep exits at its first match, and under pipefail the
+# writer's SIGPIPE (141) then fails the pipeline.
+section_5_18="$("${CS[@]}" v2026.5.18)"
+section_5_12="$("${CS[@]}" v2026.5.12)"
+
 # Content assert: the v2026.5.18 section is non-empty and has no header line.
-if "${CS[@]}" v2026.5.18 | command grep -q '[^[:space:]]'; then
+if command grep -q '[^[:space:]]' <<<"$section_5_18"; then
   echo "ok   - v2026.5.18 section is non-empty"
 else
   echo "FAIL - v2026.5.18 section is empty"; fail=1
 fi
-if "${CS[@]}" v2026.5.18 | command grep -q '^## '; then
+if command grep -q '^## ' <<<"$section_5_18"; then
   echo "FAIL - v2026.5.18 section contains a ##-header (not allowed)"; fail=1
 else
   echo "ok   - v2026.5.18 section has no ##-header"
@@ -72,7 +77,7 @@ fi
 
 # The LAST section (v2026.5.12) runs to EOF; the reference-link block at the
 # bottom of CHANGELOG.md must NOT leak into the notes.
-if "${CS[@]}" v2026.5.12 | command grep -qE '^\[[^]]+\]: '; then
+if command grep -qE '^\[[^]]+\]: ' <<<"$section_5_12"; then
   echo "FAIL - v2026.5.12 section contains reference-link lines (not allowed)"; fail=1
 else
   echo "ok   - v2026.5.12 section has no reference-link lines"
