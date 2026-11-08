@@ -222,18 +222,18 @@ test('a typed date the field rejects shows why, and cannot be planned', async ({
   await input.press('Tab');
   await expect(dateField).toHaveAttribute('invalid', '');
   await expect(input).toHaveAttribute('aria-invalid', 'true');
-  await expect(panel.getByText('Vul een datum in als dd-mm-jjjj')).toBeVisible();
+  await expect(panel.getByText('Een datum als dd-mm-jjjj')).toBeVisible();
   await expect(plan).toBeDisabled();
 
   await input.fill('01-01-2020');
   await input.press('Tab');
-  await expect(panel.getByText(/Vul een datum in vanaf \d{2}-\d{2}-\d{4}/)).toBeVisible();
+  await expect(panel.getByText(/Een datum vanaf \d{2}-\d{2}-\d{4}/)).toBeVisible();
   await expect(plan).toBeDisabled();
 
   await input.fill('31-12-2099');
   await input.press('Tab');
   await expect(dateField).not.toHaveAttribute('invalid');
-  await expect(panel.getByText(/Vul een datum in/)).toHaveCount(0);
+  await expect(panel.getByText(/Een datum (als|vanaf)/)).toHaveCount(0);
   await expect(plan).toBeEnabled();
 });
 

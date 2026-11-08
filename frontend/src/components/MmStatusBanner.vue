@@ -82,7 +82,6 @@ const statusMessage = computed(() => {
       <nldd-button
         slot="actions"
         appearance="secondary"
-        size="sm"
         text="Instellingen openen"
         @click="router.push('/instellingen')"
       />
@@ -99,7 +98,6 @@ const statusMessage = computed(() => {
       <nldd-button
         slot="actions"
         appearance="secondary"
-        size="sm"
         text="Verbind nu"
         @click="router.push('/instellingen')"
       />

@@ -1,5 +1,5 @@
 /**
- * The two line markers NLDD's own commands leave to us (checked against 0.8.92;
+ * The two line markers NLDD's own commands leave to us (checked against 0.18.0;
  * lists and headings on a single caret are the design system's again):
  *
  * - A quote on an empty line. `toggleQuote` skips a blank line, so on an empty
