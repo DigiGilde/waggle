@@ -191,12 +191,9 @@ function discard(): void {
 </script>
 
 <template>
-  <!-- Opened from the card modal it would inherit that modal's
-       --modal-body-padding: 0; `initial` restores Modal's own default. -->
   <Modal
     title="Ingepland bericht bewerken"
     size="lg"
-    :style="{ '--modal-body-padding': 'initial' }"
     @close="discard"
   >
     <nldd-container

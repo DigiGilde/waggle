@@ -129,6 +129,7 @@ function onWindowOpen(e: Event) {
 <template>
   <nldd-window
     ref="windowRef"
+    :class="$style.window"
     :accessible-label="accessibleName"
     :width="width"
     :height="height"
@@ -180,6 +181,14 @@ function onWindowOpen(e: Event) {
 </template>
 
 <style module>
+/* A Modal opened inside another would inherit that one's settings. :where()
+   keeps the reset below a consumer's own class. */
+:where(.window) {
+  --modal-body-padding: initial;
+  --modal-header-inset: initial;
+  --modal-header-block-end: initial;
+}
+
 .header {
   display: flex;
   /* flex: none - the header and footer are flex items of nldd-window's column
