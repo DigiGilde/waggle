@@ -21,7 +21,7 @@ jobs:
     name: Python SCA (pip-audit)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/astral-sh/uv:0.13.6-python3.15-trixie-slim@sha256:60a1cfdc8945ea9d12c8fe6221bfa256b2d94df43a93cc957a503346de9ca53b
+      image: ghcr.io/astral-sh/uv:0.13.7-python3.15-trixie-slim@sha256:1017e944d8b320412287a572b8221cda45742348d0feb99e500f1f4c4b019206
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -46,7 +46,7 @@ jobs:
     name: Python SAST (bandit)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/astral-sh/uv:0.13.6-python3.15-trixie-slim@sha256:60a1cfdc8945ea9d12c8fe6221bfa256b2d94df43a93cc957a503346de9ca53b
+      image: ghcr.io/astral-sh/uv:0.13.7-python3.15-trixie-slim@sha256:1017e944d8b320412287a572b8221cda45742348d0feb99e500f1f4c4b019206
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -103,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     # alpine trivy image: no bash (shell: sh), no Node (node-free clone).
     container:
-      image: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
+      image: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -150,9 +150,9 @@ jobs:
     # too, where a TRIVY_-prefixed name is trivy's own config namespace.
     env:
       # renovate: datasource=github-releases depName=aquasecurity/trivy
-      TRIVY_BIN_VERSION: 0.76.1
+      TRIVY_BIN_VERSION: 0.76.2
       # sha256 of trivy_${TRIVY_BIN_VERSION}_Linux-64bit.tar.gz; refresh on bump (fails closed).
-      TRIVY_BIN_SHA256: c7cbe3137fb8a48a17574bede3dd6beb16742d1e9772929940fc90082c39d9c0
+      TRIVY_BIN_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install trivy (pinned binary, sha256-verified)
@@ -190,7 +190,7 @@ jobs:
     # No `permissions:` block: Forgejo does not document the key, and the
     # automatic token already has write access to its own repository.
     container:
-      image: ghcr.io/astral-sh/uv:0.13.6-python3.15-trixie-slim@sha256:60a1cfdc8945ea9d12c8fe6221bfa256b2d94df43a93cc957a503346de9ca53b
+      image: ghcr.io/astral-sh/uv:0.13.7-python3.15-trixie-slim@sha256:1017e944d8b320412287a572b8221cda45742348d0feb99e500f1f4c4b019206
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
