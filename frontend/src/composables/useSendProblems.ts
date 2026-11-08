@@ -7,6 +7,8 @@ import { computed } from 'vue';
 
 import { useScheduledPosts } from '../api/outgoingPosts';
 import { selectProblemPosts } from '../components/cards/cardListConfig';
+import { isForgottenEdit } from '../lib/editHold';
+import { useNow } from './useNow';
 
 export function sendProblemsLabel(count: number): string {
   return count === 1
@@ -14,10 +16,20 @@ export function sendProblemsLabel(count: number): string {
     : `${count} berichten zijn niet verzonden`;
 }
 
+export function forgottenEditsLabel(count: number): string {
+  return count === 1
+    ? '1 bericht wacht op een bewerking die nog openstaat'
+    : `${count} berichten wachten op een bewerking die nog openstaat`;
+}
+
 export function useSendProblems() {
   const scheduled = useScheduledPosts('all');
   const count = computed(
     () => selectProblemPosts(scheduled.data.value?.items ?? [], 'all', new Map()).length,
   );
-  return { count };
+  const now = useNow();
+  const forgottenEdits = computed(
+    () => (scheduled.data.value?.items ?? []).filter((p) => isForgottenEdit(p, now.value)).length,
+  );
+  return { count, forgottenEdits };
 }

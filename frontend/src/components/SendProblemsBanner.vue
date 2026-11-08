@@ -2,24 +2,29 @@
 import { computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 
-import { sendProblemsLabel, useSendProblems } from '../composables/useSendProblems';
+import { forgottenEditsLabel, sendProblemsLabel, useSendProblems } from '../composables/useSendProblems';
 
 const OUTBOX_PATH = '/uitgaande-post';
 
 const route = useRoute();
 const router = useRouter();
-const { count } = useSendProblems();
+const { count, forgottenEdits } = useSendProblems();
 
 // The outbox lists these rows itself, under Mislukt.
 const show = computed(() => count.value > 0 && route.path !== OUTBOX_PATH);
+const showForgotten = computed(() => forgottenEdits.value > 0 && route.path !== OUTBOX_PATH);
 </script>
 
 <template>
-  <div
-    v-if="show"
-    :class="['page-column', $style.wrap]"
+  <nldd-container
+    v-if="show || showForgotten"
+    class="page-column"
+    gap="8"
+    padding-top="16"
+    padding-bottom="8"
   >
     <nldd-banner
+      v-if="show"
       data-test="send-problems"
       variant="warning"
       size="sm"
@@ -32,11 +37,19 @@ const show = computed(() => count.value > 0 && route.path !== OUTBOX_PATH);
         @click="router.push(OUTBOX_PATH)"
       />
     </nldd-banner>
-  </div>
+    <nldd-banner
+      v-if="showForgotten"
+      data-test="forgotten-edits"
+      variant="warning"
+      size="sm"
+      :text="`${forgottenEditsLabel(forgottenEdits)}. Sla de bewerking op of annuleer hem.`"
+    >
+      <nldd-button
+        slot="actions"
+        appearance="secondary"
+        text="Bekijk in Uitgaande post"
+        @click="router.push(OUTBOX_PATH)"
+      />
+    </nldd-banner>
+  </nldd-container>
 </template>
-
-<style module>
-.wrap {
-  padding-block: var(--primitives-space-16) var(--primitives-space-8);
-}
-</style>
