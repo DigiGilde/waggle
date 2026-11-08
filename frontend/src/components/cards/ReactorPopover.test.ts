@@ -11,26 +11,30 @@ vi.mock('@floating-ui/dom', () => ({
   shift: vi.fn(() => ({})),
 }));
 
-import type { Reactor } from '../../types/api';
+import type { ReactionGroup, Reactor } from '../../types/api';
 import ReactorPopover from './ReactorPopover.vue';
 
 const mk = (o: Partial<Reactor>): Reactor => ({
   user_id: 'u', display_name: '', username: '', avatar_version: 0, mine: false, ...o,
 });
 
-function mountPop(reactors: Reactor[], accountId: string | null = 'acc-1') {
+function mountPop(
+  reactors: Reactor[],
+  accountId: string | null = 'acc-1',
+  tabs: { groups: ReactionGroup[]; selected: string } | null = null,
+) {
   const anchor = document.createElement('button');
   document.body.appendChild(anchor);
   // nldd-popover renders in-place (no Teleport), so attach to body for the
   // document.querySelector lookups below.
   return mount(ReactorPopover, {
-    props: { id: 'pop-1', reactors, accountId, anchor },
+    props: { id: 'pop-1', reactors, accountId, anchor, tabs },
     attachTo: document.body,
   });
 }
 
 afterEach(() => {
-  document.querySelectorAll('[role="tooltip"]').forEach((n) => n.remove());
+  document.querySelectorAll('nldd-popover').forEach((n) => n.remove());
 });
 
 describe('ReactorPopover', () => {
@@ -72,5 +76,36 @@ describe('ReactorPopover', () => {
     tip.dispatchEvent(new MouseEvent('mouseleave'));
     expect(w.emitted('enter')).toBeTruthy();
     expect(w.emitted('leave')).toBeTruthy();
+  });
+
+  describe('with tabs', () => {
+    const sam = mk({ user_id: 'a', display_name: 'Sam' });
+    const groups: ReactionGroup[] = [
+      { emoji: 'tada', count: 1, mine: false, reactors: [sam] },
+      { emoji: 'partyparrot', count: 3, mine: false, reactors: [sam] },
+    ];
+
+    it('labels each tab with the glyph and the count, :name: for a custom emoji', () => {
+      mountPop([sam], 'acc-1', { groups, selected: 'partyparrot' });
+      const labels = [...document.querySelectorAll('nldd-tab-bar-item')].map((t) => t.getAttribute('text'));
+      expect(labels).toEqual(['🎉 1', ':partyparrot: 3']);
+      expect(document.querySelector('nldd-tab-bar-item[data-emoji="partyparrot"]')?.getAttribute('current')).toBe('true');
+    });
+
+    it('emits the chosen emoji on tabchange', () => {
+      const w = mountPop([sam], 'acc-1', { groups, selected: 'tada' });
+      const item = document.querySelector('nldd-tab-bar-item[data-emoji="partyparrot"]');
+      // Dispatched on the bar itself: events from a light-DOM child of an nldd-*
+      // element do not reliably bubble in happy-dom (see CLAUDE.md).
+      document.querySelector('nldd-tab-bar')!.dispatchEvent(new CustomEvent('tabchange', { detail: { item } }));
+      expect(w.emitted('select')).toEqual([['partyparrot']]);
+    });
+
+    it('moves to a new anchor', async () => {
+      const w = mountPop([sam], 'acc-1', { groups, selected: 'tada' });
+      const next = document.createElement('button');
+      await w.setProps({ anchor: next });
+      expect((document.querySelector('nldd-popover') as unknown as { anchorElement: Element }).anchorElement).toBe(next);
+    });
   });
 });

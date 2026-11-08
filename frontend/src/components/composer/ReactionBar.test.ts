@@ -214,8 +214,8 @@ describe('ReactionBar', () => {
       const badge = wrapper.find('[aria-label="tada 2"]');
       await badge.trigger('pointerdown', touch);
       await vi.advanceTimersByTimeAsync(500);
-      const popover = wrapper.find('[role="tooltip"]');
-      expect(popover.exists()).toBe(true);
+      const popover = wrapper.find('nldd-popover');
+      expect(popover.attributes('role')).toBe('dialog');
       expect(badge.attributes('data-held')).toBeDefined();
       // The release on the badge then counts as inside the popover.
       expect(badge.attributes('popovertarget')).toBe(popover.attributes('id'));
@@ -232,7 +232,7 @@ describe('ReactionBar', () => {
       // The finger left the badge: no hover bridge to wait for.
       await badge.trigger('mouseleave');
       await vi.advanceTimersByTimeAsync(500);
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
+      expect(wrapper.find('nldd-popover').exists()).toBe(true);
       wrapper.unmount();
     });
 
@@ -243,7 +243,7 @@ describe('ReactionBar', () => {
       await vi.advanceTimersByTimeAsync(200);
       await badge.trigger('pointerup', touch);
       await vi.advanceTimersByTimeAsync(500);
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      expect(wrapper.find('nldd-popover').exists()).toBe(false);
       await badge.trigger('click');
       expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
       wrapper.unmount();
@@ -277,7 +277,7 @@ describe('ReactionBar', () => {
       await vi.advanceTimersByTimeAsync(300);
       await badge.trigger('pointercancel', touch);
       await vi.advanceTimersByTimeAsync(500);
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      expect(wrapper.find('nldd-popover').exists()).toBe(false);
       expect(badge.attributes('data-held')).toBeUndefined();
       wrapper.unmount();
     });
@@ -288,7 +288,7 @@ describe('ReactionBar', () => {
       await badge.trigger('pointerdown', touch);
       await badge.trigger('pointermove', { ...touch, clientY: 40 });
       await vi.advanceTimersByTimeAsync(500);
-      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      expect(wrapper.find('nldd-popover').exists()).toBe(false);
       wrapper.unmount();
     });
 
@@ -326,6 +326,124 @@ describe('ReactionBar', () => {
       expect(menu.defaultPrevented).toBe(false);
       await badge.trigger('click');
       expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
+      wrapper.unmount();
+    });
+  });
+
+  describe('the sheet a long press opens', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const touch = { pointerType: 'touch', pointerId: 1, clientX: 10, clientY: 10 };
+    const reactor = (id: string, name: string, mine = false) =>
+      ({ user_id: id, display_name: name, username: id, avatar_version: 0, mine });
+    const groups = [
+      { emoji: 'thumbsup', count: 1, mine: false, reactors: [reactor('a', 'Sam Jansen')] },
+      { emoji: 'tada', count: 2, mine: true, reactors: [reactor('b', 'Noor Visser'), reactor('me', 'Ik', true)] },
+      { emoji: 'eyes', count: 1, mine: false, reactors: [reactor('c', 'Alex de Vries')] },
+      // Nothing to list, so no tab.
+      { emoji: 'rocket', count: 1, mine: false },
+    ];
+    const props = { ...withReactors, reactions: groups };
+
+    async function longPress(wrapper: ReturnType<typeof mountBar>, label: string) {
+      const badge = wrapper.find(`[aria-label="${label}"]`);
+      await badge.trigger('pointerdown', touch);
+      await vi.advanceTimersByTimeAsync(500);
+      await badge.trigger('pointerup', touch);
+      await vi.advanceTimersByTimeAsync(0);
+      return badge;
+    }
+    const tabs = (wrapper: ReturnType<typeof mountBar>) =>
+      wrapper.findAll('nldd-tab-bar-item').map((t) => `${t.attributes('text')}${t.attributes('current') ? ' *' : ''}`);
+    const listed = (wrapper: ReturnType<typeof mountBar>) =>
+      wrapper.findAll('nldd-popover li').map((li) => li.text().trim());
+    async function choose(wrapper: ReturnType<typeof mountBar>, emoji: string) {
+      const item = wrapper.find(`nldd-tab-bar-item[data-emoji="${emoji}"]`).element;
+      wrapper.find('nldd-tab-bar').element.dispatchEvent(new CustomEvent('tabchange', { detail: { item } }));
+      await nextTick();
+    }
+
+    it('is a dialog with a tab per reaction, the pressed one selected', async () => {
+      const wrapper = mountBar(props);
+      const badge = await longPress(wrapper, 'tada 2');
+      const popover = wrapper.find('nldd-popover');
+      expect(popover.attributes('role')).toBe('dialog');
+      expect(popover.attributes('accessible-label')).toBe('Reacties');
+      expect(tabs(wrapper)).toEqual(['👍 1', '🎉 2 *', '👀 1']);
+      expect(listed(wrapper)).toEqual(['Jij', 'Noor Visser']);
+      // A dialog is not a description of the badge.
+      expect(badge.attributes('aria-describedby')).toBeUndefined();
+      const panel = wrapper.find('[role="tabpanel"]');
+      expect(panel.attributes('aria-labelledby')).toBe(
+        wrapper.find('nldd-tab-bar-item[data-emoji="tada"]').attributes('id'),
+      );
+      wrapper.unmount();
+    });
+
+    it('lists the chosen tab and stays open', async () => {
+      const wrapper = mountBar(props);
+      await longPress(wrapper, 'tada 2');
+      const popover = wrapper.find('nldd-popover').element;
+      await choose(wrapper, 'eyes');
+      expect(listed(wrapper)).toEqual(['Alex de Vries']);
+      expect(tabs(wrapper)).toEqual(['👍 1', '🎉 2', '👀 1 *']);
+      expect(wrapper.find('nldd-popover').element).toBe(popover);
+      expect(wrapper.find('[role="tabpanel"]').attributes('aria-labelledby')).toContain('-tab-eyes');
+      expect(fetch).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it('follows the reactions while open', async () => {
+      const wrapper = mountBar(props);
+      await longPress(wrapper, 'tada 2');
+      await wrapper.setProps({
+        reactions: [
+          { ...groups[0], count: 2, reactors: [reactor('a', 'Sam Jansen'), reactor('d', 'Kim')] },
+          groups[1],
+          groups[2],
+        ],
+      });
+      expect(tabs(wrapper)).toEqual(['👍 2', '🎉 2 *', '👀 1']);
+      // The listed group goes: the one after it takes its place.
+      await wrapper.setProps({ reactions: [groups[0], groups[2]] });
+      expect(tabs(wrapper)).toEqual(['👍 1', '👀 1 *']);
+      expect(listed(wrapper)).toEqual(['Alex de Vries']);
+      // The last one goes: the one before it.
+      await wrapper.setProps({ reactions: [groups[0]] });
+      expect(tabs(wrapper)).toEqual(['👍 1 *']);
+      await wrapper.setProps({ reactions: [] });
+      expect(wrapper.find('nldd-popover').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('anchors to the listed badge when the pressed one goes', async () => {
+      const wrapper = mount(ReactionBar, {
+        props,
+        attachTo: document.body,
+        global: { plugins: [VueQueryPlugin] },
+      });
+      await longPress(wrapper, 'tada 2');
+      const anchorOf = () =>
+        (wrapper.find('nldd-popover').element as unknown as { anchorElement: Element }).anchorElement;
+      expect(anchorOf()).toBe(wrapper.find('[aria-label="tada 2"]').element);
+      await wrapper.setProps({ reactions: [groups[0], groups[2]] });
+      await nextTick();
+      expect(anchorOf()).toBe(wrapper.find('[aria-label="eyes 1"]').element);
+      wrapper.unmount();
+    });
+
+    it('keeps the hover popover a tooltip for one emoji', async () => {
+      const wrapper = mountBar(props);
+      await wrapper.find('[aria-label="tada 2"]').trigger('mouseenter');
+      await nextTick();
+      const popover = wrapper.find('nldd-popover');
+      expect(popover.attributes('role')).toBe('tooltip');
+      expect(popover.attributes('accessible-label')).toBe('Reageerders');
+      expect(wrapper.find('nldd-tab-bar').exists()).toBe(false);
+      expect(wrapper.find('[role="tabpanel"]').exists()).toBe(false);
+      expect(listed(wrapper)).toEqual(['Jij', 'Noor Visser']);
+      expect(wrapper.find('[aria-label="tada 2"]').attributes('aria-describedby')).toBe(popover.attributes('id'));
       wrapper.unmount();
     });
   });

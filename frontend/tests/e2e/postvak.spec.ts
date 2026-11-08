@@ -1341,9 +1341,11 @@ test('a long code block, URL or table stays inside its message on a phone', asyn
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-  test('a long press on a reaction shows who reacted, without reacting', async ({ page }) => {
+  test('a long press on a reaction shows every reaction as a tab, without reacting', async ({ page }) => {
     await stubAccounts(page);
     await stubUnread(page, [row()]);
+    const reactor = (id: string, name: string) =>
+      ({ user_id: id, display_name: name, username: id, avatar_version: 0, mine: false });
     await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
       route.fulfill({
         json: {
@@ -1353,13 +1355,12 @@ test.describe('on a phone', () => {
           messages: [
             message('p1', 5, {
               reactions: [
+                { emoji: 'tada', count: 1, mine: false, reactors: [reactor('u2', 'Noor Visser')] },
                 {
-                  emoji: 'tada',
-                  count: 1,
+                  emoji: 'eyes',
+                  count: 2,
                   mine: false,
-                  reactors: [
-                    { user_id: 'u2', display_name: 'Noor Visser', username: 'noor', avatar_version: 0, mine: false },
-                  ],
+                  reactors: [reactor('u3', 'Alex de Vries'), reactor('u4', 'Kim de Boer')],
                 },
               ],
             }),
@@ -1385,15 +1386,35 @@ test.describe('on a phone', () => {
     // Real touch input: the popover's native light dismiss only reacts to that.
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    const sheet = page.getByRole('tooltip', { name: 'Reageerders' });
-    await expect(sheet).toContainText('Noor Visser');
+    const sheet = page.getByRole('dialog', { name: 'Reacties' });
+    const panel = sheet.getByRole('tabpanel');
+    await expect(panel).toContainText('Noor Visser');
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    // The tabs are slotted into the tablist's shadow root, so not inside it in the DOM.
+    await expect(sheet.getByRole('tablist', { name: 'Emoji' })).toBeVisible();
+    const tabs = sheet.getByRole('tab');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.nth(0)).toHaveAccessibleName('🎉 1');
+    await expect(tabs.nth(1)).toHaveAccessibleName('👀 2');
+    await expect(sheet.getByRole('tab', { name: '🎉 1' })).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toHaveAccessibleName('🎉 1');
 
     // Lifting the finger is not a tap outside, and not a reaction either.
     await page.waitForTimeout(300);
     await expect(sheet).toBeVisible();
     await expect(badge).not.toHaveAttribute('popovertarget');
     await expect(badge).toHaveAttribute('aria-pressed', 'false');
+
+    // Another tab switches the list and keeps the sheet.
+    const eyes = (await sheet.getByRole('tab', { name: '👀 2' }).boundingBox())!;
+    await page.touchscreen.tap(eyes.x + eyes.width / 2, eyes.y + eyes.height / 2);
+    await expect(sheet.getByRole('tab', { name: '👀 2' })).toHaveAttribute('aria-selected', 'true');
+    await expect(panel).toHaveAccessibleName('👀 2');
+    await expect(panel.getByRole('listitem')).toContainText(['Alex de Vries', 'Kim de Boer']);
+    await expect(panel).not.toContainText('Noor Visser');
+    await page.waitForTimeout(300);
+    await expect(sheet).toBeVisible();
     expect(reactionCalls).toEqual([]);
 
     await page.touchscreen.tap(195, 40);

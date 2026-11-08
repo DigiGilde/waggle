@@ -3,7 +3,7 @@
   add-reaction button that opens the EmojiPicker. Optimistic updates with
   rollback on server error.
   Hover/focus on a badge opens ReactorPopover listing who reacted; on touch a
-  long press does, without toggling the reaction.
+  long press does, without toggling the reaction, with a tab per emoji.
 
   One bar for both routes: a card's post writes through the card-scoped
   endpoint, a Postvak message through the account-scoped one, and `target`
@@ -70,14 +70,36 @@ const announcement = ref('');
 const popoverId = useId();
 const activeEmoji = ref<string | null>(null);
 const activeAnchor = ref<HTMLElement | null>(null);
+/** A long press opened it: the tabbed sheet, which no hover closes. */
+const sheet = ref(false);
 let closeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const activeGroup = computed(() =>
   activeEmoji.value ? (local.value.find((r) => r.emoji === activeEmoji.value) ?? null) : null,
 );
+const sheetGroups = computed(() => local.value.filter((r) => (r.reactors?.length ?? 0) > 0));
 const popoverVisible = computed(
   () => !!activeGroup.value && !!activeAnchor.value && (activeGroup.value.reactors?.length ?? 0) > 0,
 );
+
+// The listed group can go while the sheet is open: its neighbour takes over.
+watch(sheetGroups, (groups, previous) => {
+  if (!sheet.value || groups.some((g) => g.emoji === activeEmoji.value)) return;
+  if (groups.length === 0) {
+    closeNow();
+    return;
+  }
+  const at = previous.findIndex((g) => g.emoji === activeEmoji.value);
+  activeEmoji.value = groups[Math.min(Math.max(at, 0), groups.length - 1)].emoji;
+});
+// So does the badge it was anchored to, which would leave it positioned against nothing.
+const bar = ref<HTMLElement | null>(null);
+watch(local, () => {
+  if (!sheet.value || !activeAnchor.value || activeAnchor.value.isConnected) return;
+  const badge = [...(bar.value?.querySelectorAll<HTMLElement>('[data-emoji]') ?? [])]
+    .find((b) => b.dataset.emoji === activeEmoji.value);
+  if (badge) activeAnchor.value = badge;
+}, { flush: 'post' });
 
 function cancelClose() {
   if (closeTimer) {
@@ -88,7 +110,7 @@ function cancelClose() {
 // Short delay so the pointer can travel from badge to popover (hover bridge).
 function scheduleClose() {
   // A long press opened it: the finger has left, nothing hovers any more.
-  if (pressOpened) return;
+  if (sheet.value) return;
   cancelClose();
   closeTimer = setTimeout(() => {
     activeEmoji.value = null;
@@ -97,7 +119,7 @@ function scheduleClose() {
 }
 function closeNow() {
   cancelClose();
-  pressOpened = false;
+  sheet.value = false;
   activeEmoji.value = null;
   activeAnchor.value = null;
 }
@@ -114,7 +136,6 @@ const LONG_PRESS_MS = 500;
 const LONG_PRESS_SLOP_PX = 10;
 let pressTimer: ReturnType<typeof setTimeout> | null = null;
 let pressOrigin: { x: number; y: number } | null = null;
-let pressOpened = false;
 let swallowClick = false;
 /** The badge a finger is holding past the threshold. */
 const heldEmoji = ref<string | null>(null);
@@ -141,10 +162,10 @@ function onPointerDown(r: ReactionGroup, ev: PointerEvent) {
     // whatever gets it. Nothing focused, nothing to ring.
     (document.activeElement as HTMLElement | null)?.blur();
     openFor(r, anchor);
-    pressOpened = popoverVisible.value;
+    sheet.value = popoverVisible.value;
     // Lifting the finger is a pointerup on the badge, which the popover's light
     // dismiss counts as a tap outside it, unless the badge targets the popover.
-    if (pressOpened) anchor.setAttribute('popovertarget', popoverId);
+    if (sheet.value) anchor.setAttribute('popovertarget', popoverId);
   }, LONG_PRESS_MS);
 }
 function onPointerMove(ev: PointerEvent) {
@@ -273,18 +294,22 @@ function handlePickerSelect(e: { name: string }) {
 </script>
 
 <template>
-  <div :class="$style.bar">
+  <div
+    ref="bar"
+    :class="$style.bar"
+  >
     <button
       v-for="r in local"
       :key="r.emoji"
       type="button"
       :class="$style.badge"
+      :data-emoji="r.emoji"
       :data-mine="r.mine || undefined"
       :data-held="heldEmoji === r.emoji || undefined"
       :disabled="disabled"
       :aria-label="`${r.emoji} ${r.count}`"
       :aria-pressed="Boolean(r.mine)"
-      :aria-describedby="activeEmoji === r.emoji && popoverVisible ? popoverId : undefined"
+      :aria-describedby="activeEmoji === r.emoji && popoverVisible && !sheet ? popoverId : undefined"
       @click="onBadgeClick($event, r.emoji)"
       @pointerdown="onPointerDown(r, $event)"
       @pointermove="onPointerMove"
@@ -343,15 +368,19 @@ function handlePickerSelect(e: { name: string }) {
       role="status"
       aria-live="polite"
     >{{ announcement }}</span>
+    <!-- Keyed by mode: the role and the tabs are set up once, on mount. -->
     <ReactorPopover
       v-if="popoverVisible && activeGroup && activeAnchor"
       :id="popoverId"
+      :key="sheet ? 'sheet' : 'hover'"
       :reactors="activeGroup.reactors ?? []"
       :account-id="accountId ?? null"
       :anchor="activeAnchor"
+      :tabs="sheet ? { groups: sheetGroups, selected: activeGroup.emoji } : null"
       @enter="cancelClose"
       @leave="scheduleClose"
       @close="closeNow"
+      @select="activeEmoji = $event"
     />
   </div>
 </template>

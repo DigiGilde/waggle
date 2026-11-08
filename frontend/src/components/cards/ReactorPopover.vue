@@ -5,11 +5,14 @@
   hover/focus and we open it against the badge. We emit
   enter/leave so the parent's hover-bridge keeps it open while the pointer is
   over the list, and close on the popover's native dismiss (Escape / outside).
+  With `tabs` (a long press opened it) it is a dialog instead, with a tab per
+  reaction group above the list.
 -->
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 
-import type { Reactor } from '../../types/api';
+import type { ReactionGroup, Reactor } from '../../types/api';
+import { emojiFromName } from '../../lib/emojiLookup';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { reactorLabel, sortReactorsMineFirst } from '../../lib/reactors';
 import { initials } from './cardViewUtils';
@@ -19,8 +22,10 @@ const props = defineProps<{
   reactors: Reactor[];
   accountId: string | null;
   anchor: HTMLElement;
+  /** Set when a long press opened it: every group as a tab, `selected` the one listed. */
+  tabs?: { groups: ReactionGroup[]; selected: string } | null;
 }>();
-const emit = defineEmits<{ enter: []; leave: []; close: [] }>();
+const emit = defineEmits<{ enter: []; leave: []; close: []; select: [emoji: string] }>();
 
 interface NlddPopoverEl extends HTMLElement {
   anchorElement: Element | null;
@@ -30,12 +35,22 @@ interface NlddPopoverEl extends HTMLElement {
 const popoverRef = ref<NlddPopoverEl | null>(null);
 const ordered = computed(() => sortReactorsMineFirst(props.reactors));
 
+const tabId = (emoji: string) => `${props.id}-tab-${emoji}`;
+
+function onTabChange(event: Event) {
+  const emoji = (event as CustomEvent<{ item: HTMLElement }>).detail?.item?.dataset.emoji;
+  if (emoji) emit('select', emoji);
+}
+
 onMounted(() => {
   const el = popoverRef.value;
   if (!el) return;
   el.anchorElement = props.anchor;
   // Not show(): before the element's first render, that render closes it again.
   el.open = true;
+});
+watch(() => props.anchor, (anchor) => {
+  if (popoverRef.value) popoverRef.value.anchorElement = anchor;
 });
 </script>
 
@@ -44,37 +59,68 @@ onMounted(() => {
     :id="id"
     ref="popoverRef"
     placement="bottom-start"
-    width="14rem"
-    role="tooltip"
-    accessible-label="Reageerders"
+    :width="tabs ? '20rem' : '14rem'"
+    :role="tabs ? 'dialog' : 'tooltip'"
+    :accessible-label="tabs ? 'Reacties' : 'Reageerders'"
     @close="emit('close')"
     @mouseenter="emit('enter')"
     @mouseleave="emit('leave')"
   >
-    <ul :class="$style.list">
-      <li
-        v-for="r in ordered"
-        :key="r.user_id || 'self'"
-        :class="$style.row"
+    <div
+      v-if="tabs"
+      :class="$style.tabs"
+    >
+      <nldd-tab-bar
+        accessible-label="Emoji"
+        variant="text"
+        @tabchange="onTabChange"
       >
-        <nldd-avatar
-          size="24"
-          :src="r.user_id && accountId
-            ? mmAvatarUrl(r.user_id, accountId, r.avatar_version)
-            : undefined"
-          :name="reactorLabel(r)"
-          :initials="initials(reactorLabel(r))"
-          decorative
+        <!-- Glyph in the text, not the icon slot: the text is the tab's accessible
+             name and the overflow menu's label, the icon slot is neither. -->
+        <nldd-tab-bar-item
+          v-for="g in tabs.groups"
+          :id="tabId(g.emoji)"
+          :key="g.emoji"
+          :data-emoji="g.emoji"
+          :text="`${emojiFromName(g.emoji)} ${g.count}`"
+          :current="g.emoji === tabs.selected || undefined"
         />
-        <span :class="$style.name">{{ reactorLabel(r) }}</span>
-      </li>
-    </ul>
+      </nldd-tab-bar>
+    </div>
+    <!-- The tab's button lives in the item's shadow root, so no aria-controls
+         can reach this panel; the panel points back at the item instead. -->
+    <div
+      :role="tabs ? 'tabpanel' : undefined"
+      :aria-labelledby="tabs ? tabId(tabs.selected) : undefined"
+    >
+      <ul :class="$style.list">
+        <li
+          v-for="r in ordered"
+          :key="r.user_id || 'self'"
+          :class="$style.row"
+        >
+          <nldd-avatar
+            size="24"
+            :src="r.user_id && accountId
+              ? mmAvatarUrl(r.user_id, accountId, r.avatar_version)
+              : undefined"
+            :name="reactorLabel(r)"
+            :initials="initials(reactorLabel(r))"
+            decorative
+          />
+          <span :class="$style.name">{{ reactorLabel(r) }}</span>
+        </li>
+      </ul>
+    </div>
   </nldd-popover>
 </template>
 
 <style module>
 /* nldd-popover provides the panel chrome (background, border, shadow, radius,
  * top-layer, positioning); we only lay out + pad the slotted list. */
+.tabs {
+  padding: var(--primitives-space-8) var(--primitives-space-8) 0;
+}
 .list {
   list-style: none;
   margin: 0;
