@@ -184,6 +184,9 @@ class OutgoingPost(Base):
     )
     # NULL for drafts; required when state >= scheduled.
     scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # The runner skips a row while this lies ahead: the user is editing it. Renewed
+    # by the open edit dialog, so a closed tab lets it lapse instead of holding forever.
+    editing_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Tie-break for multiple posts with identical scheduled_at on the same card.
     sequence: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

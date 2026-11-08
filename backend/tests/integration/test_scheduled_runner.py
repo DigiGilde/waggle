@@ -1245,3 +1245,42 @@ async def test_a_card_less_peer_is_not_cancelled_by_our_own_send(
     assert later.thread_baseline["reply_ids"] == ["r-a", "p-mine"]
     await shared_session.refresh(other)
     assert other.thread_baseline == other_baseline
+
+
+async def test_claim_skips_row_under_edit_hold(shared_session, user_id) -> None:
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    op.editing_until = datetime.now(UTC) + timedelta(seconds=60)
+    await shared_session.commit()
+
+    assert await scheduled_runner._claim_due_rows() == []
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED
+
+
+async def test_claim_takes_row_whose_edit_hold_expired(shared_session, user_id) -> None:
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    op.editing_until = datetime.now(UTC) - timedelta(seconds=5)
+    await shared_session.commit()
+
+    assert await scheduled_runner._claim_due_rows() == [op.id]
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SENDING
+
+
+async def test_try_claim_refuses_held_row(shared_session, user_id) -> None:
+    from waggle.db import session_scope
+
+    account = await _seed_account(shared_session, user_id)
+    card = await _seed_card(shared_session, user_id, account_id=account.id)
+    op = await _seed_op(shared_session, card)
+    op.editing_until = datetime.now(UTC) + timedelta(seconds=60)
+    await shared_session.commit()
+
+    async with session_scope() as s:
+        assert await scheduled_runner._try_claim(s, op.id) is False
+    await shared_session.refresh(op)
+    assert op.state == OutgoingState.SCHEDULED

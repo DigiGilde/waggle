@@ -85,6 +85,7 @@ class ScheduledPostRead(BaseModel):
     state: OutgoingState
     content: str
     scheduled_at: UtcDatetime | None
+    editing_until: UtcDatetime | None = None
     sequence: int
     abort_on_thread_change: bool
     mark_card_done_on_send: bool

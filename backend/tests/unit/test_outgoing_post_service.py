@@ -1220,3 +1220,85 @@ def test_to_card_summary_empty_list() -> None:
         "scheduled_count": 0,
         "next_scheduled_at": None,
     }
+
+
+# --- edit hold --------------------------------------------------------------
+
+
+async def _make_op(session, user_id, state=OutgoingState.SCHEDULED, **kw) -> OutgoingPost:
+    card = await _make_card(session, user_id, source_id=f"p-hold-{uuid.uuid4().hex[:6]}")
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=card.id,
+        state=state,
+        content="x",
+        scheduled_at=_future(7200),
+        **kw,
+    )
+    session.add(op)
+    await session.flush()
+    return op
+
+
+@pytest.mark.asyncio
+async def test_hold_for_edit_sets_editing_until(session, user_id) -> None:
+    op = await _make_op(session, user_id)
+    before = datetime.now(UTC)
+    await ops.hold_for_edit(session, user_id, op.id)
+    after = datetime.now(UTC)
+    assert op.editing_until is not None
+    assert before + ops.EDIT_HOLD <= op.editing_until <= after + ops.EDIT_HOLD
+    assert timedelta(seconds=120) == ops.EDIT_HOLD
+
+
+@pytest.mark.asyncio
+async def test_hold_for_edit_renews(session, user_id) -> None:
+    op = await _make_op(session, user_id, editing_until=datetime.now(UTC) + timedelta(seconds=5))
+    first = op.editing_until
+    await ops.hold_for_edit(session, user_id, op.id)
+    assert op.editing_until >= first
+    assert op.editing_until > datetime.now(UTC) + timedelta(seconds=60)
+
+
+@pytest.mark.asyncio
+async def test_hold_for_edit_unknown_raises(session, user_id) -> None:
+    with pytest.raises(ops.ScheduledPostNotFoundError):
+        await ops.hold_for_edit(session, user_id, uuid.uuid4())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", [OutgoingState.SENDING, OutgoingState.SENT])
+async def test_hold_for_edit_locked_unless_scheduled(session, user_id, state) -> None:
+    op = await _make_op(session, user_id, state=state)
+    with pytest.raises(ops.ScheduledPostLockedError):
+        await ops.hold_for_edit(session, user_id, op.id)
+    assert op.editing_until is None
+
+
+@pytest.mark.asyncio
+async def test_release_edit_hold_clears(session, user_id) -> None:
+    op = await _make_op(session, user_id, editing_until=datetime.now(UTC) + timedelta(seconds=90))
+    await ops.release_edit_hold(session, user_id, op.id)
+    assert op.editing_until is None
+
+
+@pytest.mark.asyncio
+async def test_release_edit_hold_unknown_raises(session, user_id) -> None:
+    with pytest.raises(ops.ScheduledPostNotFoundError):
+        await ops.release_edit_hold(session, user_id, uuid.uuid4())
+
+
+@pytest.mark.asyncio
+async def test_release_edit_hold_on_sent_row_is_fine(session, user_id) -> None:
+    op = await _make_op(session, user_id, state=OutgoingState.SENT)
+    await ops.release_edit_hold(session, user_id, op.id)
+    await ops.release_edit_hold(session, user_id, op.id)
+    assert op.editing_until is None
+    assert op.state == OutgoingState.SENT
+
+
+@pytest.mark.asyncio
+async def test_schedule_now_clears_edit_hold(session, user_id) -> None:
+    op = await _make_op(session, user_id, editing_until=datetime.now(UTC) + timedelta(seconds=90))
+    await ops.schedule_now(session, user_id, op.id)
+    assert op.editing_until is None

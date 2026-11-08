@@ -149,6 +149,7 @@ def _serialize_scheduled(op) -> ScheduledPostRead:
         state=op.state,
         content=op.content,
         scheduled_at=op.scheduled_at,
+        editing_until=op.editing_until,
         sequence=op.sequence,
         abort_on_thread_change=op.abort_on_thread_change,
         mark_card_done_on_send=op.mark_card_done_on_send,
@@ -901,6 +902,48 @@ async def send_scheduled_now(
     await session.commit()
     await session.refresh(op)
     return _serialize_scheduled(op)
+
+
+@router.post("/scheduled-posts/{op_id}/edit-hold", status_code=204, tags=["scheduled-posts"])
+async def hold_scheduled_for_edit(
+    op_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    """Keep a queued post from being sent while it is being edited. 204, no body.
+
+    The hold lasts two minutes; call again to renew it, DELETE to end it. A post
+    whose time passes meanwhile goes out at the first tick after the hold ends.
+    410 once the post is being sent or is done, 404 when it is not yours.
+    """
+    try:
+        await ops.hold_for_edit(session, user.id, op_id)
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
+    except ops.ScheduledPostLockedError as exc:
+        raise HTTPException(
+            status_code=410,
+            detail="Te laat: dit bericht is al verzonden of wordt nu verzonden.",
+        ) from exc
+    await session.commit()
+
+
+@router.delete("/scheduled-posts/{op_id}/edit-hold", status_code=204, tags=["scheduled-posts"])
+async def release_scheduled_edit_hold(
+    op_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+) -> None:
+    """End an edit hold. 204, no body, also when there was none; 404 when not yours."""
+    try:
+        await ops.release_edit_hold(session, user.id, op_id)
+    except ops.ScheduledPostNotFoundError as exc:
+        raise HTTPException(
+            status_code=404, detail="Dit geplande bericht is niet gevonden."
+        ) from exc
+    await session.commit()
 
 
 @router.post("/scheduled-posts/{op_id}/retry", tags=["scheduled-posts"])

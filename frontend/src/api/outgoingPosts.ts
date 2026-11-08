@@ -531,3 +531,12 @@ export function useCreateNewMessageScheduled() {
     },
   });
 }
+
+/** Keeps the runner off a queued post for 120 seconds; call again to renew. */
+export async function holdScheduledForEdit(id: string): Promise<void> {
+  await api.post(`/api/scheduled-posts/${id}/edit-hold`);
+}
+
+export async function releaseScheduledEditHold(id: string): Promise<void> {
+  await api.delete(`/api/scheduled-posts/${id}/edit-hold`);
+}

@@ -2034,6 +2034,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/scheduled-posts/{op_id}/edit-hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold Scheduled For Edit
+         * @description Keep a queued post from being sent while it is being edited. 204, no body.
+         *
+         *     The hold lasts two minutes; call again to renew it, DELETE to end it. A post
+         *     whose time passes meanwhile goes out at the first tick after the hold ends.
+         *     410 once the post is being sent or is done, 404 when it is not yours.
+         */
+        post: operations["hold_scheduled_for_edit_api_scheduled_posts__op_id__edit_hold_post"];
+        /**
+         * Release Scheduled Edit Hold
+         * @description End an edit hold. 204, no body, also when there was none; 404 when not yours.
+         */
+        delete: operations["release_scheduled_edit_hold_api_scheduled_posts__op_id__edit_hold_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scheduled-posts/{op_id}/retry": {
         parameters: {
             query?: never;
@@ -3382,6 +3410,8 @@ export interface components {
             created_at: string;
             /** @default thread */
             destination: components["schemas"]["OutgoingDestination"];
+            /** Editing Until */
+            editing_until?: string | null;
             /** Files */
             files: components["schemas"]["OutgoingFileRef"][];
             /**
@@ -7182,6 +7212,64 @@ export interface operations {
         };
     };
     dismiss_scheduled_post_api_scheduled_posts__op_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    hold_scheduled_for_edit_api_scheduled_posts__op_id__edit_hold_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                op_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_scheduled_edit_hold_api_scheduled_posts__op_id__edit_hold_delete: {
         parameters: {
             query?: never;
             header?: never;

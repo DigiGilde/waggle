@@ -1356,3 +1356,119 @@ async def test_scheduled_routes_treat_a_draft_id_as_not_found(
         f"/api/scheduled-posts/{created.json()['id']}", json={"content": "aangepast"}
     )
     assert still_works.status_code == 200
+
+
+# --- edit hold --------------------------------------------------------------
+
+
+async def _seed_scheduled_op(session, user_id, state=OutgoingState.SCHEDULED) -> OutgoingPost:
+    card = await _seed_card(session, user_id, sid=f"p-hold-{uuid.uuid4().hex[:6]}")
+    op = OutgoingPost(
+        user_id=user_id,
+        card_id=card.id,
+        state=state,
+        content="x",
+        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    session.add(op)
+    await session.commit()
+    return op
+
+
+@pytest.mark.asyncio
+async def test_edit_hold_post_sets_editing_until(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    op = await _seed_scheduled_op(session, user_id)
+    r = await logged_in_client.post(f"/api/scheduled-posts/{op.id}/edit-hold")
+    assert r.status_code == 204
+    await session.refresh(op)
+    assert op.editing_until is not None
+    assert op.editing_until > datetime.now(UTC)
+
+
+@pytest.mark.asyncio
+async def test_outbox_lists_the_edit_hold(logged_in_client: AsyncClient, session, user_id) -> None:
+    """The app-wide warning for a forgotten edit dialog reads it from the list."""
+    op = await _seed_scheduled_op(session, user_id)
+    r = await logged_in_client.get("/api/scheduled-posts?state=all")
+    assert next(p for p in r.json()["items"] if p["id"] == str(op.id))["editing_until"] is None
+
+    await logged_in_client.post(f"/api/scheduled-posts/{op.id}/edit-hold")
+    r = await logged_in_client.get("/api/scheduled-posts?state=all")
+    held = next(p for p in r.json()["items"] if p["id"] == str(op.id))["editing_until"]
+    assert datetime.fromisoformat(held) > datetime.now(UTC)
+
+
+@pytest.mark.asyncio
+async def test_edit_hold_post_410_when_sent(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    op = await _seed_scheduled_op(session, user_id, state=OutgoingState.SENT)
+    r = await logged_in_client.post(f"/api/scheduled-posts/{op.id}/edit-hold")
+    assert r.status_code == 410
+
+
+@pytest.mark.asyncio
+async def test_edit_hold_post_404_when_unknown(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.post(f"/api/scheduled-posts/{uuid.uuid4()}/edit-hold")
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_edit_hold_404_for_other_users_post(
+    logged_in_client: AsyncClient, session, user_id
+) -> None:
+    from waggle.models.base import utcnow
+
+    other = User(
+        oidc_sub="other-hold-sub",
+        email="other-hold@example.com",
+        terms_accepted_at=utcnow(),
+        terms_version=1,
+    )
+    session.add(other)
+    await session.flush()
+    other_card = Card(
+        user_id=other.id,
+        source="mattermost",
+        source_id="other-hold-card",
+        track="todo",
+        position=1,
+        source_data={"channel_id": "c"},
+    )
+    session.add(other_card)
+    await session.flush()
+    other_op = OutgoingPost(
+        user_id=other.id,
+        card_id=other_card.id,
+        state=OutgoingState.SCHEDULED,
+        content="secret",
+        scheduled_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    session.add(other_op)
+    await session.commit()
+
+    r = await logged_in_client.post(f"/api/scheduled-posts/{other_op.id}/edit-hold")
+    assert r.status_code == 404
+    r = await logged_in_client.delete(f"/api/scheduled-posts/{other_op.id}/edit-hold")
+    assert r.status_code == 404
+    await session.refresh(other_op)
+    assert other_op.editing_until is None
+
+
+@pytest.mark.asyncio
+async def test_edit_hold_delete_clears(logged_in_client: AsyncClient, session, user_id) -> None:
+    op = await _seed_scheduled_op(session, user_id)
+    r = await logged_in_client.post(f"/api/scheduled-posts/{op.id}/edit-hold")
+    assert r.status_code == 204
+    r = await logged_in_client.delete(f"/api/scheduled-posts/{op.id}/edit-hold")
+    assert r.status_code == 204
+    await session.refresh(op)
+    assert op.editing_until is None
+
+
+@pytest.mark.asyncio
+async def test_edit_hold_delete_404_when_unknown(logged_in_client: AsyncClient) -> None:
+    r = await logged_in_client.delete(f"/api/scheduled-posts/{uuid.uuid4()}/edit-hold")
+    assert r.status_code == 404

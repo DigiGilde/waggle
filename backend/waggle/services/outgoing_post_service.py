@@ -755,9 +755,37 @@ async def schedule_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UU
         raise ScheduledPostLockedError(op_id)
     if op.state == OutgoingState.SCHEDULED:
         op.scheduled_at = utcnow() - timedelta(seconds=1)
+        # An explicit "send now" outranks an edit dialog left open elsewhere.
+        op.editing_until = None
         op.updated_at = utcnow()
         await session.flush()
     return op
+
+
+EDIT_HOLD = timedelta(seconds=120)
+
+
+async def hold_for_edit(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID) -> None:
+    """Keep the runner off a queued post for EDIT_HOLD; calling again renews it.
+
+    410 (locked) once the post is sending or done: there is nothing left to edit.
+    """
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    if op.state != OutgoingState.SCHEDULED:
+        raise ScheduledPostLockedError(op_id)
+    op.editing_until = utcnow() + EDIT_HOLD
+    await session.flush()
+
+
+async def release_edit_hold(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID) -> None:
+    """Let the runner have the post again. Idempotent, in any state."""
+    op = await get_scheduled(session, user_id, op_id)
+    if op is None:
+        raise ScheduledPostNotFoundError(op_id)
+    op.editing_until = None
+    await session.flush()
 
 
 async def retry_now(session: AsyncSession, user_id: uuid.UUID, op_id: uuid.UUID) -> OutgoingPost:

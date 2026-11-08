@@ -18,7 +18,7 @@ from typing import Any
 
 import httpx
 import structlog
-from sqlalchemy import and_, select, update
+from sqlalchemy import and_, or_, select, update
 
 from .. import crypto
 from ..config import get_settings
@@ -132,6 +132,7 @@ async def _claim_due_rows() -> list[uuid.UUID]:
                     OutgoingPost.state == OutgoingState.SCHEDULED,
                     OutgoingPost.scheduled_at.isnot(None),
                     OutgoingPost.scheduled_at <= now,
+                    _not_held(now),
                 )
             )
             .order_by(OutgoingPost.scheduled_at.asc(), OutgoingPost.sequence.asc())
@@ -143,11 +144,22 @@ async def _claim_due_rows() -> list[uuid.UUID]:
         return [op_id for op_id in due_ids if await _try_claim(s, op_id)]
 
 
+def _not_held(now):
+    return or_(OutgoingPost.editing_until.is_(None), OutgoingPost.editing_until <= now)
+
+
 async def _try_claim(s, op_id: uuid.UUID) -> bool:
-    """Conditional claim: only a still-scheduled row flips to 'sending'."""
+    """Conditional claim: only a still-scheduled row flips to 'sending'.
+
+    Re-checks the edit hold too: one taken after the SELECT must still win.
+    """
     res = await s.execute(
         update(OutgoingPost)
-        .where(OutgoingPost.id == op_id, OutgoingPost.state == OutgoingState.SCHEDULED)
+        .where(
+            OutgoingPost.id == op_id,
+            OutgoingPost.state == OutgoingState.SCHEDULED,
+            _not_held(utcnow()),
+        )
         .values(state=OutgoingState.SENDING, updated_at=utcnow())
         .execution_options(synchronize_session=False)
     )
