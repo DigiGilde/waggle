@@ -24,7 +24,7 @@ dependencies = [
     "structlog>=26.1.0",
     "python-multipart>=0.0.33",
     "authlib>=1.9.1",
-    "cachetools>=7.2.8,<7.3",
+    "cachetools>=8.0.0,<8.1",
 ]
 
 [dependency-groups]
