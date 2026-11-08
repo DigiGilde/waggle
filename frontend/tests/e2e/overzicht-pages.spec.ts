@@ -328,14 +328,14 @@ test.describe("Overzichtspagina's", () => {
         await page.goto('/uitgaande-post');
 
         const card = page.locator('nldd-card', { hasText: marker });
-        const rowLines = card.locator('span', { hasText: 'mattermost.example.org' });
+        const rowLines = card.locator('p', { hasText: 'mattermost.example.org' });
         await expect(rowLines).toHaveCount(2);
         await expect.poll(() => clipped(rowLines)).toEqual([]);
 
         await card.getByRole('button', { name: /^Open kaart/ }).click();
         const stripLines = page
           .getByTestId('scheduled-strip')
-          .locator('span', { hasText: 'mattermost.example.org' });
+          .locator('p', { hasText: 'mattermost.example.org' });
         await expect(stripLines).toHaveCount(2);
         await expect.poll(() => clipped(stripLines)).toEqual([]);
 

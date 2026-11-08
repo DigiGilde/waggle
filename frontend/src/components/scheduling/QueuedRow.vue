@@ -225,27 +225,27 @@ function onCardClick(e: MouseEvent) {
             <em :class="$style.replyEmpty">(leeg bericht)</em>
           </p>
         </OwnContentBlock>
-        <span
+        <p
           v-if="forgottenEdit"
           data-test="forgotten-edit"
           :class="$style.detail"
         >
           <strong :class="$style.detailLabel">Let op:</strong>
           Wacht op een bewerking die nog openstaat. Sla die op of annuleer hem.
-        </span>
-        <span
+        </p>
+        <p
           v-if="post.cancellation_detail"
           :class="$style.detail"
         >
           <strong :class="$style.detailLabel">Probleem:</strong>
           {{ post.cancellation_detail }}
-        </span>
-        <span
+        </p>
+        <p
           v-if="post.last_error && post.state === 'failed' && post.last_error !== post.cancellation_detail"
           :class="$style.detail"
         >
           <strong :class="$style.detailLabel">Fout:</strong> {{ post.last_error }}
-        </span>
+        </p>
       </div>
       <div :class="[$style.actions, { [$style.actionsStacked]: canRetry }]">
         <span
@@ -372,7 +372,6 @@ function onCardClick(e: MouseEvent) {
   /* A grid item's automatic minimum is its min-content width, which a long
      unbreakable link would otherwise push past the row edge. */
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 /* Only card rows open a modal; a new-message row is not clickable. */

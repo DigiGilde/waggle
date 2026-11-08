@@ -68,18 +68,18 @@ const editing = ref<ScheduledPost | null>(null);
             :lines="1"
           />
           <em v-else>(leeg bericht)</em>
-          <span
+          <p
             v-if="p.cancellation_detail"
             :class="$style.detail"
           >
             {{ p.cancellation_detail }}
-          </span>
-          <span
+          </p>
+          <p
             v-if="p.last_error && p.state === 'failed'"
             :class="$style.detail"
           >
             Fout: {{ p.last_error }}
-          </span>
+          </p>
         </div>
         <div :class="$style.actions">
           <span
@@ -171,7 +171,6 @@ const editing = ref<ScheduledPost | null>(null);
    unbreakable link would otherwise push past the row edge. */
 .snippetCol {
   min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .absolute {
@@ -185,7 +184,6 @@ const editing = ref<ScheduledPost | null>(null);
 }
 
 .detail {
-  display: block;
   color: var(--semantics-content-secondary-color);
   margin-top: 2px;
 }

@@ -42,38 +42,32 @@ watch(() => props.source, measureOverflow, { flush: 'post' });
 </script>
 
 <template>
-  <nldd-container
-    gap="8"
-    horizontal-alignment="left"
-  >
+  <nldd-container gap="8">
     <SafeMarkdown
       :ref="(el: unknown) => (textEl = refElement(el))"
-      :class="['wg-prose', $style.text, expanded ? null : ['wg-prose-inline', $style.clamped]]"
+      :class="['wg-prose', expanded ? null : ['wg-prose-inline', $style.clamped]]"
       :style="{ '--expandable-lines': lines }"
       :source="expanded ? source : source.slice(0, PREVIEW_CHARS)"
       :account-id="accountId ?? undefined"
     />
-    <nldd-button
+    <nldd-container
       v-if="truncated || expanded"
-      :class="$style.more"
-      size="sm"
-      appearance="neutral-tinted"
-      :end-icon="expanded ? 'chevron-up-small' : 'chevron-down-small'"
-      :text="expanded ? 'Inklappen' : 'Meer lezen'"
-      :expanded="expanded || undefined"
-      @click="expanded = !expanded"
-    />
+      horizontal-alignment="left"
+    >
+      <nldd-button
+        :class="$style.more"
+        size="sm"
+        appearance="neutral-tinted"
+        :end-icon="expanded ? 'chevron-up-small' : 'chevron-down-small'"
+        :text="expanded ? 'Inklappen' : 'Meer lezen'"
+        :expanded="expanded || undefined"
+        @click="expanded = !expanded"
+      />
+    </nldd-container>
   </nldd-container>
 </template>
 
 <style module>
-/* nldd-container sizes its children to their content, so the link ellipsis's
-   max-width: 100% would resolve against the link itself. */
-.text {
-  align-self: stretch;
-  min-width: 0;
-}
-
 .clamped {
   display: -webkit-box;
   -webkit-line-clamp: var(--expandable-lines, 3);
