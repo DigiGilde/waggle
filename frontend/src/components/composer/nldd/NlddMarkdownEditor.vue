@@ -9,7 +9,7 @@
 -->
 <script setup lang="ts">
 import type { TypeaheadChosenDetail } from '@nldd/design-system/text-editor';
-import { computed, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onMounted, shallowRef, watch } from 'vue';
 
 import { useSettings } from '../../../api/hooks';
 import type { ChannelSource, MentionSource } from '../../../types/api';
@@ -76,12 +76,6 @@ function applyTypeaheads(): void {
 }
 
 watch(() => [props.mentions, props.channels, props.mentionUnavailableHint], applyTypeaheads);
-
-const typeaheadStatus = ref('');
-
-function onTypeaheadStatus(e: Event): void {
-  typeaheadStatus.value = (e as CustomEvent<string>).detail;
-}
 
 function onTypeaheadChosen(e: Event): void {
   recordTypeaheadChoice((e as CustomEvent<TypeaheadChosenDetail>).detail.candidate);
@@ -187,14 +181,7 @@ onMounted(() => {
       :no-spellcheck="!checkSpelling || undefined"
       @input="onInput"
       @keydown.capture="onKeyDownCapture"
-      @waggle-typeahead-status="onTypeaheadStatus"
     />
-    <p
-      class="visually-hidden"
-      role="status"
-      aria-live="polite"
-      data-testid="typeahead-status"
-    >{{ typeaheadStatus }}</p>
   </div>
 </template>
 

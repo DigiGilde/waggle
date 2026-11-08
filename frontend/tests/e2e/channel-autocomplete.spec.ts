@@ -286,7 +286,7 @@ test('in the new-message composer ~ works without a target and @ does not', asyn
   await page.keyboard.type('@');
   await expect(mentionList).toContainText(hint, { timeout: 5_000 });
   // The element inserts that message already filled; the live region reads it.
-  await expect(dialog.getByTestId('typeahead-status')).toHaveText(hint);
+  await expect(dialog.locator('.cm-nldd-typeahead-status')).toHaveText(hint);
   await page.keyboard.type('no');
   await expect(mentionList).toContainText(hint);
   expect(await mentionList.textContent()).not.toContain('Begin met typen');

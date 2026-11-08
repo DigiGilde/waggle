@@ -130,7 +130,8 @@ describe('@-mention', () => {
     const [row] = await rows(t, 'sa');
     expect(row.text).toBe('sam');
     expect(row.supportingText).toBe('Sam Vega');
-    expect(insert(t, row)).toBe('@sam ');
+    // NLDD's default insert then writes `@sam `.
+    expect(t.insert).toBeUndefined();
   });
 
   it('leaves the second line out when there is no display name', async () => {
@@ -155,7 +156,16 @@ describe('@-mention', () => {
     expect(withAccount.avatar?.src).toBe('/api/mm/avatar/u-sam?v=7&account_id=acc1');
 
     const [without] = await rows(mentionList(async () => [person()], null), 'sa');
-    expect(without.avatar).toEqual({});
+    expect(without.avatar?.src).toBeUndefined();
+  });
+
+  it('names the avatar after the person, so its initials are not the username', async () => {
+    const [named] = await rows(mentionList(async () => [person()]), 'sa');
+    expect(named.avatar?.name).toBe('Sam Vega');
+
+    const [unnamed] = await rows(mentionList(async () => [person({ display_name: '' })], null), 'sa');
+    expect(unnamed.avatar).toBeDefined();
+    expect(unnamed.avatar?.name).toBeUndefined();
   });
 
   it('hoists recent people on a bare @, not on a query', async () => {

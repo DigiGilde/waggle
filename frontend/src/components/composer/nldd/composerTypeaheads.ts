@@ -22,7 +22,7 @@ export interface ComposerTypeaheadOptions {
 }
 
 interface Pick {
-  insert: string;
+  insert?: string;
   record: () => void;
 }
 
@@ -67,14 +67,15 @@ export function mentionCandidate(user: MentionCandidate, accountId: string | nul
       // The element prefixes the trigger, so the row leads with what a pick inserts.
       text: user.username,
       supportingText: user.display_name || undefined,
-      // The avatar proxy answers 422 without account_id; initials instead.
-      avatar: accountId ? { src: mmAvatarUrl(user.id, accountId, user.avatar_version) } : {},
+      avatar: {
+        // The avatar proxy answers 422 without account_id; initials instead.
+        src: accountId ? mmAvatarUrl(user.id, accountId, user.avatar_version) : undefined,
+        name: user.display_name || undefined,
+      },
     },
-    {
-      // Mattermost notifies on a plain `@username`, not on NLDD's `[@Label](user:id)`.
-      insert: `@${user.username} `,
-      record: () => recentMentions.record(user.username),
-    },
+    // No insert: NLDD's default writes `@` + text + a space, the plain
+    // `@username` Mattermost notifies on.
+    { record: () => recentMentions.record(user.username) },
   );
 }
 
@@ -147,7 +148,6 @@ export function composerTypeaheads(options: ComposerTypeaheadOptions): Typeahead
           ? 'Geen personen in dit kanaal gevonden'
           : 'Begin met typen om iemand te vinden in dit kanaal';
       },
-      insert: insertOf,
     });
   }
 

@@ -7,7 +7,7 @@
  * `buildExtensions()` after a detach/reattach, so an override survives being
  * moved in the DOM.
  */
-import { acceptCompletion, completionStatus, currentCompletions } from '@codemirror/autocomplete';
+import { acceptCompletion, completionStatus } from '@codemirror/autocomplete';
 import { EditorView, keymap } from '@codemirror/view';
 import { Compartment, EditorState, type Extension, Prec } from '@codemirror/state';
 import { NLDDTextEditor } from '@nldd/design-system/text-editor';
@@ -85,7 +85,6 @@ function onListLine(state: EditorState): boolean {
 export class WaggleTextEditor extends NLDDTextEditor {
   private _notes = new Compartment();
   private _notesMarks = false;
-  private _typeaheadStatus = '';
 
   /**
    * `<u>` and `<mark>`, for the notes editor only: Mattermost renders neither,
@@ -111,28 +110,7 @@ export class WaggleTextEditor extends NLDDTextEditor {
       EditorState.phrases.of({ Completions: 'Suggesties' }),
       typeaheadWidth,
       this.indentKeymap(),
-      EditorView.updateListener.of((update) => {
-        // After the update is drawn, so the empty-state message is in the DOM.
-        requestAnimationFrame(() => this.publishTypeaheadStatus(update.view));
-      }),
     ];
-  }
-
-  /**
-   * The list's size or its empty-state message, as a `waggle-typeahead-status`
-   * event for a live region. The element announces neither reliably: the count
-   * not at all, and the message is inserted with its text already in it, which
-   * screen readers tend to skip. The highlighted row is left to
-   * aria-activedescendant, so it is not read twice.
-   */
-  private publishTypeaheadStatus(view: EditorView): void {
-    const n = completionStatus(view.state) === 'active' ? currentCompletions(view.state).length : 0;
-    const text = n
-      ? n === 1 ? '1 resultaat' : `${n} resultaten`
-      : (view.dom.querySelector('.cm-nldd-typeahead-empty')?.textContent ?? '');
-    if (text === this._typeaheadStatus) return;
-    this._typeaheadStatus = text;
-    this.dispatchEvent(new CustomEvent('waggle-typeahead-status', { detail: text }));
   }
 
   /**

@@ -140,18 +140,18 @@ test('@ in reply-composer opens a channel-scoped dropdown and inserts @username'
 
     const options = dropdown.getByRole('option');
     await expect(options).toHaveCount(2);
-    // The count reaches a screen reader through the composer's own live region.
-    await expect(dialog.getByTestId('typeahead-status')).toHaveText('2 resultaten');
+    // The count reaches a screen reader through the editor's own live region.
+    await expect(dialog.locator('.cm-nldd-typeahead-status')).toHaveText('2 resultaten');
     await expect(options.first()).toContainText('Alice Anderson');
     await expect(options.first().locator('.cm-completionLabel')).toHaveText('@alice');
     await expect(options.first().locator('.cm-completionDetail')).toHaveText('Alice Anderson');
 
     // No connected Mattermost account in the e2e env, so the avatar proxy is
-    // unaddressable (it needs account_id) and the row shows initials. NLDD takes
-    // them from the row's text, which is the username.
+    // unaddressable (it needs account_id) and the row shows initials, taken from
+    // the display name.
     const avatar = options.first().locator('nldd-avatar');
     await expect(avatar).not.toHaveAttribute('src');
-    await expect(avatar.locator('.avatar__initials')).toHaveText('A');
+    await expect(avatar.locator('.avatar__initials')).toHaveText('AA');
 
     // Pick the first suggestion with Enter.
     await letTypeaheadTakeKeys(page);
