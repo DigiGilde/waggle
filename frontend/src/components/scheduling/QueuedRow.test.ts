@@ -410,13 +410,17 @@ describe('QueuedRow new-message rows', () => {
     expect(wrapper.text()).toContain('Noor');
   });
 
-  it('pending: hides edit (no card to carry a draft) but keeps send-now and cancel', () => {
-    const wrapper = mount(QueuedRow, {
-      props: { post: makeNewMessagePost(), card: null },
-    });
-    expect(wrapper.find(iconBtn('Bewerken')).exists()).toBe(false);
+  it.each([
+    ['new message', makeNewMessagePost()],
+    ['card-less reply', makeNewMessagePost({ root_id: 'root-1' })],
+  ])('pending %s: offers edit, send-now and cancel', async (_, post) => {
+    const wrapper = mount(QueuedRow, { props: { post, card: null } });
+    const edit = wrapper.find(iconBtn('Bewerken'));
+    expect(edit.exists()).toBe(true);
     expect(wrapper.find(iconBtn('Verzend nu')).exists()).toBe(true);
     expect(wrapper.find(iconBtn('Annuleren')).exists()).toBe(true);
+    await edit.trigger('click');
+    expect(wrapper.emitted('edit')).toHaveLength(1);
   });
 
   it('icon-only pending buttons carry an accessible name', () => {
@@ -452,4 +456,66 @@ describe('QueuedRow new-message rows', () => {
     expect(wrapper.text()).toContain('Bericht in kanaal Town Square');
   });
 
+});
+
+describe('QueuedRow preview length', () => {
+  const more = (w: VueWrapper) => w.find('nldd-button[text="Meer lezen"]');
+  const less = (w: VueWrapper) => w.find('nldd-button[text="Inklappen"]');
+
+  it('a short message needs no toggle', () => {
+    const wrapper = mount(QueuedRow, { props: { post: makePost(), card: null } });
+    expect(more(wrapper).exists()).toBe(false);
+  });
+
+  it('a long message opens to its full text and folds back', async () => {
+    const long = `${'woord '.repeat(100)}SLOT`;
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ content: long }), card: null },
+    });
+    expect(wrapper.text()).not.toContain('SLOT');
+
+    await more(wrapper).trigger('click');
+    expect(wrapper.text()).toContain('SLOT');
+    expect(less(wrapper).attributes('expanded')).toBeDefined();
+    // The card overlay opens the card; the toggle must not.
+    expect(wrapper.emitted('openCard')).toBeUndefined();
+
+    await less(wrapper).trigger('click');
+    expect(wrapper.text()).not.toContain('SLOT');
+    expect(more(wrapper).attributes('expanded')).toBeUndefined();
+  });
+});
+
+describe('QueuedRow forgotten edit', () => {
+  const line = '[data-test="forgotten-edit"]';
+  const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+
+  it('flags a held post that is 5 minutes past its time', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost({ scheduled_at: at(-6 * 60_000), editing_until: at(60_000) }),
+        card: null,
+      },
+    });
+    expect(wrapper.get(line).text()).toBe(
+      'Let op: Wacht op een bewerking die nog openstaat. Sla die op of annuleer hem.',
+    );
+  });
+
+  it('stays quiet when the hold is not that old', () => {
+    const wrapper = mount(QueuedRow, {
+      props: {
+        post: makePost({ scheduled_at: at(-60_000), editing_until: at(60_000) }),
+        card: null,
+      },
+    });
+    expect(wrapper.find(line).exists()).toBe(false);
+  });
+
+  it('stays quiet without a hold', () => {
+    const wrapper = mount(QueuedRow, {
+      props: { post: makePost({ scheduled_at: at(-6 * 60_000) }), card: null },
+    });
+    expect(wrapper.find(line).exists()).toBe(false);
+  });
 });

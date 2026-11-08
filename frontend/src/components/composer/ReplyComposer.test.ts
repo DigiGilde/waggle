@@ -136,10 +136,8 @@ let uploadImpl: (f: File) => Promise<unknown> = async () => ({
 });
 
 const createScheduledMutateAsync = vi.fn();
-const cancelScheduledMutate = vi.fn();
 vi.mock('../../api/outgoingPosts', () => ({
   useCreateScheduled: () => ({ mutateAsync: createScheduledMutateAsync, isPending: { value: false } }),
-  useCancelScheduled: () => ({ mutate: cancelScheduledMutate }),
   useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: deleteDraftMutateAsync }),
   useDraft: () => ({
     isLoading: { value: false },
@@ -203,7 +201,6 @@ describe('ReplyComposer', () => {
     replyMutateAsync.mockReset().mockResolvedValue({ post_id: 'p-x', created_at: 1 });
     deleteDraftMutateAsync.mockReset().mockResolvedValue(undefined);
     createScheduledMutateAsync.mockReset().mockResolvedValue({});
-    cancelScheduledMutate.mockReset();
     patchCardMutate.mockReset();
     cancelCleanupMutateAsync.mockReset();
     scheduleCleanupNotification.mockReset();
@@ -835,59 +832,6 @@ describe('ReplyComposer', () => {
 
       expect(wrapper.findComponent(SendButton).props('destination')).toBe('channel');
     });
-
-    // Editing a queued post continues that post's own choice rather than
-    // resetting to the per-compose default.
-    it('restores a channel-destined queued post\'s destination on edit', async () => {
-      cancelScheduledMutate.mockImplementation((_id, opts) => {
-        (opts as { onSuccess?: () => void })?.onSuccess?.();
-      });
-      const { plugins } = createWrapper();
-      const wrapper = mount(ReplyComposer, {
-        props: { target: cardTarget('c-1', {
-          card: {
-            id: 'c-1',
-            source: 'mattermost',
-            source_data: {
-              channel_id: 'ch1',
-              channel_type: 'O',
-              channel_name: 'algemeen',
-              channel_display_name: 'Algemeen',
-            },
-          } as unknown as import('../../types/api').Card,
-        }) },
-        global: { plugins },
-      });
-      await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
-        id: 'sp-1',
-        content: 'hallo daar',
-        files: [],
-        destination: 'channel',
-      });
-      await flushPromises();
-
-      expect(wrapper.findComponent(SendButton).props('destination')).toBe('channel');
-    });
-
-    it('falls back to thread when the queued post was channel-destined but the card lost its channel', async () => {
-      cancelScheduledMutate.mockImplementation((_id, opts) => {
-        (opts as { onSuccess?: () => void })?.onSuccess?.();
-      });
-      const { plugins } = createWrapper();
-      const wrapper = mount(ReplyComposer, {
-        props: { target: cardTarget('c-1') },
-        global: { plugins },
-      });
-      await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
-        id: 'sp-2',
-        content: 'hallo daar',
-        files: [],
-        destination: 'channel',
-      });
-      await flushPromises();
-
-      expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
-    });
   });
 
   // "Markeer kaart als voltooid na verzenden" used to reach the scheduled path
@@ -1054,23 +998,5 @@ describe('ReplyComposer', () => {
       expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(true);
     });
 
-    // The row carries mark_card_done_on_send, so editing a queued post can
-    // continue its own choice rather than the per-compose default.
-    it('restores the value a queued post was saved with on edit', async () => {
-      cancelScheduledMutate.mockImplementation((_id, opts) => {
-        (opts as { onSuccess?: () => void })?.onSuccess?.();
-      });
-      const wrapper = mountWithCard();
-      await wrapper.findComponent({ name: 'ScheduledStrip' }).vm.$emit('edit', {
-        id: 'sp-1',
-        content: 'hallo daar',
-        files: [],
-        destination: 'thread',
-        mark_card_done_on_send: true,
-      });
-      await flushPromises();
-
-      expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(true);
-    });
   });
 });

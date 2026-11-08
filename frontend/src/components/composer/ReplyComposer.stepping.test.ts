@@ -112,7 +112,6 @@ vi.mock('../../api/hooks', () => ({
 const deleteDraftMutate = vi.fn();
 vi.mock('../../api/outgoingPosts', () => ({
   useCreateScheduled: () => ({ mutate: vi.fn(), isPending: { value: false } }),
-  useCancelScheduled: () => ({ mutate: vi.fn() }),
   useDeleteDraft: () => ({ mutate: deleteDraftMutate, mutateAsync: vi.fn().mockResolvedValue(undefined) }),
   useDraft: () => ({ isLoading: { value: false }, data: { value: null } }),
   useSaveDraft: () => ({ mutate: vi.fn(), isPending: { value: false } }),

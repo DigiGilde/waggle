@@ -11,7 +11,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 
-import { useCancelScheduled } from '../../api/outgoingPosts';
 import type { OutgoingDestination } from '../../types/api';
 import { cancelDelayedDiscard, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
@@ -19,7 +18,6 @@ import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pen
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useReplyDraft } from '../../composables/useReplyDraft';
-import type { ScheduledPost } from '../../types/api';
 import type { ReplyTarget } from './replyTarget';
 import MessageEditor from './MessageEditor.vue';
 import SavedIndicator from './SavedIndicator.vue';
@@ -85,7 +83,6 @@ const channelTarget = computed(() => target.channelTarget());
 
 const { mentions, channels } = target.useTypeahead();
 const sender = target.useSender();
-const cancelScheduled = useCancelScheduled();
 
 // Declared before the draft store: its seed watcher is immediate, so the
 // callbacks below can run during setup. The same string the Concepten list
@@ -278,44 +275,6 @@ function handleSchedule(args: {
     });
 }
 
-/**
- * Edit a queued post: cancel the schedule first, then drop its content
- * back into the composer. Cancel-first means a 410 (tick-loop already
- * claimed the post in the <60s lock-window) leaves the composer state
- * untouched - the user sees a clear "too late" message instead of a
- * mystery "your text was replaced".
- */
-function handleEdit(post: ScheduledPost): void {
-  if (draft.text.value.trim() && draft.text.value !== post.content) {
-    const ok = window.confirm(
-      'Je composer bevat al tekst die nog niet verstuurd is. Bewerken vervangt deze door de inhoud van het geplande bericht. Doorgaan?',
-    );
-    if (!ok) return;
-  }
-  cancelScheduled.mutate(post.id, {
-    onSuccess: () => {
-      draft.setText(post.content);
-      // Restore the post's attachments as chips. cancel_scheduled keeps the files,
-      // so the refs still point at bytes on disk; seedDone dedupes on ref.
-      seedDone(post.files);
-      // Continue the queued post's own choice, not the per-compose default -
-      // unless the channel radio is now disabled (card lost its channel).
-      destination.value = channelTarget.value ? post.destination : 'thread';
-      markDoneOnSend.value = post.mark_card_done_on_send;
-      state.value = post.content.trim() || post.files.length > 0 ? 'typing' : 'idle';
-      errorMsg.value = null;
-    },
-    onError: (err) => {
-      const msg = (err as Error).message || '';
-      if (msg.includes('410') || msg.toLowerCase().includes('sent')) {
-        errorMsg.value = 'Te laat. Dit bericht wordt nu verzonden, bewerken kan niet meer.';
-      } else {
-        errorMsg.value = `Bewerken mislukt: ${msg || 'onbekende fout'}`;
-      }
-    },
-  });
-}
-
 function addFilesUpToCap(incoming: File[]): void {
   composer.addFilesUpToCap(incoming, (m) => (errorMsg.value = m));
 }
@@ -454,7 +413,6 @@ function openScheduleFromShortcut(): void {
         <ScheduledStrip
           v-if="target.queueCardId"
           :card-id="target.queueCardId"
-          @edit="handleEdit"
         />
       </template>
 

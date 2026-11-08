@@ -7,8 +7,7 @@
   answer. Clicking the card opens the card modal.
 
   Action buttons are right-aligned:
-    - Edit:       cancel the schedule + put the content back on its card as a
-                  draft (pending card rows only)
+    - Edit:       change text and attachments in place; the time stays
     - Send now:   bypass the scheduled time and trigger the runner
     - Cancel:     DELETE the schedule (410 once the runner has claimed it)
     - Open:       failed/cancelled rows: take the message back as a draft,
@@ -27,12 +26,14 @@ import {
   channelTargetParts,
 } from '../../lib/channelLabel';
 import { ACTION_ICON } from '../../lib/cardIcons';
+import { useNow } from '../../composables/useNow';
+import { isForgottenEdit } from '../../lib/editHold';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { Card, CardContent, ScheduledPost, ScheduledPostState } from '../../types/api';
 import AttachmentPreview from '../attachments/AttachmentPreview.vue';
 import MmMessagePreview from '../cards/MmMessagePreview.vue';
 import OwnContentBlock from '../overzicht/OwnContentBlock.vue';
-import SafeMarkdown from '../SafeMarkdown.vue';
+import ExpandableMessage from './ExpandableMessage.vue';
 
 export interface QueuedRowProps {
   post: ScheduledPost;
@@ -71,6 +72,9 @@ const emit = defineEmits<{
   resend: [];
   dismiss: [];
 }>();
+
+const now = useNow();
+const forgottenEdit = computed(() => isForgottenEdit(props.post, now.value));
 
 const isPending = computed(() => props.post.state === 'scheduled');
 const isSending = computed(() => props.post.state === 'sending');
@@ -209,12 +213,9 @@ function onCardClick(e: MouseEvent) {
           />
         </div>
         <OwnContentBlock :label="ownContentLabel">
-          <!-- The same slice as the original above it keeps DOMPurify's parse-cost
-               bounded; a character cut would split a markdown link. -->
-          <SafeMarkdown
+          <ExpandableMessage
             v-if="post.content.trim()"
-            :class="[$style.replyText, 'wg-prose', 'wg-prose-inline']"
-            :source="post.content.slice(0, 500)"
+            :source="post.content"
             :account-id="post.account_id ?? card?.account_id"
           />
           <p
@@ -224,6 +225,14 @@ function onCardClick(e: MouseEvent) {
             <em :class="$style.replyEmpty">(leeg bericht)</em>
           </p>
         </OwnContentBlock>
+        <span
+          v-if="forgottenEdit"
+          data-test="forgotten-edit"
+          :class="$style.detail"
+        >
+          <strong :class="$style.detailLabel">Let op:</strong>
+          Wacht op een bewerking die nog openstaat. Sla die op of annuleer hem.
+        </span>
         <span
           v-if="post.cancellation_detail"
           :class="$style.detail"
@@ -245,11 +254,10 @@ function onCardClick(e: MouseEvent) {
         >Wordt nu verzonden...</span>
         <template v-if="isPending">
           <nldd-icon-button
-            v-if="hasCard"
             size="sm"
             appearance="neutral-transparent"
             icon="pencil"
-            accessible-label="Bewerken (annuleert planning + zet als concept klaar in de kaart)"
+            accessible-label="Bewerken"
             @click="emit('edit')"
           />
           <nldd-icon-button
@@ -427,10 +435,6 @@ function onCardClick(e: MouseEvent) {
 
 .replyText {
   margin: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
 }
 
 .replyEmpty {

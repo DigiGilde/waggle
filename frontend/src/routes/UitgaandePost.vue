@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue';
+import { computed, defineAsyncComponent, ref } from 'vue';
 
 import { useCards, useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
-import { useCancelScheduled, useOutbox, useSaveDraft, useSendNow } from '../api/outgoingPosts';
+import { useCancelScheduled, useOutbox, useSendNow } from '../api/outgoingPosts';
 import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import PageShell from '../components/PageShell.vue';
 import QueuedRow from '../components/scheduling/QueuedRow.vue';
@@ -21,6 +21,10 @@ import type { Card, ScheduledPost } from '../types/api';
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );
+// Async for the same reason: it carries the editor.
+const ScheduledPostEditDialog = defineAsyncComponent(
+  () => import('../components/scheduling/ScheduledPostEditDialog.vue'),
+);
 
 const outbox = useOutbox();
 // Card lookup for QueuedRow's thread context (channel/author/original
@@ -30,7 +34,6 @@ const readingList = useReadingList();
 
 const cancel = useCancelScheduled();
 const sendNow = useSendNow();
-const saveDraft = useSaveDraft();
 const { resend } = useResendPost();
 const { dismiss } = useDismissStoppedPost();
 
@@ -127,35 +130,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(() => [
 ]);
 const { open: openStopped, isOpening } = useOpenStoppedPost(openCard);
 
-/**
- * A pending edit cancels the schedule first and stops on 410 when the runner
- * already claimed the post. Opening the card then lets useServerDraftSync pick
- * the draft up in the composer. Stopped rows go through useOpenStoppedPost.
- */
-function handleEdit(post: ScheduledPost): void {
-  const cardId = post.card_id;
-  // A new-message new message has no card to load the draft onto; it is not
-  // editable from the overview (only cancel / send-now apply). QueuedRow hides
-  // the edit button for these rows.
-  if (cardId === null) return;
-  const openWithDraft = () => {
-    saveDraft.mutate(
-      { cardId, content: post.content, fileRefs: post.files.map((f) => f.ref) },
-      { onSuccess: () => openCard(cardId) },
-    );
-  };
-  cancel.mutate(post.id, {
-    onSuccess: openWithDraft,
-    onError: (err) => {
-      const msg = (err as Error).message || '';
-      if (msg.includes('410') || msg.toLowerCase().includes('sent')) {
-        window.alert('Te laat. Dit bericht wordt nu verzonden, bewerken kan niet meer.');
-      } else {
-        window.alert(`Bewerken mislukt: ${msg || 'onbekende fout'}`);
-      }
-    },
-  });
-}
+const editing = ref<ScheduledPost | null>(null);
 </script>
 
 <template>
@@ -226,7 +201,7 @@ function handleEdit(post: ScheduledPost): void {
               :opening="isOpening(post.id)"
               @cancel="cancel.mutate(post.id)"
               @send-now="sendNow.mutate(post.id)"
-              @edit="handleEdit(post)"
+              @edit="editing = post"
               @open-card="post.card_id && openCard(post.card_id)"
               @open="openStopped(post)"
               @resend="resend(post)"
@@ -240,6 +215,11 @@ function handleEdit(post: ScheduledPost): void {
       v-if="selected"
       :card="selected"
       :on-close="closeCard"
+    />
+    <ScheduledPostEditDialog
+      v-if="editing"
+      :post="editing"
+      :on-close="() => (editing = null)"
     />
   </PageShell>
 </template>

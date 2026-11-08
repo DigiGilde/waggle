@@ -1,0 +1,257 @@
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import { flushPromises, mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent, h, ref } from 'vue';
+
+const {
+  mutateAsync,
+  apiDelete,
+  apiPost,
+  fetchChannelMentionCandidates,
+  holdScheduledForEdit,
+  releaseScheduledEditHold,
+} = vi.hoisted(() => ({
+  holdScheduledForEdit: vi.fn(),
+  releaseScheduledEditHold: vi.fn(),
+  mutateAsync: vi.fn(),
+  apiDelete: vi.fn(),
+  apiPost: vi.fn(),
+  fetchChannelMentionCandidates: vi.fn(),
+}));
+
+vi.mock('../../api/outgoingPosts', () => ({
+  usePatchScheduled: () => ({ mutateAsync, isPending: ref(false) }),
+  uploadOutgoingFile: vi.fn(),
+  holdScheduledForEdit,
+  releaseScheduledEditHold,
+}));
+vi.mock('../../api/client', () => ({ api: { delete: apiDelete, post: apiPost } }));
+vi.mock('../../api/mmCompose', () => ({
+  fetchChannelCandidates: vi.fn(),
+  fetchChannelMentionCandidates,
+}));
+vi.mock('../composer/MessageEditor.vue', () => ({
+  default: defineComponent({
+    name: 'MessageEditor',
+    props: ['value', 'rows', 'disabled', 'mentions', 'channels', 'accessibleLabel', 'onAttach'],
+    emits: ['change', 'submit'],
+    setup(props, { emit, slots }) {
+      return () =>
+        h('div', [
+          h('textarea', {
+            value: props.value,
+            onInput: (e: Event) => emit('change', (e.target as HTMLTextAreaElement).value),
+          }),
+          slots.between?.(),
+        ]);
+    },
+  }),
+}));
+vi.mock('../Modal.vue', () => ({
+  default: defineComponent({
+    name: 'Modal',
+    props: ['title', 'size'],
+    emits: ['close'],
+    setup(_, { slots }) {
+      return () => h('div', [slots.default?.(), slots.actions?.()]);
+    },
+  }),
+}));
+
+import ScheduledPostEditDialog from './ScheduledPostEditDialog.vue';
+import type { ScheduledPost } from '../../types/api';
+
+function makePost(overrides: Partial<ScheduledPost> = {}): ScheduledPost {
+  return {
+    id: 'post-1',
+    card_id: 'card-1',
+    account_id: 'acc-1',
+    channel_id: null,
+    channel_type: null,
+    channel_display_name: null,
+    team_display_name: null,
+    state: 'scheduled',
+    content: 'Hallo daar',
+    scheduled_at: '2026-05-01T09:00:00.000Z',
+    sequence: 0,
+    abort_on_thread_change: false,
+    mark_card_done_on_send: false,
+    cancellation_reason: null,
+    cancellation_detail: null,
+    files: [{ ref: 'held-1', name: 'a.pdf', size: 10, mime: 'application/pdf' }],
+    sent_post_id: null,
+    sending_attempts: 0,
+    last_error: null,
+    last_attempt_at: null,
+    created_at: '2026-04-27T00:00:00Z',
+    updated_at: '2026-04-27T00:00:00Z',
+    ...overrides,
+  };
+}
+
+function setup(post: ScheduledPost = makePost()) {
+  const onClose = vi.fn();
+  const wrapper = mount(ScheduledPostEditDialog, {
+    props: { post, onClose },
+    global: { plugins: [VueQueryPlugin] },
+  });
+  return { wrapper, onClose };
+}
+
+type Wrapper = ReturnType<typeof setup>['wrapper'];
+
+async function typeText(wrapper: Wrapper, text: string) {
+  const ta = wrapper.find('textarea');
+  (ta.element as HTMLTextAreaElement).value = text;
+  await ta.trigger('input');
+}
+async function removeHeld(wrapper: Wrapper) {
+  await wrapper.find('button[aria-label="Verwijder a.pdf"]').trigger('click');
+}
+async function click(wrapper: Wrapper, label: string) {
+  await wrapper.find(`nldd-button[text="${label}"]`).trigger('click');
+  await flushPromises();
+}
+
+describe('ScheduledPostEditDialog', () => {
+  beforeEach(() => {
+    mutateAsync.mockReset().mockResolvedValue(undefined);
+    apiDelete.mockReset().mockResolvedValue(undefined);
+    apiPost.mockReset().mockResolvedValue({ users: [], channels: [] });
+    fetchChannelMentionCandidates.mockReset().mockResolvedValue([]);
+    holdScheduledForEdit.mockReset().mockResolvedValue(undefined);
+    releaseScheduledEditHold.mockReset().mockResolvedValue(undefined);
+  });
+
+  // A card row stores no channel; without its card the @ would find nobody.
+  it('looks up @-mentions through the card for a card row', async () => {
+    const { wrapper } = setup();
+    const mentions = wrapper.findComponent({ name: 'MessageEditor' }).props('mentions');
+    await mentions.fetch('no');
+    expect(apiPost).toHaveBeenCalledWith(
+      '/api/mm/cards/card-1/mention-candidates',
+      { q: 'no', kind: undefined },
+      { skipAuthRedirect: true },
+    );
+    expect(fetchChannelMentionCandidates).not.toHaveBeenCalled();
+  });
+
+  it('looks up @-mentions in its own channel for a card-less row', async () => {
+    const { wrapper } = setup(makePost({ card_id: null, channel_id: 'chan-1' }));
+    const mentions = wrapper.findComponent({ name: 'MessageEditor' }).props('mentions');
+    await mentions.fetch('no');
+    expect(fetchChannelMentionCandidates).toHaveBeenCalledWith('acc-1', 'chan-1', 'no');
+    expect(apiPost).not.toHaveBeenCalled();
+  });
+
+  it('saves the edited text and the held attachment ref', async () => {
+    const { wrapper, onClose } = setup();
+    await typeText(wrapper, 'Aangepast');
+    await click(wrapper, 'Opslaan');
+    expect(mutateAsync).toHaveBeenCalledWith({
+      id: 'post-1',
+      content: 'Aangepast',
+      fileRefs: ['held-1'],
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('removing a held attachment then saving sends no refs and deletes nothing', async () => {
+    const { wrapper } = setup();
+    await removeHeld(wrapper);
+    await click(wrapper, 'Opslaan');
+    expect(mutateAsync).toHaveBeenCalledWith({ id: 'post-1', content: 'Hallo daar', fileRefs: [] });
+    expect(apiDelete).not.toHaveBeenCalled();
+  });
+
+  it('removing a held attachment then cancelling leaves the row untouched', async () => {
+    const { wrapper, onClose } = setup();
+    await removeHeld(wrapper);
+    await click(wrapper, 'Annuleren');
+    expect(apiDelete).not.toHaveBeenCalled();
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it('shows a rejected save in an alert and stays open', async () => {
+    const message = 'Te laat: dit bericht is al verzonden of wordt nu verzonden.';
+    mutateAsync.mockRejectedValue(new Error(message));
+    const { wrapper, onClose } = setup();
+    await click(wrapper, 'Opslaan');
+    expect(wrapper.find('[role="alert"]').text()).toBe(message);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('does not save when the text is empty and no attachment is left', async () => {
+    const { wrapper, onClose } = setup();
+    await removeHeld(wrapper);
+    await typeText(wrapper, '');
+    await click(wrapper, 'Opslaan');
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('holds the post on open', () => {
+    setup();
+    expect(holdScheduledForEdit).toHaveBeenCalledWith('post-1');
+  });
+
+  it('renews the hold every 60 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper } = setup();
+      expect(holdScheduledForEdit).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(holdScheduledForEdit).toHaveBeenCalledTimes(3);
+      wrapper.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('releases the hold once after a successful save, even after unmount', async () => {
+    const { wrapper } = setup();
+    await click(wrapper, 'Opslaan');
+    wrapper.unmount();
+    expect(releaseScheduledEditHold).toHaveBeenCalledOnce();
+    expect(releaseScheduledEditHold).toHaveBeenCalledWith('post-1');
+  });
+
+  it('releases the hold on Annuleren', async () => {
+    const { wrapper } = setup();
+    await click(wrapper, 'Annuleren');
+    expect(releaseScheduledEditHold).toHaveBeenCalledWith('post-1');
+  });
+
+  it('shows a rejected hold in an alert and refuses to save', async () => {
+    const message = 'Te laat: dit bericht is al verzonden of wordt nu verzonden.';
+    holdScheduledForEdit.mockRejectedValue(new Error(message));
+    const { wrapper, onClose } = setup();
+    await flushPromises();
+    expect(wrapper.find('[role="alert"]').text()).toBe(message);
+    await click(wrapper, 'Opslaan');
+    expect(mutateAsync).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  describe('send time', () => {
+    const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
+
+    it('warns when the send time has passed and drops the "Dat blijft zo" line', () => {
+      const { wrapper } = setup(makePost({ scheduled_at: at(-60_000) }));
+      const warning = wrapper.get('[data-test="overdue-warning"]');
+      expect(warning.attributes('variant')).toBe('warning');
+      expect(warning.attributes('text')).toMatch(
+        /^Dit bericht had om .+ verstuurd moeten worden\. Het wacht tot je opslaat of annuleert\.$/,
+      );
+      expect(wrapper.text()).not.toContain('Dat blijft zo');
+    });
+
+    it('shows the "Dat blijft zo" line while the time is ahead', () => {
+      const { wrapper } = setup(makePost({ scheduled_at: at(3_600_000) }));
+      expect(wrapper.find('[data-test="overdue-warning"]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('Dat blijft zo');
+    });
+  });
+});

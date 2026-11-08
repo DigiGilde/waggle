@@ -128,6 +128,40 @@ export interface CardReplyTargetArgs {
   accountId?: string | null;
 }
 
+/** @-mention and ~channel candidates scoped to a card's own channel. */
+export function useCardTypeahead(
+  cardId: string,
+  accountId: string | null,
+): { mentions: ComputedRef<MentionSource>; channels: ComputedRef<ChannelSource> } {
+  // Resolve through the query cache so repeated triggers in one session
+  // (1s staleTime) skip extra MM round-trips.
+  const queryClient = useQueryClient();
+  function fetchCandidates(query: string, kind?: 'channel') {
+    return queryClient.fetchQuery({
+      queryKey: ['mention-candidates', cardId, kind ?? 'user', query] as const,
+      queryFn: () =>
+        api.post<MentionCandidatesResponse>(
+          `/api/mm/cards/${cardId}/mention-candidates`,
+          { q: query, kind },
+          { skipAuthRedirect: true },
+        ),
+      staleTime: 1_000,
+      retry: false,
+    });
+  }
+  return {
+    // Mentions are scoped to the card's own channel.
+    mentions: computed<MentionSource>(() => ({
+      fetch: async (q: string): Promise<MentionCandidate[]> => (await fetchCandidates(q)).users,
+      accountId,
+    })),
+    channels: computed<ChannelSource>(() => ({
+      fetch: async (q: string): Promise<ChannelCandidate[]> =>
+        (await fetchCandidates(q, 'channel')).channels,
+    })),
+  };
+}
+
 export function cardReplyTarget(args: CardReplyTargetArgs): ReplyTarget {
   const { cardId } = args;
   return {
@@ -152,35 +186,7 @@ export function cardReplyTarget(args: CardReplyTargetArgs): ReplyTarget {
         channelTargetFromContent(args.cardContent(), sd.channel_name) ?? { kind: 'channel', name: '' }
       );
     },
-    useTypeahead() {
-      // Resolve through the query cache so repeated triggers in one session
-      // (1s staleTime) skip extra MM round-trips.
-      const queryClient = useQueryClient();
-      function fetchCandidates(query: string, kind?: 'channel') {
-        return queryClient.fetchQuery({
-          queryKey: ['mention-candidates', cardId, kind ?? 'user', query] as const,
-          queryFn: () =>
-            api.post<MentionCandidatesResponse>(
-              `/api/mm/cards/${cardId}/mention-candidates`,
-              { q: query, kind },
-              { skipAuthRedirect: true },
-            ),
-          staleTime: 1_000,
-          retry: false,
-        });
-      }
-      return {
-        // Mentions are scoped to the card's own channel.
-        mentions: computed<MentionSource>(() => ({
-          fetch: async (q: string): Promise<MentionCandidate[]> => (await fetchCandidates(q)).users,
-          accountId: args.accountId ?? null,
-        })),
-        channels: computed<ChannelSource>(() => ({
-          fetch: async (q: string): Promise<ChannelCandidate[]> =>
-            (await fetchCandidates(q, 'channel')).channels,
-        })),
-      };
-    },
+    useTypeahead: () => useCardTypeahead(cardId, args.accountId ?? null),
     useDraftStore(seed) {
       const deleteDraft = useDeleteDraft();
       const sync = useServerDraftSync(

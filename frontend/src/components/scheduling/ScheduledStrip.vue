@@ -6,7 +6,7 @@
   it renders inline inside the CardView modal, so no focus-trap here.
 -->
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import {
   useCancelScheduled,
   useScheduledPostsForCard,
@@ -14,6 +14,8 @@ import {
 } from '../../api/outgoingPosts';
 import { formatScheduleLabel, formatTimeUntil } from '../../lib/scheduledTime';
 import type { ScheduledPost } from '../../types/api';
+import ExpandableMessage from './ExpandableMessage.vue';
+import ScheduledPostEditDialog from './ScheduledPostEditDialog.vue';
 
 export interface ScheduledStripProps {
   cardId: string;
@@ -21,17 +23,12 @@ export interface ScheduledStripProps {
 
 const props = defineProps<ScheduledStripProps>();
 
-const emit = defineEmits<{
-  /** Called when the user clicks the pencil on a row. The parent typically
-   * cancels the post and loads the content back into the composer. */
-  edit: [post: ScheduledPost];
-}>();
-
 const { data } = useScheduledPostsForCard(props.cardId);
 const cancel = useCancelScheduled();
 const sendNow = useSendNow();
 
 const items = computed(() => data.value?.items ?? []);
+const editing = ref<ScheduledPost | null>(null);
 </script>
 
 <template>
@@ -64,12 +61,13 @@ const items = computed(() => data.value?.items ?? []);
           >Concept</span>
         </div>
         <div :class="$style.snippetCol">
-          <span :class="$style.snippet">
-            <template v-if="p.content.slice(0, 80)">
-              {{ p.content.slice(0, 80) + (p.content.length > 80 ? '...' : '') }}
-            </template>
-            <em v-else>(leeg bericht)</em>
-          </span>
+          <ExpandableMessage
+            v-if="p.content.trim()"
+            :source="p.content"
+            :account-id="p.account_id"
+            :lines="1"
+          />
+          <em v-else>(leeg bericht)</em>
           <span
             v-if="p.cancellation_detail"
             :class="$style.detail"
@@ -93,8 +91,8 @@ const items = computed(() => data.value?.items ?? []);
               size="sm"
               appearance="neutral-transparent"
               icon="pencil"
-              accessible-label="Bewerken (annuleert de planning en laadt de tekst terug in de composer)"
-              @click="emit('edit', p)"
+              accessible-label="Bewerken"
+              @click="editing = p"
             />
             <nldd-icon-button
               size="sm"
@@ -115,6 +113,11 @@ const items = computed(() => data.value?.items ?? []);
         </div>
       </li>
     </ul>
+    <ScheduledPostEditDialog
+      v-if="editing"
+      :post="editing"
+      :on-close="() => (editing = null)"
+    />
   </div>
 </template>
 
@@ -146,7 +149,7 @@ const items = computed(() => data.value?.items ?? []);
 .row {
   display: grid;
   grid-template-columns: minmax(140px, auto) 1fr auto;
-  align-items: center;
+  align-items: start;
   gap: var(--primitives-space-8);
   padding: var(--primitives-space-4) var(--primitives-space-8);
   border-radius: var(--primitives-corner-radius-xs);
@@ -164,6 +167,12 @@ const items = computed(() => data.value?.items ?? []);
   gap: 2px;
 }
 
+/* A grid item's automatic minimum is its min-content width, which a long
+   unbreakable link would otherwise push past the row edge. */
+.snippetCol {
+  min-width: 0;
+}
+
 .absolute {
   font-size: var(--primitives-font-size-80);
   color: var(--semantics-content-color);
@@ -172,10 +181,6 @@ const items = computed(() => data.value?.items ?? []);
 .relative {
   font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
-}
-
-.snippet {
-  color: var(--semantics-content-color);
 }
 
 .detail {
