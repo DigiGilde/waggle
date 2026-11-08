@@ -47,13 +47,6 @@
       "groupSlug": "npm"
     },
     {
-      "description": "marked 18.0.9 and up drop the paragraph after an empty nested quote (markedjs/marked#4098, still open), so it sits exactly on 18.0.8. Its own lane behind dashboard approval rather than an allowedVersions hold: the dashboard keeps listing the newest release, so the block cannot outlive its reason, while no weekly PR arrives that markdown.test.ts is only going to fail. Tick the box once a release carries the fix.",
-      "matchPackageNames": ["marked"],
-      "groupName": "marked",
-      "groupSlug": "marked",
-      "dependencyDashboardApproval": true
-    },
-    {
       "description": "The default rangeStrategy=replace only rewrites a constraint when the new version falls OUTSIDE it, and a >= floor keeps satisfying newer releases, so routine updates (in-range security patches included) would be silently skipped. bump rewrites the floor so this grouped PR fires. Floors, not pins: an == pin can leave uv lock unable to resolve.",
       "matchManagers": ["pep621"],
       "rangeStrategy": "bump",
