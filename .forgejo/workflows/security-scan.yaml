@@ -85,7 +85,7 @@ jobs:
           cd frontend
           for attempt in 1 2 3; do
             report="$(npm audit --audit-level=high --omit=dev --json)" && status=0 || status=$?
-            if printf '%s' "$report" | grep -q '"auditReportVersion"'; then
+            if grep -q '"auditReportVersion"' <<<"$report"; then
               printf '%s\n' "$report"
               exit "$status"
             fi
