@@ -42,24 +42,12 @@ chmod +x "$bin/curl" "$bin/wget"
 
 export FIXTURES="$work/fixtures"
 uv_sha="$(printf 'a%.0s' {1..64})"
-trivy_sha="$(printf 'b%.0s' {1..64})"
 mkdir -p "$FIXTURES/astral-sh/uv/releases/download/0.99.0" \
-  "$FIXTURES/astral-sh/uv/releases/download/0.99.1" \
-  "$FIXTURES/aquasecurity/trivy/releases/download/v0.99.0"
+  "$FIXTURES/astral-sh/uv/releases/download/0.99.1"
 printf '%s  uv-x86_64-unknown-linux-gnu.tar.gz\n' "$uv_sha" \
   > "$FIXTURES/astral-sh/uv/releases/download/0.99.0/uv-x86_64-unknown-linux-gnu.tar.gz.sha256"
 printf 'not-a-sha  uv-x86_64-unknown-linux-gnu.tar.gz\n' \
   > "$FIXTURES/astral-sh/uv/releases/download/0.99.1/uv-x86_64-unknown-linux-gnu.tar.gz.sha256"
-# The wanted line sits between near-misses: another arch, a .deb, a prefix match.
-{
-  printf '%s  trivy_0.99.0_Linux-ARM64.tar.gz\n' "$(printf 'c%.0s' {1..64})"
-  printf '%s  trivy_0.99.0_Linux-64bit.deb\n' "$(printf 'd%.0s' {1..64})"
-  printf '%s  trivy_0.99.0_Linux-64bit.tar.gz\n' "$trivy_sha"
-  printf '%s  trivy_0.99.0_Linux-64bit.tar.gz.pem\n' "$(printf 'e%.0s' {1..64})"
-} > "$FIXTURES/aquasecurity/trivy/releases/download/v0.99.0/trivy_0.99.0_checksums.txt"
-mkdir -p "$FIXTURES/aquasecurity/trivy/releases/download/v0.98.0"
-printf '%s  trivy_0.98.0_Linux-ARM64.tar.gz\n' "$trivy_sha" \
-  > "$FIXTURES/aquasecurity/trivy/releases/download/v0.98.0/trivy_0.98.0_checksums.txt"
 
 tree="$work/tree"
 
@@ -86,8 +74,6 @@ untouched() {
 
 check "the real ci.yml carries a UV_SHA256 pin" \
   pass grep -Eq '^[[:space:]]*UV_SHA256: [0-9a-f]{64}$' "$pristine/ci.yml"
-check "the real security-scan.yaml carries a TRIVY_BIN_SHA256 pin" \
-  pass grep -Eq '^[[:space:]]*TRIVY_BIN_SHA256: [0-9a-f]{64}$' "$pristine/security-scan.yaml"
 
 reset_tree
 check "a uv bump exits 0" pass run astral-sh/uv 0.99.0
@@ -101,22 +87,10 @@ check "a second run exits 0" pass run astral-sh/uv 0.99.0
 check "a second run is a no-op" pass cmp -s "$work/after-first-run" "$tree/.forgejo/workflows/ci.yml"
 
 reset_tree
-check "a trivy bump exits 0" pass run aquasecurity/trivy 0.99.0
-check "a trivy bump pins the new sha" \
-  pass grep -q "TRIVY_BIN_SHA256: $trivy_sha" "$tree/.forgejo/workflows/security-scan.yaml"
-check "a trivy bump writes the Linux-64bit tarball's sha and nothing else" \
-  pass cmp -s <(expected security-scan.yaml TRIVY_BIN_SHA256 "$trivy_sha") \
-  "$tree/.forgejo/workflows/security-scan.yaml"
-check "a trivy bump leaves ci.yml alone" \
-  pass cmp -s "$pristine/ci.yml" "$tree/.forgejo/workflows/ci.yml"
-
-reset_tree
 check "an unknown dependency exits 0"      pass run renovate/renovate 1.2.3
 check "an unknown dependency changes nothing" pass untouched
 check "a failed fetch exits 0"             pass run astral-sh/uv 0.98.0
 check "a failed fetch changes nothing"     pass untouched
-check "a trivy version without its line exits 0" pass run aquasecurity/trivy 0.98.0
-check "a trivy version without its line changes nothing" pass untouched
 check "a malformed sha exits 0"            pass run astral-sh/uv 0.99.1
 check "a malformed sha changes nothing"    pass untouched
 check "missing arguments exit 0"           pass run

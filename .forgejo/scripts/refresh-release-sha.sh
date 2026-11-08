@@ -3,7 +3,7 @@
 #
 # The github-releases customManager (renovate.json) updates the version in the
 # workflow YAML but never the hardcoded sha256 the install step verifies against,
-# so every uv/trivy bump would otherwise break CI closed until a maintainer
+# so every uv bump would otherwise break CI closed until a maintainer
 # refreshed the pin by hand. Renovate runs this as a postUpgradeTask and commits
 # the changed file into the same PR.
 #
@@ -27,11 +27,6 @@ case "$dep" in
     file=".forgejo/workflows/ci.yml"; var="UV_SHA256"
     art="uv-x86_64-unknown-linux-gnu.tar.gz"
     sha="$(fetch "https://github.com/astral-sh/uv/releases/download/${ver}/${art}.sha256" | awk 'NR==1{print $1}')"
-    ;;
-  aquasecurity/trivy)
-    file=".forgejo/workflows/security-scan.yaml"; var="TRIVY_BIN_SHA256"
-    art="trivy_${ver}_Linux-64bit.tar.gz"
-    sha="$(fetch "https://github.com/aquasecurity/trivy/releases/download/v${ver}/trivy_${ver}_checksums.txt" | awk -v a="$art" '$2==a{print $1}')"
     ;;
   *)
     echo "refresh-release-sha: no sha pin known for '$dep', nothing to do" >&2

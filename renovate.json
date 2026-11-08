@@ -103,13 +103,12 @@
       "rangeStrategy": "bump"
     },
     {
-      "description": "trivy (SBOM binary in security-scan.yaml) + uv release tags drive the download URL only; the trust anchor is a hardcoded sha256 in the workflow. extractVersion strips an optional leading `v` (trivy tag `vX.Y.Z`; uv tags `X.Y.Z`). The customManager bumps the version but not the sha, so a postUpgradeTask refreshes the companion *_SHA256 pin into the same PR - CI fails closed otherwise. trivy is ALSO a digest-pinned docker image elsewhere - that is the matchDatasources:docker rule, a separate dep from this github-releases binary.",
+      "description": "uv release tags drive the download URL only; the trust anchor is a hardcoded sha256 in the workflow. The customManager bumps the version but not the sha, so a postUpgradeTask refreshes the companion *_SHA256 pin into the same PR - CI fails closed otherwise.",
       "matchDatasources": ["github-releases"],
-      "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv"],
-      "extractVersion": "^v?(?<version>.+)$",
+      "matchPackageNames": ["astral-sh/uv"],
       "postUpgradeTasks": {
         "commands": ["bash .forgejo/scripts/refresh-release-sha.sh {{{depName}}} {{{newVersion}}}"],
-        "fileFilters": [".forgejo/workflows/ci.yml", ".forgejo/workflows/security-scan.yaml"],
+        "fileFilters": [".forgejo/workflows/ci.yml"],
         "executionMode": "update"
       }
     },
@@ -123,7 +122,7 @@
     },
     {
       "description": "trivy + uv are build tooling, not runtime images: pull all of their deps (github-releases binaries, the custom-manager VERSION/IMAGE deps and the ghcr images) back into the CI lane. Placed after the container-images rule so that one does not claim the ghcr images.",
-      "matchPackageNames": ["aquasecurity/trivy", "astral-sh/uv", "ghcr.io/aquasecurity/trivy", "ghcr.io/astral-sh/uv"],
+      "matchPackageNames": ["astral-sh/uv", "ghcr.io/aquasecurity/trivy", "ghcr.io/astral-sh/uv"],
       "groupName": "CI images and actions",
       "groupSlug": "ci"
     },
@@ -141,7 +140,7 @@
   ],
   "customManagers": [
     {
-      "description": "Bump the `*_VERSION:` env-vars (trivy, uv) that form a release download URL in Forgejo Actions YAML. The version is only the URL path; the workflow verifies the artifact against a hardcoded sha256, which a maintainer must refresh on bump (the install step fails closed otherwise).",
+      "description": "Bump the `*_VERSION:` env-vars (uv) that form a release download URL in Forgejo Actions YAML. The version is only the URL path; the workflow verifies the artifact against a hardcoded sha256, which a maintainer must refresh on bump (the install step fails closed otherwise).",
       "customType": "regex",
       "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
       "matchStrings": [
