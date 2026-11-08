@@ -96,7 +96,7 @@ function onKeydown(e: KeyboardEvent): void {
       @click="remove"
     />
     <nldd-button
-      text="Annuleren"
+      :text="isEditing ? 'Niet wijzigen' : 'Niet toevoegen'"
       appearance="secondary"
       size="sm"
       data-testid="linkbar-cancel"

@@ -311,6 +311,20 @@ const bannerMessage = computed(() =>
           :class="$style.form"
           @submit="handleSubmit"
         >
+          <nldd-title
+            text="Token vervangen"
+            :heading-level="4"
+            :size="6"
+          >
+            <nldd-button
+              slot="end"
+              type="button"
+              appearance="neutral-tinted"
+              size="sm"
+              text="Niet vervangen"
+              @click="closeForm"
+            />
+          </nldd-title>
           <nldd-form-field label="Nieuw token">
             <nldd-password-field
               :value="token"
@@ -351,12 +365,6 @@ const bannerMessage = computed(() =>
               :disabled="isPending"
               @click="handleSubmit"
             />
-            <nldd-button
-              type="button"
-              appearance="neutral-tinted"
-              text="Annuleren"
-              @click="closeForm"
-            />
           </nldd-button-group>
         </form>
       </li>
@@ -379,6 +387,21 @@ const bannerMessage = computed(() =>
       :class="$style.form"
       @submit="handleSubmit"
     >
+      <nldd-title
+        v-if="hasAccounts"
+        text="Mattermost-server toevoegen"
+        :heading-level="4"
+        :size="6"
+      >
+        <nldd-button
+          slot="end"
+          type="button"
+          appearance="neutral-tinted"
+          size="sm"
+          text="Niet toevoegen"
+          @click="closeForm"
+        />
+      </nldd-title>
       <Hint
         :active="tokenHintActive"
         text="Plak hier je Mattermost-token"
@@ -427,13 +450,6 @@ const bannerMessage = computed(() =>
           :disabled="!token || isPending"
           @click="handleSubmit"
         />
-        <nldd-button
-          v-if="hasAccounts"
-          type="button"
-          appearance="neutral-tinted"
-          text="Annuleren"
-          @click="closeForm"
-        />
       </nldd-button-group>
     </form>
 
@@ -457,7 +473,7 @@ const bannerMessage = computed(() =>
       <nldd-button
         slot="actions"
         appearance="neutral-tinted"
-        text="Annuleren"
+        text="Koppeling houden"
         @click="closeDisconnectDialog"
       />
       <nldd-button

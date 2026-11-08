@@ -186,7 +186,7 @@ watch(showModal, async (open) => {
       <template #actions>
         <nldd-button
           appearance="neutral-tinted"
-          text="Annuleren"
+          text="Account houden"
           :disabled="deleteMe.isPending.value"
           @click="closeModal"
         />

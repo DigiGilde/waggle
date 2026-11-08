@@ -190,6 +190,28 @@ describe('AccountPanel', () => {
 
     await wrapper.find('nldd-button[text="Mattermost-server toevoegen"]').trigger('click');
     expect(wrapper.find('nldd-password-field').exists()).toBe(true);
+    // The way out sits in the form's title bar, away from the submit button.
+    const stop = wrapper.find('nldd-title[text="Mattermost-server toevoegen"] nldd-button[slot="end"]');
+    expect(stop.attributes('text')).toBe('Niet toevoegen');
+    await stop.trigger('click');
+    expect(wrapper.find('nldd-password-field').exists()).toBe(false);
+  });
+
+  it('closes the "Token vervangen" form from its title bar', async () => {
+    vi.mocked(hooks.useMattermostAccounts).mockReturnValue(
+      makeMattermostAccountsMock([mkAccount()]) as ReturnType<
+        typeof hooks.useMattermostAccounts
+      >,
+    );
+
+    const wrapper = mount(AccountPanel, { props: { provider: 'mattermost' } });
+    await wrapper.find('nldd-button[text="Token vervangen"]').trigger('click');
+    expect(wrapper.find('nldd-password-field').exists()).toBe(true);
+    expect(wrapper.findAll('form nldd-button-group nldd-button').map((b) => b.attributes('text')))
+      .toEqual(['Opslaan en testen']);
+
+    await wrapper.find('nldd-title[text="Token vervangen"] nldd-button[slot="end"]').trigger('click');
+    expect(wrapper.find('nldd-password-field').exists()).toBe(false);
   });
 
   it('deletes by id when disconnect is confirmed', async () => {

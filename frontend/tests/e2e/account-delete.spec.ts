@@ -99,7 +99,7 @@ test.describe('Account verwijderen', () => {
 
     await page
       .locator('nldd-window')
-      .getByRole('button', { name: 'Annuleren' })
+      .getByRole('button', { name: 'Account houden' })
       .click();
     await expect(modalTitle).toHaveCount(0);
     await expect(page.locator('#sec-delete')).toBeVisible();
