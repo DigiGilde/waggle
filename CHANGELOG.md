@@ -7,6 +7,78 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.11.8]
+
+### Added
+
+- On a phone, a long press on an emoji reaction shows every reaction on the
+  message, with a tab per emoji listing who reacted, without reacting yourself;
+  a short tap still adds or removes your reaction.
+- The emoji picker and the `:` list in the composer offer the Mattermost
+  server's custom emoji: a "Zelfgemaakte emoji" group in the picker, ranked
+  among the standard ones in a search, and `:name:` written into the
+  message.
+
+### Improved
+
+- Every queued message, new messages and Postvak replies included, is edited
+  in place, in "Uitgaande post" and in a card alike: text, attachments and,
+  with "Tijdstip wijzigen", the send time. It is not sent while the edit
+  dialog is open, so the old text never goes out, and an edit left open well
+  past the send time is flagged app-wide. A long queued message opens in
+  full with "Meer lezen".
+- "Annuleren" says what it does: "Account houden", "Koppeling houden",
+  "Niet toevoegen" or "Niet wijzigen". In the Mattermost token forms it
+  moved to the form's title, away from "Opslaan en testen".
+
+### Fixed
+
+- A session cookie renewed during a key rotation is now signed with the new
+  key, so it stays valid after `WAGGLE_SECRET_KEY_LEGACY` is removed.
+- On a phone, "Download" and "Nieuw tabblad" of an attachment preview sit in
+  its "Meer" menu; it used to say "Geen opties beschikbaar".
+- Emoji such as ❤️, ☀️ and ✈️ show in colour in reactions, messages and the
+  emoji picker; they used to render as a black text symbol.
+- A screen reader hears whether a message's emoji picker is open: the react
+  button now says it opens a dialog and whether it is expanded.
+- The list of who reacted no longer takes focus when it opens: Tab stays on a
+  reaction (so Enter toggles it), and hovering a reaction while typing a
+  reply no longer swallows what you type.
+- Taking back a reaction by keyboard keeps focus nearby, on the next or previous
+  reaction or the button that adds one, instead of dropping it on the page.
+
+### Under the hood
+
+- Supply-chain hardening: a failed nightly scan now really opens its issue,
+  gitleaks scans the full git history in CI, `pre-commit` and `bandit` are
+  locked in `uv.lock` and audited, npm runs no install scripts, and Renovate
+  holds new npm and PyPI releases back for three days (except security fixes
+  and lock file maintenance).
+- NLDD design system 0.13.2 to 0.18.0. The composer's own typeahead live
+  region and @-mention insert give way to NLDD's, and the axe exception for
+  the file field is gone now that NLDD names its button correctly.
+- CI downloads uv from Astral's own mirror first and falls back to GitHub, so a
+  GitHub outage no longer stops CI at the uv install.
+- The SBOM job runs in the digest-pinned trivy image from GHCR instead of
+  downloading a trivy binary from GitHub Releases, which failed in an outage.
+- NLDD design system 0.18.0 to 0.19.0. Its one breaking change, the
+  search-field button appearances, does not reach Waggle; the time picker
+  behind "Zelf kiezen…" no longer stalls on a quick second tap mid-glide.
+- The `release-scripts` job no longer fails at random on a busy runner, and the
+  `npm audit` step no longer retries a report it already had: both piped into
+  `grep -q` under `pipefail`.
+- Two syncs creating one user's settings row at once no longer collide on
+  `settings_pkey`, which left one account re-syncing 30 s later instead of
+  after its interval.
+- The nightly security scan also runs `trivy image` on the newest release's
+  images, so a CVE published after the release opens the failing-scan issue.
+- The backend tests in CI run on two workers instead of one per runner core,
+  so jobs sharing the runner no longer starve each other.
+- Two quick clicks setting the same triage rule no longer fail with a 500
+  on `ux_triage_rules_scope`; the last one wins.
+- Two OIDC callbacks for one new user (two tabs, a double submit) no
+  longer collide on `ix_users_oidc_sub` and fail the login with a 500.
+
 ## [v2026.11.1]
 
 ### Under the hood
@@ -1786,7 +1858,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.11.1...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.11.8...main
+[v2026.11.8]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.8
 [v2026.11.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.1
 [v2026.10.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.30
 [v2026.10.28]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.28
