@@ -991,6 +991,18 @@ test('reacting to an unread message is keyboard-operable and writes no card', as
   await expect(page.getByRole('tooltip', { name: 'Reageerders' })).toBeVisible();
   await expect(badge).toBeFocused();
 
+  // Enter takes the reaction back. The badge goes with it, and focus moves to
+  // the add control in the action bar instead of falling to <body>.
+  const removals: string[] = [];
+  await page.route('**/api/mm/reactions/**', (route) => {
+    removals.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+    return route.fulfill({ status: 204 });
+  });
+  await page.keyboard.press('Enter');
+  await expect(badge).toHaveCount(0);
+  await expect(react).toBeFocused();
+  await expect.poll(() => removals).toEqual(['DELETE /api/mm/reactions/p1/rocket']);
+
   expect(reactionCalls).toHaveLength(1);
   expect(JSON.parse(reactionCalls[0]!)).toMatchObject({ channel_id: 'ch-1', emoji: 'rocket' });
   expect(cardWrites).toEqual([]);

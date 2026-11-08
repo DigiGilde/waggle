@@ -37,8 +37,9 @@ const props = defineProps<{
   navId?: string;
 }>();
 
-/** Every image of the message, so the lightbox can step through them. */
-const emit = defineEmits<{ openImages: [images: LightboxImage[], index: number] }>();
+/** Every image of the message, so the lightbox can step through them.
+ *  `focusAddReaction`: the caller's add-reaction control should take focus. */
+const emit = defineEmits<{ openImages: [images: LightboxImage[], index: number]; focusAddReaction: [] }>();
 
 const reactionBar = ref<{ toggle: (emoji: string) => void } | null>(null);
 
@@ -150,6 +151,7 @@ function lightboxImages(): LightboxImage[] {
           :account-id="accountId"
           :current-user="currentUser"
           :hide-add="hideAddReaction"
+          @focus-add="emit('focusAddReaction')"
         />
       </div>
     </div>

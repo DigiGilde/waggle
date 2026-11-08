@@ -460,6 +460,101 @@ describe('ReactionBar', () => {
     wrapper.unmount();
   });
 
+  describe('removing your reaction by keyboard', () => {
+    const card = { kind: 'card', cardId: 'c-1' } as const;
+    const thumbsup = { emoji: 'thumbsup', count: 1, mine: false };
+    const tada = { emoji: 'tada', count: 1, mine: true };
+    const eyes = { emoji: 'eyes', count: 1, mine: false };
+
+    function mountAttached(props: object) {
+      return mount(ReactionBar, {
+        props: { target: card, postId: 'p-1', ...props },
+        attachTo: document.body,
+        global: { plugins: [VueQueryPlugin] },
+      });
+    }
+    async function pressOn(wrapper: ReturnType<typeof mountAttached>, label: string) {
+      const badge = wrapper.find(`[aria-label="${label}"]`);
+      (badge.element as HTMLElement).focus();
+      await badge.trigger('click');
+      await nextTick();
+      return badge;
+    }
+
+    beforeEach(() => {
+      (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({ ok: true, status: 204 });
+    });
+
+    it('moves focus to the next badge', async () => {
+      const wrapper = mountAttached({ reactions: [thumbsup, tada, eyes] });
+      await pressOn(wrapper, 'tada 1');
+      expect(wrapper.find('[data-emoji="tada"]').exists()).toBe(false);
+      expect(document.activeElement).toBe(wrapper.find('[aria-label="eyes 1"]').element);
+      wrapper.unmount();
+    });
+
+    it('moves focus to the previous badge when it was the last one', async () => {
+      const wrapper = mountAttached({ reactions: [thumbsup, tada] });
+      await pressOn(wrapper, 'tada 1');
+      expect(document.activeElement).toBe(wrapper.find('[aria-label="thumbsup 1"]').element);
+      wrapper.unmount();
+    });
+
+    it('moves focus to the add button when no badge is left', async () => {
+      const wrapper = mountAttached({ reactions: [tada] });
+      await pressOn(wrapper, 'tada 1');
+      expect(document.activeElement).toBe(wrapper.find('[aria-label="Voeg reactie toe"]').element);
+      wrapper.unmount();
+    });
+
+    it('asks the caller to focus its own add control when the bar has none', async () => {
+      const wrapper = mountAttached({ reactions: [tada], hideAdd: true });
+      await pressOn(wrapper, 'tada 1');
+      expect(wrapper.emitted('focusAdd')).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it('leaves focus on a badge that stays', async () => {
+      const wrapper = mountAttached({ reactions: [{ ...tada, count: 2 }, eyes] });
+      const badge = await pressOn(wrapper, 'tada 2');
+      expect(document.activeElement).toBe(badge.element);
+      expect(wrapper.emitted('focusAdd')).toBeUndefined();
+      wrapper.unmount();
+    });
+
+    it('keeps the neighbour focused when a failed write brings the badge back', async () => {
+      (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+        ok: false, status: 500, json: async () => ({ detail: 'boom' }),
+      });
+      const wrapper = mountAttached({ reactions: [tada, eyes] });
+      await pressOn(wrapper, 'tada 1');
+      const eyesBadge = wrapper.find('[aria-label="eyes 1"]').element;
+      expect(document.activeElement).toBe(eyesBadge);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
+      expect(document.activeElement).toBe(eyesBadge);
+      wrapper.unmount();
+    });
+
+    it('does not move focus for a mouse click', async () => {
+      const wrapper = mountAttached({ reactions: [thumbsup, tada, eyes] });
+      const badge = wrapper.find('[aria-label="tada 1"]');
+      // A mouse click focuses the button without :focus-visible; happy-dom
+      // treats the two pseudo-classes as one.
+      const matches = badge.element.matches.bind(badge.element);
+      vi.spyOn(badge.element, 'matches').mockImplementation(
+        (selector) => selector !== ':focus-visible' && matches(selector),
+      );
+      (badge.element as HTMLElement).focus();
+      await badge.trigger('click');
+      await nextTick();
+      expect(wrapper.find('[data-emoji="tada"]').exists()).toBe(false);
+      expect(wrapper.find('[data-emoji="eyes"]').element).not.toBe(document.activeElement);
+      expect(wrapper.find('[data-emoji="thumbsup"]').element).not.toBe(document.activeElement);
+      wrapper.unmount();
+    });
+  });
+
   it('renders a custom emoji reaction as an <img> to the proxy', () => {
     const wrapper = mountBar({
       target: { kind: 'card', cardId: 'c-1' } as const, postId: 'p-1', accountId: 'acc-1',

@@ -11,7 +11,7 @@
   same either way - see reactionTarget.ts for why the routes differ at all.
 -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue';
 
 import { useAddReaction, useRemoveReaction } from '../../api/hooks';
 import { useAddPostvakReaction, useRemovePostvakReaction } from '../../api/unread';
@@ -38,6 +38,10 @@ const props = defineProps<{
    *  floating action bar does), so this bar only shows what is already there. */
   hideAdd?: boolean;
 }>();
+
+/** The last badge went under a keyboard user and the add control is the
+ *  caller's (see `hideAdd`): it should take focus. */
+const emit = defineEmits<{ focusAdd: [] }>();
 
 const local = ref<ReactionGroup[]>(props.reactions);
 const pickerOpen = ref(false);
@@ -198,7 +202,31 @@ function onBadgeClick(ev: MouseEvent, emoji: string) {
     swallowClick = false;
     return;
   }
+  const badge = ev.currentTarget as HTMLElement;
+  // Not for a pointer: a mouse user would see a focus ring jump to a neighbour.
+  const keyboard = badge.matches(':focus-visible');
+  const order = local.value.map((r) => r.emoji);
   handleToggle(emoji);
+  if (keyboard) void keepFocusNear(badge, order, order.indexOf(emoji));
+}
+
+/** A removed badge drops its focus on <body>: the next badge takes it over,
+ *  else the previous one, else the add control. */
+async function keepFocusNear(badge: HTMLElement, order: string[], at: number) {
+  await nextTick();
+  if (badge.isConnected) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && active.isConnected) return;
+  const badges = new Map(
+    [...(bar.value?.querySelectorAll<HTMLElement>('[data-emoji]') ?? [])].map((b) => [b.dataset.emoji, b]),
+  );
+  // From `at` itself: a refetch can render the same emoji as a new element.
+  const neighbour = [...order.slice(at), ...order.slice(0, at).reverse()]
+    .map((e) => badges.get(e))
+    .find((b) => b !== undefined);
+  if (neighbour) neighbour.focus({ preventScroll: true });
+  else if (props.hideAdd) emit('focusAdd');
+  else addButton.value?.focus({ preventScroll: true });
 }
 
 // WCAG 1.4.13: allow Escape to dismiss a hover-opened popover (badge may not have focus).

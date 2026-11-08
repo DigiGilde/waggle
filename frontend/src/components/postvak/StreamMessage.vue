@@ -104,6 +104,7 @@ defineExpose({
     relative-time
     hide-add-reaction
     @open-images="(images, index) => emit('openImages', images, index)"
+    @focus-add-reaction="bar?.focusReact()"
   >
     <template #actions>
       <!-- Overlays the message's top-right corner, so revealing it moves

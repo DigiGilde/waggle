@@ -55,7 +55,10 @@ function pick(e: { name: string }): void {
   emit('react', e.name);
 }
 
-defineExpose({ focusReply: () => replyButton.value?.focus() });
+defineExpose({
+  focusReply: () => replyButton.value?.focus(),
+  focusReact: () => reactButton.value?.focus(),
+});
 </script>
 
 <template>
