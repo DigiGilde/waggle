@@ -403,24 +403,32 @@ route, fallback for local dev). See `SECURITY.md` for the disclosure policy.
 
 ## Security scanning in CI
 
-`.forgejo/workflows/security-scan.yaml` runs on every push + PR + a weekly
-cron:
+`.forgejo/workflows/security-scan.yaml` runs on push to `main`, on PRs to
+`main`, nightly at 04:00 UTC and on manual dispatch:
 
 - `pip-audit`: Python SCA through OSV
 - `bandit`: Python SAST
-- `npm audit`: JS SCA
-- `trivy fs`: filesystem CVE scan
-- `syft`: SBOM generation (SPDX + CycloneDX as an artifact)
+- `npm audit`: JS SCA of the production dependencies, fails on high or critical
+- `trivy fs`: filesystem scan for vulnerabilities, secrets and misconfigurations
+- `trivy`: SBOM generation (SPDX + CycloneDX as an artifact)
+- `report`: on a failed nightly run, opens the issue "Nightly security scan is
+  failing", or comments on it if one is open (a cron run posts no commit status)
 
 Plus `trivy image` in the `_container-build` workflow against the built images,
 before the push to the registry, and `gitleaks` over the full history of HEAD in
 the `pre-commit` job of `ci.yml`.
 
-Tool versions are pinned with `# renovate:` markers, and `bandit` and
-`pre-commit` through the `ci` group in `uv.lock`; Renovate raises weekly PRs for
-version bumps. It holds a new npm or PyPI release back for three days, except
-for a security fix. Lock file maintenance is exempt, so its transitive updates
-can be fresher than that.
+`trivy fs` and `trivy image` fail on a HIGH or CRITICAL finding that has a fix
+(`--ignore-unfixed`). The nightly run covers the repository, not the images:
+those are scanned only when they are built (PRs, pushes to `main`, tags).
+
+Tool versions are pinned by image digest (`trivy`, `uv`), and `bandit` and
+`pre-commit` through the `ci` group in `uv.lock`. `ci.yml` installs the `uv`
+binary from Astral's mirror first and GitHub second, and verifies it against a
+pinned sha256. Renovate raises weekly PRs for version bumps and picks up
+`UV_VERSION` and `TRIVY_IMAGE` through `# renovate:` markers. It holds a new
+npm or PyPI release back for three days, except for a security fix. Lock file
+maintenance is exempt, so its transitive updates can be fresher than that.
 
 ## Parked attachments
 
