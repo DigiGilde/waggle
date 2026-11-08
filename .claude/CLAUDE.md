@@ -798,9 +798,9 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - `just coverage` for backend (term/html/xml) + frontend
   (text/html/lcov/json-summary). Reports in `backend/htmlcov/` and
   `frontend/coverage/`.
-- CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every push/PR, one
-  `backend-test` job on Postgres with `-n auto` (1667 tests, ~90s serial /
-  ~14s parallel)
+- CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every PR and push
+  to `main`, one `backend-test` job on Postgres with `-n auto` (1667 tests, ~90s
+  serial / ~14s parallel)
 
 ## Gotchas (session learnings)
 
