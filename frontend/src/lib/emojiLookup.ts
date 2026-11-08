@@ -5,9 +5,13 @@ import iamcalShortcodes from 'emojibase-data/en/shortcodes/iamcal.json' with { t
 const nameToEmoji = new Map<string, string>();
 const emojiToName = new Map<string, string>();
 
+// The datasets key a lone code point without VS-16, and some of those default to
+// the text glyph (U+2764 renders as a black heart): add the VS-16 for them.
 function emojiFromHex(hex: string): string {
   const codepoints = hex.split('-').map((h) => Number.parseInt(h, 16));
-  return String.fromCodePoint(...codepoints);
+  const emoji = String.fromCodePoint(...codepoints);
+  const textDefault = /\p{Extended_Pictographic}/u.test(emoji) && !/\p{Emoji_Presentation}/u.test(emoji);
+  return codepoints.length === 1 && textDefault ? `${emoji}\u{FE0F}` : emoji;
 }
 
 /** All distinct shortcode -> emoji entries, useful for autocomplete listings. */

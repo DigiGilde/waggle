@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { customEmojiImageUrl, emojiFromName } from './emojiLookup';
+import { customEmojiImageUrl, emojiFromName, nameFromEmoji } from './emojiLookup';
 
 describe('emojiFromName', () => {
   it('returns the unicode emoji for a known shortcode', () => {
@@ -28,6 +28,17 @@ describe('emojiFromName', () => {
 
   it('still resolves the github primary shortcode for the same emoji', () => {
     expect(emojiFromName('thinking')).toBe('\u{1F914}');
+  });
+
+  it('adds VS-16 to a lone code point whose default is the text glyph', () => {
+    expect(emojiFromName('heart')).toBe('\u{2764}\u{FE0F}');
+    expect(emojiFromName('sunny')).toBe('\u{2600}\u{FE0F}');
+    expect(nameFromEmoji('\u{2764}\u{FE0F}')).toBe('heart');
+    // Already emoji-style, or a sequence that carries its own VS-16: unchanged.
+    expect(emojiFromName('tada')).toBe('\u{1F389}');
+    expect(emojiFromName('heart_on_fire')).toBe('\u{2764}\u{FE0F}\u{200D}\u{1F525}');
+    // A skin tone replaces VS-16.
+    expect(emojiFromName('point_up_light_skin_tone')).toBe('\u{261D}\u{1F3FB}');
   });
 
   it('falls back to :name: for truly unknown shortcodes', () => {
