@@ -125,6 +125,24 @@ function onViewChange(e: Event) {
               text="Broncode"
             />
           </nldd-segmented-control>
+          <nldd-menu-item
+            v-if="kind === 'markdown' && !asking"
+            slot="overflow"
+            type="radio"
+            value="rendered"
+            text="Weergave"
+            :selected="view === 'rendered' || undefined"
+            @select="view = 'rendered'"
+          />
+          <nldd-menu-item
+            v-if="kind === 'markdown' && !asking"
+            slot="overflow"
+            type="radio"
+            value="source"
+            text="Broncode"
+            :selected="view === 'source' || undefined"
+            @select="view = 'source'"
+          />
         </nldd-toolbar-item>
         <nldd-toolbar-item slot="end">
           <!-- Hidden while asking: the banner below carries the download as one
@@ -133,6 +151,13 @@ function onViewChange(e: Event) {
             v-if="!asking"
             appearance="neutral-transparent"
             start-icon="download"
+            text="Download"
+            :href="downloadUrl"
+          />
+          <nldd-menu-item
+            v-if="!asking"
+            slot="overflow"
+            icon="download"
             text="Download"
             :href="downloadUrl"
           />

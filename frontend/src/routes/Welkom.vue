@@ -32,7 +32,7 @@ async function handleAccept() {
     >
       <TopNav :show-search="false" />
     </nldd-skip-link>
-    <div :class="$style.body">
+    <nldd-simple-section width="820px">
       <nldd-title
         :size="3"
         :class="$style.welkomTitle"
@@ -83,20 +83,13 @@ async function handleAccept() {
           </nldd-container>
         </nldd-container>
       </nldd-card>
-    </div>
+    </nldd-simple-section>
   </nldd-page>
 </template>
 
 <style module>
 .page {
   background: var(--semantics-surfaces-base-background-color);
-}
-
-.body {
-  width: 100%;
-  max-width: 820px;
-  margin: 0 auto;
-  padding: var(--primitives-space-32) var(--primitives-space-16);
 }
 
 .welkomTitle {

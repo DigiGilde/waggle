@@ -55,6 +55,12 @@ function openInNewTab() {
             text="Download"
             :href="downloadUrl"
           />
+          <nldd-menu-item
+            slot="overflow"
+            icon="download"
+            text="Download"
+            :href="downloadUrl"
+          />
         </nldd-toolbar-item>
         <nldd-toolbar-item slot="end">
           <nldd-button
@@ -62,6 +68,12 @@ function openInNewTab() {
             start-icon="external-link"
             text="Nieuw tabblad"
             @click="openInNewTab"
+          />
+          <nldd-menu-item
+            slot="overflow"
+            icon="external-link"
+            text="Nieuw tabblad"
+            @select="openInNewTab"
           />
         </nldd-toolbar-item>
       </PreviewHeader>
