@@ -210,7 +210,7 @@ jobs:
         env:
           WAGGLE_DATABASE_URL: postgresql+asyncpg://waggle:waggle@127.0.0.1:${{ env.PG_PORT }}/waggle
         run: |
-          uv run pytest -n auto -q -ra --tb=short \
+          uv run pytest -n 2 -q -ra --tb=short \
             --cov=waggle --cov-report=term-missing:skip-covered --cov-report=xml \
             --junitxml=junit.xml
 
