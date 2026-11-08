@@ -171,6 +171,7 @@ const editing = ref<ScheduledPost | null>(null);
    unbreakable link would otherwise push past the row edge. */
 .snippetCol {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .absolute {

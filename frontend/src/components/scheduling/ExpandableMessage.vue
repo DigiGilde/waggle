@@ -24,7 +24,9 @@ const truncated = computed(() => props.source.length > PREVIEW_CHARS || overflow
 function measureOverflow(): void {
   const el = textEl.value;
   if (!el || expanded.value) return;
-  overflows.value = el.scrollHeight > el.clientHeight + 1;
+  overflows.value =
+    el.scrollHeight > el.clientHeight + 1 ||
+    Array.from(el.querySelectorAll('a')).some((a) => a.scrollWidth > a.clientWidth + 1);
 }
 
 let resizeObserver: ResizeObserver | null = null;
@@ -46,7 +48,7 @@ watch(() => props.source, measureOverflow, { flush: 'post' });
   >
     <SafeMarkdown
       :ref="(el: unknown) => (textEl = refElement(el))"
-      :class="['wg-prose', expanded ? null : ['wg-prose-inline', $style.clamped]]"
+      :class="['wg-prose', $style.text, expanded ? null : ['wg-prose-inline', $style.clamped]]"
       :style="{ '--expandable-lines': lines }"
       :source="expanded ? source : source.slice(0, PREVIEW_CHARS)"
       :account-id="accountId ?? undefined"
@@ -65,6 +67,13 @@ watch(() => props.source, measureOverflow, { flush: 'post' });
 </template>
 
 <style module>
+/* nldd-container sizes its children to their content, so the link ellipsis's
+   max-width: 100% would resolve against the link itself. */
+.text {
+  align-self: stretch;
+  min-width: 0;
+}
+
 .clamped {
   display: -webkit-box;
   -webkit-line-clamp: var(--expandable-lines, 3);

@@ -372,6 +372,7 @@ function onCardClick(e: MouseEvent) {
   /* A grid item's automatic minimum is its min-content width, which a long
      unbreakable link would otherwise push past the row edge. */
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Only card rows open a modal; a new-message row is not clickable. */
