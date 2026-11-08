@@ -2,7 +2,8 @@
   Reaction bar: shows existing emoji reactions as badge-buttons and an
   add-reaction button that opens the EmojiPicker. Optimistic updates with
   rollback on server error.
-  Hover/focus on a badge opens ReactorPopover listing who reacted.
+  Hover/focus on a badge opens ReactorPopover listing who reacted; on touch a
+  long press does, without toggling the reaction.
 
   One bar for both routes: a card's post writes through the card-scoped
   endpoint, a Postvak message through the account-scoped one, and `target`
@@ -86,6 +87,8 @@ function cancelClose() {
 }
 // Short delay so the pointer can travel from badge to popover (hover bridge).
 function scheduleClose() {
+  // A long press opened it: the finger has left, nothing hovers any more.
+  if (pressOpened) return;
   cancelClose();
   closeTimer = setTimeout(() => {
     activeEmoji.value = null;
@@ -94,15 +97,87 @@ function scheduleClose() {
 }
 function closeNow() {
   cancelClose();
+  pressOpened = false;
   activeEmoji.value = null;
   activeAnchor.value = null;
 }
-function openFor(r: ReactionGroup, ev: Event) {
+function openFor(r: ReactionGroup, anchor: HTMLElement) {
   if (props.disabled) return;
   if ((r.reactors?.length ?? 0) === 0) return;
   cancelClose();
   activeEmoji.value = r.emoji;
-  activeAnchor.value = ev.currentTarget as HTMLElement;
+  activeAnchor.value = anchor;
+}
+
+// --- long press (touch) ---
+const LONG_PRESS_MS = 500;
+const LONG_PRESS_SLOP_PX = 10;
+let pressTimer: ReturnType<typeof setTimeout> | null = null;
+let pressOrigin: { x: number; y: number } | null = null;
+let pressOpened = false;
+let swallowClick = false;
+/** The badge a finger is holding past the threshold. */
+const heldEmoji = ref<string | null>(null);
+
+function cancelPress() {
+  if (pressTimer) clearTimeout(pressTimer);
+  pressTimer = null;
+  pressOrigin = null;
+}
+function onPointerDown(r: ReactionGroup, ev: PointerEvent) {
+  // A fresh gesture: a long press that ended without a click must not eat this one.
+  swallowClick = false;
+  heldEmoji.value = null;
+  cancelPress();
+  if (ev.pointerType !== 'touch' || props.disabled || (r.reactors?.length ?? 0) === 0) return;
+  const anchor = ev.currentTarget as HTMLElement;
+  pressOrigin = { x: ev.clientX, y: ev.clientY };
+  pressTimer = setTimeout(() => {
+    pressTimer = null;
+    pressOrigin = null;
+    swallowClick = true;
+    heldEmoji.value = r.emoji;
+    // The popover hands focus back when it closes, and iOS draws a ring around
+    // whatever gets it. Nothing focused, nothing to ring.
+    (document.activeElement as HTMLElement | null)?.blur();
+    openFor(r, anchor);
+    pressOpened = popoverVisible.value;
+    // Lifting the finger is a pointerup on the badge, which the popover's light
+    // dismiss counts as a tap outside it, unless the badge targets the popover.
+    if (pressOpened) anchor.setAttribute('popovertarget', popoverId);
+  }, LONG_PRESS_MS);
+}
+function onPointerMove(ev: PointerEvent) {
+  if (!pressOrigin) return;
+  const dx = ev.clientX - pressOrigin.x;
+  const dy = ev.clientY - pressOrigin.y;
+  if (Math.hypot(dx, dy) > LONG_PRESS_SLOP_PX) cancelPress();
+}
+function endPress(ev: PointerEvent) {
+  cancelPress();
+  heldEmoji.value = null;
+  const anchor = ev.currentTarget as HTMLElement;
+  // After the light dismiss has looked at this pointerup, or a later tap on the
+  // badge would toggle the popover instead of the reaction.
+  setTimeout(() => anchor.removeAttribute('popovertarget'), 0);
+}
+// The browser follows a long press with the mouse events of a tap; this stops
+// them, the click included, so focus does not jump to the badge.
+function onTouchEnd(ev: TouchEvent) {
+  if (swallowClick) ev.preventDefault();
+}
+// Android raises its own context menu on a long press.
+function onContextMenu(ev: Event) {
+  if (pressTimer || heldEmoji.value || swallowClick) ev.preventDefault();
+}
+function onBadgeClick(ev: MouseEvent, emoji: string) {
+  if (swallowClick) {
+    // Cancels the popovertarget activation too, should the click still come.
+    ev.preventDefault();
+    swallowClick = false;
+    return;
+  }
+  handleToggle(emoji);
 }
 
 // WCAG 1.4.13: allow Escape to dismiss a hover-opened popover (badge may not have focus).
@@ -117,6 +192,7 @@ watch(popoverVisible, (vis) => {
 
 onBeforeUnmount(() => {
   cancelClose();
+  cancelPress();
   document.removeEventListener('keydown', onDocKeydown);
 });
 
@@ -204,14 +280,21 @@ function handlePickerSelect(e: { name: string }) {
       type="button"
       :class="$style.badge"
       :data-mine="r.mine || undefined"
+      :data-held="heldEmoji === r.emoji || undefined"
       :disabled="disabled"
       :aria-label="`${r.emoji} ${r.count}`"
       :aria-pressed="Boolean(r.mine)"
       :aria-describedby="activeEmoji === r.emoji && popoverVisible ? popoverId : undefined"
-      @click="handleToggle(r.emoji)"
-      @mouseenter="openFor(r, $event)"
+      @click="onBadgeClick($event, r.emoji)"
+      @pointerdown="onPointerDown(r, $event)"
+      @pointermove="onPointerMove"
+      @pointerup="endPress"
+      @pointercancel="endPress"
+      @touchend="onTouchEnd"
+      @contextmenu="onContextMenu"
+      @mouseenter="openFor(r, $event.currentTarget as HTMLElement)"
       @mouseleave="scheduleClose"
-      @focus="openFor(r, $event)"
+      @focus="openFor(r, $event.currentTarget as HTMLElement)"
       @blur="scheduleClose"
       @keydown.escape="closeNow"
     >
@@ -294,9 +377,20 @@ function handlePickerSelect(e: { name: string }) {
   color: var(--semantics-content-color);
 }
 
+.badge {
+  /* iOS otherwise selects the glyph and shows its callout on a long press. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .badge[data-mine] {
   background: color-mix(in oklab, var(--semantics-links-color) 15%, var(--semantics-surfaces-base-background-color));
   border-color: var(--semantics-links-color);
+}
+
+.badge[data-held] {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
 }
 
 .badge:hover:not(:disabled),

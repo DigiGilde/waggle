@@ -1337,3 +1337,74 @@ test('a long code block, URL or table stays inside its message on a phone', asyn
   expect(spill).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a long press on a reaction shows who reacted, without reacting', async ({ page }) => {
+    await stubAccounts(page);
+    await stubUnread(page, [row()]);
+    await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+      route.fulfill({
+        json: {
+          channel_id: 'ch-1',
+          unread_count: 1,
+          unread_post_ids: ['p1'],
+          messages: [
+            message('p1', 5, {
+              reactions: [
+                {
+                  emoji: 'tada',
+                  count: 1,
+                  mine: false,
+                  reactors: [
+                    { user_id: 'u2', display_name: 'Noor Visser', username: 'noor', avatar_version: 0, mine: false },
+                  ],
+                },
+              ],
+            }),
+          ],
+          current_user: currentUser(),
+        },
+      }),
+    );
+    const reactionCalls: string[] = [];
+    await page.route('**/api/mm/reactions**', (route) => {
+      reactionCalls.push(route.request().method());
+      return route.fulfill({ status: 201, json: { emoji: 'tada' } });
+    });
+
+    await login(page);
+    await page.goto('/');
+    await page.getByRole('button', { name: /^algemeen,/ }).click();
+    const badge = page.locator('li[data-post-id="p1"] [aria-label="tada 1"]');
+    await badge.scrollIntoViewIfNeeded();
+    const box = (await badge.boundingBox())!;
+    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+
+    // Real touch input: the popover's native light dismiss only reacts to that.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+    const sheet = page.getByRole('tooltip', { name: 'Reageerders' });
+    await expect(sheet).toContainText('Noor Visser');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+
+    // Lifting the finger is not a tap outside, and not a reaction either.
+    await page.waitForTimeout(300);
+    await expect(sheet).toBeVisible();
+    await expect(badge).not.toHaveAttribute('popovertarget');
+    await expect(badge).toHaveAttribute('aria-pressed', 'false');
+    expect(reactionCalls).toEqual([]);
+
+    await page.touchscreen.tap(195, 40);
+    await expect(sheet).toHaveCount(0);
+
+    // A short tap still reacts.
+    await page.touchscreen.tap(point.x, point.y);
+    await expect(page.locator('li[data-post-id="p1"] [aria-label="tada 2"]')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(reactionCalls).toEqual(['POST']);
+  });
+});

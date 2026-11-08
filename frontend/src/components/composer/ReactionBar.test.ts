@@ -203,6 +203,133 @@ describe('ReactionBar', () => {
     wrapper.unmount();
   });
 
+  describe('long press on touch', () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    const touch = { pointerType: 'touch', pointerId: 1, clientX: 10, clientY: 10 };
+
+    it('opens the reactor popover while held and keeps it on release, without toggling', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      await vi.advanceTimersByTimeAsync(500);
+      const popover = wrapper.find('[role="tooltip"]');
+      expect(popover.exists()).toBe(true);
+      expect(badge.attributes('data-held')).toBeDefined();
+      // The release on the badge then counts as inside the popover.
+      expect(badge.attributes('popovertarget')).toBe(popover.attributes('id'));
+
+      await badge.trigger('pointerup', touch);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(badge.attributes('popovertarget')).toBeUndefined();
+      expect(badge.attributes('data-held')).toBeUndefined();
+      const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      badge.element.dispatchEvent(click);
+      expect(click.defaultPrevented).toBe(true);
+      expect(wrapper.find('[aria-label="tada 2"]').attributes('aria-pressed')).toBe('true');
+      expect(fetch).not.toHaveBeenCalled();
+      // The finger left the badge: no hover bridge to wait for.
+      await badge.trigger('mouseleave');
+      await vi.advanceTimersByTimeAsync(500);
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(true);
+      wrapper.unmount();
+    });
+
+    it('keeps a short tap a toggle', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      await vi.advanceTimersByTimeAsync(200);
+      await badge.trigger('pointerup', touch);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      await badge.trigger('click');
+      expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
+      wrapper.unmount();
+    });
+
+    it('stops the mouse events and click a long press is followed by', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      await vi.advanceTimersByTimeAsync(500);
+      const end = new Event('touchend', { cancelable: true });
+      badge.element.dispatchEvent(end);
+      expect(end.defaultPrevented).toBe(true);
+      wrapper.unmount();
+    });
+
+    it('leaves the touchend of a short tap alone', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      const end = new Event('touchend', { cancelable: true });
+      badge.element.dispatchEvent(end);
+      expect(end.defaultPrevented).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('opens nothing when the finger turns into a scroll before the threshold', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      await vi.advanceTimersByTimeAsync(300);
+      await badge.trigger('pointercancel', touch);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      expect(badge.attributes('data-held')).toBeUndefined();
+      wrapper.unmount();
+    });
+
+    it('lets a finger that moves away scroll instead', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      await badge.trigger('pointermove', { ...touch, clientY: 40 });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(wrapper.find('[role="tooltip"]').exists()).toBe(false);
+      wrapper.unmount();
+    });
+
+    it('does not swallow the next tap when the long press produced no click', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      await vi.advanceTimersByTimeAsync(500);
+      await badge.trigger('pointerup', touch);
+
+      await badge.trigger('pointerdown', touch);
+      await badge.trigger('pointerup', touch);
+      await badge.trigger('click');
+      expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
+      wrapper.unmount();
+    });
+
+    it('suppresses the context menu a long press raises', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', touch);
+      const menu = new MouseEvent('contextmenu', { cancelable: true });
+      badge.element.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(true);
+      wrapper.unmount();
+    });
+
+    it('leaves a mouse alone: holding the button is still a click', async () => {
+      const wrapper = mountBar(withReactors);
+      const badge = wrapper.find('[aria-label="tada 2"]');
+      await badge.trigger('pointerdown', { ...touch, pointerType: 'mouse' });
+      await vi.advanceTimersByTimeAsync(800);
+      const menu = new MouseEvent('contextmenu', { cancelable: true });
+      badge.element.dispatchEvent(menu);
+      expect(menu.defaultPrevented).toBe(false);
+      await badge.trigger('click');
+      expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
+      wrapper.unmount();
+    });
+  });
+
   it('does not open a popover when the group has no reactors', async () => {
     const wrapper = mountBar({
       target: { kind: 'card', cardId: 'c-1' } as const,
