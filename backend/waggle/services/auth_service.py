@@ -9,6 +9,7 @@ from typing import Any, cast
 import httpx
 from cryptography.fernet import InvalidToken
 from sqlalchemy import CursorResult, delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config import Settings, get_settings
@@ -56,9 +57,18 @@ async def upsert_user_from_claims(session: AsyncSession, claims: dict[str, Any])
     user = result.scalar_one_or_none()
 
     if user is None:
-        user = User(oidc_sub=sub, email=email)
-        session.add(user)
-        logger.info("New user created from OIDC claims: sub=%s", sub)
+        # Two callbacks for one new user (two tabs) can both get here first.
+        created = cast(
+            CursorResult,
+            await session.execute(
+                insert(User)
+                .values(oidc_sub=sub, email=email)
+                .on_conflict_do_nothing(index_elements=[User.oidc_sub])
+            ),
+        )
+        user = (await session.execute(select(User).where(User.oidc_sub == sub))).scalar_one()
+        if created.rowcount:
+            logger.info("New user created from OIDC claims: sub=%s", sub)
     else:
         if user.email != email and email:
             user.email = email

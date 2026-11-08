@@ -5,14 +5,18 @@ Covers user upsert, OIDC session creation, and best-effort revocation.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import object_session
 
 from waggle.config import get_settings
 from waggle.crypto import decrypt_oidc_token, encrypt_oidc_token
+from waggle.db import get_session_factory
 from waggle.models import OidcSession, User
 from waggle.services import auth_service
 
@@ -76,6 +80,49 @@ async def test_upsert_user_keeps_email_when_claim_empty(session) -> None:
     )
     same = await auth_service.upsert_user_from_claims(session, {"sub": "kc-sub-z", "email": ""})
     assert same.email == "kept@example.com"
+
+
+async def _until_waiting_on_lock(pid: int) -> None:
+    async with get_session_factory()() as watcher:
+        for _ in range(500):
+            wait = (
+                await watcher.execute(
+                    text("SELECT wait_event_type FROM pg_stat_activity WHERE pid = :pid"),
+                    {"pid": pid},
+                )
+            ).scalar_one()
+            if wait == "Lock":
+                return
+            await asyncio.sleep(0.01)
+    raise AssertionError(f"backend {pid} never blocked on a lock")
+
+
+async def test_concurrent_first_logins_get_the_one_user(session) -> None:
+    """Two callbacks for one new user (two tabs) both miss the select."""
+    claims = {"sub": "race-sub", "email": "race@example.com"}
+    factory = get_session_factory()
+    try:
+        async with factory() as first, factory() as second:
+            second_pid = (await second.execute(text("SELECT pg_backend_pid()"))).scalar_one()
+            await auth_service.upsert_user_from_claims(first, claims)
+            racer = asyncio.create_task(auth_service.upsert_user_from_claims(second, claims))
+            await _until_waiting_on_lock(second_pid)
+            await first.commit()
+            user = await racer
+            assert object_session(user) is second.sync_session
+            assert user.oidc_sub == "race-sub"
+            await second.commit()
+
+        count = (
+            await session.execute(
+                select(func.count()).select_from(User).where(User.oidc_sub == "race-sub")
+            )
+        ).scalar_one()
+        assert count == 1
+    finally:
+        await session.rollback()
+        await session.execute(text("DELETE FROM users WHERE oidc_sub = 'race-sub'"))
+        await session.commit()
 
 
 # ---------------------------------------------------------------------------
