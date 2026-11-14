@@ -380,7 +380,7 @@ function onCardClick(e: MouseEvent) {
 }
 
 /* :where() keeps this below AttachmentPreview's absolute download link. */
-:where(.bodyCol) :is(a, button),
+:where(.bodyCol) :is(a, button, nldd-icon-button),
 .actions {
   position: relative;
   z-index: 1;

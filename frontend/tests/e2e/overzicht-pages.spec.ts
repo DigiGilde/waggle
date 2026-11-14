@@ -16,12 +16,17 @@ import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures/stack';
 
 import type { ScheduledPostList } from '../../src/types/api';
-import { ensureCardContentStub } from './fixtures/cardContent';
+import { ensureCardContentStub, type CardContentOverrides } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
 // The card's own message is served by the content endpoint, not stored with
 // the card, so importing one is two steps: the row, then its content.
-async function importCard(page: Page, sourceId: string, message: string): Promise<string> {
+async function importCard(
+  page: Page,
+  sourceId: string,
+  message: string,
+  content: CardContentOverrides = {},
+): Promise<string> {
   const request = page.context().request;
   const pastDate = new Date(Date.now() - 60_000).toISOString();
   const bundle = {
@@ -71,6 +76,7 @@ async function importCard(page: Page, sourceId: string, message: string): Promis
     author_display_name: 'Test User',
     channel_display_name: '',
     team_name: 'team1',
+    ...content,
   });
   return findCardIdBySourceId(request, sourceId);
 }
@@ -343,5 +349,47 @@ test.describe("Overzichtspagina's", () => {
         await expect(page.locator('nldd-window')).toBeHidden();
       });
     }
+  });
+
+  test('de downloadknop van een bijlage in een wachtend bericht downloadt, op /uitgaande-post', async ({
+    page,
+  }) => {
+    await login(page);
+
+    const cardId = await importCard(
+      page,
+      `e2e-overzicht-attachment-${runId}`,
+      `origineel bericht voor de bijlage-test ${runId}`,
+      {
+        attachments: [
+          { id: 'devpdfkaart02', name: 'notulen.pdf', mime_type: 'application/pdf', size: 4096, kind: 'pdf' },
+        ],
+      },
+    );
+
+    const marker = `antwoord bij de bijlage ${runId}`;
+    const scheduledResp = await page.context().request.post(`/api/cards/${cardId}/scheduled-posts`, {
+      data: {
+        content: marker,
+        scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        abort_on_thread_change: false,
+        mark_card_done_on_send: false,
+        file_refs: [],
+        sequence: 0,
+      },
+    });
+    expect(scheduledResp.ok()).toBe(true);
+
+    await page.goto('/uitgaande-post');
+    const card = page.locator('nldd-card', { hasText: marker });
+    await expect(card.getByRole('button', { name: 'notulen.pdf openen' })).toBeVisible();
+
+    // There is no Mattermost to serve the file, and page.route never sees a
+    // download, so the URL it starts from is all there is to assert on.
+    const download = page.waitForEvent('download');
+    await card.getByRole('link', { name: /notulen\.pdf downloaden/ }).click();
+    expect((await download).url()).toMatch(/\/api\/mm\/file\/devpdfkaart02\?.*disposition=attachment/);
+    // A click on the file card itself opens this window instead.
+    await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toHaveCount(0);
   });
 });
