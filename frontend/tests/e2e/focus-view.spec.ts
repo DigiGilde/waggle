@@ -127,6 +127,29 @@ test.describe('Focus-view', () => {
     await expect(card).toHaveAttribute('tabindex', '0');
   });
 
+  test('the Bubble up row action opens its picker as a dialog', async ({ page }) => {
+    await login(page);
+    await seedTodoCards(page);
+    await page.goto('/nog-te-doen');
+
+    const card = page.locator('nldd-card[data-card-id]').filter({ hasText: 'inbox seed nieuw' }).first();
+    await card.hover();
+    const trigger = card.getByRole('button', { name: 'Bubble up' });
+    // The name is the tooltip text: nldd-icon-button shows its label there.
+    await expect(trigger).toHaveAccessibleName(/^Bubble up\.\.\./);
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+
+    const picker = page.locator('[role="dialog"][aria-label="Plannen"]');
+    await trigger.click();
+    await expect(picker).toBeVisible();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+    await trigger.click();
+    await expect(picker).toHaveCount(0);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   test('zoekbalk laat sectie dicht als geen hits in collapsed sectie', async ({ page }) => {
     await page.addInitScript(() => localStorage.clear());
     await login(page);

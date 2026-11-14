@@ -68,18 +68,10 @@ function toggleMenu() {
   if (wasOpen) emit('cancelled');
 }
 
+// Also the icon variant's accessible-label, which nldd-icon-button shows as its
+// tooltip: a tooltip around the host cannot describe the button in its shadow.
 const label = computed(() =>
-  props.variant === 'full'
-    ? (isBubbled.value ? `Bubble up op ${formatScheduleLabel(props.card.bubble_up_at!)}` : 'Bubble up...')
-    : null
-);
-
-// Empty in the 'full' variant: the visible label already says it, and
-// nldd-tooltip suppresses itself (and its aria-describedby) on empty text.
-const triggerTooltip = computed(() =>
-  props.variant === 'icon'
-    ? (isBubbled.value ? `Bubble up op ${formatScheduleLabel(props.card.bubble_up_at!)}` : 'Bubble up...')
-    : ''
+  isBubbled.value ? `Bubble up op ${formatScheduleLabel(props.card.bubble_up_at!)}` : 'Bubble up...'
 );
 
 const clearAction = computed(() =>
@@ -104,23 +96,33 @@ defineExpose({ open });
 
 <template>
   <div :class="$style.wrapper">
+    <nldd-icon-button
+      v-if="variant === 'icon'"
+      ref="triggerRef"
+      size="xs"
+      appearance="neutral-transparent"
+      :icon="STAGE_ICON['bubble-up']"
+      :accessible-label="label"
+      :shortcut="shortcut"
+      popup-type="dialog"
+      :expanded="showMenu || undefined"
+      :disabled="patch.isPending.value || undefined"
+      :no-tab="tabIndex === -1 || undefined"
+      @click.stop="toggleMenu"
+    />
     <nldd-tooltip
-      :text="triggerTooltip"
+      v-else
       :shortcut="shortcut"
     >
       <button
         ref="triggerRef"
         type="button"
-        :class="[
-          variant === 'full' ? $style.fullBtn : $style.iconBtn,
-          variant === 'full' && isBubbled ? $style.fullBtnActive : '',
-        ]"
+        :class="[$style.fullBtn, isBubbled ? $style.fullBtnActive : '']"
         :tabindex="tabIndex"
         :disabled="patch.isPending.value"
         aria-haspopup="dialog"
         :aria-expanded="showMenu"
-        :aria-current="variant === 'full' && isBubbled ? 'true' : undefined"
-        :aria-label="variant === 'icon' ? 'Bubble up' : undefined"
+        :aria-current="isBubbled ? 'true' : undefined"
         @click.stop="toggleMenu"
       >
         <nldd-icon
@@ -128,7 +130,7 @@ defineExpose({ open });
           size="16"
           aria-hidden="true"
         />
-        <span v-if="label">{{ label }}</span>
+        <span>{{ label }}</span>
       </button>
     </nldd-tooltip>
     <TimePresetPicker
@@ -174,27 +176,5 @@ defineExpose({ open });
   border-color: var(--semantics-links-color);
 }
 .fullBtnActive:hover:not(:disabled) { background: var(--semantics-links-color); }
-
-/* variant='icon' - compacte icon-only knop. */
-.iconBtn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  background: transparent;
-  /* Same tokens nldd-icon-button appearance="neutral-transparent" uses, so this
-     hand-rolled sibling keeps matching the swapped buttons beside it. */
-  color: var(--semantics-buttons-neutral-transparent-content-color);
-  --context-content-color: var(--semantics-buttons-neutral-transparent-content-color);
-  border-radius: var(--semantics-controls-xs-corner-radius);
-}
-.iconBtn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-buttons-neutral-transparent-is-hovered-content-color);
-  --context-content-color: var(--semantics-buttons-neutral-transparent-is-hovered-content-color);
-}
-.iconBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 </style>

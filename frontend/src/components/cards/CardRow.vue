@@ -934,9 +934,10 @@ const stateTag = computed(() => {
 }
 
 /* neutral-transparent hard-codes a transparent hover background, so the plate is
-   painted on the host instead. */
-.cardActions > nldd-icon-button:hover,
-.rowActions > nldd-icon-button:hover {
+   painted on the host instead. Not a child combinator: Bubble up sits in
+   BubbleMenuButton's wrapper. */
+.cardActions nldd-icon-button:hover,
+.rowActions nldd-icon-button:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   border-radius: var(--semantics-controls-xs-corner-radius);
 }

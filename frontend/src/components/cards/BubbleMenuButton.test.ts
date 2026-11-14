@@ -1,8 +1,10 @@
 import { VueQueryPlugin, QueryClient } from '@tanstack/vue-query';
-import { mount } from '@vue/test-utils';
+import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import BubbleMenuButton from './BubbleMenuButton.vue';
+import { formatScheduleLabel } from '../../lib/scheduledTime';
+import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
 import type { Card } from '../../types/api';
 
 const mockCard: Card = {
@@ -282,6 +284,126 @@ describe('BubbleMenuButton current status', () => {
       props: { card: { ...mockCard, bubble_up_at: future() }, variant: 'icon' },
       ...makeWrapper(),
     });
-    expect(icon.find('button').attributes('aria-current')).toBeUndefined();
+    expect(icon.find('nldd-icon-button').attributes('aria-current')).toBeUndefined();
+  });
+});
+
+// The test-setup stub is a bare element, so every binding below lands as an
+// attribute - which is also what a not-yet-upgraded nldd-icon-button gets.
+describe('BubbleMenuButton icon variant', () => {
+  it('is an xs neutral-transparent nldd-icon-button that opens a dialog', () => {
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon', shortcut: 'B' },
+      ...makeWrapper(),
+    });
+    const host = wrapper.find('nldd-icon-button');
+    expect(host.attributes()).toMatchObject({
+      size: 'xs',
+      appearance: 'neutral-transparent',
+      'popup-type': 'dialog',
+      'accessible-label': 'Bubble up...',
+      shortcut: 'B',
+    });
+    expect(wrapper.find('button').exists()).toBe(false);
+    expect(wrapper.find('nldd-tooltip').exists()).toBe(false);
+  });
+
+  it('names the bubble time in its label, which is also the tooltip', () => {
+    const at = new Date(Date.now() + 86_400_000).toISOString();
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: { ...mockCard, bubble_up_at: at }, variant: 'icon' },
+      ...makeWrapper(),
+    });
+    expect(wrapper.find('nldd-icon-button').attributes('accessible-label'))
+      .toBe(`Bubble up op ${formatScheduleLabel(at)}`);
+  });
+
+  // NLDD reads these booleans with hasAttribute(), so a closed menu must drop
+  // the attribute rather than write "false".
+  it('sets expanded only while the picker is open, and a second click cancels', async () => {
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon' },
+      attachTo: document.body,
+      ...makeWrapper(),
+    });
+    const host = wrapper.find('nldd-icon-button');
+    expect(host.attributes('expanded')).toBeUndefined();
+
+    await host.trigger('click');
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(host.attributes('expanded')).toBe('true');
+
+    await host.trigger('click');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.attributes('expanded')).toBeUndefined();
+    expect(wrapper.emitted('cancelled')).toHaveLength(1);
+
+    wrapper.unmount();
+  });
+
+  it('anchors the picker below-right to the host, and a mousedown on it is not an outside click', async () => {
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon' },
+      attachTo: document.body,
+      ...makeWrapper(),
+    });
+    const host = wrapper.find('nldd-icon-button');
+    await host.trigger('click');
+
+    const picker = wrapper.findComponent(TimePresetPicker);
+    expect(picker.props('triggerRef')).toBe(host.element);
+    expect(picker.props('anchor')).toBe('below-right');
+
+    host.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(wrapper.emitted('cancelled')).toBeUndefined();
+
+    wrapper.unmount();
+  });
+
+  it('exposed open() scrolls the host into view', async () => {
+    const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon' },
+      attachTo: document.body,
+      ...makeWrapper(),
+    });
+
+    (wrapper.vm as unknown as { open: () => void }).open();
+    await wrapper.vm.$nextTick();
+    expect(scrollSpy).toHaveBeenCalledWith({ block: 'nearest' });
+    expect(scrollSpy.mock.contexts[0]).toBe(wrapper.find('nldd-icon-button').element);
+
+    wrapper.unmount();
+  });
+
+  it('is disabled only while the patch is pending', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const wrapper = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon' },
+      attachTo: document.body,
+      ...makeWrapper(),
+    });
+    const host = wrapper.find('nldd-icon-button');
+    expect(host.attributes('disabled')).toBeUndefined();
+
+    await host.trigger('click');
+    (document.querySelector('[data-menu-item]') as HTMLElement)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await flushPromises();
+    expect(host.attributes('disabled')).toBe('true');
+
+    wrapper.unmount();
+  });
+
+  it('leaves the Tab order through no-tab, and only for tabIndex -1', () => {
+    const plain = mount(BubbleMenuButton, { props: { card: mockCard, variant: 'icon' }, ...makeWrapper() });
+    expect(plain.find('nldd-icon-button').attributes('no-tab')).toBeUndefined();
+    const out = mount(BubbleMenuButton, {
+      props: { card: mockCard, variant: 'icon', tabIndex: -1 },
+      ...makeWrapper(),
+    });
+    expect(out.find('nldd-icon-button').attributes('no-tab')).toBe('true');
   });
 });
