@@ -1065,6 +1065,7 @@ const replyTarget = computed(() => {
   padding: var(--primitives-space-4) var(--primitives-space-8);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-links-color);
+  --context-content-color: var(--semantics-links-color);
   font-size: var(--primitives-font-size-80);
   cursor: pointer;
 }

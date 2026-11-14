@@ -50,7 +50,7 @@ const shown = computed(() =>
     >
       <nldd-title
         v-if="connected.length > 1"
-        :size="6"
+        size="display-6"
       >
         <h3>{{ account.label }}</h3>
       </nldd-title>

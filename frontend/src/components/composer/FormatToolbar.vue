@@ -134,8 +134,8 @@ watch(
   (e) => {
     unsubscribe?.();
     if (e) {
-      e.addEventListener('nldd-text-editor-state', recompute);
-      unsubscribe = () => e.removeEventListener('nldd-text-editor-state', recompute);
+      e.addEventListener('state-change', recompute);
+      unsubscribe = () => e.removeEventListener('state-change', recompute);
     } else {
       unsubscribe = null;
     }
@@ -512,11 +512,11 @@ onBeforeUnmount(() => {
    group leaves before its last button can wrap. Measured in Chromium:
 
      set                        .vPlain   .vNotes
-     everything                   610px     644px
-     minus insert                 534px     602px
-     minus insert + block         283px     350px
-     minus insert + block + marks 217px     217px
-     Paragraaf and Meer only      ~150px    ~150px
+     everything                   640px     675px
+     minus insert                 560px     630px
+     minus insert + block         295px     365px
+     minus insert + block + marks 225px     225px
+     Paragraaf and Meer only      ~145px    ~145px
 
    Two scales because the notes editor swaps the paperclip for underline and
    highlight, which puts it ~35px wider at every step. Keeping one scale would
@@ -527,36 +527,36 @@ onBeforeUnmount(() => {
    rules above regardless of source order. */
 
 /* Step 1: insert group -> menu */
-@container composer (max-width: 616px) {
+@container composer (max-width: 646px) {
   .vPlain .iInsert { display: none; }
   .vPlain .mInsert { display: block; }
   .vPlain .moreWrap { display: inline-flex; align-items: center; }
 }
-@container composer (max-width: 652px) {
+@container composer (max-width: 684px) {
   .vNotes .iInsert { display: none; }
   .vNotes .mInsert { display: block; }
   .vNotes .moreWrap { display: inline-flex; align-items: center; }
 }
 
 /* Step 2: + block group -> menu */
-@container composer (max-width: 544px) {
+@container composer (max-width: 570px) {
   .vPlain .iBlock { display: none; }
   .vPlain .mBlock,
   .vPlain .dInsert { display: block; }
 }
-@container composer (max-width: 612px) {
+@container composer (max-width: 642px) {
   .vNotes .iBlock { display: none; }
   .vNotes .mBlock,
   .vNotes .dInsert { display: block; }
 }
 
 /* Step 3: + extra marks -> menu (only Paragraaf, vet, cursief stay inline) */
-@container composer (max-width: 296px) {
+@container composer (max-width: 308px) {
   .vPlain .iMarks { display: none; }
   .vPlain .mMarks,
   .vPlain .dBlock { display: block; }
 }
-@container composer (max-width: 364px) {
+@container composer (max-width: 380px) {
   .vNotes .iMarks { display: none; }
   .vNotes .mMarks,
   .vNotes .dBlock { display: block; }
@@ -564,7 +564,7 @@ onBeforeUnmount(() => {
 
 /* Step 4: + vet, cursief -> menu. A phone: only Paragraaf and Meer stay, so the
    toolbar keeps one line next to the send button. */
-@container composer (max-width: 220px) {
+@container composer (max-width: 228px) {
   .vPlain .iPrimary,
   .vNotes .iPrimary { display: none; }
   .vPlain .mPrimary,

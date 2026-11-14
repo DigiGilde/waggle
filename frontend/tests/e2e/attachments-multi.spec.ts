@@ -310,6 +310,21 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await expect(frame).not.toHaveAttribute('src', /preview=html/);
   });
 
+  test('a file card keeps its name clear of the download button', async ({ page }) => {
+    const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
+    await expect(card).toBeVisible();
+    const main = card.getByRole('button', { name: /notulen\.pdf openen/i });
+    const download = card.getByRole('link', { name: /notulen\.pdf downloaden/i });
+    // The download button sits absolutely over the card's corner, so the room
+    // the main button keeps free has to grow with NLDD's control size.
+    const textEnd = await main.evaluate(
+      (el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight),
+    );
+    const box = await download.boundingBox();
+    expect(box).not.toBeNull();
+    expect(textEnd).toBeLessThanOrEqual(box!.x + 0.5);
+  });
+
   test('smalle viewport (500x900): kaart heeft geen horizontal-overflow', async ({ page }) => {
     await page.setViewportSize({ width: 500, height: 900 });
     // Navigate again after viewport change so the layout recalculates from scratch.

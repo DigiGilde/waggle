@@ -511,6 +511,7 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
 .btnActive {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
+  --context-content-color: var(--color-primary-fg);
   border-color: var(--semantics-links-color);
 }
 </style>

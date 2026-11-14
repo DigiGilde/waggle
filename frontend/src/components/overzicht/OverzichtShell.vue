@@ -23,7 +23,7 @@ withDefaults(
 
 <template>
   <div :class="['page-column', $style.body]">
-    <nldd-title :size="3">
+    <nldd-title size="display-3">
       <h1>{{ title }}</h1>
     </nldd-title>
 

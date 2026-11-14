@@ -159,7 +159,7 @@ function onStepClose(reason: string) {
       <TopNav :show-search="!cards.isLoading.value && hasCards" />
     </template>
     <nldd-title
-      :size="3"
+      size="display-3"
       class="page-column"
     >
       <h1>Nog te doen</h1>

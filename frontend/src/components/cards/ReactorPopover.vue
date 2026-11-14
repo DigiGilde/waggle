@@ -96,7 +96,7 @@ watch(() => props.anchor, (anchor) => {
       <nldd-tab-bar
         accessible-label="Emoji"
         variant="text"
-        @tabchange="onTabChange"
+        @tab-change="onTabChange"
       >
         <!-- Glyph or name in the text, not only the icon slot: the text is the
              tab's accessible name and the overflow menu's label, the icon slot is
@@ -110,10 +110,14 @@ watch(() => props.anchor, (anchor) => {
           :text="`${showImage(g.emoji) ? g.emoji : emojiFromName(g.emoji)} ${g.count}`"
           :current="g.emoji === tabs.selected || undefined"
         >
+          <!-- width/height size the copy in the "Meer tabs" menu, inside the
+               bar's shadow root where the class does not reach. -->
           <img
             v-if="showImage(g.emoji)"
             slot="icon"
             :class="$style.tabEmoji"
+            width="20"
+            height="20"
             :src="customEmojiImageUrl(g.emoji, accountId!)"
             alt=""
             @error="emojiErrors.add(g.emoji)"

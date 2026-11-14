@@ -235,6 +235,7 @@ onUnmounted(() => {
   border: none;
   background: rgba(255, 255, 255, 0.15);
   color: white;
+  --context-content-color: white;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -255,6 +256,7 @@ onUnmounted(() => {
   border-radius: var(--primitives-corner-radius-xs);
   background: rgba(255, 255, 255, 0.15);
   color: white;
+  --context-content-color: white;
   text-decoration: none;
   display: inline-flex;
   align-items: center;
@@ -276,6 +278,7 @@ onUnmounted(() => {
   border: none;
   background: rgba(255, 255, 255, 0.15);
   color: white;
+  --context-content-color: white;
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -169,7 +169,7 @@ onMounted(() => {
   el.value = props.value;
   el.readonly = props.readOnly;
   el.notesMarks = props.notesMarks;
-  el.addEventListener('nldd-text-editor-typeahead', onTypeaheadChosen);
+  el.addEventListener('typeahead', onTypeaheadChosen);
   applyTypeaheads();
   lastEmitted = props.value;
   // Fire once on mount so a caller that persists the value has it.
@@ -183,7 +183,7 @@ onMounted(() => {
   <div :class="$style.wrap">
     <waggle-text-editor
       ref="editorEl"
-      appearance="simple"
+      embedded
       syntax="hidden"
       resize="auto"
       :rows="rows"
@@ -197,7 +197,7 @@ onMounted(() => {
 </template>
 
 <style module>
-/* `appearance="simple"` is flush by design - the composition owns the chrome - so
+/* `embedded` is flush by design - the composition owns the chrome - so
    the text would sit 5px from the box border while the toolbar's button labels
    sit at 12px, and the row below would read as indented. On the wrapper, not
    the editor: NLDD drives .cm-content padding from private `--_` tokens we

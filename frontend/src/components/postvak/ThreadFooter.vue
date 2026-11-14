@@ -121,6 +121,7 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
   padding: var(--primitives-space-4) var(--primitives-space-8);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-links-color);
+  --context-content-color: var(--semantics-links-color);
   cursor: pointer;
 }
 .action:hover {

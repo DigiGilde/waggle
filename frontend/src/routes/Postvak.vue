@@ -76,7 +76,7 @@ function onStepClose(reason: string) {
       @close="onStepClose"
     >
       <nldd-title
-        :size="3"
+        size="display-3"
         class="page-column"
       >
         <h1>Postvak</h1>

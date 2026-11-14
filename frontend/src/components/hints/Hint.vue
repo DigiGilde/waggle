@@ -200,9 +200,9 @@ watch(
   { immediate: true },
 );
 
-// NLDD fires nldd-close with detail.reason: 'completed' | 'dismissed' | 'ignored'.
-// It bubbles and hints nest (section > row > card actions), so only handle our own:
-// events from inside our callout retarget to the host, nested and slotted ones don't.
+// NLDD fires close with detail.reason: 'completed' | 'dismissed' | 'ignored'.
+// It does not bubble, but the name is generic: a close bubbling up from the
+// control in the slot would land here too, so only handle our own.
 function onClose(e: Event) {
   if (e.target !== e.currentTarget) return;
   // A closed callout also fires this, and a card list mounts one hint per row:
@@ -228,7 +228,7 @@ function onClick(e: MouseEvent) {
     :supporting-text="supportingText"
     :placement="placement"
     dismissable
-    @nldd-close="onClose"
+    @close="onClose"
     @click="onClick"
   >
     <slot />

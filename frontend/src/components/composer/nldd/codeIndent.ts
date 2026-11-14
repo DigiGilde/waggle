@@ -15,7 +15,7 @@
  * facet's default.
  */
 import { syntaxTree } from '@codemirror/language';
-import type { ChangeSpec, EditorState, Line, TransactionSpec } from '@codemirror/state';
+import type { ChangeSpec, EditorState, Line, Text, TransactionSpec } from '@codemirror/state';
 import type { SyntaxNode } from '@lezer/common';
 
 /**
@@ -45,12 +45,40 @@ function enclosing(state: EditorState, names: ReadonlySet<string>): SyntaxNode |
 const FENCE = new Set(['FencedCode']);
 const ANY_CODE = new Set(['FencedCode', 'CodeBlock', 'InlineCode']);
 
+/** Four columns: four spaces, or a tab after fewer. */
+const CODE_BLOCK_INDENT = /^(?: {4}| {0,3}\t)/;
+
+/**
+ * The lines Mattermost renders as an indented code block: four columns of
+ * indent at the start of the message, after a blank line or under another such
+ * line. Not from the syntax tree: since 0.23 NLDD's parser reads them as text
+ * (`text-editor.markdown.js`).
+ *
+ * An indented paragraph in a list item counts too, although marked renders it
+ * as text: there a smiley stays as typed and the spell check skips the line.
+ */
+export function indentedCodeLines(doc: Text): Line[] {
+  const lines: Line[] = [];
+  let canStart = true;
+  for (let n = 1; n <= doc.lines; n++) {
+    const line = doc.line(n);
+    const blank = line.text.trim() === '';
+    if (canStart && !blank && CODE_BLOCK_INDENT.test(line.text)) lines.push(line);
+    else canStart = blank;
+  }
+  return lines;
+}
+
 /**
  * The caret sits in code of any kind: fenced, indented or an inline span.
  * Mattermost shows all three verbatim, so a smiley typed there stays as typed.
  */
 export function caretInCode(state: EditorState): boolean {
-  return enclosing(state, ANY_CODE) !== null;
+  const caretLine = state.doc.lineAt(state.selection.main.head).number;
+  return (
+    enclosing(state, ANY_CODE) !== null ||
+    indentedCodeLines(state.doc).some((line) => line.number === caretLine)
+  );
 }
 
 /**

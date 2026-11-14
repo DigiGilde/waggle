@@ -58,7 +58,7 @@ const opruimen = useSettingsSaver();
 
     <div :class="$style.body">
       <div :class="$style.titleRow">
-        <nldd-title :size="3">
+        <nldd-title size="display-3">
           <h1>Instellingen</h1>
         </nldd-title>
       </div>
@@ -69,7 +69,7 @@ const opruimen = useSettingsSaver();
       >
         <nldd-title
           slot="header"
-          :size="4"
+          size="display-4"
         >
           <h2 id="sec-prefs">Voorkeuren</h2>
         </nldd-title>
@@ -92,7 +92,7 @@ const opruimen = useSettingsSaver();
       >
         <nldd-title
           slot="header"
-          :size="4"
+          size="display-4"
         >
           <h2 id="sec-account">Mattermost-koppeling</h2>
         </nldd-title>
@@ -107,7 +107,7 @@ const opruimen = useSettingsSaver();
       >
         <nldd-title
           slot="header"
-          :size="4"
+          size="display-4"
         >
           <h2 id="sec-hidden">Verborgen kanalen</h2>
         </nldd-title>
@@ -121,7 +121,7 @@ const opruimen = useSettingsSaver();
       >
         <nldd-title
           slot="header"
-          :size="4"
+          size="display-4"
         >
           <h2 id="sec-data">Mijn data</h2>
         </nldd-title>
@@ -143,7 +143,7 @@ const opruimen = useSettingsSaver();
       >
         <nldd-title
           slot="header"
-          :size="4"
+          size="display-4"
         >
           <h2 id="sec-retention">Automatisch opruimen</h2>
         </nldd-title>
@@ -166,7 +166,7 @@ const opruimen = useSettingsSaver();
       >
         <nldd-title
           slot="header"
-          :size="4"
+          size="display-4"
         >
           <h2 id="sec-delete">Account verwijderen</h2>
         </nldd-title>

@@ -110,6 +110,28 @@ describe('FormatToolbar', () => {
     expect(buttons(on, 'fmt-bulletList')[0].attributes('appearance')).toBe('neutral-tinted');
   });
 
+  // A listener under a stale event name fails silently: the buttons stop
+  // following the caret.
+  it('follows the editor on its state-change event', async () => {
+    let active = {};
+    const events = new EventTarget();
+    const w = mount(FormatToolbar, {
+      props: {
+        editor: fakeEditor({
+          getState: () => ({ active, canIndent: false, canOutdent: false }),
+          addEventListener: events.addEventListener.bind(events),
+          removeEventListener: events.removeEventListener.bind(events),
+        }),
+      },
+    });
+    expect(buttons(w, 'fmt-bulletList')[0].attributes('appearance')).toBe('neutral-transparent');
+
+    active = { bulletList: true };
+    events.dispatchEvent(new CustomEvent('state-change', { bubbles: true, composed: true }));
+    await w.vm.$nextTick();
+    expect(buttons(w, 'fmt-bulletList')[0].attributes('appearance')).toBe('neutral-tinted');
+  });
+
   it('shows the notes-only marks only when they are enabled', () => {
     const off = mount(FormatToolbar, { props: { editor: fakeEditor() } });
     expect(buttons(off, 'fmt-underline')).toHaveLength(0);

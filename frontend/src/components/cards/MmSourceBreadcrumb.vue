@@ -325,11 +325,12 @@ onBeforeUnmount(removeListeners);
     border: 0;
     background: transparent;
     color: var(--semantics-content-secondary-color);
+    --context-content-color: var(--semantics-content-secondary-color);
     cursor: pointer;
     padding: 0 2px;
     border-radius: var(--primitives-corner-radius-xs);
   }
-  .moreCrumb:hover { color: var(--semantics-links-color); }
+  .moreCrumb:hover { color: var(--semantics-links-color); --context-content-color: var(--semantics-links-color); }
   .moreSep { display: inline; }
 }
 </style>

@@ -125,7 +125,7 @@ describe('NLDD a-la-carte imports', () => {
 
   it('reads a tag from a template and not one from a comment', () => {
     const probe = `<!-- built on <nldd-ghost>, replaced by <nldd-other> -->
-      <template><nldd-card><nldd-title :size="4" /></nldd-card></template>`;
+      <template><nldd-card><nldd-title size="display-4" /></nldd-card></template>`;
     expect(tagsInTemplate(probe)).toEqual(['nldd-card', 'nldd-title']);
   });
 

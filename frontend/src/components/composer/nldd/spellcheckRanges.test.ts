@@ -30,6 +30,12 @@ describe('notProseRanges', () => {
     ]);
   });
 
+  // NLDD's parser reads it as text since 0.23, so its own exclusion misses it.
+  it('skips an indented code block', () => {
+    expect(skipped('tekst\n\n    const tpyfout = 1')).toEqual(['    const tpyfout = 1']);
+    expect(skipped('tekst\n    vervolg met tpyfout')).toEqual([]);
+  });
+
   it('does not take an e-mail address or a strikethrough for a mention or channel', () => {
     expect(skipped('mail sam@example.nl')).not.toContain('@example.nl');
     expect(skipped('een ~~weg~~ woord')).toEqual([]);

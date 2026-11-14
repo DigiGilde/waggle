@@ -145,10 +145,12 @@ function onKeyDown(e: KeyboardEvent) {
   padding: var(--primitives-space-4);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-content-secondary-color);
+  --context-content-color: var(--semantics-content-secondary-color);
 }
 .clear:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-color);
+  --context-content-color: var(--semantics-content-color);
 }
 
 </style>

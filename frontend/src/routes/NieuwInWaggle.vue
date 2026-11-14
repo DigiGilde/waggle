@@ -43,7 +43,7 @@ watchEffect(() => {
         padding-top="8"
         padding-bottom="24"
       >
-        <nldd-title :size="3">
+        <nldd-title size="display-3">
           <h1>Nieuw in Waggle</h1>
         </nldd-title>
         <p>Wat er in elke versie van Waggle is veranderd, de nieuwste bovenaan.</p>

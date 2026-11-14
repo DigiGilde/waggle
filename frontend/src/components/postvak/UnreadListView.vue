@@ -266,7 +266,7 @@ watch(
         v-if="showTabs"
         :class="$style.tabs"
         accessible-label="Servers"
-        @tabchange="onTabChange"
+        @tab-change="onTabChange"
       >
         <nldd-tab-bar-item
           v-for="tab in tabs"

@@ -259,7 +259,7 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
         layout="stack"
         gap="16"
       >
-        <nldd-title :size="5">
+        <nldd-title size="display-5">
           <h3>Importeren</h3>
         </nldd-title>
         <p :class="$style.stepIndicator">

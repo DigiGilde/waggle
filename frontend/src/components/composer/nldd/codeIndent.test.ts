@@ -16,6 +16,10 @@ import {
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
 afterEach(() => vi.useRealTimers());
 
+// The element's own parser, which NLDD does not export (`text-editor.markdown.js`
+// in `@nldd/design-system`): since 0.23 a four-space indent is text there.
+const elementMarkdown = markdown({ extensions: [GFM, { remove: ['IndentedCode'] }] });
+
 /** `|` marks the caret; two of them mark a selection. Same notation as linkCommands.test. */
 function stateFor(marked: string): EditorState {
   const at: number[] = [];
@@ -27,7 +31,7 @@ function stateFor(marked: string): EditorState {
   return EditorState.create({
     doc,
     selection: { anchor: at[0] ?? doc.length, head: at[1] ?? at[0] ?? doc.length },
-    extensions: [markdown({ extensions: GFM })],
+    extensions: [elementMarkdown],
   });
 }
 
@@ -81,9 +85,8 @@ describe('onFenceContentLine', () => {
     expect(onFenceContentLine(stateFor('een `co|de` span'))).toBe(false);
   });
 
-  // An indented code block wears its indentation as the block marker, and the
-  // node starts after the four spaces - so the caret's column would decide the
-  // answer on one and the same line.
+  // An indented code block wears its indentation as the block marker, so Tab
+  // leaves it alone; to the element's parser it is not even a node.
   it('is false in a four-space indented code block', () => {
     expect(onFenceContentLine(stateFor('tekst\n\n    al|pha'))).toBe(false);
   });
@@ -102,6 +105,24 @@ describe('caretInCode', () => {
 
   it('is false in running text', () => {
     expect(caretInCode(stateFor('gewoon een :smi|'))).toBe(false);
+  });
+
+  // Where marked (and Mattermost) render an indented line as code.
+  it('covers an indented code block the element reads as text', () => {
+    expect(caretInCode(stateFor('    x = :)|'))).toBe(true);
+    expect(caretInCode(stateFor('# Kop\n\n    x = :)|'))).toBe(true);
+    expect(caretInCode(stateFor('tekst\n\n\tx = :)|'))).toBe(true);
+    expect(caretInCode(stateFor('tekst\n\n    een\n    twee :)|'))).toBe(true);
+    expect(caretInCode(stateFor('    een\n\n    twee :)|'))).toBe(true);
+  });
+
+  it('is false on an indented line that continues a paragraph', () => {
+    expect(caretInCode(stateFor('tekst\n    vervolg :)|'))).toBe(false);
+    expect(caretInCode(stateFor('    een\nplain\n    drie :)|'))).toBe(false);
+  });
+
+  it('is false below four columns of indent', () => {
+    expect(caretInCode(stateFor('tekst\n\n   drie spaties :)|'))).toBe(false);
   });
 });
 

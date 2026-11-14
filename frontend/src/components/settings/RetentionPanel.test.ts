@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils';
+import { mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import RetentionPanel from './RetentionPanel.vue';
@@ -13,6 +13,13 @@ const BASE: Settings = {
   retention_completed_cards_days: 90,
 };
 
+/** As nldd-dropdown fires it since 0.21: the select's own change, bubbling. */
+function choose(wrapper: VueWrapper, testId: string, value: string) {
+  const select = wrapper.get(`[data-test="${testId}"] select`).element as HTMLSelectElement;
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
 describe('RetentionPanel', () => {
   it('stuurt de gekozen periode door', async () => {
     const onChange = vi.fn();
@@ -20,11 +27,7 @@ describe('RetentionPanel', () => {
       props: { value: BASE, onChange, onRetry: vi.fn(), pending: false, paused: false, failed: false },
     });
 
-    wrapper
-      .get('[data-test="retention-cards"]')
-      .element.dispatchEvent(
-        new CustomEvent('change', { detail: { value: '180' } }),
-      );
+    choose(wrapper, 'retention-cards', '180');
 
     expect(onChange).toHaveBeenCalledWith({ retention_completed_cards_days: 180 });
   });
@@ -35,11 +38,7 @@ describe('RetentionPanel', () => {
       props: { value: BASE, onChange, onRetry: vi.fn(), pending: false, paused: false, failed: false },
     });
 
-    wrapper
-      .get('[data-test="retention-posts"]')
-      .element.dispatchEvent(
-        new CustomEvent('change', { detail: { value: 'uit' } }),
-      );
+    choose(wrapper, 'retention-posts', 'uit');
 
     expect(onChange).toHaveBeenCalledWith({ retention_finished_posts_days: null });
   });

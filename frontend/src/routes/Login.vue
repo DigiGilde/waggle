@@ -192,6 +192,7 @@ const startDevLogin = async () => {
   gap: var(--primitives-space-8);
   background: var(--color-danger-bg);
   color: var(--semantics-content-critical-color);
+  --context-content-color: var(--semantics-content-critical-color);
   padding: var(--primitives-space-8) var(--primitives-space-12);
   border-radius: var(--primitives-corner-radius-sm);
   text-align: left;

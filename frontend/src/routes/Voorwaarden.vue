@@ -26,7 +26,7 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
         padding-top="8"
         padding-bottom="24"
       >
-        <nldd-title :size="3">
+        <nldd-title size="display-3">
           <h1>Voorwaarden</h1>
         </nldd-title>
         <p>

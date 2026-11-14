@@ -1114,6 +1114,7 @@ const stateTag = computed(() => {
 .rowDate {
   font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);
+  --context-content-color: var(--semantics-content-secondary-color);
   white-space: nowrap;
   flex-shrink: 0;
 }

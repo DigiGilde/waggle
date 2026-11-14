@@ -161,6 +161,7 @@ const primaryLabel = computed(() => {
   gap: var(--primitives-space-8);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
+  --context-content-color: var(--color-primary-fg);
   border: 0;
 }
 
@@ -168,10 +169,10 @@ const primaryLabel = computed(() => {
    This places the visible "Verzend" right edge at the wrapper right edge,
    mirroring "Bijlage" on the left side of the composer. */
 .primary {
-  /* One row height for the whole footer: 32px is NLDD's sm, which every other
-     control here already uses. Without the font the button inherits 18px/27px
-     from the body and renders 43px, which is not on NLDD's scale at all. */
-  min-height: 32px;
+  /* One row height for the whole footer: NLDD's sm, which every other control
+     here already uses. Without the font the button inherits 18px/27px from the
+     body and renders 43px, which is not on NLDD's scale at all. */
+  min-height: var(--semantics-controls-sm-min-size);
   padding: 0 calc(var(--primitives-space-12) + 28px) 0 var(--primitives-space-12);
   font: var(--primitives-font-body-sm-regular-flat);
   border-radius: var(--primitives-corner-radius-sm);

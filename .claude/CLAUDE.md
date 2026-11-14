@@ -170,8 +170,10 @@ against NLDD's `custom-elements.json`; an attribute NLDD reads without
 declaring it goes in its allowlist, with the reason.
 
 Two consequences when writing templates:
-- **Numeric props need a binding.** `nldd-title` takes `size: 1..6`, so write
-  `:size="4"`, not `size="4"` (which passes the string `"4"`).
+- **Numeric props need a binding.** `nldd-title` takes `heading-level: 1..6`, so
+  write `:heading-level="4"`, not `heading-level="4"` (which passes the string
+  `"4"`). Its `size` is a string since 0.22: `size="display-4"`. A title takes
+  its size from its level, so `size` only goes where the look differs from it.
 - **Do not annotate a helper's return as `string`** when it feeds an NLDD prop -
   let TypeScript infer the literal union, or the value stops type-checking.
 
@@ -819,6 +821,11 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   banner frame off `:host` into a shadow wrapper, which broke a compensating rule
   in `RetentionIntroBanner`. None of that is detectable by a name check. Build it,
   serve it, and look at Focus, Instellingen in its error state, and an open menu.
+- **`nldd-icon` takes `--context-content-color`, not the `color` around it**
+  (0.23). A `color` rule on the icon itself still wins, but one on an ancestor no
+  longer reaches it, silently: the icon turns the page's content colour. Where
+  our CSS colours a button or row that holds an icon, set
+  `--context-content-color` to the same value beside the `color`, as NLDD does.
 
 - **CSS modules spec order**: an `@media` rule *before* a generic `.foo` rule in
   the same stylesheet loses on source order at equal specificity. Fix: higher

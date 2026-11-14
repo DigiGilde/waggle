@@ -585,6 +585,7 @@ function afterLoad(
   padding: var(--primitives-space-4) var(--primitives-space-8);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-links-color);
+  --context-content-color: var(--semantics-links-color);
   cursor: pointer;
 }
 .collapseBtn:hover {
@@ -607,6 +608,7 @@ function afterLoad(
   padding: var(--primitives-space-8);
   border-radius: var(--primitives-corner-radius-xs);
   color: var(--semantics-links-color);
+  --context-content-color: var(--semantics-links-color);
   cursor: pointer;
 }
 .moreBtn:hover {
@@ -614,6 +616,7 @@ function afterLoad(
 }
 .moreBtn[aria-busy='true'] {
   color: var(--semantics-content-secondary-color);
+  --context-content-color: var(--semantics-content-secondary-color);
   cursor: default;
 }
 

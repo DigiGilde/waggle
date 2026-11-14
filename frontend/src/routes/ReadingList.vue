@@ -46,7 +46,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
       <TopNav :show-search="true" />
     </template>
     <nldd-title
-      :size="3"
+      size="display-3"
       class="page-column"
     >
       <h1>Leeslijst</h1>

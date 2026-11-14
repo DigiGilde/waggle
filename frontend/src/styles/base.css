@@ -76,7 +76,7 @@ nldd-avatar {
    the footer wraps before that set does. */
 .composer-toolbar-slot {
   container: composer / inline-size;
-  flex: 1 1 140px;
+  flex: 1 1 145px;
   min-width: 0;
 }
 

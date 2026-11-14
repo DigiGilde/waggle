@@ -34,7 +34,7 @@ async function handleAccept() {
     </nldd-skip-link>
     <nldd-simple-section width="820px">
       <nldd-title
-        :size="3"
+        size="display-3"
         :class="$style.welkomTitle"
       >
         <h1>Welkom bij Waggle</h1>
@@ -50,7 +50,7 @@ async function handleAccept() {
           gap="16"
           padding="24"
         >
-          <nldd-title :size="4">
+          <nldd-title size="display-4">
             <h2>Eerst even aandacht voor de risico's</h2>
           </nldd-title>
           <TermsText />

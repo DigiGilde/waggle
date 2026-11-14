@@ -207,7 +207,7 @@ describe('NogTeDoen tour state-machine', () => {
     expect(dismiss).not.toHaveBeenCalled();
   });
 
-  // A hint outside a running tour still emits nldd-close; acting on it would
+  // A hint outside a running tour still emits close; acting on it would
   // eventually reach step 4 and open the demo card over the user's own work.
   it('ignores a close when no tour is running', async () => {
     vi.mocked(hintComposable.useHint).mockReturnValue({

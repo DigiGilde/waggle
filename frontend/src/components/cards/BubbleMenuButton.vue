@@ -170,6 +170,7 @@ defineExpose({ open });
 .fullBtnActive {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
+  --context-content-color: var(--color-primary-fg);
   border-color: var(--semantics-links-color);
 }
 .fullBtnActive:hover:not(:disabled) { background: var(--semantics-links-color); }
@@ -186,11 +187,13 @@ defineExpose({ open });
   /* Same tokens nldd-icon-button appearance="neutral-transparent" uses, so this
      hand-rolled sibling keeps matching the swapped buttons beside it. */
   color: var(--semantics-buttons-neutral-transparent-content-color);
+  --context-content-color: var(--semantics-buttons-neutral-transparent-content-color);
   border-radius: var(--semantics-controls-xs-corner-radius);
 }
 .iconBtn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-buttons-neutral-transparent-is-hovered-content-color);
+  --context-content-color: var(--semantics-buttons-neutral-transparent-is-hovered-content-color);
 }
 .iconBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 

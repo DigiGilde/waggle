@@ -392,8 +392,8 @@ function cardActionHint(att: CardAttachment): string {
   align-items: center;
   gap: var(--primitives-space-8);
   width: 100%;
-  /* room for the corner download button */
-  padding: var(--primitives-space-8) 40px var(--primitives-space-8) var(--primitives-space-8);
+  /* room for the corner download button: its size plus its inset */
+  padding: var(--primitives-space-8) calc(var(--semantics-controls-sm-min-size) + var(--primitives-space-8)) var(--primitives-space-8) var(--primitives-space-8);
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -417,9 +417,13 @@ function cardActionHint(att: CardAttachment): string {
   justify-content: center;
   background: var(--semantics-surfaces-base-background-color, white);
   color: var(--semantics-content-secondary-color);
+  --context-content-color: var(--semantics-content-secondary-color);
 }
-.kind_video { color: var(--semantics-links-color); }
-.kind_html { color: var(--semantics-buttons-critical-tinted-content-color, #b3261e); }
+.kind_video { color: var(--semantics-links-color); --context-content-color: var(--semantics-links-color); }
+.kind_html {
+  color: var(--semantics-buttons-critical-tinted-content-color, #b3261e);
+  --context-content-color: var(--semantics-buttons-critical-tinted-content-color, #b3261e);
+}
 
 .fileText {
   display: flex;

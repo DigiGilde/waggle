@@ -44,7 +44,7 @@ function insertOf(candidate: TypeaheadCandidate): string {
   return picks.get(candidate)?.insert ?? '';
 }
 
-/** Call with the candidate of an `nldd-text-editor-typeahead` event. */
+/** Call with the candidate of a `typeahead` event. */
 export function recordTypeaheadChoice(candidate: TypeaheadCandidate): void {
   picks.get(candidate)?.record();
 }

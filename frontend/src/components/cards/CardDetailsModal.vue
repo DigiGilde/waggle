@@ -734,6 +734,7 @@ watch(
   border: 1px solid var(--semantics-dividers-color);
   border-radius: var(--primitives-corner-radius-sm);
   color: var(--semantics-links-color);
+  --context-content-color: var(--semantics-links-color);
   cursor: pointer;
   text-align: left;
 }

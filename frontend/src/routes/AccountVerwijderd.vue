@@ -23,7 +23,7 @@ const startLogin = () => {
         :class="$style.checkmark"
         aria-hidden="true"
       />
-      <nldd-title :size="4">
+      <nldd-title size="display-4">
         <h1>Account verwijderd</h1>
       </nldd-title>
       <p :class="$style.body">

@@ -1,8 +1,9 @@
 /**
  * Keep the browser's spell check off the Mattermost syntax NLDD does not know:
- * `@mentions`, `~channels` and `:shortcodes:`. NLDD itself leaves out code and
- * URLs. A `spellcheck="false"` span inside the contenteditable overrides the
- * `true` on the content itself.
+ * `@mentions`, `~channels`, `:shortcodes:` and an indented code block, which
+ * NLDD reads as text since 0.23. NLDD itself leaves out other code and URLs. A
+ * `spellcheck="false"` span inside the contenteditable overrides the `true` on
+ * the content itself.
  */
 import type { EditorState } from '@codemirror/state';
 import {
@@ -15,6 +16,7 @@ import {
 
 import { SHORTCODE_RE } from '../../../lib/markdown';
 import { MENTION_RE } from '../../../lib/mentions';
+import { indentedCodeLines } from './codeIndent';
 
 // Same lead set as MENTION_RE, so `a~b` and the `~~` of a strikethrough stay text.
 const CHANNEL_RE = /(^|[\s([{<"'])~([a-z0-9_-]+)/gi;
@@ -26,6 +28,7 @@ export function notProseRanges(
   ranges: readonly { from: number; to: number }[],
 ): [number, number][] {
   const out: [number, number][] = [];
+  const code = indentedCodeLines(state.doc);
   for (const { from, to } of ranges) {
     const text = state.sliceDoc(from, to);
     for (const re of [MENTION_RE, CHANNEL_RE]) {
@@ -35,6 +38,11 @@ export function notProseRanges(
     }
     for (const m of text.matchAll(SHORTCODE_RE)) {
       out.push([from + m.index, from + m.index + m[0].length]);
+    }
+    for (const line of code) {
+      const start = Math.max(line.from, from);
+      const end = Math.min(line.to, to);
+      if (start < end) out.push([start, end]);
     }
   }
   return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]);

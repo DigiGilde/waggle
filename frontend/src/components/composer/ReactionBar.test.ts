@@ -360,7 +360,7 @@ describe('ReactionBar', () => {
       wrapper.findAll('nldd-popover li').map((li) => li.text().trim());
     async function choose(wrapper: ReturnType<typeof mountBar>, emoji: string) {
       const item = wrapper.find(`nldd-tab-bar-item[data-emoji="${emoji}"]`).element;
-      wrapper.find('nldd-tab-bar').element.dispatchEvent(new CustomEvent('tabchange', { detail: { item } }));
+      wrapper.find('nldd-tab-bar').element.dispatchEvent(new CustomEvent('tab-change', { detail: { item } }));
       await nextTick();
     }
 

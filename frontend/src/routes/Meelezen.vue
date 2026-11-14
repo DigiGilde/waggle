@@ -17,7 +17,7 @@ const rows = computed(() => splitUnreadByPage(unread.value.rows).meelezen);
       <TopNav :show-search="false" />
     </template>
     <nldd-title
-      :size="3"
+      size="display-3"
       class="page-column"
     >
       <h1>Meelezen</h1>

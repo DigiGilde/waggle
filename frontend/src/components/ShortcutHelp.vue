@@ -67,7 +67,7 @@ function groupDead(group: string[]): boolean {
       >
         <nldd-title
           v-if="g.heading"
-          :size="5"
+          size="display-5"
           :class="$style.heading"
         >
           <h3>{{ g.heading }}</h3>

@@ -142,7 +142,7 @@ function onWindowOpen(e: Event) {
     >
       <nldd-title
         v-if="title"
-        :size="titleSize"
+        :size="`display-${titleSize}`"
         :class="$style.heading"
       >
         <h2 :id="headingId">

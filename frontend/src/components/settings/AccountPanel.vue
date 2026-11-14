@@ -227,7 +227,7 @@ const bannerMessage = computed(() =>
     layout="stack"
     gap="16"
   >
-    <nldd-title :size="5">
+    <nldd-title size="display-5">
       <h3>Mattermost-servers</h3>
     </nldd-title>
     <!-- Not slot="subtitle": nldd-title hard-codes that slot to the secondary
@@ -314,7 +314,7 @@ const bannerMessage = computed(() =>
           <nldd-title
             text="Token vervangen"
             :heading-level="4"
-            :size="6"
+            size="display-6"
           >
             <nldd-button
               slot="end"
@@ -391,7 +391,7 @@ const bannerMessage = computed(() =>
         v-if="hasAccounts"
         text="Mattermost-server toevoegen"
         :heading-level="4"
-        :size="6"
+        size="display-6"
       >
         <nldd-button
           slot="end"
@@ -458,7 +458,7 @@ const bannerMessage = computed(() =>
       accessible-label="Mattermost-koppeling verwijderen?"
       @close="closeDisconnectDialog"
     >
-      <nldd-title :size="5">
+      <nldd-title size="display-5">
         <h2>Mattermost-koppeling verwijderen?</h2>
       </nldd-title>
       <p :class="$style.disconnectText">
@@ -656,6 +656,7 @@ const bannerMessage = computed(() =>
   padding: var(--primitives-space-8) var(--primitives-space-12);
   background: var(--color-warning-bg);
   color: var(--color-warning);
+  --context-content-color: var(--color-warning);
   border-radius: var(--primitives-corner-radius-sm);
 }
 
