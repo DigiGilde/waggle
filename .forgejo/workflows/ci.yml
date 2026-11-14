@@ -12,11 +12,11 @@ concurrency:
 
 env:
   # renovate: datasource=github-releases depName=astral-sh/uv
-  UV_VERSION: 0.13.7
+  UV_VERSION: 0.13.8
   # sha256 of uv-x86_64-unknown-linux-gnu.tar.gz - refresh on bump,
   # or the install step fails closed. The steps fetch it from Astral's mirror
   # first, as setup-uv does: anonymous GitHub downloads fail during outages.
-  UV_SHA256: c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83
+  UV_SHA256: 5acfd9177cfecf0bf87578f059728215ccc884388988f55f7a65041b57387d91
 
 jobs:
   pre-commit:
