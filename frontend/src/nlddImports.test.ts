@@ -6,10 +6,9 @@ import { describe, expect, it } from 'vitest';
 
 /**
  * `main.ts` registers NLDD's custom elements a la carte, one subpath per
- * component, instead of importing the `@nldd/design-system` barrel. The barrel
- * is a single pre-bundled chunk of every component: it cannot be tree-shaken,
- * and a per-component module loaded beside it re-registers the same tag
- * (`NotSupportedError: the name "nldd-icon" has already been used`).
+ * component, instead of importing the `@nldd/design-system` main entry. That
+ * entry imports every component, and each module defines its tag as a side
+ * effect, so nothing in it can be tree-shaken (WDR-0017).
  *
  * The price is that a forgotten subpath is silent - an unregistered custom
  * element renders as an empty inline box, no warning anywhere. This test is the
@@ -130,9 +129,9 @@ describe('NLDD a-la-carte imports', () => {
   });
 
   it('resolves a subpath to every tag its module defines', () => {
-    // There is no ./menu-item: one subpath, four tags, three of them in
-    // re-exported files. If this stops holding, the checks below are measuring
-    // something else.
+    // One subpath, four tags, three of them in re-exported files (they have
+    // subpaths of their own too). If this stops holding, the checks below are
+    // measuring something else.
     expect(tagsFromSubpath('menu')).toEqual([
       'nldd-menu',
       'nldd-menu-divider',
@@ -154,8 +153,8 @@ describe('NLDD a-la-carte imports', () => {
   });
 
   it('never imports the barrel', () => {
-    // An empty subpath is the bare package specifier: every component in one
-    // chunk, and a second definition of every tag a subpath import registers.
+    // An empty subpath is the bare package specifier: every component, none of
+    // which tree-shakes.
     const barrel = filesUnder(SRC, (f) => /\.(ts|vue)$/.test(f)).filter((f) => nlddImportsIn(f).includes(''));
     expect(barrel.map((f) => f.slice(SRC.length + 1))).toEqual([]);
   });

@@ -3,9 +3,9 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 
 // NLDD design-system (npm: @nldd/design-system): register <nldd-*> custom elements + load global styles/fonts/tokens.
-// A la carte, not the `@nldd/design-system` barrel: the barrel is one pre-bundled chunk of every component, and a
-// per-component module loaded next to it re-registers the same tag (`NotSupportedError`). One subpath per used
-// component; a subpath can define several tags (./menu -> nldd-menu, -item, -divider). nlddImports.test.ts guards it.
+// A la carte, not the `@nldd/design-system` main entry: that registers every component, and each module defines its
+// tag on import, so none of it tree-shakes (WDR-0017). One subpath per used component; a subpath can define several
+// tags (./menu -> nldd-menu, -item, -divider). nlddImports.test.ts guards it.
 import '@nldd/design-system/activity-indicator';
 import '@nldd/design-system/avatar';
 import '@nldd/design-system/badge';

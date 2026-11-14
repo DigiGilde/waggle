@@ -269,10 +269,10 @@ the built bundle: Times at 16px, line-height normal).
 Note the preset is `-snug` (1.5), not `-flat` (1.125): flat is NLDD's
 single-line input-field preset, and it was on the whole document until #181.
 
-Inline code is `font-size: 0.85em`, which is NLDD's own value
-(`rich-text.css:424`). Monospace faces carry a larger x-height and a wider
-advance at the same nominal size, so at 1em they read as bigger than the prose
-around them. `em`, not px, so it tracks whatever it sits in.
+Inline code takes NLDD's own size, `--semantics-code-inline-font-size` (0.85em,
+what `rich-text.css` uses too). Monospace faces carry a larger x-height and a
+wider advance at the same nominal size, so at 1em they read as bigger than the
+prose around them. `em`, not px, so it tracks whatever it sits in.
 
 #### The font-family override is a licence control, not a style choice
 
@@ -282,7 +282,7 @@ around them. `em`, not px, so it tracks whatever it sits in.
 --primitives-font-family-sans-serif: system-ui, sans-serif;
 ```
 
-NLDD's own value is `RijksSans, system-ui, sans-serif`. Waggle may not use
+NLDD's own value is `RijksSans, 'NLDD Inter', system-ui, sans-serif`. Waggle may not use
 RijksSans (NOTICES.md in the design system restricts it to Rijksoverheid
 publications and work commissioned by it). Two independent layers keep it out,
 and both are needed:
@@ -294,10 +294,10 @@ and both are needed:
   a build-only hook, and errors if a RijksSans face survives the strip.
 
 Do not "simplify" this by deleting the override: the stack then starts with
-RijksSans again and dev renders in it. Do not switch to
-`@nldd/design-system/styles/system-font` either - that entry point is
-`global.css` minus `rijksoverheid-fonts.css`, and that file carries the
-**JetBrains Mono** faces too, which Waggle deliberately keeps.
+RijksSans again and dev renders in it. Switching to
+`@nldd/design-system/styles/system-font` (an alias of `styles/open-font`) is no
+gain either: it leaves RijksSans out, but bundles Inter, about 276 kB of fonts
+the `system-ui` stack never uses.
 
 Until 0.8.74 this was written as `var(--primitives-font-family-sans-serif-fallback)`.
 0.8.75 removed every `-fallback` token, which silently collapsed the whole chain
@@ -813,7 +813,7 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   the Playwright e2e suite all stayed green. `--shadow-md` and `--color-focus`
   went the same way earlier. `src/styles/nlddTokens.test.ts` now fails on a
   `var()` that has neither a definition nor a fallback, and on a property we
-  set (`--_card-*`, `--_avatar-*`) that NLDD no longer defines - run it before believing
+  set (`--_avatar-*`, `--_box-*`) that NLDD no longer defines - run it before believing
   an NLDD bump is clean, and never conclude a bump is safe from CI alone.
 - **A design-system bump needs eyes, not only gates.** Names surviving does not
   mean values did. 0.8.71 flipped `--components-card-box-shadow` from level-1 to

@@ -1,6 +1,6 @@
 # WDR-0005: NLDD imported per component, not through the barrel
 
-- **Status**: Accepted
+- **Status**: Superseded by [WDR-0017](0017-nldd-imports-stay-per-component.md)
 - **Date**: 2026-08-09
 
 ## Context
