@@ -552,6 +552,81 @@ describe('ComposeOverlay', () => {
     vi.unstubAllGlobals();
   });
 
+  describe('pasting', () => {
+    // A paste the way a browser delivers it: the clipboard is only reachable
+    // through `clipboardData.items`.
+    function paste(el: Element, items: { kind: string; getAsFile: () => File | null }[]): Event {
+      const event = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(event, 'clipboardData', { value: { items } });
+      el.dispatchEvent(event);
+      return event;
+    }
+    const fileItem = (file: File) => ({ kind: 'file', getAsFile: () => file });
+
+    function stubUpload() {
+      // uploadOutgoingFile posts via raw fetch, not the mocked api client.
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ ref: 'r-1', name: 'x', size: 3, mime: 'image/png' }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('adds a pasted screenshot as an attachment, named after the moment it was pasted', async () => {
+      const fetchMock = stubUpload();
+      const wrapper = mountOverlay();
+      await flushPromises();
+
+      // A screenshot arrives from the OS clipboard as a bare image.png.
+      const event = paste(wrapper.get('[data-testid="editor"]').element, [
+        fileItem(new File(['png'], 'image.png', { type: 'image/png' })),
+      ]);
+      await flushPromises();
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/outgoing-files',
+        expect.objectContaining({ method: 'POST' }),
+      );
+      expect(wrapper.text()).toMatch(/Screenshot \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.png/);
+      // The browser must not paste the file as well.
+      expect(event.defaultPrevented).toBe(true);
+    });
+
+    it('leaves a paste without files to the editor', async () => {
+      const fetchMock = stubUpload();
+      const wrapper = mountOverlay();
+      await flushPromises();
+
+      const event = paste(wrapper.get('[data-testid="editor"]').element, [
+        { kind: 'string', getAsFile: () => null },
+      ]);
+      await flushPromises();
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(event.defaultPrevented).toBe(false);
+    });
+
+    it('reports a paste past the cap on the overlay\'s own error line', async () => {
+      const fetchMock = stubUpload();
+      const wrapper = mountOverlay();
+      await flushPromises();
+
+      const eleven = Array.from({ length: 11 }, (_, i) =>
+        fileItem(new File(['x'], `bijlage-${i}.txt`, { type: 'text/plain' })),
+      );
+      paste(wrapper.get('[data-testid="editor"]').element, eleven);
+      await flushPromises();
+
+      expect(fetchMock).toHaveBeenCalledTimes(10);
+      expect(wrapper.get('[role="alert"]').text()).toBe(
+        'Maximaal 10 bijlagen per bericht. Extra bestanden niet toegevoegd.',
+      );
+    });
+  });
+
   it('shows the dropzone overlay only while a file is dragged over', async () => {
     const wrapper = mountOverlay();
     await flushPromises();

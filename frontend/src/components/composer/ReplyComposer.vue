@@ -14,6 +14,7 @@ import { computed, ref, watch } from 'vue';
 import type { OutgoingDestination } from '../../types/api';
 import { cancelDelayedDiscard, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
 import { cancelDelayedSend, scheduleDelayedSend } from '../../lib/delayedSend';
+import { takePastedFiles } from '../../lib/pastedFiles';
 import { attemptKeyFor, clearAttemptKey, isDraftDiscarding } from '../../lib/pendingDrafts';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
@@ -302,29 +303,7 @@ function onPickedFiles(e: Event): void {
 }
 
 function onPaste(e: ClipboardEvent): void {
-  const items = Array.from(e.clipboardData?.items ?? []);
-  const pasted: File[] = [];
-  for (const item of items) {
-    if (item.kind === 'file') {
-      const f = item.getAsFile();
-      if (f) {
-        if (!f.name || f.name === 'image.png' || f.name === 'unknown') {
-          const ts = new Date()
-            .toISOString()
-            .slice(0, 19)
-            .replace('T', ' ')
-            .replace(/:/g, '-');
-          pasted.push(new File([f], `Screenshot ${ts}.png`, { type: f.type || 'image/png' }));
-        } else {
-          pasted.push(f);
-        }
-      }
-    }
-  }
-  if (pasted.length > 0) {
-    e.preventDefault();
-    addFilesUpToCap(pasted);
-  }
+  takePastedFiles(e, addFilesUpToCap);
 }
 
 // Drag-and-drop via the shared composable (one implementation for both

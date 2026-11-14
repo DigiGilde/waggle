@@ -31,6 +31,7 @@ import type { PutNewMessageDraftArgs } from '../../api/outgoingPosts';
 import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { scheduleDelayedSend } from '../../lib/delayedSend';
+import { takePastedFiles } from '../../lib/pastedFiles';
 import {
   adoptAttemptKey,
   attemptKeyFor,
@@ -498,6 +499,10 @@ function onFileInput(e: Event) {
   input.value = '';
 }
 
+function onPaste(e: ClipboardEvent): void {
+  takePastedFiles(e, (incoming) => addFilesUpToCap(incoming, (m) => (errorMsg.value = m)));
+}
+
 // Undo or failure: the concept stays behind under Concepten and is editable again.
 function releaseAttempt(ctx: AttemptCtx): void {
   ctx.state = 'kept';
@@ -657,6 +662,7 @@ function onModalOpen(): void {
       :class="$style.fields"
       data-testid="compose-fields"
       v-on="dropzoneEvents"
+      @paste="onPaste"
     >
       <AttachmentDropOverlay v-if="isDraggingFile" />
       <p

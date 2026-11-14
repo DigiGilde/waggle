@@ -404,6 +404,35 @@ describe('ReplyComposer', () => {
     expect(tooltip!.find('button').attributes('aria-label')).toBe('Bestemming en planning');
   });
 
+  it('adds a pasted screenshot as an attachment, named after the moment it was pasted', async () => {
+    const uploaded: File[] = [];
+    uploadImpl = async (f) => {
+      uploaded.push(f);
+      return { ref: 'r-1', name: f.name, size: f.size, mime: f.type };
+    };
+    const { plugins } = createWrapper();
+    const wrapper = mount(ReplyComposer, {
+      props: { target: cardTarget('c-1') },
+      global: { plugins },
+    });
+
+    // A screenshot arrives from the OS clipboard as a bare image.png.
+    const shot = new File(['png'], 'image.png', { type: 'image/png' });
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', {
+      value: { items: [{ kind: 'file', getAsFile: () => shot }] },
+    });
+    wrapper.get('[data-testid="mock-editor"]').element.dispatchEvent(event);
+    await flushPromises();
+
+    expect(uploaded).toHaveLength(1);
+    expect(uploaded[0].name).toMatch(/^Screenshot \d{4}-\d{2}-\d{2} \d{2}-\d{2}-\d{2}\.png$/);
+    expect(uploaded[0].type).toBe('image/png');
+    expect(wrapper.text()).toContain(uploaded[0].name);
+    // The browser must not paste the file as well.
+    expect(event.defaultPrevented).toBe(true);
+  });
+
   it('clicking nieuw antwoord resets the composer', async () => {
     const { plugins } = createWrapper();
     const wrapper = mount(ReplyComposer, {
