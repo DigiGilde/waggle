@@ -114,21 +114,18 @@ export class WaggleTextEditor extends NLDDTextEditor {
   }
 
   /**
-   * Mod-] / Mod-[ never reach CodeMirror's generic `indentMore`/`indentLess`.
+   * Mod-] / Mod-[ indent a line of fenced code, as Tab does there, and do
+   * nothing anywhere else.
    *
-   * NLDD spreads `defaultKeymap`, which puts two spaces on whatever line the
-   * caret is on - including the ``` line itself, where four spaces stop it
-   * being a fence. Measured through `renderSafeMarkdown`, two presses on an
-   * ordinary sentence give `    zin`, which comes out as `<code>zin</code>`:
-   * the message would arrive at Mattermost as code.
-   *
-   * They are not repurposed as the nesting shortcut either, because on macOS
-   * the browser owns them for history navigation and takes them before the page
-   * does (reported from a real browser; Playwright cannot show this, since it
+   * NLDD binds them to its list nesting, which goes by the text alone: in a
+   * fence it would nest a line of code that starts with `- ` and indent no
+   * other. Off a fence they do not nest either, because on macOS the browser
+   * owns them for history navigation and takes them before the page does
+   * (reported from a real browser; Playwright cannot show this, since it
    * injects keys past the browser's own shortcut handling). Nesting is on Tab
    * and on the toolbar.
    *
-   * `Prec.highest` because NLDD's copy sits in a plain-precedence keymap and
+   * `Prec.highest` because NLDD's binding sits in a plain-precedence keymap and
    * this is appended after it, where equal precedence loses on source order.
    */
   private indentKeymap(): Extension {

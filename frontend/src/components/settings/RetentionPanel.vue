@@ -37,8 +37,7 @@ const OPTIONS: Array<{ label: string; value: string }> = [
 ];
 
 function readEventValue(e: Event): string {
-  const ce = e as CustomEvent<{ value: string }>;
-  return ce.detail?.value ?? (e.target as HTMLSelectElement | null)?.value ?? '';
+  return (e.target as HTMLSelectElement | null)?.value ?? '';
 }
 
 function toDays(raw: string): RetentionDays | null {
@@ -73,13 +72,7 @@ function saveCards(e: Event) {
       <nldd-form-field
         label="Verstuurde, geannuleerde en mislukte berichten uit je uitgaande post"
       >
-        <!--
-          :key forces a remount when the value changes from outside this
-          dropdown. Without it, NLDD's internal shadow-DOM state stays on the
-          old value.
-        -->
         <nldd-dropdown
-          :key="`posts-${selectValue(value.retention_finished_posts_days)}`"
           data-test="retention-posts"
           @change="savePosts"
         >
@@ -101,7 +94,6 @@ function saveCards(e: Event) {
         label="Voltooide en gelezen kaarten, behalve die met een notitie"
       >
         <nldd-dropdown
-          :key="`cards-${selectValue(value.retention_completed_cards_days)}`"
           data-test="retention-cards"
           @change="saveCards"
         >

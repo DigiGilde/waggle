@@ -456,12 +456,6 @@ function onCardClick(e: MouseEvent) {
   align-items: center;
 }
 
-/* :host is inline-block, so it builds a line box around the 32px control and the
-   button renders 1px taller than it is. Same reason as in CardRow. */
-.actions > nldd-icon-button {
-  display: flex;
-}
-
 .actionsStacked {
   flex-direction: column;
   align-items: stretch;

@@ -53,11 +53,11 @@
   color: var(--semantics-content-secondary-color);
 }
 
-/* 0.85em is NLDD's own value for inline code: a monospace face reads larger
-   than the prose around it at the same nominal size. */
+/* NLDD's inline-code size: a monospace face reads larger than the prose
+   around it at the same nominal size. */
 .wg-prose code {
   font-family: var(--font-mono);
-  font-size: 0.85em;
+  font-size: var(--semantics-code-inline-font-size);
   background: var(--semantics-buttons-neutral-tinted-background-color);
   padding: 1px 4px;
   border-radius: var(--primitives-corner-radius-xs);

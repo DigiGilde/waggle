@@ -183,7 +183,6 @@ function saveSpellcheckEnabled(e: Event) {
     <!-- No label on the form-field: nldd-checkbox-field renders its own. -->
     <nldd-form-field>
       <nldd-checkbox-field
-        :key="`shortcuts-${value.shortcuts_enabled}`"
         label="Sneltoetsen met lettertoetsen"
         :checked="value.shortcuts_enabled || undefined"
         @change="saveShortcutsEnabled"
@@ -197,7 +196,6 @@ function saveSpellcheckEnabled(e: Event) {
 
     <nldd-form-field>
       <nldd-checkbox-field
-        :key="`team-groups-${value.group_unread_by_team}`"
         label="Groepeer Postvak en Meelezen per team"
         :checked="value.group_unread_by_team || undefined"
         @change="saveGroupUnreadByTeam"
@@ -211,7 +209,6 @@ function saveSpellcheckEnabled(e: Event) {
 
     <nldd-form-field>
       <nldd-checkbox-field
-        :key="`spellcheck-${value.spellcheck_enabled}`"
         label="Spellingscontrole bij typen"
         :checked="value.spellcheck_enabled || undefined"
         @change="saveSpellcheckEnabled"

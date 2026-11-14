@@ -432,7 +432,7 @@ onBeforeUnmount(() => {
             </div>
             <div :class="$style.field">
               <span :class="$style.fieldLabel">Datum</span>
-              <!-- size=md for the 44px control height (sm is 32px, below the
+              <!-- size=md for the 44px control height (sm is 34px, below the
                    target-size guidance). Its font comes from
                    --semantics-input-fields-md-text-font, which .field overrides
                    to keep the whole popover on NLDD's 16px tier. -->

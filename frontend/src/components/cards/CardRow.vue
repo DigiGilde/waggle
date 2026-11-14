@@ -934,13 +934,7 @@ const stateTag = computed(() => {
 }
 
 /* neutral-transparent hard-codes a transparent hover background, so the plate is
-   painted on the host instead. display:flex first: the host is inline-block, so
-   it builds a 27px line box around a 24px control and the plate would overhang. */
-.cardActions > nldd-icon-button,
-.rowActions > nldd-icon-button {
-  display: flex;
-}
-
+   painted on the host instead. */
 .cardActions > nldd-icon-button:hover,
 .rowActions > nldd-icon-button:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);

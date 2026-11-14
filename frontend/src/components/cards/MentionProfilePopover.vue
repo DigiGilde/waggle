@@ -162,12 +162,12 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* The 32px hit area reaches into the padding, so the 20px icon sits on the
+/* The sm hit area reaches into the padding, so the 20px icon sits on the
  * content edge, level with the avatar. */
 .close {
   flex: none;
-  margin-block-start: calc(-1 * var(--primitives-space-6));
-  margin-inline: auto calc(-1 * var(--primitives-space-6));
+  margin-block-start: calc((var(--semantics-controls-sm-min-size) - 20px) / -2);
+  margin-inline: auto calc((var(--semantics-controls-sm-min-size) - 20px) / -2);
 }
 
 .name {

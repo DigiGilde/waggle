@@ -193,12 +193,6 @@ const editing = ref<ScheduledPost | null>(null);
   gap: var(--primitives-space-4);
 }
 
-/* :host is inline-block, so it builds a line box around the 32px control and the
-   button renders 1px taller than it is. Same reason as in CardRow. */
-.actions > nldd-icon-button {
-  display: flex;
-}
-
 /* A document rule cannot reach the shadow root, so the red-on-hover comes from
    the component's own token. Resting stays neutral, as it is today. */
 .danger:hover {

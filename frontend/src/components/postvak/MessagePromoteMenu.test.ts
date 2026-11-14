@@ -2,13 +2,13 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { ref } from 'vue';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { promote } = vi.hoisted(() => ({ promote: vi.fn() }));
+const { promote, settings } = vi.hoisted(() => ({ promote: vi.fn(), settings: { desktopApp: false } }));
 
 vi.mock('../../api/promote', () => ({ usePromotePost: () => ({ mutateAsync: promote }) }));
 vi.mock('../notifications', () => ({ notificationBus: { add: vi.fn() } }));
 // The "Openen in Mattermost" item reads the desktop-app preference.
 vi.mock('../../api/hooks', () => ({
-  useSettings: () => ({ data: ref({ open_links_in_desktop_app: false }) }),
+  useSettings: () => ({ data: ref({ open_links_in_desktop_app: settings.desktopApp }) }),
 }));
 
 import { notificationBus } from '../notifications';
@@ -45,6 +45,7 @@ function firstPresetButton(): HTMLElement | undefined {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  settings.desktopApp = false;
   promote.mockResolvedValue({ created: true, card: { id: 'card-1' } });
 });
 
@@ -68,25 +69,18 @@ describe('MessagePromoteMenu', () => {
     w.unmount();
   });
 
-  // The item's own link has no target, so a plain click would leave Waggle.
-  it('opens Mattermost in a new tab without an opener, and leaves a modified click alone', () => {
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const w = mount(MessagePromoteMenu, { props });
-    const item = w.find('[data-testid="message-open-mm"]').element;
+  // The desktop app opens in place, as openMmLink does for the `m` shortcut.
+  it('opens a web link in a new tab and the desktop app in place', () => {
+    const web = mount(MessagePromoteMenu, { props });
+    expect(web.get('[data-testid="message-open-mm"]').attributes('target')).toBe('_blank');
+    web.unmount();
 
-    const plain = new MouseEvent('click', { bubbles: true, cancelable: true });
-    item.dispatchEvent(plain);
-    expect(plain.defaultPrevented).toBe(true);
-    expect(open).toHaveBeenCalledWith('https://mm.example.org/rijk/pl/p1', '_blank', 'noopener,noreferrer');
-
-    open.mockClear();
-    const withCtrl = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
-    item.dispatchEvent(withCtrl);
-    expect(withCtrl.defaultPrevented).toBe(false);
-    expect(open).not.toHaveBeenCalled();
-
-    open.mockRestore();
-    w.unmount();
+    settings.desktopApp = true;
+    const app = mount(MessagePromoteMenu, { props });
+    const item = app.get('[data-testid="message-open-mm"]');
+    expect(item.attributes('href')).toBe('mattermost://mm.example.org/rijk/pl/p1');
+    expect(item.attributes('target')).toBeUndefined();
+    app.unmount();
   });
 
   it('sends a stage with the task list and none with the reading list', async () => {

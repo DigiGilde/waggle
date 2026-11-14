@@ -40,6 +40,7 @@ function showImage(emoji: string): boolean {
   return emojiFromName(emoji) === `:${emoji}:` && !!props.accountId && !emojiErrors.has(emoji);
 }
 const tabId = (emoji: string) => `${props.id}-tab-${emoji}`;
+const panelId = () => `${props.id}-panel`;
 
 function onTabChange(event: Event) {
   const emoji = (event as CustomEvent<{ item: HTMLElement }>).detail?.item?.dataset.emoji;
@@ -48,6 +49,7 @@ function onTabChange(event: Event) {
 
 // NLDD moves focus into every popover it opens. The list a hover or a focus
 // shows is a tooltip: focus stays on the badge, or in the field being typed in.
+// The release after 0.23 opens one on interest without focus (design-system#368).
 let focusBefore: HTMLElement | null = null;
 function deepActiveElement(): HTMLElement | null {
   let el = document.activeElement as HTMLElement | null;
@@ -105,6 +107,7 @@ watch(() => props.anchor, (anchor) => {
           v-for="g in tabs.groups"
           :id="tabId(g.emoji)"
           :key="showImage(g.emoji) ? `${g.emoji}-image` : g.emoji"
+          :controls="panelId()"
           :data-emoji="g.emoji"
           :variant="showImage(g.emoji) ? 'icon-and-text' : undefined"
           :text="`${showImage(g.emoji) ? g.emoji : emojiFromName(g.emoji)} ${g.count}`"
@@ -125,9 +128,8 @@ watch(() => props.anchor, (anchor) => {
         </nldd-tab-bar-item>
       </nldd-tab-bar>
     </div>
-    <!-- The tab's button lives in the item's shadow root, so no aria-controls
-         can reach this panel; the panel points back at the item instead. -->
     <div
+      :id="tabs ? panelId() : undefined"
       :role="tabs ? 'tabpanel' : undefined"
       :aria-labelledby="tabs ? tabId(tabs.selected) : undefined"
     >

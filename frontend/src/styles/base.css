@@ -174,19 +174,6 @@ input:focus, textarea:focus, select:focus {
   }
 }
 
-/* nldd-menu opens via the Popover API; Floating-UI computes its final
- * position after the toggle event fires. With keyboard activation
- * (Enter on the trigger) there's a one-frame flash at (0,0) before the
- * style.left / style.top are set. A short opacity fade-in masks this gap
- * without delaying perceived responsiveness. */
-nldd-menu:popover-open {
-  animation: waggle-nldd-menu-fade 80ms ease-out;
-}
-@keyframes waggle-nldd-menu-fade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
 /* Utility classes - use these instead of an inline style="..." attribute, so we
  * can run under CSP `style-src 'self'` without 'unsafe-inline'.
  *
@@ -194,17 +181,6 @@ nldd-menu:popover-open {
  * `.icon-12` is for non-NLDD elements: NLDD's own icon scale is
  * spacer-aligned and deliberately starts at 16px, so 12px cannot go through
  * `nldd-icon size=`. */
-
-/* An nldd-container lays its children out with `gap`. A UA margin does not know
- * that and simply adds to it, so a <p> or <ul> in a container spaces wider than
- * the container declares. NLDD's own reset would have handled this, but it is
- * scoped to `html:has(nldd-shell)` and we do not use that shell.
- *
- * Specificity is deliberate: this is (0,0,1), so any class - `.visually-hidden`
- * and its -1px clip margins in particular - still wins. */
-nldd-container > * {
-  margin: 0;
-}
 
 /* The item count after a section heading. NLDD has no counter component:
    nldd-badge fills a category colour and nldd-tag tints one, while this sits on

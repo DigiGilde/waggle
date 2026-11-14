@@ -713,17 +713,19 @@ test('m opens the focused message in Mattermost, not the row\'s first one', asyn
       .toBe(`https://mm.example.com/rijk/pl/${postId}`);
   }
 
-  // The menu item opens a new tab too: its own link has no target, and a plain
-  // click on it used to take Waggle's tab to Mattermost.
+  // The menu item opens a new tab too, through its own target, and Waggle's tab
+  // stays where it is.
   const here = page.url();
+  await page.context().route('https://mm.example.com/**', (route) => route.fulfill({ body: '' }));
   await page
     .locator('li[data-post-id="p2"]')
     .getByRole('button', { name: /^Meer acties voor het bericht/ })
     .press('Enter');
-  await page.getByRole('menuitem', { name: 'Openen in Mattermost' }).click();
-  await expect
-    .poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened.at(-1)))
-    .toBe('https://mm.example.com/rijk/pl/p2');
+  const [tab] = await Promise.all([
+    page.context().waitForEvent('page'),
+    page.getByRole('menuitem', { name: 'Openen in Mattermost' }).click(),
+  ]);
+  await expect(tab).toHaveURL('https://mm.example.com/rijk/pl/p2');
   expect(page.url()).toBe(here);
 });
 

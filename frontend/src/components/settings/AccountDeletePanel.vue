@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 
 import { ApiError } from '../../api/client';
 import { useDeleteMe, useMe } from '../../api/hooks';
@@ -84,24 +84,11 @@ async function onConfirm() {
   }
 }
 
-// Move keyboard-focus to the first checkbox so the user lands inside the
-// destructive flow (WCAG 2.4.3) rather than on the dialog's close button,
-// which is what showModal() would pick.
-watch(showModal, async (open) => {
-  if (!open) return;
-  await nextTick();
-  // Two shadow roots deep: nldd-checkbox-field wraps nldd-checkbox, and only
-  // that inner element owns the native input. Neither exposes focus() or
-  // delegatesFocus, and each schedules its first update on its own microtask,
-  // so both updateComplete awaits are needed before the roots exist. Those
-  // awaits also put this after Modal's own show().
-  type LitHost = HTMLElement & { updateComplete?: Promise<unknown> };
-  const host = firstCheckboxRef.value as LitHost | null;
-  if (host?.updateComplete) await host.updateComplete;
-  const inner = host?.shadowRoot?.querySelector('nldd-checkbox') as LitHost | null;
-  if (inner?.updateComplete) await inner.updateComplete;
-  inner?.shadowRoot?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.focus();
-});
+// Land inside the destructive flow (WCAG 2.4.3) rather than on the dialog's
+// close button, which is what showModal() picks. Modal's `open` comes after it.
+function focusFirstCheckbox(): void {
+  firstCheckboxRef.value?.focus();
+}
 </script>
 
 <template>
@@ -124,6 +111,7 @@ watch(showModal, async (open) => {
       v-if="showModal"
       title="Weet je het zeker?"
       accessible-label="Account verwijderen bevestigen"
+      @open="focusFirstCheckbox"
       @close="closeModal"
     >
       <nldd-container

@@ -75,6 +75,7 @@ const idPrefix = useId();
 function tabDomId(accountId: string | null): string {
   return `${idPrefix}-tab-${accountId ?? 'all'}`;
 }
+const panelDomId = `${idPrefix}-panel`;
 
 interface RowBlock {
   key: string;
@@ -272,6 +273,7 @@ watch(
           v-for="tab in tabs"
           :id="tabDomId(tab.accountId)"
           :key="tab.accountId ?? ''"
+          :controls="panelDomId"
           :data-account-id="tab.accountId ?? ''"
           :text="tab.text"
           :current="activeTab === tab.accountId || undefined"
@@ -285,9 +287,8 @@ watch(
         :text="`Kon geen verbinding maken met ${unread.accountErrors.map((e) => e.label).join(', ')}. De andere account(s) worden wel getoond.`"
       />
 
-      <!-- The tab's button lives in the item's shadow root, so no aria-controls
-           can reach this panel; the panel points back at the item instead. -->
       <div
+        :id="showTabs ? panelDomId : undefined"
         :role="showTabs ? 'tabpanel' : undefined"
         :aria-labelledby="showTabs ? tabDomId(activeTab) : undefined"
       >

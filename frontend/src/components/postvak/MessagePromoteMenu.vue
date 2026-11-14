@@ -21,7 +21,7 @@ import { computed, ref } from 'vue';
 
 import { usePromotePost, type PromoteDestination } from '../../api/promote';
 import { useSettings } from '../../api/hooks';
-import { mmSchemeFor, openMmLink, toMmUrl } from '../../lib/mmLinks';
+import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { menuItemValue } from '../../lib/nlddMenu';
 import { bubblePresets, formatScheduleLabel } from '../../lib/scheduledTime';
@@ -100,14 +100,6 @@ function closeBubblePicker(): void {
   showBubblePicker.value = false;
 }
 
-// nldd-menu-item renders its link without a target, so a plain click would
-// leave Waggle. A modified click is the browser's: a new tab or window anyway.
-function openInMattermost(e: MouseEvent): void {
-  if (!openUrl.value || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  e.preventDefault();
-  openMmLink(openUrl.value);
-}
-
 function onSelect(e: Event): void {
   const value = menuItemValue(e);
   if (!value) return;
@@ -149,11 +141,11 @@ function onSelect(e: Event): void {
     <nldd-menu-item
       v-if="openUrl"
       :href="openUrl"
+      :target="openUrl.startsWith('mattermost:') ? undefined : '_blank'"
       text="Openen in Mattermost"
       icon="square-arrow-right-top"
       data-mm-open
       data-testid="message-open-mm"
-      @click="openInMattermost"
     />
   </nldd-menu>
   <TimePresetPicker

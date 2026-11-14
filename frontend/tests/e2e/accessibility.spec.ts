@@ -108,13 +108,9 @@ async function axeViolations(page: Page): Promise<string[]> {
     // document.body, one per instance, outside every landmark. That is a
     // description belonging to a control inside the page, not content of its own,
     // so excluding it keeps this rule about what the rule is for.
-    // nldd-radio-button-field (0.8.90) puts role="radio" on the host and a
-    // native input in its shadow root, which is nested-interactive by the
-    // book. It is the design system's own markup on every settings radio, so
-    // excluding the element keeps the rule in force everywhere else.
     const result = await runner.run({
       include: ['html'],
-      exclude: ['[id^="nldd-tooltip-"]', 'nldd-radio-button-field'],
+      exclude: ['[id^="nldd-tooltip-"]'],
     }, {
       resultTypes: ['violations'],
       rules: { 'label-content-name-mismatch': { enabled: true } },

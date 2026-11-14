@@ -289,9 +289,10 @@ test('a long draft never pushes the toolbar out of the dialog', async ({ page })
 });
 
 /**
- * NLDD spreads CodeMirror's defaultKeymap, where Cmd/Ctrl+] is the generic
- * indentMore: two presses on a sentence give four leading spaces, which
- * Mattermost renders as code. Outside a fence the keys must change nothing.
+ * Under the composer's and NLDD's own bindings, CodeMirror's defaultKeymap
+ * still has Cmd/Ctrl+] as indentMore: two presses on a sentence would give
+ * four leading spaces, which Mattermost renders as code. On a plain line the
+ * keys must change nothing.
  */
 test('the browser-owned indent keys cannot corrupt the markdown', async ({ page }) => {
   await login(page);

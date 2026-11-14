@@ -76,7 +76,8 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
       :class="$style.meta"
     >Laatste antwoord {{ lastReply }}</span>
     <!-- A plain toggle in the same type as the rest of the line: the NLDD
-         toggle button brings a size and a filled state of its own. -->
+         toggle button brings a size and a filled state of its own
+         (design-system#363). -->
     <button
       type="button"
       :class="$style.action"

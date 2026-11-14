@@ -121,9 +121,9 @@ function onKeydown(e: KeyboardEvent): void {
    padding declared here used to be dropped on the floor.
 
    The height token is the one `nldd-button size="sm"` uses, so the two match by
-   construction. `height`, not `min-height`, and no block padding: the border
-   token is 2px, so line-height plus the sm block padding plus the border comes
-   to 34 and would push past the 32px floor. */
+   construction. `height`, not `min-height`, and no block padding: otherwise
+   line-height plus the sm block padding plus the 2px border would set the
+   height instead of the token. */
 .bar .input {
   flex: 1;
   min-width: 0;
