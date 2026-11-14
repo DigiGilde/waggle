@@ -47,11 +47,17 @@
       "groupSlug": "npm"
     },
     {
-      "description": "The default rangeStrategy=replace only rewrites a constraint when the new version falls OUTSIDE it, and a >= floor keeps satisfying newer releases, so routine updates (in-range security patches included) would be silently skipped. bump rewrites the floor so this grouped PR fires. Floors, not pins: an == pin can leave uv lock unable to resolve.",
+      "description": "The default rangeStrategy=replace only rewrites a constraint when the new version falls OUTSIDE it, and a >= floor keeps satisfying newer releases, so routine updates (in-range security patches included) would be silently skipped. bump rewrites the floor so this grouped PR fires. The rule below pins the dependency lists, which leaves requires-python as the floor this applies to.",
       "matchManagers": ["pep621"],
       "rangeStrategy": "bump",
       "groupName": "Python dependencies",
       "groupSlug": "python"
+    },
+    {
+      "description": "Python dependencies are pinned exactly, like the npm ones. Renovate hands uv a direct dependency by name only (`uv lock --upgrade-package <name>`), so under a >= floor uv locks the newest release: past the version this PR names and inside minimumReleaseAge, which Renovate reports as an artifact error. A security fix still locks at once, since vulnerabilityAlerts skips minimumReleaseAge and uv itself does not wait. The grouped PR can fail to lock while one package needs a release of another that is still waiting; that clears once the release is old enough.",
+      "matchManagers": ["pep621"],
+      "matchDepTypes": ["project.dependencies", "dependency-groups"],
+      "rangeStrategy": "pin"
     },
     {
       "matchDepTypes": ["devDependencies"],
