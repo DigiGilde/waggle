@@ -1366,6 +1366,52 @@ test('a long code block, URL or table stays inside its message on a phone', asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test('a table is framed, hugs a narrow body and scrolls a wide one inside its message', async ({ page }) => {
+  await stubAccounts(page);
+  await stubUnread(page, [row({ unread_count: 1 })]);
+  const tables =
+    '| kolom | waarde |\n|---|---|\n| a | b |\n\n' +
+    '| Naam | Link | Status | Eigenaar | Opmerking |\n|---|---|---|---|---|\n' +
+    '| Release | https://example.org/een/hele/lange/url/in/een/tabelcel/die/niet/breekt | Open | Sam | Wacht op review |';
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 1,
+        unread_post_ids: ['p1'],
+        messages: [message('p1', 5, { message: tables })],
+        current_user: currentUser(),
+      },
+    }),
+  );
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  const item = page.locator('li[data-post-id="p1"]');
+  await expect(item.locator('table')).toHaveCount(2);
+
+  // Desktop and phone: display: table on a wide container would overflow.
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [narrow, wide] = await item.locator('table').evaluateAll((els) =>
+      els.map((t) => {
+        const prose = t.closest('.wg-prose')!.getBoundingClientRect();
+        const box = t.getBoundingClientRect();
+        return {
+          border: getComputedStyle(t).borderTopStyle,
+          th: getComputedStyle(t.querySelector('th')!).fontWeight,
+          hugs: box.width < prose.width,
+          inside: box.right <= prose.right + 0.5,
+          scrolls: t.scrollWidth > t.clientWidth,
+        };
+      }),
+    );
+    expect(narrow).toMatchObject({ border: 'solid', th: '600', hugs: true, inside: true });
+    expect(wide).toMatchObject({ border: 'solid', inside: true, scrolls: true });
+  }
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 

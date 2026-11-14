@@ -132,6 +132,58 @@
   overflow-x: auto;
 }
 
+/* Tables follow nldd-rich-text's, at the message's own font size; the one-line
+   previews keep them unframed. Two NLDD rules left out: display: table on a
+   wide container (a table cannot scroll, so a wide one overflows its message)
+   and the 160px column minimum (a two-column table then scrolls in the 288px
+   a message gets on a phone). */
+.wg-prose:not(.wg-prose-inline) table {
+  /* Shrinks to a narrow table but caps at the container, scrolling past it. */
+  width: max-content;
+  margin: 0 0 var(--wg-prose-gap);
+  border-collapse: separate;
+  border-spacing: 0;
+  border: var(--semantics-tables-border-width) solid var(--semantics-tables-border-color);
+  border-radius: var(--semantics-tables-corner-radius);
+  background-color: var(--semantics-surfaces-base-background-color);
+  line-height: var(--primitives-line-height-tight);
+  scrollbar-width: thin;
+}
+
+.wg-prose:not(.wg-prose-inline) tr {
+  /* min-height does not apply to a table cell; height on the row does. */
+  height: var(--semantics-tables-row-min-height);
+}
+
+.wg-prose:not(.wg-prose-inline) :is(th, td) {
+  padding-block: var(--semantics-tables-row-padding-block);
+  padding-inline: calc(var(--semantics-tables-column-gap) / 2);
+  border-bottom: var(--semantics-tables-border-width) solid var(--semantics-tables-border-color);
+  text-align: start;
+}
+
+.wg-prose:not(.wg-prose-inline) th {
+  font-weight: var(--primitives-font-weight-body-bold);
+}
+
+.wg-prose:not(.wg-prose-inline) tr > :is(th, td):first-child {
+  padding-inline-start: var(--semantics-tables-row-padding-inline);
+}
+
+.wg-prose:not(.wg-prose-inline) tr > :is(th, td):last-child {
+  padding-inline-end: var(--semantics-tables-row-padding-inline);
+}
+
+/* Scoped to tbody: the header row is also a last child, of thead. */
+.wg-prose:not(.wg-prose-inline) tbody tr:last-child > :is(th, td) {
+  border-bottom: none;
+}
+
+/* A long code token would otherwise force its column wide. */
+.wg-prose :is(th, td) code {
+  overflow-wrap: anywhere;
+}
+
 .wg-prose img {
   max-width: 100%;
   height: auto;
