@@ -1071,14 +1071,19 @@ test('the open card\'s status buttons name the keys that act on it', async ({ pa
   const dialog = cardModal(page);
   await expect(dialog).toContainText(`shortcuts seed ${tag} 2`);
 
-  // Modifier combos belong to the composer, covered by the toolbar test.
-  const hints = await dialog.locator('nldd-tooltip[shortcut]').evaluateAll(
-    (els) => els.map((el) => el.getAttribute('shortcut')!).filter((h) => !h.includes('+')),
+  // Modifier combos belong to the composer, covered by the toolbar test. The
+  // locator pierces shadow roots, and an NLDD control keeps a tooltip of its own
+  // in there: only the hints we set on light-DOM elements count.
+  const hints = await dialog.locator('[shortcut]').evaluateAll(
+    (els) => els
+      .filter((el) => el.getRootNode() === document)
+      .map((el) => el.getAttribute('shortcut')!)
+      .filter((h) => !h.includes('+')),
   );
   expect(hints.sort()).toEqual(['B', 'D', 'L', 'V', 'W']);
 
   const backlogHint = await dialog
-    .locator('nldd-tooltip:has(> button:has-text("Backlog"))')
+    .locator('nldd-toggle-button[text="Backlog"]')
     .getAttribute('shortcut');
   const toBacklog = cardPatched(page, cardId);
   await pressHint(page, backlogHint);

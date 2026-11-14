@@ -8,7 +8,8 @@
   plus the track-switch button at the end.
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, useId } from 'vue';
+import type { NLDDToggleButton } from '@nldd/design-system/toggle-button';
 
 import { useCancelCleanup, usePatchCard } from '../../api/hooks';
 import { scheduleCleanupNotification } from '../../lib/cleanupNotification';
@@ -29,6 +30,7 @@ const props = defineProps<{
 
 const patch = usePatchCard();
 const cancelCleanup = useCancelCleanup();
+const statusTitleId = useId();
 
 const isReadingList = computed(() => props.card.track === 'reading_list');
 const isCompleted = computed(() => props.card.completed_at !== null);
@@ -73,9 +75,20 @@ function completeWithCleanup() {
   props.onCompleted?.();
 }
 
-// Not native disabled: Tab would skip the current status and never announce it.
-function currentStatusAttrs(isCurrent: boolean) {
-  return isCurrent ? ({ 'aria-current': 'true', 'aria-disabled': 'true' } as const) : {};
+// nldd-toggle-button flips its own `selected` on click, but the card's stage
+// decides it: put it back, and the re-render after the patch moves it.
+function syncToggle(e: Event, isCurrent: boolean) {
+  (e.currentTarget as NLDDToggleButton).selected = isCurrent;
+}
+
+function onStageChange(stage: Exclude<TodoStage, 'bubble-up'>, e: Event) {
+  syncToggle(e, stage === activeStage.value);
+  setStage(stage);
+}
+
+function onReadingStageChange(stage: Exclude<ReadingStage, 'bubble-up'>, e: Event) {
+  syncToggle(e, stage === activeReadingStage.value);
+  setReadingStage(stage);
 }
 
 function setStage(stage: Exclude<TodoStage, 'bubble-up'>) {
@@ -127,7 +140,7 @@ function returnToTodo() {
 // ---------------------------------------------------------------------------
 // Keyboard shortcuts (CardDetailsModal's v/l/d/w/b keys). Each wraps the same
 // mutation as the matching button, plus a 5s undo notification. run* returns false -
-// and does nothing - when that button would be disabled (same rule as
+// and does nothing - when that button would do nothing (same rule as
 // cardActionBridge). Deliberately no patch.isPending check: a key during an
 // in-flight mutation behaves like the fast double-click the buttons already
 // allow (their :disabled="patch.isPending..." only blocks the mouse).
@@ -167,7 +180,7 @@ function runComplete(): boolean {
   return true;
 }
 
-// 'l': todo only, mirrors the Backlog button's own disabled state.
+// 'l': todo only, mirrors the Backlog button, which does nothing on a Backlog card.
 function runBacklog(): boolean {
   if (isReadingList.value || activeStage.value === 'backlog') return false;
   const before = snapshotStatus();
@@ -282,54 +295,38 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
       v-if="!isReadingList"
       :class="$style.section"
     >
-      <div :class="$style.sectionTitle">Status</div>
-      <div :class="$style.btnGroup">
-        <nldd-tooltip :shortcut="shortcutFor('kaart.doeNu')">
-          <button
-            type="button"
-            :class="[$style.btn, activeStage === 'doe-nu' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value"
-            v-bind="currentStatusAttrs(activeStage === 'doe-nu')"
-            @click="setStage('doe-nu')"
-          >
-            <nldd-icon
-              :icon="STAGE_ICON['doe-nu']"
-              size="16"
-              aria-hidden="true"
-            />
-            Doe nu
-          </button>
-        </nldd-tooltip>
-        <button
-          type="button"
-          :class="[$style.btn, activeStage === 'nieuw' ? $style.btnActive : '']"
-          :disabled="patch.isPending.value"
-          v-bind="currentStatusAttrs(activeStage === 'nieuw')"
-          @click="setStage('nieuw')"
-        >
-          <nldd-icon
-            :icon="STAGE_ICON.nieuw"
-            size="16"
-            aria-hidden="true"
-          />
-          Nieuw
-        </button>
-        <nldd-tooltip :shortcut="shortcutFor('kaart.backlog')">
-          <button
-            type="button"
-            :class="[$style.btn, activeStage === 'backlog' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value"
-            v-bind="currentStatusAttrs(activeStage === 'backlog')"
-            @click="setStage('backlog')"
-          >
-            <nldd-icon
-              :icon="STAGE_ICON.backlog"
-              size="16"
-              aria-hidden="true"
-            />
-            Backlog
-          </button>
-        </nldd-tooltip>
+      <div
+        :id="statusTitleId"
+        :class="$style.sectionTitle"
+      >
+        Status
+      </div>
+      <nldd-toggle-button-group
+        type="button"
+        appearance="neutral-base"
+        :accessible-labeled-by="statusTitleId"
+        :disabled="patch.isPending.value || undefined"
+      >
+        <nldd-toggle-button
+          text="Doe nu"
+          :icon="STAGE_ICON['doe-nu']"
+          :shortcut="shortcutFor('kaart.doeNu')"
+          :selected="activeStage === 'doe-nu' || undefined"
+          @change="onStageChange('doe-nu', $event)"
+        />
+        <nldd-toggle-button
+          text="Nieuw"
+          :icon="STAGE_ICON.nieuw"
+          :selected="activeStage === 'nieuw' || undefined"
+          @change="onStageChange('nieuw', $event)"
+        />
+        <nldd-toggle-button
+          text="Backlog"
+          :icon="STAGE_ICON.backlog"
+          :shortcut="shortcutFor('kaart.backlog')"
+          :selected="activeStage === 'backlog' || undefined"
+          @change="onStageChange('backlog', $event)"
+        />
         <BubbleMenuButton
           ref="bubbleRef"
           :card="card"
@@ -338,23 +335,14 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @confirmed="onBubbleConfirmed"
           @cancelled="onBubbleCancelled"
         />
-        <nldd-tooltip :shortcut="shortcutFor('kaart.complete')">
-          <button
-            type="button"
-            :class="[$style.btn, activeStage === 'voltooid' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value"
-            v-bind="currentStatusAttrs(activeStage === 'voltooid')"
-            @click="setStage('voltooid')"
-          >
-            <nldd-icon
-              :icon="STAGE_ICON.voltooid"
-              size="16"
-              aria-hidden="true"
-            />
-            Voltooid
-          </button>
-        </nldd-tooltip>
-      </div>
+        <nldd-toggle-button
+          text="Voltooid"
+          :icon="STAGE_ICON.voltooid"
+          :shortcut="shortcutFor('kaart.complete')"
+          :selected="activeStage === 'voltooid' || undefined"
+          @change="onStageChange('voltooid', $event)"
+        />
+      </nldd-toggle-button-group>
     </div>
 
     <!-- Status row: reading-list cards. 3 stages. -->
@@ -362,24 +350,25 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
       v-else
       :class="$style.section"
     >
-      <div :class="$style.sectionTitle">Status</div>
-      <div :class="$style.btnGroup">
-        <nldd-tooltip :shortcut="shortcutFor('kaart.doeNu')">
-          <button
-            type="button"
-            :class="[$style.btn, activeReadingStage === 'ongelezen' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value"
-            v-bind="currentStatusAttrs(activeReadingStage === 'ongelezen')"
-            @click="setReadingStage('ongelezen')"
-          >
-            <nldd-icon
-              :icon="STAGE_ICON.ongelezen"
-              size="16"
-              aria-hidden="true"
-            />
-            Ongelezen
-          </button>
-        </nldd-tooltip>
+      <div
+        :id="statusTitleId"
+        :class="$style.sectionTitle"
+      >
+        Status
+      </div>
+      <nldd-toggle-button-group
+        type="button"
+        appearance="neutral-base"
+        :accessible-labeled-by="statusTitleId"
+        :disabled="patch.isPending.value || undefined"
+      >
+        <nldd-toggle-button
+          text="Ongelezen"
+          :icon="STAGE_ICON.ongelezen"
+          :shortcut="shortcutFor('kaart.doeNu')"
+          :selected="activeReadingStage === 'ongelezen' || undefined"
+          @change="onReadingStageChange('ongelezen', $event)"
+        />
         <BubbleMenuButton
           ref="bubbleRef"
           :card="card"
@@ -388,23 +377,14 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
           @confirmed="onBubbleConfirmed"
           @cancelled="onBubbleCancelled"
         />
-        <nldd-tooltip :shortcut="shortcutFor('kaart.complete')">
-          <button
-            type="button"
-            :class="[$style.btn, activeReadingStage === 'gelezen' ? $style.btnActive : '']"
-            :disabled="patch.isPending.value"
-            v-bind="currentStatusAttrs(activeReadingStage === 'gelezen')"
-            @click="setReadingStage('gelezen')"
-          >
-            <nldd-icon
-              :icon="STAGE_ICON.gelezen"
-              size="16"
-              aria-hidden="true"
-            />
-            Gelezen
-          </button>
-        </nldd-tooltip>
-      </div>
+        <nldd-toggle-button
+          text="Gelezen"
+          :icon="STAGE_ICON.gelezen"
+          :shortcut="shortcutFor('kaart.complete')"
+          :selected="activeReadingStage === 'gelezen' || undefined"
+          @change="onReadingStageChange('gelezen', $event)"
+        />
+      </nldd-toggle-button-group>
     </div>
 
     <!-- Action row: view-toggles + track-switch (last). -->
@@ -502,16 +482,9 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
   border-radius: var(--primitives-corner-radius-sm);
   transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
 }
-.btn:hover:not(:disabled, [aria-disabled='true']) {
+.btn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   border-color: var(--semantics-dividers-color);
 }
-.btn:disabled, .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
-
-.btnActive {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-  --context-content-color: var(--color-primary-fg);
-  border-color: var(--semantics-links-color);
-}
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

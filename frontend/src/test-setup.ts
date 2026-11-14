@@ -16,6 +16,7 @@ const NLDD_TAGS = [
   'nldd-radio-button', 'nldd-radio-button-field', 'nldd-radio-button-group',
   'nldd-checkbox', 'nldd-checkbox-field', 'nldd-switch', 'nldd-switch-field',
   'nldd-segmented-control', 'nldd-segmented-control-item', 'nldd-inline-dialog',
+  'nldd-toggle-button', 'nldd-toggle-button-group',
   'nldd-code-viewer',
   'nldd-toolbar', 'nldd-toolbar-item', 'nldd-toolbar-title',
   'nldd-page', 'nldd-page-sections', 'nldd-card', 'nldd-collection', 'nldd-container', 'nldd-box',

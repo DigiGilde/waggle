@@ -110,28 +110,24 @@ defineExpose({ open });
       :no-tab="tabIndex === -1 || undefined"
       @click.stop="toggleMenu"
     />
+    <!-- nldd-button would print its shortcut after the label; the toggles beside
+         it show theirs in a tooltip and carry it in their name, so this does too. -->
     <nldd-tooltip
       v-else
       :shortcut="shortcut"
     >
-      <button
+      <nldd-button
         ref="triggerRef"
-        type="button"
-        :class="[$style.fullBtn, isBubbled ? $style.fullBtnActive : '']"
-        :tabindex="tabIndex"
-        :disabled="patch.isPending.value"
-        aria-haspopup="dialog"
-        :aria-expanded="showMenu"
-        :aria-current="isBubbled ? 'true' : undefined"
+        :appearance="isBubbled ? 'accent-filled' : 'neutral-base'"
+        :start-icon="STAGE_ICON['bubble-up']"
+        :text="label"
+        :accessible-label="shortcut ? `${label} ${shortcut}` : undefined"
+        popup-type="dialog"
+        :expanded="showMenu || undefined"
+        :disabled="patch.isPending.value || undefined"
+        :no-tab="tabIndex === -1 || undefined"
         @click.stop="toggleMenu"
-      >
-        <nldd-icon
-          :icon="STAGE_ICON['bubble-up']"
-          size="16"
-          aria-hidden="true"
-        />
-        <span>{{ label }}</span>
-      </button>
+      />
     </nldd-tooltip>
     <TimePresetPicker
       v-if="showMenu"
@@ -151,30 +147,4 @@ defineExpose({ open });
   position: relative;
   display: inline-flex;
 }
-
-/* variant='full' - brede button in Acties-blok. */
-.fullBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  color: var(--semantics-content-color);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-sm);
-  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-}
-.fullBtn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-.fullBtn:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.fullBtnActive {
-  background: var(--semantics-links-color);
-  color: var(--color-primary-fg);
-  --context-content-color: var(--color-primary-fg);
-  border-color: var(--semantics-links-color);
-}
-.fullBtnActive:hover:not(:disabled) { background: var(--semantics-links-color); }
-
 </style>

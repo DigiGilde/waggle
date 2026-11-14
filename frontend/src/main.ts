@@ -53,6 +53,8 @@ import '@nldd/design-system/text-cell';
 import '@nldd/design-system/text-field';
 import '@nldd/design-system/time-field';
 import '@nldd/design-system/title';
+import '@nldd/design-system/toggle-button';
+import '@nldd/design-system/toggle-button-group';
 import '@nldd/design-system/toolbar';
 import '@nldd/design-system/tooltip';
 import '@nldd/design-system/validation-list';

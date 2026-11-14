@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { nextTick, ref } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -7,9 +7,10 @@ import { _resetStatusNotificationForTests, undoLatest } from '../../lib/statusNo
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 const patchMutate = vi.fn();
+const patchPending = ref(false);
 
 vi.mock('../../api/hooks', () => ({
-  usePatchCard: () => ({ mutate: patchMutate, isPending: ref(false) }),
+  usePatchCard: () => ({ mutate: patchMutate, isPending: patchPending }),
   useCancelCleanup: () => ({ mutateAsync: vi.fn() }),
 }));
 
@@ -52,69 +53,155 @@ function mountActions(card: Card, onCompleted = vi.fn()) {
   return { w, onCompleted };
 }
 
-function clickByText(w: ReturnType<typeof mount>, text: string) {
-  const btn = w.findAll('button').find((b) => b.text() === text);
-  if (!btn) throw new Error(`button "${text}" not found`);
-  return btn.trigger('click');
+type ToggleElement = HTMLElement & { selected?: boolean };
+
+function toggle(w: ReturnType<typeof mount>, text: string) {
+  const el = w.find(`nldd-toggle-button[text="${text}"]`);
+  if (!el.exists()) throw new Error(`toggle "${text}" not found`);
+  return el;
+}
+
+// A click on nldd-toggle-button flips its own `selected`, then fires `change`.
+// The test-setup stub does neither, so this does both, on the element itself.
+async function press(w: ReturnType<typeof mount>, text: string): Promise<ToggleElement> {
+  const el = toggle(w, text).element as ToggleElement;
+  el.selected = el.getAttribute('selected') !== 'true';
+  el.dispatchEvent(new CustomEvent('change', { detail: { selected: el.selected, value: 'on' } }));
+  await nextTick();
+  return el;
+}
+
+// The stub has no `selected` property, so Vue writes the attribute - until
+// press() has set one, and from then on Vue sets the property.
+const isSelected = (el: ToggleElement) =>
+  ('selected' in el ? el.selected === true : el.getAttribute('selected') === 'true');
+
+function selectedStages(w: ReturnType<typeof mount>) {
+  return w.findAll('nldd-toggle-button')
+    .filter((t) => isSelected(t.element as ToggleElement))
+    .map((t) => t.attributes('text'));
 }
 
 beforeEach(() => {
   patchMutate.mockClear();
+  patchPending.value = false;
 });
 
 describe('CardActions onCompleted', () => {
   it('calls onCompleted when an inbox card is marked Voltooid', async () => {
     const { w, onCompleted } = mountActions(mkCard());
-    await clickByText(w, 'Voltooid');
+    await press(w, 'Voltooid');
     expect(patchMutate).toHaveBeenCalled();
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 
   it('calls onCompleted when a reading-list card is marked Gelezen', async () => {
     const { w, onCompleted } = mountActions(mkCard({ track: 'reading_list' }));
-    await clickByText(w, 'Gelezen');
+    await press(w, 'Gelezen');
     expect(onCompleted).toHaveBeenCalledTimes(1);
   });
 
   it('does not call onCompleted for non-completing stages (Doe nu)', async () => {
     const { w, onCompleted } = mountActions(mkCard());
-    await clickByText(w, 'Doe nu');
+    await press(w, 'Doe nu');
     expect(patchMutate).toHaveBeenCalled();
     expect(onCompleted).not.toHaveBeenCalled();
   });
 });
 
-describe('CardActions current status', () => {
+describe('CardActions status row', () => {
   const done = '2026-06-29T10:00:00Z';
-
-  function statusButtons(w: ReturnType<typeof mount>) {
-    return w.findAll('button').filter((b) => !/notities|Verplaats/.test(b.text()));
-  }
 
   it.each([
     [mkCard({ started_at: done }), 'Doe nu'],
+    [mkCard({ viewed_at: null }), 'Nieuw'],
     [mkCard(), 'Backlog'],
     [mkCard({ completed_at: done }), 'Voltooid'],
     [mkCard({ track: 'reading_list' }), 'Ongelezen'],
     [mkCard({ track: 'reading_list', completed_at: done }), 'Gelezen'],
-  ])('marks only the current status "%s" as current and keeps it focusable', (card, label) => {
+  ])('selects only the current stage "%s"', (card, label) => {
     const { w } = mountActions(card);
-    const current = statusButtons(w).filter((b) => b.attributes('aria-current') === 'true');
-    expect(current.map((b) => b.text())).toEqual([label]);
-    expect(current[0].attributes('aria-disabled')).toBe('true');
-    expect(current[0].attributes('disabled')).toBeUndefined();
-    for (const b of statusButtons(w)) {
-      if (b.text() !== label) expect(b.attributes('aria-disabled')).toBeUndefined();
-    }
+    expect(selectedStages(w)).toEqual([label]);
   });
 
-  it('does nothing when the current status is clicked', async () => {
+  it('selects no stage while the card is bubbled: the Bubble up button carries that', () => {
+    const bubbled = new Date(Date.now() + 86_400_000).toISOString();
+    expect(selectedStages(mountActions(mkCard({ bubble_up_at: bubbled })).w)).toEqual([]);
+    expect(selectedStages(mountActions(mkCard({ track: 'reading_list', bubble_up_at: bubbled })).w)).toEqual([]);
+  });
+
+  it.each([
+    [mkCard(), ['Doe nu', 'Nieuw', 'Backlog', 'bubble', 'Voltooid']],
+    [mkCard({ track: 'reading_list' }), ['Ongelezen', 'bubble', 'Gelezen']],
+  ])('keeps the stages in section order, Bubble up included', (card, order) => {
+    const { w } = mountActions(card);
+    const group = w.find('nldd-toggle-button-group');
+    expect([...group.element.children].map((el) => el.getAttribute('text') ?? 'bubble')).toEqual(order);
+    const bubble = w.findComponent({ name: 'BubbleMenuButton' });
+    expect(bubble.attributes()).toMatchObject({ variant: 'full', shortcut: 'B' });
+  });
+
+  it('names the group after its "Status" heading', () => {
+    const { w } = mountActions(mkCard());
+    const group = w.find('nldd-toggle-button-group');
+    expect(group.attributes()).toMatchObject({ type: 'button', appearance: 'neutral-base' });
+    const heading = w.find(`[id="${group.attributes('accessible-labeled-by')}"]`);
+    expect(heading.text()).toBe('Status');
+  });
+
+  it('puts each stage key on its toggle', () => {
+    const shortcuts = (w: ReturnType<typeof mount>) => Object.fromEntries(
+      w.findAll('nldd-toggle-button').map((t) => [t.attributes('text'), t.attributes('shortcut')]),
+    );
+    expect(shortcuts(mountActions(mkCard()).w)).toEqual({
+      'Doe nu': 'D', Nieuw: undefined, Backlog: 'L', Voltooid: 'V',
+    });
+    expect(shortcuts(mountActions(mkCard({ track: 'reading_list' })).w)).toEqual({ Ongelezen: 'D', Gelezen: 'V' });
+  });
+
+  it.each([
+    ['Doe nu', mkCard(), { started_at: expect.any(String), completed_at: null, bubble_up_at: null }],
+    ['Nieuw', mkCard(), { started_at: null, completed_at: null, bubble_up_at: null, viewed_at: null }],
+    ['Backlog', mkCard({ started_at: done }), { started_at: null, completed_at: null, bubble_up_at: null }],
+    ['Ongelezen', mkCard({ track: 'reading_list', completed_at: done }), { completed_at: null }],
+  ])('pressing "%s" sends that stage', async (label, card, fields) => {
+    const { w } = mountActions(card);
+    await press(w, label);
+    expect(patchMutate).toHaveBeenCalledTimes(1);
+    expect(patchMutate).toHaveBeenCalledWith({ id: 'c1', ...fields });
+  });
+
+  it('undoes the toggle\'s own flip, and moves the selection once the card changes', async () => {
+    const { w } = mountActions(mkCard({ started_at: done }));
+    const backlog = await press(w, 'Backlog');
+    expect(patchMutate).toHaveBeenCalledTimes(1);
+    expect(backlog.selected).toBe(false);
+
+    await w.setProps({ card: mkCard() });
+    expect(selectedStages(w)).toEqual(['Backlog']);
+  });
+
+  it('does nothing when the current stage is pressed, and keeps it selected', async () => {
     const { w, onCompleted } = mountActions(mkCard({ completed_at: done }));
-    await clickByText(w, 'Voltooid');
+    const voltooid = await press(w, 'Voltooid');
     expect(patchMutate).not.toHaveBeenCalled();
     expect(onCompleted).not.toHaveBeenCalled();
-    await clickByText(w, 'Backlog');
+    expect(voltooid.selected).toBe(true);
+    await press(w, 'Backlog');
     expect(patchMutate).toHaveBeenCalledTimes(1);
+  });
+
+  // NLDD reads `disabled` with hasAttribute(), so an idle group drops it.
+  it('disables the stages only while a patch is pending', async () => {
+    const { w } = mountActions(mkCard());
+    const group = w.find('nldd-toggle-button-group');
+    expect(group.attributes('disabled')).toBeUndefined();
+    patchPending.value = true;
+    await nextTick();
+    expect(group.attributes('disabled')).toBe('true');
+    patchPending.value = false;
+    await nextTick();
+    expect(group.attributes('disabled')).toBeUndefined();
   });
 });
 

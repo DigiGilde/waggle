@@ -270,12 +270,12 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
 
   await card.click();
   const modal = page.locator('nldd-window');
-  const current = modal.getByRole('button', { name: 'Doe nu', exact: true });
-  await expect(current).toHaveAttribute('aria-current', 'true');
-  await expect(current).toHaveAttribute('aria-disabled', 'true');
+  const status = modal.getByRole('group', { name: 'Status' });
+  const current = status.getByRole('button', { pressed: true });
+  await expect(current).toHaveAccessibleName('Doe nu D');
   await current.focus();
   await expect(current).toBeFocused();
-  await expect(modal.locator('button[aria-current]')).toHaveCount(1);
+  await expect(status.getByRole('button', { pressed: true })).toHaveCount(1);
   const notes = modal.getByRole('button', { name: 'Toon mijn notities' });
   await expect(notes).toHaveAttribute('aria-expanded', 'false');
   await expect(notes).not.toHaveAttribute('aria-pressed', /.*/);
