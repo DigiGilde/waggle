@@ -29,6 +29,7 @@ interface AttachmentSeed {
   name: string;
   mime_type: string;
   kind?: 'image' | 'pdf' | 'other';
+  size?: number;
 }
 
 const MEDIA_ATTACHMENTS: AttachmentSeed[] = [
@@ -36,6 +37,16 @@ const MEDIA_ATTACHMENTS: AttachmentSeed[] = [
   { id: 'media-html', name: 'report.html', mime_type: 'text/html' },
   { id: 'media-pdf', name: 'notulen.pdf', mime_type: 'application/pdf', kind: 'pdf' },
 ];
+
+// The file on the card a queued reply answers: QueuedRow on /uitgaande-post shows it.
+const QUEUED_FILE: AttachmentSeed = {
+  id: 'devpdfkaart02',
+  name: 'notulen.pdf',
+  mime_type: 'application/pdf',
+  kind: 'pdf',
+  size: 4096,
+};
+const QUEUED_REPLY = 'Wachtend antwoord op een bericht met een bijlage';
 
 function makeImageAttachments(n: number, prefix: string): AttachmentSeed[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -92,7 +103,7 @@ function makeCard(opts: { id: string; attachments: AttachmentSeed[]; message: st
 // IDs that the bundle uses internally; the import-service stores cards with
 // fresh UUIDs (so cross-user imports cannot collide on global UNIQUE id),
 // so callers must translate via the cardIdMap below before driving the DOM.
-const BUNDLE_CARD_IDS = ['c4', 'c12', 'p6', 'p9', 'narrow', 'media'] as const;
+const BUNDLE_CARD_IDS = ['c4', 'c12', 'p6', 'p9', 'narrow', 'media', 'queued'] as const;
 const cardIdMap = new Map<string, string>();
 
 // Seed all test cards via the REST API (no import wizard UI, no bcrypt overhead per test).
@@ -123,6 +134,7 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
         makeCard({ id: 'p9',     attachments: makePdfAttachments(MAX_VISIBLE_ATTACHMENTS + 2, 'p9'), message: 'pdfs past the cap' }),
         makeCard({ id: 'narrow', attachments: makeImageAttachments(8,  'narrow'), message: 'narrow' }),
         makeCard({ id: 'media',  attachments: MEDIA_ATTACHMENTS,                  message: 'video + html' }),
+        makeCard({ id: 'queued', attachments: [QUEUED_FILE],                      message: 'queued reply' }),
       ],
       settings: {
         sync_interval_seconds: 600,
@@ -158,6 +170,21 @@ async function seedAllCards(request: import('@playwright/test').APIRequestContex
       throw new Error(`seeded card not found: bundleId=${bundleId}`);
     }
     cardIdMap.set(bundleId, card.id);
+  }
+
+  const queued = await request.post(`/api/cards/${cardIdMap.get('queued')}/scheduled-posts`, {
+    data: {
+      content: QUEUED_REPLY,
+      scheduled_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      abort_on_thread_change: false,
+      mark_card_done_on_send: false,
+      file_refs: [],
+      sequence: 0,
+    },
+    headers: { 'Content-Type': 'application/json', Cookie: sessionCookie },
+  });
+  if (!queued.ok()) {
+    throw new Error(`Scheduling the queued reply failed: ${queued.status()} ${await queued.text()}`);
   }
 }
 
@@ -315,14 +342,71 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await expect(card).toBeVisible();
     const main = card.getByRole('button', { name: /notulen\.pdf openen/i });
     const download = card.getByRole('link', { name: /notulen\.pdf downloaden/i });
-    // The download button sits absolutely over the card's corner, so the room
-    // the main button keeps free has to grow with NLDD's control size.
+    // The name is cut off at the main button's content box, so that box has to
+    // end before the download button starts.
     const textEnd = await main.evaluate(
       (el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight),
     );
     const box = await download.boundingBox();
     expect(box).not.toBeNull();
     expect(textEnd).toBeLessThanOrEqual(box!.x + 0.5);
+  });
+
+  // QueuedRow is one clickable nldd-card, with the file block lifted above its
+  // overlay: every control has to do its own thing, and the rest is the row's.
+  test('a file in a queued post: download, preview and the row each do their own thing', async ({
+    page,
+  }) => {
+    await page.goto('/uitgaande-post');
+    const row = page.locator('nldd-card', { hasText: QUEUED_REPLY });
+    await expect(row).toBeVisible();
+    const windows = page.locator('nldd-window');
+
+    // A download request bypasses page.route, so the stack answers it (there is
+    // no Mattermost behind it): the URL is what shows the link was followed.
+    const downloading = page.waitForEvent('download');
+    await row.getByRole('link', { name: /notulen\.pdf downloaden/i }).click();
+    const download = await downloading;
+    expect(download.url()).toMatch(/\/api\/mm\/file\/devpdfkaart02\?.*disposition=attachment/);
+    await expect(windows).toHaveCount(0);
+
+    await row.getByRole('button', { name: /notulen\.pdf openen/i }).click();
+    await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toBeAttached();
+    await expect(windows).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(windows).toHaveCount(0);
+
+    // The time column holds nothing that is lifted, so a click there is the row's.
+    await row.click({ position: { x: 12, y: 12 } });
+    await expect(page.locator('nldd-window[accessible-label^="Kaartdetails"]')).toBeVisible();
+    await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toHaveCount(0);
+  });
+
+  // A clickable nldd-card reacts to the focus of any card overlay inside it, so
+  // a file drawn as one would light up the row's focus ring as well.
+  // data-action-focused is the attribute NLDD's card draws that ring from.
+  test('a file in a queued post takes keyboard focus without the row', async ({ page }) => {
+    await page.goto('/uitgaande-post');
+    const row = page.locator('nldd-card', { hasText: QUEUED_REPLY });
+    await expect(row).toBeVisible();
+    const main = row.getByRole('button', { name: /notulen\.pdf openen/i });
+
+    await main.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(row.getByRole('button', { name: /^Open kaart/ })).toBeFocused();
+    await expect(row).toHaveAttribute('data-action-focused', '');
+
+    await page.keyboard.press('Tab');
+    await expect(main).toBeFocused();
+    await expect(row).not.toHaveAttribute('data-action-focused');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toBeAttached();
+    await page.keyboard.press('Escape');
+
+    await main.focus();
+    await page.keyboard.press('Tab');
+    await expect(row.getByRole('link', { name: /notulen\.pdf downloaden/i })).toBeFocused();
+    await expect(row).not.toHaveAttribute('data-action-focused');
   });
 
   test('smalle viewport (500x900): kaart heeft geen horizontal-overflow', async ({ page }) => {

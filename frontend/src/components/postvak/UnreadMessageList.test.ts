@@ -423,7 +423,7 @@ describe('UnreadMessageList', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
     const first = wrapper.find('li[data-post-id="p1"]');
-    expect(first.text()).toContain('notulen.pdf');
+    expect(first.find('nldd-button[text="notulen.pdf"]').exists()).toBe(true);
     // The file proxy is scoped to the linked account, so the row's own id has
     // to reach the URL - without it the fetch is a 404.
     expect(

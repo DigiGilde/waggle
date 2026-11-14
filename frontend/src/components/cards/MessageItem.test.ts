@@ -84,7 +84,7 @@ describe('MessageItem', () => {
         { id: 'f-1', name: 'notulen.pdf', mime_type: 'application/pdf' },
       ],
     });
-    expect(w.text()).toContain('notulen.pdf');
+    expect(w.find('nldd-button').attributes('text')).toBe('notulen.pdf');
   });
 
   // A plain link served an HTML file as a download: the proxy only renders one
@@ -102,7 +102,7 @@ describe('MessageItem', () => {
       // AttachmentPreview's to test.
       global: { plugins: [VueQueryPlugin], stubs: { HtmlPreviewModal: true } },
     });
-    await w.find('[aria-label="rapport.html previewen"]').trigger('click');
+    await w.find('[accessible-label="rapport.html previewen"]').trigger('click');
     expect(w.findComponent({ name: 'HtmlPreviewModal' }).exists()).toBe(true);
   });
 

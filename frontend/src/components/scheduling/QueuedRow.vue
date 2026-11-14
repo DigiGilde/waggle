@@ -379,7 +379,7 @@ function onCardClick(e: MouseEvent) {
   cursor: pointer;
 }
 
-/* :where() keeps this below AttachmentPreview's absolute download link. */
+/* Above the card's overlay button, so they keep their own clicks. */
 :where(.bodyCol) :is(a, button, nldd-icon-button),
 .actions {
   position: relative;

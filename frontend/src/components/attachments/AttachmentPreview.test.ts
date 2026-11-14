@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import AttachmentPreview, { MAX_VISIBLE_ATTACHMENTS, attachmentKind } from './AttachmentPreview.vue';
@@ -20,10 +20,18 @@ function makePdfs(n: number): CardAttachment[] {
   }));
 }
 
+// The "+N" lives in a `text` attribute (nldd-button or nldd-badge), not in the DOM text.
+function moreCounts(wrapper: VueWrapper): string[] {
+  return wrapper
+    .findAll('nldd-button, nldd-badge')
+    .map((el) => el.attributes('text') ?? '')
+    .filter((text) => /^\+\d+$/.test(text));
+}
+
 describe('AttachmentPreview - image rendering', () => {
   it('renders empty when no attachments', () => {
     const wrapper = mount(AttachmentPreview, { props: { attachments: [] } });
-    expect(wrapper.find('img').exists()).toBe(false);
+    expect(wrapper.find('nldd-image').exists()).toBe(false);
   });
 
   it('renders all thumbs at or below the threshold', () => {
@@ -31,8 +39,8 @@ describe('AttachmentPreview - image rendering', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages: vi.fn() },
     });
-    expect(wrapper.findAll('img').length).toBe(MAX_VISIBLE_ATTACHMENTS);
-    expect(wrapper.text()).not.toMatch(/\+\d/);
+    expect(wrapper.findAll('nldd-image').length).toBe(MAX_VISIBLE_ATTACHMENTS);
+    expect(moreCounts(wrapper)).toEqual([]);
   });
 
   it('renders MAX-1 thumbs + +2 chip when count = MAX+1', () => {
@@ -40,8 +48,8 @@ describe('AttachmentPreview - image rendering', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages: vi.fn() },
     });
-    expect(wrapper.findAll('img').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
-    expect(wrapper.text()).toContain(`+2`);
+    expect(wrapper.findAll('nldd-image').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
+    expect(moreCounts(wrapper)).toEqual(['+2']);
   });
 
   it('renders MAX-1 thumbs + +5 chip when count = MAX+4', () => {
@@ -49,8 +57,8 @@ describe('AttachmentPreview - image rendering', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages: vi.fn() },
     });
-    expect(wrapper.findAll('img').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
-    expect(wrapper.text()).toContain(`+5`);
+    expect(wrapper.findAll('nldd-image').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
+    expect(moreCounts(wrapper)).toEqual(['+5']);
   });
 
   it('thumb-click calls onOpenImages with full image-list and clicked index', async () => {
@@ -79,20 +87,47 @@ describe('AttachmentPreview - image rendering', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages },
     });
-    const buttons = wrapper.findAll('button');
-    expect(buttons.length).toBe(MAX_VISIBLE_ATTACHMENTS);
-    const moreBtn = buttons[buttons.length - 1];
-    expect(moreBtn.text()).toContain('+4');
+    expect(wrapper.findAll('button').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
+    const moreBtn = wrapper.find('nldd-button');
+    expect(moreBtn.attributes('text')).toBe('+4');
+    expect(moreBtn.attributes('accessible-label')).toBe('4 verborgen afbeeldingen tonen');
     await moreBtn.trigger('click');
     expect(onOpenImages).toHaveBeenCalledTimes(1);
     expect(onOpenImages.mock.calls[0][1]).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
   });
 
-  it('renders plain <img> (not button) when onOpenImages is absent', () => {
+  it('renders plain images (no button) when onOpenImages is absent', () => {
     const attachments = makeImages(3);
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
-    expect(wrapper.findAll('img').length).toBe(3);
-    expect(wrapper.findAll('button').length).toBe(0);
+    expect(wrapper.findAll('nldd-image').length).toBe(3);
+    expect(wrapper.findAll('button, nldd-button').length).toBe(0);
+  });
+
+  it('a hidden-images count without a lightbox is a badge, not a button', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makeImages(MAX_VISIBLE_ATTACHMENTS + 1) },
+    });
+    expect(wrapper.find('nldd-button').exists()).toBe(false);
+    expect(wrapper.find('nldd-badge').attributes('text')).toBe('+2');
+  });
+
+  // A thumbnail takes the shape of its image before it loads, and keeps a box
+  // when it fails to, so a broken one is never a zero-width button.
+  it('reserves the aspect ratio when the dimensions are known, a square otherwise', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [
+          { id: 'w', name: 'wide.png', mime_type: 'image/png', width: 1600, height: 900 },
+          { id: 'u', name: 'unknown.png', mime_type: 'image/png' },
+          { id: 'z', name: 'zero.png', mime_type: 'image/png', width: 0, height: 0 },
+        ],
+      },
+    });
+    expect(wrapper.findAll('nldd-image').map((img) => img.attributes('aspect-ratio'))).toEqual([
+      '1600/900',
+      '1/1',
+      '1/1',
+    ]);
   });
 });
 
@@ -103,7 +138,7 @@ describe('AttachmentPreview - account_id threading', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments: makeImages(1), accountId: 'acc-9' },
     });
-    expect(wrapper.find('img').attributes('src')).toBe(
+    expect(wrapper.find('nldd-image').attributes('src')).toBe(
       '/api/mm/file/img0?account_id=acc-9',
     );
   });
@@ -123,23 +158,29 @@ describe('AttachmentPreview - file chip rendering', () => {
     const attachments = makePdfs(MAX_VISIBLE_ATTACHMENTS);
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
     expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS);
-    expect(wrapper.text()).not.toMatch(/\+\d/);
+    expect(moreCounts(wrapper)).toEqual([]);
+    // nldd-collection hides whatever is past its page size, silently.
+    expect(wrapper.find('nldd-collection').attributes('max-items')).toBe(
+      String(MAX_VISIBLE_ATTACHMENTS),
+    );
   });
 
   it('renders MAX-1 chips + +2 chip when count = MAX+1', () => {
     const attachments = makePdfs(MAX_VISIBLE_ATTACHMENTS + 1);
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
     expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
-    expect(wrapper.text()).toContain('+2');
+    expect(moreCounts(wrapper)).toEqual(['+2']);
   });
 
-  it('file +N chip is not interactive (span, not button)', () => {
+  it('file +N chip is not interactive (a badge below the cards, not a button)', () => {
     const attachments = makePdfs(MAX_VISIBLE_ATTACHMENTS + 1);
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages: vi.fn() },
     });
-    const moreElements = wrapper.findAll('span').filter((el) => el.text().match(/^\+\d+$/));
-    expect(moreElements.length).toBeGreaterThan(0);
+    const badge = wrapper.find('nldd-collection > nldd-badge');
+    expect(badge.attributes('text')).toBe('+2');
+    expect(badge.attributes('slot')).toBe('footer');
+    expect(moreCounts(wrapper)).toEqual(['+2']);
   });
 });
 
@@ -177,11 +218,47 @@ describe('AttachmentPreview - file cards', () => {
         accountId: 'a1',
       },
     });
-    expect(wrapper.text()).toContain('clip.mp4');
-    expect(wrapper.text()).toContain('Video');
+    const main = wrapper.find('nldd-button');
+    expect(main.attributes('text')).toBe('clip.mp4');
+    expect(main.attributes('supporting-text')).toBe('Video · 12 MB');
+    expect(main.attributes('accessible-label')).toBe('clip.mp4 afspelen');
     const dl = wrapper.find('nldd-icon-button');
     expect(dl.attributes('href')).toBe('/api/mm/file/v1?account_id=a1&disposition=attachment');
     expect(dl.attributes('download')).toBeDefined();
+    expect(dl.attributes('accessible-label')).toBe('clip.mp4 downloaden');
+  });
+
+  // NLDD's own colours, so they follow the surface the card sits on.
+  it('colours the kind icon: video accent, html critical, the rest secondary', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [
+          { id: 'v1', name: 'clip.mp4', mime_type: 'video/mp4' },
+          { id: 'h1', name: 'report.html', mime_type: 'text/html' },
+          { id: 'p1', name: 'notulen.pdf', mime_type: 'application/pdf' },
+        ],
+      },
+    });
+    const icons = wrapper.findAll('nldd-button nldd-icon');
+    expect(icons.map((icon) => [icon.attributes('icon'), icon.attributes('color')])).toEqual([
+      ['play', 'accent'],
+      ['code', 'critical'],
+      ['file-pdf', 'secondary'],
+    ]);
+  });
+
+  // A clickable nldd-card inside QueuedRow's clickable card makes that card
+  // show its focus ring and pressed shade as well.
+  it('a file is a button beside its download link, not a clickable card', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(2) },
+    });
+    expect(wrapper.findAll('nldd-card[button], nldd-card[href]')).toHaveLength(0);
+    expect(wrapper.findAll('nldd-collection > nldd-container')).toHaveLength(2);
+    for (const file of wrapper.findAll('nldd-collection > nldd-container')) {
+      expect(file.findAll('nldd-button')).toHaveLength(1);
+      expect(file.findAll('nldd-icon-button')).toHaveLength(1);
+    }
   });
 
   it('video card click opens an in-page <video> player (not a download)', async () => {
@@ -192,7 +269,7 @@ describe('AttachmentPreview - file cards', () => {
       },
       attachTo: document.body,
     });
-    await wrapper.find('button').trigger('click');
+    await wrapper.find('nldd-button').trigger('click');
     const video = document.querySelector('video');
     expect(video).not.toBeNull();
     expect(video?.getAttribute('src')).toBe('/api/mm/file/v1?account_id=a1');
@@ -207,7 +284,7 @@ describe('AttachmentPreview - file cards', () => {
       },
       attachTo: document.body,
     });
-    await wrapper.find('button').trigger('click');
+    await wrapper.find('nldd-button').trigger('click');
     const frame = document.querySelector('iframe');
     expect(frame).not.toBeNull();
     // sandbox WITHOUT allow-same-origin + the ?preview=html endpoint.
@@ -237,8 +314,8 @@ describe('AttachmentPreview - file cards', () => {
       },
       attachTo: document.body,
     });
-    expect(wrapper.text()).toContain('Markdown');
-    await wrapper.find('button').trigger('click');
+    expect(wrapper.find('nldd-button').attributes('supporting-text')).toBe('Markdown');
+    await wrapper.find('nldd-button').trigger('click');
     await flushPromises();
     expect(document.querySelector('.wg-prose')?.textContent).toContain('Notulen');
     // No iframe: text is fetched as a string and never becomes a document.
@@ -254,7 +331,7 @@ describe('AttachmentPreview - mixed', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages: vi.fn() },
     });
-    expect(wrapper.findAll('img').length).toBe(2);
+    expect(wrapper.findAll('nldd-image').length).toBe(2);
     expect(wrapper.findAll('nldd-icon-button').length).toBe(2);
   });
 
@@ -266,9 +343,8 @@ describe('AttachmentPreview - mixed', () => {
     const wrapper = mount(AttachmentPreview, {
       props: { attachments, onOpenImages: vi.fn() },
     });
-    expect(wrapper.findAll('img').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
+    expect(wrapper.findAll('nldd-image').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
     expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS - 1);
-    const matches = wrapper.text().match(/\+2/g) ?? [];
-    expect(matches.length).toBeGreaterThanOrEqual(2);
+    expect(moreCounts(wrapper)).toEqual(['+2', '+2']);
   });
 });

@@ -94,10 +94,16 @@ const visibleFiles = computed(() =>
 );
 const hiddenFileCount = computed(() => nonImages.value.length - visibleFiles.value.length);
 
-function openAtIndex(index: number, e: MouseEvent) {
+function openAtIndex(index: number, e: Event) {
   e.preventDefault();
   e.stopPropagation();
   props.onOpenImages?.(allImagesAsLightbox.value, index);
+}
+
+// Without known dimensions a thumbnail has no width until it loads, and none
+// at all when it fails to.
+function thumbRatio(img: CardAttachment): string {
+  return img.width && img.height ? `${img.width}/${img.height}` : '1/1';
 }
 
 const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
@@ -110,6 +116,20 @@ const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
 
 function fileTypeLabel(att: CardAttachment): string {
   return TYPE_LABELS[attachmentKind(att)] ?? 'Bestand';
+}
+
+function fileSubLabel(att: CardAttachment): string {
+  const size = formatFileSize(att.size);
+  return size ? `${fileTypeLabel(att)} · ${size}` : fileTypeLabel(att);
+}
+
+const KIND_COLOR: Partial<Record<AttachmentKind, 'accent' | 'critical'>> = {
+  video: 'accent',
+  html: 'critical',
+};
+
+function kindColor(att: CardAttachment) {
+  return KIND_COLOR[attachmentKind(att)] ?? 'secondary';
 }
 
 function downloadFile(att: CardAttachment) {
@@ -179,87 +199,92 @@ function cardActionHint(att: CardAttachment): string {
     v-if="hasContent"
     :class="$props.class"
   >
-    <div
+    <nldd-container
       v-if="visibleImages.length > 0"
-      :class="$style.attachmentRow"
+      :class="$style.thumbs"
+      layout="wrap"
+      gap="8"
+      vertical-alignment="center"
     >
       <template v-if="onOpenImages">
         <button
           v-for="(img, i) in visibleImages"
           :key="img.id"
           type="button"
-          :class="$style.thumbButton"
+          :class="[$style.thumbButton, $style.lifted]"
           :aria-label="`Afbeelding ${img.name || 'bijlage'} vergroten`"
           @click="(e) => openAtIndex(i, e)"
         >
-          <img
-            :class="$style.attachmentThumb"
+          <nldd-image
             :src="fileUrl(img.id)"
             :alt="img.name || 'bijlage'"
-            loading="lazy"
-          >
+            :aspect-ratio="thumbRatio(img)"
+            shape="rounded"
+          />
         </button>
       </template>
       <template v-else>
-        <img
+        <nldd-image
           v-for="img in visibleImages"
           :key="img.id"
-          :class="$style.attachmentThumb"
           :src="fileUrl(img.id)"
           :alt="img.name || 'bijlage'"
-          loading="lazy"
-        >
+          :aspect-ratio="thumbRatio(img)"
+          shape="rounded"
+        />
       </template>
-      <button
+      <nldd-button
         v-if="hiddenImageCount > 0 && onOpenImages"
-        type="button"
-        :class="[$style.attachmentMore, $style.moreButton]"
-        :aria-label="`${hiddenImageCount} verborgen afbeeldingen tonen`"
-        @click="(e) => openAtIndex(visibleImages.length, e)"
-      >
-        +{{ hiddenImageCount }}
-      </button>
-      <span
+        :class="$style.lifted"
+        :text="`+${hiddenImageCount}`"
+        :accessible-label="`${hiddenImageCount} verborgen afbeeldingen tonen`"
+        @click="(e: Event) => openAtIndex(visibleImages.length, e)"
+      />
+      <nldd-badge
         v-else-if="hiddenImageCount > 0"
-        :class="$style.attachmentMore"
-      >
-        +{{ hiddenImageCount }}
-      </span>
-    </div>
+        color="neutral"
+        :text="`+${hiddenImageCount}`"
+      />
+    </nldd-container>
 
-    <div
+    <!-- max-items: past its own page size the collection hides the rest. -->
+    <nldd-collection
       v-if="visibleFiles.length > 0"
-      :class="$style.fileCardGrid"
+      :class="$style.files"
+      item-min-width="240px"
+      gap="8"
+      :max-items="MAX_VISIBLE_ATTACHMENTS"
     >
-      <div
+      <!-- Not an nldd-card with `button`: inside QueuedRow's clickable card it
+           lights up that card's focus ring and pressed shade as well. -->
+      <nldd-container
         v-for="att in visibleFiles"
         :key="att.id"
-        :class="$style.fileCard"
+        :class="$style.lifted"
+        layout="row"
+        gap="4"
+        vertical-alignment="center"
       >
-        <button
-          type="button"
-          :class="$style.fileCardMain"
-          :aria-label="cardActionHint(att)"
+        <nldd-button
+          :class="$style.fileMain"
+          appearance="neutral-base"
+          width="full"
+          horizontal-alignment="left"
+          single-line
+          :text="att.name || 'bijlage'"
+          :supporting-text="fileSubLabel(att)"
+          :accessible-label="cardActionHint(att)"
           @click.stop="onCardClick(att)"
         >
-          <span :class="[$style.fileIcon, $style[`kind_${attachmentKind(att)}`]]">
+          <span slot="start-icon">
             <nldd-icon
               :icon="ATTACHMENT_ICON[attachmentKind(att)]"
-              size="16"
-              aria-hidden="true"
+              :color="kindColor(att)"
             />
           </span>
-          <span :class="$style.fileText">
-            <span :class="$style.fileName">{{ att.name || 'bijlage' }}</span>
-            <span :class="$style.fileSub">
-              {{ fileTypeLabel(att) }}<template v-if="formatFileSize(att.size)"> &middot; {{ formatFileSize(att.size) }}</template>
-            </span>
-          </span>
-        </button>
+        </nldd-button>
         <nldd-icon-button
-          :class="$style.fileCardDownload"
           icon="download"
-          size="sm"
           appearance="neutral-transparent"
           text="Downloaden"
           :accessible-label="`${att.name || 'bijlage'} downloaden`"
@@ -267,14 +292,14 @@ function cardActionHint(att: CardAttachment): string {
           download=""
           @click.stop
         />
-      </div>
-      <span
+      </nldd-container>
+      <nldd-badge
         v-if="hiddenFileCount > 0"
-        :class="[$style.fileCard, $style.moreCard]"
-      >
-        +{{ hiddenFileCount }}
-      </span>
-    </div>
+        slot="footer"
+        color="neutral"
+        :text="`+${hiddenFileCount}`"
+      />
+    </nldd-collection>
 
     <Teleport :to="teleportTarget">
       <ImageLightbox
@@ -313,11 +338,9 @@ function cardActionHint(att: CardAttachment): string {
 </template>
 
 <style module>
-.attachmentRow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--primitives-space-8);
+.thumbs {
+  /* nldd-image's hook for a box of fixed height. */
+  --context-image-height: 80px;
 }
 
 .thumbButton {
@@ -326,137 +349,22 @@ function cardActionHint(att: CardAttachment): string {
   padding: 0;
   cursor: zoom-in;
   display: inline-flex;
-  border-radius: var(--primitives-corner-radius-xs);
+  /* The focus ring follows the image's rounded shape. */
+  border-radius: var(--semantics-controls-md-corner-radius);
 }
 
-.moreButton {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border: 0;
-  height: 80px;
-  min-width: 56px;
-  padding: 0 var(--primitives-space-12);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--primitives-corner-radius-xs);
-  font-size: var(--primitives-font-size-80);
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-secondary-color);
-}
-.moreButton:hover {
-  background: var(--semantics-surfaces-tinted-background-color);
-}
-
-.attachmentThumb {
-  height: 80px;
-  max-width: 100%;
-  object-fit: cover;
-  border-radius: var(--primitives-corner-radius-xs);
-  border: 1px solid var(--semantics-dividers-color);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-
-.attachmentMore {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--primitives-font-size-70);
-  color: var(--semantics-content-secondary-color);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  padding: 2px 8px;
-  border-radius: var(--primitives-corner-radius-xs);
-  font-weight: var(--primitives-font-weight-body-bold);
-}
-
-.fileCardGrid {
-  display: grid;
-  /* Equal-width columns across every row; min() guards against overflow when
-     the container is narrower than a single track. */
-  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
-  gap: var(--primitives-space-8);
-}
-.attachmentRow + .fileCardGrid {
+.thumbs + .files {
   margin-top: var(--primitives-space-8);
 }
 
-.fileCard {
-  position: relative;
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-xs);
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  overflow: hidden;
-}
-
-.fileCardMain {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  width: 100%;
-  /* room for the corner download button: its size plus its inset */
-  padding: var(--primitives-space-8) calc(var(--semantics-controls-sm-min-size) + var(--primitives-space-8)) var(--primitives-space-8) var(--primitives-space-8);
-  border: 0;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  color: var(--semantics-content-color);
-}
-.fileCard:hover {
-  border-color: var(--semantics-links-color);
-}
-.fileCard:hover .fileCardMain {
-  background: var(--semantics-surfaces-tinted-background-color);
-}
-
-.fileIcon {
-  flex: 0 0 auto;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--primitives-corner-radius-xs);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--semantics-surfaces-base-background-color, white);
-  color: var(--semantics-content-secondary-color);
-  --context-content-color: var(--semantics-content-secondary-color);
-}
-.kind_video { color: var(--semantics-links-color); --context-content-color: var(--semantics-links-color); }
-.kind_html {
-  color: var(--semantics-buttons-critical-tinted-content-color, #b3261e);
-  --context-content-color: var(--semantics-buttons-critical-tinted-content-color, #b3261e);
-}
-
-.fileText {
-  display: flex;
-  flex-direction: column;
+.fileMain {
+  flex: 1;
   min-width: 0;
 }
-.fileName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-color);
-}
-.fileSub {
-  font-size: var(--primitives-font-size-80);
-  color: var(--semantics-content-secondary-color);
-}
 
-.fileCardDownload {
-  position: absolute;
-  top: 50%;
-  right: var(--primitives-space-8);
-  transform: translateY(-50%);
-}
-
-.moreCard {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 56px;
-  flex: 0 0 auto;
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  font-weight: var(--primitives-font-weight-body-bold);
-  color: var(--semantics-content-secondary-color);
+/* Above the overlay of a clickable card around the block, such as QueuedRow. */
+.lifted {
+  position: relative;
+  z-index: 1;
 }
 </style>

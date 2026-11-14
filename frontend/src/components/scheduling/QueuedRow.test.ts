@@ -322,7 +322,7 @@ describe('QueuedRow card context', () => {
         }),
       },
     });
-    expect(wrapper.text()).toContain('notulen.pdf');
+    expect(wrapper.find('nldd-button[text="notulen.pdf"]').exists()).toBe(true);
   });
 
   it('degrades to the plain open button for a card it has no content for at all', () => {
