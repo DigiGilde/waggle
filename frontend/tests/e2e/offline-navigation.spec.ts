@@ -13,6 +13,9 @@ import { login } from './fixtures/login';
 async function openFromMenu(page: Page, name: string) {
   await page.getByRole('button', { name: 'Menu', exact: true }).click();
   await page.getByRole('menuitem', { name }).click();
+  // NLDD closes the menu only after the chosen item blinks; a Menu click before
+  // that closes the still-open menu instead of opening it.
+  await expect(page.getByRole('menuitem', { name })).toBeHidden();
 }
 
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name });
