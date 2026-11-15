@@ -7,6 +7,41 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.11.15]
+
+### Improved
+
+- A file or screenshot pasted into "Nieuw bericht" is attached, as in a reply.
+- Files attached to a message look like the rest of the design system: each
+  is a button with its type icon and a visible focus ring, the download beside
+  it.
+- The "Bubble up" button in a card row tells a screen reader when the card
+  comes back up, and matches the icon buttons beside it.
+- The "Status" row of an open card is built from NLDD toggle buttons: the
+  current stage is shown pressed instead of dimmed.
+
+### Fixed
+
+- A long URL in a queued message or its error no longer runs out of its box in
+  "Uitgaande post" and in a card: it is cut short with "…" and "Meer lezen"
+  shows it in full.
+- A table in a message has a frame, cell padding and a bold header row: a narrow one hugs its content, a wide one scrolls inside its message.
+- The download button on an attachment in "Uitgaande post" downloads the file
+  again instead of opening its preview.
+
+### Under the hood
+
+- Python dependencies are pinned exactly, like the npm ones, so the weekly
+  Python PR locks the versions it names instead of newer releases that are
+  still inside the three-day wait. Security fixes still lock at once.
+- NLDD design system 0.19.0 to 0.24.0: rounder corners, a light grey line
+  beside a quote, and small controls 34px high. A chosen menu item blinks
+  once before the menu closes, and the date and time pickers close with
+  "Klaar". A dozen of Waggle's own workarounds that NLDD now covers are gone.
+- Dependencies move on: FastAPI 0.163.0, Authlib 1.9.6, marked 18.2.0,
+  vue-router 5.5.1, DOMPurify 3.4.18 and Vite 8.3.8 among them, plus Node
+  26.13.1 for the frontend build and refreshed base images.
+
 ## [v2026.11.8]
 
 ### Added
@@ -1858,7 +1893,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.11.8...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.11.15...main
+[v2026.11.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.15
 [v2026.11.8]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.8
 [v2026.11.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.1
 [v2026.10.30]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.10.30
