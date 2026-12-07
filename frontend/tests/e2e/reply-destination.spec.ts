@@ -17,6 +17,22 @@ import os from 'os';
 import path from 'path';
 import { findCardIdBySourceId, login } from './fixtures/login';
 
+// The planning presets depend on the clock ("Vandaag 08:00" only before 08:00,
+// no "Maandag 08:00" on a Sunday), so the planning tests pin it. UTC on both
+// sides keeps the dates computed here equal to the page's.
+test.use({ timezoneId: 'UTC' });
+
+/** The coming Wednesday at `hour`:00 UTC, as the page's clock from now on. */
+async function pinClockToWednesday(page: Page, hour: number): Promise<Date> {
+  const now = new Date();
+  const days = (3 - now.getUTCDay() + 7) % 7 || 7;
+  const time = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + days, hour),
+  );
+  await page.clock.install({ time });
+  return time;
+}
+
 /** Import a one-card bundle and open its card, so the reply composer is live. */
 async function seedCardAndOpenComposer(page: Page, tag: string) {
   const sourceId = `e2e-src-${tag}-` + process.pid;
@@ -206,6 +222,7 @@ test('a reply can be aimed at the channel, and the choice resets per compose', a
 test('a typed date the field rejects shows why, and cannot be planned', async ({ page }) => {
   // The unit test stubs the field; only a real nldd-date-field proves its
   // ElementInternals carry the message the popover shows.
+  await pinClockToWednesday(page, 12);
   await login(page);
   const dialog = await seedCardAndOpenComposer(page, 'date-validity');
   await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
@@ -238,6 +255,7 @@ test('a typed date the field rejects shows why, and cannot be planned', async ({
 });
 
 test('a time already past today shows why, also when today is picked second', async ({ page }) => {
+  const today = await pinClockToWednesday(page, 12);
   await login(page);
   const dialog = await seedCardAndOpenComposer(page, 'past-time');
   await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
@@ -251,10 +269,9 @@ test('a time already past today shows why, also when today is picked second', as
   const dateInput = panel.locator('nldd-date-field').locator('input').first();
   const plan = panel.getByRole('button', { name: /^Klaarzetten/ });
   const ddmmyyyy = (d: Date) =>
-    [d.getDate(), d.getMonth() + 1].map((n) => String(n).padStart(2, '0')).join('-') +
-    `-${d.getFullYear()}`;
-  const today = new Date();
-  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    [d.getUTCDate(), d.getUTCMonth() + 1].map((n) => String(n).padStart(2, '0')).join('-') +
+    `-${d.getUTCFullYear()}`;
+  const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
 
   // 00:00 today is always behind us; the default date is tomorrow.
   await timeInput.fill('00:00');
@@ -273,4 +290,33 @@ test('a time already past today shows why, also when today is picked second', as
   await expect(timeField).not.toHaveAttribute('invalid');
   await expect(panel.getByText(/Vul een tijd in/)).toHaveCount(0);
   await expect(plan).toBeEnabled();
+});
+
+test('a panel too tall for the window keeps its scroll, so "Zelf kiezen…" stays reachable', async ({
+  page,
+}) => {
+  // Before 08:00 the extra "Vandaag 08:00" makes the panel taller than the room
+  // it gets at 720px, so it is capped and scrolls.
+  await pinClockToWednesday(page, 7);
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'early-morning');
+  await dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content').click();
+  await page.keyboard.type('later');
+  await dialog.getByRole('button', { name: 'Bestemming en planning' }).click();
+  const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
+  await expect(panel.getByRole('button', { name: 'Vandaag 08:00' })).toBeVisible();
+
+  const scroll = await panel.evaluate(async (el: HTMLElement) => {
+    el.scrollTop = el.scrollHeight;
+    const set = el.scrollTop;
+    // The scroll event, and with it the listener that used to reset this, fires
+    // on the next frame.
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return { set, after: el.scrollTop };
+  });
+  expect(scroll.set, 'the panel fits, so this test proves nothing').toBeGreaterThan(0);
+  expect(scroll.after).toBe(scroll.set);
+
+  await panel.getByRole('button', { name: 'Zelf kiezen…' }).click();
+  await expect(panel.locator('nldd-date-field')).toBeVisible();
 });

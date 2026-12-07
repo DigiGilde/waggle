@@ -249,6 +249,13 @@ watch(() => props.triggerRef, () => nextTick(reposition));
 watch(() => props.anchor, () => nextTick(reposition));
 watch(showCustom, () => nextTick(reposition)); // preset<->custom changes height
 
+// The capture-phase listener also sees the menu's own scroll, and reposition()
+// clears max-height, which would snap a capped menu back to its top.
+function onScroll(event: Event) {
+  if (event.target instanceof Node && rootRef.value?.contains(event.target)) return;
+  reposition();
+}
+
 // ---
 
 function submitCustom() {
@@ -324,13 +331,13 @@ function onRootKeydown(e: KeyboardEvent) {
 onMounted(() => {
   reposition();
   window.addEventListener('resize', reposition);
-  window.addEventListener('scroll', reposition, true);
+  window.addEventListener('scroll', onScroll, true);
   document.addEventListener('mousedown', onMouseDown);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', reposition);
-  window.removeEventListener('scroll', reposition, true);
+  window.removeEventListener('scroll', onScroll, true);
   document.removeEventListener('mousedown', onMouseDown);
 });
 </script>

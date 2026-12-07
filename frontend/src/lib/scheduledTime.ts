@@ -137,9 +137,10 @@ export function schedulePresets(now: Date = new Date()): TimePreset[] {
   tomorrow.setHours(8, 0, 0, 0);
   presets.push({ key: 'tomorrow-am', label: 'Morgen 08:00', iso: tomorrow.toISOString() });
 
-  // Monday 08:00 - skip if it overlaps "morgen 08:00" (tomorrow == Monday).
+  // Monday 08:00 - skip if it overlaps "morgen 08:00" (tomorrow == Monday) or,
+  // on a Monday before 08:00, "vandaag 08:00".
   const monday = nextWeekday(1, 8, 0, now);
-  if (monday.toDateString() !== tomorrow.toDateString()) {
+  if (monday.toDateString() !== tomorrow.toDateString() && monday.getTime() !== todayAm.getTime()) {
     presets.push({ key: 'monday', label: 'Maandag 08:00', iso: monday.toISOString() });
   }
 

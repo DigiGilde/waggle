@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   atTime,
@@ -138,5 +138,54 @@ describe('schedulePresets', () => {
   it('omits Vandaag 08:00 once 08:00 has passed', () => {
     expect(schedulePresets(new Date(2026, 3, 25, 8, 0)).find((p) => p.key === 'today-am')).toBeUndefined();
     expect(schedulePresets(new Date(2026, 3, 25, 14, 0)).find((p) => p.key === 'today-am')).toBeUndefined();
+  });
+});
+
+// Every quarter hour of four weeks, in three time zones: the weeks hold the
+// daylight-saving switches of Amsterdam (29 Mar, 25 Oct) and Auckland
+// (5 Apr, 27 Sep).
+describe.each([
+  { tz: 'UTC', julyNoonUtcHour: 12 },
+  { tz: 'Europe/Amsterdam', julyNoonUtcHour: 14 },
+  { tz: 'Pacific/Auckland', julyNoonUtcHour: 0 },
+])('schedulePresets over whole weeks in $tz', ({ tz, julyNoonUtcHour }) => {
+  const originalTz = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = tz;
+  });
+  afterAll(() => {
+    process.env.TZ = originalTz;
+  });
+
+  it('runs in that time zone', () => {
+    expect(new Date(Date.UTC(2026, 6, 1, 12)).getHours()).toBe(julyNoonUtcHour);
+  });
+
+  it('offers only future 08:00 moments, each once, in order', () => {
+    const weekStarts = [Date.UTC(2026, 2, 23), Date.UTC(2026, 2, 30), Date.UTC(2026, 8, 21), Date.UTC(2026, 9, 19)];
+    for (const start of weekStarts) {
+      for (let t = start; t < start + 7 * 24 * 3600_000; t += 15 * 60_000) {
+        const now = new Date(t);
+        const presets = schedulePresets(now);
+        const times = presets.map((p) => new Date(p.iso));
+        const at = `${tz} ${now.toString()}`;
+
+        for (const time of times) {
+          expect(time.getTime(), at).toBeGreaterThan(now.getTime());
+          expect([time.getHours(), time.getMinutes()], at).toEqual([8, 0]);
+        }
+        const ms = times.map((time) => time.getTime());
+        expect(ms, at).toEqual([...new Set(ms)].sort((a, b) => a - b));
+
+        const keys = presets.map((p) => p.key);
+        expect(keys.includes('today-am'), at).toBe(now.getHours() < 8);
+        expect(keys, at).toContain('tomorrow-am');
+        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+        expect(times[keys.indexOf('tomorrow-am')].toDateString(), at).toBe(tomorrow.toDateString());
+        const monday = keys.indexOf('monday');
+        if (monday >= 0) expect(times[monday].getDay(), at).toBe(1);
+        else expect(tomorrow.getDay() === 1 || now.getDay() === 1, at).toBe(true);
+      }
+    }
   });
 });

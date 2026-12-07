@@ -618,6 +618,41 @@ describe('TimePresetPicker', () => {
     Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
   });
 
+  // Regression: the capture-phase scroll listener also caught the capped menu's
+  // own scroll, and reposition() clears max-height first, which snapped the
+  // menu back to its top: the last items could not be scrolled to.
+  it('lets a capped menu scroll without re-running the fit, but still follows the page', async () => {
+    const triggerEl = document.createElement('button');
+    triggerEl.getBoundingClientRect = () =>
+      ({ top: 300, bottom: 330, left: 100, right: 140, width: 40, height: 30, x: 100, y: 300, toJSON() {} }) as DOMRect;
+    document.body.appendChild(triggerEl);
+    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
+      attachTo: document.body,
+    });
+    await wrapper.vm.$nextTick();
+
+    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
+    Object.defineProperty(menu, 'offsetHeight', { value: 500, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    await wrapper.vm.$nextTick();
+    expect(menu.style.maxHeight).toBe('288px');
+
+    // A fit that ran now would drop the cap, so the cap shows whether it ran.
+    Object.defineProperty(menu, 'offsetHeight', { value: 100, configurable: true });
+    menu.dispatchEvent(new Event('scroll'));
+    expect(menu.style.maxHeight).toBe('288px');
+
+    document.dispatchEvent(new Event('scroll'));
+    expect(menu.style.maxHeight).toBe('');
+
+    wrapper.unmount();
+    document.body.removeChild(triggerEl);
+    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+  });
+
   // Pins the fix for the 'b' shortcut hazard: opening this popover from a
   // card row moves focus outside the row's DOM, so isOverlayOpen()'s stack
   // does not see it - but aria-modal="true" on the root feeds its DOM-query
