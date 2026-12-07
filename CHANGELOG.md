@@ -7,6 +7,22 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.12.7]
+
+### Fixed
+
+- The planning panel can be scrolled when it is taller than the window, so
+  "Zelf kiezen…" can be reached. Before 08:00 it often is, because "Vandaag
+  08:00" adds a row.
+- On a Monday before 08:00 the planning panel offered "Maandag 08:00" next
+  to "Vandaag 08:00", for the same moment. Now only "Vandaag 08:00" is left.
+
+### Under the hood
+
+- Security updates for DOMPurify (3.5.1) and filelock (4.3.3).
+- Dependencies move on: FastAPI 0.165.2, Vue 3.5.47, vue-router 5.6.1,
+  marked 18.4.0 and Vite 8.4.1 among them, plus refreshed base images.
+
 ## [v2026.11.15]
 
 ### Improved
@@ -1893,7 +1909,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.11.15...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.12.7...main
+[v2026.12.7]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.12.7
 [v2026.11.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.15
 [v2026.11.8]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.8
 [v2026.11.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.1
