@@ -171,6 +171,7 @@ function mountView(
     hasThread?: boolean;
     demo?: { channel: ThreadMessage[]; thread: NestableThread };
     mode?: 'channel' | 'thread';
+    onShowsSavedMessage?: (shows: boolean) => void;
   } = {},
 ) {
   return mount(ChannelContextView, {
@@ -382,11 +383,13 @@ describe('ChannelContextView', () => {
     expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([true]);
   });
 
+  // A listener, not emitted(): @vue/test-utils 2.6 wipes the emitted history on unmount.
   it('takes the report back when it unmounts', async () => {
-    const w = mountView();
-    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([true]);
+    const onShowsSavedMessage = vi.fn();
+    const w = mountView(undefined, undefined, { onShowsSavedMessage });
+    expect(onShowsSavedMessage).toHaveBeenLastCalledWith(true);
     w.unmount();
-    expect(w.emitted('showsSavedMessage')?.at(-1)).toEqual([false]);
+    expect(onShowsSavedMessage).toHaveBeenLastCalledWith(false);
   });
 
   it('keeps reporting false on a window that came back empty', () => {
