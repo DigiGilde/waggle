@@ -139,7 +139,7 @@
       "allowedVersions": "<7"
     },
     {
-      "description": "@codemirror/view 6.44.0-6.44.2 leave a trailing newline when typing over a multi-line selection (reproduced on a bare EditorView). Only these three are blocked, so a fixed 6.44.3 comes through on its own. Review by 2027-01-31: if no fixed release has shipped, report it upstream.",
+      "description": "@codemirror/view 6.44.0-6.44.2 leave a trailing newline when typing over a multi-line selection (codemirror/dev#1801 on code.haverbeke.berlin, fixed upstream, unreleased on 2026-12-07). Only these three are blocked, so the release with the fix comes through on its own; drop this rule once it has.",
       "matchPackageNames": ["@codemirror/view"],
       "allowedVersions": "!/^6\\.44\\.[0-2]$/"
     }
