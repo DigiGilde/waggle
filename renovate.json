@@ -137,6 +137,11 @@
       "description": "TypeScript 7 no longer exports `typescript/lib/tsc`; vue-tsc resolves exactly that path and crashes (ERR_PACKAGE_PATH_NOT_EXPORTED), and typescript-eslint peers on `typescript <6.1.0`. legacy-peer-deps hides this at install time, so the PR looks fine until the typecheck runs. Hold TS on 6.x until both tools support 7.",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"
+    },
+    {
+      "description": "@codemirror/view 6.44.0-6.44.2 leave a trailing newline when typing over a multi-line selection (reproduced on a bare EditorView). Only these three are blocked, so a fixed 6.44.3 comes through on its own. Review by 2027-01-31: if no fixed release has shipped, report it upstream.",
+      "matchPackageNames": ["@codemirror/view"],
+      "allowedVersions": "!/^6\\.44\\.[0-2]$/"
     }
   ],
   "customManagers": [
