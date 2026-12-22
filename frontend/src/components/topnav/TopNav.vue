@@ -58,6 +58,10 @@ defineProps<{
   align-items: center;
   /* W-block flows into "aggle" as one wordmark ([W]aggle). */
   gap: var(--primitives-space-4);
+  /* The page title's own scale (nldd-title size 3), on NLDD's breakpoints:
+     brand and title stay the same size at every width instead of drifting
+     apart above 1008px, where the title steps up and a fixed size would not. */
+  font: var(--primitives-font-display-3-sm);
   padding: 4px;
   margin: -4px;
   border-radius: var(--primitives-corner-radius-xs);
@@ -69,24 +73,18 @@ defineProps<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  /* Block and letter step up together with the wordmark, so the mark keeps
-     its proportions at every breakpoint. */
   width: var(--primitives-space-40);
   height: var(--primitives-space-40);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--primitives-corner-radius-sm);
-  font-size: var(--primitives-font-size-300);
-  font-weight: var(--primitives-font-weight-body-bold);
-  line-height: 1;
+  /* Size and line height are the wordmark's, so the W and "aggle" share a
+     baseline. White on blue reads thinner than the word, hence the weight. */
+  font-weight: var(--primitives-font-weight-display-extra-bold);
   flex-shrink: 0;
 }
 
 .wordmark {
-  /* The page title's own scale (nldd-title size 3), on NLDD's breakpoints:
-     brand and title stay the same size at every width instead of drifting
-     apart above 1008px, where the title steps up and a fixed size would not. */
-  font: var(--primitives-font-display-3-sm);
   white-space: nowrap;
   letter-spacing: -0.01em;
 }
@@ -110,19 +108,16 @@ defineProps<{
 
   .brand {
     grid-column: 2;
+    font: var(--primitives-font-display-3-md);
   }
 
   .menuButton {
     justify-self: end;
   }
-
-  .wordmark {
-    font: var(--primitives-font-display-3-md);
-  }
 }
 
 @media (min-width: 1008px) {
-  .wordmark {
+  .brand {
     font: var(--primitives-font-display-3-lg);
   }
 
@@ -133,7 +128,6 @@ defineProps<{
   .logo {
     width: var(--primitives-space-48);
     height: var(--primitives-space-48);
-    font-size: var(--primitives-font-size-500);
   }
 }
 </style>

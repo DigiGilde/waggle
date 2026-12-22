@@ -155,6 +155,7 @@ const startDevLogin = async () => {
   gap: var(--primitives-space-4);
   margin: 0;
   color: var(--semantics-content-color);
+  font-size: var(--primitives-font-size-300);
 }
 
 .logo {
@@ -166,12 +167,10 @@ const startDevLogin = async () => {
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--primitives-corner-radius-sm);
-  font-size: var(--primitives-font-size-200);
-  font-weight: var(--primitives-font-weight-body-bold);
+  font-weight: var(--primitives-font-weight-display-extra-bold);
 }
 
 .wordmark {
-  font-size: var(--primitives-font-size-300);
   font-weight: var(--primitives-font-weight-body-bold);
   letter-spacing: -0.01em;
 }
