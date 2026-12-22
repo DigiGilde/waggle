@@ -7,6 +7,33 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.12.22]
+
+### Fixed
+
+- Text you typed in a note while Waggle was saving it could be lost. It is
+  now kept.
+- After you edit a note on "Notities", its card shows the new text when you
+  reopen it.
+- In the Postvak, an open reply field no longer overlaps the line below it
+  ("Verberg antwoorden"), and the buttons on a message no longer touch its
+  edge.
+
+### Improved
+
+- Pointing at a row in Postvak or Meelezen highlights the whole row, the
+  three-dot menu included.
+
+### Under the hood
+
+- Security updates for system packages in the images: glibc
+  (CVE-2026-136270) and shadow-utils (CVE-2026-150246) in the backend, and
+  busybox (CVE-2026-124747, CVE-2026-38754) in the frontend.
+- NLDD design system 0.24.0 to 0.33.0: square corners throughout. Three of
+  Waggle's own workarounds that NLDD now covers are gone.
+- Dependencies move on: Python 3.15.3, FastAPI 0.168.3, Vue 3.5.48,
+  vue-router 5.7.6, marked 18.4.2 and Vite 8.4.4 among them.
+
 ## [v2026.12.7]
 
 ### Fixed
@@ -1909,7 +1936,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.12.7...main
+[unreleased]: https://code.overheid.nl/robbertbos/waggle/compare/v2026.12.22...main
+[v2026.12.22]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.12.22
 [v2026.12.7]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.12.7
 [v2026.11.15]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.15
 [v2026.11.8]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2026.11.8
