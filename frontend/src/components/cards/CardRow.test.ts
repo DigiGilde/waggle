@@ -507,7 +507,7 @@ describe('CardRow content states', () => {
   it('tombstones the reading-list variant as well, without a "Meer lezen" toggle', () => {
     const wrapper = mountWith(null, readingListCardRowConfig);
     expect(wrapper.text()).toContain('Bericht is niet meer beschikbaar in Mattermost');
-    expect(wrapper.text()).not.toContain('Meer lezen');
+    expect(wrapper.find('nldd-button[text="Meer lezen"]').exists()).toBe(false);
   });
 });
 

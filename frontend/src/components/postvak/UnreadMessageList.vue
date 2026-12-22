@@ -887,19 +887,14 @@ const replyTarget = computed(() => {
                   />
                 </li>
                 <li v-if="entry.block.open && hiddenEarlier(entry.block, isRevealed(entry.block)) > 0">
-                  <button
-                    type="button"
+                  <nldd-button
                     :class="$style.earlierLine"
+                    size="xs"
+                    appearance="accent-transparent"
+                    :text="earlierLabel(entry.block)"
                     data-testid="earlier-replies"
                     @click="revealEarlier(entry.block)"
-                  >
-                    <nldd-icon
-                      icon="chevron-up-small"
-                      size="16"
-                      aria-hidden="true"
-                    />
-                    {{ earlierLabel(entry.block) }}
-                  </button>
+                  />
                 </li>
                 <template
                   v-for="reply in shownReplies(entry.block, isRevealed(entry.block))"
@@ -1058,17 +1053,10 @@ const replyTarget = computed(() => {
 /* In the place of the replies it stands for, in the footer's type and on its
    axis (less the button's own padding). */
 .earlierLine {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  margin-left: calc(var(--primitives-space-12) + 32px + var(--primitives-space-12) - var(--primitives-space-8));
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-links-color);
-  --context-content-color: var(--semantics-links-color);
-  font-size: var(--primitives-font-size-80);
-  cursor: pointer;
+  margin-left: calc(var(--primitives-space-12) + 32px + var(--primitives-space-12) - var(--primitives-space-4));
+  border-radius: var(--semantics-controls-xs-corner-radius);
 }
+/* A transparent NLDD button has no hover fill of its own. */
 .earlierLine:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
 }

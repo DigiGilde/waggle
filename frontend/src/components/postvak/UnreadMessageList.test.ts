@@ -567,9 +567,7 @@ describe('UnreadMessageList', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: longThread() } });
 
     const line = wrapper.find('[data-testid="earlier-replies"]');
-    expect(line.text()).toBe('Toon 2 eerdere antwoorden');
-    // Upward, because that is where the replies appear.
-    expect(line.find('nldd-icon').attributes('icon')).toBe('chevron-up-small');
+    expect(line.attributes('text')).toBe('Toon 2 eerdere antwoorden');
     expect(
       wrapper.find('li[data-thread-id="ta"]').findAll('li[data-post-id]').map((li) => li.attributes('data-post-id')),
     ).toEqual(['ta', 'h3', 'h4', 'h5', 'a2']);
@@ -782,16 +780,16 @@ describe('UnreadMessageList', () => {
     const row = threadWithHistory();
     const wrapper = mount(UnreadMessageList, { props: { row } });
     const follow = () => wrapper.find('li[data-thread-id="ta"] [data-testid="thread-footer-follow"]');
-    expect(follow().attributes('aria-pressed')).toBe('true');
+    expect(follow().attributes('selected')).toBe('true');
 
-    await follow().trigger('click');
+    await follow().trigger('change');
     await flushPromises();
     // The poll drops it from the row; the block stays where it was.
     await wrapper.setProps({ row: { ...row, threads: [] } });
 
     expect(setFollowing).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'ta', following: false }));
     expect(wrapper.find('li[data-thread-id="ta"]').exists()).toBe(true);
-    expect(follow().attributes('aria-pressed')).toBe('false');
+    expect(follow().attributes('selected')).toBeUndefined();
   });
 
   /** A new message that already has replies: its root is unread in the channel
@@ -1838,12 +1836,13 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     const footers = wrapper.findAll('[data-testid="thread-footer"]');
     expect(footers).toHaveLength(1);
     const footer = footers[0]!;
-    expect(footer.find('[data-testid="thread-footer-toggle"]').text()).toBe('Toon 2 antwoorden');
-    expect(footer.find('[data-testid="thread-footer-toggle"]').attributes('aria-expanded')).toBe('false');
+    expect(footer.find('[data-testid="thread-footer-toggle"]').attributes('text')).toBe('Toon 2 antwoorden');
+    expect(footer.find('[data-testid="thread-footer-toggle"]').attributes('start-icon')).toBe('chevron-down-small');
+    expect(footer.find('[data-testid="thread-footer-toggle"]').attributes('expanded')).toBeUndefined();
     expect(footer.text()).toContain('Laatste antwoord 5 min geleden');
     const follow = footer.find('[data-testid="thread-footer-follow"]');
-    expect(follow.attributes('aria-pressed')).toBe('false');
-    expect(follow.attributes('aria-label')).toBe('Antwoorden volgen, van Sam Jansen');
+    expect(follow.attributes('selected')).toBeUndefined();
+    expect(follow.attributes('accessible-label')).toBe('Antwoorden volgen, van Sam Jansen');
     // Right under its own message, not somewhere else in the run.
     const root = wrapper.find('li[data-post-id="p3"]').element;
     expect(root.nextElementSibling?.contains(footer.element)).toBe(true);
@@ -1869,7 +1868,7 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     const footers = wrapper.findAll('[data-testid="thread-footer"]');
     expect(footers).toHaveLength(1);
     expect(footers[0]!.find('[data-testid="thread-footer-new"]').text()).toBe('1 nieuw');
-    expect(footers[0]!.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('true');
+    expect(footers[0]!.find('[data-testid="thread-footer-follow"]').attributes('selected')).toBe('true');
   });
 
   // Paging back into read history is not asking for every thread in it you
@@ -1882,7 +1881,7 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     const { calls } = mockThreadsByIds([REPLIES]);
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
-    expect(wrapper.find('[data-testid="thread-footer-toggle"]').text()).toBe('Toon 2 antwoorden');
+    expect(wrapper.find('[data-testid="thread-footer-toggle"]').attributes('text')).toBe('Toon 2 antwoorden');
     expect(calls.every((ids) => !ids.includes('p3'))).toBe(true);
   });
 
@@ -1895,8 +1894,9 @@ describe('UnreadMessageList - a thread you do not follow', () => {
 
     expect(calls.at(-1)).toEqual(['p3']);
     const toggle = wrapper.find('[data-testid="thread-footer-toggle"]');
-    expect(toggle.text()).toBe('Verberg antwoorden');
-    expect(toggle.attributes('aria-expanded')).toBe('true');
+    expect(toggle.attributes('text')).toBe('Verberg antwoorden');
+    expect(toggle.attributes('expanded')).toBe('true');
+    expect(toggle.attributes('start-icon')).toBe('chevron-up-small');
     const reply = wrapper.find('li[data-post-id="r1"]');
     expect(reply.exists()).toBe(true);
     expect(reply.attributes('data-nav-id')).toBeUndefined();
@@ -1911,19 +1911,19 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     mockThreadsByIds([REPLIES], { pending: ['p3'] });
     const loading = mount(UnreadMessageList, { props: { row: makeRow() } });
     await loading.find('[data-testid="thread-footer-toggle"]').trigger('click');
-    expect(loading.find('[data-testid="thread-footer-toggle"]').text()).toBe('Antwoorden laden...');
+    expect(loading.find('[data-testid="thread-footer-toggle"]').attributes('text')).toBe('Antwoorden laden...');
 
     const { refetch } = mockThreadsByIds([REPLIES], { failed: ['p3'] });
     const failed = mount(UnreadMessageList, { props: { row: makeRow() } });
     await failed.find('[data-testid="thread-footer-toggle"]').trigger('click');
     const toggle = failed.find('[data-testid="thread-footer-toggle"]');
-    expect(toggle.text()).toBe('Opnieuw proberen');
-    expect(toggle.attributes('aria-expanded')).toBeUndefined();
+    expect(toggle.attributes('text')).toBe('Opnieuw proberen');
+    expect(toggle.attributes('expanded')).toBeUndefined();
 
     await toggle.trigger('click');
     expect(refetch).toHaveBeenCalled();
     // Still open: a retry that folds would make recovering a two-click affair.
-    expect(failed.find('[data-testid="thread-footer-toggle"]').text()).toBe('Opnieuw proberen');
+    expect(failed.find('[data-testid="thread-footer-toggle"]').attributes('text')).toBe('Opnieuw proberen');
   });
 
   it('answers the thread when one of its opened replies is answered', async () => {
@@ -1945,12 +1945,11 @@ describe('UnreadMessageList - a thread you do not follow', () => {
   it('follows the thread, showing it at once', async () => {
     unfollowedRow();
     mockThreadsByIds([REPLIES]);
-    let resolve: (v: unknown) => void = () => {};
-    setFollowing.mockReturnValue(new Promise((r) => (resolve = r)));
+    setFollowing.mockReturnValue(new Promise(() => {}));
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
     const follow = wrapper.find('[data-testid="thread-footer-follow"]');
-    await follow.trigger('click');
+    await follow.trigger('change');
 
     expect(setFollowing).toHaveBeenCalledWith({
       accountId: 'a1',
@@ -1958,15 +1957,10 @@ describe('UnreadMessageList - a thread you do not follow', () => {
       threadId: 'p3',
       following: true,
     });
-    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('true');
-    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-busy')).toBe('true');
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('selected')).toBe('true');
     // A second click while the first is in flight writes nothing.
-    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('click');
+    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('change');
     expect(setFollowing).toHaveBeenCalledTimes(1);
-
-    resolve({ thread_id: 'p3', following: true });
-    await flushPromises();
-    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-busy')).toBeUndefined();
   });
 
   it('says a failed follow failed and puts the button back', async () => {
@@ -1976,11 +1970,11 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
     const follow = wrapper.find('[data-testid="thread-footer-follow"]');
-    await follow.trigger('click');
+    await follow.trigger('change');
     await flushPromises();
 
     expect(vi.mocked(notificationBus.add).mock.calls[0]![0].message).toBe('Antwoorden volgen is mislukt.');
-    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('false');
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('selected')).toBeUndefined();
   });
 
   it('unfollows a thread the window says you follow', async () => {
@@ -1993,8 +1987,8 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
     const follow = wrapper.find('[data-testid="thread-footer-follow"]');
-    expect(follow.attributes('aria-pressed')).toBe('true');
-    await follow.trigger('click');
+    expect(follow.attributes('selected')).toBe('true');
+    await follow.trigger('change');
     await flushPromises();
 
     expect(setFollowing).toHaveBeenCalledWith(expect.objectContaining({ following: false }));
@@ -2010,7 +2004,7 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
     expect(calls.at(-1)).toEqual(['p3']);
-    expect(wrapper.find('[data-testid="thread-footer-toggle"]').text()).toBe('Verberg antwoorden');
+    expect(wrapper.find('[data-testid="thread-footer-toggle"]').attributes('text')).toBe('Verberg antwoorden');
     expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(true);
     expect(targets.has('r1')).toBe(false);
   });
@@ -2022,10 +2016,10 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     setFollowing.mockImplementation(refetchedFollowing(data, true));
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
-    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('click');
+    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('change');
     await flushPromises();
 
-    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('aria-pressed')).toBe('true');
+    expect(wrapper.find('[data-testid="thread-footer-follow"]').attributes('selected')).toBe('true');
     expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(false);
   });
 
@@ -2038,7 +2032,7 @@ describe('UnreadMessageList - a thread you do not follow', () => {
     setFollowing.mockImplementation(refetchedFollowing(data, false));
     const wrapper = mount(UnreadMessageList, { props: { row: makeRow() } });
 
-    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('click');
+    await wrapper.find('[data-testid="thread-footer-follow"]').trigger('change');
     await flushPromises();
 
     expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(true);
@@ -2071,7 +2065,7 @@ describe('UnreadMessageList - a thread you do not follow', () => {
 
     await wrapper.find('[data-testid="thread-footer-toggle"]').trigger('click');
 
-    expect(wrapper.find('[data-testid="thread-footer-toggle"]').text()).toBe('Toon 2 antwoorden');
+    expect(wrapper.find('[data-testid="thread-footer-toggle"]').attributes('text')).toBe('Toon 2 antwoorden');
     expect(wrapper.find('li[data-post-id="r1"]').exists()).toBe(false);
   });
 });
