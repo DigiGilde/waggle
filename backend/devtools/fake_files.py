@@ -11,6 +11,10 @@ real Mattermost. Type is chosen by id prefix:
     devmd*   -> markdown document, for the text preview's rendered view
     devyaml* -> YAML config, for the highlighted source view
     devlog*  -> plain-text log
+    devdocx* / devodt* / devrtf* / devpptx* / devodp* -> minimal Word, ODF
+                text, RTF, PowerPoint and ODF presentation files, for the
+                document preview (needs the converter)
+    devxlsx* -> minimal Excel workbook: no preview, the card downloads
 
 The three text kinds pad themselves to roughly N kilobytes when the id ends in
 `k<N>` (`devmdk400`), so a preview can be checked against a file that scrolls -
@@ -25,8 +29,10 @@ file. No third-party dependencies: the PNG and PDF are assembled by hand.
 from __future__ import annotations
 
 import hashlib
+import io
 import re
 import struct
+import zipfile
 import zlib
 from collections.abc import Callable
 
@@ -268,8 +274,362 @@ def declared_size(file_id: str) -> int:
     return len(fixture[0]) if fixture else 0
 
 
+def _zip(entries: dict[str, str], *, stored_first: str | None = None) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        if stored_first:
+            # ODF requires `mimetype` first and uncompressed.
+            zf.writestr(stored_first, entries.pop(stored_first), zipfile.ZIP_STORED)
+        for name, text in entries.items():
+            zf.writestr(name, text)
+    return buf.getvalue()
+
+
+def _paragraphs(seed: str) -> list[str]:
+    return [f"Alinea {i + 1} van {seed}: voorbeeldtekst voor de documentpreview." for i in range(8)]
+
+
+def docx_bytes(seed: str) -> bytes:
+    w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    body = f'<w:p><w:r><w:rPr><w:b/><w:sz w:val="36"/></w:rPr><w:t>Notitie {seed}</w:t></w:r></w:p>'
+    body += "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in _paragraphs(seed))
+    return _zip(
+        {
+            "[Content_Types].xml": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" '
+                'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Override PartName="/word/document.xml" ContentType="application/'
+                'vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+                "</Types>"
+            ),
+            "_rels/.rels": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/'
+                '2006/relationships/officeDocument" Target="word/document.xml"/>'
+                "</Relationships>"
+            ),
+            "word/document.xml": (
+                f'<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="{w}">'
+                f"<w:body>{body}</w:body></w:document>"
+            ),
+        }
+    )
+
+
+def odt_bytes(seed: str) -> bytes:
+    odf = "urn:oasis:names:tc:opendocument:xmlns"
+    mime = "application/vnd.oasis.opendocument.text"
+    paras = "".join(f"<text:p>{p}</text:p>" for p in _paragraphs(seed))
+    return _zip(
+        {
+            "mimetype": mime,
+            "META-INF/manifest.xml": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                f'<manifest:manifest xmlns:manifest="{odf}:manifest:1.0" manifest:version="1.2">'
+                f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}"/>'
+                '<manifest:file-entry manifest:full-path="content.xml"'
+                ' manifest:media-type="text/xml"/>'
+                "</manifest:manifest>"
+            ),
+            "content.xml": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                f'<office:document-content xmlns:office="{odf}:office:1.0"'
+                f' xmlns:text="{odf}:text:1.0" office:version="1.2">'
+                f'<office:body><office:text><text:h text:outline-level="1">Brief {seed}</text:h>'
+                f"{paras}</office:text></office:body></office:document-content>"
+            ),
+        },
+        stored_first="mimetype",
+    )
+
+
+def xlsx_bytes(seed: str) -> bytes:
+    ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    h = _digest(seed)
+    rows = [
+        '<row r="1">'
+        + "".join(f'<c t="inlineStr"><is><t>Kolom {c + 1}</t></is></c>' for c in range(12))
+        + "</row>"
+    ]
+    for r in range(30):
+        cells = "".join(f"<c><v>{(h[(r + c) % 32] * (c + 1)) % 1000}</v></c>" for c in range(12))
+        rows.append(f'<row r="{r + 2}">{cells}</row>')
+    return _zip(
+        {
+            "[Content_Types].xml": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" '
+                'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                '<Override PartName="/xl/workbook.xml" ContentType="application/'
+                'vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+                '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/'
+                'vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                "</Types>"
+            ),
+            "_rels/.rels": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId1" Type="{rel}/officeDocument" Target="xl/workbook.xml"/>'
+                "</Relationships>"
+            ),
+            "xl/workbook.xml": (
+                f'<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="{ns}" xmlns:r="{rel}">'
+                '<sheets><sheet name="Begroting" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            ),
+            "xl/_rels/workbook.xml.rels": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f'<Relationship Id="rId1" Type="{rel}/worksheet" Target="worksheets/sheet1.xml"/>'
+                "</Relationships>"
+            ),
+            "xl/worksheets/sheet1.xml": (
+                f'<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="{ns}">'
+                f"<sheetData>{''.join(rows)}</sheetData></worksheet>"
+            ),
+        }
+    )
+
+
+_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+_PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
+_PML = "http://schemas.openxmlformats.org/presentationml/2006/main"
+_DML = "http://schemas.openxmlformats.org/drawingml/2006/main"
+_PML_CT = "application/vnd.openxmlformats-officedocument.presentationml"
+
+
+def _rels(*rels: tuple[str, str]) -> str:
+    items = "".join(
+        f'<Relationship Id="rId{i}" Type="{_REL}/{kind}" Target="{target}"/>'
+        for i, (kind, target) in enumerate(rels, start=1)
+    )
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="{_PKG_REL}">'
+        f"{items}</Relationships>"
+    )
+
+
+def _pml(root: str, body: str) -> str:
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?><p:{root} xmlns:p="{_PML}" xmlns:a="{_DML}"'
+        f' xmlns:r="{_REL}">{body}</p:{root}>'
+    )
+
+
+def _shape(shape_id: int, placeholder: str, paragraphs: list[str]) -> str:
+    paras = "".join(f"<a:p><a:r><a:t>{p}</a:t></a:r></a:p>" for p in paragraphs)
+    return (
+        f'<p:sp><p:nvSpPr><p:cNvPr id="{shape_id}" name="{placeholder}"/><p:cNvSpPr/>'
+        f'<p:nvPr><p:ph type="{placeholder}"/></p:nvPr></p:nvSpPr><p:spPr/>'
+        f"<p:txBody><a:bodyPr/>{paras}</p:txBody></p:sp>"
+    )
+
+
+def _sp_tree(shapes: str = "") -> str:
+    return (
+        '<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/>'
+        f"</p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld>"
+    )
+
+
+def _theme() -> str:
+    colors = "".join(
+        f'<a:{name}><a:srgbClr val="{value}"/></a:{name}>'
+        for name, value in (
+            ("dk1", "000000"),
+            ("lt1", "FFFFFF"),
+            ("dk2", "1F497D"),
+            ("lt2", "EEECE1"),
+            ("accent1", "4F81BD"),
+            ("accent2", "C0504D"),
+            ("accent3", "9BBB59"),
+            ("accent4", "8064A2"),
+            ("accent5", "4BACC6"),
+            ("accent6", "F79646"),
+            ("hlink", "0000FF"),
+            ("folHlink", "800080"),
+        )
+    )
+    font = '<a:latin typeface="Arial"/><a:ea typeface=""/><a:cs typeface=""/>'
+    fill = '<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'
+    line = f'<a:ln w="9525">{fill}</a:ln>'
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?><a:theme xmlns:a="{_DML}" name="Waggle">'
+        f'<a:themeElements><a:clrScheme name="Waggle">{colors}</a:clrScheme>'
+        f'<a:fontScheme name="Waggle"><a:majorFont>{font}</a:majorFont>'
+        f"<a:minorFont>{font}</a:minorFont></a:fontScheme>"
+        f'<a:fmtScheme name="Waggle"><a:fillStyleLst>{fill * 3}</a:fillStyleLst>'
+        f"<a:lnStyleLst>{line * 3}</a:lnStyleLst>"
+        f"<a:effectStyleLst>{'<a:effectStyle><a:effectLst/></a:effectStyle>' * 3}"
+        f"</a:effectStyleLst><a:bgFillStyleLst>{fill * 3}</a:bgFillStyleLst>"
+        "</a:fmtScheme></a:themeElements></a:theme>"
+    )
+
+
+def pptx_bytes(seed: str) -> bytes:
+    slides = {
+        f"ppt/slides/slide{n}.xml": _pml(
+            "sld",
+            _sp_tree(
+                _shape(2, "title", [f"Dia {n} van {seed}"])
+                + _shape(3, "body", _paragraphs(seed)[:4])
+            ),
+        )
+        for n in (1, 2)
+    }
+    slide_rels = {
+        f"ppt/slides/_rels/slide{n}.xml.rels": _rels(
+            ("slideLayout", "../slideLayouts/slideLayout1.xml")
+        )
+        for n in (1, 2)
+    }
+    overrides = [
+        ("/ppt/presentation.xml", "presentation.main+xml"),
+        ("/ppt/slideMasters/slideMaster1.xml", "slideMaster+xml"),
+        ("/ppt/slideLayouts/slideLayout1.xml", "slideLayout+xml"),
+        ("/ppt/slides/slide1.xml", "slide+xml"),
+        ("/ppt/slides/slide2.xml", "slide+xml"),
+    ]
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" '
+        'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        + "".join(
+            f'<Override PartName="{part}" ContentType="{_PML_CT}.{kind}"/>'
+            for part, kind in overrides
+        )
+        + '<Override PartName="/ppt/theme/theme1.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>'
+        "</Types>"
+    )
+    master_body = (
+        _sp_tree()
+        + '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2"'
+        ' accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6"'
+        ' hlink="hlink" folHlink="folHlink"/>'
+        '<p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst>'
+    )
+    return _zip(
+        {
+            "[Content_Types].xml": content_types,
+            "_rels/.rels": _rels(("officeDocument", "ppt/presentation.xml")),
+            "ppt/presentation.xml": _pml(
+                "presentation",
+                '<p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst>'
+                '<p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/>'
+                '</p:sldIdLst><p:sldSz cx="9144000" cy="5143500"/><p:notesSz cx="6858000"'
+                ' cy="9144000"/>',
+            ),
+            "ppt/_rels/presentation.xml.rels": _rels(
+                ("slideMaster", "slideMasters/slideMaster1.xml"),
+                ("slide", "slides/slide1.xml"),
+                ("slide", "slides/slide2.xml"),
+                ("theme", "theme/theme1.xml"),
+            ),
+            "ppt/slideMasters/slideMaster1.xml": _pml("sldMaster", master_body),
+            "ppt/slideMasters/_rels/slideMaster1.xml.rels": _rels(
+                ("slideLayout", "../slideLayouts/slideLayout1.xml"),
+                ("theme", "../theme/theme1.xml"),
+            ),
+            "ppt/slideLayouts/slideLayout1.xml": _pml("sldLayout", _sp_tree()),
+            "ppt/slideLayouts/_rels/slideLayout1.xml.rels": _rels(
+                ("slideMaster", "../slideMasters/slideMaster1.xml")
+            ),
+            "ppt/theme/theme1.xml": _theme(),
+            **slides,
+            **slide_rels,
+        }
+    )
+
+
+def odp_bytes(seed: str) -> bytes:
+    odf = "urn:oasis:names:tc:opendocument:xmlns"
+    mime = "application/vnd.oasis.opendocument.presentation"
+    pages = "".join(
+        f'<draw:page draw:name="Dia {n}" draw:master-page-name="Standaard">'
+        '<draw:frame presentation:class="title" svg:x="1cm" svg:y="1cm" svg:width="24cm"'
+        f' svg:height="3cm"><draw:text-box><text:p>Dia {n} van {seed}</text:p>'
+        "</draw:text-box></draw:frame>"
+        '<draw:frame presentation:class="outline" svg:x="1cm" svg:y="5cm" svg:width="24cm"'
+        ' svg:height="12cm"><draw:text-box>'
+        + "".join(f"<text:p>{p}</text:p>" for p in _paragraphs(seed)[:4])
+        + "</draw:text-box></draw:frame></draw:page>"
+        for n in (1, 2)
+    )
+    ns = (
+        f'xmlns:office="{odf}:office:1.0" xmlns:style="{odf}:style:1.0"'
+        f' xmlns:text="{odf}:text:1.0" xmlns:draw="{odf}:drawing:1.0"'
+        f' xmlns:presentation="{odf}:presentation:1.0"'
+        f' xmlns:svg="{odf}:svg-compatible:1.0" xmlns:fo="{odf}:xsl-fo-compatible:1.0"'
+    )
+    return _zip(
+        {
+            "mimetype": mime,
+            "META-INF/manifest.xml": (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                f'<manifest:manifest xmlns:manifest="{odf}:manifest:1.0" manifest:version="1.2">'
+                f'<manifest:file-entry manifest:full-path="/" manifest:media-type="{mime}"/>'
+                '<manifest:file-entry manifest:full-path="content.xml"'
+                ' manifest:media-type="text/xml"/>'
+                '<manifest:file-entry manifest:full-path="styles.xml"'
+                ' manifest:media-type="text/xml"/>'
+                "</manifest:manifest>"
+            ),
+            "styles.xml": (
+                f'<?xml version="1.0" encoding="UTF-8"?><office:document-styles {ns}'
+                ' office:version="1.2"><office:automatic-styles>'
+                '<style:page-layout style:name="PM1"><style:page-layout-properties'
+                ' fo:page-width="28cm" fo:page-height="21cm"/></style:page-layout>'
+                "</office:automatic-styles><office:master-styles>"
+                '<style:master-page style:name="Standaard" style:page-layout-name="PM1"/>'
+                "</office:master-styles></office:document-styles>"
+            ),
+            "content.xml": (
+                f'<?xml version="1.0" encoding="UTF-8"?><office:document-content {ns}'
+                ' office:version="1.2"><office:body><office:presentation>'
+                f"{pages}</office:presentation></office:body></office:document-content>"
+            ),
+        },
+        stored_first="mimetype",
+    )
+
+
+def rtf_bytes(seed: str) -> bytes:
+    paras = "".join(f"\\pard\\sa120 {p}\\par\n" for p in _paragraphs(seed))
+    return (
+        "{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Arial;}}"
+        "{\\stylesheet{\\s0 Normal;}{\\s1\\b\\fs36 heading 1;}}\n"
+        f"\\pard\\s1\\outlinelevel0\\b\\fs36 Memo {seed}\\b0\\fs24\\par\n{paras}}}"
+    ).encode("ascii")
+
+
+_OCTET = "application/octet-stream"
+
+
 def fixture_for(file_id: str) -> tuple[bytes, str, str] | None:
     """Return (content, content_type, filename) for a file id, or None."""
+    # Office files as octet-stream: what Mattermost reports for many of them,
+    # so the preview has to go by the extension.
+    if file_id.startswith("devdocx"):
+        return docx_bytes(file_id), _OCTET, f"{file_id}.docx"
+    if file_id.startswith("devodt"):
+        return odt_bytes(file_id), _OCTET, f"{file_id}.odt"
+    if file_id.startswith("devxlsx"):
+        return xlsx_bytes(file_id), _OCTET, f"{file_id}.xlsx"
+    if file_id.startswith("devpptx"):
+        return pptx_bytes(file_id), _OCTET, f"{file_id}.pptx"
+    if file_id.startswith("devodp"):
+        return odp_bytes(file_id), _OCTET, f"{file_id}.odp"
+    if file_id.startswith("devrtf"):
+        return rtf_bytes(file_id), _OCTET, f"{file_id}.rtf"
     if file_id.startswith("devimg"):
         return png_bytes(file_id), "image/png", f"{file_id}.png"
     if file_id.startswith("devpdf"):
