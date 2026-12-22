@@ -644,6 +644,53 @@ test('replying to an unread message posts it into the thread, without a card', a
   expect(cardsCreated).toBe(0);
 });
 
+test('an open reply field keeps clear of the thread line under it', async ({ page }) => {
+  await stubAccounts(page);
+  await stubUnread(page, [row({ unread_count: 0, threads: [{ id: 'root-1' }] })]);
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 0,
+        unread_post_ids: [],
+        messages: [],
+        current_user: currentUser(),
+      },
+    }),
+  );
+  await page.route('**/api/mm/unread/threads/root-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        thread_id: 'root-1',
+        channel_id: 'ch-1',
+        unread_post_ids: ['r1'],
+        messages: [
+          message('root-1', 40, { message: 'de vraag' }),
+          message('r1', 15, { message: 'eerste antwoord', is_root: false }),
+        ],
+        current_user: currentUser(),
+      },
+    }),
+  );
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  const root = page.locator('li[data-post-id="root-1"]');
+  await root.hover();
+  await root.getByTestId('message-action-reply').click();
+
+  const composer = page.locator('[data-composer-row]');
+  await expect(composer).toBeVisible();
+  await expect
+    .poll(async () => {
+      const above = (await composer.boundingBox())!;
+      const line = (await page.getByTestId('thread-footer').boundingBox())!;
+      return line.y - (above.y + above.height);
+    })
+    .toBeGreaterThanOrEqual(8);
+});
+
 test('a failing fetch shows the error state, not an empty one', async ({ page }) => {
   await stubAccounts(page);
   await stubUnread(page, [row()]);

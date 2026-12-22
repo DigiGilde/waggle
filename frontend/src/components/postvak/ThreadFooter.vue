@@ -115,6 +115,11 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
   font-size: var(--primitives-font-size-80);
 }
 
+/* An open reply composer sits in between: no padding there to pull over. */
+:global([data-composer-row]) + li > .footer {
+  margin-top: var(--primitives-space-4);
+}
+
 .action {
   display: inline-flex;
   align-items: center;

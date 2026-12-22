@@ -145,8 +145,8 @@ defineExpose({
    outside the first. This only positions and spaces them. */
 .wg-message-actions {
   position: absolute;
-  top: 0;
-  right: 0;
+  top: var(--primitives-space-4);
+  right: var(--primitives-space-4);
   display: flex;
   align-items: center;
   gap: var(--primitives-space-4);
