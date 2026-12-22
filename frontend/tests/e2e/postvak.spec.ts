@@ -1281,6 +1281,43 @@ test('a team avatar keeps its light disc in dark mode, as Mattermost draws its l
   expect(onFallback.initials[0]).toBeLessThan(80);
 });
 
+test('hovering a row lights it up to and including its menu, which stays its own target', async ({ page }) => {
+  await stubAccounts(page);
+  await stubUnread(page, [row({ mention_count: 2 })]);
+  await login(page);
+  await page.goto('/');
+
+  const toggle = page.getByRole('button', { name: /^algemeen,/ });
+  const menu = page.getByTestId('row-menu');
+  // The menu's nearest painted ancestor, or null when nothing behind it is lit.
+  const litBehindMenu = () =>
+    menu.evaluate((el) => {
+      const menuBox = el.getBoundingClientRect();
+      for (let node = el.parentElement; node && node.tagName !== 'LI'; node = node.parentElement) {
+        if (getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)') continue;
+        const box = node.getBoundingClientRect();
+        const name = node.querySelector('button[aria-expanded]')!;
+        return box.right >= menuBox.right && node.contains(name);
+      }
+      return null;
+    });
+  const plate = () => menu.evaluate((el) => getComputedStyle(el).backgroundColor);
+
+  await page.mouse.move(0, 0);
+  expect(await litBehindMenu()).toBeNull();
+
+  await toggle.hover();
+  expect(await litBehindMenu()).toBe(true);
+  expect(await plate()).toBe('rgba(0, 0, 0, 0)');
+
+  await menu.hover();
+  expect(await litBehindMenu()).toBe(true);
+  expect(await plate()).not.toBe('rgba(0, 0, 0, 0)');
+
+  await menu.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
 test('an @-mention in the stream resolves on the row\'s channel and opens a profile card', async ({ page }) => {
   await stubAccounts(page);
   await stubUnread(page, [row()]);

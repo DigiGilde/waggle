@@ -230,11 +230,16 @@ const ariaLabel = computed(() => {
 }
 
 /* The header button takes the width it can get; the menu keeps its own,
-   fixed corner of the row so the badges never sit under it. */
+   fixed corner of the row so the badges never sit under it. No gap: the hover
+   covers both, and a strip between them would light up without a click target. */
 .headerRow {
   display: flex;
   align-items: center;
-  gap: var(--primitives-space-4);
+  border-radius: var(--primitives-corner-radius-sm);
+}
+
+.headerRow:hover {
+  background: var(--semantics-list-items-is-hovered-background-color);
 }
 
 /* On the wrapper: the Hint around it is `display: contents`. */
@@ -245,14 +250,10 @@ const ariaLabel = computed(() => {
   flex: 1;
   min-width: 0;
   min-height: 36px;
-  padding: var(--primitives-space-8) var(--primitives-space-8) var(--primitives-space-8) var(--primitives-space-4);
+  padding: var(--primitives-space-8) var(--primitives-space-12) var(--primitives-space-8) var(--primitives-space-4);
   border-radius: var(--primitives-corner-radius-sm);
   cursor: pointer;
   color: var(--semantics-content-color);
-}
-
-.header:hover {
-  background: var(--semantics-list-items-is-hovered-background-color);
 }
 
 .header:has(.toggle:focus-visible) {
@@ -291,6 +292,13 @@ const ariaLabel = computed(() => {
    shadow DOM. */
 .rowMenu {
   transform: rotate(90deg);
+}
+
+/* A plate of its own: a click here opens the menu, not the row. On the host,
+   because neutral-transparent hard-codes a transparent hover background. */
+.rowMenu:hover {
+  background: var(--semantics-buttons-neutral-tinted-background-color);
+  border-radius: var(--semantics-controls-sm-corner-radius);
 }
 
 /* Reserved so a conversation row and a channel row start their name on the same
