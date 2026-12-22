@@ -102,14 +102,8 @@ function saveSpellcheckEnabled(e: Event) {
          the slotted element itself, and that element already carries
          role="radiogroup". -->
     <div :class="$style.fields">
-      <!--
-        :key forceert remount wanneer de waarde van buiten verandert (bv.
-        na een import-replace). Zonder :key blijft NLDD's interne shadow-
-        DOM-state op de oude waarde staan.
-      -->
       <nldd-form-field label="Sync-interval">
         <nldd-radio-button-group
-          :key="`sync-${value.sync_interval_seconds}`"
           name="sync-interval"
           @change="saveInterval"
         >
@@ -129,7 +123,6 @@ function saveSpellcheckEnabled(e: Event) {
 
       <nldd-form-field label="Thema">
         <nldd-radio-button-group
-          :key="`theme-${value.theme}`"
           name="theme"
           @change="saveTheme"
         >
@@ -156,9 +149,11 @@ function saveSpellcheckEnabled(e: Event) {
       </nldd-form-field>
     </div>
 
-    <nldd-form-field label="Mattermost-links openen in">
+    <nldd-form-field
+      label="Mattermost-links openen in"
+      help-text="Bij &quot;desktop-app&quot; openen team-, kanaal- en bericht-links direct in de Mattermost-app. Dit vereist een geinstalleerde desktop-app. Zonder app kunnen links niet worden geopend."
+    >
       <nldd-radio-button-group
-        :key="`open-links-${value.open_links_in_desktop_app}`"
         name="open-links-in-desktop-app"
         @change="saveOpenLinksInDesktopApp"
       >
@@ -177,11 +172,12 @@ function saveSpellcheckEnabled(e: Event) {
         :busy="busyOn('links')"
         :paused="pausedOn('links')"
       />
-      <nldd-form-field-help-text>Bij "desktop-app" openen team-, kanaal- en bericht-links direct in de Mattermost-app. Dit vereist een geinstalleerde desktop-app. Zonder app kunnen links niet worden geopend.</nldd-form-field-help-text>
     </nldd-form-field>
 
     <!-- No label on the form-field: nldd-checkbox-field renders its own. -->
-    <nldd-form-field>
+    <nldd-form-field
+      help-text="Losse letters zoals j, k en g-combinaties. Pijltjes, Tab, Enter en Esc werken altijd. Het overzicht staat onder Sneltoetsen in het menu."
+    >
       <nldd-checkbox-field
         label="Sneltoetsen met lettertoetsen"
         :checked="value.shortcuts_enabled || undefined"
@@ -191,10 +187,11 @@ function saveSpellcheckEnabled(e: Event) {
         :busy="busyOn('shortcuts')"
         :paused="pausedOn('shortcuts')"
       />
-      <nldd-form-field-help-text>Losse letters zoals j, k en g-combinaties. Pijltjes, Tab, Enter en Esc werken altijd. Het overzicht staat onder Sneltoetsen in het menu.</nldd-form-field-help-text>
     </nldd-form-field>
 
-    <nldd-form-field>
+    <nldd-form-field
+      help-text="Elk team krijgt een eigen kopje. Directe en groepsberichten staan samen onderaan."
+    >
       <nldd-checkbox-field
         label="Groepeer Postvak en Meelezen per team"
         :checked="value.group_unread_by_team || undefined"
@@ -204,10 +201,11 @@ function saveSpellcheckEnabled(e: Event) {
         :busy="busyOn('teamGroups')"
         :paused="pausedOn('teamGroups')"
       />
-      <nldd-form-field-help-text>Elk team krijgt een eigen kopje. Directe en groepsberichten staan samen onderaan.</nldd-form-field-help-text>
     </nldd-form-field>
 
-    <nldd-form-field>
+    <nldd-form-field
+      help-text="In reacties, nieuwe berichten en notities. De controle zelf doet je browser, met de talen die je daar hebt ingesteld. Sommige browsers bieden een uitgebreide variant die je tekst naar de leverancier stuurt; die zet je in de browser aan of uit."
+    >
       <nldd-checkbox-field
         label="Spellingscontrole bij typen"
         :checked="value.spellcheck_enabled || undefined"
@@ -217,7 +215,6 @@ function saveSpellcheckEnabled(e: Event) {
         :busy="busyOn('spellcheck')"
         :paused="pausedOn('spellcheck')"
       />
-      <nldd-form-field-help-text>In reacties, nieuwe berichten en notities. De controle zelf doet je browser, met de talen die je daar hebt ingesteld. Sommige browsers bieden een uitgebreide variant die je tekst naar de leverancier stuurt; die zet je in de browser aan of uit.</nldd-form-field-help-text>
     </nldd-form-field>
 
     <!-- The button is the point: this panel saves on change, so re-picking the

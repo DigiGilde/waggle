@@ -25,7 +25,7 @@ const NLDD_TAGS = [
   'nldd-icon', 'nldd-image', 'nldd-title', 'nldd-rich-text', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',
   'nldd-keyboard-shortcut',
   'nldd-avatar',
-  'nldd-banner', 'nldd-status-bar', 'nldd-notification', 'nldd-form-field-help-text', 'nldd-form-field-error-text',
+  'nldd-banner', 'nldd-status-bar', 'nldd-notification', 'nldd-form-field-error-text',
   'nldd-activity-indicator',
   'nldd-validation-list', 'nldd-validation-item',
   'nldd-skip-link', 'nldd-tab-bar', 'nldd-tab-bar-item', 'nldd-visually-hidden',

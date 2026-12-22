@@ -167,7 +167,7 @@ describe('PreferencesPanel', () => {
 
   it('carries the link hint as help text rather than a sighted-only label', () => {
     const { wrapper } = mountPanel();
-    expect(wrapper.get('nldd-form-field-help-text').text()).toContain('desktop-app');
+    expect(wrapper.get('nldd-form-field[label="Mattermost-links openen in"]').attributes('help-text')).toContain('desktop-app');
   });
 
   it('saves shortcuts_enabled=false when the checkbox is unchecked', async () => {

@@ -67,16 +67,6 @@ function onNavClick(e: MouseEvent) {
   e.preventDefault();
   router.push(path);
 }
-
-// NLDD renders href items as <a>: Enter activates natively (becomes a click),
-// Space only scrolls. Route Space here so links and buttons behave alike.
-function onNavKey(e: KeyboardEvent) {
-  if (e.key !== ' ') return;
-  const path = (e.currentTarget as HTMLElement).getAttribute('href');
-  if (!path) return;
-  e.preventDefault();
-  router.push(path);
-}
 </script>
 
 <template>
@@ -98,7 +88,6 @@ function onNavKey(e: KeyboardEvent) {
       :icon="OVERVIEW_ICON.postvak"
       href="/"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-item
       value="nog-te-doen"
@@ -106,7 +95,6 @@ function onNavKey(e: KeyboardEvent) {
       :icon="TRACK_ICON.todo"
       href="/nog-te-doen"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-item
       value="meelezen"
@@ -114,7 +102,6 @@ function onNavKey(e: KeyboardEvent) {
       :icon="OVERVIEW_ICON.meelezen"
       href="/meelezen"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-item
       value="leeslijst"
@@ -122,7 +109,6 @@ function onNavKey(e: KeyboardEvent) {
       :icon="TRACK_ICON.reading_list"
       href="/leeslijst"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-group text="Overzichten">
       <nldd-menu-item
@@ -131,7 +117,6 @@ function onNavKey(e: KeyboardEvent) {
         :icon="OVERVIEW_ICON.drafts"
         href="/concept-berichten"
         @click="onNavClick"
-        @keydown="onNavKey"
       />
       <nldd-menu-item
         value="uitgaande-post"
@@ -140,7 +125,6 @@ function onNavKey(e: KeyboardEvent) {
         :details="sendProblems > 0 ? `${sendProblems} niet verzonden` : undefined"
         href="/uitgaande-post"
         @click="onNavClick"
-        @keydown="onNavKey"
       />
       <nldd-menu-item
         value="notities"
@@ -148,7 +132,6 @@ function onNavKey(e: KeyboardEvent) {
         :icon="OVERVIEW_ICON.notes"
         href="/notities"
         @click="onNavClick"
-        @keydown="onNavKey"
       />
     </nldd-menu-group>
     <nldd-menu-divider />
@@ -165,7 +148,6 @@ function onNavKey(e: KeyboardEvent) {
       icon="gear"
       href="/instellingen"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-item
       value="sneltoetsen"
@@ -178,7 +160,6 @@ function onNavKey(e: KeyboardEvent) {
       :icon="OVERVIEW_ICON.releases"
       href="/nieuw-in-waggle"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-item
       value="voorwaarden"
@@ -186,7 +167,6 @@ function onNavKey(e: KeyboardEvent) {
       :icon="OVERVIEW_ICON.terms"
       href="/voorwaarden"
       @click="onNavClick"
-      @keydown="onNavKey"
     />
     <nldd-menu-item
       value="logout"

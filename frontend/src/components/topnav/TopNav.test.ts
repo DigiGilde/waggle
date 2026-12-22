@@ -67,8 +67,8 @@ describe('TopNav header', () => {
     const button = wrapper.find('nldd-button');
     expect(button.attributes('text')).toBe('Menu');
     expect(button.attributes('start-icon')).toBe('menu');
-    // A solid variant: floating over the page, it carries its own surface.
-    expect(button.attributes('appearance')).toBe('neutral-base');
+    // No frame or surface: the button is part of the page header.
+    expect(button.attributes('appearance')).toBe('neutral-transparent');
     // No chevron: the expandable attribute must be absent entirely.
     expect(button.attributes('expandable')).toBeUndefined();
   });
@@ -107,24 +107,6 @@ describe('TopNav header', () => {
     const wrapper = mountTopNav();
     const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
     const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true });
-    item.element.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(false);
-    expect(push).not.toHaveBeenCalled();
-  });
-
-  it('activates a nav item on Space, like the action rows', () => {
-    const wrapper = mountTopNav();
-    const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
-    const event = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
-    item.element.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
-    expect(push).toHaveBeenCalledWith('/leeslijst');
-  });
-
-  it('leaves any other key to the browser', () => {
-    const wrapper = mountTopNav();
-    const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
-    const event = new KeyboardEvent('keydown', { key: 'a', bubbles: true, cancelable: true });
     item.element.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(false);
     expect(push).not.toHaveBeenCalled();

@@ -187,9 +187,10 @@ const opruimen = useSettingsSaver();
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  /* nldd-simple-section switches its padding on this box's width, so the
-     titleRow below has to measure the same box, not the viewport. */
-  container-type: inline-size;
+  /* nldd-simple-section pads by the container named page-container, which is
+     nldd-page's; there is none here, so this box stands in. The titleRow below
+     measures the same box. */
+  container: page-container / inline-size;
 }
 
 .titleRow {

@@ -20,7 +20,6 @@ defineProps<{ name: string }>();
   <nldd-toolbar
     size="md"
     :accessible-label="`Acties voor ${name}`"
-    :class="$style.bar"
   >
     <nldd-toolbar-title
       slot="start"
@@ -30,13 +29,3 @@ defineProps<{ name: string }>();
     <slot />
   </nldd-toolbar>
 </template>
-
-<style module>
-/* Modal.vue's header is a flex row and the toolbar would shrink-wrap its
-   content, leaving the actions against the filename instead of against the
-   right edge. NLDD has no width attribute on nldd-toolbar to say this with. */
-.bar {
-  flex: 1;
-  min-width: 0;
-}
-</style>

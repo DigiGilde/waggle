@@ -219,7 +219,6 @@ function cardActionHint(att: CardAttachment): string {
             :src="fileUrl(img.id)"
             :alt="img.name || 'bijlage'"
             :aspect-ratio="thumbRatio(img)"
-            shape="rounded"
           />
         </button>
       </template>
@@ -230,7 +229,6 @@ function cardActionHint(att: CardAttachment): string {
           :src="fileUrl(img.id)"
           :alt="img.name || 'bijlage'"
           :aspect-ratio="thumbRatio(img)"
-          shape="rounded"
         />
       </template>
       <nldd-button
@@ -250,7 +248,7 @@ function cardActionHint(att: CardAttachment): string {
     <!-- max-items: past its own page size the collection hides the rest. -->
     <nldd-collection
       v-if="visibleFiles.length > 0"
-      :class="$style.files"
+      :class="[$style.files, $style.lifted]"
       item-min-width="240px"
       gap="8"
       :max-items="MAX_VISIBLE_ATTACHMENTS"
@@ -260,7 +258,6 @@ function cardActionHint(att: CardAttachment): string {
       <nldd-container
         v-for="att in visibleFiles"
         :key="att.id"
-        :class="$style.lifted"
         layout="row"
         gap="4"
         vertical-alignment="center"

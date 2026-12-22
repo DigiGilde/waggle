@@ -51,6 +51,19 @@ test.describe('TopNav', () => {
     });
   }
 
+  test('Space on a link item in the menu navigates, as on an action item', async ({ page }) => {
+    await login(page);
+    await page.goto('/');
+
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    const item = page.getByRole('menuitem', { name: 'Leeslijst' });
+    await expect(item).toBeVisible();
+    await item.focus();
+    await page.keyboard.press('Space');
+
+    await expect(page).toHaveURL(/\/leeslijst$/);
+  });
+
   test('the beta bar is not sticky (scrolls with document)', async ({ page }) => {
     await login(page);
     await page.goto('/nog-te-doen');

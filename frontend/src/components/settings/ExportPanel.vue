@@ -84,15 +84,14 @@ function onConfirmModalDownload() {
         </p>
 
         <!-- No label on the form-field: nldd-checkbox-field renders its own. -->
-        <nldd-form-field>
+        <nldd-form-field
+          help-text="Het bestand wordt versleuteld met een eenmalig getoonde herstelcode. Zonder die code kun je het bestand later niet meer importeren."
+        >
           <nldd-checkbox-field
             label="Versleutel met herstelcode"
             :checked="encrypt"
             @change="(e: Event) => encrypt = (e as CustomEvent<{ checked: boolean }>).detail?.checked ?? (e.target as HTMLInputElement).checked"
           />
-          <nldd-form-field-help-text>
-            Het bestand wordt versleuteld met een eenmalig getoonde herstelcode. Zonder die code kun je het bestand later niet meer importeren.
-          </nldd-form-field-help-text>
         </nldd-form-field>
 
         <nldd-button-group orientation="horizontal">

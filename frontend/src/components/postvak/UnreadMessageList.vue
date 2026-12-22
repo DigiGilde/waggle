@@ -1033,7 +1033,7 @@ const replyTarget = computed(() => {
    composer under it. */
 .thread:not(.threadOpen) nldd-box {
   --_box-background-color: transparent;
-  --_box-border-width: 0;
+  --_box-highlight-border-width: 0;
 }
 
 /* Two blocks in a row would otherwise read as one. Keyed on the block above,

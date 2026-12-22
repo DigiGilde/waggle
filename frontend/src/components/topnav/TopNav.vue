@@ -26,10 +26,9 @@ defineProps<{
       >aggle</span>
     </RouterLink>
     <nldd-button
-      appearance="neutral-base"
+      appearance="neutral-transparent"
       text="Menu"
       start-icon="menu"
-      no-highlight-border
       :class="$style.menuButton"
     >
       <AppMenu

@@ -103,7 +103,7 @@ describe('CSS custom properties', () => {
     }
     // The private overrides we rely on; if the scan stops seeing them, it checks nothing.
     expect([...set]).toEqual(
-      expect.arrayContaining(['--_avatar-background-color', '--_avatar-content-color', '--_box-background-color', '--_box-border-width']),
+      expect.arrayContaining(['--_avatar-background-color', '--_avatar-content-color', '--_box-background-color', '--_box-highlight-border-width']),
     );
     expect(inert).toEqual([]);
   });
