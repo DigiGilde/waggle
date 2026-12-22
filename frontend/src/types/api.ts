@@ -24,6 +24,8 @@ export type {
   CardTrack,
   ChannelCandidate,
   ChannelContextResponse,
+  ChannelHeader,
+  ChannelPostsResponse,
   ChannelReadAllResponse,
   ChannelReadResponse,
   ChannelType,

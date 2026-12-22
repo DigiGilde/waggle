@@ -32,7 +32,6 @@ from ..integrations.mattermost import (
     MMChannelMembership,
     MMSidebarCategory,
     MMThreadSummary,
-    user_display_name,
 )
 from ..mm_errors import refuse_dry_run
 from ..mm_ids import MM_ID_PATTERN
@@ -55,7 +54,7 @@ from ..schemas.unread import (
     UnreadThread,
 )
 from ..services import triage_service
-from ..services.mm_targets_service import get_group_briefs, get_postvak_context
+from ..services.mm_targets_service import get_postvak_context
 from ..services.unread_service import (
     mention_count,
     resolve_crt_enabled,
@@ -70,6 +69,7 @@ from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
 from .mm_context import ordered_posts
 from .mm_shared import (
+    channel_labels,
     map_mm_errors,
     membership_map,
     my_mm_id,
@@ -139,51 +139,6 @@ async def _channels(client: MattermostClient) -> list[MMChannelBrief]:
         if e.status_code == 404:
             return []
         raise
-
-
-def _dm_other(name: str, my_id: str) -> str:
-    """The other participant in a DM channel name `idA__idB`; "" if not one."""
-    parts = name.split("__")
-    if len(parts) != 2:
-        return ""
-    a, b = parts
-    return b if a == my_id else a
-
-
-async def _labels(
-    client: MattermostClient,
-    channels: list[MMChannelBrief],
-    my_id: str,
-    *,
-    user_id: uuid.UUID,
-    account_id: uuid.UUID,
-) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """Display names and participants, for DM and group channels resolved from
-    the people in them: a DM's own name is `idA__idB` and a group's is a hash.
-
-    The participants fall out of the lookups the names already need, so the
-    avatars on a row cost no extra Mattermost call.
-    """
-    labels = {c.id: c.display_name for c in channels}
-    participants: dict[str, list[str]] = {}
-
-    dm_others = {c.id: _dm_other(c.name, my_id) for c in channels if c.type == "D"}
-    users = await client.get_users_by_ids(sorted(set(dm_others.values()) - {""}))
-    for cid, other in dm_others.items():
-        labels[cid] = user_display_name(users.get(other)) or labels[cid] or "Direct bericht"
-        participants[cid] = [other] if other else []
-
-    groups = await get_group_briefs(
-        client,
-        user_id,
-        account_id,
-        my_id=my_id,
-        channel_ids=[c.id for c in channels if c.type == "G"],
-    )
-    for cid, brief in groups.items():
-        labels[cid] = brief.label or labels[cid] or "Groepsgesprek"
-        participants[cid] = list(brief.participant_ids)
-    return labels, participants
 
 
 async def _thread_legs(
@@ -320,7 +275,7 @@ async def mm_unread(
                 continue
             shown.append((c, member, unread, mentions, effective))
 
-        labels, participants = await _labels(
+        labels, participants = await channel_labels(
             client,
             [c for c, *_ in shown],
             my_id,
@@ -393,7 +348,9 @@ async def mm_unread_list_triage(
         my_id = await my_mm_id(client)
         wanted = {r.scope_id for r in rules}
         channels = [c for c in await _channels(client) if c.id in wanted and c.delete_at == 0]
-        labels, _ = await _labels(client, channels, my_id, user_id=user.id, account_id=account_id)
+        labels, _ = await channel_labels(
+            client, channels, my_id, user_id=user.id, account_id=account_id
+        )
         context = await get_postvak_context(client, user.id, account_id, my_id=my_id)
     teams = {t.id: t.display_name for t in context.teams}
     by_id = {c.id: c for c in channels}

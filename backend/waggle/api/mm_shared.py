@@ -10,14 +10,22 @@ four routers import is not private to one of them.
 from __future__ import annotations
 
 import contextlib
+import uuid
 from collections.abc import AsyncGenerator
 
 from fastapi import HTTPException
 
 from ..coercion import as_str
 from ..integrations import MattermostTokenInvalidError
-from ..integrations.mattermost import MattermostClient, MattermostError, MMChannelMembership
+from ..integrations.mattermost import (
+    MattermostClient,
+    MattermostError,
+    MMChannelBrief,
+    MMChannelMembership,
+    user_display_name,
+)
 from ..mm_errors import RECONNECT_REQUIRED_DETAIL, http_from_mm_error
+from ..services.mm_targets_service import get_group_briefs
 
 
 @contextlib.asynccontextmanager
@@ -60,3 +68,48 @@ def require_member(
     if member is None:
         raise HTTPException(status_code=404, detail="channel not found")
     return member
+
+
+def dm_other(name: str, my_id: str) -> str:
+    """The other participant in a DM channel name `idA__idB`; "" if not one."""
+    parts = name.split("__")
+    if len(parts) != 2:
+        return ""
+    a, b = parts
+    return b if a == my_id else a
+
+
+async def channel_labels(
+    client: MattermostClient,
+    channels: list[MMChannelBrief],
+    my_id: str,
+    *,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """Display names and participants, for DM and group channels resolved from
+    the people in them: a DM's own name is `idA__idB` and a group's is a hash.
+
+    The participants fall out of the lookups the names already need, so the
+    avatars on a row cost no extra Mattermost call.
+    """
+    labels = {c.id: c.display_name for c in channels}
+    participants: dict[str, list[str]] = {}
+
+    dm_others = {c.id: dm_other(c.name, my_id) for c in channels if c.type == "D"}
+    users = await client.get_users_by_ids(sorted(set(dm_others.values()) - {""}))
+    for cid, other in dm_others.items():
+        labels[cid] = user_display_name(users.get(other)) or labels[cid] or "Direct bericht"
+        participants[cid] = [other] if other else []
+
+    groups = await get_group_briefs(
+        client,
+        user_id,
+        account_id,
+        my_id=my_id,
+        channel_ids=[c.id for c in channels if c.type == "G"],
+    )
+    for cid, brief in groups.items():
+        labels[cid] = brief.label or labels[cid] or "Groepsgesprek"
+        participants[cid] = list(brief.participant_ids)
+    return labels, participants

@@ -1056,6 +1056,55 @@ def _synthetic_unread_posts(
     return posts
 
 
+def _created_roots(channel_id: str) -> list[dict[str, Any]]:
+    """Root posts this process wrote in `channel_id`, oldest first."""
+    return sorted(
+        (p for p in _created_posts.values() if p["channel_id"] == channel_id and not p["root_id"]),
+        key=lambda p: p["create_at"],
+    )
+
+
+def _channel_history(channel_id: str) -> list[dict[str, Any]] | None:
+    """A channel's own root posts, oldest first: the read history, what is
+    still unread, and what this process wrote. The same posts the Postvak
+    shows for it, so the two views agree. None for a channel the mock holds no
+    membership for."""
+    member = _membership_state.get(channel_id)
+    channel = _channel_by_id(channel_id)
+    if member is None or channel is None:
+        return None
+    posts = _synthetic_unread_posts(
+        channel_id,
+        member,
+        channel,
+        limit_before=_READ_HISTORY_DEPTH,
+        limit_after=channel.total_msg_count_root,
+    )
+    # The synthetic posts move along with the read cursor, past a written one.
+    return sorted([*posts, *_created_roots(channel_id)], key=lambda p: p["create_at"])
+
+
+def _history_page(
+    history: list[dict[str, Any]], *, before: str | None, after: str | None, per_page: int
+) -> dict[str, Any]:
+    """A page of `history` in Mattermost's shape: newest first, with
+    `prev_post_id` naming the post before its oldest one when there is one."""
+    ids = [p["id"] for p in history]
+    if before is not None:
+        end = ids.index(before)
+        start = max(end - per_page, 0)
+    elif after is not None:
+        start = ids.index(after) + 1
+        end = start + per_page
+    else:
+        end = len(history)
+        start = max(end - per_page, 0)
+    page = _post_list(history[start:end][::-1])
+    if page["order"] and start > 0:
+        page["prev_post_id"] = ids[start - 1]
+    return page
+
+
 def _apply_read_progress(channel_id: str, read_through: int) -> None:
     """Catch a channel's cursor up by `read_through` synthetic unread posts
     (a no-op at 0): fewer posts stay unread and the cursor moves forward.
@@ -1168,15 +1217,7 @@ class DevMockMattermostClient(MattermostClient):
         posts = _synthetic_unread_posts(
             channel_id, member, channel, limit_before=limit_before, limit_after=limit_after
         )
-        created = sorted(
-            (
-                p
-                for p in _created_posts.values()
-                if p["channel_id"] == channel_id and not p["root_id"]
-            ),
-            key=lambda p: p["create_at"],
-        )
-        page = _post_list([*posts, *created])
+        page = _post_list([*posts, *_created_roots(channel_id)])
         context_n = min(limit_before, _READ_HISTORY_DEPTH)
         if posts and context_n < _READ_HISTORY_DEPTH:
             page["prev_post_id"] = _unread_post_id(channel_id, -(context_n + 1))
@@ -1421,7 +1462,15 @@ class DevMockMattermostClient(MattermostClient):
         before: str | None = None,
         after: str | None = None,
         per_page: int = 5,
+        collapsed_threads: bool = True,
     ) -> dict[str, Any]:
+        # The channel page asks without a cursor, or with one from an earlier
+        # page of the channel's own history. So does a card saved from the
+        # Postvak (a "devu..." id). Any other card's window gets the timeline.
+        history = _channel_history(channel_id)
+        cursor = before or after
+        if history is not None and (cursor is None or any(p["id"] == cursor for p in history)):
+            return _history_page(history, before=before, after=after, per_page=per_page)
         if before:
             start = _timeline_index(before)
             indexes = range(start - 1, max(start - 1 - per_page, -1), -1)
@@ -1509,7 +1558,7 @@ class DevMockMattermostClient(MattermostClient):
         file_ids: list[str] | None = None,
         pending_post_id: str | None = None,
     ) -> MMPost:
-        post_id = f"dev-post-{uuid.uuid4().hex[:8]}"
+        post_id = uuid.uuid4().hex[:26]
         create_at = int(time.time() * 1000)
         _created_posts[post_id] = {
             "id": post_id,
