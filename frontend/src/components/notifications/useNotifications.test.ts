@@ -12,7 +12,7 @@ describe('notificationBus', () => {
     const [el] = notifications();
     expect(el.getAttribute('text')).toBe('Hello');
     expect(el.getAttribute('duration')).toBe(String(NOTIFICATION_DURATION_MS));
-    expect(el.hasAttribute('variant')).toBe(false);
+    expect(el.getAttribute('variant')).toBe('neutral');
   });
 
   it('passes the variant through', () => {
@@ -48,16 +48,29 @@ describe('notificationBus', () => {
     expect(notifications()).toHaveLength(0);
   });
 
-  it('raises a new element when a notification reuses its id, keeping the id in the list', () => {
-    notificationBus.add({ message: 'Naar doe nu', id: 'status-undo' });
-    const first = notifications()[0];
-    notificationBus.add({ message: 'Naar leeslijst', id: 'status-undo' });
+  it('rewrites the notification when its id is reused, keeping the id in the list', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    notificationBus.add({ message: 'Mislukt', id: 'x', variant: 'critical', actionLabel: 'Ongedaan maken', onAction: first });
+    const el = notifications()[0];
+    notificationBus.add({ message: 'Naar leeslijst', id: 'x', actionLabel: 'Ongedaan maken', onAction: second });
 
-    const all = notifications();
-    expect(all).toHaveLength(1);
-    expect(all[0]).not.toBe(first);
-    expect(all[0].getAttribute('text')).toBe('Naar leeslijst');
-    expect(useNotificationList().value.map((t) => t.id)).toEqual(['status-undo']);
+    expect(notifications()).toEqual([el]);
+    expect(el.getAttribute('text')).toBe('Naar leeslijst');
+    expect(el.getAttribute('variant')).toBe('neutral');
+    expect(useNotificationList().value.map((t) => t.id)).toEqual(['x']);
+    const buttons = el.querySelectorAll('nldd-button[slot="actions"]');
+    expect(buttons).toHaveLength(1);
+    buttons[0].dispatchEvent(new Event('click'));
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(notifications()).toHaveLength(0);
+  });
+
+  it('drops the action when the reused id comes without one', () => {
+    notificationBus.add({ message: 'a', id: 'x', actionLabel: 'Ongedaan maken', onAction: () => {} });
+    notificationBus.add({ message: 'b', id: 'x' });
+    expect(notifications()[0].querySelector('nldd-button')).toBeNull();
   });
 
   it('runs the action and removes the notification when its button is clicked', () => {
@@ -86,39 +99,15 @@ describe('notificationBus', () => {
     expect(notifications()[0].getAttribute('duration')).toBe('0');
   });
 
-  it('rewrites a sticky notification in place instead of raising a new one', () => {
-    const first = vi.fn();
-    const second = vi.fn();
-    notificationBus.add({ message: 'Voltooid', id: 'status-undo', sticky: true, actionLabel: 'Ongedaan maken', onAction: first });
-    const el = notifications()[0];
-    notificationBus.add({ message: 'Naar leeslijst', id: 'status-undo', sticky: true, actionLabel: 'Ongedaan maken', onAction: second });
-
-    expect(notifications()).toEqual([el]);
-    expect(el.getAttribute('text')).toBe('Naar leeslijst');
-    const buttons = el.querySelectorAll('nldd-button[slot="actions"]');
-    expect(buttons).toHaveLength(1);
-    buttons[0].dispatchEvent(new Event('click'));
-    expect(first).not.toHaveBeenCalled();
-    expect(second).toHaveBeenCalledTimes(1);
-    expect(notifications()).toHaveLength(0);
-  });
-
-  it('keeps a sticky notification its action rewrote in place', () => {
+  it('ignores a dismiss from a notification whose action raised the next one', () => {
     notificationBus.add({
-      message: 'Voltooid',
-      id: 'status-undo',
-      sticky: true,
+      message: 'old',
+      id: 'x',
       actionLabel: 'Ongedaan maken',
-      onAction: () => notificationBus.add({ message: 'Teruggezet', id: 'status-undo', sticky: true }),
+      onAction: () => notificationBus.add({ message: 'new', id: 'x' }),
     });
-    notifications()[0].querySelector('nldd-button')!.dispatchEvent(new Event('click'));
-    expect(notifications().map((el) => el.getAttribute('text'))).toEqual(['Teruggezet']);
-  });
-
-  it('ignores a dismiss from a notification that was already replaced', () => {
-    notificationBus.add({ message: 'old', id: 'x' });
     const stale = notifications()[0];
-    notificationBus.add({ message: 'new', id: 'x' });
+    stale.querySelector('nldd-button')!.dispatchEvent(new Event('click'));
     stale.dispatchEvent(new CustomEvent('dismiss'));
     expect(notifications().map((el) => el.getAttribute('text'))).toEqual(['new']);
   });

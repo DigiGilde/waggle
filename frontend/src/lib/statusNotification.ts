@@ -42,8 +42,8 @@ watch(
 export function showStatusNotification({ message, undo }: ShowStatusNotificationArgs): void {
   clearLatest();
   latestUndo = undo;
-  // Sticky, so quick triage rewrites one notification instead of sliding a new
-  // one in each time; this timer is its only clock, restarted by every action.
+  // Sticky, because this timer is its only clock, restarted by every action:
+  // NLDD's own would pause under the pointer, past the undo window.
   expireTimer = window.setTimeout(() => notificationBus.remove(STATUS_NOTIFICATION_ID), STATUS_UNDO_WINDOW_MS);
   notificationBus.add({
     id: STATUS_NOTIFICATION_ID,

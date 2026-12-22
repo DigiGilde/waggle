@@ -1,5 +1,8 @@
 import '@testing-library/jest-dom/vitest';
 
+import type { NotificationHandle, NotificationOptions } from '@nldd/design-system/notification';
+import { vi } from 'vitest';
+
 // happy-dom eagerly fetches <iframe src>, which throws a NetworkError in the
 // test env. The preview-iframe tests only assert on attributes, so switch it off.
 const happyWindow = window as unknown as {
@@ -82,3 +85,42 @@ if (!customElements.get('nldd-window')) {
     }
   });
 }
+
+// The real module registers nldd-icon and nldd-button, which are stubbed above.
+// This follows its show(): an omitted field stays as it was on update(), and an
+// action runs before its notification leaves.
+vi.mock('@nldd/design-system/notification', () => ({
+  NLDDNotification: {
+    show(options: NotificationOptions): NotificationHandle {
+      const element = document.createElement('nldd-notification');
+      const dismiss = () => element.remove();
+      const apply = ({ text, variant, duration, actions }: Partial<NotificationOptions>) => {
+        if (text !== undefined) element.setAttribute('text', text);
+        if (variant !== undefined) element.setAttribute('variant', variant);
+        if (duration !== undefined) element.setAttribute('duration', String(duration));
+        if (actions === undefined) return;
+        element.replaceChildren(...actions.map((action) => {
+          const button = document.createElement('nldd-button');
+          button.slot = 'actions';
+          button.setAttribute('text', action.text);
+          button.addEventListener('click', () => {
+            action.onClick?.();
+            dismiss();
+          });
+          return button;
+        }));
+      };
+      apply(options);
+      element.addEventListener('dismiss', dismiss);
+      document.body.append(element);
+      return {
+        element,
+        dismiss,
+        update: (next) => {
+          apply(next);
+          if (!element.isConnected) document.body.append(element);
+        },
+      };
+    },
+  },
+}));
