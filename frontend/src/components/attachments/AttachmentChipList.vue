@@ -50,23 +50,21 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
         >
           Mislukt
         </span>
-        <button
+        <nldd-button
           v-if="f.status === 'error'"
-          type="button"
-          :class="$style.retryBtn"
-          :aria-label="`Opnieuw uploaden: ${f.name}`"
+          size="xs"
+          appearance="neutral-transparent"
+          text="Opnieuw"
+          :accessible-label="`Opnieuw uploaden: ${f.name}`"
           @click="emit('retry', f.localId)"
-        >
-          Opnieuw
-        </button>
-        <button
-          type="button"
-          :class="$style.removeBtn"
-          :aria-label="`Verwijder ${f.name}`"
+        />
+        <nldd-icon-button
+          size="xs"
+          appearance="neutral-transparent"
+          icon="dismiss-small"
+          :accessible-label="`Verwijder ${f.name}`"
           @click="emit('remove', f.localId)"
-        >
-          &times;
-        </button>
+        />
       </span>
     </nldd-tooltip>
   </div>
@@ -87,7 +85,7 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
   padding: 0.125rem var(--primitives-space-8);
   border-radius: 999px;
   background: var(--semantics-buttons-neutral-tinted-background-color);
-  font-size: 0.85rem;
+  font-size: var(--primitives-font-size-80);
 }
 
 .chipThumb {
@@ -104,25 +102,6 @@ const emit = defineEmits<{ remove: [localId: string]; retry: [localId: string] }
 
 .chipError {
   color: var(--semantics-content-critical-color);
-  font-size: var(--primitives-font-size-80);
   font-weight: var(--primitives-font-weight-body-bold);
-}
-
-.retryBtn,
-.removeBtn {
-  background: none;
-  border: none;
-  color: var(--semantics-content-secondary-color);
-  padding: 0 0.125rem;
-}
-
-.removeBtn {
-  font-size: 1.1rem;
-  line-height: 1;
-}
-
-.retryBtn {
-  font-size: 0.75rem;
-  text-decoration: underline;
 }
 </style>

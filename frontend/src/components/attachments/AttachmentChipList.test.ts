@@ -43,18 +43,18 @@ describe('AttachmentChipList', () => {
       props: { files: [file({ status: 'error', error: 'te groot' })] },
     });
     expect(w.text()).toContain('Mislukt');
-    expect(w.find('button[aria-label^="Opnieuw uploaden"]').exists()).toBe(true);
+    expect(w.find('nldd-button[accessible-label^="Opnieuw uploaden"]').exists()).toBe(true);
   });
 
   it('emits remove with the localId when the remove button is clicked', async () => {
     const w = mount(AttachmentChipList, { props: { files: [file({ localId: 'x9' })] } });
-    await w.find('button[aria-label^="Verwijder"]').trigger('click');
+    await w.find('nldd-icon-button[accessible-label^="Verwijder"]').trigger('click');
     expect(w.emitted('remove')?.[0]).toEqual(['x9']);
   });
 
   it('emits retry with the localId when the retry button is clicked', async () => {
     const w = mount(AttachmentChipList, { props: { files: [file({ localId: 'x9', status: 'error' })] } });
-    await w.find('button[aria-label^="Opnieuw uploaden"]').trigger('click');
+    await w.find('nldd-button[accessible-label^="Opnieuw uploaden"]').trigger('click');
     expect(w.emitted('retry')?.[0]).toEqual(['x9']);
   });
 });

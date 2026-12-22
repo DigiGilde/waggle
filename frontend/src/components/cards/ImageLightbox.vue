@@ -29,7 +29,7 @@ const props = defineProps<{
   onClose: () => void;
 }>();
 
-const closeRef = ref<HTMLButtonElement | null>(null);
+const closeRef = ref<HTMLElement | null>(null);
 
 // Size the <video> box to the clip's own aspect ratio so the native controls
 // sit right beneath the picture instead of floating below a letterboxed box.
@@ -97,32 +97,22 @@ onUnmounted(() => {
       :aria-label="kind === 'video' ? 'Videovoorvertoning' : 'Afbeeldingsvoorvertoning'"
       @click="onClose"
     >
-      <button
+      <nldd-icon-button
         v-if="onPrev && position && position.total > 1"
-        type="button"
         :class="[$style.navBtn, $style.prevBtn]"
-        aria-label="Vorige afbeelding"
+        appearance="content-tinted"
+        icon="chevron-left-small"
+        accessible-label="Vorige afbeelding"
         @click.stop="onPrev"
-      >
-        <nldd-icon
-          icon="chevron-left-small"
-          size="20"
-          aria-hidden="true"
-        />
-      </button>
-      <button
+      />
+      <nldd-icon-button
         v-if="onNext && position && position.total > 1"
-        type="button"
         :class="[$style.navBtn, $style.nextBtn]"
-        aria-label="Volgende afbeelding"
+        appearance="content-tinted"
+        icon="chevron-right-small"
+        accessible-label="Volgende afbeelding"
         @click.stop="onNext"
-      >
-        <nldd-icon
-          icon="chevron-right-small"
-          size="20"
-          aria-hidden="true"
-        />
-      </button>
+      />
       <div
         :class="$style.topRight"
         @click.stop
@@ -134,31 +124,21 @@ onUnmounted(() => {
         >
           {{ position.index + 1 }} / {{ position.total }}
         </span>
-        <a
+        <nldd-button
           v-if="downloadHref"
+          appearance="content-tinted"
+          start-icon="download"
+          text="Download"
           :href="downloadHref"
           download
-          :class="$style.downloadBtn"
-        >
-          <nldd-icon
-            icon="download"
-            size="16"
-            aria-hidden="true"
-          />
-          <span>Download</span>
-        </a>
-        <button
+        />
+        <nldd-icon-button
           ref="closeRef"
-          type="button"
-          :class="$style.close"
-          aria-label="Sluiten"
+          appearance="content-tinted"
+          icon="dismiss"
+          accessible-label="Sluiten"
           @click="onClose"
-        >
-          <nldd-icon
-            icon="dismiss"
-            size="20"
-          />
-        </button>
+        />
       </div>
       <video
         v-if="kind === 'video'"
@@ -189,12 +169,20 @@ onUnmounted(() => {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.85);
+  /* Dark in either theme, so the buttons on it are always white. */
+  --context-content-color: white;
+  /* Opaque enough to read white on top of a white picture too. */
+  --context-button-background-color: rgb(80 80 80 / 0.8);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: var(--primitives-space-16);
   z-index: 200;
   animation: fadeIn 0.12s ease-out;
+}
+.overlay nldd-button:hover,
+.overlay nldd-icon-button:hover {
+  --context-button-background-color: rgb(100 100 100 / 0.9);
 }
 
 @keyframes fadeIn {
@@ -228,68 +216,10 @@ onUnmounted(() => {
   gap: var(--primitives-space-8);
 }
 
-.close {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--primitives-corner-radius-xs);
-  border: none;
-  background: rgba(255, 255, 255, 0.15);
-  color: white;
-  --context-content-color: white;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-}
-.close:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-.close:focus-visible,
-.downloadBtn:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 2px;
-}
-
-.downloadBtn {
-  height: 40px;
-  padding: 0 16px;
-  border-radius: var(--primitives-corner-radius-xs);
-  background: rgba(255, 255, 255, 0.15);
-  color: white;
-  --context-content-color: white;
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: var(--primitives-font-weight-body-bold);
-  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-}
-.downloadBtn:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-
 .navBtn {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 48px;
-  height: 48px;
-  border-radius: var(--primitives-corner-radius-xs);
-  border: none;
-  background: rgba(255, 255, 255, 0.15);
-  color: white;
-  --context-content-color: white;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-}
-.navBtn:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-.navBtn:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 2px;
 }
 .prevBtn { left: var(--primitives-space-12); }
 .nextBtn { right: var(--primitives-space-12); }
