@@ -19,7 +19,7 @@ jobs:
     name: Python SCA (pip-audit)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/astral-sh/uv:0.13.13-python3.15-trixie-slim@sha256:5adee0041109ab30b5afbcef1c48d0b6a833365289434e95a404668d4d0a60ff
+      image: ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -44,7 +44,7 @@ jobs:
     name: Python SAST (bandit)
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/astral-sh/uv:0.13.13-python3.15-trixie-slim@sha256:5adee0041109ab30b5afbcef1c48d0b6a833365289434e95a404668d4d0a60ff
+      image: ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}
@@ -234,7 +234,7 @@ jobs:
     # No `permissions:` block: Forgejo does not document the key, and the
     # automatic token already has write access to its own repository.
     container:
-      image: ghcr.io/astral-sh/uv:0.13.13-python3.15-trixie-slim@sha256:5adee0041109ab30b5afbcef1c48d0b6a833365289434e95a404668d4d0a60ff
+      image: ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf
       credentials:
         username: ${{ secrets.GHCR_USER }}
         password: ${{ secrets.GHCR_TOKEN }}

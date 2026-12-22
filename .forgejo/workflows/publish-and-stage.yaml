@@ -65,7 +65,7 @@ jobs:
       GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
       FORGEJO_SHA: ${{ forgejo.sha }}
       # renovate: datasource=github-releases depName=astral-sh/uv
-      UV_VERSION: 0.13.13
+      UV_VERSION: 0.14.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,7 +92,7 @@ jobs:
         run: printf 'required-version = "==%s"\n' "$UV_VERSION" > uv.toml
       - name: Deploy to ZAD (staging)
         if: ${{ secrets.ZAD_API_KEY != '' }}
-        uses: https://github.com/RijksICTGilde/zad-actions/deploy@0b604742a137d43f6fe8fceb06bdffeb0a1665db # v4.4.1
+        uses: https://github.com/RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ vars.ZAD_PROJECT_ID }}
