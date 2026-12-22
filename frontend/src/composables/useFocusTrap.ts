@@ -14,7 +14,8 @@ import { onMounted, onBeforeUnmount, type Ref } from 'vue';
 const FOCUSABLE_SELECTOR = [
   'a[href]:not([tabindex="-1"])',
   'button:not([disabled]):not([tabindex="-1"])',
-  'input:not([disabled]):not([tabindex="-1"])',
+  // nldd-radio-button-field keeps a hidden input in its shadow root.
+  'input:not([disabled]):not([hidden]):not([tabindex="-1"])',
   'textarea:not([disabled]):not([tabindex="-1"])',
   'select:not([disabled]):not([tabindex="-1"])',
   '[contenteditable]:not([contenteditable="false"]):not([tabindex="-1"])',

@@ -73,15 +73,22 @@ const channelDestination = computed(
   () => props.options.destination && props.destination === 'channel',
 );
 
-// Sentence-initial: capitalise the lead ("in kanaal" -> "In kanaal"); the name
-// itself renders in <strong> in the template, not blue - blue is the link
-// colour and this label isn't clickable.
-const destinationParts = computed(() => {
+// Sentence-initial: capitalise the lead ("in kanaal" -> "In kanaal").
+const channelLabel = computed(() => {
   const parts = channelTargetParts(props.channelTarget);
   // A known channel with no name yet reads as "In het kanaal", not "In kanaal".
-  if (!parts || (props.channelTarget?.kind === 'channel' && !parts.name)) return null;
-  return { lead: parts.lead.charAt(0).toUpperCase() + parts.lead.slice(1), name: parts.name };
+  if (!parts || (props.channelTarget?.kind === 'channel' && !parts.name)) return 'In het kanaal';
+  const lead = parts.lead.charAt(0).toUpperCase() + parts.lead.slice(1);
+  return parts.name ? `${lead} ${parts.name}` : lead;
 });
+
+function onDestination(e: Event) {
+  emit('update:destination', (e as CustomEvent<{ value: OutgoingDestination }>).detail.value);
+}
+
+function isChecked(e: Event) {
+  return (e as CustomEvent<{ checked: boolean }>).detail.checked;
+}
 
 // The option is disabled for a channel post, so a box ticked before the switch
 // would stay visibly ticked while the payload carries false.
@@ -121,162 +128,66 @@ const completionLabel = computed(() =>
       v-if="options.destination || options.completion"
       #before
     >
-      <div
-        v-if="options.destination"
-        role="group"
-        :aria-labelledby="headingId"
-        :class="$style.group"
-      >
+      <template v-if="options.destination">
         <p
           :id="headingId"
           :class="$style.heading"
         >Bestemming</p>
-        <label :class="$style.option">
-          <input
-            type="radio"
+        <nldd-form-field :help-text="channelTarget ? undefined : 'Deze kaart heeft geen kanaal'">
+          <nldd-radio-button-group
             :name="groupName"
-            value="thread"
-            :checked="destination === 'thread'"
-            @change="emit('update:destination', 'thread')"
+            :accessible-labeled-by="headingId"
+            @change="onDestination"
           >
-          <span>In de thread</span>
-        </label>
-        <label :class="$style.option">
-          <input
-            type="radio"
-            :name="groupName"
-            value="channel"
-            :disabled="!channelTarget"
-            :checked="destination === 'channel'"
-            @change="emit('update:destination', 'channel')"
-          >
-          <span v-if="destinationParts && destinationParts.name">{{ destinationParts.lead }} <strong>{{ destinationParts.name }}</strong></span>
-          <span v-else-if="destinationParts">{{ destinationParts.lead }}</span>
-          <span v-else>In het kanaal</span>
-          <small
-            v-if="!channelTarget"
-            :class="$style.optionHint"
-          >
-            Deze kaart heeft geen kanaal
-          </small>
-        </label>
-      </div>
-      <label
-        v-if="options.completion"
-        :class="[$style.optionLabel, $style.afterGroup]"
-      >
-        <input
-          type="checkbox"
-          :checked="markDoneOnSend"
-          @change="(e) => emit('update:markDoneOnSend', (e.target as HTMLInputElement).checked)"
-        >
-        <span>{{ completionLabel }}</span>
-      </label>
+            <nldd-radio-button-field
+              value="thread"
+              label="In de thread"
+              :checked="destination === 'thread' || undefined"
+            />
+            <nldd-radio-button-field
+              value="channel"
+              :label="channelLabel"
+              :disabled="!channelTarget || undefined"
+              :checked="destination === 'channel' || undefined"
+            />
+          </nldd-radio-button-group>
+        </nldd-form-field>
+      </template>
+      <template v-if="options.completion">
+        <nldd-divider :class="$style.divider" />
+        <nldd-checkbox-field
+          :label="completionLabel"
+          :checked="markDoneOnSend || undefined"
+          @change="(e: Event) => emit('update:markDoneOnSend', isChecked(e))"
+        />
+      </template>
     </template>
 
     <template
       v-if="options.abortOnThreadChange"
       #group-before
     >
-      <div :class="$style.options">
-        <label :class="$style.optionLabel">
-          <input
-            type="checkbox"
-            :checked="abortOnChange"
-            :disabled="channelDestination"
-            @change="(e) => abortOnChange = (e.target as HTMLInputElement).checked"
-          >
-          <span>Annuleer als de thread verandert</span>
-          <small :class="$style.optionHint">
-            Afgebroken berichten vind je bij Uitgaande post, onder &lsquo;Mislukt&rsquo;
-          </small>
-        </label>
-      </div>
+      <nldd-form-field help-text="Afgebroken berichten vind je bij Uitgaande post, onder &lsquo;Mislukt&rsquo;">
+        <nldd-checkbox-field
+          label="Annuleer als de thread verandert"
+          :checked="abortOnChange || undefined"
+          :disabled="channelDestination || undefined"
+          @change="(e: Event) => abortOnChange = isChecked(e)"
+        />
+      </nldd-form-field>
     </template>
   </TimePresetPicker>
 </template>
 
 <style module>
-.group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-}
-
 .heading {
   margin: 0;
   color: var(--semantics-content-secondary-color);
   font-size: var(--primitives-font-size-70);
 }
 
-.option {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: var(--primitives-space-8);
-  cursor: pointer;
-  font-size: var(--primitives-font-size-90);
-}
-
-.option input {
-  margin: 0;
-}
-
-.option:has(input:disabled) {
-  cursor: default;
-}
-
-.option:has(input:disabled) span,
-.option:has(input:disabled) .optionHint {
-  color: var(--semantics-content-secondary-color);
-}
-
-.options {
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-8);
-}
-
-.optionLabel {
-  /* Grid rather than flex: the checkbox centres against the label row, and the
-     hint sits under the label instead of under the checkbox. This used to be
-     flex-start plus margin-top: 3px on the input - a number tuned to a 14px
-     label, which stopped lining up when the popover moved to 16px. */
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  column-gap: var(--primitives-space-8);
-  cursor: pointer;
-  padding: 0;
-}
-
-.optionLabel input {
-  margin: 0;
-}
-
-/* Same hairline the panel draws under the whole #before block: the completion
-   box sits beside the destination, not under its heading. */
-.afterGroup {
-  border-top: 1px solid var(--semantics-dividers-color);
-  margin-top: var(--primitives-space-8);
-  padding-top: var(--primitives-space-8);
-}
-
-.optionLabel:has(input:disabled) {
-  cursor: default;
-}
-
-.optionLabel:has(input:disabled) span,
-.optionLabel:has(input:disabled) .optionHint {
-  color: var(--semantics-content-secondary-color);
-}
-
-.optionHint {
-  /* Second row, second column: under the label, not under the checkbox. */
-  grid-column: 2;
-  display: block;
-  font-size: var(--primitives-font-size-70);
-  color: var(--semantics-content-secondary-color);
-  margin-top: 2px;
+/* Out of the slot's inset, as wide as the panel's own dividers. */
+.divider {
+  margin-inline: calc(var(--primitives-space-16) * -1);
 }
 </style>

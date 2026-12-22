@@ -91,14 +91,14 @@ describe('SendButton', () => {
   // SchedulePopover.test.ts proves the radio click emits `update:destination`;
   // this proves SendButton forwards it on rather than swallowing it - the one
   // link in the chain neither that test nor ReplyComposer.test.ts (which starts
-  // from `update:destination`) covers. A real click on the native radio, so the
-  // seam is exercised end to end.
+  // from `update:destination`) covers.
   it('forwards a radio pick in the panel as update:destination', async () => {
     const w = mountButton({ channelTarget: { kind: 'channel', name: 'algemeen' } });
     await w.find('button[aria-haspopup="dialog"]').trigger('click');
 
-    const channelRadio = document.querySelector<HTMLInputElement>('input[type="radio"][value="channel"]')!;
-    channelRadio.click();
+    document
+      .querySelector('nldd-radio-button-group')!
+      .dispatchEvent(new CustomEvent('change', { detail: { checked: true, value: 'channel' } }));
     await w.vm.$nextTick();
 
     expect(w.emitted('update:destination')?.[0]).toEqual(['channel']);
@@ -110,10 +110,8 @@ describe('SendButton', () => {
     const w = mountButton();
     await w.find('button[aria-haspopup="dialog"]').trigger('click');
 
-    const box = Array.from(
-      document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-    ).find((c) => /Markeer kaart/i.test(c.closest('label')?.textContent ?? ''))!;
-    box.click();
+    const box = document.querySelector('nldd-checkbox-field[label^="Markeer kaart"]')!;
+    box.dispatchEvent(new CustomEvent('change', { detail: { checked: true, value: '' } }));
     await w.vm.$nextTick();
 
     expect(w.emitted('update:markDoneOnSend')?.[0]).toEqual([true]);
@@ -123,9 +121,7 @@ describe('SendButton', () => {
     const w = mountButton({ markDoneOnSend: true });
     await w.find('button[aria-haspopup="dialog"]').trigger('click');
 
-    const box = Array.from(
-      document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
-    ).find((c) => /Markeer kaart/i.test(c.closest('label')?.textContent ?? ''))!;
-    expect(box.checked).toBe(true);
+    const box = document.querySelector('nldd-checkbox-field[label^="Markeer kaart"]')!;
+    expect(box.hasAttribute('checked')).toBe(true);
   });
 });

@@ -16,8 +16,9 @@
   popover's submit button while open, leaving no obvious confirm-affordance
   after picking a date.
 
-  Anchoring: 'above' (snooze, bottom-of-card) or 'below-right' (scheduled-
-  send dropdown anchored to the chevron).
+  Anchoring: 'above' (snooze, bottom-of-card), 'below-right' (scheduled-send
+  dropdown anchored to the chevron) or 'below-left' (a trigger at the left edge
+  of its window).
 
   Rendering: the menu is Teleported to <body> so it escapes any overflow:hidden
   ancestor (notably NLDD card's inner shadow-DOM clip). It is position:fixed and
@@ -39,7 +40,7 @@ import { overlayHost } from '../../stores/overlayHost';
 export interface TimePresetPickerProps {
   presets: TimePreset[];
   /** Anchor position for the popover. */
-  anchor?: 'above' | 'below-right';
+  anchor?: 'above' | 'below-left' | 'below-right';
   /** Custom-input default when "Zelf kiezen..." is opened. Defaults to tomorrow 08:00. */
   customDefault?: Date;
   /** Min ISO for the custom input (defaults to a minute from now). */
@@ -176,8 +177,8 @@ const timeInvalid = computed(() => !!timeMessage.value || undefined);
 // NLDD card's inner shadow-DOM. We compute fixed-position coords from the
 // trigger's bounding rect and fit the menu in the viewport: open in the
 // anchor's preferred direction, flip to the side with more room when the menu
-// would overflow, and cap the height with an internal scroll as a last resort
-// (so a menu opened near the bottom edge stays fully reachable).
+// would overflow, cover the trigger when neither side fits, and cap the height
+// with an internal scroll as a last resort.
 //
 // CSP-strict: setProperty bypasses style-src 'self', whereas :style="{...}"
 // produces an inline style attribute the policy blocks.
@@ -203,7 +204,7 @@ function reposition() {
 
   // Horizontal placement (viewport coords - the menu is position:fixed; never
   // add scrollX/Y or it lands off-screen on a scrolled page).
-  if (props.anchor === 'above') {
+  if (props.anchor !== 'below-right') {
     let left = rect.left;
     if (left + MENU_MIN_WIDTH > vw) left = Math.max(0, vw - MENU_MIN_WIDTH - VIEWPORT_MARGIN);
     el.style.setProperty('left', `${left}px`);
@@ -212,7 +213,8 @@ function reposition() {
     // than its wider bounding-box, so the menu sits under the visible glyph.
     const innerIcon = trigger.querySelector('nldd-icon, img, svg');
     const visualRight = innerIcon ? innerIcon.getBoundingClientRect().right : rect.right;
-    el.style.setProperty('right', `${vw - visualRight}px`);
+    const maxRight = Math.max(0, vw - MENU_MIN_WIDTH - VIEWPORT_MARGIN);
+    el.style.setProperty('right', `${Math.min(vw - visualRight, maxRight)}px`);
   }
 
   // Vertical placement: keep the preferred direction unless the menu overflows
@@ -238,8 +240,14 @@ function reposition() {
     el.style.setProperty('top', `${rect.top - GAP}px`);
     el.style.setProperty('transform', 'translateY(-100%)');
   }
+  // Too tall for either side: use the whole window and cover the trigger, so an
+  // option only scrolls out of view when the window itself is too short.
   if (menuHeight > available) {
-    el.style.setProperty('max-height', `${Math.max(0, available)}px`);
+    const maxHeight = Math.max(0, vh - VIEWPORT_MARGIN * 2);
+    const top = openDown ? vh - VIEWPORT_MARGIN - Math.min(menuHeight, maxHeight) : VIEWPORT_MARGIN;
+    el.style.setProperty('top', `${top}px`);
+    el.style.removeProperty('transform');
+    el.style.setProperty('max-height', `${maxHeight}px`);
   }
 }
 
@@ -287,6 +295,8 @@ function onMouseDown(e: MouseEvent) {
   emit('close');
 }
 
+const OWN_ARROWS = 'input, select, textarea, nldd-radio-button-field, nldd-checkbox-field';
+
 // Escape is handled on the popover root (not a document listener): two document
 // listeners on the same node can't stopPropagation between each other, so a
 // document-level handler would always also reach the modal's Escape and close it.
@@ -306,36 +316,34 @@ function onRootKeydown(e: KeyboardEvent) {
     }
     return;
   }
-  // Roving arrow-key navigation over the preset list (Tab keeps working too).
-  // The custom view is a form, not a list, so it is left to native Tab order.
-  if (showCustom.value) return;
+  // nldd-list moves between its own rows and cancels the key. What is left is
+  // an arrow from elsewhere in the panel, which goes to the first or last row.
+  if (showCustom.value || e.defaultPrevented) return;
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
   // A form control owns its own arrow keys, and for a radio group they are the
   // only native way to move and select within it (Tab reaches the checked radio
   // and nothing else). Roving must not swallow them.
-  if ((e.target as HTMLElement | null)?.closest('input, select, textarea')) return;
-  const items = Array.from(rootRef.value?.querySelectorAll<HTMLElement>('[data-menu-item]') ?? []);
-  if (items.length === 0) return;
+  if ((e.target as HTMLElement | null)?.closest(OWN_ARROWS)) return;
+  const items = rootRef.value?.querySelectorAll<HTMLElement>('[data-menu-item]');
+  if (!items?.length) return;
   e.preventDefault();
-  const current = items.indexOf(document.activeElement as HTMLElement);
-  const delta = e.key === 'ArrowDown' ? 1 : -1;
-  const next =
-    current === -1
-      ? delta === 1
-        ? 0
-        : items.length - 1
-      : (current + delta + items.length) % items.length;
-  items[next].focus();
+  items[e.key === 'ArrowDown' ? 0 : items.length - 1].focus();
 }
+
+// The NLDD controls render after mount, so the panel is still growing when it
+// is first positioned.
+const resizeObserver = new ResizeObserver(() => reposition());
 
 onMounted(() => {
   reposition();
+  if (rootRef.value) resizeObserver.observe(rootRef.value);
   window.addEventListener('resize', reposition);
   window.addEventListener('scroll', onScroll, true);
   document.addEventListener('mousedown', onMouseDown);
 });
 
 onBeforeUnmount(() => {
+  resizeObserver.disconnect();
   window.removeEventListener('resize', reposition);
   window.removeEventListener('scroll', onScroll, true);
   document.removeEventListener('mousedown', onMouseDown);
@@ -356,12 +364,12 @@ onBeforeUnmount(() => {
     >
       <!-- Rendered in both views so a choice made here stays visible after
            stepping into "Zelf kiezen…". -->
-      <div
-        v-if="$slots.before"
-        :class="$style.before"
-      >
-        <slot name="before" />
-      </div>
+      <template v-if="$slots.before">
+        <div :class="$style.before">
+          <slot name="before" />
+        </div>
+        <nldd-divider />
+      </template>
 
       <div
         :class="[$style.group, groupLabel && $style.groupLabelled]"
@@ -383,33 +391,42 @@ onBeforeUnmount(() => {
         </div>
 
         <template v-if="!showCustom">
-          <button
-            v-for="p in presets"
-            :key="p.key"
-            type="button"
-            data-menu-item
-            :class="$style.item"
-            @click="emit('select', p.iso)"
+          <nldd-list
+            :class="$style.presets"
+            dividers="never"
+            accessible-label="Tijdstippen"
           >
-            {{ p.label }}
-          </button>
-          <button
-            type="button"
-            data-menu-item
-            :class="$style.item"
-            @click="showCustom = true"
-          >
-            {{ pickCustomLabel }}
-          </button>
-          <button
-            v-if="clearAction"
-            type="button"
-            data-menu-item
-            :class="[$style.item, $style.itemDanger]"
-            @click="clearAction.onClick()"
-          >
-            {{ clearAction.label }}
-          </button>
+            <nldd-list-item
+              v-for="p in presets"
+              :key="p.key"
+              button
+              data-menu-item
+              @click="emit('select', p.iso)"
+            >
+              <nldd-text-cell
+                min-width="max-content"
+                :text="p.label"
+              />
+            </nldd-list-item>
+            <nldd-list-item
+              button
+              data-menu-item
+              @click="showCustom = true"
+            >
+              <nldd-text-cell :text="pickCustomLabel" />
+            </nldd-list-item>
+            <nldd-list-item
+              v-if="clearAction"
+              button
+              data-menu-item
+              @click="clearAction.onClick()"
+            >
+              <nldd-text-cell
+                color="critical"
+                :text="clearAction.label"
+              />
+            </nldd-list-item>
+          </nldd-list>
         </template>
 
         <div
@@ -506,6 +523,7 @@ onBeforeUnmount(() => {
   background: var(--semantics-surfaces-base-background-color);
   border-radius: var(--semantics-overlays-corner-radius);
   box-shadow: var(--semantics-overlays-box-shadow);
+  /* Also on a phone: an nldd-list gives its parent no width of its own. */
   min-width: var(--primitives-area-280);
   max-width: calc(100vw - var(--primitives-space-16) * 2);
   display: flex;
@@ -515,11 +533,24 @@ onBeforeUnmount(() => {
    * would otherwise overflow; scroll the overflow instead of clipping it. */
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* The popover's 16px tier, through NLDD's own tokens. Not size=sm on the
+     buttons: that also drops the row height from 44px to 34px. */
+  --semantics-buttons-md-primary-text-font: var(--semantics-buttons-sm-primary-text-font);
+  --primitives-font-body-md-regular-snug: var(--primitives-font-body-sm-regular-snug);
+  --primitives-font-body-md-regular-tight: var(--primitives-font-body-sm-regular-tight);
+}
+
+/* NLDD's radio button and checkbox have no size attribute and are drawn for
+   18px text. One step down for this tier: the box, the check mark and the dot. */
+.before,
+.groupBefore {
+  --semantics-controls-xs-min-size: 20px;
+  --primitives-space-24: 20px;
+  --primitives-space-20: 16px;
 }
 
 @media (max-width: 480px) {
   .menu {
-    min-width: 0;
     max-width: calc(100vw - var(--primitives-space-12) * 2);
   }
 }
@@ -529,18 +560,17 @@ onBeforeUnmount(() => {
   flex-direction: column;
 }
 
-/* No gap: the preset rows carry their own padding and their hover fill has to
-   stay contiguous. The blocks above them supply their own spacing instead. */
+/* No gap: the rows carry their own padding. The blocks above them supply their
+   own spacing instead. */
 .groupLabelled > .heading,
 .groupLabelled > .groupBefore {
   margin-bottom: var(--primitives-space-8);
 }
 
-/* The preset rows stay full-bleed so their hover fill reaches the panel edge,
-   so the inset that `.before` gives the group above is applied per-child here. */
 .heading,
-.groupBefore {
-  padding: 0 var(--primitives-space-12);
+.groupBefore,
+.presets {
+  padding: 0 var(--primitives-space-16);
 }
 
 .heading {
@@ -549,48 +579,25 @@ onBeforeUnmount(() => {
   font-size: var(--primitives-font-size-70);
 }
 
-.item {
-  background: transparent;
-  border: 0;
-  text-align: left;
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  cursor: pointer;
-  color: var(--semantics-content-color);
-  font-size: var(--primitives-font-size-90);
-  border-radius: var(--primitives-corner-radius-xs);
-}
-.item:hover:not(:disabled) { background: var(--semantics-buttons-neutral-tinted-background-color); }
-.item:disabled { opacity: 0.5; cursor: not-allowed; }
-
-.itemDanger {
-  color: var(--semantics-content-critical-color);
-  border-top: 1px solid var(--semantics-dividers-color);
-  margin-top: var(--primitives-space-4);
-  padding-top: var(--primitives-space-8);
-}
-
 .custom {
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-8);
-  /* Vertical padding only - horizontal padding is applied per-child so the
-     customActions row can align its buttons left-flush with the preset
-     .item buttons (Terug should sit at the same left edge as Inplannen,
-     not indented by the wrapper). */
+  /* Vertical padding only: .fields and .customActions set their own inset. */
   padding: var(--primitives-space-8) 0;
-  min-width: var(--primitives-area-240);
+  min-width: var(--primitives-area-280);
 }
 
 .custom > .farFutureNote {
-  margin-left: var(--primitives-space-12);
-  margin-right: var(--primitives-space-12);
+  margin-left: var(--primitives-space-16);
+  margin-right: var(--primitives-space-16);
 }
 
 .fields {
   display: flex;
   flex-direction: column;
   gap: var(--primitives-space-8);
-  padding: 0 var(--primitives-space-12);
+  padding: 0 var(--primitives-space-16);
 }
 
 .field {
@@ -611,18 +618,13 @@ onBeforeUnmount(() => {
   color: var(--semantics-content-color);
 }
 
-@media (max-width: 480px) {
-  .custom { min-width: 0; }
-}
-
 .customActions {
   display: flex;
   justify-content: space-between;
   gap: var(--primitives-space-8);
   margin-top: var(--primitives-space-4);
-  /* The buttons carry their own padding now, so the row supplies the inset the
-     .item padding used to give it - same 12px as .fields above it. */
-  padding: 0 var(--primitives-space-12);
+  /* Puts the submit button on the right edge of .fields above it. */
+  padding: 0 var(--primitives-space-16) 0 0;
 }
 
 .farFutureNote {
@@ -631,9 +633,11 @@ onBeforeUnmount(() => {
 }
 
 .before {
-  border-bottom: 1px solid var(--semantics-dividers-color);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  margin-bottom: var(--primitives-space-4);
+  padding: var(--primitives-space-8) var(--primitives-space-16) var(--primitives-space-4);
+}
+
+.before + nldd-divider {
+  margin-bottom: var(--primitives-space-8);
 }
 
 </style>

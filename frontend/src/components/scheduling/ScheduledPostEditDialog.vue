@@ -229,7 +229,7 @@ function discard(): void {
         <TimePresetPicker
           v-if="showTimePicker"
           :presets="schedulePresets()"
-          anchor="below-right"
+          anchor="below-left"
           dialog-label="Tijdstip wijzigen"
           submit-label="Kies tijdstip"
           :trigger-ref="timeTriggerRef"

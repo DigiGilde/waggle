@@ -140,6 +140,14 @@ test('the destination can be reached and picked with the keyboard alone', async 
   await expect(channelOption).toBeChecked();
   await expect(channelOption).toBeFocused();
 
+  // The focus trap wraps around the checked radio, not the first one.
+  await page.keyboard.press('Shift+Tab');
+  await expect(panel.locator('nldd-list').getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(panel.getByRole('button', { name: 'Zelf kiezen…' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(channelOption).toBeFocused();
+
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
 
@@ -295,8 +303,9 @@ test('a time already past today shows why, also when today is picked second', as
 test('a panel too tall for the window keeps its scroll, so "Zelf kiezen…" stays reachable', async ({
   page,
 }) => {
-  // Before 08:00 the extra "Vandaag 08:00" makes the panel taller than the room
-  // it gets at 720px, so it is capped and scrolls.
+  // The panel may cover its trigger, so only a window shorter than the panel
+  // itself caps it and makes it scroll.
+  await page.setViewportSize({ width: 1280, height: 400 });
   await pinClockToWednesday(page, 7);
   await login(page);
   const dialog = await seedCardAndOpenComposer(page, 'early-morning');

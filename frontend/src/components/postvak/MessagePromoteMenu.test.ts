@@ -38,7 +38,7 @@ function message(): string {
 // TimePresetPicker teleports its content into <body>, so the "Bubble up" path
 // has to look outside the wrapper for it.
 function firstPresetButton(): HTMLElement | undefined {
-  return Array.from(document.querySelectorAll('[role="dialog"] button[data-menu-item]'))[0] as
+  return Array.from(document.querySelectorAll('[role="dialog"] [data-menu-item]'))[0] as
     | HTMLElement
     | undefined;
 }

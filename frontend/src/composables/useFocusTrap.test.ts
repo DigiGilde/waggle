@@ -63,6 +63,16 @@ describe('deepActiveElement', () => {
     btn.focus();
     expect(deepActiveElement()).toBe(document.activeElement);
   });
+
+  it('skips the hidden input in the shadow root of an unchecked radio field', () => {
+    const root = document.createElement('div');
+    root.innerHTML = '<div id="unchecked" tabindex="-1"></div><div id="checked" tabindex="0"></div>';
+    for (const field of Array.from(root.children)) {
+      field.attachShadow({ mode: 'open' }).innerHTML = '<input type="radio" hidden>';
+    }
+
+    expect(collectTabbables(root).map((el) => el.id)).toEqual(['checked']);
+  });
 });
 
 describe('useFocusTrap', () => {

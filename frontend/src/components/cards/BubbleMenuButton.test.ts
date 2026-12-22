@@ -202,8 +202,9 @@ describe('BubbleMenuButton', () => {
       });
       await wrapper.find('nldd-button').trigger('click');
 
-      const popBtn = Array.from(document.querySelectorAll('[data-menu-item]'))
-        .find((el) => el.textContent?.includes('Pop!')) as HTMLElement;
+      const popBtn = document
+        .querySelector('nldd-text-cell[text="Pop!"]')
+        ?.closest('[data-menu-item]') as HTMLElement;
       expect(popBtn).toBeTruthy();
       popBtn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await wrapper.vm.$nextTick();
