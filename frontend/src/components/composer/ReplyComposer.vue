@@ -9,7 +9,7 @@
   on which surface it is drawn in.
 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 
 import type { OutgoingDestination } from '../../types/api';
 import { cancelDelayedDiscard, scheduleDelayedDiscard } from '../../lib/delayedDiscard';
@@ -27,6 +27,7 @@ import Hint from '../hints/Hint.vue';
 import ScheduledStrip from '../scheduling/ScheduledStrip.vue';
 import AttachmentChipList from '../attachments/AttachmentChipList.vue';
 import AttachmentDropOverlay from '../attachments/AttachmentDropOverlay.vue';
+import { notificationBus } from '../notifications';
 import SafeMarkdown from '../SafeMarkdown.vue';
 
 type State = 'idle' | 'typing' | 'sending' | 'sent';
@@ -66,6 +67,11 @@ const state = ref<State>(draft.text.value ? 'typing' : 'idle');
 const lastSent = ref<SentSnapshot | null>(null);
 const errorMsg = ref<string | null>(null);
 let sendingGuard = false;
+// A send outlives the composer: its undo window runs on after the page is left.
+let unmounted = false;
+onUnmounted(() => {
+  unmounted = true;
+});
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
 // A ref to the shared editor so a vanished chip button can hand focus back.
@@ -221,6 +227,9 @@ function handleSend(): void {
       sendingGuard = false;
       state.value = 'typing';
       errorMsg.value = (err as Error).message || 'Verzenden mislukt';
+      if (unmounted && target.failedSendNotice) {
+        notificationBus.add({ message: target.failedSendNotice, variant: 'critical' });
+      }
     },
   });
 }
@@ -262,7 +271,9 @@ function handleSchedule(args: {
       // resurrect the row we are about to delete.
       draftConsumed = true;
       draftStore.markConsumed();
-      draft.setText('');
+      // Synchronous, as on the send path: a reload inside setText's debounce
+      // would bring the scheduled text back.
+      draft.clear();
       clear();
       destination.value = 'thread';
       markDoneOnSend.value = false;
@@ -415,7 +426,7 @@ function openScheduleFromShortcut(): void {
           :class="$style.error"
           role="alert"
         >
-          {{ errorMsg }}
+          {{ errorMsg || draftStore.notice?.value }}
         </div>
       </template>
       <template #actions>

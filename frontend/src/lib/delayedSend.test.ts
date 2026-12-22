@@ -4,6 +4,7 @@ import { _resetNotificationsForTests, useNotificationList } from '../components/
 import {
   _resetDelayedSendForTests,
   cancelDelayedSend,
+  isSendBusy,
   scheduleDelayedSend,
   SEND_UNDO_WINDOW_MS,
 } from './delayedSend';
@@ -71,6 +72,71 @@ describe('scheduleDelayedSend', () => {
     // onError is called from a microtask; ensure it has resolved.
     await Promise.resolve();
     expect(onError).toHaveBeenCalledWith(expect.any(Error));
+  });
+
+  it('is busy from the click until the request settles', async () => {
+    let finish: () => void = () => {};
+    const fire = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    scheduleDelayedSend({ key: 'k', message: 'sent', fire, onCancel: vi.fn(), onError: vi.fn() });
+    expect(isSendBusy('k')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(SEND_UNDO_WINDOW_MS);
+    expect(fire).toHaveBeenCalledOnce();
+    expect(isSendBusy('k')).toBe(true);
+
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isSendBusy('k')).toBe(false);
+  });
+
+  it('is no longer busy once the request has failed', async () => {
+    scheduleDelayedSend({
+      key: 'k',
+      message: 'sent',
+      fire: vi.fn().mockRejectedValue(new Error('boom')),
+      onCancel: vi.fn(),
+      onError: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(SEND_UNDO_WINDOW_MS);
+    expect(isSendBusy('k')).toBe(false);
+  });
+
+  it('is no longer busy after a cancel', () => {
+    scheduleDelayedSend({
+      key: 'k',
+      message: 'sent',
+      fire: vi.fn().mockResolvedValue(undefined),
+      onCancel: vi.fn(),
+      onError: vi.fn(),
+    });
+    cancelDelayedSend('k');
+    expect(isSendBusy('k')).toBe(false);
+  });
+
+  it('stays busy when an earlier send under the same key settles late', async () => {
+    let finishFirst: () => void = () => {};
+    scheduleDelayedSend({
+      key: 'k',
+      message: 'sent',
+      fire: () => new Promise<void>((resolve) => (finishFirst = resolve)),
+      onCancel: vi.fn(),
+      onError: vi.fn(),
+    });
+    await vi.advanceTimersByTimeAsync(SEND_UNDO_WINDOW_MS);
+    scheduleDelayedSend({
+      key: 'k',
+      message: 'sent',
+      fire: vi.fn().mockResolvedValue(undefined),
+      onCancel: vi.fn(),
+      onError: vi.fn(),
+    });
+
+    finishFirst();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(isSendBusy('k')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(SEND_UNDO_WINDOW_MS);
+    expect(isSendBusy('k')).toBe(false);
   });
 
   it('attaches a beforeunload listener while a send is pending', () => {

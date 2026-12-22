@@ -81,7 +81,7 @@ import { onAuthExpired } from './api/client';
 import { qk } from './api/hooks';
 import { makeAuthGuard, rememberReturnTo } from './lib/authGuard';
 import { clearMentionCache } from './lib/mentionCache';
-import { clearPersonalLocalStorage } from './lib/localTraces';
+import { clearPersonalLocalStorage, reloadWhenRestoredAfterSweep } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
 import { installStaleBundleRecovery } from './lib/staleBundle';
 
@@ -181,5 +181,6 @@ onAuthExpired(() => {
     window.location.href = '/api/auth/login';
   }
 });
+reloadWhenRestoredAfterSweep();
 
 app.mount('#app');

@@ -12,7 +12,16 @@ const SWEEP_PREFIXES = [
   'waggle:emoji-recents',
 ];
 
+let sweeps = 0;
+
+/** How often this page has swept. A draft store that saw one stops writing:
+ *  the text is still in its field, and would put the copy back. */
+export function personalSweeps(): number {
+  return sweeps;
+}
+
 export function clearPersonalLocalStorage(): void {
+  sweeps += 1;
   try {
     const doomed: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
@@ -23,4 +32,14 @@ export function clearPersonalLocalStorage(): void {
   } catch {
     // Private mode / storage disabled: nothing persisted, nothing to sweep.
   }
+}
+
+/**
+ * A page the browser takes out of its back-forward cache after a sweep still
+ * shows and holds what the ended session left in it, so it starts over.
+ */
+export function reloadWhenRestoredAfterSweep(): void {
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && sweeps > 0) window.location.reload();
+  });
 }
