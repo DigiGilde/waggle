@@ -145,7 +145,7 @@ describe('findNotesMarks', () => {
 describe('notesMarkRanges', () => {
   it('styles the content and hides both tags', () => {
     const doc = 'een <u>onder</u> streept';
-    const ranges = notesMarkRanges(stateFor(doc, 0), whole(doc));
+    const ranges = notesMarkRanges(stateFor(doc, 0), whole(doc), true);
     const styled = ranges.filter((r) => r.deco.spec.class);
     const hiddenRanges = ranges.filter((r) => !r.deco.spec.class);
     expect(styled).toHaveLength(1);
@@ -159,22 +159,22 @@ describe('notesMarkRanges', () => {
 
   it('uses a distinct class for a highlight', () => {
     const doc = 'een <mark>geel</mark> stuk';
-    const styled = notesMarkRanges(stateFor(doc, 0), whole(doc)).filter((r) => r.deco.spec.class);
+    const styled = notesMarkRanges(stateFor(doc, 0), whole(doc), true).filter((r) => r.deco.spec.class);
     expect(styled.map((r) => r.deco.spec.class)).toEqual(['cm-wg-mark']);
   });
 
   it('keeps the tags visible while the caret is in the pair', () => {
     const doc = 'een <u>onder</u> streept';
     // caret inside "onder"
-    expect(notesMarkRanges(stateFor(doc, 9), whole(doc)).every((r) => r.deco.spec.class)).toBe(true);
+    expect(notesMarkRanges(stateFor(doc, 9), whole(doc), true).every((r) => r.deco.spec.class)).toBe(true);
     // caret before the pair: tags hidden again
-    expect(notesMarkRanges(stateFor(doc, 0), whole(doc)).some((r) => !r.deco.spec.class)).toBe(true);
+    expect(notesMarkRanges(stateFor(doc, 0), whole(doc), true).some((r) => !r.deco.spec.class)).toBe(true);
   });
 
   it('reveals only the pair being edited', () => {
     const doc = '<u>a</u> en <u>b</u>';
     // caret in the first pair; the second keeps its tags hidden.
-    const hiddenRanges = notesMarkRanges(stateFor(doc, 4), whole(doc)).filter(
+    const hiddenRanges = notesMarkRanges(stateFor(doc, 4), whole(doc), true).filter(
       (r) => !r.deco.spec.class,
     );
     expect(hiddenRanges.map((r) => [r.from, r.to])).toEqual([
@@ -183,10 +183,21 @@ describe('notesMarkRanges', () => {
     ]);
   });
 
+  it('hides the tags around the caret when the editor is not being typed in', () => {
+    const doc = 'een <u>onder</u> streept';
+    const hiddenRanges = notesMarkRanges(stateFor(doc, 9), whole(doc), false).filter(
+      (r) => !r.deco.spec.class,
+    );
+    expect(hiddenRanges.map((r) => [r.from, r.to])).toEqual([
+      [4, 7],
+      [12, 16],
+    ]);
+  });
+
   it('emits nothing for an empty pair, so it does not vanish from the screen', () => {
     const doc = 'x <u></u> y';
     expect(findNotesMarks(stateFor(doc, 0), whole(doc))).toHaveLength(1);
-    expect(notesMarkRanges(stateFor(doc, 0), whole(doc))).toEqual([]);
+    expect(notesMarkRanges(stateFor(doc, 0), whole(doc), true)).toEqual([]);
   });
 });
 

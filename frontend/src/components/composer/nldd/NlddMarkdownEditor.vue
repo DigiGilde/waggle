@@ -184,6 +184,7 @@ onMounted(() => {
     <waggle-text-editor
       ref="editorEl"
       embedded
+      no-text-highlight
       syntax="hidden"
       resize="auto"
       :rows="rows"

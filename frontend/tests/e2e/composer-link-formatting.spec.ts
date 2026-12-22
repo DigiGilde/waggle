@@ -246,6 +246,25 @@ test('a Mattermost composer refuses the notes-only marks, notes accept them', as
     .poll(() => notes.evaluate((el: Element) => (el as { value?: string }).value ?? ''))
     .toBe('<u>belangrijk</u>');
   await expect(dialog.locator('[data-testid="fmt-underline"]')).toHaveCount(1);
+
+  // The tags show while you are in the pair, and hide once focus leaves the text.
+  const line = notes.locator('.cm-line').first();
+  await expect(line).toHaveText('<u>belangrijk</u>');
+  await reply.locator('.cm-content').focus();
+  await expect(line).toHaveText('belangrijk');
+  await notes.locator('.cm-content').focus();
+  await expect(line).toHaveText('<u>belangrijk</u>');
+});
+
+/** Mattermost does not render `==`, so the editor must not show it as a highlight. */
+test('== stays plain text in the composer', async ({ page }) => {
+  await login(page);
+  const dialog = await seedCardAndOpenComposer(page, 'equals');
+  const reply = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
+  await reply.locator('.cm-content').click();
+  await page.keyboard.type('dit ==blijft== staan');
+  await page.keyboard.press('Enter');
+  await expect(reply.locator('.cm-line').first()).toHaveText('dit ==blijft== staan');
 });
 
 /**

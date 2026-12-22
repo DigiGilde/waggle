@@ -121,11 +121,13 @@ export interface NotesMarkRange {
 /**
  * The content to style plus the tags to hide, unsorted. Tags stay visible on
  * the pair the caret is in, the way `syntax="hidden"` reveals the source of the
- * inline construct being edited.
+ * inline construct being edited. `active` is false when nobody is typing here:
+ * the selection stays behind after a blur, but it reveals nothing.
  */
 export function notesMarkRanges(
   state: EditorState,
   visibleRanges: readonly { from: number; to: number }[],
+  active: boolean,
 ): NotesMarkRange[] {
   const sel = state.selection.main;
   const out: NotesMarkRange[] = [];
@@ -134,30 +136,64 @@ export function notesMarkRanges(
     // empty pair would erase it from the screen entirely.
     if (pair.close.from === pair.open.to) continue;
     out.push({ from: pair.open.to, to: pair.close.from, deco: contentDeco[pair.name] });
-    if (isEditing(sel, pair.open.from, pair.close.to)) continue;
+    if (active && isEditing(sel, pair.open.from, pair.close.to)) continue;
     out.push({ from: pair.open.from, to: pair.open.to, deco: hiddenTag });
     out.push({ from: pair.close.from, to: pair.close.to, deco: hiddenTag });
   }
   return out;
 }
 
-function build(view: EditorView): DecorationSet {
-  const ranges = notesMarkRanges(view.state, view.visibleRanges);
+function build(view: EditorView, focused: boolean): DecorationSet {
+  const ranges = notesMarkRanges(view.state, view.visibleRanges, focused && !view.state.readOnly);
   // Sorted by Decoration.set rather than a RangeSetBuilder: crossed and nested
   // pairs produce overlapping mark ranges, which a builder cannot take.
   return Decoration.set(ranges.map(({ from, to, deco }) => deco.range(from, to)), true);
 }
 
+/**
+ * Focus in the text, or on something inside it such as a link's open badge.
+ * NLDD keeps the same answer in a state field its exports map does not expose.
+ */
+function holdsFocus(view: EditorView): boolean {
+  if (view.hasFocus) return true;
+  const active = view.root.activeElement;
+  return active !== null && active !== view.contentDOM && view.contentDOM.contains(active);
+}
+
 const notesMarkPlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
+    private view: EditorView;
+    private focused: boolean;
+    private destroyed = false;
     constructor(view: EditorView) {
-      this.decorations = build(view);
+      this.view = view;
+      this.focused = holdsFocus(view);
+      this.decorations = build(view, this.focused);
     }
     update(update: ViewUpdate) {
-      if (update.docChanged || update.viewportChanged || update.selectionSet) {
-        this.decorations = build(update.view);
+      if (
+        update.docChanged ||
+        update.viewportChanged ||
+        update.selectionSet ||
+        update.startState.readOnly !== update.state.readOnly
+      ) {
+        this.decorations = build(update.view, this.focused);
       }
+      // Checked again a microtask later: a toolbar command dispatches while its
+      // button has focus and only then focuses the text, and no update follows.
+      if (holdsFocus(update.view) !== this.focused) queueMicrotask(() => this.syncFocus());
+    }
+    private syncFocus() {
+      if (this.destroyed) return;
+      const focused = holdsFocus(this.view);
+      if (focused === this.focused) return;
+      this.focused = focused;
+      this.decorations = build(this.view, focused);
+      this.view.dispatch({});
+    }
+    destroy() {
+      this.destroyed = true;
     }
   },
   { decorations: (v) => v.decorations },
