@@ -73,8 +73,8 @@ defineProps<{
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--primitives-space-40);
-  height: var(--primitives-space-40);
+  width: var(--primitives-space-32);
+  height: var(--primitives-space-32);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--primitives-corner-radius-sm);
@@ -126,8 +126,8 @@ defineProps<{
   }
 
   .logo {
-    width: var(--primitives-space-48);
-    height: var(--primitives-space-48);
+    width: var(--primitives-space-40);
+    height: var(--primitives-space-40);
   }
 }
 </style>
