@@ -244,6 +244,56 @@ describe('CardRow reading-list avatar', () => {
   });
 });
 
+describe('CardRow failed unsave', () => {
+  const retry = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(hooks.usePatchCard).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.usePatchCard>);
+    vi.mocked(hooks.useCancelCleanup).mockReturnValue({
+      mutateAsync: vi.fn(),
+    } as unknown as ReturnType<typeof hooks.useCancelCleanup>);
+    vi.mocked(hooks.useMarkViewed).mockReturnValue({
+      mutate: vi.fn(),
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useMarkViewed>);
+    vi.mocked(hooks.useRetryCleanup).mockReturnValue({
+      mutate: retry,
+      isPending: ref(false),
+    } as unknown as ReturnType<typeof hooks.useRetryCleanup>);
+    vi.mocked(hooks.useSettings).mockReturnValue({
+      data: computed(() => ({ open_links_in_desktop_app: false })),
+    } as unknown as ReturnType<typeof hooks.useSettings>);
+    vi.mocked(hooks.useAccounts).mockReturnValue({
+      data: computed(() => ({ accounts: [mkAccount()] })),
+      isLoading: ref(false),
+    } as unknown as ReturnType<typeof hooks.useAccounts>);
+  });
+
+  it('shows the reason in a banner and retries without opening the card', async () => {
+    const onOpen = vi.fn();
+    const wrapper = mount(CardRow, {
+      props: {
+        card: { ...makeCard(makeSourceData()), cleanup_status: 'failed', cleanup_last_error: '403 Forbidden' },
+        config: todoCardRowConfig,
+        content: makeLookup(),
+        onOpen,
+      },
+    });
+
+    const banner = wrapper.find('nldd-banner[variant="warning"]');
+    expect(banner.attributes('text')).toBe('Unsave in Mattermost mislukt');
+    expect(banner.attributes('supporting-text')).toBe('403 Forbidden');
+
+    await banner.find('nldd-button[slot="actions"]').trigger('click');
+    expect(retry).toHaveBeenCalledWith('card-1');
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+});
+
 // The message is fetched, so a row has three states, not one: waiting for the
 // content, showing it, and the post being gone from Mattermost.
 describe('CardRow content states', () => {

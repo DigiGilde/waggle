@@ -2,7 +2,6 @@
  *
  * Color logic tokens (custom OKLCH values not in NLDD semantics layer):
  *   --color-primary-fg, --color-success, --color-success-bg,
- *   --color-warning, --color-warning-bg, --color-danger-bg,
  *   --color-info-bg, --color-source-mattermost
  *
  * All former pure aliases (--color-bg, --color-fg, --color-border, etc.)
@@ -15,11 +14,6 @@
 
   --color-success: light-dark(oklch(45% 0.13 145), oklch(75% 0.15 145));
   --color-success-bg: light-dark(oklch(95% 0.04 145), oklch(30% 0.08 145));
-  /* Warning-fg at 45% lightness in light mode clears 4.5:1 against the tinted
-   * bg (WCAG 1.4.3); 55% sat around 3.4:1. */
-  --color-warning: light-dark(oklch(45% 0.15 65), oklch(80% 0.15 65));
-  --color-warning-bg: light-dark(oklch(96% 0.05 65), oklch(32% 0.09 65));
-  --color-danger-bg: light-dark(oklch(96% 0.04 25), oklch(32% 0.09 25));
   --color-info-bg: light-dark(oklch(96% 0.03 220), oklch(30% 0.06 220));
 
   --color-source-mattermost: oklch(45% 0.12 230);

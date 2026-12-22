@@ -178,6 +178,20 @@ describe('AccountPanel', () => {
     expect(wrapper.find('nldd-password-field').exists()).toBe(false);
   });
 
+  it.each([
+    ['expired', null, 'Token verlopen - vervang het token om weer te synchroniseren.'],
+    ['error', 'certificaat ongeldig', 'certificaat ongeldig'],
+  ] as const)('warns in a banner about a server that is %s', (status, status_detail, text) => {
+    vi.mocked(hooks.useMattermostAccounts).mockReturnValue(
+      makeMattermostAccountsMock([mkAccount({ status, status_detail })]) as ReturnType<
+        typeof hooks.useMattermostAccounts
+      >,
+    );
+
+    const wrapper = mount(AccountPanel, { props: { provider: 'mattermost' } });
+    expect(wrapper.find('nldd-banner[variant="warning"]').attributes('text')).toBe(text);
+  });
+
   it('reveals the create-form on "Mattermost-server toevoegen"', async () => {
     vi.mocked(hooks.useMattermostAccounts).mockReturnValue(
       makeMattermostAccountsMock([mkAccount()]) as ReturnType<

@@ -662,23 +662,21 @@ const stateTag = computed(() => {
           :on-open-images="openImages"
         />
 
-        <div
+        <nldd-banner
           v-if="cleanupFailed"
-          :class="$style.warnPill"
+          variant="warning"
+          size="sm"
+          text="Unsave in Mattermost mislukt"
+          :supporting-text="card.cleanup_last_error || undefined"
         >
-          <span>
-            Unsave in Mattermost mislukt
-            <template v-if="card.cleanup_last_error"> &middot; {{ card.cleanup_last_error }}</template>
-          </span>
-          <button
-            type="button"
-            :class="$style.retryBtn"
-            :disabled="retryCleanup.isPending.value"
+          <nldd-button
+            slot="actions"
+            appearance="secondary"
+            text="Opnieuw proberen"
+            :loading="retryCleanup.isPending.value || undefined"
             @click.stop="retryCleanup.mutate(card.id)"
-          >
-            {{ retryCleanup.isPending.value ? 'Proberen...' : 'Opnieuw proberen' }}
-          </button>
-        </div>
+          />
+        </nldd-banner>
 
         <div
           v-if="sd.auto_done_reason === 'externally_unsaved'"
@@ -979,28 +977,6 @@ const stateTag = computed(() => {
 /* Without these a `# Kop` in a Mattermost message falls back to the UA
    default (h1 = 2em), which makes it the loudest text on the card. `em` so
    the scale follows the card's own size. */
-.warnPill {
-  background: var(--color-warning-bg);
-  color: var(--color-warning);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  border-radius: var(--primitives-corner-radius-xs);
-  display: flex;
-  flex-direction: column;
-  gap: var(--primitives-space-4);
-}
-
-.retryBtn {
-  align-self: flex-start;
-  background: var(--color-warning);
-  color: var(--color-primary-fg, white);
-  border: none;
-  padding: 2px 8px;
-  border-radius: var(--primitives-corner-radius-xs);
-  font-weight: var(--primitives-font-weight-body-bold);
-}
-.retryBtn:hover:not(:disabled) { filter: brightness(0.92); }
-.retryBtn:disabled { opacity: 0.6; cursor: not-allowed; }
-
 .autoDoneNote {
   font-size: var(--primitives-font-size-70);
   color: var(--semantics-content-secondary-color);

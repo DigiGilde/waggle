@@ -2,8 +2,9 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Login from './Login.vue';
 
+const routeQuery: Record<string, string> = {};
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
+  useRoute: () => ({ query: routeQuery }),
 }));
 
 vi.mock('../api/config', () => ({
@@ -32,6 +33,7 @@ describe('Login', () => {
       configurable: true,
     });
     vi.unstubAllEnvs();
+    for (const key of Object.keys(routeQuery)) delete routeQuery[key];
   });
 
   it('renders primary login button', async () => {
@@ -101,7 +103,16 @@ describe('Login', () => {
     await wrapper.find('nldd-button[appearance="secondary"]').trigger('click');
     await flushPromises();
 
-    expect(wrapper.text()).toContain('Dev-login mislukt');
+    const banner = wrapper.find('nldd-banner[variant="critical"]');
+    expect(banner.attributes('text')).toContain('Dev-login mislukt');
+  });
+
+  it('shows the OIDC error from the URL in a banner', async () => {
+    Object.assign(routeQuery, { error: 'access_denied', error_description: 'Toegang geweigerd' });
+    vi.mocked(configApi.getClientConfig).mockResolvedValue({ dev_login_available: false, dev_users: [] });
+    const wrapper = mount(Login);
+    await flushPromises();
+    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text')).toBe('Toegang geweigerd');
   });
 
   it('build-gate off: no /api/config call and no dev button (prod build)', async () => {

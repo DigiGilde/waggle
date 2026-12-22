@@ -266,18 +266,12 @@ const bannerMessage = computed(() =>
           Laatste sync {{ formatRelative(account.last_verified_at) }}
         </p>
 
-        <div
+        <nldd-banner
           v-if="serverWarning(account)"
-          :class="$style.warning"
-          role="status"
-        >
-          <nldd-icon
-            icon="exclamation-triangle"
-            size="16"
-            aria-hidden="true"
-          />
-          <span>{{ serverWarning(account) }}</span>
-        </div>
+          variant="warning"
+          size="sm"
+          :text="serverWarning(account) ?? undefined"
+        />
 
         <nldd-button-group
           v-if="editingAccountId !== account.id"
@@ -647,17 +641,6 @@ const bannerMessage = computed(() =>
 
 .serverMeta {
   margin: 0;
-}
-
-.warning {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--color-warning-bg);
-  color: var(--color-warning);
-  --context-content-color: var(--color-warning);
-  border-radius: var(--primitives-corner-radius-sm);
 }
 
 .form {

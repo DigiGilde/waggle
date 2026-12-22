@@ -360,24 +360,12 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
             Voorvertoning geladen
           </div>
 
-          <div
+          <nldd-banner
             v-if="diff.replaced_existing"
-            role="alert"
-            :class="$style.warning"
-          >
-            <nldd-icon
-              icon="exclamation-triangle"
-              size="20"
-              aria-hidden="true"
-            />
-            <span>
-              Let op: je huidige {{ diff.replaced_existing.cards }} items inclusief
-              {{ diff.replaced_existing.drafts ?? 0 }} concept berichten,
-              {{ diff.replaced_existing.scheduled ?? 0 }} geplande berichten en
-              {{ diff.replaced_existing.notes ?? 0 }} notities worden verwijderd als je deze import uitvoert. Dit kan
-              niet ongedaan gemaakt worden.
-            </span>
-          </div>
+            variant="critical"
+            :text="`Let op: je huidige ${diff.replaced_existing.cards} items worden verwijderd als je deze import uitvoert.`"
+            :supporting-text="`Ook ${diff.replaced_existing.drafts ?? 0} concept berichten, ${diff.replaced_existing.scheduled ?? 0} geplande berichten en ${diff.replaced_existing.notes ?? 0} notities verdwijnen. Dit kan niet ongedaan gemaakt worden.`"
+          />
 
           <p v-if="isEmpty">
             De bundel bevat geen wijzigingen ten opzichte van je huidige werkruimte.
@@ -563,16 +551,6 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
   text-align: left;
   padding: var(--primitives-space-4) var(--primitives-space-8);
   border-bottom: 1px solid var(--semantics-dividers-color);
-}
-
-.warning {
-  background: var(--color-danger-bg);
-  border-left: 3px solid var(--semantics-content-critical-color);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-sm);
-  display: flex;
-  align-items: flex-start;
-  gap: var(--primitives-space-8);
 }
 
 </style>

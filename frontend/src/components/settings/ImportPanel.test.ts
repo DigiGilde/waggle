@@ -350,9 +350,9 @@ describe('ImportPanel', () => {
     await new Promise((r) => setTimeout(r, 0));
     await wrapper.vm.$nextTick();
 
-    const alert = wrapper.find('[role="alert"]');
-    expect(alert.exists()).toBe(true);
-    expect(alert.text()).toMatch(/12.*items/i);
+    const banner = wrapper.find('nldd-banner[variant="critical"]');
+    expect(banner.exists()).toBe(true);
+    expect(banner.attributes('text')).toMatch(/12.*items/i);
   });
 
   it('replace step 2 keeps Importeer disabled until vervang alles is typed, in any case', async () => {

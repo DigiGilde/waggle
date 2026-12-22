@@ -73,13 +73,12 @@ async function handleAccept() {
               @click="handleAccept"
             />
 
-            <div
+            <nldd-banner
               v-if="acceptTerms.isError.value"
-              :class="$style.error"
-              role="alert"
-            >
-              Er is iets misgegaan. Probeer het opnieuw.
-            </div>
+              variant="critical"
+              size="sm"
+              text="Er is iets misgegaan. Probeer het opnieuw."
+            />
           </nldd-container>
         </nldd-container>
       </nldd-card>
@@ -99,12 +98,5 @@ async function handleAccept() {
   display: block;
   width: fit-content;
   margin-inline: auto;
-}
-
-.error {
-  background: var(--color-danger-bg);
-  color: var(--semantics-content-critical-color);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-sm);
 }
 </style>

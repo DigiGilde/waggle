@@ -89,6 +89,6 @@ describe('Welkom', () => {
     await flushPromises();
 
     expect(mockReplace).not.toHaveBeenCalled();
-    expect(wrapper.text()).toContain('Er is iets misgegaan');
+    expect(wrapper.find('nldd-banner[variant="critical"]').attributes('text')).toContain('Er is iets misgegaan');
   });
 });

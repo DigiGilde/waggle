@@ -66,27 +66,12 @@ const startDevLogin = async () => {
       </h1>
       <p :class="$style.subtitle">Persoonlijk command-centrum voor Mattermost</p>
 
-      <!-- Always-in-DOM alert region. role=alert + aria-live=polite must be
-           present at hydration so screen readers register the live region
-           up front; the error itself toggles via v-if inside the wrapper.
-           WCAG 2.1 4.1.3. -->
-      <div
-        role="alert"
-        aria-live="polite"
-        :class="$style.alertRegion"
-      >
-        <div
-          v-if="errorMessage"
-          :class="$style.error"
-        >
-          <nldd-icon
-            icon="exclamation-triangle"
-            size="16"
-            aria-hidden="true"
-          />
-          <span>{{ errorMessage }}</span>
-        </div>
-      </div>
+      <nldd-banner
+        v-if="errorMessage"
+        variant="critical"
+        size="sm"
+        :text="errorMessage"
+      />
 
       <nldd-button
         appearance="primary"
@@ -103,23 +88,12 @@ const startDevLogin = async () => {
           text="Inloggen als synthetic dev-user"
           @click="startDevLogin"
         />
-        <div
-          role="alert"
-          aria-live="polite"
-          :class="$style.alertRegion"
-        >
-          <div
-            v-if="devLoginError"
-            :class="$style.error"
-          >
-            <nldd-icon
-              icon="exclamation-triangle"
-              size="16"
-              aria-hidden="true"
-            />
-            <span>{{ devLoginError }}</span>
-          </div>
-        </div>
+        <nldd-banner
+          v-if="devLoginError"
+          variant="critical"
+          size="sm"
+          :text="devLoginError"
+        />
       </template>
     </main>
   </div>
@@ -179,21 +153,5 @@ const startDevLogin = async () => {
   color: var(--semantics-content-color);
   margin-top: calc(var(--primitives-space-8) * -1);
   margin-bottom: 0;
-}
-
-/* Empty alert region drops out of the flex flow so it doesn't add a gap
- * above the inloggen-button when there is no error to show. */
-.alertRegion:empty { display: none; }
-
-.error {
-  display: flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  background: var(--color-danger-bg);
-  color: var(--semantics-content-critical-color);
-  --context-content-color: var(--semantics-content-critical-color);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-sm);
-  text-align: left;
 }
 </style>
