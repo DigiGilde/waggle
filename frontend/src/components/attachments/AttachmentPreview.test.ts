@@ -303,6 +303,42 @@ describe('AttachmentPreview - file cards', () => {
     wrapper.unmount();
   });
 
+  it('pdf card click opens the in-page viewer where an iframe can show every page', async () => {
+    pdfEmbed.value = true;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(1), accountId: 'a1' },
+      attachTo: document.body,
+    });
+    await wrapper.find('nldd-button').trigger('click');
+    expect(document.querySelector('iframe')?.getAttribute('src')).toBe(
+      '/api/mm/file/pdf0/doc-0.pdf?account_id=a1',
+    );
+    expect(open).not.toHaveBeenCalled();
+    wrapper.unmount();
+    open.mockRestore();
+  });
+
+  // iOS draws only the first page inside an iframe; its own viewer shows them all.
+  it('pdf card click goes straight to a new tab where an iframe cannot', async () => {
+    pdfEmbed.value = false;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(1), accountId: 'a1' },
+      attachTo: document.body,
+    });
+    await wrapper.find('nldd-button').trigger('click');
+    expect(open).toHaveBeenCalledWith(
+      '/api/mm/file/pdf0/doc-0.pdf?account_id=a1',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(document.querySelector('iframe')).toBeNull();
+    wrapper.unmount();
+    open.mockRestore();
+    pdfEmbed.value = true;
+  });
+
   it('markdown card click opens the text preview instead of downloading', async () => {
     vi.stubGlobal(
       'fetch',

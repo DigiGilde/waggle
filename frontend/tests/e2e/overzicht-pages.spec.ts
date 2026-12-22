@@ -380,6 +380,11 @@ test.describe("Overzichtspagina's", () => {
     });
     expect(scheduledResp.ok()).toBe(true);
 
+    // Headless Chromium may have no PDF viewer, which makes canEmbedPdf() false:
+    // a click on the file card would then open a tab, not the window below.
+    await page.addInitScript(() => {
+      Object.defineProperty(Object.getPrototypeOf(navigator), 'pdfViewerEnabled', { get: () => true });
+    });
     await page.goto('/uitgaande-post');
     const card = page.locator('nldd-card', { hasText: marker });
     await expect(card.getByRole('button', { name: 'notulen.pdf openen' })).toBeVisible();

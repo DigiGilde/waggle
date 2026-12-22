@@ -43,6 +43,14 @@ export function odfIcon(att: CardAttachment): string | null {
   return Object.hasOwn(ODF_ICONS, ext) ? ODF_ICONS[ext] : null;
 }
 
+// The trailing filename segment is what the browser's built-in PDF viewer
+// shows as its title (it ignores Content-Disposition there). Accepted
+// trade-off: the name lands in access logs (see security.md).
+export function pdfInlineUrl(fileId: string, accountId?: string | null, filename?: string): string {
+  const namePart = encodeURIComponent(filename || 'bijlage.pdf');
+  return `/api/mm/file/${fileId}/${namePart}?account_id=${accountId ?? ''}`;
+}
+
 /** The last path segment is the title in the browser's PDF viewer. */
 export function pdfPreviewUrl(fileId: string, filename: string, accountId?: string | null): string {
   const dot = filename.lastIndexOf('.');

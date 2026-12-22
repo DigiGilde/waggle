@@ -15,7 +15,13 @@ import type { LightboxImage } from '../../composables/useImageLightbox';
 export type { LightboxImage };
 export { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
 import { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
-import { MAX_PREVIEW_SOURCE_BYTES, odfIcon, officePreviewKind, pdfPreviewUrl } from './officePreview';
+import {
+  MAX_PREVIEW_SOURCE_BYTES,
+  odfIcon,
+  officePreviewKind,
+  pdfInlineUrl,
+  pdfPreviewUrl,
+} from './officePreview';
 import { textPreviewKind } from './textPreview';
 
 export type AttachmentKind =
@@ -199,7 +205,8 @@ function onCardClick(att: CardAttachment) {
       openViewer('html', att);
       break;
     case 'pdf':
-      openViewer('pdf', att);
+      if (canEmbedPdf()) openViewer('pdf', att);
+      else window.open(pdfInlineUrl(att.id, props.accountId, att.name), '_blank', 'noopener,noreferrer');
       break;
     case 'markdown':
     case 'text':
