@@ -1011,9 +1011,11 @@ test('reacting to an unread message is keyboard-operable and writes no card', as
 
   // The picker hands focus to its search field, so the emoji is typed for, not
   // hunted for.
-  const search = page.getByRole('textbox', { name: 'Zoek emoji' });
+  const search = page.getByRole('searchbox', { name: 'Zoek emoji' });
   await expect(search).toBeFocused();
   await search.fill('rocket');
+  // The field's own clear button is the stop in between.
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   const option = page.getByRole('option', { name: 'rocket' }).first();
   await expect(option).toBeFocused();

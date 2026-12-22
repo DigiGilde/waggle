@@ -35,7 +35,7 @@ const emit = defineEmits<{
 
 const wrapperRef = ref<HTMLDivElement | null>(null);
 const searchQuery = ref('');
-const searchInputRef = ref<HTMLInputElement | null>(null);
+const searchFieldRef = ref<HTMLElement | null>(null);
 
 const customEmoji = useCustomEmoji(() => props.accountId);
 const customAll = computed(() =>
@@ -136,8 +136,7 @@ function onKey(e: KeyboardEvent) {
 
 onMounted(() => {
   document.addEventListener('mousedown', onDocClick);
-  // Auto-focus the search input
-  searchInputRef.value?.focus();
+  searchFieldRef.value?.focus();
 });
 
 onUnmounted(() => {
@@ -154,14 +153,13 @@ onUnmounted(() => {
     @keydown="onKey"
   >
     <div :class="styles.searchRow">
-      <input
-        ref="searchInputRef"
-        v-model="searchQuery"
-        type="text"
-        :class="styles.searchInput"
+      <nldd-search-field
+        ref="searchFieldRef"
+        :value="searchQuery"
         placeholder="Zoek emoji..."
-        aria-label="Zoek emoji"
-      >
+        accessible-label="Zoek emoji"
+        @input="searchQuery = ($event as CustomEvent<{ value: string }>).detail.value"
+      />
     </div>
     <div
       :class="styles.emojiGrid"

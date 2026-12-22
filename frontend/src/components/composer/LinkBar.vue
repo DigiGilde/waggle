@@ -18,7 +18,7 @@ const emit = defineEmits<{ (e: 'close'): void }>();
 
 const url = ref('');
 const isEditing = ref(false);
-const inputRef = ref<HTMLInputElement | null>(null);
+const fieldRef = ref<HTMLElement | null>(null);
 
 onMounted(() => {
   const existing = props.editor?.linkAtCaret();
@@ -26,7 +26,7 @@ onMounted(() => {
     url.value = existing.href;
     isEditing.value = true;
   }
-  inputRef.value?.focus();
+  fieldRef.value?.focus();
 });
 
 /**
@@ -70,16 +70,16 @@ function onKeydown(e: KeyboardEvent): void {
     <!-- type=text (not url) so a bare domain or e-mail submits; the scheme is
          added by normalizeLinkHref. autocomplete=off keeps browser autofill
          away. -->
-    <input
-      ref="inputRef"
-      v-model="url"
-      type="text"
+    <nldd-text-field
+      ref="fieldRef"
+      size="sm"
+      :value="url"
       autocomplete="off"
-      :class="$style.input"
       placeholder="bijv. rijksoverheid.nl of e-mailadres"
-      aria-label="Link-URL"
+      accessible-label="Link-URL"
+      @input="url = ($event as CustomEvent<{ value: string }>).detail.value"
       @keydown="onKeydown"
-    >
+    />
     <nldd-button
       :text="isEditing ? 'Opslaan' : 'Toevoegen'"
       appearance="primary"
@@ -108,39 +108,14 @@ function onKeydown(e: KeyboardEvent): void {
 <style module>
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--primitives-space-4);
   padding: var(--primitives-space-4) var(--primitives-space-8);
 }
 
-/* Chrome copied from nldd-text-field; the input stays native so it can be
-   focused and read directly.
-
-   `.bar .input`, not `.input`: base.css styles every native `input[type=text]`
-   and that selector (0,1,1) outranks a bare class (0,1,0), which is why the
-   padding declared here used to be dropped on the floor.
-
-   The height token is the one `nldd-button size="sm"` uses, so the two match by
-   construction. `height`, not `min-height`, and no block padding: otherwise
-   line-height plus the sm block padding plus the 2px border would set the
-   height instead of the token. */
-.bar .input {
-  flex: 1;
-  min-width: 0;
-  box-sizing: border-box;
-  height: var(--semantics-controls-sm-min-size);
-  font: var(--primitives-font-body-sm-regular-flat);
-  color: var(--semantics-content-color);
-  background: var(--semantics-surfaces-base-background-color);
-  border: var(--semantics-input-fields-border);
-  border-radius: var(--semantics-controls-sm-corner-radius);
-  padding: 0 var(--semantics-controls-sm-inline-padding);
-  outline: none;
-}
-
-.bar .input:focus-visible {
-  outline: var(--semantics-focus-ring-outline);
-  outline-offset: var(--semantics-focus-ring-outline-offset);
+.bar nldd-text-field {
+  flex: 1 1 var(--primitives-area-240);
 }
 
 .bar nldd-button {

@@ -26,23 +26,25 @@ describe('SearchRow', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
+    vi.restoreAllMocks();
   });
 
   it('does not render when overlay is closed', () => {
     const { wrapper } = mountRow();
-    expect(wrapper.find('input[type="search"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-search-field').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it('renders and focuses the input when overlay opens', async () => {
+  it('renders and focuses the field when overlay opens', async () => {
     const overlay = useSearchOverlay();
+    // The stub cannot take focus, so watch the call. The e2e specs see the focus.
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     const { wrapper } = mountRow();
     overlay.open();
     await wrapper.vm.$nextTick();
     await new Promise((r) => setTimeout(r, 0));
-    const input = wrapper.find('input[type="search"]');
-    expect(input.exists()).toBe(true);
-    expect(document.activeElement).toBe(input.element);
+    expect(wrapper.find('nldd-search-field').exists()).toBe(true);
+    expect(focus).toHaveBeenCalled();
     wrapper.unmount();
   });
 
@@ -55,8 +57,8 @@ describe('SearchRow', () => {
     });
     overlay.open();
     await wrapper.vm.$nextTick();
-    const input = wrapper.find('input[type="search"]');
-    await input.setValue('foo');
+    const input = wrapper.find('nldd-search-field');
+    await input.trigger('input', { detail: { value: 'foo' } });
     expect(onChange).toHaveBeenCalledWith('foo');
     wrapper.unmount();
   });
@@ -70,14 +72,14 @@ describe('SearchRow', () => {
     });
     overlay.open();
     await wrapper.vm.$nextTick();
-    const input = wrapper.find('input[type="search"]');
+    const input = wrapper.find('nldd-search-field');
     await input.trigger('keydown', { key: 'Escape' });
     expect(onChange).toHaveBeenCalledWith('');
     expect(overlay.isOpen.value).toBe(false);
     wrapper.unmount();
   });
 
-  it('clear button closes the overlay and clears the value', async () => {
+  it('close button closes the overlay and clears the value', async () => {
     const overlay = useSearchOverlay();
     const onChange = vi.fn();
     const wrapper = mount(SearchRow, {
@@ -86,7 +88,7 @@ describe('SearchRow', () => {
     });
     overlay.open();
     await wrapper.vm.$nextTick();
-    await wrapper.find('button[aria-label="Zoeken sluiten"]').trigger('click');
+    await wrapper.find('nldd-button[accessible-label="Zoeken sluiten"]').trigger('click');
     expect(onChange).toHaveBeenCalledWith('');
     expect(overlay.isOpen.value).toBe(false);
     wrapper.unmount();

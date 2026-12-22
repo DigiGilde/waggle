@@ -2,7 +2,7 @@ import { markdown } from '@codemirror/lang-markdown';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
-import { mount } from '@vue/test-utils';
+import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import LinkBar from './LinkBar.vue';
@@ -36,12 +36,17 @@ function makeEditor(doc = 'klik hier', anchor = 0, head = doc.length) {
   return { editor, text: () => view.state.doc.toString(), destroy: () => view.destroy() };
 }
 
+// nldd-text-field is a stub here: it reports a new value in `detail`.
+function typeUrl(wrapper: VueWrapper, value: string) {
+  return wrapper.find('nldd-text-field').trigger('input', { detail: { value } });
+}
+
 describe('LinkBar', () => {
   it('wraps the selected text in a link on confirm', async () => {
     const { editor, text, destroy } = makeEditor('klik hier');
     const wrapper = mount(LinkBar, { props: { editor } });
 
-    await wrapper.find('input').setValue('https://example.com');
+    await typeUrl(wrapper, 'https://example.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
     expect(text()).toBe('[klik hier](https://example.com)');
@@ -54,8 +59,7 @@ describe('LinkBar', () => {
     const wrapper = mount(LinkBar, { props: { editor } });
     await wrapper.vm.$nextTick();
 
-    expect((wrapper.find('input').element as HTMLInputElement).value)
-      .toBe('https://old.example.com');
+    expect(wrapper.find('nldd-text-field').attributes('value')).toBe('https://old.example.com');
     destroy();
   });
 
@@ -63,7 +67,7 @@ describe('LinkBar', () => {
     const { editor, text, destroy } = makeEditor('[docs](https://old.example.com)', 3, 3);
     const wrapper = mount(LinkBar, { props: { editor } });
 
-    await wrapper.find('input').setValue('https://new.example.com');
+    await typeUrl(wrapper, 'https://new.example.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
     expect(text()).toBe('[docs](https://new.example.com)');
@@ -85,7 +89,7 @@ describe('LinkBar', () => {
     const { editor, text, destroy } = makeEditor('');
     const wrapper = mount(LinkBar, { props: { editor } });
 
-    await wrapper.find('input').setValue('google.com');
+    await typeUrl(wrapper, 'google.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
     expect(text()).toBe('[](https://google.com)');
@@ -96,7 +100,7 @@ describe('LinkBar', () => {
     const { editor, text, destroy } = makeEditor('mail mij');
     const wrapper = mount(LinkBar, { props: { editor } });
 
-    await wrapper.find('input').setValue('sam@example.com');
+    await typeUrl(wrapper, 'sam@example.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
     expect(text()).toBe('[mail mij](mailto:sam@example.com)');
@@ -107,7 +111,7 @@ describe('LinkBar', () => {
     const { editor, text, destroy } = makeEditor('zie google hier', 6, 6);
     const wrapper = mount(LinkBar, { props: { editor } });
 
-    await wrapper.find('input').setValue('google.com');
+    await typeUrl(wrapper, 'google.com');
     await wrapper.find('[data-testid="linkbar-apply"]').trigger('click');
 
     expect(text()).toBe('zie [google](https://google.com) hier');
@@ -118,7 +122,7 @@ describe('LinkBar', () => {
     const { editor, text, destroy } = makeEditor('klik hier');
     const wrapper = mount(LinkBar, { props: { editor } });
 
-    await wrapper.find('input').trigger('keydown', { key: 'Escape' });
+    await wrapper.find('nldd-text-field').trigger('keydown', { key: 'Escape' });
 
     expect(wrapper.emitted('close')).toBeTruthy();
     expect(text()).toBe('klik hier');
@@ -133,7 +137,7 @@ describe('LinkBar', () => {
     parent.addEventListener('keydown', (e) => { if (e.key === 'Escape') bubbled = true; });
     const wrapper = mount(LinkBar, { props: { editor }, attachTo: parent });
 
-    await wrapper.find('input').trigger('keydown', { key: 'Escape' });
+    await wrapper.find('nldd-text-field').trigger('keydown', { key: 'Escape' });
 
     expect(bubbled).toBe(false);
     expect(wrapper.emitted('close')).toBeTruthy();
