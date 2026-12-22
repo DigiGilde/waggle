@@ -1,6 +1,6 @@
 import { defineComponent, h, ref } from 'vue';
 import { mount, flushPromises } from '@vue/test-utils';
-import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin, useQuery } from '@tanstack/vue-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError, api } from './client';
@@ -346,6 +346,64 @@ describe('useUpdateNotes - targeted cache write', () => {
     expect(list?.items).toHaveLength(1);
     expect(list?.items[0].id).toBe('other');
     expect(list?.items[0].notes).toBe('keep');
+  });
+
+  const answer = (card: Card) =>
+    new Response(JSON.stringify(card), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  it('patches the /notities list too', async () => {
+    const noted = [...qk.cards, 'noted'];
+    qc.setQueryData(noted, makeList([makeCard({ notes: 'oud' })]));
+    fetchMock.mockResolvedValueOnce(answer(makeCard({ notes: 'nieuw' })));
+
+    const result = withQueryClient(() => useUpdateNotes(), qc);
+    await result.mutateAsync({ id: 'c1', notes: 'nieuw' });
+
+    expect(qc.getQueryData<CardList>(noted)?.items[0].notes).toBe('nieuw');
+  });
+
+  it('sends the next save only after the previous one is answered', async () => {
+    let answerFirst!: (r: Response) => void;
+    fetchMock
+      .mockReturnValueOnce(new Promise<Response>((resolve) => { answerFirst = resolve; }))
+      .mockResolvedValueOnce(answer(makeCard({ notes: 'een twee' })));
+
+    const result = withQueryClient(() => useUpdateNotes(), qc);
+    const first = result.mutateAsync({ id: 'c1', notes: 'een' });
+    const second = result.mutateAsync({ id: 'c1', notes: 'een twee' });
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    answerFirst(answer(makeCard({ notes: 'een' })));
+    await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not let a list request from before the save bring the old text back', async () => {
+    let answerStale!: (list: CardList) => void;
+    const queryFn = vi
+      .fn<() => Promise<CardList>>()
+      .mockReturnValueOnce(new Promise((resolve) => { answerStale = resolve; }))
+      .mockResolvedValue(makeList([makeCard({ notes: 'nieuw' })]));
+    qc.setQueryData(qk.cards, makeList([makeCard({ notes: 'oud' })]));
+    fetchMock.mockResolvedValueOnce(answer(makeCard({ notes: 'nieuw' })));
+
+    const result = withQueryClient(() => {
+      useQuery({ queryKey: qk.cards, queryFn });
+      return useUpdateNotes();
+    }, qc);
+    await flushPromises();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    await result.mutateAsync({ id: 'c1', notes: 'nieuw' });
+    answerStale(makeList([makeCard({ notes: 'oud' })]));
+    await flushPromises();
+
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(qc.getQueryData<CardList>(qk.cards)?.items[0].notes).toBe('nieuw');
   });
 });
 

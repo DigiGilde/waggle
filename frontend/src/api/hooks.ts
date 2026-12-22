@@ -269,6 +269,8 @@ export function useMarkViewed() {
 export function useUpdateNotes() {
   const qc = useQueryClient();
   return useMutation({
+    // One at a time: overtaking requests would store the older text last.
+    scope: { id: 'card-notes' },
     mutationFn: (args: { id: string; notes: string }) =>
       api.put<Card>(`/api/cards/${args.id}/notes`, { notes: args.notes }),
     // Use setQueryData (not invalidateQueries) so saving notes does not
@@ -289,8 +291,13 @@ export function useUpdateNotes() {
           ],
         };
       };
-      qc.setQueryData<CardList | undefined>(qk.cards, applyNotes);
-      qc.setQueryData<CardList | undefined>(qk.readingList, applyNotes);
+      for (const queryKey of [qk.cards, qk.readingList]) {
+        // A list request already under way may carry the text from before this save.
+        const racing = qc.isFetching({ queryKey }) > 0;
+        // By prefix, so the list behind /notities is included.
+        qc.setQueriesData<CardList | undefined>({ queryKey }, applyNotes);
+        if (racing) void qc.invalidateQueries({ queryKey });
+      }
     },
   });
 }

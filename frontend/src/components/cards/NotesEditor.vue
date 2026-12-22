@@ -25,6 +25,8 @@ const DEBOUNCE_MS = 500;
 
 const draft = ref(props.value);
 let lastSaved = props.value;
+/** Saves whose text has not come back through `value` yet, oldest first. */
+const unconfirmed: string[] = [];
 let pending: ReturnType<typeof setTimeout> | null = null;
 
 function cancelPending(): void {
@@ -36,13 +38,14 @@ function cancelPending(): void {
 function save(md: string): void {
   cancelPending();
   lastSaved = md;
+  unconfirmed.push(md);
   props.onSave(props.cardId, md);
 }
 
 function handleChange(md: string): void {
   draft.value = md;
-  if (md === lastSaved) return;
   cancelPending();
+  if (md === lastSaved) return;
   pending = setTimeout(() => save(md), DEBOUNCE_MS);
 }
 
@@ -55,8 +58,14 @@ function flush(): void {
 watch(
   () => props.value,
   (next) => {
-    if (next === draft.value) return;
-    cancelPending();
+    // The answer to our own save, which may be older than what is typed since.
+    const echo = unconfirmed.indexOf(next);
+    if (echo !== -1) {
+      unconfirmed.splice(0, echo + 1);
+      return;
+    }
+    // Text not stored yet wins over a change from elsewhere: its save follows.
+    if (pending !== null || unconfirmed.length > 0) return;
     draft.value = next;
     lastSaved = next;
   },

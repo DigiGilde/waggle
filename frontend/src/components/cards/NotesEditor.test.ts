@@ -75,17 +75,68 @@ describe('NotesEditor', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it('drops a pending save when the parent reloads the card', async () => {
+  const shown = (w: ReturnType<typeof mount>) =>
+    (w.get('[data-testid="editor"]').element as HTMLTextAreaElement).value;
+
+  it('keeps and saves text typed while an earlier save is answered', async () => {
+    const onSave = vi.fn();
+    const w = mount(NotesEditor, { props: { value: '', cardId: 'card-A', onSave } });
+
+    await type(w, 'een');
+    vi.advanceTimersByTime(500);
+    await type(w, 'een twee');
+    await w.setProps({ value: 'een' });
+
+    expect(shown(w)).toBe('een twee');
+    vi.advanceTimersByTime(500);
+    expect(onSave).toHaveBeenLastCalledWith('card-A', 'een twee');
+  });
+
+  it('does not save text that was typed and taken out again', async () => {
+    const onSave = vi.fn();
+    const w = mount(NotesEditor, { props: { value: 'een', cardId: 'card-A', onSave } });
+
+    await type(w, 'een t');
+    await type(w, 'een');
+    vi.advanceTimersByTime(1000);
+
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it('ignores the answer to an older save when a newer one is under way', async () => {
+    const w = mount(NotesEditor, { props: { value: '', cardId: 'card-A', onSave: vi.fn() } });
+
+    await type(w, 'een');
+    vi.advanceTimersByTime(500);
+    await type(w, 'een twee');
+    vi.advanceTimersByTime(500);
+    await w.setProps({ value: 'een' });
+    expect(shown(w)).toBe('een twee');
+    await w.setProps({ value: 'een twee' });
+    expect(shown(w)).toBe('een twee');
+  });
+
+  it('keeps unsaved text when the card changes elsewhere', async () => {
     const onSave = vi.fn();
     const w = mount(NotesEditor, { props: { value: 'oud', cardId: 'card-A', onSave } });
 
     await type(w, 'half getypt');
-    await w.setProps({ value: 'van de server' });
-    vi.advanceTimersByTime(1000);
+    await w.setProps({ value: 'van elders' });
+    vi.advanceTimersByTime(500);
 
-    expect(onSave).not.toHaveBeenCalled();
-    expect((w.get('[data-testid="editor"]').element as HTMLTextAreaElement).value)
-      .toBe('van de server');
+    expect(shown(w)).toBe('half getypt');
+    expect(onSave).toHaveBeenCalledWith('card-A', 'half getypt');
+  });
+
+  it('takes over a change from elsewhere once everything is saved', async () => {
+    const w = mount(NotesEditor, { props: { value: 'oud', cardId: 'card-A', onSave: vi.fn() } });
+
+    await type(w, 'nieuw');
+    vi.advanceTimersByTime(500);
+    await w.setProps({ value: 'nieuw' });
+    await w.setProps({ value: 'van elders' });
+
+    expect(shown(w)).toBe('van elders');
   });
 
   // The debounce timer dies with the instance, so dropping it would lose what
