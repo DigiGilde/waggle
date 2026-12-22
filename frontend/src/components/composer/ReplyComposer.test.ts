@@ -446,7 +446,7 @@ describe('ReplyComposer', () => {
     await sendBtn?.trigger('click');
     await flushPromises();
 
-    const newReplyBtn = wrapper.findAll('button').find((b) => /nieuw antwoord/i.test(b.text()));
+    const newReplyBtn = wrapper.findAll('nldd-button').find((b) => /nieuw antwoord/i.test(b.attributes('text') ?? ''));
     await newReplyBtn?.trigger('click');
     await flushPromises();
 
@@ -709,7 +709,7 @@ describe('ReplyComposer', () => {
 
       // A send swaps to the "sent" confirmation view, which has no SendButton;
       // go back to the composer to read the reset value off its prop.
-      const newReplyBtn = wrapper.findAll('button').find((b) => /nieuw antwoord/i.test(b.text()));
+      const newReplyBtn = wrapper.findAll('nldd-button').find((b) => /nieuw antwoord/i.test(b.attributes('text') ?? ''));
       await newReplyBtn?.trigger('click');
       expect(wrapper.findComponent(SendButton).props('destination')).toBe('thread');
     });
@@ -985,7 +985,7 @@ describe('ReplyComposer', () => {
       const wrapper = mountWithCard();
       await tickAndSend(wrapper);
 
-      const newReplyBtn = wrapper.findAll('button').find((b) => /nieuw antwoord/i.test(b.text()));
+      const newReplyBtn = wrapper.findAll('nldd-button').find((b) => /nieuw antwoord/i.test(b.attributes('text') ?? ''));
       await newReplyBtn?.trigger('click');
       expect(wrapper.findComponent(SendButton).props('markDoneOnSend')).toBe(false);
     });

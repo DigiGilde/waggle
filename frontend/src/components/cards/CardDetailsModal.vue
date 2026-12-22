@@ -525,9 +525,10 @@ watch(
 
       <!-- Panel toggles: a row of controls on the message above, sitting
            directly above the reply composer they lead into. -->
-      <div
+      <nldd-container
         v-if="contextAvailable || threadAvailable"
-        :class="$style.panelToggles"
+        layout="wrap"
+        gap="8"
       >
         <Hint
           :active="tourStepInDialog === 4"
@@ -536,32 +537,23 @@ watch(
           placement="auto"
           @close="emit('tourClose', $event)"
         >
-          <button
+          <nldd-button
             v-if="contextAvailable"
-            type="button"
-            :class="$style.panelToggle"
-            :aria-expanded="contextOpen"
+            :start-icon="PANEL_ICON.context"
+            :text="contextToggleLabel"
+            horizontal-alignment="left"
+            :expanded="contextOpen || undefined"
             @click="toggleContext"
-          >
-            <nldd-icon
-              :icon="PANEL_ICON.context"
-              size="16"
-            /> {{ contextToggleLabel }}
-          </button>
+          />
         </Hint>
-        <button
+        <nldd-button
           v-if="threadAvailable"
-          type="button"
-          :class="$style.panelToggle"
-          :aria-expanded="threadOpen"
+          :start-icon="PANEL_ICON.thread"
+          :text="threadToggleLabel"
+          :expanded="threadOpen || undefined"
           @click="toggleThread"
-        >
-          <nldd-icon
-            :icon="PANEL_ICON.thread"
-            size="16"
-          /> {{ threadToggleLabel }}
-        </button>
-      </div>
+        />
+      </nldd-container>
 
       <!-- Reply composer (Mattermost cards only) -->
       <section
@@ -714,33 +706,6 @@ watch(
 
 .metaSep {
   color: var(--semantics-content-secondary-color);
-}
-
-
-/* The body is a flex column, so a bare button would stretch across it. */
-.panelToggles {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: var(--primitives-space-8);
-}
-
-.panelToggle {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  background: var(--semantics-surfaces-tinted-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  border-radius: var(--primitives-corner-radius-sm);
-  color: var(--semantics-links-color);
-  --context-content-color: var(--semantics-links-color);
-  cursor: pointer;
-  text-align: left;
-}
-.panelToggle:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-color: var(--semantics-links-color);
 }
 
 .muted {

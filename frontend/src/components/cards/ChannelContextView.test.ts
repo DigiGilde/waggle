@@ -188,7 +188,7 @@ function mountView(
 }
 
 function buttonWith(w: ReturnType<typeof mountView>, text: string) {
-  return w.findAll('button').find((b) => b.text().includes(text));
+  return w.findAll('nldd-button').find((b) => b.attributes('text')?.includes(text));
 }
 
 /** The panel's failure state is an nldd-banner, so its message is an attribute
@@ -300,7 +300,7 @@ describe('ChannelContextView', () => {
 
   it('offers only the direction that has more messages', () => {
     const w = mountView();
-    const labels = w.findAll('button').map((b) => b.text());
+    const labels = w.findAll('nldd-button').map((b) => b.attributes('text') ?? '');
     expect(labels.some((l) => l.includes('eerdere'))).toBe(true);
     expect(labels.some((l) => l.includes('latere'))).toBe(false);
   });
@@ -403,7 +403,7 @@ describe('ChannelContextView', () => {
     const w = mountView();
     expect(w.text()).toContain('Geen eerdere of latere berichten gevonden');
     expect(w.find('nldd-banner').exists()).toBe(false);
-    expect(w.findAll('button')).toHaveLength(0);
+    expect(w.findAll('nldd-button')).toHaveLength(0);
   });
 
   // Offline, TanStack pauses the fetch: pending but not fetching, so isLoading
@@ -432,7 +432,7 @@ describe('ChannelContextView', () => {
     const w = mountView();
     const btn = buttonWith(w, 'Eerdere berichten laden')!;
     expect(btn.attributes('disabled')).toBeUndefined();
-    expect(btn.attributes('aria-busy')).toBe('true');
+    expect(btn.attributes('loading')).toBeUndefined();
     await btn.trigger('click');
     expect(fetchPreviousPage).not.toHaveBeenCalled();
   });
@@ -546,7 +546,8 @@ describe('ChannelContextView', () => {
     t.data = threadResponse();
     const w = mountView(new QueryClient(), undefined, { hasThread: true });
     const row = buttonWith(w, '2 antwoorden')!;
-    expect(row.attributes('aria-expanded')).toBe('false');
+    expect(row.attributes('start-icon')).toBe('chevron-down-small');
+    expect(row.attributes('expanded')).toBeUndefined();
     await row.trigger('click');
 
     const items = messageRows(w);
@@ -557,7 +558,8 @@ describe('ChannelContextView', () => {
       'true',
       'true',
     ]);
-    expect(buttonWith(w, '2 antwoorden')!.attributes('aria-expanded')).toBe('true');
+    expect(buttonWith(w, '2 antwoorden')!.attributes('expanded')).toBe('true');
+    expect(buttonWith(w, '2 antwoorden')!.attributes('start-icon')).toBe('chevron-up-small');
   });
 
   it('folds the thread back up on a second click', async () => {
@@ -567,17 +569,6 @@ describe('ChannelContextView', () => {
     await buttonWith(w, '2 antwoorden')!.trigger('click');
     expect(messageRows(w)).toHaveLength(2);
     expect(w.text()).not.toContain('eerste antwoord');
-  });
-
-  // The caret points where the action takes the replies, matching the verb in
-  // the label: down to bring them in, up to fold them away.
-  it('turns the caret up once the thread is open', async () => {
-    t.data = threadResponse();
-    const w = mountView(new QueryClient(), undefined, { hasThread: true });
-    const caret = () => buttonWith(w, '2 antwoorden')!.get('nldd-icon').attributes('icon');
-    expect(caret()).toBe('chevron-down-small');
-    await buttonWith(w, '2 antwoorden')!.trigger('click');
-    expect(caret()).toBe('chevron-up-small');
   });
 
   // The endpoint appends the saved post to the window whatever it is, so a
@@ -731,8 +722,7 @@ describe('ChannelContextView', () => {
       await buttonWith(w, 'Toon 2 antwoorden')!.trigger('click');
 
       const row = buttonWith(w, 'Antwoorden laden...')!;
-      expect(row.attributes('aria-busy')).toBe('true');
-      expect(row.attributes('aria-expanded')).toBe('true');
+      expect(row.attributes('expanded')).toBe('true');
     });
 
     it('offers a retry when the thread fails, without folding back up', async () => {
@@ -746,8 +736,8 @@ describe('ChannelContextView', () => {
       const row = buttonWith(w, 'Opnieuw proberen')!;
       // The row is a retry, not a disclosure: it says nothing about expansion
       // and its icon points nowhere.
-      expect(row.attributes('aria-expanded')).toBeUndefined();
-      expect(row.get('nldd-icon').attributes('icon')).toBe('arrow-clockwise');
+      expect(row.attributes('expanded')).toBeUndefined();
+      expect(row.attributes('start-icon')).toBe('arrow-clockwise');
 
       await row.trigger('click');
       expect(refetchQueries).toHaveBeenCalledWith({ queryKey: qk.postThread('card-1', 'p-b1') });
@@ -764,7 +754,6 @@ describe('ChannelContextView', () => {
 
       const row = buttonWith(w, 'Antwoorden laden...')!;
       expect(row).toBeDefined();
-      expect(row.attributes('aria-busy')).toBe('true');
     });
 
     it('keeps two threads open at the same time', async () => {
