@@ -11,6 +11,8 @@ const TERM = 'zoekwoord';
 // Generous on purpose: a contended runner must not flake it, while a full
 // remount of the list (3.8 s locally for 300 cards) still fails it.
 const MAX_TASK_MS = 1000;
+// Waiting is not what this test measures; MAX_TASK_MS is.
+const WAIT = { timeout: 60_000 };
 
 type Marked = { __e2eMark?: boolean };
 
@@ -85,12 +87,13 @@ async function rowStats(page: Page) {
 
 test.describe('Search in a long reading list', () => {
   test('typing and clearing keeps every row mounted', async ({ page }) => {
+    test.slow();
     await login(page);
     await seedLongReadingList(page);
     await page.goto('/leeslijst');
 
     // The worker's database may already hold reading-list cards from other specs.
-    await expect.poll(() => page.locator(ROWS).count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(TOTAL);
+    await expect.poll(() => page.locator(ROWS).count(), WAIT).toBeGreaterThanOrEqual(TOTAL);
     const rows = await page.locator(ROWS).count();
     await page.evaluate((sel) => {
       for (const el of document.querySelectorAll(sel)) (el as unknown as Marked).__e2eMark = true;
@@ -98,7 +101,7 @@ test.describe('Search in a long reading list', () => {
 
     await page.keyboard.press('/');
     const search = page.getByRole('searchbox', { name: 'Zoeken in leeslijst' });
-    await expect(search).toBeFocused();
+    await expect(search).toBeFocused(WAIT);
 
     await page.evaluate(() => {
       const w = window as unknown as { __longTasks: number[] };
@@ -109,11 +112,11 @@ test.describe('Search in a long reading list', () => {
     });
 
     await search.fill(TERM);
-    await expect.poll(async () => (await rowStats(page)).visible).toBe(MATCHES);
+    await expect.poll(async () => (await rowStats(page)).visible, WAIT).toBe(MATCHES);
     expect((await rowStats(page)).visibleUntagged, 'matching rows were remounted').toBe(0);
 
     await search.fill('');
-    await expect.poll(async () => (await rowStats(page)).visible).toBe(rows);
+    await expect.poll(async () => (await rowStats(page)).visible, WAIT).toBe(rows);
     expect((await rowStats(page)).visibleUntagged, 'rows were remounted after clearing').toBe(0);
 
     const tasks = await page.evaluate(
