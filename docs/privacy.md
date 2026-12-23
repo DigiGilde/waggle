@@ -74,8 +74,8 @@ them (`security.md`, "Mattermost data that passes through the backend").
 - **The content of received messages.** A saved message is a reference; text,
   author, reactions and attachments are fetched from Mattermost per request
   and not written to the database. Two short-lived exceptions: the browser may
-  cache inline images for an hour and avatars for a day, and the server keeps
-  channel and team names in memory for up to 5 minutes.
+  cache inline images for an hour and avatars for a day, and the server reuses
+  channel and team names from memory for up to an hour.
 - **Raw client addresses**, in the database or in its own log: both carry the
   origin marker above instead. Two places do see the address. The rate
   limiter keys a request without a session on it, in process memory only. And
