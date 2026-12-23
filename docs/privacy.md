@@ -118,7 +118,8 @@ placements; deleting the Waggle account removes everything of that user,
 except audit events. Those run out their own period with `user_id` cleared but
 still carry a shortened user id (in the deletion event), the Mattermost
 username and the origin marker, so they stay attributable. Attachment files of removed messages go with the orphan sweep, within
-7 days. The audit and sync-log periods are environment variables
+7 days. The browser the account is deleted from drops its local copies, as on
+logout. The audit and sync-log periods are environment variables
 (`WAGGLE_AUDIT_RETENTION_DAYS`, `WAGGLE_AUDIT_UTILITY_RETENTION_DAYS`,
 `WAGGLE_SYNC_LOG_RETENTION_DAYS`); the defaults are above.
 

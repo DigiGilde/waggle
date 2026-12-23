@@ -5,6 +5,7 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type QueryObserverResult,
   type UseQueryReturnType,
 } from '@tanstack/vue-query';
@@ -67,10 +68,20 @@ export interface DeleteMeResponse {
   logout_url: string | null;
 }
 
+/** Personal data the browser holds outside the session: query cache, mention
+ *  cache and localStorage. */
+function dropLocalCopies(qc: QueryClient): void {
+  qc.clear();
+  clearMentionCache();
+  clearPersonalLocalStorage();
+}
+
 export function useDeleteMe() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { confirmation: string }) =>
       api.delete<DeleteMeResponse>('/api/me', body, { skipAuthRedirect: true }),
+    onSuccess: () => dropLocalCopies(qc),
   });
 }
 
@@ -88,10 +99,7 @@ export function useLogout() {
     // end-session URL so the SSO session is actually terminated - a fetch
     // that follows the 302 would swallow that cross-origin request.
     onSettled: (data) => {
-      qc.clear();
-      // wipe persisted personal data too, not just the query cache
-      clearMentionCache();
-      clearPersonalLocalStorage();
+      dropLocalCopies(qc);
       window.location.href = data?.logout_url ?? '/inloggen';
     },
   });

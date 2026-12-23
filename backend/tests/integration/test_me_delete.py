@@ -74,6 +74,8 @@ async def test_delete_with_correct_confirmation_succeeds(
         (ck.startswith("waggle_session=") and "Max-Age=0" in ck) or 'waggle_session=""' in ck
         for ck in r.headers.get_list("set-cookie")
     )
+    # Cached images and localStorage go too, as on logout.
+    assert r.headers.get("clear-site-data") == '"cache", "storage"'
 
     # User and OIDC session gone.
     assert (
