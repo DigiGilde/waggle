@@ -1005,6 +1005,52 @@ async def test_the_dev_mock_serves_a_channel_you_can_page_back_through(
     assert len(seen) == len(set(seen))
 
 
+async def test_the_dev_mock_opens_a_channel_at_an_answer_to_a_seeded_card(
+    logged_in_client, session, user_id, dev_mm_mock
+):
+    """What a search hit on a sent answer does in the preview."""
+    from devtools.dev_seed import _mm_source_data
+    from devtools.mattermost_dev import (
+        TIMELINE_CHANNEL_ID,
+        DevMockMattermostClient,
+        dev_channels,
+        reset_dev_mock_state,
+    )
+
+    reset_dev_mock_state()
+    acct = await _seed_account(session, user_id)
+    channel = next(c for c in dev_channels() if c.type == "O" and c.id != TIMELINE_CHANNEL_ID)
+    root_id = _mm_source_data(88, channel.name, channel.id)["post_id"]
+    answer = await DevMockMattermostClient().create_post(
+        channel_id=channel.id, message="Mijn antwoord.", root_id=root_id
+    )
+
+    r = await logged_in_client.get(_url(channel.id, acct.id, around_id=answer.id))
+
+    assert r.status_code == 200, r.text
+    assert r.json()["anchor_post_id"] == root_id
+    around = {m["post_id"]: m for m in r.json()["messages"]}
+    assert root_id in around
+
+    # The page moves on to the channel's newest messages from there, and those
+    # are the same conversation.
+    r = await logged_in_client.get(_url(channel.id, acct.id, limit=200))
+    assert r.status_code == 200, r.text
+    newest = {m["post_id"]: m for m in r.json()["messages"]}
+    assert around.keys() <= newest.keys()
+    assert newest[root_id] == around[root_id]
+
+    r = await logged_in_client.get(
+        f"/api/mm/unread/threads/{root_id}/posts",
+        params={"account_id": str(acct.id), "channel_id": channel.id},
+    )
+
+    assert r.status_code == 200, r.text
+    thread = {m["post_id"]: m["message"] for m in r.json()["messages"]}
+    assert thread[answer.id] == "Mijn antwoord."
+    assert newest[root_id]["reply_count"] == len(thread) - 1
+
+
 # --- /api/mm/sidebar --------------------------------------------------------
 
 

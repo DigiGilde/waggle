@@ -207,25 +207,28 @@ _SHORT_MESSAGES = (
 )
 
 
-# A dev-seed post id may carry a "-chN" suffix (see channel_tagged_post_id)
-# naming which _CHANNELS entry it belongs to; content selection below must
-# read the id underneath that tag, or every card in the same channel would
-# collapse onto one content pattern.
-_CHANNEL_SUFFIX_RE = re.compile(r"-ch(\d+)$")
+_SEED_POST_RE = re.compile(r"^devseedpostch(\d{2})\d{11}$")
+
+
+def seed_post_id(n: int, channel_id: str) -> str:
+    """The post id of dev-seed card `n` in one of the mock's channels. It is
+    shaped like Mattermost's own, because the API refuses any other, and it
+    names its channel, so the mock can answer with that one."""
+    idx = next(i for i, c in enumerate(_CHANNELS) if c.id == channel_id)
+    return f"devseedpostch{idx:02d}{n:011d}"
 
 
 def _card_slot(post_id: str) -> int:
     """A stable number per post id; its trailing digits when it has them, so
     consecutive seeded cards do not all look alike."""
-    base = _CHANNEL_SUFFIX_RE.sub("", post_id)
-    digits = "".join(c for c in base[-4:] if c.isdigit())
+    digits = "".join(c for c in post_id[-4:] if c.isdigit())
     return int(digits) if digits else sum(post_id.encode())
 
 
 def _foreign_post_channel(post_id: str) -> str:
-    """The channel a foreign (card-owned) post id names via its "-chN" tag;
-    Town Square for an untagged id or an out-of-range index."""
-    m = _CHANNEL_SUFFIX_RE.search(post_id)
+    """The channel a foreign (card-owned) post id names (see seed_post_id), or
+    Town Square for any other id or an out-of-range index."""
+    m = _SEED_POST_RE.match(post_id)
     if m:
         idx = int(m.group(1))
         if 0 <= idx < len(_CHANNELS):
@@ -243,16 +246,6 @@ def dev_teams() -> tuple[MMTeam, ...]:
     """The mock's teams, so fake-mm can serve an icon for one of them without
     reaching into this module's private names."""
     return (_TEAM, _TEAM2)
-
-
-def channel_tagged_post_id(post_id: str, channel_id: str) -> str:
-    """Tag `post_id` with `channel_id`'s position in the mock's channel list,
-    so a foreign anchor resolves to that channel instead of the Town Square
-    default. `channel_id` outside the mock's set leaves `post_id` untouched."""
-    for idx, c in enumerate(_CHANNELS):
-        if c.id == channel_id:
-            return f"{post_id}-ch{idx}"
-    return post_id
 
 
 def _saved_post_message(post_id: str) -> str:
@@ -399,7 +392,12 @@ CONTEXT_VARIANTS: dict[str, tuple[int, int]] = {
     "no-thread": (0, 0),
 }
 
-VARIANT_POST_ID_PREFIX = "dev-variant-"
+
+def variant_post_id(slug: str) -> str:
+    return _mmid(f"devvariant{slug.replace('-', '')}")
+
+
+_VARIANT_SLUGS = {variant_post_id(slug): slug for slug in CONTEXT_VARIANTS}
 
 # What each variant card says, so a tester reads what the panel below it should
 # be doing. The counts come from CONTEXT_VARIANTS, so a card cannot describe a
@@ -465,17 +463,14 @@ def variant_card_fields(slug: str) -> dict[str, Any]:
     """
     _, saved_pos = CONTEXT_VARIANTS[slug]
     return {
-        "post_id": VARIANT_POST_ID_PREFIX + slug,
+        "post_id": variant_post_id(slug),
         # A saved reply hangs off the channel post the mock roots its thread on.
         "thread_root_id": _timeline_post_id(_THREAD_ROOT_INDEX) if saved_pos else None,
     }
 
 
 def _variant_slug(post_id: str) -> str | None:
-    if not post_id.startswith(VARIANT_POST_ID_PREFIX):
-        return None
-    slug = post_id[len(VARIANT_POST_ID_PREFIX) :]
-    return slug if slug in CONTEXT_VARIANTS else None
+    return _VARIANT_SLUGS.get(post_id)
 
 
 # total_msg_count(_root) feed unread_service.unread_count; a value equal to
@@ -1143,11 +1138,74 @@ def _corpus_thread(message: CorpusMessage) -> dict[str, Any]:
     )
 
 
-def _channel_history(channel_id: str) -> list[dict[str, Any]] | None:
+def _anchor_post(post_id: str) -> dict[str, Any]:
+    # A card's saved post id comes from dev-seed or an import, so it is not on
+    # the timeline: it gets the anchor slot and keeps its own id. Body and
+    # author come from the id: a refs-only card carries neither. A dev-seed
+    # id (see seed_post_id) names its own channel, any other one defaults
+    # to Town Square.
+    channel_id = _foreign_post_channel(post_id) if _is_foreign(post_id) else _CHANNELS[0].id
+    post = {**_timeline_post(_timeline_index(post_id), channel_id), "id": post_id}
+    if _is_foreign(post_id):
+        post["message"] = _saved_post_message(post_id)
+        post["user_id"] = _saved_post_author(post_id)
+        post["metadata"] = _metadata(post_id, int(post["create_at"]), _saved_post_file(post_id), ())
+    # The card's own thread is fetched separately: a count here would only
+    # duplicate it, and on a saved reply it would fold the reply onto itself.
+    # Production only zeroes it for a saved reply, so the mock cannot
+    # reproduce a window where the card's own root renders as a foreign one.
+    post["reply_count"] = 0
+    return post
+
+
+def _saved_thread_replies(root_id: str) -> int:
+    """How many replies get_thread puts under a card's post or a timeline one."""
+    slug = _variant_slug(root_id)
+    if slug is not None:
+        return CONTEXT_VARIANTS[slug][0]
+    if not _is_foreign(root_id):
+        return _TIMELINE_REPLIES.get(_timeline_index(root_id), _THREAD_SIZE - 1)
+    return _THREAD_SIZE - 1
+
+
+def _saved_roots(channel_id: str, cursor: str | None) -> list[dict[str, Any]]:
+    """The cards' own posts a channel's history has to hold: every one answered
+    here, and the seeded one a page is asked around. Not that one in Town
+    Square, where a card sits on the timeline until it is answered."""
+    root_ids = {
+        p["root_id"]
+        for p in _created_posts.values()
+        if p["channel_id"] == channel_id
+        and p["root_id"]
+        and p["root_id"] not in _created_posts
+        and p["root_id"] not in _CORPUS_BY_ID
+        and _parse_unread_post_id(p["root_id"]) is None
+    }
+    if (
+        cursor
+        and channel_id != TIMELINE_CHANNEL_ID
+        and _SEED_POST_RE.match(cursor)
+        and _foreign_post_channel(cursor) == channel_id
+    ):
+        root_ids.add(cursor)
+    posts = []
+    for root_id in sorted(root_ids):
+        post = _anchor_post(root_id)
+        written = _created_replies(root_id)
+        post["reply_count"] = _saved_thread_replies(root_id) + len(written)
+        if written:
+            post["last_reply_at"] = written[-1]["create_at"]
+            post["is_following"] = _follow_state.get(root_id, True)
+        posts.append(post)
+    return posts
+
+
+def _channel_history(channel_id: str, cursor: str | None = None) -> list[dict[str, Any]] | None:
     """A channel's own root posts, oldest first: its part of the search corpus,
-    the read history, what is still unread, and what this process wrote. From
-    the read history on, the same posts the Postvak shows for it, so the two
-    views agree. None for a channel the mock holds no membership for."""
+    the read history, what is still unread, what this process wrote, and the
+    cards' own posts (see _saved_roots). From the read history on, the same
+    posts the Postvak shows for it, so the two views agree. None for a channel
+    the mock holds no membership for."""
     member = _membership_state.get(channel_id)
     channel = _channel_by_id(channel_id)
     if member is None or channel is None:
@@ -1162,7 +1220,8 @@ def _channel_history(channel_id: str) -> list[dict[str, Any]] | None:
             limit_after=channel.total_msg_count_root,
         )
     # The synthetic posts move along with the read cursor, past a written one.
-    return sorted([*posts, *_created_roots(channel_id)], key=lambda p: p["create_at"])
+    posts += [*_saved_roots(channel_id, cursor), *_created_roots(channel_id)]
+    return sorted(posts, key=lambda p: p["create_at"])
 
 
 def _history_page(
@@ -1645,27 +1704,6 @@ class DevMockMattermostClient(MattermostClient):
             }
         return out
 
-    def _anchor_post(self, post_id: str) -> dict[str, Any]:
-        # A card's saved post id comes from dev-seed or an import, so it is not on
-        # the timeline; it gets the anchor slot and keeps its own id. Body and
-        # author come from the id: a refs-only card carries neither. A tagged id
-        # (see channel_tagged_post_id) names its own channel; an untagged one
-        # (or a real timeline id) defaults to Town Square.
-        channel_id = _foreign_post_channel(post_id) if _is_foreign(post_id) else _CHANNELS[0].id
-        post = {**_timeline_post(_timeline_index(post_id), channel_id), "id": post_id}
-        if _is_foreign(post_id):
-            post["message"] = _saved_post_message(post_id)
-            post["user_id"] = _saved_post_author(post_id)
-            post["metadata"] = _metadata(
-                post_id, int(post["create_at"]), _saved_post_file(post_id), ()
-            )
-        # The card's own thread is fetched separately; a count here would only
-        # duplicate it, and on a saved reply it would fold the reply onto itself.
-        # Production only zeroes it for a saved reply, so the mock cannot
-        # reproduce a window where the card's own root renders as a foreign one.
-        post["reply_count"] = 0
-        return post
-
     async def get_post(self, post_id: str) -> dict[str, Any]:
         # mm_unread_channel_read verifies the post's channel before moving the
         # cursor: a get_unread_posts id must resolve here to its real channel,
@@ -1681,7 +1719,7 @@ class DevMockMattermostClient(MattermostClient):
             channel_id, pos = parsed
             member = _membership_state[channel_id]
             return _make_unread_post(channel_id, pos, member.last_viewed_at_ms + pos * 60_000)
-        return self._anchor_post(post_id)
+        return _anchor_post(post_id)
 
     async def add_reaction(self, *, user_id: str, post_id: str, emoji_name: str) -> None:
         stored = _reaction_state.setdefault(post_id, [])
@@ -1722,7 +1760,7 @@ class DevMockMattermostClient(MattermostClient):
             if corpus is not None:
                 anchor = _corpus_post(corpus)
             else:
-                anchor = self._anchor_post(pid)
+                anchor = _anchor_post(pid)
                 replies, saved_pos = self._thread_shape(pid)
                 anchor["reply_count"] = 0 if saved_pos else replies
             out[pid] = MMPost(
@@ -1770,11 +1808,11 @@ class DevMockMattermostClient(MattermostClient):
         per_page: int = 5,
         collapsed_threads: bool = True,
     ) -> dict[str, Any]:
-        # The channel page asks without a cursor, or with one from an earlier
-        # page of the channel's own history. So does a card saved from the
-        # Postvak (a "devu..." id). Any other card's window gets the timeline.
-        history = _channel_history(channel_id)
+        # The channel page asks without a cursor, or with one from the channel's
+        # own history. So does a card's window (see _saved_roots), except one on
+        # the timeline.
         cursor = before or after
+        history = _channel_history(channel_id, cursor)
         if history is not None and (cursor is None or any(p["id"] == cursor for p in history)):
             return _history_page(history, before=before, after=after, per_page=per_page)
         if before:
@@ -1823,7 +1861,7 @@ class DevMockMattermostClient(MattermostClient):
         if anchor_pos:
             root = _timeline_post(_THREAD_ROOT_INDEX, _CHANNELS[0].id)
         else:
-            root = self._anchor_post(post_id)
+            root = _anchor_post(post_id)
         # Replies inherit the root's channel: mm_context_thread rejects a
         # thread whose posts disagree on channel_id (expect_channel_id).
         channel_id = str(root.get("channel_id") or _CHANNELS[0].id)
