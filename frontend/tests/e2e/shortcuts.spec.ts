@@ -172,8 +172,10 @@ function doeNuCardIds(page: Page) {
  * PreferencesPanel shows "Opslaan..." in a role="status" region while pending.
  */
 function settingsSaved(page: Page) {
+  // Instellingen saves "last_seen_release" on its own, and that answer must not count.
   return page.waitForResponse(
-    (r) => r.url().includes('/api/settings') && r.request().method() === 'PUT' && r.ok(),
+    (r) => r.url().includes('/api/settings') && r.request().method() === 'PUT' && r.ok()
+      && (r.request().postData() ?? '').includes('shortcuts_enabled'),
   );
 }
 
