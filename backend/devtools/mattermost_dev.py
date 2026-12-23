@@ -1592,6 +1592,7 @@ class DevMockMattermostClient(MattermostClient):
             display_name=brief.display_name,
             team_id=brief.team_id,
             type=brief.type,
+            archived=bool(brief.delete_at),
         )
 
     async def search_people(

@@ -373,6 +373,85 @@ async def test_get_channel_caches_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_get_channel_says_whether_the_channel_is_archived() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        archived = request.url.path.endswith("/channels/gone")
+        return httpx.Response(
+            200,
+            json={
+                "id": request.url.path.rsplit("/", 1)[-1],
+                "name": "general",
+                "display_name": "General",
+                "team_id": "t1",
+                "type": "O",
+                "delete_at": 1_798_014_665_122 if archived else 0,
+            },
+        )
+
+    client = _make_client(handler)
+
+    assert (await client.get_channel("gone")).archived is True
+    assert (await client.get_channel("here")).archived is False
+
+
+def _listing_handler(seen: list[str]):
+    """Lists `gone` only on request, and describes no channel by id."""
+
+    def row(cid: str, delete_at: int) -> dict[str, object]:
+        return {"id": cid, "name": cid, "display_name": cid.upper(), "delete_at": delete_at}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.raw_path.decode().removeprefix("/api/v4"))
+        if request.url.path.endswith("/users/me/channels"):
+            archived = [row("gone", 1_798_014_665_122)] if request.url.query else []
+            return httpx.Response(200, json=[row("here", 0), *archived])
+        return httpx.Response(403)
+
+    return handler
+
+
+@pytest.mark.asyncio
+async def test_channel_labels_include_archived_channels_on_request() -> None:
+    seen: list[str] = []
+
+    got = await _make_client(_listing_handler(seen)).get_channels_with_team_names(
+        ["here", "gone"], include_archived=True
+    )
+
+    assert {cid: channel.archived for cid, (channel, _) in got.items()} == {
+        "here": False,
+        "gone": True,
+    }
+    assert seen == ["/users/me/channels?include_deleted=true"]
+
+
+@pytest.mark.asyncio
+async def test_channel_labels_leave_archived_channels_to_the_lookup_by_id() -> None:
+    seen: list[str] = []
+
+    got = await _make_client(_listing_handler(seen)).get_channels_with_team_names(["here", "gone"])
+
+    assert set(got) == {"here"}
+    assert seen == ["/users/me/channels", "/channels/gone"]
+
+
+@pytest.mark.asyncio
+async def test_a_listing_without_archived_channels_does_not_hide_them_later() -> None:
+    client = _make_client(_listing_handler([]))
+    await client.get_channels_with_team_names(["here", "gone"])
+
+    got = await client.get_channels_with_team_names(["here", "gone"], include_archived=True)
+
+    assert {cid: channel.archived for cid, (channel, _) in got.items()} == {
+        "here": False,
+        "gone": True,
+    }
+    # Served from the cache now, by a caller that did not ask for archived ones.
+    again = await client.get_channels_with_team_names(["gone"])
+    assert again["gone"][0].archived is True
+
+
+@pytest.mark.asyncio
 async def test_get_channel_cache_does_not_cross_accounts() -> None:
     """A private channel's display_name and slug are withheld from non-members,
     so a second account must not read them out of the first one's cache entry."""

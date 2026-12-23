@@ -26,6 +26,8 @@ class ChannelHeader(BaseModel):
     team_display_name: str | None = None
     # The team's URL slug, which a Mattermost permalink needs.
     team_name: str | None = None
+    # Archived in Mattermost: it can be read, not written or reacted in.
+    archived: bool = False
 
 
 class ChannelPostsResponse(BaseModel):

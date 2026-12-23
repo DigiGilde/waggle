@@ -125,6 +125,7 @@ const CHANNEL: ChannelHeader = {
   team_id: 't1',
   team_display_name: 'Rijk',
   team_name: 'rijk',
+  archived: false,
 };
 
 const CURRENT_USER = { user_id: 'me', username: 'me', display_name: 'Ik', avatar_version: 0, mine: true };
@@ -769,6 +770,111 @@ describe('ChannelMessages', () => {
           draft: expect.objectContaining({ channelType: 'D', teamDisplayName: null }),
         }),
       );
+    });
+  });
+
+  // Mattermost refuses a post and a reaction there. Reading goes on.
+  describe('an archived channel', () => {
+    const archived = () =>
+      mountList({
+        channel: { ...CHANNEL, archived: true },
+        messages: [
+          message('p1', 40, { reactions: [{ emoji: 'tada', count: 1, mine: false }] }),
+          message('p2', 30),
+        ],
+      });
+
+    it('offers neither a reply nor a reaction on its messages', () => {
+      const wrapper = archived();
+      expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(false);
+      expect(wrapper.findAll('[data-testid="message-action-more"]')).toHaveLength(2);
+    });
+
+    it('shows the reactions that are there without taking one', async () => {
+      addReaction.mockClear();
+      const wrapper = archived();
+      const badge = wrapper.find('[aria-label="tada 1"]');
+      expect(badge.attributes('aria-disabled')).toBe('true');
+
+      await badge.trigger('click');
+      expect(addReaction).not.toHaveBeenCalled();
+      expect(wrapper.find('[aria-label="tada 1"]').exists()).toBe(true);
+    });
+
+    it('is not how an open channel reads', async () => {
+      addReaction.mockClear();
+      const wrapper = mountList({
+        messages: [message('p1', 40, { reactions: [{ emoji: 'tada', count: 1, mine: false }] })],
+      });
+      expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(true);
+
+      await wrapper.find('[aria-label="tada 1"]').trigger('click');
+      expect(addReaction).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // A failed lookup leaves the header blank. The page has no composer then.
+  it('offers neither a reply nor a reaction in a channel Mattermost would not describe', async () => {
+    addReaction.mockClear();
+    const wrapper = mountList({
+      channel: { ...CHANNEL, display_name: '' },
+      messages: [message('p1', 40, { reactions: [{ emoji: 'tada', count: 1, mine: false }] })],
+    });
+    expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(false);
+
+    await wrapper.find('[aria-label="tada 1"]').trigger('click');
+    expect(addReaction).not.toHaveBeenCalled();
+  });
+
+  describe('a channel archived while a reply is open', () => {
+    async function replying() {
+      const wrapper = mountList();
+      await wrapper
+        .find('li[data-post-id="p2"] [data-testid="message-action-reply"]')
+        .trigger('click');
+      return wrapper;
+    }
+    const composer = (wrapper: ReturnType<typeof mountList>) =>
+      wrapper.find('[data-testid="reply-composer"]');
+
+    it('closes the reply, and keeps it closed when the channel opens again', async () => {
+      const wrapper = await replying();
+      expect(composer(wrapper).exists()).toBe(true);
+
+      await wrapper.setProps({ channel: { ...CHANNEL, archived: true } });
+      expect(composer(wrapper).exists()).toBe(false);
+
+      await wrapper.setProps({ channel: CHANNEL });
+      expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(true);
+      expect(composer(wrapper).exists()).toBe(false);
+    });
+
+    it('moves focus from the composer to the message it answered, without scrolling', async () => {
+      const wrapper = await replying();
+      wrapper.find<HTMLElement>('[data-testid="send-reply"]').element.focus();
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+      await wrapper.setProps({ channel: { ...CHANNEL, archived: true } });
+      await flushPromises();
+      const calls = [...focus.mock.calls];
+      focus.mockRestore();
+
+      expect(document.activeElement).toBe(wrapper.find('li[data-post-id="p2"]').element);
+      expect(calls).toEqual([[{ preventScroll: true }]]);
+    });
+
+    it('leaves focus alone when it was somewhere else', async () => {
+      const wrapper = await replying();
+      const field = document.body.appendChild(document.createElement('input'));
+      field.focus();
+
+      await wrapper.setProps({ channel: { ...CHANNEL, archived: true } });
+      await flushPromises();
+      expect(composer(wrapper).exists()).toBe(false);
+      expect(document.activeElement).toBe(field);
     });
   });
 

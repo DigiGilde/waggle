@@ -107,11 +107,12 @@ async def _header(
 ) -> dict[str, Any]:
     """Name, kind and team of a channel the caller is a member of.
 
-    A membership can outlive what Mattermost will describe (an archived
-    channel, a deleted team), so every part that will not resolve stays empty.
+    A membership can outlive what Mattermost will describe (a deleted team),
+    so every part that will not resolve stays empty.
     A lookup that fails outright raises.
     """
-    resolved = (await client.get_channels_with_team_names([channel_id])).get(channel_id)
+    described = await client.get_channels_with_team_names([channel_id], include_archived=True)
+    resolved = described.get(channel_id)
     if resolved is None:
         return _blank_header(channel_id)
     channel, team_display_name = resolved
@@ -135,6 +136,7 @@ async def _header(
         "team_id": channel.team_id or None,
         "team_display_name": team_display_name or None,
         "team_name": team_slug or None,
+        "archived": channel.archived,
     }
 
 

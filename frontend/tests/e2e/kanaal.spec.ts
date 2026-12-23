@@ -28,6 +28,7 @@ const algemeen: ChannelHeader = {
   team_id: 't1',
   team_name: 'rijk',
   team_display_name: 'Digitale Overheid',
+  archived: false,
 };
 
 const noor: ChannelHeader = {
@@ -38,6 +39,7 @@ const noor: ChannelHeader = {
   team_id: null,
   team_name: null,
   team_display_name: null,
+  archived: false,
 };
 
 function message(id: string, minutesAgo: number, overrides: Partial<ThreadMessage> = {}): ThreadMessage {

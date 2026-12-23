@@ -2935,6 +2935,11 @@ export interface components {
          * @description Which channel or conversation the page shows.
          */
         ChannelHeader: {
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
             /** Channel Id */
             channel_id: string;
             channel_type: components["schemas"]["ChannelType"];

@@ -135,6 +135,8 @@ class MMChannel:
     display_name: str
     team_id: str
     type: str  # "O"=open, "P"=private, "D"=direct, "G"=group
+    # Readable for its members, closed to posts, edits and reactions.
+    archived: bool = False
 
 
 @dataclass(frozen=True)
@@ -878,6 +880,7 @@ class MattermostClient:
                 display_name=d.get("display_name", ""),
                 team_id=d.get("team_id", ""),
                 type=d.get("type", "O"),
+                archived=bool(d.get("delete_at")),
             )
         self._remember_channel(channel, now)
         return channel
@@ -926,6 +929,7 @@ class MattermostClient:
         ttl: float = 3600.0,
         *,
         max_single_fetches: int | None = None,
+        include_archived: bool = False,
     ) -> dict[str, tuple[MMChannel, str]]:
         """Labels for many channels at once: channel id -> (channel, team display name).
 
@@ -942,11 +946,16 @@ class MattermostClient:
         caller renders it without a label. `max_single_fetches` caps that
         fallback, for channels and for teams each. What is over the cap stays
         unresolved.
+
+        The channel listing leaves archived channels out, so each of those
+        needs the fallback too, unless `include_archived` asks for them.
         """
         wanted = {cid for cid in channel_ids if cid}
         if not wanted:
             return {}
-        channels = await self._resolve_channels(wanted, ttl, max_single_fetches)
+        channels = await self._resolve_channels(
+            wanted, ttl, max_single_fetches, include_archived=include_archived
+        )
         team_ids = {c.team_id for c in channels.values() if c.team_id}
         names = (
             await self._resolve_team_display_names(team_ids, ttl, max_single_fetches)
@@ -956,7 +965,12 @@ class MattermostClient:
         return {cid: (ch, names.get(ch.team_id, "")) for cid, ch in channels.items()}
 
     async def _resolve_channels(
-        self, wanted: set[str], ttl: float, max_single_fetches: int | None
+        self,
+        wanted: set[str],
+        ttl: float,
+        max_single_fetches: int | None,
+        *,
+        include_archived: bool = False,
     ) -> dict[str, MMChannel]:
         now = time()
         out: dict[str, MMChannel] = {}
@@ -972,13 +986,14 @@ class MattermostClient:
 
         # Cache every channel the listing returns, not only the wanted ones:
         # the next page of cards almost certainly draws from the same set.
-        for brief in await self.list_my_channels():
+        for brief in await self.list_my_channels(include_deleted=include_archived):
             channel = MMChannel(
                 id=brief.id,
                 name=brief.name,
                 display_name=brief.display_name,
                 team_id=brief.team_id,
                 type=brief.type,
+                archived=bool(brief.delete_at),
             )
             self._remember_channel(channel, now)
             if channel.id in todo:

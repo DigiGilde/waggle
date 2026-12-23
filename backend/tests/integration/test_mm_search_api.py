@@ -23,7 +23,6 @@ from waggle.integrations import mattermost as mm_module
 from waggle.integrations.mattermost import (
     MattermostError,
     MattermostTokenInvalidError,
-    MMChannel,
     MMChannelBrief,
     MMChannelMembership,
     MMTeam,
@@ -155,6 +154,7 @@ class FakeMM:
                 display_name="Oud project",
                 name="oud-project",
                 team_id=TEAM,
+                delete_at=1_798_014_665_122,
             )
         ]
         self.my_username = "ik"
@@ -201,7 +201,7 @@ class FakeMM:
         async def list_my_teams(ttl=300.0):
             return [MMTeam(id=TEAM, name="digitaal", display_name="Digitale Overheid")]
 
-        async def get_channel(channel_id, ttl=3600.0) -> MMChannel:
+        async def get_channel(channel_id, ttl=3600.0):
             raise httpx.HTTPStatusError(
                 "forbidden",
                 request=httpx.Request("GET", "https://mm.example"),
@@ -299,6 +299,7 @@ async def test_a_search_answers_the_hits_newest_first_within_its_call_budget(sea
             "team_id": TEAM,
             "team_display_name": "Digitale Overheid",
             "team_name": "digitaal",
+            "archived": False,
         }
     }
     assert body["older_cursor"] is None
@@ -318,6 +319,7 @@ async def test_a_search_answers_the_hits_newest_first_within_its_call_budget(sea
 
 
 async def test_searching_only_reads(search, mm):
+    mm.archived_channels = []
     channels = (C_OPEN, C_DM, C_GROUP, C_ARCHIVED)
     mm.answers = [_page(*(_post(_id(f"m{i}"), 1_000, cid) for i, cid in enumerate(channels)))]
 
@@ -348,6 +350,7 @@ async def test_posts_of_the_same_moment_keep_mattermosts_order(search, mm):
 
 
 async def test_each_kind_of_channel_has_its_own_name(search, mm):
+    mm.archived_channels = []
     mm.answers = [
         _page(_post(P1, 1_000, C_DM), _post(P2, 2_000, C_GROUP), _post(P3, 3_000, C_ARCHIVED))
     ]
@@ -369,7 +372,46 @@ async def test_each_kind_of_channel_has_its_own_name(search, mm):
         "team_id": None,
         "team_display_name": None,
         "team_name": None,
+        "archived": False,
     }
+
+
+async def test_a_hit_in_an_archived_channel_says_the_channel_is_archived(search, mm):
+    mm.answers = [_page(_post(P1, 1_000, C_OPEN), _post(P2, 2_000, C_ARCHIVED))]
+
+    channels = _ok(await search())["channels"]
+
+    assert channels[C_ARCHIVED]["display_name"] == "Oud project"
+    assert channels[C_ARCHIVED]["archived"] is True
+    assert channels[C_OPEN]["archived"] is False
+
+
+async def test_every_archived_channel_is_named_however_many_there_are(search, mm):
+    archived = [_id(f"a{i}") for i in range(8)]
+    mm.member_of = archived
+    mm.archived_channels = [
+        MMChannelBrief(
+            id=cid, type="O", display_name=f"Oud {i}", name=f"oud-{i}", team_id=TEAM, delete_at=1
+        )
+        for i, cid in enumerate(archived)
+    ]
+    mm.answers = [_page(*(_post(_id(f"m{i}"), 9_000 - i, cid) for i, cid in enumerate(archived)))]
+
+    channels = _ok(await search())["channels"]
+
+    assert [(channels[cid]["display_name"], channels[cid]["archived"]) for cid in archived] == [
+        (f"Oud {i}", True) for i in range(8)
+    ]
+    assert "get_channel" not in mm.names()
+
+
+@pytest.mark.parametrize("include_archived", [True, False])
+async def test_the_channel_listing_follows_the_archive_choice(search, mm, include_archived):
+    _ok(await search(include_archived=include_archived))
+
+    assert [kwargs for name, _, kwargs in mm.calls if name == "list_my_channels"] == [
+        {"include_deleted": include_archived}
+    ]
 
 
 async def test_conversations_without_a_usable_name_get_a_general_one(search, mm):

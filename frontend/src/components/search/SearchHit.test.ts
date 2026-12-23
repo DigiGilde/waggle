@@ -39,6 +39,7 @@ vi.mock('../cards/MessageItem.vue', () => ({
       mentions: { type: Object, required: true },
       currentUser: { type: Object, default: null },
       hideAddReaction: Boolean,
+      readOnly: Boolean,
       relativeTime: Boolean,
     },
     emits: ['openImages', 'focusAddReaction', 'reactionsChange'],
@@ -109,6 +110,7 @@ function channel(overrides: Partial<ChannelHeader> = {}): ChannelHeader {
     team_id: 't1',
     team_name: 'digitale-overheid',
     team_display_name: 'Digitale Overheid',
+    archived: false,
     ...overrides,
   };
 }
@@ -220,6 +222,14 @@ describe('SearchHit', () => {
       expect(wrapper.find('nldd-tag').attributes('icon')).toBe(icon);
     });
 
+    it('says the channel is archived, before the rest', () => {
+      const wrapper = mountHit({
+        channel: channel({ archived: true }),
+        message: message({ root_id: 'root-1' }),
+      });
+      expect(tags(wrapper)).toEqual(['Gearchiveerd', 'Antwoord in een draadje']);
+    });
+
     it('shows both for a reply that is on a list', () => {
       const wrapper = mountHit({
         message: message({ root_id: 'root-1' }),
@@ -257,6 +267,25 @@ describe('SearchHit', () => {
       await wrapper.find('[data-testid="pick-plus-one"]').trigger('click');
 
       expect(toggleReaction).toHaveBeenCalledWith('+1');
+    });
+  });
+
+  // Mattermost refuses a reaction there. The hit still leads to its channel.
+  describe('in an archived channel', () => {
+    it('takes no reaction and still opens', () => {
+      const wrapper = mountHit({ channel: channel({ archived: true }) });
+      expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(false);
+      expect(wrapper.findComponent({ name: 'MessageItem' }).props('readOnly')).toBe(true);
+      expect(wrapper.find('[data-testid="search-hit-open"]').exists()).toBe(true);
+      expect(wrapper.find('[data-testid="message-action-more"]').exists()).toBe(true);
+    });
+
+    it('is not how a hit in an open channel reads, or one Mattermost would not describe', () => {
+      for (const where of [channel(), null]) {
+        const wrapper = mountHit({ channel: where });
+        expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(true);
+        expect(wrapper.findComponent({ name: 'MessageItem' }).props('readOnly')).toBe(false);
+      }
     });
   });
 

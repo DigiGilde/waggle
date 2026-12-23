@@ -198,10 +198,18 @@ function loadLater(): void {
   if (!props.loadingLater) emit('loadLater');
 }
 
+/** A message is no tab stop: it takes focus this once. */
+function focusMessage(postId: string): void {
+  const el = elementOf(postId);
+  if (!(el instanceof HTMLElement)) return;
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}
+
 const laterRef = ref<HTMLElement | null>(null);
 
 // "Toon latere berichten" moves down or disappears, so focus goes on to the
-// first message it brought. A message is no tab stop: it takes focus this once.
+// first message it brought.
 watch(
   [() => props.messages.at(-1)?.post_id, () => props.hasLater],
   async (_now, [previous, wasWindow]) => {
@@ -209,10 +217,7 @@ watch(
     const brought = props.messages.findIndex((m) => m.post_id === previous) + 1;
     const next = props.messages[brought] ?? props.messages.at(-1);
     await nextTick();
-    const el = next ? elementOf(next.post_id) : null;
-    if (!(el instanceof HTMLElement)) return;
-    el.tabIndex = -1;
-    el.focus({ preventScroll: true });
+    if (next) focusMessage(next.post_id);
   },
 );
 
@@ -330,6 +335,7 @@ const rows = computed(() =>
 
 const {
   drawn,
+  replyingTo,
   elementOf,
   messageBindings,
   registerMessage,
@@ -369,6 +375,28 @@ watch(
   { once: true },
 );
 
+/** Mattermost takes no post or reaction in an archived channel, nor in one it
+ *  would not describe: the header has no name then. */
+const readOnly = computed(() => props.channel.archived || !props.channel.display_name);
+
+/** Without collapsed threads a reply shows up with the newest page, and a
+ *  window into history does not draw that one. */
+const cannotReply = computed(
+  () => readOnly.value || (props.hasLater && !props.collapsedThreads),
+);
+
+// "Antwoord" is gone as well, so focus in the composer goes to the message.
+watch(readOnly, async (now) => {
+  const postId = replyingTo.value;
+  if (!now || !postId) return;
+  const hadFocus = listRef.value
+    ?.querySelector('[data-composer-row]')
+    ?.contains(document.activeElement);
+  replyingTo.value = null;
+  await nextTick();
+  if (hadFocus) focusMessage(postId);
+});
+
 function bindingsOf(item: StreamItem) {
   const { msg } = item;
   return {
@@ -376,9 +404,8 @@ function bindingsOf(item: StreamItem) {
     // MessageItem frames the message a card saved and marks it current. The
     // message this page was opened at stands out the same way.
     item: msg.post_id === props.anchorId ? { ...item, msg: { ...msg, is_saved: true } } : item,
-    // Without collapsed threads a reply shows up with the newest page, and a
-    // window into history does not draw that one.
-    hideReply: props.hasLater && !props.collapsedThreads,
+    hideReply: cannotReply.value,
+    readOnly: readOnly.value,
   };
 }
 </script>

@@ -26,6 +26,8 @@ const props = defineProps<{
   /** The caller offers an add-reaction control of its own (the Postvak's
    *  floating action bar), so this message's own inline one stays off. */
   hideAddReaction?: boolean;
+  /** Reactions can be read, not given: the channel is archived. */
+  readOnly?: boolean;
   /** The Postvak stream dates every message relatively, so a thread's own
    *  message may not arrive in the card view's absolute notation beside it. */
   relativeTime?: boolean;
@@ -153,6 +155,7 @@ function lightboxImages(): LightboxImage[] {
           :account-id="accountId"
           :current-user="currentUser"
           :hide-add="hideAddReaction"
+          :read-only="readOnly"
           @focus-add="emit('focusAddReaction')"
           @reactions-change="emit('reactionsChange', $event)"
         />

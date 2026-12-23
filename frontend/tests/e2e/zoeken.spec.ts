@@ -39,6 +39,7 @@ const algemeen: ChannelHeader = {
   team_id: 't1',
   team_name: 'rijk',
   team_display_name: 'Digitale Overheid',
+  archived: false,
 };
 
 const bestuur: ChannelHeader = {
@@ -49,6 +50,7 @@ const bestuur: ChannelHeader = {
   team_id: 't9',
   team_name: 'utrecht',
   team_display_name: 'Gemeente Utrecht',
+  archived: false,
 };
 
 function message(id: string, minutesAgo: number, overrides: Partial<ThreadMessage> = {}): ThreadMessage {
@@ -336,6 +338,65 @@ test('"Toon in kanaal" opens the channel at the message, and back shows the resu
   await expect(field(page)).toHaveValue(WORD);
   await expect(page.getByTestId('search-end')).toBeVisible();
   expect(bodies).toHaveLength(asked);
+});
+
+test('a hit in an archived channel says so, and its channel opens to be read only', async ({ page }) => {
+  await stubMattermost(page);
+  const archief: ChannelHeader = { ...bestuur, display_name: 'oud project', archived: true };
+  const found = message(GEMEENTE_POST, 5, {
+    message: 'De notaris heeft getekend.',
+    reactions: [{ emoji: 'tada', count: 1, mine: false, reactors: [] }],
+  });
+  await page.route('**/api/mm/search', (route) => {
+    const body = route.request().postDataJSON() as SearchRequest;
+    const json = body.account_id === 'a2'
+      ? answer({ hits: [{ channel_id: 'ch-9', message: found, card: null }], channels: { 'ch-9': archief } })
+      : answer();
+    return route.fulfill({ json });
+  });
+  await page.route('**/api/mm/channels/ch-9/posts?*', (route) => {
+    const json: ChannelPostsResponse = {
+      channel: archief,
+      messages: [message(mid('vorige'), 15), found],
+      has_earlier: false,
+      has_later: false,
+      anchor_post_id: GEMEENTE_POST,
+      collapsed_threads: true,
+      current_user: currentUser,
+    };
+    return route.fulfill({ json });
+  });
+  const reactionWrites: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/mm/reactions')) reactionWrites.push(`${r.method()} ${r.url()}`);
+  });
+  await login(page);
+  await page.goto('/zoeken');
+  await search(page, WORD);
+
+  const row = hit(page, GEMEENTE_POST);
+  await expect(row.getByText('Gearchiveerd', { exact: true })).toBeVisible();
+  await row.locator('li[data-post-id]').hover();
+  await expect(row.getByTestId('search-hit-open')).toBeVisible();
+  await expect(row.getByTestId('message-action-react')).toHaveCount(0);
+  await row.getByTestId('search-hit-open').click();
+
+  await expect(page).toHaveURL(atGemeentePost());
+  await expect(page.getByRole('heading', { level: 1, name: 'oud project' })).toBeVisible();
+  await expect(page.locator('nldd-title').getByText('Gemeente Utrecht, Gemeente, gearchiveerd', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('channel-archived').getByText('Dit kanaal is gearchiveerd')).toBeVisible();
+  await expect(page.getByTestId('channel-compose')).toHaveCount(0);
+  await expect(page.getByTestId('message-action-reply')).toHaveCount(0);
+  await expect(page.getByTestId('message-action-react')).toHaveCount(0);
+  await expect(page.getByTestId('message-action-more')).toHaveCount(2);
+
+  // The reaction that is there stays to be read, and a click on it writes nothing.
+  const reaction = page.getByRole('button', { name: 'tada 1' });
+  await expect(reaction).toHaveAttribute('aria-disabled', 'true');
+  // Forced: Playwright waits for an aria-disabled button to become enabled.
+  await reaction.click({ force: true });
+  await expect(reaction).toHaveAttribute('aria-pressed', 'false');
+  expect(reactionWrites).toEqual([]);
 });
 
 test('a filter from the sheet goes in the request body, and its token takes it out again', async ({ page }) => {

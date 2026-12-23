@@ -63,14 +63,12 @@ const channel = computed(() => history.channel.value);
 const account = computed(() => mattermostAccounts.value.find((a) => a.id === props.accountId));
 const title = computed(() => channel.value?.display_name || 'Kanaal');
 
-const meta = computed(
-  () =>
-    channel.value &&
-    channelMeta(
-      channel.value,
-      mattermostAccounts.value.length > 1 ? account.value?.label : null,
-    ),
-);
+const meta = computed(() => {
+  const c = channel.value;
+  if (!c) return undefined;
+  const server = mattermostAccounts.value.length > 1 ? account.value?.label : null;
+  return [channelMeta(c, server), c.archived && 'gearchiveerd'].filter(Boolean).join(', ');
+});
 
 const stepUp = useStepUp();
 
@@ -331,15 +329,22 @@ function onScheduled(): void {
               text="Bericht verzenden..."
               data-testid="channel-sending"
             />
-            <!-- A channel Mattermost no longer describes cannot be written in. -->
+            <!-- A channel Mattermost no longer describes cannot be written in,
+                 and neither can an archived one. -->
             <ReplyComposer
-              v-else-if="messageTarget && channel.display_name"
+              v-else-if="messageTarget && channel.display_name && !channel.archived"
               :key="composerRound"
               ref="composerRef"
               :target="messageTarget"
               data-testid="channel-compose"
               @sent="onSent"
               @scheduled="onScheduled"
+            />
+            <nldd-inline-dialog
+              v-if="channel.archived"
+              text="Dit kanaal is gearchiveerd"
+              supporting-text="Je kunt het lezen. Schrijven en reageren kan hier niet meer."
+              data-testid="channel-archived"
             />
           </nldd-container>
         </template>

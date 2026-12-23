@@ -271,11 +271,11 @@ async def _search_older(
 
 
 async def _describe_channels(
-    client: MattermostClient, channel_ids: list[str]
+    client: MattermostClient, channel_ids: list[str], *, include_archived: bool
 ) -> dict[str, tuple[MMChannel, str, str]]:
     """Channel, team display name and team slug, for what Mattermost describes."""
     resolved = await client.get_channels_with_team_names(
-        channel_ids, max_single_fetches=_MAX_SINGLE_FETCHES
+        channel_ids, max_single_fetches=_MAX_SINGLE_FETCHES, include_archived=include_archived
     )
     return {
         cid: (
@@ -315,6 +315,7 @@ def _header(
         "team_id": channel.team_id or None,
         "team_display_name": team_display_name or None,
         "team_name": team_slug or None,
+        "archived": channel.archived,
     }
 
 
@@ -423,7 +424,9 @@ async def mm_search(
         described: dict[str, tuple[MMChannel, str, str]] = {}
         groups: dict[str, GroupBrief] = {}
         try:
-            described = await _describe_channels(client, channel_ids)
+            described = await _describe_channels(
+                client, channel_ids, include_archived=body.include_archived
+            )
             groups = await get_group_briefs(
                 client,
                 user.id,

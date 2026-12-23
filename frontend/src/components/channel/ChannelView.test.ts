@@ -104,6 +104,7 @@ const CHANNEL: ChannelHeader = {
   team_id: 't1',
   team_display_name: 'Rijk',
   team_name: 'rijk',
+  archived: false,
 };
 
 function account(id: string, label: string): AccountStatusResponse {
@@ -510,8 +511,46 @@ describe('ChannelView', () => {
       });
     });
 
-    // An archived channel comes back without a name, and Mattermost would
-    // refuse the message.
+    describe('archived', () => {
+      beforeEach(() => {
+        history.channel.value = { ...CHANNEL, archived: true };
+      });
+
+      it('says so under its name and where a message would be written', () => {
+        const wrapper = mountView();
+        expect(supportingText(wrapper)).toBe('Rijk, gearchiveerd');
+        expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(false);
+
+        const note = wrapper.find('[data-testid="channel-archived"]');
+        expect(note.element.tagName).toBe('NLDD-INLINE-DIALOG');
+        expect(note.attributes('text')).toBe('Dit kanaal is gearchiveerd');
+        expect(note.attributes('supporting-text')).toBe(
+          'Je kunt het lezen. Schrijven en reageren kan hier niet meer.',
+        );
+        expect(wrapper.findComponent({ name: 'ChannelMessages' }).props('channel').archived).toBe(true);
+      });
+
+      it('says so in a window into its history too, next to the way to its newest messages', () => {
+        history.hasLater.value = true;
+        const wrapper = mountView({ anchorId: 'p1' });
+        expect(wrapper.find('[data-testid="channel-to-latest"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="channel-archived"]').exists()).toBe(true);
+        expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(false);
+      });
+
+      it('can still be searched', () => {
+        expect(mountView().find('[data-testid="channel-search"]').exists()).toBe(true);
+      });
+    });
+
+    it('has no such note for a channel that is open', () => {
+      const wrapper = mountView();
+      expect(wrapper.find('[data-testid="channel-archived"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(true);
+    });
+
+    // A server that will not describe an archived channel gives it no name,
+    // and Mattermost would refuse the message.
     it('takes no message in a channel Mattermost no longer describes', () => {
       history.channel.value = { ...CHANNEL, display_name: '', team_id: null, team_display_name: null };
       const wrapper = mountView();

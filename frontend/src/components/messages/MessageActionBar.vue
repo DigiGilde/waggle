@@ -17,7 +17,7 @@
   pressed and the caller decides what that means.
 -->
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue';
+import { ref, shallowRef, watch } from 'vue';
 
 import EmojiPicker from '../composer/EmojiPicker.vue';
 
@@ -33,6 +33,8 @@ const props = defineProps<{
   replyShortcut?: string;
   /** Leave "Antwoord" out, for a place that has no composer to open. */
   hideReply?: boolean;
+  /** Leave the emoji button out, for a message that takes no reaction. */
+  hideReact?: boolean;
   /** Offers this account's custom emoji in the picker. */
   accountId?: string | null;
 }>();
@@ -49,6 +51,13 @@ function closePicker(): void {
   pickerOpen.value = false;
   reactButton.value?.focus();
 }
+
+watch(
+  () => props.hideReact,
+  (hidden) => {
+    if (hidden) pickerOpen.value = false;
+  },
+);
 
 function pick(e: { name: string }): void {
   closePicker();
@@ -69,6 +78,7 @@ defineExpose({
     :data-open="pickerOpen || props.active || undefined"
   >
     <nldd-icon-button
+      v-if="!hideReact"
       ref="reactButton"
       size="sm"
       appearance="neutral-base"
@@ -106,7 +116,7 @@ defineExpose({
       <slot name="extra" />
     </div>
     <div
-      v-if="pickerOpen"
+      v-if="pickerOpen && !hideReact"
       :class="$style.picker"
     >
       <EmojiPicker

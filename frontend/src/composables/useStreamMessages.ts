@@ -201,6 +201,7 @@ export function useStreamMessages(opts: StreamMessagesOptions) {
 
   return {
     drawn,
+    replyingTo,
     messageBindings,
     registerMessage,
     toggleReply,

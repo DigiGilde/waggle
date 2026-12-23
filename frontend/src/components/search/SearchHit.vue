@@ -49,6 +49,7 @@ const place = computed(() =>
 );
 
 const isReply = computed(() => !!props.hit.message.root_id);
+const archived = computed(() => props.hit.channel?.archived ?? false);
 
 const cardTag = computed(() => {
   const card = props.hit.card;
@@ -132,6 +133,12 @@ function onMenuToggle(e: Event): void {
         :class="$style.place"
       >{{ place }}</span>
       <nldd-tag
+        v-if="archived"
+        color="neutral"
+        size="sm"
+        text="Gearchiveerd"
+      />
+      <nldd-tag
         v-if="isReply"
         color="neutral"
         size="sm"
@@ -155,6 +162,7 @@ function onMenuToggle(e: Event): void {
         :mentions="{}"
         :current-user="currentUser"
         hide-add-reaction
+        :read-only="archived"
         @open-images="(images, index) => emit('openImages', images, index)"
         @focus-add-reaction="bar?.focusReact()"
         @reactions-change="onReactionsChange"
@@ -166,6 +174,7 @@ function onMenuToggle(e: Event): void {
             :active="menuOpen"
             :account-id="hit.accountId"
             hide-reply
+            :hide-react="archived"
             @react="message?.toggleReaction($event)"
           >
             <template #extra>

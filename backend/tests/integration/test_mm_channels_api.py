@@ -170,8 +170,12 @@ class FakeMM:
             ),
             MMChannelBrief(id=C_ODD, type="X", display_name="vreemd", name="vreemd", team_id=TEAM),
         ]
-        # C_ARCHIVED is a membership Mattermost lists no channel row for.
+        # Listed on request only.
+        self.archived_channels: list[MMChannelBrief] = []
+        # C_ARCHIVED is a membership without a channel row, until a test adds one.
         self.member_of = [C_OPEN, C_DM, C_GROUP, C_ARCHIVED, C_TEAMLESS, C_ODD]
+        # What the lookup by id answers, for a channel the listing leaves out.
+        self.by_id: dict[str, MMChannel] = {}
         fake = self
 
         def record(name: str):
@@ -199,10 +203,10 @@ class FakeMM:
             return [_membership(cid) for cid in fake.member_of]
 
         @record("list_my_channels")
-        async def list_my_channels():
+        async def list_my_channels(include_deleted=False):
             if fake.channels_error is not None:
                 raise fake.channels_error
-            return fake.channels
+            return [*fake.channels, *(fake.archived_channels if include_deleted else [])]
 
         @record("list_my_teams")
         async def list_my_teams(ttl=300.0):
@@ -218,7 +222,9 @@ class FakeMM:
                     request=httpx.Request("GET", "https://mm.example"),
                     response=httpx.Response(403),
                 )
-            return MMChannel(id=channel_id, name="x", display_name="x", team_id="", type="O")
+            return fake.by_id.get(channel_id) or MMChannel(
+                id=channel_id, name="x", display_name="x", team_id="", type="O"
+            )
 
         @record("get_team_display_name")
         async def get_team_display_name(team_id, ttl=3600.0):
@@ -330,6 +336,7 @@ async def test_the_newest_page_comes_oldest_first_with_its_channel(
         "team_id": TEAM,
         "team_display_name": "Digitale Overheid",
         "team_name": "digitaal",
+        "archived": False,
     }
     assert body["has_earlier"] is True
     assert body["has_later"] is False
@@ -642,8 +649,8 @@ async def test_a_group_conversation_is_named_after_the_others_in_it(
 async def test_a_channel_mattermost_will_not_describe_still_shows_its_messages(
     logged_in_client, session, user_id, mm
 ):
-    """An archived channel has a membership and no channel row, and an older
-    server refuses the lookup by id as well."""
+    """A membership can lack a channel row, and an older server refuses the
+    lookup by id as well."""
     acct = await _seed_account(session, user_id)
 
     r = await logged_in_client.get(_url(C_ARCHIVED, acct.id))
@@ -658,7 +665,55 @@ async def test_a_channel_mattermost_will_not_describe_still_shows_its_messages(
         "team_id": None,
         "team_display_name": None,
         "team_name": None,
+        "archived": False,
     }
+
+
+async def test_an_archived_channel_mattermost_describes_says_it_is_archived(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.member_of.append(C_FOREIGN)
+    mm.by_id[C_FOREIGN] = MMChannel(
+        id=C_FOREIGN,
+        name="oud-project",
+        display_name="Oud project",
+        team_id=TEAM,
+        type="O",
+        archived=True,
+    )
+
+    r = await logged_in_client.get(_url(C_FOREIGN, acct.id))
+
+    assert r.status_code == 200, r.text
+    channel = r.json()["channel"]
+    assert channel["display_name"] == "Oud project"
+    assert channel["team_display_name"] == "Digitale Overheid"
+    assert channel["archived"] is True
+
+
+async def test_an_archived_channel_mattermost_only_lists_is_still_named(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.archived_channels = [
+        MMChannelBrief(
+            id=C_ARCHIVED,
+            type="O",
+            display_name="Oud project",
+            name="oud-project",
+            team_id=TEAM,
+            delete_at=1_798_014_665_122,
+        )
+    ]
+
+    r = await logged_in_client.get(_url(C_ARCHIVED, acct.id))
+
+    assert r.status_code == 200, r.text
+    channel = r.json()["channel"]
+    assert channel["display_name"] == "Oud project"
+    assert channel["team_display_name"] == "Digitale Overheid"
+    assert channel["archived"] is True
 
 
 async def test_a_team_mattermost_will_not_describe_leaves_the_team_blank(
@@ -844,6 +899,7 @@ async def test_a_failing_channel_lookup_leaves_the_header_blank_and_keeps_the_me
         "team_id": None,
         "team_display_name": None,
         "team_name": None,
+        "archived": False,
     }
 
 

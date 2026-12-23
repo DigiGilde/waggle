@@ -733,6 +733,8 @@ async def test_an_archived_channel_is_only_known_by_id_or_on_request() -> None:
     assert await client.list_my_channels(include_deleted=True) == [*_CHANNELS, _ARCHIVED_CHANNEL]
 
     channel = await client.get_channel(_ARCHIVED_CHANNEL.id)
+    assert channel.archived
+    assert not (await client.get_channel(_CHANNELS[0].id)).archived
     assert channel.display_name == _ARCHIVED_CHANNEL.display_name
     assert channel.team_id == _TEAM.id
     assert (await client.get_unread_posts(_ME.id, channel.id))["order"] == []
