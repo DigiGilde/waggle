@@ -1486,6 +1486,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mm Search
+         * @description Search the messages of every channel and conversation you are in.
+         *
+         *     Newest hit first, at most 100. POST, so the search terms travel in the body
+         *     rather than in logged request lines. `terms` is Mattermost's own query
+         *     syntax: whole words that all have to match, `"a phrase"`, `-without`,
+         *     `prefix*`. A channel name typed behind `in:` is looked up among your own
+         *     channels. Narrow it by person (`from_user_ids`, `only_mine`), by channel
+         *     (`channel_ids`) and by day (`date_from` to `date_to`, both inclusive, in the
+         *     zone `time_zone_offset` seconds east of UTC). Several people, or several
+         *     channels, mean any of them. The terms may be left out as long as one of
+         *     those is there.
+         *     A chosen period replaces a typed `on:`, chosen channels a typed `in:` or
+         *     `channel:`, and chosen people a typed `from:`, unless it is negated.
+         *     `include_archived` also searches archived channels.
+         *
+         *     `older_cursor` is set when Mattermost gave as many hits as it ever does. It
+         *     has no second page: ask again with `older_than` set to that value. When the
+         *     day of the cursor has more hits than fit one answer, the rest of the day is
+         *     unreachable: `skipped_rest_of_day` is true and the hits start at the day
+         *     before.
+         *
+         *     `channels` describes every channel in `hits`. One Mattermost will not
+         *     describe has an empty name and no team. `card` on a hit is the card you
+         *     already have for that message. `search_unavailable` tells an empty answer
+         *     from a server on which searching finds nothing at all.
+         *
+         *     401 when the linked token no longer works, 404 when the account is not
+         *     yours, you are not in one of the channels or one of the people does not
+         *     exist, 422 when there is nothing to search for or a field is malformed, 502
+         *     when Mattermost cannot be reached, does not answer in time or cannot
+         *     search, 503 when Mattermost itself is refusing requests for now.
+         *
+         *     Rate limit: 60/minute.
+         */
+        post: operations["mm_search_api_mm_search_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/sidebar": {
         parameters: {
             query?: never;
@@ -3829,6 +3881,82 @@ export interface components {
             /** Updated At */
             updated_at: string;
         };
+        /** SearchHit */
+        SearchHit: {
+            card: components["schemas"]["SearchHitCard"] | null;
+            /** Channel Id */
+            channel_id: string;
+            message: components["schemas"]["ThreadMessage"];
+        };
+        /** SearchHitCard */
+        SearchHitCard: {
+            /** Completed */
+            completed: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            track: components["schemas"]["CardTrack"];
+        };
+        /** SearchRequest */
+        SearchRequest: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Channel Ids */
+            channel_ids?: string[];
+            /** Date From */
+            date_from?: string | null;
+            /** Date To */
+            date_to?: string | null;
+            /** From User Ids */
+            from_user_ids?: string[];
+            /**
+             * Include Archived
+             * @default true
+             */
+            include_archived: boolean;
+            /** Older Than */
+            older_than?: string | null;
+            /**
+             * Only Mine
+             * @default false
+             */
+            only_mine: boolean;
+            /**
+             * Terms
+             * @default
+             */
+            terms: string;
+            /**
+             * Time Zone Offset
+             * @description Seconds east of UTC. The whole period is cut in this one offset, and Waggle sends the one of its first day. So in a period that crosses a clock change, the last day ends an hour early or late.
+             * @default 0
+             */
+            time_zone_offset: number;
+        };
+        /**
+         * SearchResponse
+         * @description What one search found, newest hit first.
+         */
+        SearchResponse: {
+            /** Channels */
+            channels: {
+                [key: string]: components["schemas"]["ChannelHeader"];
+            };
+            current_user: components["schemas"]["ThreadReactor"];
+            /** Hits */
+            hits: components["schemas"]["SearchHit"][];
+            /** Older Cursor */
+            older_cursor: string | null;
+            /** Search Unavailable */
+            search_unavailable: boolean;
+            /** Skipped Rest Of Day */
+            skipped_rest_of_day: boolean;
+        };
         /** SettingsDiffEntry */
         SettingsDiffEntry: {
             /** Current */
@@ -4414,6 +4542,10 @@ export type ScheduledPostCreate = components['schemas']['ScheduledPostCreate'];
 export type ScheduledPostList = components['schemas']['ScheduledPostList'];
 export type ScheduledPostPatch = components['schemas']['ScheduledPostPatch'];
 export type ScheduledPostRead = components['schemas']['ScheduledPostRead'];
+export type SearchHit = components['schemas']['SearchHit'];
+export type SearchHitCard = components['schemas']['SearchHitCard'];
+export type SearchRequest = components['schemas']['SearchRequest'];
+export type SearchResponse = components['schemas']['SearchResponse'];
 export type SettingsDiffEntry = components['schemas']['SettingsDiffEntry'];
 export type SettingsPatch = components['schemas']['SettingsPatch'];
 export type SettingsRead = components['schemas']['SettingsRead'];
@@ -6710,6 +6842,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ResolveMentionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    mm_search_api_mm_search_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
                 };
             };
             /** @description Validation Error */

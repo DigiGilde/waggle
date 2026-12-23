@@ -18,6 +18,7 @@ import pytest
 
 from devtools.mattermost_dev import (
     _ANCHOR_INDEX,
+    _ARCHIVED_CHANNEL,
     _CHANNELS,
     _INITIAL_MEMBERSHIPS,
     _ME,
@@ -113,7 +114,7 @@ async def test_list_my_channels_returns_the_fixed_channel_set() -> None:
 
 def test_every_channel_has_its_own_last_post_at() -> None:
     # Or recency ordering has ties nobody chose.
-    stamps = [c.last_post_at for c in _CHANNELS]
+    stamps = [c.last_post_at for c in (*_CHANNELS, _ARCHIVED_CHANNEL)]
     assert len(set(stamps)) == len(stamps)
 
 
@@ -720,9 +721,21 @@ async def test_dev_channels_mirrors_the_channel_set() -> None:
     assert dev_channels() == tuple(_CHANNELS)
 
 
-async def test_list_my_channel_memberships_covers_every_channel() -> None:
+async def test_list_my_channel_memberships_covers_every_channel_and_the_archived_one() -> None:
     memberships = await _client().list_my_channel_memberships()
-    assert {m.channel_id for m in memberships} == {c.id for c in _CHANNELS}
+    assert {m.channel_id for m in memberships} == {c.id for c in (*_CHANNELS, _ARCHIVED_CHANNEL)}
+
+
+async def test_an_archived_channel_is_only_known_by_id_or_on_request() -> None:
+    client = _client()
+    assert _ARCHIVED_CHANNEL.delete_at > 0
+    assert _ARCHIVED_CHANNEL.id not in {c.id for c in await client.list_my_channels()}
+    assert await client.list_my_channels(include_deleted=True) == [*_CHANNELS, _ARCHIVED_CHANNEL]
+
+    channel = await client.get_channel(_ARCHIVED_CHANNEL.id)
+    assert channel.display_name == _ARCHIVED_CHANNEL.display_name
+    assert channel.team_id == _TEAM.id
+    assert (await client.get_unread_posts(_ME.id, channel.id))["order"] == []
 
 
 async def test_a_muted_channel_keeps_its_unread_and_its_mentions() -> None:
@@ -981,6 +994,7 @@ async def test_the_write_endpoints_carry_the_latency_decorator_too() -> None:
         "get_collapsed_threads_setting",
         "get_user_preference",
         "get_team_order",
+        "search_posts",
     ):
         fn = getattr(DevMockMattermostClient, name)
         assert fn.__wrapped__ is not None

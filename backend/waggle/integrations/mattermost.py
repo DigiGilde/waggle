@@ -729,6 +729,44 @@ class MattermostClient:
                 return {"order": [], "posts": {}}
             return data
 
+    async def search_posts(
+        self,
+        terms: str,
+        *,
+        is_or_search: bool = False,
+        time_zone_offset: int = 0,
+        include_deleted_channels: bool = True,
+    ) -> dict[str, Any]:
+        """Search the posts of every channel the user is in, across all teams.
+
+        PostList: `{"order": [...newest first], "posts": {...}}`, at most the
+        newest 100. Mattermost has no second page here, and answers a query it
+        could not run with an empty list rather than an error.
+        """
+        # Shorter than Mattermost's own 30-second query timeout, which it
+        # reports as an empty list.
+        async with self._client(timeout=15.0) as client:
+            r = await client.post(
+                "/posts/search",
+                json={
+                    "terms": terms,
+                    "is_or_search": is_or_search,
+                    "time_zone_offset": time_zone_offset,
+                    "include_deleted_channels": include_deleted_channels,
+                },
+            )
+            if r.status_code == 401:
+                raise MattermostTokenInvalidError("unauthorized")
+            if r.status_code >= 400:
+                raise MattermostError(
+                    f"post search failed: HTTP {r.status_code}", status_code=r.status_code
+                )
+            try:
+                data = r.json()
+            except ValueError:
+                data = None
+            return data if isinstance(data, dict) else {"order": [], "posts": {}}
+
     async def get_users_by_ids(self, user_ids: list[str]) -> dict[str, dict[str, Any]]:
         """Bulk-fetch user info for `user_ids` via POST /users/ids.
 
@@ -883,7 +921,11 @@ class MattermostClient:
         return team
 
     async def get_channels_with_team_names(
-        self, channel_ids: list[str], ttl: float = 3600.0
+        self,
+        channel_ids: list[str],
+        ttl: float = 3600.0,
+        *,
+        max_single_fetches: int | None = None,
     ) -> dict[str, tuple[MMChannel, str]]:
         """Labels for many channels at once: channel id -> (channel, team display name).
 
@@ -897,17 +939,25 @@ class MattermostClient:
         user has left is absent and falls back to a per-channel fetch. That
         fallback is concurrent, and a channel that stays unresolvable (403/404)
         is left out of the result rather than failing the whole request: the
-        caller renders it without a label.
+        caller renders it without a label. `max_single_fetches` caps that
+        fallback, for channels and for teams each. What is over the cap stays
+        unresolved.
         """
         wanted = {cid for cid in channel_ids if cid}
         if not wanted:
             return {}
-        channels = await self._resolve_channels(wanted, ttl)
+        channels = await self._resolve_channels(wanted, ttl, max_single_fetches)
         team_ids = {c.team_id for c in channels.values() if c.team_id}
-        names = await self._resolve_team_display_names(team_ids, ttl) if team_ids else {}
+        names = (
+            await self._resolve_team_display_names(team_ids, ttl, max_single_fetches)
+            if team_ids
+            else {}
+        )
         return {cid: (ch, names.get(ch.team_id, "")) for cid, ch in channels.items()}
 
-    async def _resolve_channels(self, wanted: set[str], ttl: float) -> dict[str, MMChannel]:
+    async def _resolve_channels(
+        self, wanted: set[str], ttl: float, max_single_fetches: int | None
+    ) -> dict[str, MMChannel]:
         now = time()
         out: dict[str, MMChannel] = {}
         todo: set[str] = set()
@@ -936,7 +986,7 @@ class MattermostClient:
                 todo.discard(channel.id)
 
         if todo:
-            rest = sorted(todo)
+            rest = sorted(todo)[:max_single_fetches]
             fetched = await asyncio.gather(
                 *(self.get_channel(cid, ttl=ttl) for cid in rest), return_exceptions=True
             )
@@ -947,7 +997,9 @@ class MattermostClient:
                     raise result
         return out
 
-    async def _resolve_team_display_names(self, team_ids: set[str], ttl: float) -> dict[str, str]:
+    async def _resolve_team_display_names(
+        self, team_ids: set[str], ttl: float, max_single_fetches: int | None
+    ) -> dict[str, str]:
         now = time()
         out: dict[str, str] = {}
         todo: set[str] = set()
@@ -967,7 +1019,7 @@ class MattermostClient:
                 todo.discard(team.id)
 
         if todo:
-            rest = sorted(todo)
+            rest = sorted(todo)[:max_single_fetches]
             fetched = await asyncio.gather(
                 *(self.get_team_display_name(tid, ttl=ttl) for tid in rest),
                 return_exceptions=True,
@@ -1392,12 +1444,14 @@ class MattermostClient:
                 )
         return out
 
-    async def list_my_channels(self) -> list[MMChannelBrief]:
+    async def list_my_channels(self, include_deleted: bool = False) -> list[MMChannelBrief]:
         """Every channel the current user is a member of, across teams
         (GET /users/me/channels, MM >= 6.1). Includes D/G channels; the caller
-        filters. team_id is empty for D/G. Returns lean briefs, never raw dicts."""
+        filters. team_id is empty for D/G. Archived channels only come along
+        with `include_deleted`. Returns lean briefs, never raw dicts."""
+        params = {"include_deleted": "true"} if include_deleted else None
         async with self._client() as client:
-            r = await client.get("/users/me/channels")
+            r = await client.get("/users/me/channels", params=params)
             if r.status_code == 401:
                 raise MattermostTokenInvalidError("unauthorized")
             if r.status_code >= 400:
