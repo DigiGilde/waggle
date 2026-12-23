@@ -11,6 +11,7 @@ const FILTERS: AccountFilters = {
   date_from: '2026-07-01',
   date_to: null,
   include_archived: false,
+  exact_words: true,
 };
 
 describe('searchAccount', () => {

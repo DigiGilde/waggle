@@ -23,6 +23,7 @@ const at = (minute: number) =>
 function hit(id: string, minute: number): SearchHit {
   return {
     channel_id: 'c1',
+    exact: true,
     card: null,
     message: {
       post_id: id,
@@ -42,6 +43,10 @@ function hit(id: string, minute: number): SearchHit {
   };
 }
 
+function form(id: string, minute: number): SearchHit {
+  return { ...hit(id, minute), exact: false };
+}
+
 function page(hits: SearchHit[], more: Partial<SearchResponse> = {}): SearchResponse {
   return {
     hits,
@@ -49,6 +54,7 @@ function page(hits: SearchHit[], more: Partial<SearchResponse> = {}): SearchResp
     older_cursor: null,
     search_unavailable: false,
     skipped_rest_of_day: false,
+    also_found: [],
     current_user: { user_id: 'me', username: 'ik', display_name: 'Ik', mine: true, avatar_version: 0 },
     ...more,
   };
@@ -116,6 +122,18 @@ describe('search', () => {
     session.filters.value = { ...EMPTY_FILTERS, includeArchived: false };
     await session.search([A]);
     expect(ask).not.toHaveBeenCalled();
+  });
+
+  it('asks for the words as typed only when that is chosen, and never without a word', async () => {
+    serve({ a: [page([]), page([])] });
+    session.terms.value = 'x';
+    await session.search([A]);
+    session.filters.value = { ...EMPTY_FILTERS, exactWords: true };
+    await session.search([A]);
+    expect(ask.mock.calls.map(([, query]) => query.filters.exact_words)).toEqual([false, true]);
+    session.terms.value = ' ';
+    await session.search([A]);
+    expect(ask).toHaveBeenCalledTimes(2);
   });
 
   it('searches on filters alone', async () => {
@@ -323,6 +341,212 @@ describe('loadOlder', () => {
   it('does nothing without a search', async () => {
     await session.loadOlder();
     expect(ask).not.toHaveBeenCalled();
+  });
+});
+
+describe('also found on', () => {
+  const forms = (from: string, n: number) => Array.from({ length: n }, (_, i) => `${from}${i}`);
+
+  it('joins the forms of all servers and pages, each once, in the order they came in', async () => {
+    serve({
+      a: [
+        page([form('a9', 9)], { older_cursor: at(9), also_found: ['afspraken', 'notarissen'] }),
+        page([form('a5', 5)], { also_found: ['afspraken', 'afgesproken'] }),
+      ],
+      b: [page([form('b10', 10)], { also_found: ['notarissen', 'reünies'] })],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    expect(session.alsoFound.value).toEqual(['afspraken', 'notarissen', 'reünies']);
+    await session.loadOlder();
+    expect(session.alsoFound.value).toEqual(['afspraken', 'notarissen', 'reünies', 'afgesproken']);
+  });
+
+  it('stops at eight, and an older page takes none of them away', async () => {
+    serve({
+      a: [
+        page([form('a9', 9)], { older_cursor: at(9), also_found: forms('a', 4) }),
+        page([], { also_found: forms('later', 8) }),
+      ],
+      b: [page([form('b10', 10)], { also_found: forms('b', 3) })],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    await session.loadOlder();
+    expect(session.alsoFound.value).toEqual([...forms('a', 4), ...forms('b', 3), 'later0']);
+  });
+
+  it('forgets them with a new search, and with the server they came from', async () => {
+    serve({
+      // The other order: only a list that starts empty gives a, b.
+      a: [page([form('a0', 0)], { also_found: ['b', 'a'] }), page([form('a1', 1)], { also_found: ['a'] })],
+      b: [page([]), page([form('b2', 2)], { also_found: ['b'] })],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    await session.search([A, B]);
+    expect(session.alsoFound.value).toEqual(['a', 'b']);
+    session.reconcile(['b']);
+    expect(session.alsoFound.value).toEqual(['b']);
+    session.clear();
+    expect(session.alsoFound.value).toEqual([]);
+  });
+
+  it('puts the forms of a server shown later behind the ones already there', async () => {
+    serve({
+      a: [page([form('a20', 20)], { also_found: forms('a', 5) })],
+      b: [page([form('b50', 50)], { older_cursor: at(50), also_found: forms('b', 5) }), page([])],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    expect(shown()).toEqual(['b50']);
+    expect(session.alsoFound.value).toEqual(forms('b', 5));
+    await session.loadOlder();
+    expect(shown()).toEqual(['b50', 'a20']);
+    expect(session.alsoFound.value).toEqual([...forms('b', 5), ...forms('a', 3)]);
+  });
+
+  it('puts a form that left the line behind the ones shown when it comes back', async () => {
+    serve({
+      a: [page([form('a20', 20)], { also_found: forms('a', 5) })],
+      b: [
+        new Error('down'),
+        page([form('b50', 50)], { older_cursor: at(50), also_found: forms('b', 5) }),
+        page([]),
+      ],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    expect(session.alsoFound.value).toEqual(forms('a', 5));
+    await session.retry('b');
+    expect(shown()).toEqual(['b50']);
+    expect(session.alsoFound.value).toEqual(forms('b', 5));
+    await session.loadOlder();
+    expect(shown()).toEqual(['b50', 'a20']);
+    expect(session.alsoFound.value).toEqual([...forms('b', 5), ...forms('a', 3)]);
+  });
+
+  it('keeps the shown forms in place when one of an unlinked server comes back', async () => {
+    serve({
+      a: [page([form('a60', 60)], { also_found: ['x'] })],
+      b: [
+        page([form('b50', 50)], { older_cursor: at(50), also_found: forms('b', 8) }),
+        page([form('b40', 40)], { also_found: ['x'] }),
+      ],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    expect(session.alsoFound.value).toEqual(['x', ...forms('b', 7)]);
+    session.reconcile(['b']);
+    expect(session.alsoFound.value).toEqual(forms('b', 8));
+    await session.loadOlder();
+    expect(shown()).toEqual(['b50', 'b40']);
+    expect(session.alsoFound.value).toEqual(forms('b', 8));
+  });
+
+  it('names the forms once the last server is in, also when that one fails or is unlinked', async () => {
+    const slow = deferred();
+    serve({
+      a: [page([form('a1', 1)], { also_found: ['a'] }), page([form('a1', 1)], { also_found: ['a'] })],
+      b: [new Error('down'), slow.promise],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    expect(session.alsoFound.value).toEqual(['a']);
+
+    const again = session.search([A, B]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(session.alsoFound.value).toEqual([]);
+    session.reconcile(['a']);
+    expect(session.alsoFound.value).toEqual(['a']);
+    slow.resolve(page([]));
+    await again;
+  });
+
+  it('names no form until a hit it brought is shown', async () => {
+    serve({
+      a: [
+        page([hit('a55', 55), form('a50', 50)], { older_cursor: at(50), also_found: ['afspraken'] }),
+        page([]),
+      ],
+      b: [page([form('b20', 20)], { also_found: ['notarissen'] })],
+      c: [page([hit('c60', 60)], { also_found: ['reünies'] })],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B, { id: 'c', label: 'C' }]);
+    expect(shown()).toEqual(['c60', 'a55', 'a50']);
+    expect(session.alsoFound.value).toEqual(['afspraken']);
+    await session.loadOlder();
+    expect(shown()).toEqual(['c60', 'a55', 'a50', 'b20']);
+    expect(session.alsoFound.value).toEqual(['afspraken', 'notarissen']);
+  });
+});
+
+describe('best first', () => {
+  const form = (id: string, minute: number) => ({ ...hit(id, minute), exact: false });
+
+  it('reorders what is held and asks nothing', async () => {
+    serve({ a: [page([form('a9', 9), hit('a1', 1)])], b: [page([form('b5', 5), hit('b3', 3)])] });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    expect(shown()).toEqual(['a9', 'b5', 'b3', 'a1']);
+    session.bestFirst.value = true;
+    expect(shown()).toEqual(['b3', 'a1', 'a9', 'b5']);
+    session.bestFirst.value = false;
+    expect(shown()).toEqual(['a9', 'b5', 'b3', 'a1']);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts the hits of an older page in their own part', async () => {
+    serve({
+      a: [page([form('a9', 9), hit('a8', 8)], { older_cursor: at(8) }), page([hit('a7', 7), form('a6', 6)])],
+    });
+    session.terms.value = 'x';
+    await session.search([A]);
+    session.bestFirst.value = true;
+    await session.loadOlder();
+    expect(shown()).toEqual(['a8', 'a7', 'a9', 'a6']);
+  });
+
+  it('has something to choose only with hits of both kinds in the list', async () => {
+    serve({
+      a: [
+        page([hit('a1', 1)]),
+        page([form('a1', 1)]),
+        page([hit('a9', 9), form('held', 2)], { older_cursor: null }),
+        page([hit('a9', 9), form('a2', 2)]),
+      ],
+      b: [page([], { older_cursor: at(5) })],
+    });
+    session.terms.value = 'x';
+    expect(session.hasBothKinds.value).toBe(false);
+    await session.search([A]);
+    expect(session.hasBothKinds.value).toBe(false);
+    await session.search([A]);
+    expect(session.hasBothKinds.value).toBe(false);
+    // The other kind is held back below the cutoff of B.
+    await session.search([A, B]);
+    expect(session.heldBack.value).toBe(1);
+    expect(session.hasBothKinds.value).toBe(false);
+    await session.search([A]);
+    expect(session.hasBothKinds.value).toBe(true);
+  });
+
+  it('is off after a new search and after a reset, and stays on over a retry', async () => {
+    serve({
+      a: [page([hit('a1', 1)]), page([hit('a1', 1)])],
+      b: [new ApiError(502, null, 'x'), page([]), page([])],
+    });
+    session.terms.value = 'x';
+    await session.search([A, B]);
+    session.bestFirst.value = true;
+    await session.retry('b');
+    expect(session.bestFirst.value).toBe(true);
+    await session.search([A, B]);
+    expect(session.bestFirst.value).toBe(false);
+    session.bestFirst.value = true;
+    resetSearchSession();
+    expect(session.bestFirst.value).toBe(false);
   });
 });
 

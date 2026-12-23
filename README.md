@@ -40,9 +40,10 @@ A personal command centre for saved Mattermost messages.
   files as chips), author avatar, thread context, notes.
 - **Search** ("Zoeken") through every channel and conversation you are in, on
   all connected servers, with filters on person, channel and period. The
-  Mattermost server does the searching, and Waggle stores no messages for it. The
-  same field finds your notes, concepts and posts that were not sent, in a group
-  "In Waggle".
+  Mattermost server does the searching, and Waggle stores no messages for it. A
+  word also finds its other Dutch forms ("vergadering" finds "vergaderingen")
+  unless you switch on "Zoek precies wat ik typ". The same field finds your
+  notes, concepts and posts that were not sent, in a group "In Waggle".
 - Bubble-up: defer a card to a moment in the future.
 - Blocked flag: mark that you are waiting on someone else.
 - A card stays in "Nieuw", also after you opened it, until you choose what to do

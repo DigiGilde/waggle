@@ -5,5 +5,4 @@ gesprekken waar je lid van bent, op al je servers tegelijk. Gearchiveerde kanale
 horen daar ook bij. Met "Filters" beperk je het tot een persoon, een kanaal of
 een periode. Typ je de naam van een kanaal of een persoon, dan open je dat
 gesprek meteen. Met "Toon in kanaal" lees je een gevonden bericht tussen de
-berichten eromheen. Mattermost zoekt op hele woorden: "notaris" vindt
-"notarissen" niet, "notar*" wel. Waggle bewaart niet wat je zoekt of vindt.
+berichten eromheen. Waggle bewaart niet wat je zoekt of vindt.

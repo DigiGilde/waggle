@@ -84,6 +84,7 @@ const at = (minute: number) =>
 function hit(id: string, minute: number, channelId = 'c1'): ApiSearchHit {
   return {
     channel_id: channelId,
+    exact: true,
     card: null,
     message: {
       post_id: id,
@@ -120,6 +121,7 @@ function page(hits: ApiSearchHit[], more: Partial<SearchResponse> = {}): SearchR
     older_cursor: null,
     search_unavailable: false,
     skipped_rest_of_day: false,
+    also_found: [],
     current_user: { user_id: 'me', username: 'ik', display_name: 'Ik', mine: true, avatar_version: 0 },
     ...more,
   };
@@ -279,7 +281,7 @@ describe('Zoeken: the page before a search', () => {
     const hint = wrapper.get('[data-testid="search-hint"]').text();
     expect(hint).toContain('alle kanalen en gesprekken waar je lid van bent');
     expect(hint).toMatch(
-      /waar je lid van bent\. Je notities, concepten en niet verzonden berichten in Waggle doen ook mee\.\s+Mattermost zoekt/,
+      /waar je lid van bent\. Je notities, concepten en niet verzonden berichten in Waggle doen ook mee\.\s+In Mattermost-berichten vind je ook andere vormen/,
     );
     expect(hint).toContain('"exacte zin"');
     expect(hint).toContain('-woord');
@@ -293,10 +295,19 @@ describe('Zoeken: the page before a search', () => {
     wrapper = mountPage();
 
     const hint = wrapper.get('[data-testid="search-hint"]').text();
-    expect(hint).toMatch(/^Je zoekt binnen de filters hierboven\. Mattermost zoekt op hele\s+woorden\./);
+    expect(hint).toMatch(/^Je zoekt binnen de filters hierboven\.\s+In Mattermost-berichten vind je ook andere vormen/);
     expect(hint).not.toContain('alle kanalen en gesprekken');
     expect(hint).not.toContain('Je notities');
     expect(hint).toContain('begin*');
+  });
+
+  it('promises no other word forms with "Zoek precies wat ik typ" on', () => {
+    session.filters.value = { ...EMPTY_FILTERS, exactWords: true };
+    wrapper = mountPage();
+
+    const hint = wrapper.get('[data-testid="search-hint"]').text();
+    expect(hint).toContain('Mattermost zoekt op hele woorden.');
+    expect(hint).not.toContain('andere vormen');
   });
 
   it('leaves the page to the status banner when no Mattermost account is connected', () => {
@@ -1539,7 +1550,7 @@ describe('Zoeken: what a search can come back with', () => {
     expect(empty.element.tagName).toBe('NLDD-INLINE-DIALOG');
     expect(empty.attributes('text')).toBe('Geen berichten gevonden');
     expect(empty.attributes('supporting-text')).toBe(
-      'Mattermost zoekt op hele woorden: "notaris" vindt "notarissen" niet. Met notar* vind je elk woord dat zo begint.',
+      'Mattermost zoekt op hele woorden. Met notar* vind je elk woord dat zo begint.',
     );
     expect(count(wrapper)).toBe('Geen treffers');
     expect(wrapper.find('[data-testid="search-end"]').exists()).toBe(false);
@@ -1812,6 +1823,130 @@ describe('Zoeken: what a search can come back with', () => {
       await flushPromises();
       expect(wrapper.find('[data-testid="search-older-failed"]').exists()).toBe(false);
       expect(shown(wrapper)).toEqual(['a3', 'a1']);
+    });
+  });
+
+  describe('other word forms', () => {
+    const form = (id: string, minute: number) => ({ ...hit(id, minute), exact: false });
+    const forms = (w: Page) => w.find('[data-testid="search-also-found"]');
+    const best = (w: Page) => w.find('nldd-switch-field[label="Beste eerst"]');
+    // On the switch itself: it carries the listener.
+    async function setBest(w: Page, checked: boolean) {
+      best(w).element.dispatchEvent(new CustomEvent('change', { detail: { checked } }));
+      await nextTick();
+    }
+
+    it('names the forms the hits were found on, outside the live region', async () => {
+      serve({
+        a: [page([form('a1', 10)], { also_found: ['afspraken', 'notarissen'] })],
+        b: [page([form('b2', 20)], { also_found: ['notarissen', 'reünies'] })],
+      });
+      wrapper = mountPage();
+      await submit(wrapper, 'afspraak');
+
+      expect(forms(wrapper).text()).toBe('Ook gevonden op: afspraken, notarissen, reünies.');
+      expect(forms(wrapper).element.closest('[role="status"]')).toBeNull();
+      expect(count(wrapper)).toBe('2 treffers');
+    });
+
+    it('says nothing of forms when there are none, or while a server is still busy', async () => {
+      const slow = deferred();
+      serve({
+        a: [page([hit('a1', 10)]), page([form('a1', 10)], { also_found: ['afspraken'] })],
+        b: [page([]), slow.promise],
+      });
+      wrapper = mountPage();
+      await submit(wrapper, 'afspraak');
+      expect(forms(wrapper).exists()).toBe(false);
+      await submit(wrapper, 'afspraken');
+      expect(forms(wrapper).exists()).toBe(false);
+      slow.resolve(page([]));
+      await flushPromises();
+      expect(forms(wrapper).exists()).toBe(true);
+    });
+
+    it('says nothing of forms while every hit they brought is held back', async () => {
+      serve({
+        a: [page([], { older_cursor: at(50) })],
+        b: [page([form('b2', 20)], { also_found: ['notarissen'] })],
+      });
+      wrapper = mountPage();
+      await submit(wrapper, 'notaris');
+
+      expect(shown(wrapper)).toEqual([]);
+      expect(wrapper.find('[data-testid="search-none-yet"]').exists()).toBe(true);
+      expect(forms(wrapper).exists()).toBe(false);
+    });
+
+    it('offers "Beste eerst" only with hits of both kinds', async () => {
+      serve({ a: [page([hit('a1', 10)]), page([form('a1', 10)]), page([hit('a1', 10)])], b: [page([]), page([]), page([form('b2', 20)])] });
+      wrapper = mountPage();
+      await submit(wrapper, 'x');
+      expect(best(wrapper).exists()).toBe(false);
+      await submit(wrapper, 'y');
+      expect(best(wrapper).exists()).toBe(false);
+      await submit(wrapper, 'z');
+      expect(best(wrapper).exists()).toBe(true);
+      expect(best(wrapper).attributes('checked')).toBeUndefined();
+    });
+
+    it('puts the hits with the typed words first, asks nothing, and changes only the order', async () => {
+      serve({
+        a: [page([form('a3', 30), hit('a1', 10)]), page([form('a3', 30), hit('a1', 10)])],
+        b: [page([hit('b2', 20)]), page([hit('b2', 20)])],
+      });
+      wrapper = mountPage();
+      await submit(wrapper, 'x');
+      const before = count(wrapper);
+
+      await setBest(wrapper, true);
+      expect(best(wrapper).attributes('checked')).toBe('true');
+      expect(shown(wrapper)).toEqual(['b2', 'a1', 'a3']);
+      expect(count(wrapper)).toBe(before);
+      expect(ask).toHaveBeenCalledTimes(2);
+      await setBest(wrapper, false);
+      expect(shown(wrapper)).toEqual(['a3', 'b2', 'a1']);
+
+      await setBest(wrapper, true);
+      await submit(wrapper, 'y');
+      expect(best(wrapper).attributes('checked')).toBeUndefined();
+      expect(shown(wrapper)).toEqual(['a3', 'b2', 'a1']);
+    });
+
+    it.each([
+      ['in the first part', [hit('a2', 20), form('a1', 10)], ['a3', 'a2', 'a4', 'a1'], 'a2'],
+      ['in the second part', [form('a2', 20), form('a1', 10)], ['a3', 'a4', 'a2', 'a1'], 'a2'],
+    ])('with "Beste eerst" on, moves focus to the first hit an older page brought: %s', async (_where, older, order, focused) => {
+      serve({
+        a: [page([form('a4', 40), hit('a3', 30)], { older_cursor: at(25) }), page(older)],
+        b: [page([])],
+      });
+      wrapper = mountPage();
+      await submit(wrapper, 'x');
+      await setBest(wrapper, true);
+
+      const button = wrapper.get('[data-testid="search-older"]');
+      (button.element as HTMLElement).focus();
+      await button.trigger('click');
+      await flushPromises();
+
+      expect(shown(wrapper)).toEqual(order);
+      expect(document.activeElement?.getAttribute('data-post')).toBe(focused);
+      expect(count(wrapper)).toBe('4 treffers');
+    });
+
+    it('shows "Precies wat ik typ" as a filter, and searches again without it', async () => {
+      serve({ a: [page([]), page([])], b: [page([]), page([])] });
+      wrapper = mountPage();
+      await emitOnField(wrapper, 'input', 'afspraak');
+      sheet(wrapper).vm.$emit('update:filters', { ...EMPTY_FILTERS, exactWords: true });
+      await flushPromises();
+      expect(tokenTexts(wrapper)).toEqual(['Precies wat ik typ']);
+
+      wrapper.get('nldd-token').element.dispatchEvent(new CustomEvent('dismiss'));
+      await flushPromises();
+      expect(wrapper.find('nldd-token').exists()).toBe(false);
+      expect(ask.mock.calls.map(([, query]) => query.filters.exact_words)).toEqual([true, true, false, false]);
     });
   });
 

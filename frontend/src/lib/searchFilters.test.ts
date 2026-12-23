@@ -29,12 +29,17 @@ const FULL: SearchFilters = {
   dateFrom: '2025-01-06',
   dateTo: '2025-02-20',
   includeArchived: false,
+  exactWords: true,
 };
 
 describe('isNarrowed', () => {
   it('is false for the empty filters, archived channels included or not', () => {
     expect(isNarrowed(EMPTY_FILTERS)).toBe(false);
     expect(isNarrowed({ ...EMPTY_FILTERS, includeArchived: false })).toBe(false);
+  });
+
+  it('is false for only the words as typed: that says how to search, not what for', () => {
+    expect(isNarrowed({ ...EMPTY_FILTERS, exactWords: true })).toBe(false);
   });
 
   it.each<Partial<SearchFilters>>([
@@ -128,6 +133,7 @@ describe('sameFilters', () => {
     { dateFrom: null },
     { dateTo: '2025-02-21' },
     { includeArchived: true },
+    { exactWords: false },
   ])('does not hold with %o', (part) => {
     expect(sameFilters(FULL, { ...FULL, ...part })).toBe(false);
   });
@@ -146,6 +152,7 @@ describe('filterTokens', () => {
       { key: 'channel:a1:c1', label: 'In Ops algemeen' },
       { key: 'period', label: `${day('2025-01-06')} tot en met ${day('2025-02-20')}` },
       { key: 'archived', label: 'Zonder gearchiveerde kanalen' },
+      { key: 'exact', label: 'Precies wat ik typ' },
     ]);
   });
 
@@ -215,6 +222,7 @@ describe('accountFilters', () => {
       date_from: '2025-01-06',
       date_to: '2025-02-20',
       include_archived: false,
+      exact_words: true,
     });
   });
 
@@ -234,6 +242,7 @@ describe('accountFilters', () => {
       date_from: '2025-01-06',
       date_to: null,
       include_archived: true,
+      exact_words: false,
     });
   });
 });

@@ -47,6 +47,11 @@ route.
 - Every search depends on the Mattermost server being up and on a valid token,
   and that server sees what is searched for.
 - Several servers mean one search per server, merged in the browser.
+- Word forms came later, on the same route and still without an index: Waggle
+  makes the other Dutch forms of a typed word by rule and asks Mattermost for
+  any of them. Mattermost cannot combine "any form of this word" with "and any
+  form of that one", so a search of several words costs up to four queries and
+  Waggle checks the hits itself, in memory.
 
 ## Revisit when
 

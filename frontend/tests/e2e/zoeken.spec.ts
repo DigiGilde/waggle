@@ -91,6 +91,7 @@ function answer(more: Partial<SearchResponse> = {}): SearchResponse {
     older_cursor: null,
     search_unavailable: false,
     skipped_rest_of_day: false,
+    also_found: [],
     current_user: currentUser,
     ...more,
   };
@@ -101,12 +102,13 @@ const ANSWERS: Record<string, SearchResponse> = {
     hits: [{
       channel_id: 'ch-1',
       message: fromRijk,
+      exact: true,
       card: { id: '6f1b1c1e-0000-4000-8000-000000000001', track: 'todo', completed: false },
     }],
     channels: { 'ch-1': algemeen },
   }),
   a2: answer({
-    hits: [{ channel_id: 'ch-9', message: fromGemeente, card: null }],
+    hits: [{ channel_id: 'ch-9', message: fromGemeente, exact: true, card: null }],
     channels: { 'ch-9': bestuur },
   }),
 };
@@ -741,6 +743,109 @@ test('a filter from the sheet goes in the request body, and its token takes it o
   await expect.poll(() => bodies.length).toBe(6);
   expect(bodies.slice(4).every((b) => b.terms === WORD && b.only_mine === false)).toBe(true);
   await expect(page.getByRole('button', { name: 'Filters', exact: true })).toBeVisible();
+});
+
+test.describe('other word forms', () => {
+  const TYPED = 'vergadering';
+  const typedPost = message(mid('getypt'), 10, { message: 'De vergadering is verplaatst naar zaal 3.' });
+  const formPost = message(mid('vorm'), 5, {
+    message: 'We plannen twee extra vergaderingen met de leverancier.',
+  });
+
+  /** One server holds the word as typed, the other a newer message with only a form of it. */
+  async function stubForms(page: Page): Promise<SearchRequest[]> {
+    await stubMattermost(page);
+    const bodies: SearchRequest[] = [];
+    // Registered later, so it wins from the stub above.
+    await page.route('**/api/mm/search', (route) => {
+      const body = route.request().postDataJSON() as SearchRequest;
+      bodies.push(body);
+      if (body.account_id === 'a1') {
+        return route.fulfill({
+          json: answer({
+            hits: [{ channel_id: 'ch-1', message: typedPost, exact: true, card: null }],
+            channels: { 'ch-1': algemeen },
+          }),
+        });
+      }
+      return route.fulfill({
+        json: body.exact_words
+          ? answer()
+          : answer({
+              hits: [{ channel_id: 'ch-9', message: formPost, exact: false, card: null }],
+              channels: { 'ch-9': bestuur },
+              also_found: ['vergaderingen'],
+            }),
+      });
+    });
+    return bodies;
+  }
+
+  function order(page: Page): Promise<(string | null)[]> {
+    return hits(page).locator('li[data-post-id]').evaluateAll(
+      (items) => items.map((li) => li.getAttribute('data-post-id')),
+    );
+  }
+
+  test('a search names the other forms it found, and "Zoek precies wat ik typ" leaves them out', async ({ page }) => {
+    const bodies = await stubForms(page);
+    await login(page);
+    await page.goto('/zoeken');
+    await search(page, TYPED);
+
+    await expect(hits(page)).toHaveCount(2);
+    await expect(hit(page, typedPost.post_id)).toContainText('De vergadering is verplaatst');
+    await expect(hit(page, formPost.post_id)).toContainText('twee extra vergaderingen');
+    await expect(page.getByTestId('search-also-found')).toHaveText('Ook gevonden op: vergaderingen.');
+    expect(bodies.map((b) => b.exact_words)).toEqual([false, false]);
+
+    await page.getByTestId('search-filters-open').click();
+    const sheet = page.locator('nldd-sheet');
+    const exact = sheet.getByRole('switch', { name: 'Zoek precies wat ik typ' });
+    // NLDD holds the help text twice: once to read, once hidden for the switch.
+    await expect(sheet.getByRole('paragraph').filter({ hasText: 'Zonder andere woordvormen' })).toBeVisible();
+    // Tied by element, not by id, which toHaveAccessibleDescription does not read.
+    await expect
+      .poll(() => exact.evaluate((el) => (el.ariaDescribedByElements ?? []).map((d) => d.textContent).join(' ')))
+      .toBe('Zonder andere woordvormen, zoals meervoud en vervoegingen.');
+    // The label, not the switch: the field's own click handler toggles it.
+    await sheet.getByText('Zoek precies wat ik typ', { exact: true }).click();
+    await expect(exact).toBeChecked();
+    await sheet.getByRole('button', { name: 'Toepassen' }).click();
+
+    await expect(hits(page)).toHaveCount(1);
+    await expect(hit(page, typedPost.post_id)).toBeVisible();
+    await expect(page.getByTestId('search-also-found')).toHaveCount(0);
+    await expect(page.getByRole('switch', { name: 'Beste eerst' })).toHaveCount(0);
+    await expect(page.locator('nldd-token').getByText('Precies wat ik typ', { exact: true })).toBeVisible();
+    expect(bodies.slice(2).map((b) => [b.terms, b.exact_words])).toEqual([
+      [TYPED, true],
+      [TYPED, true],
+    ]);
+  });
+
+  test('"Beste eerst" puts the message with the typed word first, without asking again', async ({ page }) => {
+    const bodies = await stubForms(page);
+    await login(page);
+    await page.goto('/zoeken');
+    await search(page, TYPED);
+    await expect(hits(page)).toHaveCount(2);
+    expect(await order(page)).toEqual([formPost.post_id, typedPost.post_id]);
+
+    const best = page.getByRole('switch', { name: 'Beste eerst' });
+    await expect(best).not.toBeChecked();
+    await page.getByText('Beste eerst', { exact: true }).click();
+    await expect(best).toBeChecked();
+    await expect.poll(() => order(page)).toEqual([typedPost.post_id, formPost.post_id]);
+    await expect(page.getByTestId('search-count')).toHaveText('2 treffers');
+    expect(bodies).toHaveLength(2);
+
+    // Another word: Enter asks nothing again for what is on screen.
+    await search(page, 'vergaderen');
+    await expect.poll(() => bodies.length).toBe(4);
+    await expect.poll(() => order(page)).toEqual([formPost.post_id, typedPost.post_id]);
+    await expect(best).not.toBeChecked();
+  });
 });
 
 test('the search words travel in a request body only: no address and no storage holds them', async ({ page }) => {

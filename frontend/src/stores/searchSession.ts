@@ -15,8 +15,16 @@ import {
   type SearchFilterChannel,
   type SearchFilters,
 } from '../lib/searchFilters';
-import { appendOlder, mergeHits, olderTargets, type AccountHits } from '../lib/searchMerge';
+import {
+  appendOlder,
+  mergeHits,
+  olderTargets,
+  wordsFirst,
+  type AccountHits,
+} from '../lib/searchMerge';
 import type { SearchHit, SearchResponse } from '../types/api';
+
+const MAX_ALSO_FOUND = 8;
 
 export interface SearchAccount {
   id: string;
@@ -63,6 +71,12 @@ const filters = ref<SearchFilters>(copyFilters(EMPTY_FILTERS));
 const submitted = shallowRef<SubmittedSearch | null>(null);
 const accounts = shallowRef<AccountSearch[]>([]);
 const skippedAccounts = shallowRef<SearchAccount[]>([]);
+/** The forms of the servers with a shown hit a form brought, in the order they
+ *  were shown: a later page must not push one over the maximum, so one that
+ *  left the line comes back at the end. */
+const seenForms = shallowRef<string[]>([]);
+/** The hits with the words as typed first, for this search only. */
+const bestFirst = ref(false);
 
 /** Counts searches: an answer that carries an older number is dropped. */
 let run = 0;
@@ -74,6 +88,7 @@ function blank({ id, label }: SearchAccount): AccountSearch {
     hits: [],
     channels: {},
     olderCursor: null,
+    alsoFound: [],
     status: 'loading',
     error: null,
     currentUser: null,
@@ -102,6 +117,16 @@ function ask(accountId: string, query: SubmittedSearch, olderThan?: string) {
   );
 }
 
+/** Waits for the last first page: until then a shown hit can still end up
+ *  held back. */
+function noteShownForms(): void {
+  if (accounts.value.some((a) => a.status === 'loading')) return;
+  const forms = accounts.value
+    .filter((a) => formAccounts.value.has(a.accountId))
+    .flatMap((a) => a.alsoFound);
+  seenForms.value = [...new Set([...seenForms.value.filter((f) => forms.includes(f)), ...forms])];
+}
+
 async function loadFirst(accountId: string, query: SubmittedSearch): Promise<void> {
   const mine = run;
   try {
@@ -114,6 +139,7 @@ async function loadFirst(accountId: string, query: SubmittedSearch): Promise<voi
       hits: page.hits,
       channels: page.channels,
       olderCursor: page.older_cursor,
+      alsoFound: page.also_found,
       currentUser: page.current_user,
       searchUnavailable: page.search_unavailable,
       skippedRestOfDay: page.skipped_rest_of_day,
@@ -122,6 +148,7 @@ async function loadFirst(accountId: string, query: SubmittedSearch): Promise<voi
     if (mine !== run) return;
     update(accountId, (held) => ({ ...held, status: 'failed', error: asError(e) }));
   }
+  noteShownForms();
 }
 
 async function loadOlderOf(held: AccountSearch, query: SubmittedSearch): Promise<void> {
@@ -137,6 +164,7 @@ async function loadOlderOf(held: AccountSearch, query: SubmittedSearch): Promise
       skippedRestOfDay: a.skippedRestOfDay || page.skipped_rest_of_day,
       olderLoading: false,
     }));
+    noteShownForms();
   } catch (e) {
     if (mine !== run) return;
     update(accountId, (a) => ({ ...a, olderLoading: false, olderError: asError(e) }));
@@ -149,6 +177,8 @@ function clear(): void {
   submitted.value = null;
   accounts.value = [];
   skippedAccounts.value = [];
+  seenForms.value = [];
+  bestFirst.value = false;
 }
 
 /** Resolves once every account has answered or failed. It never rejects. */
@@ -198,6 +228,23 @@ async function loadOlder(): Promise<void> {
 // An account that is still loading or failed has no hits and no cursor, so it
 // takes no part in the merge.
 const merged = computed(() => mergeHits(accounts.value));
+const hits = computed(() =>
+  bestFirst.value ? wordsFirst(merged.value.hits) : merged.value.hits,
+);
+
+// The servers with a shown hit a form brought: one that is held back does not count.
+const formAccounts = computed(
+  () => new Set(merged.value.hits.filter((hit) => !hit.exact).map((hit) => hit.accountId)),
+);
+
+// Asked per account, so the forms of a server that was unlinked go with it.
+const alsoFound = computed(() =>
+  seenForms.value
+    .filter((form) =>
+      accounts.value.some((a) => formAccounts.value.has(a.accountId) && a.alsoFound.includes(form)),
+    )
+    .slice(0, MAX_ALSO_FOUND),
+);
 
 function failures(errorOf: (a: AccountSearch) => Error | null): AccountFailure[] {
   return accounts.value.flatMap((a) => {
@@ -238,7 +285,10 @@ function reconcile(linkedIds: readonly string[]): void {
     clear();
     return;
   }
-  if (held.length < accounts.value.length) accounts.value = held;
+  if (held.length < accounts.value.length) {
+    accounts.value = held;
+    noteShownForms();
+  }
   if (skipped.length < skippedAccounts.value.length) {
     // That no server could match was judged with a filter that is gone.
     if (askedNone) clear();
@@ -260,7 +310,16 @@ const session = {
   submitted: computed(() => submitted.value),
   accounts: computed(() => accounts.value),
 
-  hits: computed(() => merged.value.hits),
+  /** Newest first, or as `bestFirst` says. */
+  hits,
+  bestFirst,
+  /** Both hits with the words as typed and hits with only another form are
+   *  shown: without that `bestFirst` has nothing to reorder. */
+  hasBothKinds: computed(
+    () => merged.value.hits.some((hit) => hit.exact) && merged.value.hits.some((hit) => !hit.exact),
+  ),
+  /** The other word forms the hits were found on. */
+  alsoFound,
   cutoff: computed(() => merged.value.cutoff),
   heldBack: computed(() => merged.value.heldBack),
   /** A first page is on its way. */

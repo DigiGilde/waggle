@@ -123,6 +123,7 @@ function hit(overrides: Partial<MergedHit> = {}): MergedHit {
     channel: channel(),
     message: message(),
     card: null,
+    exact: true,
     ...overrides,
   };
 }
@@ -443,11 +444,12 @@ describe('SearchHit', () => {
         });
       }));
       vi.mocked(searchAccount).mockResolvedValue({
-        hits: [{ channel_id: 'ch1', card: null, message: message() }],
+        hits: [{ channel_id: 'ch1', card: null, message: message(), exact: true }],
         channels: { ch1: channel() },
         older_cursor: null,
         search_unavailable: false,
         skipped_rest_of_day: false,
+        also_found: [],
         current_user: ME,
       });
       session.terms.value = 'notaris';

@@ -1508,24 +1508,37 @@ export interface paths {
          * Mm Search
          * @description Search the messages of every channel and conversation you are in.
          *
-         *     Newest hit first, at most 100. POST, so the search terms travel in the body
-         *     rather than in logged request lines. `terms` is Mattermost's own query
-         *     syntax: whole words that all have to match, `"a phrase"`, `-without`,
-         *     `prefix*`. A channel name typed behind `in:` is looked up among your own
-         *     channels. Narrow it by person (`from_user_ids`, `only_mine`), by channel
-         *     (`channel_ids`) and by day (`date_from` to `date_to`, both inclusive, in the
-         *     zone `time_zone_offset` seconds east of UTC). Several people, or several
-         *     channels, mean any of them. The terms may be left out as long as one of
-         *     those is there.
-         *     A chosen period replaces a typed `on:`, chosen channels a typed `in:` or
-         *     `channel:`, and chosen people a typed `from:`, unless it is negated.
-         *     `include_archived` also searches archived channels.
+         *     Newest hit first, at most 100 for each query Mattermost is asked. POST, so
+         *     the search terms travel in the body rather than in logged request lines.
+         *     `terms` is Mattermost's own query syntax: whole words that all have to
+         *     match, `"a phrase"`, `-without`, `prefix*`. A channel name typed behind
+         *     `in:` is looked up among your own channels. Narrow it by person
+         *     (`from_user_ids`, `only_mine`), by channel (`channel_ids`) and by day
+         *     (`date_from` to `date_to`, both inclusive, in the zone `time_zone_offset`
+         *     seconds east of UTC). Several people, or several channels, mean any of
+         *     them. The terms may be left out as long as one of those is there. A chosen
+         *     period replaces a typed `on:`, chosen channels a typed `in:` or `channel:`,
+         *     and chosen people a typed `from:`, unless it is negated. `include_archived`
+         *     also searches archived channels.
+         *
+         *     A plain word also finds its other Dutch forms ("vergadering" finds
+         *     "vergaderingen") unless `exact_words` is set. A quoted word gets none, and
+         *     a search holding a prefix, a hashtag, a mention, a word with punctuation
+         *     or a negated flag or phrase goes as typed. `exact` on a hit says it holds
+         *     every word as typed, and `also_found` names the other forms the hits of
+         *     this answer were found on, most hits first, at most 8. Next to another
+         *     word, a word Mattermost's English index ignores (been, was, had, over, in)
+         *     gets no forms and does not count for `exact`. The forms cost Mattermost up
+         *     to four searches per request (the terms as typed, and one for each of at
+         *     most three words with its forms), each asked twice at most for older hits,
+         *     plus one control search after an empty answer.
          *
          *     `older_cursor` is set when Mattermost gave as many hits as it ever does. It
-         *     has no second page: ask again with `older_than` set to that value. When the
-         *     day of the cursor has more hits than fit one answer, the rest of the day is
-         *     unreachable: `skipped_rest_of_day` is true and the hits start at the day
-         *     before.
+         *     has no second page: ask again with `older_than` set to that value. No hit
+         *     is older than the cursor: what a query found beyond it comes with the next
+         *     answer. When the day of the cursor has more hits than fit one answer, the
+         *     rest of the day is unreachable: `skipped_rest_of_day` is true and the hits
+         *     start at the day before.
          *
          *     `channels` describes every channel in `hits`. One Mattermost will not
          *     describe has an empty name and no team. `card` on a hit is the card you
@@ -3904,6 +3917,8 @@ export interface components {
             card: components["schemas"]["SearchHitCard"] | null;
             /** Channel Id */
             channel_id: string;
+            /** Exact */
+            exact: boolean;
             message: components["schemas"]["ThreadMessage"];
         };
         /** SearchHitCard */
@@ -3930,6 +3945,11 @@ export interface components {
             date_from?: string | null;
             /** Date To */
             date_to?: string | null;
+            /**
+             * Exact Words
+             * @default false
+             */
+            exact_words: boolean;
             /** From User Ids */
             from_user_ids?: string[];
             /**
@@ -3961,6 +3981,8 @@ export interface components {
          * @description What one search found, newest hit first.
          */
         SearchResponse: {
+            /** Also Found */
+            also_found: string[];
             /** Channels */
             channels: {
                 [key: string]: components["schemas"]["ChannelHeader"];

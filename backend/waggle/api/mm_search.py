@@ -2,18 +2,20 @@
 
 Read-only towards Mattermost. The search terms are the user's own business:
 they arrive in the body, go to Mattermost, and end up in no log line or
-exception text.
+exception text. Neither do the other forms of the words, which are made from
+them (`search_widening`).
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import re
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from datetime import UTC, date, datetime, timedelta
 from time import monotonic
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 import httpx
 import structlog
@@ -35,6 +37,7 @@ from ..models import Card, User
 from ..models.base import utcnow
 from ..models.card import CardSource
 from ..schemas.mm_search import SearchRequest, SearchResponse
+from ..search_widening import AS_TYPED, Answer, combine, plan
 from ..services.mm_targets_service import GroupBrief, get_group_briefs
 from .auth import limiter
 from .deps import db_session, get_mm_client_for_card, require_user, settings_dep
@@ -88,11 +91,12 @@ def reset_search_health() -> None:
     _SEARCH_SEEN_WORKING.clear()
 
 
-def _older_cursor(found: list[tuple[str, dict[str, Any]]]) -> datetime:
-    """Where the next, older, search picks up: the oldest post of this answer,
-    counted before anything is dropped from it."""
-    oldest = min(as_int(p.get("create_at")) for _, p in found)
-    return datetime.fromtimestamp(0, tz=UTC) + timedelta(milliseconds=oldest)
+class _Asked(NamedTuple):
+    answer: Answer
+    # Mattermost answered no hit at all.
+    empty: bool = False
+    # The rest of the cursor's day was passed over.
+    skipped: bool = False
 
 
 def _hit_count(page: dict[str, Any]) -> int:
@@ -120,7 +124,12 @@ async def _map_rate_limit() -> AsyncGenerator[None]:
 
 
 async def _ask(
-    client: MattermostClient, terms: str, body: SearchRequest, *, include_archived: bool
+    client: MattermostClient,
+    terms: str,
+    body: SearchRequest,
+    *,
+    include_archived: bool,
+    any_word: bool = False,
 ) -> dict[str, Any]:
     # `from None` throughout: a chained cause would carry the request, and with
     # it the terms, into a traceback.
@@ -129,6 +138,7 @@ async def _ask(
             terms,
             time_zone_offset=body.time_zone_offset,
             include_deleted_channels=include_archived,
+            **({"is_or_search": True} if any_word else {}),
         )
     except MattermostTokenInvalidError:
         raise
@@ -192,13 +202,25 @@ def _without_replaced(body: SearchRequest) -> str:
     return _TYPED_FLAG_RE.sub(keep, body.terms).rstrip()
 
 
-def _build_terms(body: SearchRequest, usernames: list[str], before: date | None) -> str:
+def _typed(body: SearchRequest) -> str:
+    """The terms that can stand in front of a filter. A flag typed without a
+    value takes the next word as its value, and that word would be the first
+    filter."""
+    return _TRAILING_FLAGS_RE.sub("", _without_replaced(body))
+
+
+def _build_terms(
+    body: SearchRequest, usernames: list[str], before: date | None, any_of: str | None = None
+) -> str:
     """The query in Mattermost's own syntax.
 
     `after:` and `before:` exclude the day they name. Ours come behind the
     user's own words, because Mattermost lets the last of each win. That does
     not hold for `on:`, which switches both off, nor for `in:` and `from:`, of
     which several mean any: those go when a filter of their kind is chosen.
+
+    `any_of` stands in for the typed terms: one word with its forms, and the
+    typed flags behind them.
     """
     filters = [f"from:{name}" for name in usernames]
     filters += [f"in:{cid}" for cid in dict.fromkeys(body.channel_ids)]
@@ -206,68 +228,69 @@ def _build_terms(body: SearchRequest, usernames: list[str], before: date | None)
         filters.append(f"after:{body.date_from - timedelta(days=1)}")
     if before:
         filters.append(f"before:{before}")
-    # A flag typed without a value takes the next word as its value, and that
-    # word would be the first filter.
-    terms = _TRAILING_FLAGS_RE.sub("", _without_replaced(body)) if filters else body.terms
+    terms = any_of or (_typed(body) if filters else body.terms)
     return " ".join([terms, *filters] if terms else filters)
 
 
 async def _search_newest(
-    client: MattermostClient,
-    body: SearchRequest,
-    usernames: list[str],
-    before: date | None,
-    health_key: tuple[uuid.UUID, uuid.UUID],
-) -> tuple[list[tuple[str, dict[str, Any]]], bool, bool]:
-    """The posts, whether there may be more, and whether search looks broken."""
+    client: MattermostClient, body: SearchRequest, terms: str, *, any_word: bool
+) -> _Asked:
     page = await _ask(
-        client,
-        _build_terms(body, usernames, before),
-        body,
-        include_archived=body.include_archived,
+        client, terms, body, include_archived=body.include_archived, any_word=any_word
     )
     found = _hit_count(page)
-    unavailable = False
-    if not found:
-        seen = _SEARCH_SEEN_WORKING.get(health_key)
-        if seen is None or monotonic() - seen >= _HEALTHY_FOR:
-            # Mattermost reports a failed query as an empty answer. This one
-            # matches every message the caller can see, so empty means broken.
-            today = (utcnow() + timedelta(seconds=body.time_zone_offset)).date()
-            control = await _ask(
-                client, f"before:{today + timedelta(days=1)}", body, include_archived=True
-            )
-            unavailable = not _hit_count(control)
-            if not unavailable:
-                _SEARCH_SEEN_WORKING[health_key] = monotonic()
-    return ordered_posts(page), found >= _MM_SEARCH_CAP, unavailable
+    return _Asked(Answer(ordered_posts(page), found >= _MM_SEARCH_CAP), empty=not found)
+
+
+async def _search_is_broken(
+    client: MattermostClient, body: SearchRequest, health_key: tuple[uuid.UUID, uuid.UUID]
+) -> bool:
+    """Whether Mattermost finds nothing at all. Asked after an empty answer,
+    unless search was seen working a moment ago."""
+    seen = _SEARCH_SEEN_WORKING.get(health_key)
+    if seen is not None and monotonic() - seen < _HEALTHY_FOR:
+        return False
+    # Mattermost reports a failed query as an empty answer. This one matches
+    # every message the caller can see, so empty means broken.
+    today = (utcnow() + timedelta(seconds=body.time_zone_offset)).date()
+    control = await _ask(client, f"before:{today + timedelta(days=1)}", body, include_archived=True)
+    if not _hit_count(control):
+        return True
+    _SEARCH_SEEN_WORKING[health_key] = monotonic()
+    return False
 
 
 async def _search_older(
     client: MattermostClient,
     body: SearchRequest,
-    usernames: list[str],
-    before: date | None,
+    terms_before: Callable[[date], str],
     older_than_ms: int,
     older_than_day: date,
-) -> tuple[list[tuple[str, dict[str, Any]]], bool, bool]:
-    """The posts, whether there may be more, and whether part of a day is skipped."""
+    *,
+    any_word: bool,
+) -> _Asked:
+    """What one query holds that is older than the cursor."""
 
-    async def ask(limit: date) -> tuple[list[tuple[str, dict[str, Any]]], bool]:
-        terms = _build_terms(body, usernames, min(before, limit) if before else limit)
-        page = await _ask(client, terms, body, include_archived=body.include_archived)
+    async def ask(limit: date) -> Answer:
+        page = await _ask(
+            client,
+            terms_before(limit),
+            body,
+            include_archived=body.include_archived,
+            any_word=any_word,
+        )
         kept = [
             (pid, p) for pid, p in ordered_posts(page) if as_int(p.get("create_at")) < older_than_ms
         ]
-        return kept, _hit_count(page) >= _MM_SEARCH_CAP
+        return Answer(kept, _hit_count(page) >= _MM_SEARCH_CAP)
 
-    kept, capped = await ask(older_than_day + timedelta(days=1))
-    if kept or not capped:
-        return kept, capped, False
-    kept, capped = await ask(older_than_day)
+    answer = await ask(older_than_day + timedelta(days=1))
+    if answer.posts or not answer.capped:
+        return _Asked(answer)
+    answer = await ask(older_than_day)
     # An `on:` typed by the user makes Mattermost ignore `before:`, so the same
     # hits come back. Claiming more would have the client ask forever.
-    return kept, capped and bool(kept), True
+    return _Asked(Answer(answer.posts, answer.capped and bool(answer.posts)), skipped=True)
 
 
 async def _describe_channels(
@@ -349,24 +372,37 @@ async def mm_search(
 ) -> dict[str, Any]:
     """Search the messages of every channel and conversation you are in.
 
-    Newest hit first, at most 100. POST, so the search terms travel in the body
-    rather than in logged request lines. `terms` is Mattermost's own query
-    syntax: whole words that all have to match, `"a phrase"`, `-without`,
-    `prefix*`. A channel name typed behind `in:` is looked up among your own
-    channels. Narrow it by person (`from_user_ids`, `only_mine`), by channel
-    (`channel_ids`) and by day (`date_from` to `date_to`, both inclusive, in the
-    zone `time_zone_offset` seconds east of UTC). Several people, or several
-    channels, mean any of them. The terms may be left out as long as one of
-    those is there.
-    A chosen period replaces a typed `on:`, chosen channels a typed `in:` or
-    `channel:`, and chosen people a typed `from:`, unless it is negated.
-    `include_archived` also searches archived channels.
+    Newest hit first, at most 100 for each query Mattermost is asked. POST, so
+    the search terms travel in the body rather than in logged request lines.
+    `terms` is Mattermost's own query syntax: whole words that all have to
+    match, `"a phrase"`, `-without`, `prefix*`. A channel name typed behind
+    `in:` is looked up among your own channels. Narrow it by person
+    (`from_user_ids`, `only_mine`), by channel (`channel_ids`) and by day
+    (`date_from` to `date_to`, both inclusive, in the zone `time_zone_offset`
+    seconds east of UTC). Several people, or several channels, mean any of
+    them. The terms may be left out as long as one of those is there. A chosen
+    period replaces a typed `on:`, chosen channels a typed `in:` or `channel:`,
+    and chosen people a typed `from:`, unless it is negated. `include_archived`
+    also searches archived channels.
+
+    A plain word also finds its other Dutch forms ("vergadering" finds
+    "vergaderingen") unless `exact_words` is set. A quoted word gets none, and
+    a search holding a prefix, a hashtag, a mention, a word with punctuation
+    or a negated flag or phrase goes as typed. `exact` on a hit says it holds
+    every word as typed, and `also_found` names the other forms the hits of
+    this answer were found on, most hits first, at most 8. Next to another
+    word, a word Mattermost's English index ignores (been, was, had, over, in)
+    gets no forms and does not count for `exact`. The forms cost Mattermost up
+    to four searches per request (the terms as typed, and one for each of at
+    most three words with its forms), each asked twice at most for older hits,
+    plus one control search after an empty answer.
 
     `older_cursor` is set when Mattermost gave as many hits as it ever does. It
-    has no second page: ask again with `older_than` set to that value. When the
-    day of the cursor has more hits than fit one answer, the rest of the day is
-    unreachable: `skipped_rest_of_day` is true and the hits start at the day
-    before.
+    has no second page: ask again with `older_than` set to that value. No hit
+    is older than the cursor: what a query found beyond it comes with the next
+    answer. When the day of the cursor has more hits than fit one answer, the
+    rest of the day is unreachable: `skipped_rest_of_day` is true and the hits
+    start at the day before.
 
     `channels` describes every channel in `hits`. One Mattermost will not
     describe has an empty name and no team. `card` on a hit is the card you
@@ -395,29 +431,58 @@ async def mm_search(
 
         health_key = (user.id, body.account_id)
         before = body.date_to + timedelta(days=1) if body.date_to else None
-        unavailable = skipped = False
-        if body.older_than is None:
-            found, may_have_more, unavailable = await _search_newest(
-                client, body, usernames, before, health_key
-            )
-        else:
+        # Made from the same terms on every page, so a cursor is handed back
+        # to the queries it came from.
+        widening = AS_TYPED if body.exact_words else plan(_typed(body))
+        if widening is not AS_TYPED:
+            # Mattermost reads a last flag without a value as a word. The plan
+            # does not hold it, so the query as typed must not either.
+            body = body.model_copy(update={"terms": _typed(body)})
+        # None is the search as typed. One word needs no such query.
+        queries: list[str | None] = [
+            *([] if widening.single else [None]),
+            *map(widening.any_of, widening.widened),
+        ]
+
+        async def ask(any_of: str | None) -> _Asked:
+            any_word = any_of is not None
+            if body.older_than is None:
+                return await _search_newest(
+                    client, body, _build_terms(body, usernames, before, any_of), any_word=any_word
+                )
             local = body.older_than.astimezone(UTC) + timedelta(seconds=body.time_zone_offset)
-            found, may_have_more, skipped = await _search_older(
+            return await _search_older(
                 client,
                 body,
-                usernames,
-                before,
+                lambda limit: _build_terms(
+                    body, usernames, min(before, limit) if before else limit, any_of
+                ),
                 round(body.older_than.timestamp() * 1000),
                 local.date(),
+                any_word=any_word,
             )
-        if found:
+
+        asked = await asyncio.gather(*map(ask, queries))
+        if any(a.answer.posts for a in asked):
             _SEARCH_SEEN_WORKING[health_key] = monotonic()
+        unavailable = (
+            body.older_than is None
+            and all(a.empty for a in asked)
+            and await _search_is_broken(client, body, health_key)
+        )
+        answers = [a.answer for a in asked]
+        found, cursor = combine(
+            widening,
+            None if widening.single else answers[0],
+            answers[len(answers) - len(widening.widened) :],
+        )
 
         posts = [
-            (pid, p)
-            for pid, p in found
-            if as_str(p.get("channel_id")) in memberships and not p.get("delete_at")
+            (hit.post_id, hit.post)
+            for hit in found
+            if as_str(hit.post.get("channel_id")) in memberships and not hit.post.get("delete_at")
         ]
+        exact = {hit.post_id: hit.exact for hit in found}
         channel_of = {pid: as_str(p.get("channel_id")) for pid, p in posts}
         channel_ids = list(dict.fromkeys(channel_of.values()))
 
@@ -460,6 +525,7 @@ async def mm_search(
                 "channel_id": channel_of[m["post_id"]],
                 "message": m,
                 "card": cards.get(m["post_id"]),
+                "exact": exact[m["post_id"]],
             }
             for m in messages
         ],
@@ -469,8 +535,13 @@ async def mm_search(
             else _blank_header(cid)
             for cid in channel_ids
         },
-        "older_cursor": _older_cursor(found) if may_have_more else None,
+        "older_cursor": (
+            None
+            if cursor is None
+            else datetime.fromtimestamp(0, tz=UTC) + timedelta(milliseconds=cursor)
+        ),
         "search_unavailable": unavailable,
-        "skipped_rest_of_day": skipped,
+        "skipped_rest_of_day": any(a.skipped for a in asked),
+        "also_found": widening.also_found(as_str(p.get("message")) for _, p in posts),
         "current_user": current_user_payload(users, my_id),
     }

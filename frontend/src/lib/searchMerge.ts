@@ -21,6 +21,8 @@ export interface AccountHits {
   channels: Record<string, ChannelHeader>;
   /** Null when these are all of the server's hits. */
   olderCursor: string | null;
+  /** Other word forms its hits were found on, of all pages held. */
+  alsoFound: string[];
 }
 
 export interface MergedHit {
@@ -32,6 +34,8 @@ export interface MergedHit {
   channel: ChannelHeader | null;
   message: ThreadMessage;
   card: SearchHitCard | null;
+  /** It holds the words as typed, not only another form of them. */
+  exact: boolean;
 }
 
 export interface MergedHits {
@@ -65,6 +69,7 @@ export function mergeHits(accounts: readonly AccountHits[]): MergedHits {
         channel: account.channels[hit.channel_id] ?? null,
         message: hit.message,
         card: hit.card,
+        exact: hit.exact,
       } satisfies MergedHit,
     })),
   );
@@ -80,6 +85,11 @@ export function mergeHits(accounts: readonly AccountHits[]): MergedHits {
   return { hits, cutoff, heldBack: all.length - hits.length };
 }
 
+/** The hits with the words as typed before the rest, each part in the order it had. */
+export function wordsFirst(hits: readonly MergedHit[]): MergedHit[] {
+  return [...hits.filter((hit) => hit.exact), ...hits.filter((hit) => !hit.exact)];
+}
+
 /** The accounts to ask for an older page: only they keep the cutoff up. */
 export function olderTargets(accounts: readonly AccountHits[]): string[] {
   const cutoff = newestCursor(accounts);
@@ -92,7 +102,7 @@ export function olderTargets(accounts: readonly AccountHits[]): string[] {
 /** An older page behind what is held. */
 export function appendOlder<T extends AccountHits>(
   held: T,
-  page: Pick<SearchResponse, 'hits' | 'channels' | 'older_cursor'>,
+  page: Pick<SearchResponse, 'hits' | 'channels' | 'older_cursor' | 'also_found'>,
 ): T {
   const known = new Set(held.hits.map((hit) => hit.message.post_id));
   const older = page.hits.filter(({ message }) => {
@@ -105,5 +115,11 @@ export function appendOlder<T extends AccountHits>(
     // A page whose channel lookup failed carries blank headers.
     if (header.display_name || !channels[id]) channels[id] = header;
   }
-  return { ...held, hits: [...held.hits, ...older], channels, olderCursor: page.older_cursor };
+  return {
+    ...held,
+    hits: [...held.hits, ...older],
+    channels,
+    olderCursor: page.older_cursor,
+    alsoFound: [...new Set([...held.alsoFound, ...page.also_found])],
+  };
 }
