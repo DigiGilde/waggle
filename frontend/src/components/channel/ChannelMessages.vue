@@ -7,9 +7,13 @@
   the reader stays with the message they were at. A thread is one block under
   its own message, folded until asked for. Answering in one opens it, so the
   reply is not sent into a fold.
+
+  Opened at a message (`anchorId`), the list starts there instead of at the
+  end, with that message framed, and "Toon latere berichten" at the bottom
+  pages forward for as long as the channel goes on.
 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue';
 
 import { useQueryClient } from '@tanstack/vue-query';
 
@@ -18,9 +22,9 @@ import { useStreamMessages } from '../../composables/useStreamMessages';
 import { useThreadChoices } from '../../composables/useThreadChoices';
 import { refElement } from '../../lib/refElement';
 import { holdPosition, pageScroller } from '../../lib/scrollport';
-import { buildEntries, footerRootIds, shownReplies } from '../../lib/threadBlocks';
+import { buildEntries, footerRootIds, shownReplies, type ThreadBlock } from '../../lib/threadBlocks';
 import { formatDateTime } from '../../lib/timeFormat';
-import type { StreamGroup } from '../../lib/unreadStream';
+import type { StreamGroup, StreamItem } from '../../lib/unreadStream';
 import type {
   ChannelHeader,
   Reactor,
@@ -45,9 +49,18 @@ const props = defineProps<{
   hasEarlier: boolean;
   loadingEarlier: boolean;
   earlierFailed: boolean;
+  /** The message the page was opened at, if any. */
+  anchorId?: string | null;
+  /** The channel message `anchorId` is drawn under: itself, or its thread's
+   *  own message when it is a reply under collapsed threads. */
+  anchorRootId?: string | null;
+  /** The channel goes on after the newest message here. */
+  hasLater?: boolean;
+  loadingLater?: boolean;
+  laterFailed?: boolean;
 }>();
 
-const emit = defineEmits<{ loadEarlier: [] }>();
+const emit = defineEmits<{ loadEarlier: []; loadLater: [] }>();
 
 const channelId = computed(() => props.channel.channel_id);
 const isConversation = computed(
@@ -72,21 +85,83 @@ function scrollToEnd(framesLeft = SETTLE_FRAMES): void {
   if (framesLeft > 0) requestAnimationFrame(() => scrollToEnd(framesLeft - 1));
 }
 
-// A channel opens at its newest message, as a conversation is read.
-onMounted(() => scrollToEnd());
+/** The message the page was opened at, or the one it answers until its thread
+ *  has loaded. */
+function anchorElement(): Element | null {
+  for (const id of [props.anchorId, props.anchorRootId]) {
+    const el = id ? elementOf(id) : null;
+    if (el) return el;
+  }
+  return null;
+}
+
+function scrollToAnchor(framesLeft = SETTLE_FRAMES): void {
+  const el = anchorElement();
+  // A message taller than the window is read from its start, not its middle.
+  const tall = !!el && el.getBoundingClientRect().height > window.innerHeight;
+  el?.scrollIntoView({ block: tall ? 'start' : 'center' });
+  if (framesLeft > 0) requestAnimationFrame(() => scrollToAnchor(framesLeft - 1));
+}
+
+/** The reader left the place the page opened at. A scroll event cannot tell:
+ *  the page scrolls itself too. */
+let readerMoved = false;
+
+/** Reading goes on from the message asked for: the link that led here is gone,
+ *  and focus with it. Focus the reader has placed themselves stays there. */
+function focusAnchor(framesLeft = SETTLE_FRAMES): void {
+  if (readerMoved) return;
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const el = props.anchorId ? elementOf(props.anchorId) : null;
+  if (!(el instanceof HTMLElement)) return;
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+  // A row in an nldd-box is not rendered until the box has drawn its slot,
+  // and focus() does nothing on an element that is not rendered.
+  if (document.activeElement !== el && framesLeft > 0) {
+    requestAnimationFrame(() => focusAnchor(framesLeft - 1));
+  }
+}
+
+const MOVING_KEYS = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab'];
+
+function onReaderMove(e: Event): void {
+  if (e instanceof KeyboardEvent && !MOVING_KEYS.includes(e.key)) return;
+  readerMoved = true;
+}
+
+const MOVE_EVENTS = ['wheel', 'touchmove', 'keydown'] as const;
+const MOVE_LISTENER = { capture: true, passive: true };
+
+// A channel opens at its newest message, as a conversation is read. Opened at
+// a message, it opens there.
+onMounted(() => {
+  if (!props.anchorId) {
+    scrollToEnd();
+    return;
+  }
+  scrollToAnchor();
+  focusAnchor();
+  for (const type of MOVE_EVENTS) window.addEventListener(type, onReaderMove, MOVE_LISTENER);
+});
+onUnmounted(() => {
+  for (const type of MOVE_EVENTS) window.removeEventListener(type, onReaderMove, MOVE_LISTENER);
+});
 
 // Measured before the new message is drawn: someone reading back stays put.
+// So does someone paging forward through history: a later page is not news.
 watch(
-  () => [props.messages.at(-1)?.post_id, props.hasUnread] as const,
-  async ([newest, hasUnread], [previous, hadUnread]) => {
+  () => [props.messages.at(-1)?.post_id, props.hasUnread, props.hasLater] as const,
+  async ([newest, hasUnread], [previous, hadUnread, wasWindow]) => {
     const isLonger = (newest && newest !== previous) || (hasUnread && !hadUnread);
-    if (!isLonger || !nearEnd()) return;
+    if (!isLonger || wasWindow || !nearEnd()) return;
     await nextTick();
     scrollToEnd();
   },
 );
 
 function loadEarlier(): void {
+  readerMoved = true;
   if (!props.loadingEarlier) emit('loadEarlier');
 }
 
@@ -118,11 +193,50 @@ watch(
   },
 );
 
+function loadLater(): void {
+  readerMoved = true;
+  if (!props.loadingLater) emit('loadLater');
+}
+
+const laterRef = ref<HTMLElement | null>(null);
+
+// "Toon latere berichten" moves down or disappears, so focus goes on to the
+// first message it brought. A message is no tab stop: it takes focus this once.
+watch(
+  [() => props.messages.at(-1)?.post_id, () => props.hasLater],
+  async (_now, [previous, wasWindow]) => {
+    if (!wasWindow || !laterRef.value?.contains(document.activeElement)) return;
+    const brought = props.messages.findIndex((m) => m.post_id === previous) + 1;
+    const next = props.messages[brought] ?? props.messages.at(-1);
+    await nextTick();
+    const el = next ? elementOf(next.post_id) : null;
+    if (!(el instanceof HTMLElement)) return;
+    el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+  },
+);
+
 const { choices, followBusy, setOpen, toggleThread, setFollowing } = useThreadChoices({
   accountId: () => props.accountId,
   channelId: () => channelId.value,
   retry: () => openedPosts.value.refetch(),
 });
+
+function onToggleThread(block: ThreadBlock): void {
+  // Asking again for the thread of the reply is asking for the reply.
+  if (block.failed && block.rootId === props.anchorRootId) readerMoved = false;
+  toggleThread(block);
+}
+
+// Opened at a reply: under collapsed threads that is only drawn inside its
+// thread, which therefore stands open.
+watch(
+  () => (props.anchorRootId !== props.anchorId ? props.anchorRootId : null),
+  (root) => {
+    if (root) setOpen(root, true);
+  },
+  { immediate: true },
+);
 
 /** Threads only stand apart under Collapsed Reply Threads. Without it the
  *  replies are channel messages like any other. */
@@ -215,6 +329,8 @@ const rows = computed(() =>
 );
 
 const {
+  drawn,
+  elementOf,
   messageBindings,
   registerMessage,
   bindMentions,
@@ -231,8 +347,40 @@ const {
   // whole month.
   formatTime: formatDateTime,
   // The reply lands in this thread, so it stands open for it.
-  onAnswer: (rootId) => setOpen(rootId, true),
+  onAnswer: (rootId) => {
+    readerMoved = true;
+    setOpen(rootId, true);
+  },
+  // A message beside the thread comes with the newest page, which a window
+  // does not draw.
+  threadOnly: () => !!props.hasLater,
 });
+
+// A reply shows up once its thread has loaded, which is after the page opened.
+// By then the reader may be somewhere else, and stays there.
+watch(
+  () => !!props.anchorId && drawn.value.some((m) => m.post_id === props.anchorId),
+  async (isDrawn) => {
+    if (!isDrawn || readerMoved) return;
+    await nextTick();
+    scrollToAnchor();
+    focusAnchor();
+  },
+  { once: true },
+);
+
+function bindingsOf(item: StreamItem) {
+  const { msg } = item;
+  return {
+    ...messageBindings(item),
+    // MessageItem frames the message a card saved and marks it current. The
+    // message this page was opened at stands out the same way.
+    item: msg.post_id === props.anchorId ? { ...item, msg: { ...msg, is_saved: true } } : item,
+    // Without collapsed threads a reply shows up with the newest page, and a
+    // window into history does not draw that one.
+    hideReply: props.hasLater && !props.collapsedThreads,
+  };
+}
 </script>
 
 <template>
@@ -284,7 +432,7 @@ const {
         <StreamMessage
           v-if="!collapsedThreads && row.root"
           :ref="(el) => registerMessage(row.root!, el)"
-          v-bind="messageBindings(row.root)"
+          v-bind="bindingsOf(row.root)"
         />
         <MessageThread
           v-else
@@ -292,13 +440,32 @@ const {
           :block="row.block"
           :replies="row.block ? shownReplies(row.block, true) : []"
           :follow-busy="followBusy.has(row.id)"
-          :message-bindings="messageBindings"
+          :message-bindings="bindingsOf"
           :register-message="registerMessage"
-          @toggle="toggleThread"
+          @toggle="onToggleThread"
           @follow="setFollowing"
         />
       </template>
     </MessageList>
+
+    <p
+      v-if="laterFailed"
+      :class="$style.note"
+      role="alert"
+    >
+      Latere berichten laden is mislukt.
+    </p>
+    <!-- No `loading`, for the reason EarlierButton gives: the label says it. -->
+    <nldd-button
+      v-if="hasLater"
+      ref="laterRef"
+      appearance="accent-transparent"
+      width="full"
+      start-icon="chevron-down-small"
+      :text="loadingLater ? 'Latere berichten laden...' : 'Toon latere berichten'"
+      data-testid="later-messages"
+      @click="loadLater"
+    />
 
     <nldd-container
       ref="endRef"

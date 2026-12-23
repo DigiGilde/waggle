@@ -37,6 +37,8 @@ const props = defineProps<{
   subject: string;
   /** Set while this message is being answered: what the composer answers. */
   replyTarget: ReplyTarget | null;
+  /** Leave "Antwoord" out, for a place where the reply would not show. */
+  hideReply?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -114,6 +116,7 @@ defineExpose({
         :subject="subject"
         :active="replying || menuOpen"
         :reply-open="replying"
+        :hide-reply="hideReply"
         :reply-shortcut="item.tracked ? shortcutFor('item.reply') : ''"
         :account-id="accountId"
         @react="message?.toggleReaction($event)"

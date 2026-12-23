@@ -282,6 +282,8 @@ export interface PostReplyTargetArgs {
   /** The concept to continue, from Concepten. Without it the composer takes the
    *  thread's newest concept, or starts one. */
   draftId?: string | null;
+  /** Leave "in kanaal" out, for a place that would not show such a message. */
+  threadOnly?: boolean;
 }
 
 /** @-mention and ~channel candidates scoped to one channel. Read when asked for,
@@ -333,7 +335,7 @@ export function postReplyTarget(args: PostReplyTargetArgs): ReplyTarget {
     keepLocalCopy: false,
     accessibleLabel: `Antwoord aan ${args.authorName}`,
     placeholder: 'Schrijf een antwoord...',
-    options: { destination: true, abortOnThreadChange: true, completion: null },
+    options: { destination: !args.threadOnly, abortOnThreadChange: true, completion: null },
     queueCardId: null,
     channelTarget: () => args.channelTarget,
     useTypeahead: () => useChannelTypeahead(accountId, channelId),

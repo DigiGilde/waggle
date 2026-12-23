@@ -6,8 +6,9 @@
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 
+import { anchorFromQuery } from '../api/channels';
 import { rowKey } from '../api/unread';
 import ChannelsPanel from '../components/channel/ChannelsPanel.vue';
 import ChannelView from '../components/channel/ChannelView.vue';
@@ -21,8 +22,10 @@ import { hidePanel, isPanelHidden, type PanelId } from '../stores/hiddenPanels';
 import { menuBesidePage, widthBesideMenu } from '../stores/menuPanel';
 import { useSearchOverlay } from '../stores/searchOverlay';
 
+const route = useRoute();
 const router = useRouter();
 const { targets, unread, picked, accountId, channelId, groups, arranging, openChannel, openGroup, groupState } = useChannelGroups();
+const anchorId = computed(() => anchorFromQuery(route.query.bericht));
 
 const query = ref('');
 const matchLimit = ref(PAGE_SIZE);
@@ -118,12 +121,14 @@ watch(
       @retry="targets.refetch"
     />
     <template v-if="panes.shown.includes('main')">
-      <!-- Keyed: going from one channel to the next reuses this route. -->
+      <!-- Keyed: going from one channel to the next, or to another message in
+           the same one, reuses this route. -->
       <ChannelView
         v-if="picked === 'channel'"
-        :key="`${accountId}-${channelId}`"
+        :key="`${accountId}-${channelId}-${anchorId ?? ''}`"
         :account-id="accountId"
         :channel-id="channelId"
+        :anchor-id="anchorId"
         :unread="unread.get(rowKey({ accountId, channel_id: channelId }))"
         :hidden-panels="panes.buttons.main"
         :sheet-panel="sheetPanel"

@@ -31,6 +31,8 @@ const props = defineProps<{
   /** The reply composer for this message is open: "Antwoord" toggles it. */
   replyOpen?: boolean;
   replyShortcut?: string;
+  /** Leave "Antwoord" out, for a place that has no composer to open. */
+  hideReply?: boolean;
   /** Offers this account's custom emoji in the picker. */
   accountId?: string | null;
 }>();
@@ -79,7 +81,10 @@ defineExpose({
     />
     <!-- Tooltip only: an inline hint crowds a bar shown on every message. -->
     <!-- The key is in the name by hand: the tooltip's description stops at the nldd-button host. -->
-    <nldd-tooltip :shortcut="replyShortcut ?? ''">
+    <nldd-tooltip
+      v-if="!hideReply"
+      :shortcut="replyShortcut ?? ''"
+    >
       <nldd-button
         ref="replyButton"
         size="sm"

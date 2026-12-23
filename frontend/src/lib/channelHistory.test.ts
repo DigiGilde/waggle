@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ThreadMessage } from '../types/api';
-import { EMPTY_HISTORY, mergeLatest, prependPage, type ChannelHistory } from './channelHistory';
+import {
+  EMPTY_HISTORY,
+  appendPage,
+  mergeLatest,
+  prependPage,
+  type ChannelHistory,
+} from './channelHistory';
 
 const START = Date.parse('2026-12-01T09:00:00Z');
 
@@ -45,6 +51,67 @@ describe('prependPage', () => {
     const out = prependPage(held, { messages: range(20, 31), has_earlier: true });
     expect(ids(out)).toEqual(range(20, 40).map((m) => m.post_id));
     expect(out.hasEarlier).toBe(true);
+  });
+});
+
+describe('appendPage', () => {
+  it('puts a later page after what is held', () => {
+    const held = { messages: range(31, 60), hasEarlier: true };
+    const out = appendPage(held, { messages: range(61, 90) });
+    expect(ids(out)).toEqual(range(31, 90).map((m) => m.post_id));
+  });
+
+  // The endpoint says `has_earlier: true` on every page asked for by "after".
+  it.each([true, false])('keeps where the window starts (hasEarlier %s)', (hasEarlier) => {
+    const held = { messages: range(1, 30), hasEarlier };
+    expect(appendPage(held, { messages: range(31, 40) }).hasEarlier).toBe(hasEarlier);
+  });
+
+  it('does not draw a message twice when the page overlaps what is held', () => {
+    const held = { messages: range(30, 40), hasEarlier: true };
+    const out = appendPage(held, { messages: range(39, 50) });
+    expect(ids(out)).toEqual(range(30, 50).map((m) => m.post_id));
+  });
+
+  it('keeps what is held as it is when the page repeats a message', () => {
+    const held = { messages: [msg(1), msg(2, 'zoals het er stond')], hasEarlier: false };
+    const out = appendPage(held, { messages: [msg(2, 'opnieuw'), msg(3)] });
+    expect(out.messages.map((m) => m.message)).toEqual(['bericht 1', 'zoals het er stond', 'bericht 3']);
+  });
+
+  it('adds nothing for an empty page', () => {
+    const held = { messages: range(1, 3), hasEarlier: true };
+    const out = appendPage(held, { messages: [] });
+    expect(ids(out)).toEqual(['p1', 'p2', 'p3']);
+    expect(out.hasEarlier).toBe(true);
+  });
+
+  it('leaves the history it was given alone', () => {
+    const held = { messages: range(1, 3), hasEarlier: false };
+    appendPage(held, { messages: range(4, 6) });
+    expect(ids(held)).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('grows a window both ways', () => {
+    const opened = { messages: range(40, 60), hasEarlier: true };
+    const later = appendPage(opened, { messages: range(61, 90) });
+    const both = prependPage(later, { messages: range(10, 39), has_earlier: true });
+    expect(ids(both)).toEqual(range(10, 90).map((m) => m.post_id));
+    expect(both.hasEarlier).toBe(true);
+  });
+
+  // What becoming the live page rests on: a window that reached the newest
+  // message overlaps the newest page, which is then laid over it.
+  it('ends as a history the newest page can be laid over', () => {
+    const reached = appendPage({ messages: range(20, 80), hasEarlier: true }, { messages: range(81, 95) });
+    const out = mergeLatest(reached, { messages: range(67, 96), has_earlier: true });
+    expect(ids(out)).toEqual(range(20, 96).map((m) => m.post_id));
+    expect((out as ChannelHistory).hasEarlier).toBe(true);
+  });
+
+  it('is a gap to the newest page for as long as it has not reached the end', () => {
+    const window = { messages: range(20, 80), hasEarlier: true };
+    expect(mergeLatest(window, { messages: range(171, 200), has_earlier: true })).toBe('gap');
   });
 });
 

@@ -79,6 +79,21 @@ describe('MessageActionBar', () => {
     expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(true);
   });
 
+  // Search results have no composer to open: the hit leads to the channel instead.
+  it('leaves the reply action out when asked, and keeps the rest', () => {
+    const wrapper = mount(MessageActionBar, {
+      props: { subject: 'Noor Bakker', hideReply: true },
+      slots: { extra: '<button data-testid="extra-control">Meer</button>' },
+    });
+
+    expect(wrapper.find('[data-testid="message-action-reply"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-tooltip').exists()).toBe(false);
+    expect(wrapper.find('[data-testid="message-action-react"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="extra-control"]').exists()).toBe(true);
+    // Nothing to focus, and no throw for a caller that still asks.
+    expect(() => (wrapper.vm as unknown as { focusReply: () => void }).focusReply()).not.toThrow();
+  });
+
   // A control the caller brings whole, so the bar stays free of what it means.
   it('puts a caller-supplied control in the bar itself', () => {
     const wrapper = mountBar();
