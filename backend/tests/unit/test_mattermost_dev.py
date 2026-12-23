@@ -111,12 +111,10 @@ async def test_list_my_channels_returns_the_fixed_channel_set() -> None:
     assert {"Town Square", "Random", "Project X"} <= names
 
 
-async def test_list_my_channel_members_maps_channel_to_last_post_at() -> None:
-    members = await _client().list_my_channel_members()
-    assert len(members) == len(_CHANNELS)
-    assert sorted(members.values()) == sorted(c.last_post_at for c in _CHANNELS)
-    # Every channel gets its own value, or recency ordering has ties nobody chose.
-    assert len(set(members.values())) == len(_CHANNELS)
+def test_every_channel_has_its_own_last_post_at() -> None:
+    # Or recency ordering has ties nobody chose.
+    stamps = [c.last_post_at for c in _CHANNELS]
+    assert len(set(stamps)) == len(stamps)
 
 
 async def test_get_channel_returns_a_team_for_a_known_channel() -> None:

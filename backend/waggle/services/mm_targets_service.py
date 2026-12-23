@@ -126,7 +126,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_
     me = await client.verify_token()
     teams = {t.id: t for t in await client.list_my_teams()}
     channels = await client.list_my_channels()
-    members = await client.list_my_channel_members()
+    members = {m.channel_id: m for m in await client.list_my_channel_memberships()}
 
     other_ids = {
         other
@@ -147,7 +147,9 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_
             ctype = ChannelType(c.type)
         except ValueError:
             continue
-        lv = members.get(c.id, 0)
+        member = members.get(c.id)
+        lv = member.last_viewed_at_ms if member else 0
+        muted = member.muted if member else False
         if ctype in (ChannelType.OPEN, ChannelType.PRIVATE):
             team = teams.get(c.team_id)
             targets.append(
@@ -161,6 +163,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_
                         team_display_name=team.display_name if team else None,
                         last_viewed_at=lv,
                         last_post_at=c.last_post_at,
+                        muted=muted,
                     ),
                     channel_name=c.name,
                     team_name=team.name if team else "",
@@ -183,6 +186,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_
                         avatar_version=ver,
                         last_viewed_at=lv,
                         last_post_at=c.last_post_at,
+                        muted=muted,
                     ),
                     channel_name="",
                     team_name="",
@@ -198,6 +202,7 @@ async def _fetch_targets(client: MattermostClient, user_id: uuid.UUID) -> list[_
                         display_name=c.display_name or "Groepsgesprek",
                         last_viewed_at=lv,
                         last_post_at=c.last_post_at,
+                        muted=muted,
                     ),
                     channel_name="",
                     team_name="",

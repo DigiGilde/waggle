@@ -1184,9 +1184,6 @@ class DevMockMattermostClient(MattermostClient):
     async def list_my_channels(self) -> list[MMChannelBrief]:
         return list(_CHANNELS)
 
-    async def list_my_channel_members(self) -> dict[str, int]:
-        return {c.id: c.last_post_at for c in _CHANNELS}
-
     async def get_custom_status(self) -> MMCustomStatus | None:
         return _custom_status
 

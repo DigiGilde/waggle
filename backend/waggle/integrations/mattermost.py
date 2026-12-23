@@ -1388,34 +1388,12 @@ class MattermostClient:
                 out.append(brief)
         return out
 
-    async def list_my_channel_members(self) -> dict[str, int]:
-        """Map channel_id -> last_viewed_at (ms) for the current user
-        (GET /users/me/channel_members, MM >= 6.2). Feeds target ordering: a
-        channel absent here is treated as never-viewed (0)."""
-        async with self._client() as client:
-            r = await client.get("/users/me/channel_members")
-            if r.status_code == 401:
-                raise MattermostTokenInvalidError("unauthorized")
-            if r.status_code >= 400:
-                raise MattermostError(
-                    f"channel members failed: HTTP {r.status_code}", status_code=r.status_code
-                )
-            raw = r.json() or []
-        out: dict[str, int] = {}
-        for m in raw if isinstance(raw, list) else []:
-            if not isinstance(m, dict):
-                continue
-            cid = m.get("channel_id")
-            if isinstance(cid, str) and cid:
-                out[cid] = int(m.get("last_viewed_at") or 0)
-        return out
-
     # ---- Postvak: unread channels/threads, sidebar, read-cursor writes --------
 
     async def list_my_channel_memberships(self) -> list[MMChannelMembership]:
         """Every channel_member row for the current user, cross-team
-        (GET /users/me/channel_members). Unlike list_my_channel_members, keeps
-        the unread counts and mute state, not just last_viewed_at.
+        (GET /users/me/channel_members), with its unread counts, mute state and
+        last_viewed_at.
 
         Paged: this endpoint serves 60 rows without an explicit per_page, and a
         membership that does not arrive drops its channel from the Postvak

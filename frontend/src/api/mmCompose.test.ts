@@ -95,6 +95,7 @@ describe('useAllTargets', () => {
       avatar_version: 0,
       last_post_at: 0,
       last_viewed_at: 0,
+      muted: false,
       ...overrides,
     };
   }

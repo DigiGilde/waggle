@@ -117,7 +117,7 @@ async function stubTargets(page: Page, servers = ['Rijksoverheid']): Promise<voi
   }));
   // No logo: the team's avatar shows its initials.
   await page.route('**/api/mm/team-image/**', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
-  const base = { team_id: null, team_display_name: null, avatar_version: 0, last_post_at: 0, last_viewed_at: 0 };
+  const base = { team_id: null, team_display_name: null, avatar_version: 0, last_post_at: 0, last_viewed_at: 0, muted: false };
   await page.route('**/api/mm/targets**', (route) => route.fulfill({
     json: {
       items: [

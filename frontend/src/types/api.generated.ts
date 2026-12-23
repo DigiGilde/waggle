@@ -3878,6 +3878,11 @@ export interface components {
             last_viewed_at: number;
             /** Mm User Id */
             mm_user_id?: string | null;
+            /**
+             * Muted
+             * @default false
+             */
+            muted: boolean;
             /** Team Display Name */
             team_display_name?: string | null;
             /** Team Id */

@@ -1,5 +1,5 @@
 """Tests for the new-message composer additions to MattermostClient:
-list_my_teams / list_my_channels / list_my_channel_members / search_people /
+list_my_teams / list_my_channels / search_people /
 is_team_member / create_direct_channel / build_channel_url, plus
 MattermostError.status_code.
 """
@@ -254,41 +254,6 @@ async def test_list_my_channels_401_and_error() -> None:
 @pytest.mark.asyncio
 async def test_list_my_channels_non_list_payload() -> None:
     assert await _make_client(lambda r: httpx.Response(200, json={})).list_my_channels() == []
-
-
-# --------------------------------------------------------------------------- #
-# list_my_channel_members
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.asyncio
-async def test_list_my_channel_members_maps_last_viewed() -> None:
-    async def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/api/v4/users/me/channel_members"
-        return httpx.Response(
-            200,
-            json=[
-                {"channel_id": "c1", "last_viewed_at": 1710},
-                {"channel_id": "c2"},  # missing -> 0
-                "junk",
-                {"no": "channel"},
-            ],
-        )
-
-    members = await _make_client(handler).list_my_channel_members()
-    assert members == {"c1": 1710, "c2": 0}
-
-
-@pytest.mark.asyncio
-async def test_list_my_channel_members_401_and_error_and_non_list() -> None:
-    with pytest.raises(MattermostTokenInvalidError):
-        await _make_client(lambda r: httpx.Response(401)).list_my_channel_members()
-    with pytest.raises(MattermostError) as exc:
-        await _make_client(lambda r: httpx.Response(500)).list_my_channel_members()
-    assert exc.value.status_code == 500
-    assert (
-        await _make_client(lambda r: httpx.Response(200, json={})).list_my_channel_members() == {}
-    )
 
 
 # --------------------------------------------------------------------------- #

@@ -14,6 +14,7 @@ function target(partial: Partial<Target> & Pick<Target, 'kind' | 'display_name'>
     avatar_version: 0,
     last_viewed_at: 0,
     last_post_at: 0,
+    muted: false,
     ...partial,
   };
 }
@@ -64,5 +65,27 @@ describe('rankTargets', () => {
 
   it('counts a token after punctuation as the start of a word', () => {
     expect(ids(rankTargets([johanna, dm], ['devries', 'anne']))).toEqual(['d1', 'd2']);
+  });
+
+  describe('a muted channel or conversation', () => {
+    const news = target({ kind: 'channel', display_name: 'Anne nieuws', channel_id: 'c2', channel_type: 'O' });
+    const muted = (t: Target): Target => ({ ...t, muted: true });
+
+    it('comes after its equals, however recent it is', () => {
+      expect(ids(rankTargets([muted(channel), news], ['anne']))).toEqual(['c2', 'c1']);
+    });
+
+    it('stays above a match inside a word', () => {
+      const inside = target({ kind: 'channel', display_name: 'Marianne', channel_id: 'c3', channel_type: 'O' });
+      expect(ids(rankTargets([inside, muted(channel)], ['anne']))).toEqual(['c1', 'c3']);
+    });
+
+    it('stays above a kind that ranks lower', () => {
+      expect(ids(rankTargets([channel, group, muted(dm)], ['anne']))).toEqual(['d1', 'g1', 'c1']);
+    });
+
+    it('keeps its place without a query', () => {
+      expect(ids(rankTargets([muted(channel), news], []))).toEqual(['c1', 'c2']);
+    });
   });
 });

@@ -10,6 +10,7 @@ from cachetools import TTLCache
 from waggle.integrations.mattermost import (
     MMChannel,
     MMChannelBrief,
+    MMChannelMembership,
     MMTeam,
     MMUser,
     MMUserAutocomplete,
@@ -35,6 +36,7 @@ class _FakeClient:
         teams=None,
         channels=None,
         members=None,
+        muted=(),
         users=None,
         people=None,
         members_of=None,
@@ -44,6 +46,7 @@ class _FakeClient:
         self.teams = teams or []
         self.channels = channels or []
         self.members = members or {}
+        self.muted = set(muted)
         self.users = users or {}
         self.people = people or {}
         self.members_of = members_of or {}  # team_id -> set of member user ids
@@ -85,9 +88,20 @@ class _FakeClient:
         self._tick("list_my_channels")
         return self.channels
 
-    async def list_my_channel_members(self):
-        self._tick("list_my_channel_members")
-        return self.members
+    async def list_my_channel_memberships(self):
+        self._tick("list_my_channel_memberships")
+        return [
+            MMChannelMembership(
+                channel_id=cid,
+                msg_count=0,
+                msg_count_root=0,
+                mention_count=0,
+                mention_count_root=0,
+                last_viewed_at_ms=viewed,
+                muted=cid in self.muted,
+            )
+            for cid, viewed in self.members.items()
+        ]
 
     async def get_users_by_ids(self, ids):
         self._tick("get_users_by_ids")
@@ -152,6 +166,30 @@ async def test_get_targets_composes_channels_conversations_and_orders() -> None:
     assert (c2.kind, c2.team_display_name) == ("channel", "Dev Team")
     g1 = next(t for t in targets if t.channel_id == "g1")
     assert (g1.team_display_name, g1.display_name) == (None, "Group Chat")
+
+
+@pytest.mark.asyncio
+async def test_get_targets_says_which_channels_and_conversations_are_muted() -> None:
+    client = _FakeClient(
+        me="me",
+        channels=[
+            _chan("c1", "O", display="Loud"),
+            _chan("c2", "P", display="Quiet"),
+            _chan("d1", "D", name="me__u9"),
+            _chan("g1", "G", display="Group"),
+            _chan("c3", "O", display="No membership row"),
+        ],
+        members={"c1": 1, "c2": 1, "d1": 1, "g1": 1},
+        muted={"c2", "d1", "g1"},
+    )
+    targets = await svc.get_targets(client, "me", "acc-1", refresh=False)
+    assert {t.channel_id: t.muted for t in targets} == {
+        "c1": False,
+        "c2": True,
+        "d1": True,
+        "g1": True,
+        "c3": False,
+    }
 
 
 @pytest.mark.asyncio
