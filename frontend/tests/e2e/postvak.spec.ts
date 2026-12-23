@@ -931,6 +931,9 @@ test('every per-message action is reachable by keyboard and visible without hove
 
   const header = page.getByRole('button', { name: /^algemeen,/ });
   await header.click();
+  const react = page.locator('li[data-post-id="p1"] [data-testid="message-action-react"]');
+  // Tab before the message is drawn skips its actions.
+  await expect(react).toBeVisible();
   await header.focus();
 
   // The placement menu sits beside the header button, so it is the first stop
@@ -943,7 +946,6 @@ test('every per-message action is reachable by keyboard and visible without hove
   // hover but not gated by it - Tab reaches all of its buttons, and
   // focus-within brings the bar into view.
   await page.keyboard.press('Tab');
-  const react = page.locator('li[data-post-id="p1"] [data-testid="message-action-react"]');
   await expect(react).toBeFocused();
   const bar = page.locator('li[data-post-id="p1"] .wg-message-actions');
   // Polled, not read once: the reveal is a 120ms opacity transition.
@@ -993,13 +995,15 @@ test('reacting to an unread message is keyboard-operable and writes no card', as
   await page.goto('/');
   const header = page.getByRole('button', { name: /^algemeen,/ });
   await header.click();
+  const react = page.locator('li[data-post-id="p1"] [data-testid="message-action-react"]');
+  // Tab before the message is drawn skips its actions.
+  await expect(react).toBeVisible();
   await header.focus();
 
   // Tabbed to, not focused by script: the point is that a keyboard reaches the
   // control at all. The row's own placement menu is the stop in between.
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  const react = page.locator('li[data-post-id="p1"] [data-testid="message-action-react"]');
   await expect(react).toBeFocused();
   // The state reaches the button inside the shadow root, as screen readers read it.
   const reactButton = page
