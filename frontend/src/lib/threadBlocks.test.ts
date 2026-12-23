@@ -133,6 +133,26 @@ describe('buildEntries', () => {
     expect(block.earlier.every((i) => !i.tracked && !i.unread)).toBe(true);
   });
 
+  it('takes the last reply time from whichever is ahead, the fetch or the snapshot', () => {
+    const at = (c: ReturnType<typeof channel>, replies: ThreadMessage[]) =>
+      (
+        buildEntries(channelStream(c), footerRootIds(c, []), ['p1'], NO_CHOICES, {
+          ...NOTHING_FETCHED,
+          byId: new Map([['p1', { messages: [msg('p1', 1), ...replies] }]]),
+        })[0] as { block: ThreadBlock }
+      ).block;
+    const c = channel(false, true);
+
+    // Answered in from here: the fetch knows a reply the snapshot does not.
+    expect(at(c, [msg('r1', 4), msg('r2', 30)]).lastReplyAt).toBe(msg('r2', 30).posted_at);
+    // Fetched before the latest reply came in.
+    expect(at(c, [msg('r1', 4)]).lastReplyAt).toBe('2026-09-26T10:05:00+00:00');
+
+    const untimed = { ...c, messages: [{ ...c.messages[0], last_reply_at: null }, ...c.messages.slice(1)] };
+    expect(at(untimed, [msg('r1', 4)]).lastReplyAt).toBe(msg('r1', 4).posted_at);
+    expect(at(untimed, []).lastReplyAt).toBeNull();
+  });
+
   it('says a pending fetch is pending, and a failed one failed only once it is not retrying', () => {
     const c = channel(false, true);
     const roots = footerRootIds(c, []);

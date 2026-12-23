@@ -1,0 +1,489 @@
+import { ref, shallowRef } from 'vue';
+import { mount } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { AccountStatusResponse, ChannelHeader, ThreadMessage } from '../../types/api';
+
+const { useChannelHistory, push, back, historyEntry, accounts } = vi.hoisted(() => ({
+  useChannelHistory: vi.fn(),
+  push: vi.fn(),
+  back: vi.fn(),
+  historyEntry: { back: null as string | null },
+  accounts: { value: [] as unknown[] },
+}));
+
+vi.mock('../../api/channels', () => ({ useChannelHistory }));
+vi.mock('../../api/hooks', async () => {
+  const { computed } = await import('vue');
+  return { useMattermostAccounts: () => ({ mattermostAccounts: computed(() => accounts.value) }) };
+});
+vi.mock('vue-router', () => ({
+  useRouter: () => ({
+    push,
+    back,
+    resolve: () => ({ href: '/kanalen' }),
+    options: { history: { state: historyEntry } },
+  }),
+}));
+vi.mock('./ChannelMessages.vue', () => ({
+  default: {
+    name: 'ChannelMessages',
+    props: [
+      'accountId',
+      'channel',
+      'messages',
+      'collapsedThreads',
+      'currentUser',
+      'hasEarlier',
+      'loadingEarlier',
+      'earlierFailed',
+    ],
+    emits: ['loadEarlier'],
+    template: '<div data-testid="messages"><slot name="end" /></div>',
+  },
+}));
+// The editor element does not boot in happy-dom. What it is handed is the test.
+vi.mock('../composer/ReplyComposer.vue', () => ({
+  default: {
+    name: 'ReplyComposer',
+    props: ['target'],
+    emits: ['sent', 'scheduled'],
+    setup(_: unknown, { expose }: { expose: (exposed: Record<string, unknown>) => void }) {
+      const instance = ++composerInstances;
+      expose({ focus: () => focused.push(instance) });
+      return { instance };
+    },
+    template: '<div :data-instance="instance"><button data-testid="field" /></div>',
+  },
+}));
+
+let composerInstances = 0;
+/** The composer instances that were handed focus, in order. */
+const focused: number[] = [];
+
+import { ApiError } from '../../api/client';
+import {
+  _resetDelayedSendForTests,
+  cancelDelayedSend,
+  scheduleDelayedSend,
+  SEND_UNDO_WINDOW_MS,
+} from '../../lib/delayedSend';
+import { _resetNotificationsForTests, useNotificationList } from '../notifications';
+
+import ChannelView from './ChannelView.vue';
+
+const CHANNEL: ChannelHeader = {
+  channel_id: 'c1',
+  channel_type: 'P',
+  display_name: 'Algemeen',
+  participant_ids: [],
+  team_id: 't1',
+  team_display_name: 'Rijk',
+  team_name: 'rijk',
+};
+
+function account(id: string, label: string): AccountStatusResponse {
+  return {
+    id,
+    provider: 'mattermost',
+    connected: true,
+    label,
+    base_url: 'https://mm.example',
+    username: 'sam',
+    status: 'ok',
+    status_detail: null,
+    last_verified_at: '2026-01-01T00:00:00Z',
+  };
+}
+
+function historyState() {
+  return {
+    channel: shallowRef<ChannelHeader | null>(null),
+    collapsedThreads: ref(true),
+    currentUser: ref({ user_id: 'me', username: 'me', display_name: 'Ik', avatar_version: 0, mine: true }),
+    messages: shallowRef<ThreadMessage[]>([]),
+    hasEarlier: ref(true),
+    isLoading: ref(false),
+    isFetching: ref(false),
+    error: shallowRef<Error | null>(null),
+    isStale: ref(false),
+    isLoadingEarlier: ref(false),
+    earlierFailed: ref(false),
+    loadEarlier: vi.fn(),
+    refetch: vi.fn(),
+  };
+}
+
+let history: ReturnType<typeof historyState>;
+
+function mountView(options: { attachTo?: HTMLElement } = {}) {
+  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1' }, ...options });
+}
+
+/** A message sent from this channel's own field, as the composer starts one. */
+function startSend(fire: () => Promise<unknown> = () => Promise.resolve()): void {
+  scheduleDelayedSend({
+    key: 'channel:a1:c1',
+    message: 'Bericht verzonden',
+    fire,
+    onCancel: () => {},
+    onError: () => {},
+  });
+}
+
+/** The line under the name. NLDD draws it from the title's own attribute, so
+ *  it shares the title's column instead of needing one of its own. */
+function supportingText(wrapper: ReturnType<typeof mountView>): string | undefined {
+  return wrapper.find('nldd-title').attributes('supporting-text');
+}
+
+beforeEach(() => {
+  history = historyState();
+  useChannelHistory.mockReset();
+  useChannelHistory.mockImplementation(() => history);
+  push.mockReset();
+  back.mockReset();
+  historyEntry.back = null;
+  accounts.value = [account('a1', 'Rijksoverheid')];
+  document.title = 'Kanaal - Waggle';
+  focused.length = 0;
+  _resetDelayedSendForTests();
+  _resetNotificationsForTests();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('ChannelView', () => {
+  it('asks for the channel the route names', () => {
+    mountView();
+    expect(useChannelHistory).toHaveBeenCalledWith('a1', 'c1');
+  });
+
+  it('holds the place of the name and the messages while they load', () => {
+    history.isLoading.value = true;
+    const wrapper = mountView();
+
+    expect(wrapper.find('h1').text()).toBe('Kanaal');
+    expect(wrapper.find('nldd-activity-indicator').attributes('text')).toBe('Berichten laden...');
+    expect(wrapper.find('[data-testid="messages"]').exists()).toBe(false);
+    expect(supportingText(wrapper)).toBeUndefined();
+    expect(document.title).toBe('Kanaal - Waggle');
+  });
+
+  describe('the way back to the list', () => {
+    // Dispatched on the bar itself: it carries the listener.
+    function goBack() {
+      mountView().get('nldd-top-title-bar').element.dispatchEvent(new CustomEvent('back'));
+    }
+
+    it('is a step back when the list is where the reader came from', () => {
+      historyEntry.back = '/kanalen';
+      goBack();
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it.each([null, '/', '/kanalen/a1/c2'])('opens the list when the page before was %s', (previous) => {
+      historyEntry.back = previous;
+      goBack();
+      expect(push).toHaveBeenCalledWith({ name: 'channels' });
+      expect(back).not.toHaveBeenCalled();
+    });
+
+    // The page stays up while the session is checked, and by then the entry is the list's own.
+    it('takes one step for two presses', () => {
+      historyEntry.back = '/kanalen';
+      const bar = mountView().get('nldd-top-title-bar').element;
+      bar.dispatchEvent(new CustomEvent('back'));
+      historyEntry.back = '/';
+      bar.dispatchEvent(new CustomEvent('back'));
+      expect(back).toHaveBeenCalledTimes(1);
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it('stays there for a channel that could not be loaded', () => {
+      history.error.value = new ApiError(404, 'not_found', 'weg');
+      expect(mountView().get('nldd-top-title-bar').attributes('back-text')).toBe('Kanalen');
+    });
+  });
+
+  describe('a loaded channel', () => {
+    beforeEach(() => {
+      history.channel.value = CHANNEL;
+    });
+
+    // The tab title stays the route's: a name set there outlives the visit in
+    // the browser history.
+    it('is named in the heading, not in the tab, with its team under it', () => {
+      const wrapper = mountView();
+      expect(wrapper.find('h1').text()).toBe('Algemeen');
+      expect(document.title).toBe('Kanaal - Waggle');
+      expect(supportingText(wrapper)).toBe('Rijk');
+    });
+
+    it('is named in the bar that takes over from the heading', () => {
+      const wrapper = mountView();
+      const bar = wrapper.get('nldd-top-title-bar');
+      expect(bar.attributes('text')).toBe('Algemeen');
+      expect(bar.attributes('collapse-anchor')).toBe(wrapper.get('h1').attributes('id'));
+    });
+
+    it('names the server too once there is more than one', () => {
+      accounts.value = [account('a1', 'Rijksoverheid'), account('a2', 'Community')];
+      const wrapper = mountView();
+      expect(supportingText(wrapper)).toBe('Rijk, Rijksoverheid');
+    });
+
+    it('calls a direct message and a group conversation what they are', () => {
+      history.channel.value = { ...CHANNEL, channel_type: 'D', display_name: 'Noor Bakker', team_display_name: null };
+      expect(supportingText(mountView())).toBe('Direct bericht');
+
+      history.channel.value = { ...CHANNEL, channel_type: 'G', display_name: 'Noor, Alex', team_display_name: null };
+      expect(supportingText(mountView())).toBe('Groepsgesprek');
+    });
+
+    it('hands the messages what the history holds, and pages back on request', async () => {
+      history.isLoadingEarlier.value = true;
+      const wrapper = mountView();
+      const messages = wrapper.findComponent({ name: 'ChannelMessages' });
+
+      expect(messages.props()).toMatchObject({
+        accountId: 'a1',
+        channel: CHANNEL,
+        messages: [],
+        collapsedThreads: true,
+        hasEarlier: true,
+        loadingEarlier: true,
+        earlierFailed: false,
+      });
+      expect(messages.props('currentUser')).toMatchObject({ user_id: 'me' });
+
+      messages.vm.$emit('loadEarlier');
+      expect(history.loadEarlier).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes a message in place, addressed to this channel and no other', () => {
+      const wrapper = mountView();
+      const composer = wrapper.findComponent({ name: 'ReplyComposer' });
+
+      expect(composer.attributes('data-testid')).toBe('channel-compose');
+      expect(composer.props('target')).toMatchObject({
+        key: 'channel:a1:c1',
+        accessibleLabel: 'Bericht in kanaal Algemeen · Rijk',
+      });
+    });
+
+    it('names the person a direct message is written to', () => {
+      history.channel.value = { ...CHANNEL, channel_type: 'D', display_name: 'Noor Bakker', team_display_name: null };
+      const composer = mountView().findComponent({ name: 'ReplyComposer' });
+      expect(composer.props('target').accessibleLabel).toBe('Bericht aan Noor Bakker');
+    });
+
+    // The sent message arrives in the list above. A composer still showing it
+    // would say it twice.
+    it('starts the composer over once a message is sent', async () => {
+      const wrapper = mountView();
+      const before = wrapper.findComponent({ name: 'ReplyComposer' }).attributes('data-instance');
+
+      wrapper.findComponent({ name: 'ReplyComposer' }).vm.$emit('sent');
+      await wrapper.vm.$nextTick();
+
+      const after = wrapper.findComponent({ name: 'ReplyComposer' }).attributes('data-instance');
+      expect(after).not.toBe(before);
+    });
+
+    it('hands the new composer focus when the writer was still in the old one', async () => {
+      const wrapper = mountView({ attachTo: document.body });
+      const before = wrapper.findComponent({ name: 'ReplyComposer' });
+      (before.find('[data-testid="field"]').element as HTMLElement).focus();
+
+      before.vm.$emit('sent');
+      await wrapper.vm.$nextTick();
+      await wrapper.vm.$nextTick();
+
+      const after = wrapper.findComponent({ name: 'ReplyComposer' }).attributes('data-instance');
+      expect(focused).toEqual([Number(after)]);
+      wrapper.unmount();
+    });
+
+    it('leaves focus where it is when the writer has moved on', async () => {
+      const elsewhere = document.createElement('button');
+      document.body.append(elsewhere);
+      const wrapper = mountView({ attachTo: document.body });
+      elsewhere.focus();
+
+      wrapper.findComponent({ name: 'ReplyComposer' }).vm.$emit('sent');
+      await wrapper.vm.$nextTick();
+      await wrapper.vm.$nextTick();
+
+      expect(focused).toEqual([]);
+      expect(document.activeElement).toBe(elsewhere);
+      wrapper.unmount();
+      elsewhere.remove();
+    });
+
+    // The field simply goes empty, which reads the same as a lost message.
+    it('says where a scheduled message went', () => {
+      const wrapper = mountView();
+      wrapper.findComponent({ name: 'ReplyComposer' }).vm.$emit('scheduled');
+
+      expect(useNotificationList().value).toMatchObject([
+        { message: 'Bericht ingepland. Je vindt het onder Uitgaande post.', variant: 'success' },
+      ]);
+    });
+
+    describe('opened again while its own message is still going out', () => {
+      beforeEach(() => {
+        vi.useFakeTimers();
+      });
+
+      // The text is in the local copy until the request settles: a composer
+      // would offer it as unsent, and keep it after it had gone out.
+      it('waits for that send instead of offering its text again', async () => {
+        let finish: () => void = () => {};
+        startSend(() => new Promise<void>((resolve) => (finish = resolve)));
+        const wrapper = mountView();
+
+        expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(false);
+        expect(wrapper.find('[data-testid="channel-sending"]').attributes('text')).toBe(
+          'Bericht verzenden...',
+        );
+
+        // The undo window has passed and the request is on its way.
+        await vi.advanceTimersByTimeAsync(SEND_UNDO_WINDOW_MS);
+        expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(false);
+
+        finish();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(wrapper.find('[data-testid="channel-sending"]').exists()).toBe(false);
+        expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(true);
+      });
+
+      it('gives the composer back when the send is undone', async () => {
+        startSend();
+        const wrapper = mountView();
+        expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(false);
+
+        cancelDelayedSend('channel:a1:c1');
+        await wrapper.vm.$nextTick();
+        expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(true);
+      });
+
+      it('is not held back by a send in another channel', () => {
+        scheduleDelayedSend({
+          key: 'channel:a1:c2',
+          message: 'Bericht verzonden',
+          fire: () => Promise.resolve(),
+          onCancel: () => {},
+          onError: () => {},
+        });
+        expect(mountView().findComponent({ name: 'ReplyComposer' }).exists()).toBe(true);
+      });
+
+      // Its own composer shows the send itself. Taking it away would also
+      // take the place a failure is reported in.
+      it('keeps the composer that is sending', async () => {
+        const wrapper = mountView();
+        startSend();
+        await wrapper.vm.$nextTick();
+
+        expect(wrapper.findComponent({ name: 'ReplyComposer' }).exists()).toBe(true);
+        expect(wrapper.find('[data-testid="channel-sending"]').exists()).toBe(false);
+      });
+    });
+
+    // An archived channel comes back without a name, and Mattermost would
+    // refuse the message.
+    it('takes no message in a channel Mattermost no longer describes', () => {
+      history.channel.value = { ...CHANNEL, display_name: '', team_id: null, team_display_name: null };
+      const wrapper = mountView();
+      expect(wrapper.find('[data-testid="channel-compose"]').exists()).toBe(false);
+      expect(wrapper.find('h1').text()).toBe('Kanaal');
+      expect(supportingText(wrapper)).toBeUndefined();
+    });
+
+    it('says the messages are from before when a refresh failed', () => {
+      const wrapper = mountView();
+      expect(wrapper.find('nldd-banner').exists()).toBe(false);
+
+      history.isStale.value = true;
+      const stale = mountView().find('nldd-banner');
+      expect(stale.attributes('variant')).toBe('warning');
+      expect(stale.attributes('text')).toBe('Verversen is mislukt. Je ziet de berichten van eerder.');
+    });
+  });
+
+  describe('when nothing loads', () => {
+    it.each([404, 422])('says the channel is not there on a %i, and points at the others', async (status) => {
+      history.error.value = new ApiError(status, null, 'nee');
+      const wrapper = mountView();
+      const banner = wrapper.find('nldd-banner');
+
+      expect(banner.attributes('variant')).toBe('critical');
+      expect(banner.attributes('text')).toBe('Dit kanaal of gesprek is niet gevonden.');
+      expect(banner.attributes('supporting-text')).toBe('Het bestaat niet meer, of je bent er geen lid van.');
+      expect(wrapper.find('[data-testid="channel-retry"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="messages"]').exists()).toBe(false);
+
+      historyEntry.back = '/kanalen';
+      await wrapper.find('[data-testid="channel-other"]').trigger('click');
+      expect(back).toHaveBeenCalledTimes(1);
+    });
+
+    it('points at the broken link to Mattermost, which is fixed elsewhere', () => {
+      history.error.value = new ApiError(401, null, 'verlopen');
+      const wrapper = mountView();
+      expect(wrapper.find('nldd-banner').attributes('text')).toBe(
+        'Berichten kunnen niet worden geladen tot de Mattermost-koppeling is hersteld.',
+      );
+      expect(wrapper.findAll('nldd-banner nldd-button')).toHaveLength(0);
+    });
+
+    // Once the sync has marked the token expired, the server answers 404 for
+    // the whole account: that is still the link, not the channel.
+    it.each(['expired', 'error'] as const)('reads a 404 on an account that is %s as the link too', (status) => {
+      accounts.value = [{ ...account('a1', 'Rijksoverheid'), status }];
+      history.error.value = new ApiError(404, null, 'mattermost not linked');
+      const wrapper = mountView();
+      expect(wrapper.find('nldd-banner').attributes('text')).toBe(
+        'Berichten kunnen niet worden geladen tot de Mattermost-koppeling is hersteld.',
+      );
+      expect(wrapper.find('[data-testid="channel-other"]').exists()).toBe(false);
+    });
+
+    it('calls a channel on an account that is not yours not found', () => {
+      accounts.value = [account('a2', 'Community')];
+      history.error.value = new ApiError(404, null, 'mattermost not linked');
+      expect(mountView().find('nldd-banner').attributes('text')).toBe(
+        'Dit kanaal of gesprek is niet gevonden.',
+      );
+    });
+
+    it('asks for patience when Mattermost rate-limits', () => {
+      history.error.value = new ApiError(429, null, 'te veel');
+      const wrapper = mountView();
+      expect(wrapper.find('nldd-banner').attributes('text')).toBe(
+        'Mattermost limiteert onze aanvragen. Probeer het over een paar minuten opnieuw.',
+      );
+      expect(wrapper.find('[data-testid="channel-retry"]').exists()).toBe(true);
+    });
+
+    it('offers another try when Mattermost cannot be reached', async () => {
+      history.error.value = new ApiError(502, null, 'down');
+      const wrapper = mountView();
+      expect(wrapper.find('nldd-banner').attributes('text')).toBe('Mattermost is niet bereikbaar.');
+      expect(wrapper.find('[data-testid="channel-other"]').exists()).toBe(false);
+
+      const retry = wrapper.find('[data-testid="channel-retry"]');
+      expect(retry.attributes('loading')).toBeUndefined();
+      await retry.trigger('click');
+      expect(history.refetch).toHaveBeenCalledTimes(1);
+
+      history.isFetching.value = true;
+      await wrapper.vm.$nextTick();
+      expect(wrapper.find('[data-testid="channel-retry"]').attributes('loading')).toBe('true');
+    });
+  });
+});

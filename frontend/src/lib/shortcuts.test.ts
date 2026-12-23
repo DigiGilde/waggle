@@ -99,6 +99,12 @@ describe('createShortcutDispatcher', () => {
     expect(router.push).toHaveBeenCalledWith({ name: 'reading-list' });
   });
 
+  it('"g" then "k" navigates to the channel picker', () => {
+    press('g');
+    press('k');
+    expect(router.push).toHaveBeenCalledWith({ name: 'channels' });
+  });
+
   it('a pending chord swallows the plain meaning of the second key', () => {
     press('g');
     press('c'); // g+c = Concepten, must NOT open the composer
@@ -316,6 +322,11 @@ describe('SHORTCUTS registry', () => {
 
   it('every entry has a Dutch label for the help dialog', () => {
     for (const s of SHORTCUTS) expect(s.label.length).toBeGreaterThan(0);
+  });
+
+  it('lists the channel overview right before the drafts, as the menu does', () => {
+    const labels = SHORTCUTS.map((s) => s.label);
+    expect(labels[labels.indexOf('Naar concepten') - 1]).toBe('Naar kanalen');
   });
 });
 

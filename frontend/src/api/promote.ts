@@ -36,7 +36,9 @@ export function usePromotePost() {
         ...(v.destination.track === 'todo' ? { stage: v.destination.stage } : {}),
         ...(v.bubbleUpAt ? { bubble_up_at: v.bubbleUpAt } : {}),
       };
-      return api.post<PromoteResponse>('/api/cards/from-post', body);
+      // Reads the post from Mattermost first: a dead token there answers 401,
+      // which is not an ended Waggle session.
+      return api.post<PromoteResponse>('/api/cards/from-post', body, { skipAuthRedirect: true });
     },
     onSuccess: () => {
       client.invalidateQueries({ queryKey: qk.cards });

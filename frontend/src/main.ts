@@ -29,6 +29,7 @@ import '@nldd/design-system/form-field';
 import '@nldd/design-system/form-field-row';
 import '@nldd/design-system/icon';
 import '@nldd/design-system/icon-button';
+import '@nldd/design-system/icon-cell';
 import '@nldd/design-system/image';
 import '@nldd/design-system/inline-dialog';
 import '@nldd/design-system/just-in-time-education';
@@ -50,6 +51,7 @@ import '@nldd/design-system/shell';
 import '@nldd/design-system/simple-section';
 import '@nldd/design-system/skip-link';
 import '@nldd/design-system/spacer';
+import '@nldd/design-system/spacer-cell';
 import '@nldd/design-system/status-bar';
 import '@nldd/design-system/tab-bar';
 import '@nldd/design-system/table';
@@ -63,6 +65,7 @@ import '@nldd/design-system/toggle-button';
 import '@nldd/design-system/toggle-button-group';
 import '@nldd/design-system/toolbar';
 import '@nldd/design-system/tooltip';
+import '@nldd/design-system/top-title-bar';
 import '@nldd/design-system/validation-list';
 import '@nldd/design-system/visually-hidden';
 import '@nldd/design-system/window';
@@ -83,6 +86,7 @@ import { makeAuthGuard, rememberReturnTo } from './lib/authGuard';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage, reloadWhenRestoredAfterSweep } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
+import { whenTallEnough } from './lib/restoreScroll';
 import { installStaleBundleRecovery } from './lib/staleBundle';
 
 const routes: RouteRecordRaw[] = [
@@ -102,6 +106,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/voorwaarden', name: 'terms', component: () => import('./routes/Voorwaarden.vue'), meta: { requiresAuth: true, title: 'Voorwaarden' } },
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
+  { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
+  // A static title: a channel or person's name stays out of the browser history.
+  { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanaal.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 
@@ -111,8 +118,12 @@ const router = createRouter({
   // Start every navigation at the top; restore the prior position on
   // browser back/forward. Without this, scrolling the todo list then opening
   // settings leaves you scrolled down.
-  scrollBehavior(_to, _from, savedPosition) {
-    return savedPosition ?? { top: 0 };
+  async scrollBehavior(to, _from, savedPosition) {
+    // The channel page places itself, at its newest message.
+    if (!savedPosition || to.name === 'channel') return { top: 0 };
+    if (savedPosition.top === 0) return savedPosition;
+    const again = await whenTallEnough(savedPosition, () => router.currentRoute.value === to);
+    return again ? savedPosition : false;
   },
 });
 

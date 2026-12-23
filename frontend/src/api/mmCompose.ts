@@ -11,9 +11,11 @@ import type {
   ChannelCandidate,
   MentionCandidate,
   MentionCandidatesResponse,
+  Target,
   TargetList,
 } from '../types/api';
-import { api } from './client';
+import { api, retryUnlessRefused } from './client';
+import { usePerAccount, type PerAccountState } from './perAccount';
 
 // The backend rejects a query shorter than this (min 2 chars).
 const MIN_PEOPLE_QUERY = 2;
@@ -35,6 +37,63 @@ export function useTargets(accountId: MaybeRefOrGetter<string | null>) {
       api.get<TargetList>(`/api/mm/targets?account_id=${encodeURIComponent(id.value ?? '')}`),
     staleTime: 30_000,
   });
+}
+
+/** A channel or conversation that can be opened, plus the account it is on. */
+export type AccountTarget = Target & {
+  channel_id: string;
+  accountId: string;
+  accountLabel: string;
+};
+
+export interface AllTargetsState extends PerAccountState {
+  /** Merged across accounts, most recently viewed first. */
+  items: AccountTarget[];
+  accounts: { id: string; label: string }[];
+  /** At least one account has data while another is still loading. */
+  isPartial: boolean;
+  pendingAccountIds: string[];
+}
+
+function byRecency(a: AccountTarget, b: AccountTarget): number {
+  return (
+    b.last_viewed_at - a.last_viewed_at ||
+    b.last_post_at - a.last_post_at ||
+    a.display_name.localeCompare(b.display_name, 'nl')
+  );
+}
+
+/** Channels + existing conversations of every connected server. Shares its
+ *  cache entries with `useTargets`. */
+export function useAllTargets() {
+  const all = usePerAccount(
+    (accountId) => ({
+      queryKey: mmComposeQk.targets(accountId),
+      // A dead Mattermost token answers 401 too. That is this page's to
+      // report, not a Waggle session that ended.
+      queryFn: () =>
+        api.get<TargetList>(`/api/mm/targets?account_id=${encodeURIComponent(accountId)}`, {
+          skipAuthRedirect: true,
+        }),
+      staleTime: 30_000,
+      // Back from a channel, however long it was read: a list that has to
+      // load first is not long enough yet to scroll back to its place.
+      gcTime: Infinity,
+      retry: retryUnlessRefused,
+    }),
+    (data, account) =>
+      data.items.flatMap((t): AccountTarget[] =>
+        t.channel_id
+          ? [{ ...t, channel_id: t.channel_id, accountId: account.id, accountLabel: account.label }]
+          : [],
+      ),
+  );
+
+  return computed<AllTargetsState>(() => ({
+    ...all.value,
+    items: [...all.value.items].sort(byRecency),
+    isPartial: all.value.hasAnswer && all.value.pendingAccountIds.length > 0,
+  }));
 }
 
 /**

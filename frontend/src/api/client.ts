@@ -12,6 +12,12 @@ export class ApiError extends Error {
   }
 }
 
+/** A refusal (4xx) says the same thing the second time. Only a failure to
+ *  answer is worth asking again. */
+export function retryUnlessRefused(failures: number, error: Error): boolean {
+  return failures < 2 && !(error instanceof ApiError && error.status < 500);
+}
+
 export interface ApiResponse<T> {
   data: T;
   status: number;

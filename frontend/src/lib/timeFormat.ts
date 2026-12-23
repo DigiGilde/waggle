@@ -27,6 +27,11 @@ export function formatDateLong(iso: string | null | undefined): string {
   return d.toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
+/** Absolute Dutch date and time, to the minute: "5 feb 2025, 17:48". */
+export function formatDateTime(iso: string): string {
+  return new Date(iso).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 /** Future-tense relative formatter: "nu", "over 5 min", "morgen", "over 3 dagen". */
 export function formatUntil(iso: string | null | undefined): string {
   if (!iso) return '';

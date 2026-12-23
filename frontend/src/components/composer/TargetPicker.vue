@@ -14,6 +14,7 @@
 import { computed, nextTick, ref, watch } from 'vue';
 
 import { usePeopleSearch, useTargets } from '../../api/mmCompose';
+import { channelKindIcon } from '../../lib/cardIcons';
 import { matchesTokens, queryTokens, rankTargets } from '../../lib/targetRanking';
 import type { Target } from '../../types/api';
 
@@ -87,12 +88,6 @@ const isLoading = computed(
 const showEmpty = computed(
   () => open.value && !isLoading.value && options.value.length === 0,
 );
-
-function iconFor(t: Target): string {
-  if (t.kind === 'channel') return 'message-rectangle-text';
-  if (t.channel_type === 'G') return 'person-2';
-  return 'person';
-}
 
 function subtitleFor(t: Target): string {
   if (t.kind === 'person') return t.username ? `@${t.username}` : 'Nieuw direct bericht';
@@ -236,7 +231,7 @@ watch(accountRef, () => {
       data-testid="target-chip"
     >
       <nldd-icon
-        :icon="iconFor(modelValue)"
+        :icon="channelKindIcon(modelValue.channel_type)"
         size="16"
         aria-hidden="true"
       />
@@ -306,7 +301,7 @@ watch(accountRef, () => {
           @mousemove="activeIndex = i"
         >
           <nldd-icon
-            :icon="iconFor(opt)"
+            :icon="channelKindIcon(opt.channel_type)"
             size="16"
             :class="$style.optIcon"
             aria-hidden="true"

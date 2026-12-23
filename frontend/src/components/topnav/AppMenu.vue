@@ -119,6 +119,13 @@ function onNavClick(e: MouseEvent) {
     />
     <nldd-menu-group text="Overzichten">
       <nldd-menu-item
+        value="kanalen"
+        text="Kanalen"
+        :icon="OVERVIEW_ICON.channels"
+        href="/kanalen"
+        @click="onNavClick"
+      />
+      <nldd-menu-item
         value="concepten"
         text="Concepten"
         :icon="OVERVIEW_ICON.drafts"

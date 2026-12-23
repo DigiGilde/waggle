@@ -4,7 +4,9 @@ import { useRoute, useRouter } from 'vue-router';
 
 import { useAccounts, useMe } from '../api/hooks';
 
-const ROUTES_WITH_BANNER = new Set(['/', '/meelezen', '/nog-te-doen', '/leeslijst']);
+const ROUTES_WITH_BANNER = new Set<unknown>([
+  'postvak', 'meelezen', 'nog-te-doen', 'reading-list', 'channels', 'channel',
+]);
 
 const accounts = useAccounts();
 const me = useMe();
@@ -26,14 +28,14 @@ const affectedAccounts = computed(() =>
 );
 
 const showStatusBanner = computed(() => {
-  if (!ROUTES_WITH_BANNER.has(route.path)) return false;
+  if (!ROUTES_WITH_BANNER.has(route.name)) return false;
   return affectedAccounts.value.length > 0;
 });
 
 // Show an info banner when authenticated with accepted terms but no MM account linked.
 // Only visible on the main content routes (not on settings or onboarding pages).
 const showNoAccountBanner = computed(() => {
-  if (!ROUTES_WITH_BANNER.has(route.path)) return false;
+  if (!ROUTES_WITH_BANNER.has(route.name)) return false;
   if (!me.data.value?.authenticated) return false;
   if (!me.data.value?.terms_accepted) return false;
   // accounts still loading: don't flash the banner prematurely

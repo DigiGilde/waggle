@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-import type { Card, CardList } from '../../src/types/api';
+import type { Card, CardList, ChannelPostsResponse, ThreadMessage } from '../../src/types/api';
 import { expect, test } from './fixtures/stack';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
@@ -29,6 +29,8 @@ const ROUTES = [
   // dropped the task list's coverage; fixed here alongside adding Postvak's).
   '/',
   '/meelezen',
+  '/kanalen',
+  '/kanalen/a1/ch-1',
   '/nog-te-doen',
   '/leeslijst',
   '/concept-berichten',
@@ -95,6 +97,74 @@ async function stubNotedCards(page: Page): Promise<void> {
   }
 }
 
+async function stubTargets(page: Page, servers = ['Rijksoverheid']): Promise<void> {
+  await page.route('**/api/accounts', (route) => route.fulfill({
+    json: {
+      accounts: servers.map((label, i) => ({
+        id: `a${i + 1}`,
+        provider: 'mattermost',
+        label,
+        base_url: 'https://mm.example.com',
+        connected: true,
+        status: 'ok',
+        status_detail: null,
+        username: 'sam',
+        last_verified_at: new Date().toISOString(),
+      })),
+    },
+  }));
+  // No logo: the team's avatar shows its initials.
+  await page.route('**/api/mm/team-image/**', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  const base = { team_id: null, team_display_name: null, avatar_version: 0, last_post_at: 0, last_viewed_at: 0 };
+  await page.route('**/api/mm/targets**', (route) => route.fulfill({
+    json: {
+      items: [
+        { ...base, kind: 'channel', channel_type: 'O', channel_id: 'ch-1', display_name: 'algemeen', team_id: 't1', team_display_name: 'Digitale Overheid' },
+        { ...base, kind: 'conversation', channel_type: 'D', channel_id: 'dm-1', display_name: 'Noor Bakker', username: 'noor' },
+        { ...base, kind: 'conversation', channel_type: 'G', channel_id: 'gm-1', display_name: 'Noor, Sam' },
+      ],
+    },
+  }));
+}
+
+async function stubChannelPosts(page: Page): Promise<void> {
+  const message = (n: number, replyCount = 0): ThreadMessage => {
+    const at = new Date(Date.now() - n * 60_000).toISOString();
+    return {
+      post_id: `p${n}`,
+      message: 'Zie [het verslag](https://example.com/verslag) voor de details.',
+      author_id: 'u1',
+      author_username: 'noor',
+      author_display_name: 'Noor Bakker',
+      author_avatar_version: 0,
+      posted_at: at,
+      is_root: true,
+      is_saved: false,
+      root_id: '',
+      attachments: [],
+      reactions: [],
+      reply_count: replyCount,
+      last_reply_at: replyCount > 0 ? at : null,
+    };
+  };
+  const body: ChannelPostsResponse = {
+    channel: {
+      channel_id: 'ch-1',
+      channel_type: 'O',
+      display_name: 'algemeen',
+      participant_ids: [],
+      team_id: 't1',
+      team_name: 'rijk',
+      team_display_name: 'Digitale Overheid',
+    },
+    messages: [message(30), message(20, 2), message(10)],
+    has_earlier: true,
+    collapsed_threads: true,
+    current_user: { user_id: 'me', username: 'me', display_name: 'Ik', avatar_version: 0, mine: false },
+  };
+  await page.route('**/api/mm/channels/ch-1/posts?*', (route) => route.fulfill({ json: body }));
+}
+
 async function axeViolations(page: Page): Promise<string[]> {
   // Routes are lazy-loaded; scanning too early reports a missing <main> that
   // is merely not rendered yet.
@@ -125,10 +195,38 @@ for (const route of ROUTES) {
     await login(page);
     await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
 
+    if (route.startsWith('/kanalen')) await stubTargets(page);
+    if (route === '/kanalen/a1/ch-1') await stubChannelPosts(page);
+
     await page.goto(route);
+    if (route === '/kanalen') {
+      // Every group starts folded. Open one so its rows are checked too.
+      await page.getByRole('button', { name: 'Directe berichten' }).click();
+      await expect(page.getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
+    }
+    if (route === '/kanalen/a1/ch-1') {
+      await expect(page.locator('li[data-post-id]')).toHaveCount(3);
+      await expect(page.getByTestId('thread-footer')).toBeVisible();
+    }
     expect(await axeViolations(page)).toEqual([]);
   });
 }
+
+test('/kanalen with two servers and an open team is clean on axe-core\'s full ruleset', async ({ page }) => {
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await stubTargets(page, ['Rijksoverheid', 'Gemeente']);
+
+  await page.goto('/kanalen');
+  await expect(page.getByRole('tab', { name: 'Gemeente', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Digitale Overheid' }).first().click();
+  await expect(page.getByRole('link', { name: /algemeen/ })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+
+  await page.getByRole('tab', { name: 'Gemeente', exact: true }).click();
+  await expect(page.getByRole('tabpanel', { name: 'Gemeente' })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+});
 
 test('/notities with done and read cards is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);

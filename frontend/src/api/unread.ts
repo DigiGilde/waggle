@@ -91,6 +91,10 @@ export function useUnread() {
   }));
 }
 
+/** A dead Mattermost token answers 401 on these calls too. That is not an
+ *  ended Waggle session, so the caller reports it in place. */
+const MM_CALL = { skipAuthRedirect: true } as const;
+
 export function isRateLimited(error: unknown): boolean {
   return error instanceof ApiError && error.status === 429;
 }
@@ -160,6 +164,7 @@ export function useUnreadThreadPosts(
         queryFn: () =>
           api.get<ThreadPostsResponse>(
             `/api/mm/unread/threads/${encodeURIComponent(threadId)}/posts?account_id=${encodeURIComponent(accId.value)}&channel_id=${encodeURIComponent(chId.value)}`,
+            MM_CALL,
           ),
         staleTime: 15_000,
         gcTime: Infinity,
@@ -274,6 +279,7 @@ export function useSetThreadFollowing() {
       api.put<ThreadFollowResponse>(
         `/api/mm/unread/threads/${encodeURIComponent(v.threadId)}/following`,
         { account_id: v.accountId, channel_id: v.channelId, following: v.following },
+        MM_CALL,
       ),
     onSuccess: (_data: ThreadFollowResponse, v: ThreadFollowingVars) =>
       Promise.all([
@@ -345,12 +351,16 @@ export function useAddPostvakReaction() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (v: PostvakReactionVars) =>
-      api.post<{ emoji: string }>('/api/mm/reactions', {
-        account_id: v.accountId,
-        channel_id: v.channelId,
-        post_id: v.postId,
-        emoji: v.emoji,
-      }),
+      api.post<{ emoji: string }>(
+        '/api/mm/reactions',
+        {
+          account_id: v.accountId,
+          channel_id: v.channelId,
+          post_id: v.postId,
+          emoji: v.emoji,
+        },
+        MM_CALL,
+      ),
     onSettled: (_data: unknown, _error: unknown, v: PostvakReactionVars) =>
       invalidatePostvakPosts(client, v),
   });
@@ -364,6 +374,8 @@ export function useRemovePostvakReaction() {
       api.delete<void>(
         `/api/mm/reactions/${encodeURIComponent(v.postId)}/${encodeURIComponent(v.emoji)}` +
           `?account_id=${encodeURIComponent(v.accountId)}&channel_id=${encodeURIComponent(v.channelId)}`,
+        undefined,
+        MM_CALL,
       ),
     onSettled: (_data: unknown, _error: unknown, v: PostvakReactionVars) =>
       invalidatePostvakPosts(client, v),

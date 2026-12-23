@@ -264,9 +264,11 @@ describe('useCardKeyboardNav - focusAdjacentCard', () => {
 // (useGlobalShortcuts.ts): capture phase, on document.
 describe('useCardKeyboardNav - j/k cold start via the shortcut registry', () => {
   let dispatch: (e: KeyboardEvent) => void;
+  const push = vi.fn();
 
   beforeEach(() => {
-    const router = { push: vi.fn() } as unknown as Router;
+    push.mockReset();
+    const router = { push } as unknown as Router;
     dispatch = createShortcutDispatcher({ router });
     document.addEventListener('keydown', dispatch, true);
   });
@@ -333,6 +335,18 @@ describe('useCardKeyboardNav - j/k cold start via the shortcut registry', () => 
 
     // The container's own handler moves to 'b', proving the cold-start entry
     // point stayed out of the way instead of re-focusing 'a'.
+    expect(document.activeElement).toBe(cardEl('b'));
+    wrapper.unmount();
+  });
+
+  it('the k of a "g k" chord navigates without also moving focus up', () => {
+    const wrapper = mount(Host, { attachTo: document.body });
+    cardEl('b').focus();
+
+    press(cardEl('b'), 'g');
+    press(cardEl('b'), 'k');
+
+    expect(push).toHaveBeenCalledWith({ name: 'channels' });
     expect(document.activeElement).toBe(cardEl('b'));
     wrapper.unmount();
   });

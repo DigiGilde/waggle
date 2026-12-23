@@ -6,6 +6,7 @@
  * name (empty box, no warning), so verify additions against the icon registry in
  * `@nldd/design-system/dist/components/content/icon/icon-registry.js`.
  */
+import type { ChannelType } from '../types/api';
 
 /** Where a card sits: the sections, and the status buttons that move it there. */
 export const STAGE_ICON = {
@@ -54,7 +55,21 @@ export const OVERVIEW_ICON = {
   // Binoculars, not bell: you scan Meelezen, you do not read it.
   meelezen: 'binoculars',
   status: 'face-smiling',
+  channels: 'message-rectangle-text',
 } as const;
+
+/** What a Mattermost channel is: a channel, a group or a direct conversation. */
+export const CHANNEL_KIND_ICON = {
+  channel: 'message-rectangle-text',
+  group: 'person-2',
+  person: 'person',
+} as const;
+
+/** No type is someone without a conversation yet. */
+export function channelKindIcon(type: ChannelType | null | undefined) {
+  if (type === 'O' || type === 'P') return CHANNEL_KIND_ICON.channel;
+  return type === 'G' ? CHANNEL_KIND_ICON.group : CHANNEL_KIND_ICON.person;
+}
 
 /** The two panels a card can expand over its message: the channel around it
  *  (which carries the thread nested in it), and that thread on its own. */
