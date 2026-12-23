@@ -7,7 +7,7 @@ import { authorName } from '../../lib/messageAuthor';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { formatRelative } from '../../lib/timeFormat';
 import type { LightboxImage } from '../../composables/useImageLightbox';
-import type { Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
+import type { ReactionGroup, Reactor, ThreadAttachment, ThreadMessage } from '../../types/api';
 import AttachmentPreview, { attachmentKind } from '../attachments/AttachmentPreview.vue';
 import { initials } from './cardViewUtils';
 import ReactionBar from '../composer/ReactionBar.vue';
@@ -39,8 +39,13 @@ const props = defineProps<{
 }>();
 
 /** Every image of the message, so the lightbox can step through them.
- *  `focusAddReaction`: the caller's add-reaction control should take focus. */
-const emit = defineEmits<{ openImages: [images: LightboxImage[], index: number]; focusAddReaction: [] }>();
+ *  `focusAddReaction`: the caller's add-reaction control should take focus.
+ *  `reactionsChange`: see ReactionBar. */
+const emit = defineEmits<{
+  openImages: [images: LightboxImage[], index: number];
+  focusAddReaction: [];
+  reactionsChange: [groups: ReactionGroup[]];
+}>();
 
 const reactionBar = ref<{ toggle: (emoji: string) => void } | null>(null);
 
@@ -149,6 +154,7 @@ function lightboxImages(): LightboxImage[] {
           :current-user="currentUser"
           :hide-add="hideAddReaction"
           @focus-add="emit('focusAddReaction')"
+          @reactions-change="emit('reactionsChange', $event)"
         />
       </div>
     </div>

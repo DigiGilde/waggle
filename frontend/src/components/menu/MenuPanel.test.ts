@@ -84,7 +84,7 @@ describe('MenuPanel', () => {
       items: list.findAll('nldd-text-cell[text]').map((cell) => cell.attributes('text')),
     }));
     expect(lists).toEqual([
-      { label: 'Menu', items: ['Postvak', 'Nog te doen', 'Meelezen', 'Leeslijst'] },
+      { label: 'Menu', items: ['Zoeken', 'Postvak', 'Nog te doen', 'Meelezen', 'Leeslijst'] },
       { label: 'Overzichten', items: ['Kanalen', 'Concepten', 'Uitgaande post', 'Notities'] },
       {
         label: 'Instellingen en uitleg',
@@ -94,7 +94,7 @@ describe('MenuPanel', () => {
     expect(panel.findAll('h2').map((h) => h.text())).toEqual(['Overzichten']);
   });
 
-  it.each([['postvak', 'Postvak'], ['channels', 'Kanalen'], ['channel-team', 'Kanalen'], ['channel', 'Kanalen']])(
+  it.each([['postvak', 'Postvak'], ['search', 'Zoeken'], ['channels', 'Kanalen'], ['channel-team', 'Kanalen'], ['channel', 'Kanalen']])(
     'marks where the reader is (%s)',
     (name, text) => {
       route.name = name;

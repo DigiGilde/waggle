@@ -17,11 +17,13 @@ import { useMattermostAccounts } from '../../api/hooks';
 import { isTokenExpired, type PostvakRowData } from '../../api/unread';
 import { useCursorWrites } from '../../composables/useCursorWrites';
 import { useStepUp } from '../../composables/useStepUp';
+import { OVERVIEW_ICON } from '../../lib/cardIcons';
 import { channelMeta, channelTargetFromPost } from '../../lib/channelLabel';
 import { isSendBusy } from '../../lib/delayedSend';
 import { failureText, relinkText } from '../../lib/mattermostFailure';
 import { isPlainClick } from '../../lib/plainClick';
 import type { PanelId } from '../../stores/hiddenPanels';
+import { useSearchSession } from '../../stores/searchSession';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import { channelMessageKey, channelMessageTarget } from '../composer/replyTarget';
 import { notificationBus } from '../notifications';
@@ -71,6 +73,23 @@ const meta = computed(
 );
 
 const stepUp = useStepUp();
+
+const isConversation = computed(
+  () => channel.value?.channel_type === 'D' || channel.value?.channel_type === 'G',
+);
+
+// The search page opens with this channel as its only filter. The words and
+// results of an earlier search go: this starts a new one.
+function searchHere(): void {
+  const c = channel.value;
+  if (!c) return;
+  useSearchSession().startIn({
+    accountId: props.accountId,
+    channelId: c.channel_id,
+    label: c.display_name,
+  });
+  void router.push({ name: 'search' });
+}
 
 type Failure = {
   text: string;
@@ -195,6 +214,17 @@ function onScheduled(): void {
       <h1 id="page-title">
         {{ title }}
       </h1>
+      <!-- A channel Mattermost no longer describes has no name for the filter. -->
+      <nldd-button
+        v-if="channel?.display_name"
+        slot="end"
+        appearance="secondary"
+        size="sm"
+        :start-icon="OVERVIEW_ICON.search"
+        :text="isConversation ? 'Zoek in dit gesprek' : 'Zoek in dit kanaal'"
+        data-testid="channel-search"
+        @click="searchHere"
+      />
     </nldd-title>
 
     <nldd-container

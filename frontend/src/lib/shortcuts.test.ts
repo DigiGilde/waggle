@@ -104,6 +104,16 @@ describe('createShortcutDispatcher', () => {
     expect(router.push).toHaveBeenCalledWith({ name: 'channels' });
   });
 
+  it('"g" then "z" navigates to the search page, and a lone "z" still undoes', () => {
+    press('g');
+    press('z');
+    expect(router.push).toHaveBeenCalledWith({ name: 'search' });
+    expect(router.push).toHaveBeenCalledTimes(1);
+
+    press('z');
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
   it('a pending chord swallows the plain meaning of the second key', () => {
     press('g');
     press('c'); // g+c = Concepten, must NOT open the composer
@@ -326,6 +336,11 @@ describe('SHORTCUTS registry', () => {
   it('lists the channel overview right before the drafts, as the menu does', () => {
     const labels = SHORTCUTS.map((s) => s.label);
     expect(labels[labels.indexOf('Naar concepten') - 1]).toBe('Naar kanalen');
+  });
+
+  it('lists the search page right before the channel overview, as the menu does', () => {
+    const labels = SHORTCUTS.map((s) => s.label);
+    expect(labels[labels.indexOf('Naar kanalen') - 1]).toBe('Naar zoeken');
   });
 });
 

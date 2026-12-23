@@ -89,6 +89,8 @@ import {
   scheduleDelayedSend,
   SEND_UNDO_WINDOW_MS,
 } from '../../lib/delayedSend';
+import { EMPTY_FILTERS } from '../../lib/searchFilters';
+import { resetSearchSession, useSearchSession } from '../../stores/searchSession';
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 
 import ChannelView from './ChannelView.vue';
@@ -304,6 +306,48 @@ describe('ChannelView', () => {
 
       history.channel.value = { ...CHANNEL, channel_type: 'G', display_name: 'Noor, Alex', team_display_name: null };
       expect(supportingText(mountView())).toBe('Groepsgesprek');
+    });
+
+    describe('"Zoek in dit kanaal"', () => {
+      const session = useSearchSession();
+      const button = (wrapper: ReturnType<typeof mountView>) => wrapper.find('[data-testid="channel-search"]');
+
+      beforeEach(() => resetSearchSession());
+
+      it('sits at the end of the title line, named after what is searched', () => {
+        const channelButton = button(mountView());
+        expect(channelButton.attributes('slot')).toBe('end');
+        expect(channelButton.element.parentElement?.tagName).toBe('NLDD-TITLE');
+        expect(channelButton.attributes('text')).toBe('Zoek in dit kanaal');
+        expect(channelButton.attributes('start-icon')).toBe('magnifier');
+
+        for (const channel_type of ['D', 'G'] as const) {
+          history.channel.value = { ...CHANNEL, channel_type, team_display_name: null };
+          expect(button(mountView()).attributes('text')).toBe('Zoek in dit gesprek');
+        }
+      });
+
+      it('opens the search page with this channel as the only filter, and nothing of a search before', async () => {
+        session.terms.value = 'notaris';
+        session.filters.value = { ...EMPTY_FILTERS, onlyMine: true, period: 'last-month' };
+
+        await button(mountView()).trigger('click');
+        expect(session.terms.value).toBe('');
+        expect(session.filters.value).toEqual({
+          ...EMPTY_FILTERS,
+          channels: [{ accountId: 'a1', channelId: 'c1', label: 'Algemeen' }],
+        });
+        expect(session.submitted.value).toBeNull();
+        expect(push).toHaveBeenCalledWith({ name: 'search' });
+      });
+
+      it('is not offered before the channel is known, or for one without a name', () => {
+        history.channel.value = null;
+        expect(button(mountView()).exists()).toBe(false);
+
+        history.channel.value = { ...CHANNEL, display_name: '' };
+        expect(button(mountView()).exists()).toBe(false);
+      });
     });
 
     it('hands the messages what the history holds, and pages back on request', async () => {

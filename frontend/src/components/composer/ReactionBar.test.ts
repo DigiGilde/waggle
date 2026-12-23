@@ -137,6 +137,32 @@ describe('ReactionBar', () => {
     expect(wrapper.find('[aria-label="thumbsup 2"]').exists()).toBe(true);
   });
 
+  it('hands out its new groups on a change and again on a rollback, not on new props', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: false,
+      status: 500,
+      json: async () => ({ detail: 'boom' }),
+    });
+    const wrapper = mountBar({
+      target: { kind: 'card', cardId: 'c-1' } as const,
+      postId: 'p-1',
+      reactions: [{ emoji: 'thumbsup', count: 2, mine: false }],
+    });
+    const counts = () =>
+      (wrapper.emitted('reactionsChange') ?? []).map(([groups]) =>
+        (groups as { emoji: string; count: number; mine: boolean }[]).map((g) => [g.emoji, g.count, g.mine]),
+      );
+    expect(counts()).toEqual([]);
+
+    await wrapper.find('[aria-label="thumbsup 2"]').trigger('click');
+    expect(counts()).toEqual([[['thumbsup', 3, true]]]);
+    await vi.waitFor(() => expect(counts()).toHaveLength(2));
+    expect(counts()[1]).toEqual([['thumbsup', 2, false]]);
+
+    await wrapper.setProps({ reactions: [{ emoji: 'tada', count: 1, mine: false }] });
+    expect(counts()).toHaveLength(2);
+  });
+
   const withReactors = {
     target: { kind: 'card', cardId: 'c-1' } as const,
     postId: 'p-1',

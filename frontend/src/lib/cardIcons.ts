@@ -56,6 +56,7 @@ export const OVERVIEW_ICON = {
   meelezen: 'binoculars',
   status: 'face-smiling',
   channels: 'message-rectangle-text',
+  search: 'magnifier',
 } as const;
 
 /** What a Mattermost channel is: a channel, a group or a direct conversation. */

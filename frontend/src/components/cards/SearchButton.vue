@@ -23,7 +23,7 @@ watch(overlay.isOpen, async (open) => {
     ref="button"
     appearance="neutral-transparent"
     icon="magnifier"
-    text="Zoeken"
+    text="Zoek in deze lijst"
     @click="overlay.open"
   />
   <nldd-tooltip
@@ -34,8 +34,8 @@ watch(overlay.isOpen, async (open) => {
       ref="button"
       appearance="neutral-transparent"
       start-icon="magnifier"
-      text="Zoeken"
-      :accessible-label="['Zoeken', shortcutFor('search')].filter(Boolean).join(' ')"
+      text="Zoek in deze lijst"
+      :accessible-label="['Zoek in deze lijst', shortcutFor('search')].filter(Boolean).join(' ')"
       @click="overlay.open"
     />
   </nldd-tooltip>

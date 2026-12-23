@@ -31,6 +31,7 @@ const ROUTES = [
   '/notities',
   '/status',
   '/instellingen',
+  '/zoeken',
   '/nieuw-in-waggle',
   '/voorwaarden',
 ];

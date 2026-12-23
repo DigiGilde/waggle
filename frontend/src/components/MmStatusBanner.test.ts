@@ -97,7 +97,7 @@ describe('MmStatusBanner', () => {
     expect(banner.attributes('text')).toMatch(/fout/i);
   });
 
-  it.each(['postvak', 'meelezen', 'nog-te-doen', 'reading-list', 'channels', 'channel'])(
+  it.each(['postvak', 'meelezen', 'nog-te-doen', 'reading-list', 'channels', 'channel', 'search'])(
     'shows on the %s route',
     (name) => {
       accountsRef.value = { accounts: [mkAccount({ status: 'expired' })] };

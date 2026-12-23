@@ -56,6 +56,7 @@ const groups = computed<{ label: string; heading?: string; items: MenuItem[] }[]
   {
     label: 'Menu',
     items: [
+      { text: 'Zoeken', icon: OVERVIEW_ICON.search, routes: ['search'] },
       { text: 'Postvak', icon: OVERVIEW_ICON.postvak, routes: ['postvak'] },
       { text: 'Nog te doen', icon: TRACK_ICON.todo, routes: ['nog-te-doen'] },
       { text: 'Meelezen', icon: OVERVIEW_ICON.meelezen, routes: ['meelezen'] },

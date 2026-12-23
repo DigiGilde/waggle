@@ -39,9 +39,10 @@ const props = defineProps<{
   hideAdd?: boolean;
 }>();
 
-/** The last badge went under a keyboard user and the add control is the
- *  caller's (see `hideAdd`): it should take focus. */
-const emit = defineEmits<{ focusAdd: [] }>();
+/** `focusAdd`: the last badge went under a keyboard user and the add control is
+ *  the caller's (see `hideAdd`), so that should take focus.
+ *  `reactionsChange`: the groups after a toggle, and again after a rollback. */
+const emit = defineEmits<{ focusAdd: []; reactionsChange: [groups: ReactionGroup[]] }>();
 
 const local = ref<ReactionGroup[]>(props.reactions);
 const pickerOpen = ref(false);
@@ -275,6 +276,7 @@ function apply(emoji: string, mineNext: boolean) {
       );
     }
   }
+  emit('reactionsChange', local.value);
 }
 
 function handleToggle(emoji: string) {

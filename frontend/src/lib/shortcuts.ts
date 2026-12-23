@@ -24,7 +24,7 @@ import { useShortcutHelp } from '../stores/shortcutHelp';
 export type ShortcutId =
   | 'search' | 'compose' | 'help' | 'undo'
   | 'nav.postvak' | 'nav.todo' | 'nav.meelezen' | 'nav.readingList'
-  | 'nav.channels' | 'nav.drafts' | 'nav.outbox' | 'nav.notes' | 'nav.settings'
+  | 'nav.search' | 'nav.channels' | 'nav.drafts' | 'nav.outbox' | 'nav.notes' | 'nav.settings'
   | 'item.openMm' | 'item.complete' | 'item.doeNu' | 'item.backlog'
   | 'item.bubble' | 'item.switchTrack' | 'item.reply'
   | 'kaart.next' | 'kaart.previous' | 'kaart.complete' | 'kaart.backlog'
@@ -171,7 +171,7 @@ function openFocusedCardInMattermost(): boolean | void {
 
 export const SHORTCUTS: ShortcutDef[] = [
   // -- algemeen --------------------------------------------------------------
-  { id: 'search', keys: ['/'], label: 'Zoeken', group: 'algemeen', run: () => { useSearchOverlay().open(); } },
+  { id: 'search', keys: ['/'], label: 'Zoek op deze pagina', group: 'algemeen', run: () => { useSearchOverlay().open(); } },
   { id: 'compose', keys: ['c'], label: 'Nieuw bericht opstellen', group: 'algemeen', run: () => { useComposer().open(); } },
   { id: 'help', keys: ['?'], label: 'Deze sneltoetsen tonen', group: 'algemeen', run: () => { useShortcutHelp().open(); } },
   { id: 'undo', keys: ['z'], label: 'Laatste statuswijziging ongedaan maken', group: 'algemeen', run: () => undoLatest() },
@@ -181,6 +181,7 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: 'nav.todo', keys: ['t'], chord: 'g', label: 'Naar nog te doen', group: 'navigatie', run: goTo('nog-te-doen') },
   { id: 'nav.meelezen', keys: ['m'], chord: 'g', label: 'Naar meelezen', group: 'navigatie', run: goTo('meelezen') },
   { id: 'nav.readingList', keys: ['l'], chord: 'g', label: 'Naar leeslijst', group: 'navigatie', run: goTo('reading-list') },
+  { id: 'nav.search', keys: ['z'], chord: 'g', label: 'Naar zoeken', group: 'navigatie', run: goTo('search') },
   { id: 'nav.channels', keys: ['k'], chord: 'g', label: 'Naar kanalen', group: 'navigatie', run: goTo('channels') },
   { id: 'nav.drafts', keys: ['c'], chord: 'g', label: 'Naar concepten', group: 'navigatie', run: goTo('drafts') },
   { id: 'nav.outbox', keys: ['u'], chord: 'g', label: 'Naar uitgaande post', group: 'navigatie', run: goTo('outbox') },

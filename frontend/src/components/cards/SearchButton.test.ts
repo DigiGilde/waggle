@@ -22,7 +22,7 @@ describe('SearchButton', () => {
     async (phone, tag) => {
       isPhone.value = phone;
       const button = mount(SearchButton).get(tag);
-      expect(button.attributes('text')).toBe('Zoeken');
+      expect(button.attributes('text')).toBe('Zoek in deze lijst');
       await button.trigger('click');
       expect(overlay.isOpen.value).toBe(true);
     },

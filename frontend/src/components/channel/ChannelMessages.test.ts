@@ -94,7 +94,6 @@ import { _resetMentionCache } from '../../lib/mentionCache';
 import { postReplyTarget } from '../composer/replyTarget';
 import { notificationBus } from '../notifications';
 
-import StreamMessage from '../postvak/StreamMessage.vue';
 
 import ChannelMessages from './ChannelMessages.vue';
 

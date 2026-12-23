@@ -26,6 +26,7 @@ import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { menuItemValue } from '../../lib/nlddMenu';
 import { bubblePresets, formatScheduleLabel, type CustomMoment } from '../../lib/scheduledTime';
+import type { Card } from '../../types/api';
 import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
 import { notificationBus } from '../notifications';
 
@@ -38,6 +39,9 @@ const props = defineProps<{
    *  does - a key does what the control does, and nothing when it is absent. */
   permalink?: string | null;
 }>();
+
+/** The card the message now has, made or moved. */
+const emit = defineEmits<{ promoted: [card: Card] }>();
 
 const promote = usePromotePost();
 
@@ -69,6 +73,7 @@ async function run(key: string): Promise<void> {
       ? `Bericht staat ${choice.where}.`
       : `Dit bericht had al een kaart. Die staat nu ${choice.where}.`;
     notificationBus.add({ message: lead });
+    emit('promoted', result.card);
   } catch {
     notificationBus.add({ message: 'Op een lijst zetten is mislukt.' });
   }
@@ -93,6 +98,7 @@ async function runBubbleUp(iso: string): Promise<void> {
       ? `Bericht komt terug bij Doe nu op ${when}.`
       : `Dit bericht had al een kaart. Die komt terug bij Doe nu op ${when}.`;
     notificationBus.add({ message: lead });
+    emit('promoted', result.card);
   } catch {
     notificationBus.add({ message: 'Op een lijst zetten is mislukt.' });
   }
