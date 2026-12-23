@@ -1279,6 +1279,23 @@ async def test_a_channels_history_pages_forward_from_one_of_its_own_posts() -> N
     page = await client.get_channel_posts(_PROJECT_X.id, after=oldest_id, per_page=5)
 
     assert page["order"] == [newest_id, middle_id]
+    assert "next_post_id" not in page
+
+
+async def test_a_history_page_names_the_post_after_its_newest() -> None:
+    client = _client()
+    newest = await client.get_channel_posts(_PROJECT_X.id, per_page=4)
+    fourth, third, second, first = newest["order"]
+    assert "next_post_id" not in newest
+
+    before = await client.get_channel_posts(_PROJECT_X.id, before=third, per_page=1)
+    assert (before["order"], before["next_post_id"]) == ([second], third)
+
+    after = await client.get_channel_posts(_PROJECT_X.id, after=first, per_page=2)
+    assert (after["order"], after["next_post_id"]) == ([third, second], fourth)
+
+    rest = await client.get_channel_posts(_PROJECT_X.id, after=first, per_page=3)
+    assert "next_post_id" not in rest
 
 
 async def test_a_post_written_here_ends_the_channels_history() -> None:

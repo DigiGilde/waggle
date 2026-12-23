@@ -1169,7 +1169,8 @@ def _history_page(
     history: list[dict[str, Any]], *, before: str | None, after: str | None, per_page: int
 ) -> dict[str, Any]:
     """A page of `history` in Mattermost's shape: newest first, with
-    `prev_post_id` naming the post before its oldest one when there is one."""
+    `prev_post_id` naming the post before its oldest one when there is one, and
+    `next_post_id` the one after its newest."""
     ids = [p["id"] for p in history]
     if before is not None:
         end = ids.index(before)
@@ -1183,6 +1184,8 @@ def _history_page(
     page = _post_list(history[start:end][::-1])
     if page["order"] and start > 0:
         page["prev_post_id"] = ids[start - 1]
+    if end < len(ids):
+        page["next_post_id"] = ids[end]
     return page
 
 

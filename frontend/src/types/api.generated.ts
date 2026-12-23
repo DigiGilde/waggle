@@ -992,24 +992,33 @@ export interface paths {
          * Mm Channel Posts
          * @description One page of a channel or conversation, oldest message first.
          *
-         *     Without `before_id` it is the newest `limit` messages. With it, the `limit`
-         *     messages straight before that one. Page back by handing in the id of the
-         *     oldest message you hold, for as long as `has_earlier` is true. `channel`
-         *     says what the page shows: a direct message is named after the other person
-         *     and a group conversation after the others in it. When that lookup fails, the
-         *     messages still come and `channel` holds an empty name and no team.
+         *     On its own it is the newest `limit` messages. With `before_id` or
+         *     `after_id`, the `limit` messages straight before or after that one. Page
+         *     back by handing in the id of the oldest message you hold, for as long as
+         *     `has_earlier` is true, and forward with the newest one while `has_later`
+         *     is. `around_id` opens the channel at a message: up to `limit` messages on
+         *     either side of it, and the message itself, named in `anchor_post_id`. Pass
+         *     at most one of the three.
+         *
+         *     `channel` says what the page shows: a direct message is named after the
+         *     other person and a group conversation after the others in it. When that
+         *     lookup fails, the messages still come and `channel` holds an empty name and
+         *     no team.
          *
          *     With Collapsed Reply Threads on (`collapsed_threads`), replies stay out of
          *     `messages` and a root carries its thread's count, last reply and follow
-         *     state. Fetch the replies from the thread endpoint. With it off, replies sit
-         *     in `messages` in time order, each naming its root in `root_id`.
+         *     state. Fetch the replies from the thread endpoint. `around_id` on a reply
+         *     then opens at its root. Only the first message of a channel, as an anchor,
+         *     comes without the last reply and follow state. With it off, replies sit in
+         *     `messages` in time order, each naming its root in `root_id`.
          *
          *     Nothing here moves a read cursor. Shaped like the thread and Postvak
-         *     endpoints, so one client component renders all of them. 401 when the linked
-         *     token no longer works, 404 when the account is not yours, you are not in
-         *     this channel or Mattermost refuses its messages, 422 on an id that is not a
-         *     Mattermost id, 502 when Mattermost cannot be reached or answers with
-         *     something unreadable.
+         *     endpoints, so one client component renders all of them. 400 for more than
+         *     one of `before_id`, `after_id` and `around_id`, 401 when the linked token no
+         *     longer works, 404 when the account is not yours, you are not in this
+         *     channel, Mattermost refuses its messages or `around_id` is not a message in
+         *     it (any more), 422 on an id that is not a Mattermost id, 502 when Mattermost
+         *     cannot be reached or answers with something unreadable.
          *
          *     Rate limit: 60/minute.
          */
@@ -2969,12 +2978,16 @@ export interface components {
          * @description One page of a channel's messages, oldest first.
          */
         ChannelPostsResponse: {
+            /** Anchor Post Id */
+            anchor_post_id: string | null;
             channel: components["schemas"]["ChannelHeader"];
             /** Collapsed Threads */
             collapsed_threads: boolean;
             current_user: components["schemas"]["ThreadReactor"];
             /** Has Earlier */
             has_earlier: boolean;
+            /** Has Later */
+            has_later: boolean;
             /** Messages */
             messages: components["schemas"]["ThreadMessage"][];
         };
@@ -6028,6 +6041,8 @@ export interface operations {
             query: {
                 account_id: string;
                 before_id?: string | null;
+                after_id?: string | null;
+                around_id?: string | null;
                 limit?: number;
             };
             header?: never;

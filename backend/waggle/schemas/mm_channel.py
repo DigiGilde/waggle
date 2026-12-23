@@ -35,6 +35,11 @@ class ChannelPostsResponse(BaseModel):
     messages: list[ThreadMessage]
     # Mattermost has a post before the oldest one in `messages`.
     has_earlier: bool
+    # Mattermost has a post after the newest one in `messages`.
+    has_later: bool
+    # Only with `around_id`: the message the window was built around, which is
+    # the thread's root when a reply was asked for with collapsed threads on.
+    anchor_post_id: str | None
     # Collapsed Reply Threads is on: replies are not in `messages`, and a root
     # carries its thread's count, last reply and follow state instead.
     collapsed_threads: bool

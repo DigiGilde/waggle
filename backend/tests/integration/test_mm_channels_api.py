@@ -67,6 +67,8 @@ C_FOREIGN = _id("cforeign")
 P1 = _id("p1")
 P2 = _id("p2")
 P3 = _id("p3")
+P4 = _id("p4")
+P5 = _id("p5")
 
 # Every way this router could move a read cursor, were it ever to try.
 CURSOR_WRITERS = (
@@ -106,13 +108,14 @@ def _post(pid: str, create_at: int, *, channel_id: str = C_OPEN, **extra: Any) -
     }
 
 
-def _page(posts: list[dict[str, Any]], *, prev: str = "") -> dict[str, Any]:
+def _page(posts: list[dict[str, Any]], *, prev: str = "", next_: str = "") -> dict[str, Any]:
     """A PostList as Mattermost sends it: `order` runs newest first."""
     newest_first = sorted(posts, key=lambda p: -p["create_at"])
     return {
         "order": [p["id"] for p in newest_first],
         "posts": {p["id"]: p for p in posts},
         "prev_post_id": prev,
+        "next_post_id": next_,
     }
 
 
@@ -146,6 +149,11 @@ class FakeMM:
         self.crt_config = "always_on"
         self.token_ok = True
         self.page = _page([_post(P1, 1_000), _post(P2, 2_000), _post(P3, 3_000)], prev=_id("p0"))
+        # What a `before` or an `after` fetch answers, when it differs from `page`.
+        self.before_page: dict[str, Any] | None = None
+        self.after_page: dict[str, Any] | None = None
+        self.single_posts: dict[str, dict[str, Any]] = {}
+        self.post_error: Exception | None = None
         self.posts_error: Exception | None = None
         self.channels_error: Exception | None = None
         self.teams_error: Exception | None = None
@@ -232,7 +240,17 @@ class FakeMM:
             }
             if fake.posts_error is not None:
                 raise fake.posts_error
+            if before and fake.before_page is not None:
+                return fake.before_page
+            if after and fake.after_page is not None:
+                return fake.after_page
             return fake.page
+
+        @record("get_post")
+        async def get_post(post_id):
+            if fake.post_error is not None:
+                raise fake.post_error
+            return fake.single_posts.get(post_id, {})
 
         @record("get_users_by_ids")
         async def get_users_by_ids(user_ids):
@@ -262,6 +280,7 @@ class FakeMM:
             ("get_channel", get_channel),
             ("get_team_display_name", get_team_display_name),
             ("get_channel_posts", get_channel_posts),
+            ("get_post", get_post),
             ("get_users_by_ids", get_users_by_ids),
             ("list_channel_members", list_channel_members),
             *((name, record(name)(cursor_writer)) for name in CURSOR_WRITERS),
@@ -313,6 +332,8 @@ async def test_the_newest_page_comes_oldest_first_with_its_channel(
         "team_name": "digitaal",
     }
     assert body["has_earlier"] is True
+    assert body["has_later"] is False
+    assert body["anchor_post_id"] is None
     assert body["collapsed_threads"] is True
     assert body["current_user"]["user_id"] == ME
     assert mm.posts_args == {
@@ -334,8 +355,221 @@ async def test_before_id_pages_back_until_mattermost_has_nothing_earlier(
     assert r.status_code == 200, r.text
     assert [m["post_id"] for m in r.json()["messages"]] == [P1]
     assert r.json()["has_earlier"] is False
+    assert r.json()["has_later"] is True
+    assert r.json()["anchor_post_id"] is None
     assert mm.posts_args["before"] == P2
     assert mm.posts_args["per_page"] == 50
+
+
+@pytest.mark.parametrize(("next_id", "has_later"), [(P4, True), ("", False)])
+async def test_after_id_pages_forward_until_mattermost_has_nothing_later(
+    logged_in_client, session, user_id, mm, next_id, has_later
+):
+    acct = await _seed_account(session, user_id)
+    mm.after_page = _page([_post(P2, 2_000), _post(P3, 3_000)], prev=P1, next_=next_id)
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, after_id=P1, limit=2))
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [m["post_id"] for m in body["messages"]] == [P2, P3]
+    assert body["has_earlier"] is True
+    assert body["has_later"] is has_later
+    assert body["anchor_post_id"] is None
+    assert mm.posts_args == {
+        "before": None,
+        "after": P1,
+        "per_page": 2,
+        "collapsed_threads": True,
+    }
+
+
+def _window_fetches(mm: FakeMM) -> list[tuple[str, dict[str, Any]]]:
+    return [(args[0], kwargs) for name, args, kwargs in mm.calls if name == "get_channel_posts"]
+
+
+@pytest.mark.parametrize(
+    ("prev_id", "next_id"), [(_id("p0"), _id("p6")), (_id("p0"), ""), ("", _id("p6")), ("", "")]
+)
+async def test_around_id_opens_the_channel_at_a_message(
+    logged_in_client, session, user_id, mm, prev_id, next_id
+):
+    acct = await _seed_account(session, user_id)
+    anchor = _post(P3, 3_000, message='Het "café" is dicht', reply_count=2)
+    mm.single_posts = {P3: anchor}
+    # Mattermost names the cursor it was given as the inner cursor of a page.
+    mm.before_page = _page([_post(P1, 1_000), _post(P2, 2_000)], prev=prev_id, next_=P3)
+    followed = {**anchor, "last_reply_at": 9_000, "is_following": True}
+    mm.after_page = _page([followed, _post(P4, 4_000), _post(P5, 5_000)], prev=P2, next_=next_id)
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P3, limit=2))
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert [m["post_id"] for m in body["messages"]] == [P1, P2, P3, P4, P5]
+    assert body["messages"][2]["message"] == 'Het "café" is dicht'
+    assert body["messages"][2]["author_display_name"] == f"Naam {OTHER[:4]}"
+    assert body["anchor_post_id"] == P3
+    assert body["has_earlier"] is bool(prev_id)
+    assert body["has_later"] is bool(next_id)
+    assert body["channel"]["display_name"] == "ontwikkeling"
+    # The later page starts at the newest earlier message: only a channel page
+    # says whether the anchor's thread is followed.
+    assert body["messages"][2]["is_following"] is True
+    assert body["messages"][2]["last_reply_at"] == "1970-01-01T00:00:09+00:00"
+    assert _window_fetches(mm) == [
+        (C_OPEN, {"before": P3, "per_page": 2, "collapsed_threads": True}),
+        (C_OPEN, {"after": P2, "per_page": 3, "collapsed_threads": True}),
+    ]
+    assert mm.names().count("get_post") == 1
+
+
+async def test_around_a_message_the_later_page_leaves_out(logged_in_client, session, user_id, mm):
+    """Mattermost pages on the millisecond, so an anchor written in the same one
+    as the message before it is not on the page after that message."""
+    acct = await _seed_account(session, user_id)
+    mm.single_posts = {P3: _post(P3, 2_000)}
+    mm.before_page = _page([_post(P1, 1_000), _post(P2, 2_000)])
+    mm.after_page = _page([_post(P4, 4_000)])
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P3))
+
+    assert r.status_code == 200, r.text
+    assert sorted(m["post_id"] for m in r.json()["messages"]) == sorted([P1, P2, P3, P4])
+    assert r.json()["anchor_post_id"] == P3
+
+
+async def test_around_the_only_message_of_a_channel(logged_in_client, session, user_id, mm):
+    acct = await _seed_account(session, user_id)
+    mm.single_posts = {P1: _post(P1, 1_000)}
+    mm.before_page = _page([], next_=P1)
+    mm.after_page = _page([], prev=P1)
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P1))
+
+    assert r.status_code == 200, r.text
+    assert [m["post_id"] for m in r.json()["messages"]] == [P1]
+    assert r.json()["has_earlier"] is False
+    assert r.json()["has_later"] is False
+    assert [(k.get("before"), k.get("after"), k["per_page"]) for _, k in _window_fetches(mm)] == [
+        (P1, None, 30),
+        (None, P1, 30),
+    ]
+
+
+async def test_around_a_reply_opens_at_its_root_with_collapsed_threads(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.single_posts = {P2: _post(P2, 2_000), P5: _post(P5, 5_000, root_id=P2)}
+    mm.before_page = _page([_post(P1, 1_000)])
+    mm.after_page = _page([_post(P3, 3_000)])
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P5))
+
+    assert r.status_code == 200, r.text
+    assert [m["post_id"] for m in r.json()["messages"]] == [P1, P2, P3]
+    assert r.json()["anchor_post_id"] == P2
+    assert [args for name, args, _ in mm.calls if name == "get_post"] == [(P5,), (P2,)]
+    assert [(k.get("before"), k.get("after")) for _, k in _window_fetches(mm)] == [
+        (P2, None),
+        (None, P1),
+    ]
+
+
+async def test_around_a_reply_opens_at_the_reply_without_collapsed_threads(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.crt_config = "disabled"
+    mm.single_posts = {P2: _post(P2, 2_000), P4: _post(P4, 4_000, root_id=P2)}
+    mm.before_page = _page([_post(P2, 2_000), _post(P3, 3_000)])
+    mm.after_page = _page([_post(P5, 5_000)])
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P4))
+
+    assert r.status_code == 200, r.text
+    assert [m["post_id"] for m in r.json()["messages"]] == [P2, P3, P4, P5]
+    assert r.json()["messages"][2]["root_id"] == P2
+    assert r.json()["anchor_post_id"] == P4
+    assert mm.names().count("get_post") == 1
+    assert [k["collapsed_threads"] for _, k in _window_fetches(mm)] == [False, False]
+
+
+@pytest.mark.parametrize(
+    "single_posts",
+    [
+        {},
+        {P5: _post(P5, 5_000, channel_id=C_FOREIGN)},
+        {P5: _post(P5, 5_000, delete_at=6_000)},
+        {P5: _post(P5, 5_000, root_id=P2)},
+        {P5: _post(P5, 5_000, root_id=P2), P2: _post(P2, 2_000, delete_at=6_000)},
+    ],
+    ids=["gone", "other-channel", "deleted", "root-gone", "root-deleted"],
+)
+async def test_around_a_message_that_is_not_in_the_channel_is_404(
+    logged_in_client, session, user_id, mm, single_posts
+):
+    acct = await _seed_account(session, user_id)
+    mm.single_posts = single_posts
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P5))
+
+    assert r.status_code == 404
+    assert r.json()["detail"] == "message not found"
+    assert _window_fetches(mm) == []
+
+
+@pytest.mark.parametrize(("upstream", "status"), [(403, 404), (500, 502)])
+async def test_around_a_message_mattermost_refuses(
+    logged_in_client, session, user_id, mm, upstream, status
+):
+    """A 403 reads as "not found": it would confirm that the message exists."""
+    acct = await _seed_account(session, user_id)
+    mm.post_error = _http_error(upstream)
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, around_id=P5))
+
+    assert r.status_code == status
+    assert (r.json()["detail"] == "message not found") is (status == 404)
+
+
+async def test_around_id_in_a_channel_you_are_not_in_never_asks_for_the_message(
+    logged_in_client, session, user_id, mm
+):
+    acct = await _seed_account(session, user_id)
+    mm.single_posts = {P5: _post(P5, 5_000, channel_id=C_FOREIGN)}
+
+    r = await logged_in_client.get(_url(C_FOREIGN, acct.id, around_id=P5))
+
+    assert r.status_code == 404
+    assert r.json()["detail"] == "channel not found"
+    assert sorted(mm.names()) == [
+        "get_collapsed_threads_setting",
+        "list_my_channel_memberships",
+        "verify_token",
+    ]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"before_id": P1, "after_id": P2},
+        {"before_id": P1, "around_id": P2},
+        {"after_id": P1, "around_id": P2},
+        {"before_id": P1, "after_id": P2, "around_id": P3},
+    ],
+)
+async def test_more_than_one_direction_is_400_and_reaches_no_server(
+    logged_in_client, session, user_id, mm, params
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(_url(C_OPEN, acct.id, **params))
+
+    assert r.status_code == 400
+    assert r.json()["detail"] == "pass one of before_id, after_id or around_id"
+    assert mm.calls == []
 
 
 async def test_an_empty_channel_is_an_empty_page(logged_in_client, session, user_id, mm):
@@ -459,8 +693,10 @@ async def test_opening_a_channel_moves_no_read_cursor(logged_in_client, session,
     for channel_id in (C_OPEN, C_DM, C_GROUP):
         r = await logged_in_client.get(_url(channel_id, acct.id))
         assert r.status_code == 200, r.text
-    r = await logged_in_client.get(_url(C_OPEN, acct.id, before_id=P1))
-    assert r.status_code == 200, r.text
+    mm.single_posts = {P1: _post(P1, 1_000)}
+    for param in ("before_id", "after_id", "around_id"):
+        r = await logged_in_client.get(_url(C_OPEN, acct.id, **{param: P1}))
+        assert r.status_code == 200, r.text
 
     assert not set(mm.names()) & set(CURSOR_WRITERS)
 
@@ -532,6 +768,9 @@ async def test_someone_elses_account_is_404_without_a_mattermost_call(
     [
         "/api/mm/channels/NOT-AN-ID/posts?account_id={acct}",
         f"/api/mm/channels/{C_OPEN}/posts?account_id={{acct}}&before_id=../../users",
+        f"/api/mm/channels/{C_OPEN}/posts?account_id={{acct}}&after_id=%C3%A9%C3%A9n",
+        f"/api/mm/channels/{C_OPEN}/posts?account_id={{acct}}&around_id=",
+        f"/api/mm/channels/{C_OPEN}/posts?account_id={{acct}}&around_id=%22{P1}%22",
         f"/api/mm/channels/{C_OPEN}/posts?account_id={{acct}}&limit=0",
         f"/api/mm/channels/{C_OPEN}/posts?account_id={{acct}}&limit=201",
         f"/api/mm/channels/{C_OPEN}/posts?account_id=geen-uuid",
