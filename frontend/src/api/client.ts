@@ -35,15 +35,23 @@ function notifyAuthExpired() {
   });
 }
 
+export interface RequestOptions {
+  skipAuthRedirect?: boolean;
+  /** Finish the request after the page is gone. The browser caps such a body
+   *  at 64 KiB. */
+  keepalive?: boolean;
+}
+
 export async function request<T = unknown>(
   method: string,
   path: string,
   body?: unknown,
-  options: { skipAuthRedirect?: boolean } = {}
+  options: RequestOptions = {}
 ): Promise<T> {
   const response = await fetch(path, {
     method,
     credentials: 'include',
+    keepalive: options.keepalive,
     headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -106,14 +114,14 @@ function formatApiErrorDetail(parsed: unknown): string | null {
 }
 
 export const api = {
-  get: <T>(path: string, opts?: { skipAuthRedirect?: boolean }) =>
+  get: <T>(path: string, opts?: RequestOptions) =>
     request<T>('GET', path, undefined, opts),
-  post: <T>(path: string, body?: unknown, opts?: { skipAuthRedirect?: boolean }) =>
+  post: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
     request<T>('POST', path, body, opts),
-  put: <T>(path: string, body?: unknown, opts?: { skipAuthRedirect?: boolean }) =>
+  put: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
     request<T>('PUT', path, body, opts),
-  patch: <T>(path: string, body?: unknown, opts?: { skipAuthRedirect?: boolean }) =>
+  patch: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
     request<T>('PATCH', path, body, opts),
-  delete: <T>(path: string, body?: unknown, opts?: { skipAuthRedirect?: boolean }) =>
+  delete: <T>(path: string, body?: unknown, opts?: RequestOptions) =>
     request<T>('DELETE', path, body, opts),
 };
