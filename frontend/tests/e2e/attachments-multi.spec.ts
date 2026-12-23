@@ -250,7 +250,7 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await page.route('**/api/settings', (route) =>
       route.fulfill({
         contentType: 'application/json',
-        body: JSON.stringify({ sync_interval_seconds: 600, theme: 'dark', open_links_in_desktop_app: false }),
+        body: JSON.stringify({ sync_interval_seconds: 600, theme: 'dark', open_links_in_desktop_app: false, shortcuts_enabled: true }),
       }),
     );
     // Mint a dev-session cookie via the API helper; Phase 3 removed the

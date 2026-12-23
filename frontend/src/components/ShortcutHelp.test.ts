@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ShortcutHelp from './ShortcutHelp.vue';
 import { altKey, modifierKey } from '../lib/platform';
@@ -188,6 +188,21 @@ describe('ShortcutHelp', () => {
     expect(banner.attributes('text')).toContain('Instellingen');
 
     wrapper.unmount();
+  });
+
+  it('says the letters wait for the settings, not that they are off, while the choice is unknown', async () => {
+    localStorage.removeItem('waggle-shortcuts-enabled');
+    vi.resetModules();
+    const { default: FreshHelp } = await import('./ShortcutHelp.vue');
+    const { useShortcutHelp: freshStore } = await import('../stores/shortcutHelp');
+    freshStore().open();
+    const wrapper = mount(FreshHelp, { attachTo: document.body });
+
+    expect(wrapper.find('nldd-banner').attributes('text')).toContain('zodra je instellingen geladen zijn');
+    expect(wrapper.text()).not.toContain('(uit)');
+
+    wrapper.unmount();
+    freshStore().close();
   });
 
   // The tag text is the WCAG 1.4.1 signal (screen readers get it too); this

@@ -7,6 +7,7 @@
 // SortableSection, autocomplete and popover keys). Those satisfy WCAG 2.1.4 via
 // the focus exemption and stay where they are; they appear here as helpOnly
 // rows.
+import { computed, ref } from 'vue';
 import type { Router } from 'vue-router';
 
 import { runAction, runOpenBubblePopover, runOpenForReply, runSwitchTrack } from './cardActionBridge';
@@ -15,7 +16,6 @@ import { openMmLink } from './mmLinks';
 import { altKey, modifierKey } from './platform';
 import { undoLatest } from './statusNotification';
 import { focusFirstCardColdStart } from '../composables/useCardKeyboardNav';
-import { useBoolLocalStorage } from '../composables/useBoolLocalStorage';
 import { useComposer } from '../stores/composer';
 import { isOverlayOpen } from '../stores/overlayHost';
 import { useSearchOverlay } from '../stores/searchOverlay';
@@ -72,14 +72,32 @@ export interface ShortcutDef {
   run?: (ctx: ShortcutContext) => boolean | void;
 }
 
+const ENABLED_KEY = 'waggle-shortcuts-enabled';
+
+function storedChoice(): boolean | null {
+  try {
+    const stored = localStorage.getItem(ENABLED_KEY);
+    return stored === null ? null : stored === '1';
+  } catch {
+    return null;
+  }
+}
+
 // WCAG 2.1.4 kill switch for character-key shortcuts. Persisted locally so a
-// reload never flashes the shortcuts back on for someone who turned them off;
-// App.vue syncs it from the backend setting once that resolves (source of truth).
-const [shortcutsEnabled] = useBoolLocalStorage('waggle-shortcuts-enabled', true);
-export { shortcutsEnabled };
+// reload starts from the last choice; App.vue syncs it from the backend setting
+// once that resolves (source of truth). null = not known yet, which counts as
+// off: someone who turned them off must not have them live in a new browser.
+const choice = ref(storedChoice());
+export const shortcutsEnabled = computed(() => choice.value === true);
+export const shortcutsUnknown = computed(() => choice.value === null);
 
 export function setShortcutsEnabled(v: boolean): void {
-  shortcutsEnabled.value = v;
+  choice.value = v;
+  try {
+    localStorage.setItem(ENABLED_KEY, v ? '1' : '0');
+  } catch {
+    // Private mode / quota: holds for this page only.
+  }
 }
 
 export const CHORD_TIMEOUT_MS = 1500;

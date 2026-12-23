@@ -29,10 +29,13 @@ watch(
   },
 );
 
-// WCAG 2.1.4: mirror the backend setting into the shortcut dispatcher.
+// WCAG 2.1.4: mirror the backend setting into the shortcut dispatcher. Until it
+// is known the stored value holds, and without one they stay off.
 watch(
   () => settings.data.value?.shortcuts_enabled,
-  (enabled) => setShortcutsEnabled(enabled ?? true),
+  (enabled) => {
+    if (enabled !== undefined) setShortcutsEnabled(enabled);
+  },
   { immediate: true },
 );
 

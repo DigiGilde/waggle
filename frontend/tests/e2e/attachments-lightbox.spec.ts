@@ -198,6 +198,7 @@ test.describe('ImageLightbox carousel flow', () => {
           sync_interval_seconds: 600,
           theme: 'dark',
           open_links_in_desktop_app: false,
+          shortcuts_enabled: true,
           hints_seen: ['hint.token.v1', 'hint.retention.v1', 'hint.inbox-tour.v1'],
         }),
       }),
