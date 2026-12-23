@@ -1,4 +1,5 @@
-"""Target & people lookups for the new-message composer, plus the Postvak legs.
+"""Target & people lookups for the new-message composer, plus the Postvak legs
+and the sidebar arrangement of the channel overview.
 
 Composes the MattermostClient primitives into the lean `Target` whitelist the
 frontend picker consumes, orders channels by recency, and caches the target list
@@ -10,6 +11,7 @@ The same entry also holds what the Postvak needs and cannot afford to re-fetch
 every 30 seconds: the caller's teams, their sidebar categories and the
 participant names of group conversations. None of the three changes between
 polls, and a second cache on a shorter timer is what this one exists to avoid.
+The arrangement reuses those teams and categories and adds the team order.
 """
 
 from __future__ import annotations
@@ -31,6 +33,13 @@ from ..integrations.mattermost import (
 )
 from ..mm_ids import MM_ID_RE
 from ..models.outgoing_post import ChannelType
+from ..schemas.mm_sidebar import (
+    Sidebar,
+    SidebarCategory,
+    SidebarCategoryKind,
+    SidebarSorting,
+    TeamSidebar,
+)
 from ..schemas.mm_targets import Target
 
 # A DM person is checked against at most this many of the caller's teams before
@@ -82,11 +91,13 @@ class GroupBrief:
 class _CachedAccount:
     """One entry per (user_id, account_id). Every half fills lazily, so the
     composer never pays for the Postvak legs and the Postvak never pays for the
-    target list."""
+    target list. Neither pays for the team order."""
 
     targets: list[_CachedTarget] | None = None
     postvak: PostvakContext | None = None
     groups: dict[str, GroupBrief] = field(default_factory=dict)
+    my_id: str | None = None
+    team_order: list[str] | None = None
 
 
 _cache: TTLCache[tuple[uuid.UUID, uuid.UUID], _CachedAccount] = TTLCache(maxsize=_MAXSIZE, ttl=_TTL)
@@ -103,9 +114,9 @@ def _entry(user_id: uuid.UUID, account_id: uuid.UUID) -> _CachedAccount:
 
 
 def invalidate(user_id: uuid.UUID) -> None:
-    """Drop every cached target list and refresh-cooldown for a user. Called on
-    MM-account unlink and on account deletion so a re-link never serves stale
-    (or another account's) channels."""
+    """Drop everything cached for a user, and the refresh cooldowns. Called on
+    MM-account unlink, on a token replacement and on account deletion, so a
+    re-link or a new token never serves stale (or another account's) channels."""
     for key in [k for k in list(_cache.keys()) if k[0] == user_id]:
         _cache.pop(key, None)
     for key in [k for k in list(_last_refresh.keys()) if k[0] == user_id]:
@@ -261,6 +272,7 @@ async def get_postvak_context(
     if entry.postvak is not None:
         return entry.postvak
 
+    entry.my_id = my_id
     teams = await client.list_my_teams()
     sem = asyncio.Semaphore(_CATEGORY_FANOUT)
 
@@ -271,6 +283,56 @@ async def get_postvak_context(
     legs = await asyncio.gather(*[_leg(t.id) for t in teams])
     entry.postvak = PostvakContext(teams=teams, categories=[c for cats in legs for c in cats])
     return entry.postvak
+
+
+_SIDEBAR_KINDS: dict[str, SidebarCategoryKind] = {
+    "favorites": "favorites",
+    "channels": "channels",
+}
+_SIDEBAR_SORTINGS: dict[str, SidebarSorting] = {"recent": "recent", "manual": "manual"}
+
+
+async def _get_team_order(client: MattermostClient, entry: _CachedAccount, my_id: str) -> list[str]:
+    if entry.team_order is None:
+        entry.team_order = await client.get_team_order(my_id)
+    return entry.team_order
+
+
+async def get_sidebar(
+    client: MattermostClient, user_id: uuid.UUID, account_id: uuid.UUID
+) -> Sidebar:
+    """How the caller arranged teams and channels in Mattermost, cached for the
+    same 300 seconds as the Postvak legs it is built from. After the Postvak only
+    the team order is left to fetch. Direct messages are left out, because the
+    channel overview groups those per server. The owner check is the caller's
+    and runs before this, exactly as for get_targets."""
+    entry = _entry(user_id, account_id)
+    my_id = entry.my_id or (await client.verify_token()).id
+    context, team_order = await asyncio.gather(
+        get_postvak_context(client, user_id, account_id, my_id=my_id),
+        _get_team_order(client, entry, my_id),
+    )
+    return Sidebar(
+        team_order=team_order,
+        teams=[
+            TeamSidebar(
+                team_id=team.id,
+                categories=[
+                    SidebarCategory(
+                        id=c.id,
+                        kind=_SIDEBAR_KINDS.get(c.type, "custom"),
+                        display_name=c.display_name,
+                        sorting=_SIDEBAR_SORTINGS.get(c.sorting, "alpha"),
+                        collapsed=c.collapsed,
+                        channel_ids=list(c.channel_ids),
+                    )
+                    for c in context.categories
+                    if c.team_id == team.id and c.type != "direct_messages"
+                ],
+            )
+            for team in context.teams
+        ],
+    )
 
 
 async def get_group_briefs(

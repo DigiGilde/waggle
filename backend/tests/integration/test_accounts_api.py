@@ -331,6 +331,40 @@ async def test_update_account_replace_token(logged_in_client, session, monkeypat
     assert decrypt_token(acc.token_encrypted, secret) == "zzzzznewtoken99999"
 
 
+async def test_a_new_token_drops_what_was_cached_for_the_old_one(
+    logged_in_client, session, monkeypatch
+) -> None:
+    """The new token may belong to another Mattermost user on the same server."""
+    from sqlalchemy import select
+
+    from waggle.services import mm_targets_service
+
+    _stub_verify(monkeypatch)
+    created = await logged_in_client.post(
+        "/api/accounts",
+        json={"token": "abcdefghij15555", "base_url": "https://chat.example.com/api/v4"},
+    )
+    acc_id = uuid.UUID(created.json()["id"])
+    user_id = (
+        await session.execute(select(ConnectedAccount.user_id).where(ConnectedAccount.id == acc_id))
+    ).scalar_one()
+    key = (user_id, acc_id)
+    try:
+        mm_targets_service._entry(*key).my_id = "the-old-user"
+
+        r = await logged_in_client.put(f"/api/accounts/{acc_id}", json={"label": "Werk"})
+        assert r.status_code == 200
+        assert key in mm_targets_service._cache
+
+        r = await logged_in_client.put(
+            f"/api/accounts/{acc_id}", json={"token": "zzzzznewtoken99999"}
+        )
+        assert r.status_code == 200
+        assert key not in mm_targets_service._cache
+    finally:
+        mm_targets_service.invalidate(user_id)
+
+
 async def test_update_account_nothing_to_update_returns_400(logged_in_client, monkeypatch) -> None:
     _stub_verify(monkeypatch)
     created = await logged_in_client.post(

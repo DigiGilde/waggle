@@ -1,4 +1,4 @@
-"""Integration tests for the channel page router, /api/mm/channels.
+"""Integration tests for the channel page router, /api/mm/channels and /api/mm/sidebar.
 
 A channel_id in a request is untrusted, so the security cases assert on the
 recorded Mattermost calls rather than on the status code alone. The same record
@@ -12,6 +12,7 @@ links the same ones, so they share its entries. Conftest resets it between tests
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Any
 
 import httpx
@@ -28,6 +29,7 @@ from waggle.integrations.mattermost import (
     MMChannel,
     MMChannelBrief,
     MMChannelMembership,
+    MMSidebarCategory,
     MMTeam,
     MMUser,
     MMUserAutocomplete,
@@ -706,3 +708,167 @@ async def test_the_dev_mock_serves_a_channel_you_can_page_back_through(
 
     assert page["has_earlier"] is False
     assert len(seen) == len(set(seen))
+
+
+# --- /api/mm/sidebar --------------------------------------------------------
+
+
+def _sidebar_calls(monkeypatch, mm: FakeMM, *, error: Exception | None = None) -> None:
+    """Teach the fake the two calls only the arrangement makes."""
+    from waggle.integrations import mattermost
+
+    async def list_sidebar_categories(_self, user_id, team_id):
+        mm.calls.append(("list_sidebar_categories", (user_id, team_id), {}))
+        if error is not None:
+            raise error
+
+        def category(cid: str, kind: str, sorting: str, **extra: Any) -> MMSidebarCategory:
+            return MMSidebarCategory(
+                id=cid,
+                type=kind,
+                display_name=cid,
+                muted=False,
+                channel_ids=(C_OPEN,),
+                team_id=team_id,
+                sorting=sorting,
+                **extra,
+            )
+
+        return [
+            category("Ideeën", "custom", "manual", collapsed=True),
+            category("fav", "favorites", "recent"),
+            category("dms", "direct_messages", "recent"),
+            category("chan", "channels", ""),
+            category("beheerd", "managed", "nieuw"),
+        ]
+
+    async def get_team_order(_self, user_id):
+        mm.calls.append(("get_team_order", (user_id,), {}))
+        return [TEAM_GONE, TEAM]
+
+    monkeypatch.setattr(
+        mattermost.MattermostClient, "list_sidebar_categories", list_sidebar_categories
+    )
+    monkeypatch.setattr(mattermost.MattermostClient, "get_team_order", get_team_order)
+
+
+async def test_the_sidebar_answers_the_users_own_arrangement(
+    logged_in_client, session, user_id, mm, monkeypatch
+):
+    _sidebar_calls(monkeypatch, mm)
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(f"/api/mm/sidebar?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+
+    def category(cid: str, kind: str, sorting: str, collapsed: bool = False) -> dict[str, Any]:
+        return {
+            "id": cid,
+            "kind": kind,
+            "display_name": cid,
+            "sorting": sorting,
+            "collapsed": collapsed,
+            "channel_ids": [C_OPEN],
+        }
+
+    assert r.json() == {
+        "team_order": [TEAM_GONE, TEAM],
+        "teams": [
+            {
+                "team_id": TEAM,
+                "categories": [
+                    category("Ideeën", "custom", "manual", collapsed=True),
+                    category("fav", "favorites", "recent"),
+                    category("chan", "channels", "alpha"),
+                    category("beheerd", "custom", "alpha"),
+                ],
+            }
+        ],
+    }
+    assert not set(CURSOR_WRITERS) & set(mm.names())
+
+
+async def test_the_sidebar_of_an_unknown_account_is_404(logged_in_client, mm):
+    r = await logged_in_client.get(f"/api/mm/sidebar?account_id={uuid.uuid4()}")
+    assert r.status_code == 404
+    assert r.json()["detail"] != "Not Found"  # that is a route that does not exist
+    assert mm.calls == []
+
+
+async def test_the_sidebar_checks_the_owner_before_the_cache(
+    logged_in_client, session, user_id, mm, monkeypatch
+):
+    """The cached entry sits under the caller's own key, so only the order of
+    the two steps keeps an account that is not theirs from answering."""
+    _sidebar_calls(monkeypatch, mm)
+    other = User(oidc_sub="kc-someone-else", email="else@example.com")
+    session.add(other)
+    await session.flush()
+    foreign = await _seed_account(session, user_id, owner_id=other.id)
+    entry = mm_targets_service._entry(user_id, foreign.id)
+    entry.my_id = ME
+    entry.team_order = [TEAM]
+    entry.postvak = mm_targets_service.PostvakContext(teams=[], categories=[])
+
+    r = await logged_in_client.get(f"/api/mm/sidebar?account_id={foreign.id}")
+
+    assert r.status_code == 404
+    assert mm.calls == []
+
+
+async def test_the_sidebar_with_a_dead_token_is_401(
+    logged_in_client, session, user_id, mm, monkeypatch
+):
+    _sidebar_calls(monkeypatch, mm)
+    mm.token_ok = False
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(f"/api/mm/sidebar?account_id={acct.id}")
+
+    assert r.status_code == 401
+    assert r.json()["detail"] == RECONNECT_REQUIRED_DETAIL
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        MattermostError("geheim", status_code=500),
+        # A team the caller has just left. A 404 here would read as an unknown account.
+        MattermostError("geheim", status_code=404),
+        httpx.ConnectError("geheim"),
+    ],
+)
+async def test_the_sidebar_is_502_when_mattermost_fails(
+    logged_in_client, session, user_id, mm, monkeypatch, error
+):
+    _sidebar_calls(monkeypatch, mm, error=error)
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(f"/api/mm/sidebar?account_id={acct.id}")
+
+    assert r.status_code == 502
+    assert "geheim" not in r.text
+
+
+async def test_the_sidebar_needs_a_session(client, mm):
+    r = await client.get(f"/api/mm/sidebar?account_id={uuid.uuid4()}")
+    assert r.status_code == 401
+    assert mm.calls == []
+
+
+async def test_the_dev_mock_serves_an_arranged_sidebar(
+    logged_in_client, session, user_id, dev_mm_mock
+):
+    acct = await _seed_account(session, user_id)
+
+    r = await logged_in_client.get(f"/api/mm/sidebar?account_id={acct.id}")
+
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["team_order"] == [t["team_id"] for t in body["teams"]]
+    assert [c["display_name"] for c in body["teams"][0]["categories"]] == [
+        "Favorieten",
+        "Kanalen",
+        "Projecten",
+    ]

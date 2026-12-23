@@ -84,7 +84,8 @@ out signs in, and drops it at the first page after that.
   author, reactions and attachments are fetched from Mattermost per request
   and not written to the database. Two short-lived exceptions: the browser may
   cache inline images for an hour and avatars for a day, and the server reuses
-  channel and team names from memory for up to an hour.
+  channel and team names from memory for up to an hour, and the user's sidebar
+  categories and team order for five minutes.
 - **Raw client addresses**, in the database or in its own log: both carry the
   origin marker above instead. Two places do see the address. The rate
   limiter keys a request without a session on it, in process memory only. And

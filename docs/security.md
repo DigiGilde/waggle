@@ -178,6 +178,7 @@ per user, never one global key. Endpoints without a cookie
 - Sending directly (`POST /api/messages`): 30/minute
 - Channel/people picker (`GET /api/mm/targets` / `POST /api/mm/people`): 60
   and 20/minute respectively
+- The user's own sidebar arrangement (`GET /api/mm/sidebar`): 60/minute
 
 The IP fallback needs the client address the ZAD router appends to
 `X-Forwarded-For`. `WAGGLE_TRUSTED_PROXY_HOPS` (image default `1`) makes the app
