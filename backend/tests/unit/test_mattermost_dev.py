@@ -771,6 +771,31 @@ async def test_list_sidebar_categories_of_an_unknown_team_is_empty() -> None:
     assert await _client().list_sidebar_categories(_ME.id, "unknown-teamxxxxxxxxxxxxxxx") == []
 
 
+async def test_the_team_order_differs_from_the_alphabet() -> None:
+    client = _client()
+    order = await client.get_team_order(_ME.id)
+    names = {t.id: t.display_name for t in await client.list_my_teams()}
+    assert [names[tid] for tid in order] == ["Digitale Overheid", "Beheer en Operatie"]
+
+
+async def test_the_sidebar_shows_every_kind_of_arrangement() -> None:
+    client = _client()
+    cats = await client.list_sidebar_categories(_ME.id, _TEAM.id)
+    assert {c.team_id for c in cats} == {_TEAM.id}
+    assert {c.team_id for c in await client.list_sidebar_categories(_ME.id, _TEAM2.id)} == {
+        _TEAM2.id
+    }
+    by_type = {c.type: c for c in cats}
+    assert by_type["custom"].sorting == "manual"
+
+    types = {c.id: c.type for c in _CHANNELS}
+    assert "D" in {types[cid] for cid in by_type["favorites"].channel_ids}
+    assert [types[cid] for cid in by_type["direct_messages"].channel_ids] == ["G"]
+    # A channel sits in one category per team.
+    placed = [cid for c in cats for cid in c.channel_ids]
+    assert len(placed) == len(set(placed))
+
+
 async def test_a_muted_category_still_seeds_feed_priority() -> None:
     """seed_priority reads categories[*].muted, and the mock's Projecten
     category is the only muted one: it is what makes Meelezen non-empty."""
@@ -948,6 +973,7 @@ async def test_the_write_endpoints_carry_the_latency_decorator_too() -> None:
         "set_channel_auto_follow_threads",
         "get_collapsed_threads_setting",
         "get_user_preference",
+        "get_team_order",
     ):
         fn = getattr(DevMockMattermostClient, name)
         assert fn.__wrapped__ is not None
