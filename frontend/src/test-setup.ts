@@ -18,7 +18,7 @@ localStorage.setItem('waggle-shortcuts-enabled', '1');
 const NLDD_TAGS = [
   'nldd-button', 'nldd-button-group', 'nldd-split-button', 'nldd-icon-button', 'nldd-text-field', 'nldd-password-field',
   'nldd-number-field', 'nldd-date-field', 'nldd-date-picker', 'nldd-time-field', 'nldd-time-picker',
-  'nldd-search-field', 'nldd-form-field', 'nldd-dropdown', 'nldd-file-field',
+  'nldd-search-field', 'nldd-form-field', 'nldd-form-field-row', 'nldd-dropdown', 'nldd-file-field',
   'nldd-radio-button', 'nldd-radio-button-field', 'nldd-radio-button-group',
   'nldd-checkbox', 'nldd-checkbox-field', 'nldd-switch', 'nldd-switch-field',
   'nldd-segmented-control', 'nldd-segmented-control-item', 'nldd-inline-dialog',

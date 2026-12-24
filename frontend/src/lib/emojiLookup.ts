@@ -96,6 +96,34 @@ export function nameFromEmoji(emoji: string): string | undefined {
   return emojiToName.get(emoji);
 }
 
+const emojiToMattermostName = new Map<string, string>();
+const mattermostNameToEmoji = new Map<string, string>();
+for (const [hex, value] of Object.entries(iamcalShortcodes as Record<string, string | string[]>)) {
+  const names = Array.isArray(value) ? value : [value];
+  emojiToMattermostName.set(emojiFromHex(hex), names[0]);
+  for (const name of names) mattermostNameToEmoji.set(name, emojiFromHex(hex));
+}
+
+/**
+ * The name to send Mattermost for a unicode emoji. Mattermost refuses a status
+ * with a name it does not know, and it knows the iamcal names: of the GitHub
+ * ones it lacks 163, such as `facepalm` (`face_palm`).
+ */
+export function mattermostEmojiName(picked: { name: string; unicode: string | null }): string {
+  return (picked.unicode && emojiToMattermostName.get(picked.unicode)) || picked.name;
+}
+
+/** {@link emojiFromName} for a name from Mattermost: a few, such as `email`, are
+ * another emoji at GitHub. */
+export function emojiFromMattermostName(name: string): string {
+  return mattermostNameToEmoji.get(name) ?? emojiFromName(name);
+}
+
+/** Whether `name` is not a unicode emoji, so one a server made itself. */
+export function isCustomEmojiName(name: string): boolean {
+  return emojiFromName(name) === `:${name}:`;
+}
+
 /**
  * Returns all emoji entries (one per emoji), primary shortcode first.
  * Used by the composer's `:shortcode:` autocomplete to filter candidates.

@@ -459,8 +459,8 @@ const bannerMessage = computed(() =>
         Je verbreekt de koppeling met
         <strong>{{ disconnectTarget.label }}</strong>. De opgeslagen
         berichten van deze server verdwijnen mee uit Waggle, net als je
-        ingeplande berichten en concepten voor deze server (inclusief
-        bijlagen). Dit kun je niet ongedaan maken. Berichten van andere
+        ingeplande berichten, geplande statussen en concepten voor deze
+        server (inclusief bijlagen). Dit kun je niet ongedaan maken. Berichten van andere
         servers blijven staan. Je kunt deze server later opnieuw koppelen.
       </p>
 

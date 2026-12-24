@@ -26,6 +26,7 @@ import '@nldd/design-system/divider';
 import '@nldd/design-system/dropdown';
 import '@nldd/design-system/file-field';
 import '@nldd/design-system/form-field';
+import '@nldd/design-system/form-field-row';
 import '@nldd/design-system/icon';
 import '@nldd/design-system/icon-button';
 import '@nldd/design-system/image';
@@ -92,6 +93,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
   { path: '/uitgaande-post', name: 'outbox', component: () => import('./routes/UitgaandePost.vue'), meta: { requiresAuth: true, title: 'Uitgaande post' } },
   { path: '/notities', name: 'notes', component: () => import('./routes/Notities.vue'), meta: { requiresAuth: true, title: 'Notities' } },
+  { path: '/status', name: 'status', component: () => import('./routes/Status.vue'), meta: { requiresAuth: true, title: 'Status' } },
   // Legacy /bord URLs redirect to the task list (route was removed).
   { path: '/bord', redirect: '/nog-te-doen' },
   { path: '/instellingen', name: 'settings', component: () => import('./routes/Settings.vue'), meta: { requiresAuth: true, title: 'Instellingen' } },

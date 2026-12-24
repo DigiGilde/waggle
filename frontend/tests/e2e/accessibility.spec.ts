@@ -34,6 +34,7 @@ const ROUTES = [
   '/concept-berichten',
   '/uitgaande-post',
   '/notities',
+  '/status',
   '/instellingen',
   '/nieuw-in-waggle',
   '/voorwaarden',
