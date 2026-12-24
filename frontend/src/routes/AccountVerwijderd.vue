@@ -15,43 +15,35 @@ const startLogin = () => {
 </script>
 
 <template>
-  <div :class="[$style.container, 'full-vh']">
-    <main :class="$style.card">
-      <nldd-icon
-        icon="check-mark-circle"
-        size="48"
-        :class="$style.checkmark"
-        aria-hidden="true"
-      />
-      <nldd-title size="display-4">
-        <h1>Account verwijderd</h1>
-      </nldd-title>
-      <p :class="$style.body">
-        Je werkruimte en alle gekoppelde data zijn definitief verwijderd. Bedankt voor het
-        gebruik van Waggle.
-      </p>
-      <nldd-button
-        appearance="primary"
-        width="full"
-        text="Inloggen met een ander account"
-        @click="startLogin"
-      />
-    </main>
-  </div>
+  <nldd-page>
+    <nldd-simple-section width="440px">
+      <div :class="$style.card">
+        <nldd-icon
+          icon="check-mark-circle"
+          size="48"
+          :class="$style.checkmark"
+          aria-hidden="true"
+        />
+        <nldd-title size="display-4">
+          <h1>Account verwijderd</h1>
+        </nldd-title>
+        <p :class="$style.body">
+          Je werkruimte en alle gekoppelde data zijn definitief verwijderd. Bedankt voor het
+          gebruik van Waggle.
+        </p>
+        <nldd-button
+          appearance="primary"
+          width="full"
+          text="Inloggen met een ander account"
+          @click="startLogin"
+        />
+      </div>
+    </nldd-simple-section>
+  </nldd-page>
 </template>
 
 <style module>
-.container {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 12vh var(--primitives-space-16) var(--primitives-space-16);
-  background: var(--semantics-surfaces-base-background-color);
-}
-
 .card {
-  width: 100%;
-  max-width: 440px;
   padding: var(--primitives-space-32);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);

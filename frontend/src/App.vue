@@ -63,7 +63,9 @@ onUnmounted(() => {
   />
   <BackendStatusBanner />
   <DryRunStatusBar />
-  <RouterView />
+  <nldd-shell>
+    <RouterView />
+  </nldd-shell>
   <ComposeOverlay
     :open="composerOpen"
     @close="closeComposer"

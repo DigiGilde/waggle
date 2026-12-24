@@ -31,7 +31,7 @@ test.describe('TopNav', () => {
       await page.evaluate(() => {
         const spacer = document.createElement('div');
         spacer.style.height = '2000px';
-        document.querySelector('main')?.append(spacer);
+        document.querySelector('nldd-page')?.append(spacer);
       });
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 

@@ -25,7 +25,7 @@ const NLDD_TAGS = [
   'nldd-toggle-button', 'nldd-toggle-button-group',
   'nldd-code-viewer',
   'nldd-toolbar', 'nldd-toolbar-item', 'nldd-toolbar-title',
-  'nldd-page', 'nldd-page-sections', 'nldd-card', 'nldd-collection', 'nldd-container', 'nldd-box',
+  'nldd-shell', 'nldd-page', 'nldd-page-sections', 'nldd-card', 'nldd-collection', 'nldd-container', 'nldd-box',
   'nldd-list', 'nldd-list-item', 'nldd-table', 'nldd-table-row', 'nldd-cells', 'nldd-cell', 'nldd-text-cell',
   'nldd-menu', 'nldd-menu-item', 'nldd-tooltip',
   'nldd-icon', 'nldd-image', 'nldd-title', 'nldd-text', 'nldd-rich-text', 'nldd-tag', 'nldd-badge', 'nldd-spacer', 'nldd-divider',

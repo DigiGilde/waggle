@@ -49,68 +49,60 @@ const startDevLogin = async () => {
 </script>
 
 <template>
-  <div :class="[$style.container, 'full-vh']">
-    <main :class="$style.card">
-      <h1
-        :class="$style.title"
-        aria-label="Waggle"
-      >
-        <span
-          :class="$style.logo"
-          aria-hidden="true"
-        >W</span>
-        <span
-          :class="$style.wordmark"
-          aria-hidden="true"
-        >aggle</span>
-      </h1>
-      <p :class="$style.subtitle">Persoonlijk command-centrum voor Mattermost</p>
+  <nldd-page>
+    <nldd-simple-section width="480px">
+      <div :class="$style.card">
+        <h1
+          :class="$style.title"
+          aria-label="Waggle"
+        >
+          <span
+            :class="$style.logo"
+            aria-hidden="true"
+          >W</span>
+          <span
+            :class="$style.wordmark"
+            aria-hidden="true"
+          >aggle</span>
+        </h1>
+        <p :class="$style.subtitle">Persoonlijk command-centrum voor Mattermost</p>
 
-      <nldd-banner
-        v-if="errorMessage"
-        variant="critical"
-        size="sm"
-        :text="errorMessage"
-      />
-
-      <nldd-button
-        appearance="primary"
-        width="full"
-        text="Inloggen"
-        @click="startLogin"
-      />
-
-      <template v-if="devLoginAvailable">
-        <nldd-spacer size="4" />
-        <nldd-button
-          appearance="secondary"
-          width="full"
-          text="Inloggen als synthetic dev-user"
-          @click="startDevLogin"
-        />
         <nldd-banner
-          v-if="devLoginError"
+          v-if="errorMessage"
           variant="critical"
           size="sm"
-          :text="devLoginError"
+          :text="errorMessage"
         />
-      </template>
-    </main>
-  </div>
+
+        <nldd-button
+          appearance="primary"
+          width="full"
+          text="Inloggen"
+          @click="startLogin"
+        />
+
+        <template v-if="devLoginAvailable">
+          <nldd-spacer size="4" />
+          <nldd-button
+            appearance="secondary"
+            width="full"
+            text="Inloggen als synthetic dev-user"
+            @click="startDevLogin"
+          />
+          <nldd-banner
+            v-if="devLoginError"
+            variant="critical"
+            size="sm"
+            :text="devLoginError"
+          />
+        </template>
+      </div>
+    </nldd-simple-section>
+  </nldd-page>
 </template>
 
 <style module>
-.container {
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 12vh var(--primitives-space-16) var(--primitives-space-16);
-  background: var(--semantics-surfaces-base-background-color);
-}
-
 .card {
-  width: 100%;
-  max-width: 480px;
   padding: var(--primitives-space-32);
   background: var(--semantics-surfaces-base-background-color);
   border: 1px solid var(--semantics-dividers-color);

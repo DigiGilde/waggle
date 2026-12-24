@@ -10,7 +10,7 @@ defineProps<{
 </script>
 
 <template>
-  <header :class="['page-column', $style.header]">
+  <div :class="['page-column', $style.header]">
     <RouterLink
       to="/"
       :class="$style.brand"
@@ -36,7 +36,7 @@ defineProps<{
         :show-search="showSearch"
       />
     </nldd-button>
-  </header>
+  </div>
 
   <DevUserSwitcher />
 </template>
