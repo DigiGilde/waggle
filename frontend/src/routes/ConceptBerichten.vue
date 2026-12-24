@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, ref } from 'vue';
+import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 
 import { useAccounts, useCards, useReadingList, useSettings } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
@@ -170,6 +171,31 @@ function openRow(r: DraftRow): void {
   else if (r.isNewMessage) composer.open(r.draft.id);
   else if (r.draft.card_id) openCard(r.draft.card_id);
 }
+
+// A link from outside Waggle opens its concept straight away. `bericht` leaves
+// the URL once handled, so a reload or Back does not open it again.
+const route = useRoute();
+const router = useRouter();
+watch(
+  () => ({
+    id: route.query.bericht,
+    // A cached list may predate the concept: wait for the fetch to settle.
+    ready: drafts.isSuccess.value && !drafts.isFetching.value,
+  }),
+  ({ id, ready }) => {
+    if (typeof id !== 'string' || !ready) return;
+    void router.replace({ query: { ...route.query, bericht: undefined } });
+    const row = rows.value.find((r) => r.draft.id === id);
+    if (row) openRow(row);
+    else {
+      notificationBus.add({
+        message: 'Dit concept bestaat niet meer. Misschien is het al verstuurd of weggegooid.',
+        variant: 'warning',
+      });
+    }
+  },
+  { immediate: true },
+);
 
 function onKey(e: KeyboardEvent, r: DraftRow): void {
   if (e.key !== 'Enter') return;

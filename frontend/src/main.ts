@@ -77,8 +77,8 @@ import './styles/rendered-markdown.css';
 import App from './App.vue';
 import { useTheme } from './stores/theme';
 import { onAuthExpired } from './api/client';
-import { api, ApiError } from './api/client';
 import { qk } from './api/hooks';
+import { makeAuthGuard, rememberReturnTo } from './lib/authGuard';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
@@ -116,30 +116,8 @@ const router = createRouter({
 
 installStaleBundleRecovery(router);
 
-// Auth guard: redirect to /inloggen if not authenticated;
-// redirect to /welkom if authenticated but terms not yet accepted.
-// /welkom only exists to accept the terms: once accepted it redirects home
-// to the Postvak, which is also where the first-run tour now lives.
 const queryClient = new QueryClient();
-router.beforeEach(async (to) => {
-  if (!to.meta.requiresAuth) return true;
-  try {
-    const me = await api.get<{ authenticated: boolean; terms_accepted?: boolean }>(
-      '/api/auth/me',
-      { skipAuthRedirect: true },
-    );
-    if (!me.authenticated) return { name: 'login' };
-    if (!me.terms_accepted && to.name !== 'welkom') return { name: 'welkom' };
-    if (me.terms_accepted && to.name === 'welkom') return { name: 'postvak' };
-    return true;
-  } catch (error) {
-    if (error instanceof ApiError && error.status < 500) return { name: 'login' };
-    // Unreachable or failing is not logged out: the API still checks the
-    // session. Refetching `me` puts a server error in BackendStatusBanner.
-    if (error instanceof ApiError) void queryClient.invalidateQueries({ queryKey: qk.me });
-    return true;
-  }
-});
+router.beforeEach(makeAuthGuard(() => void queryClient.invalidateQueries({ queryKey: qk.me })));
 
 installDocumentTitle(router);
 
@@ -197,6 +175,7 @@ onAuthExpired(() => {
   clearMentionCache();
   clearPersonalLocalStorage();
   if (router.currentRoute.value.meta.requiresAuth) {
+    rememberReturnTo(router.currentRoute.value.fullPath);
     window.location.href = '/api/auth/login';
   }
 });

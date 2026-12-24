@@ -8,6 +8,12 @@ import { notificationBus, useNotificationList } from '../components/notification
 import { useComposer } from '../stores/composer';
 import type { Card, CardContent, Draft } from '../types/api';
 
+const { route, replace } = vi.hoisted(() => ({
+  route: { query: {} as Record<string, string> },
+  replace: vi.fn(),
+}));
+vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace }) }));
+
 vi.mock('../components/topnav/TopNav.vue', () => ({
   default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
 }));
@@ -73,6 +79,7 @@ const cardsData = ref<{ items: Card[]; total: number; has_more: boolean }>({
 const deleteCardDraftMutateAsync = vi.fn();
 const deleteNewMessageDraftMutateAsync = vi.fn();
 const deletePostvakReplyDraftMutateAsync = vi.fn();
+const draftsFetching = ref(false);
 const draftsData = ref<{ items: Draft[] }>({ items: [] });
 
 // The quoted original resolves its mentions; none to resolve here.
@@ -80,7 +87,13 @@ vi.mock('../api/mentions', () => ({
   useResolvedMentions: () => ({ data: { value: {} } }),
 }));
 vi.mock('../api/outgoingPosts', () => ({
-  useDrafts: vi.fn(() => ({ data: draftsData, isLoading: ref(false), isError: ref(false) })),
+  useDrafts: vi.fn(() => ({
+    data: draftsData,
+    isLoading: ref(false),
+    isError: ref(false),
+    isSuccess: ref(true),
+    isFetching: draftsFetching,
+  })),
   useDeleteDraft: vi.fn(() => ({ mutateAsync: deleteCardDraftMutateAsync })),
   useDeleteNewMessageDraft: vi.fn(() => ({ mutateAsync: deleteNewMessageDraftMutateAsync })),
   useDeletePostvakReplyDraft: vi.fn(() => ({ mutateAsync: deletePostvakReplyDraftMutateAsync })),
@@ -342,5 +355,71 @@ describe('ConceptBerichten Postvak reply', () => {
 
     expect(deletePostvakReplyDraftMutateAsync).toHaveBeenCalledWith('d-reply');
     expect(deleteNewMessageDraftMutateAsync).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConceptBerichten opened by a link', () => {
+  beforeEach(() => {
+    _resetPendingDraftsForTests();
+    notificationBus.clear();
+    replace.mockClear();
+    openCard.mockClear();
+    useComposer().close();
+    draftsFetching.value = false;
+    draftsData.value = { items: [cardDraft, newMessageDraft] };
+  });
+
+  afterEach(() => {
+    route.query = {};
+  });
+
+  it('opens a new-message concept in the composer and drops `bericht`', () => {
+    route.query = { bericht: 'd-nm' };
+    const wrapper = mount(ConceptBerichten);
+
+    expect(useComposer().isOpen.value).toBe(true);
+    expect(useComposer().draftId.value).toBe('d-nm');
+    expect(replace).toHaveBeenCalledWith({ query: { bericht: undefined } });
+    wrapper.unmount();
+  });
+
+  it('opens the card of a reply concept', () => {
+    route.query = { bericht: 'd-card' };
+    const wrapper = mount(ConceptBerichten);
+
+    expect(openCard).toHaveBeenCalledWith('card-1');
+    wrapper.unmount();
+  });
+
+  it('waits for a fresh list before calling a concept gone', async () => {
+    draftsFetching.value = true;
+    draftsData.value = { items: [cardDraft] };
+    route.query = { bericht: 'd-nm' };
+    const wrapper = mount(ConceptBerichten);
+    expect(useNotificationList().value).toHaveLength(0);
+
+    draftsData.value = { items: [cardDraft, newMessageDraft] };
+    draftsFetching.value = false;
+    await flushPromises();
+    expect(useComposer().draftId.value).toBe('d-nm');
+    expect(useNotificationList().value).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it('says so when the concept is gone', () => {
+    route.query = { bericht: 'weg' };
+    const wrapper = mount(ConceptBerichten);
+
+    expect(useComposer().isOpen.value).toBe(false);
+    expect(useNotificationList().value[0].message).toContain('bestaat niet meer');
+    wrapper.unmount();
+  });
+
+  it('opens nothing without `bericht`', () => {
+    const wrapper = mount(ConceptBerichten);
+
+    expect(useComposer().isOpen.value).toBe(false);
+    expect(replace).not.toHaveBeenCalled();
+    wrapper.unmount();
   });
 });
