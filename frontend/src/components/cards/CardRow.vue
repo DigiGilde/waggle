@@ -8,8 +8,9 @@ import {
   matchQuickAction, quickActionShortcut, registerCardActionRunner, unregisterCardActionRunner,
 } from '../../lib/cardActionBridge';
 import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
+import { copyMmLink } from '../../stores/copyLink';
 import { requestReplyFocus } from '../../stores/replyFocus';
-import { STAGE_ICON } from '../../lib/cardIcons';
+import { ACTION_ICON, STAGE_ICON } from '../../lib/cardIcons';
 import {
   useCancelCleanup, useMarkViewed, usePatchCard, useRetryCleanup, useSettings,
 } from '../../api/hooks';
@@ -574,6 +575,15 @@ const stateTag = computed(() => {
                 :target="scheme === 'https' ? '_blank' : undefined"
                 @click.stop
               />
+              <nldd-icon-button
+                v-if="meta.href"
+                size="xs"
+                appearance="neutral-transparent"
+                :icon="ACTION_ICON.copyLink"
+                accessible-label="Kopieer link"
+                data-testid="card-copy-link"
+                @click.stop="copyMmLink(meta.href)"
+              />
             </div>
           </Hint>
         </header>
@@ -760,6 +770,15 @@ const stateTag = computed(() => {
                 :href="meta.href"
                 :target="scheme === 'https' ? '_blank' : undefined"
                 @click.stop
+              />
+              <nldd-icon-button
+                v-if="meta.href"
+                size="xs"
+                appearance="neutral-transparent"
+                :icon="ACTION_ICON.copyLink"
+                accessible-label="Kopieer link"
+                data-testid="card-copy-link"
+                @click.stop="copyMmLink(meta.href)"
               />
             </div>
           </Hint>

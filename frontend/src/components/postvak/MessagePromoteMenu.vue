@@ -21,8 +21,9 @@ import { computed, ref } from 'vue';
 
 import { usePromotePost, type PromoteDestination } from '../../api/promote';
 import { useSettings } from '../../api/hooks';
+import { copyMmLink } from '../../stores/copyLink';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
-import { STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
+import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { menuItemValue } from '../../lib/nlddMenu';
 import { bubblePresets, formatScheduleLabel } from '../../lib/scheduledTime';
 import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
@@ -103,6 +104,10 @@ function closeBubblePicker(): void {
 function onSelect(e: Event): void {
   const value = menuItemValue(e);
   if (!value) return;
+  if (value === 'copy-link') {
+    void copyMmLink(props.permalink);
+    return;
+  }
   if (value === 'bubble-up') {
     bubbleTriggerRef.value = (e.target as HTMLElement).closest('nldd-icon-button');
     showBubblePicker.value = true;
@@ -146,6 +151,12 @@ function onSelect(e: Event): void {
       icon="square-arrow-right-top"
       data-mm-open
       data-testid="message-open-mm"
+    />
+    <nldd-menu-item
+      v-if="openUrl"
+      value="copy-link"
+      text="Kopieer link"
+      :icon="ACTION_ICON.copyLink"
     />
   </nldd-menu>
   <TimePresetPicker

@@ -11,8 +11,11 @@ vi.mock('@floating-ui/dom', () => ({
   shift: vi.fn(() => ({})),
 }));
 
+vi.mock('../../stores/copyLink', () => ({ copyMmLink: vi.fn() }));
+
 import type { ResolvedMention } from '../../lib/mentions';
 import { useComposer } from '../../stores/composer';
+import { copyMmLink } from '../../stores/copyLink';
 import MentionProfilePopover from './MentionProfilePopover.vue';
 
 const mk = (o: Partial<ResolvedMention> = {}): ResolvedMention => ({
@@ -83,6 +86,14 @@ describe('MentionProfilePopover', () => {
   it('offers no message button without an account to send from', () => {
     mountPop(mk(), null);
     expect(document.querySelector('[data-testid="mention-write-message"]')).toBeNull();
+  });
+
+  it('copies the link to the conversation and closes itself', () => {
+    const w = mountPop(mk());
+    document.querySelector('[data-testid="mention-copy-link"]')!.dispatchEvent(new MouseEvent('click'));
+
+    expect(copyMmLink).toHaveBeenCalledExactlyOnceWith('https://mm.example/team/messages/@robbert');
+    expect(w.emitted('close')).toBeTruthy();
   });
 
   it('close button emits close', () => {

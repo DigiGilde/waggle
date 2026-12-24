@@ -11,6 +11,7 @@ import BackendStatusBanner from './components/BackendStatusBanner.vue';
 import DryRunStatusBar from './components/DryRunStatusBar.vue';
 import ComposeOverlay from './components/composer/ComposeOverlay.vue';
 import ShortcutHelp from './components/ShortcutHelp.vue';
+import CopyLinkDialog from './components/CopyLinkDialog.vue';
 
 // Sync theme from server settings to local state on first load.
 const settings = useSettings();
@@ -66,6 +67,7 @@ onUnmounted(() => {
     @close="closeComposer"
   />
   <ShortcutHelp />
+  <CopyLinkDialog />
   <!-- aria-live region for DnD announcements (card move, drag drop). -->
   <div
     id="waggle-live"
