@@ -37,6 +37,7 @@ from waggle.integrations.mattermost import (
     MMChannelBrief,
     MMChannelMembership,
     MMCustomEmoji,
+    MMCustomStatus,
     MMEmojiImage,
     MMFileUploaded,
     MMPost,
@@ -896,11 +897,15 @@ _saved_state: dict[str, set[str]] = {}
 _created_posts: dict[str, dict[str, Any]] = {}
 
 
+_custom_status: MMCustomStatus | None = None
+
+
 def reset_dev_mock_state() -> None:
     """Restore the mutable channel/thread state to its seed values. Tests
     need this - the module-level dicts outlive any one test."""
-    global _membership_state, _thread_state
+    global _membership_state, _thread_state, _custom_status
     _membership_state = dict(_INITIAL_MEMBERSHIPS)
+    _custom_status = None
     _thread_state = list(_INITIAL_THREADS)
     _reaction_state.clear()
     _created_posts.clear()
@@ -1130,6 +1135,17 @@ class DevMockMattermostClient(MattermostClient):
 
     async def list_my_channel_members(self) -> dict[str, int]:
         return {c.id: c.last_post_at for c in _CHANNELS}
+
+    async def get_custom_status(self) -> MMCustomStatus | None:
+        return _custom_status
+
+    async def set_custom_status(self, emoji: str, text: str) -> None:
+        global _custom_status
+        _custom_status = MMCustomStatus(emoji, text)
+
+    async def clear_custom_status(self) -> None:
+        global _custom_status
+        _custom_status = None
 
     # ---- Postvak: unread channels/threads, sidebar, read-cursor writes ----
 

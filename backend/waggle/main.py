@@ -33,6 +33,7 @@ from .api import (
     mm_thread,
     mm_unread,
     outgoing_posts,
+    planned_statuses,
     reactions,
     settings_api,
     sync,
@@ -306,6 +307,7 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
         outgoing_posts.upload_router,
         max_body_size=settings.absolute_max_upload_bytes + REQUEST_OVERHEAD_BYTES,
     )
+    api.include_router(planned_statuses.router)
     api.include_router(me.router)
     app.include_router(api)
 

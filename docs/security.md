@@ -35,13 +35,15 @@ rests on two layers:
 
 - **On the request path**: every tenant table has a `user_id` FK and every query
   goes through `Depends(require_user)`.
-- **Off the request path**: the outgoing queue (`scheduled_runner`) runs without
-  a user and does not have that guard rail. There, isolation is a *database
+- **Off the request path**: the outgoing queue (`scheduled_runner`) and the
+  status planner (`planned_status_runner`) run without a user and do not have
+  that guard rail. There, isolation is a *database
   guarantee*. `outgoing_posts` has composite foreign keys to `cards(id,
   user_id)` and `connected_accounts(id, user_id)`: a row cannot hang off someone
   else's card, and the account whose token sends the row is, by constraint, an
   account belonging to the owner of that row. The runner reads its sender from
-  the row, never from the card.
+  the row, never from the card. `planned_statuses` has the same key to
+  `connected_accounts(id, user_id)`.
 
 What falls **outside** the scope: advanced DoS protection (the ZAD ingress
 handles rate limiting at the network level) and targeted attacks on ZAD
@@ -52,7 +54,7 @@ infrastructure.
 ### HKDF domain separation
 
 The raw `WAGGLE_SECRET_KEY` is **never** used directly. Every crypto context
-derives its own key through HKDF-SHA256 with a unique domain string. Nine
+derives its own key through HKDF-SHA256 with a unique domain string. Ten
 domains:
 
 | Domain | Use |
@@ -64,6 +66,7 @@ domains:
 | `waggle-parkedfile-v1` | Fernet key for parked outgoing attachments at rest |
 | `waggle-cardcontent-v1` | Fernet key for `cards.source_data` + `cards.notes` at rest |
 | `waggle-outgoing-v1` | Fernet key for `outgoing_posts.content` at rest |
+| `waggle-plannedstatus-v1` | Fernet key for `planned_statuses.text` at rest |
 | `waggle-iphash-v1` | HMAC key for the pseudonymous origin marker in `audit_events.ip_hash` and log lines |
 | `waggle-cachekey-v1` | HMAC key for the per-account channel-label cache scope |
 
@@ -219,8 +222,8 @@ deliberately excludes by dropping the query string (AVG art. 5(1)(c)).
   those libraries still come through.
 - **The error path**: `raise_for_status()` produces
   `Client error '403 Forbidden' for url '<full url>'`, and the last-resort
-  handlers in `sync_runner`, `scheduled_runner` and `cleanup_runner` log the
-  exception. Two independent guards: those handlers pass the exception through
+  handlers in `sync_runner`, `scheduled_runner`, `planned_status_runner` and
+  `cleanup_runner` log the exception. Two independent guards: those handlers pass the exception through
   `sync_service._sanitize_error` first, so the `error=` field is only
   `<ClassName>: HTTP <status>`; and `_REDACT_PATTERNS` rewrites `for url '...'`
   to `REDACTED`, which is what reaches the rendered traceback (the traceback
@@ -460,11 +463,12 @@ only (post id, channel, permalink), and the message, author and attachments
 are fetched from Mattermost per request through `POST /api/mm/cards/content`
 - the same pass-through stance as the thread and channel panels, `no-store`
 included. What the database still holds - the reference blob in
-`cards.source_data`, `cards.notes` and `outgoing_posts.content` - is
-Fernet-encrypted application-side under its own HKDF domain
-(`waggle-cardcontent-v1`, `waggle-outgoing-v1`), stored as bytea. A database
-dump, backup or SQL-injection read therefore yields no message text, no
-notes and no unsent drafts. The trade: SQL cannot filter on these columns,
+`cards.source_data`, `cards.notes`, `outgoing_posts.content` and
+`planned_statuses.text` - is Fernet-encrypted application-side under its own
+HKDF domain (`waggle-cardcontent-v1`, `waggle-outgoing-v1`,
+`waggle-plannedstatus-v1`), stored as bytea. A database dump, backup or
+SQL-injection read therefore yields no message text, no notes, no unsent
+drafts and no status text. The trade: SQL cannot filter on these columns,
 so the note filter and the retention sweep's note check run in Python after
 load - which they already did.
 

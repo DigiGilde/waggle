@@ -38,6 +38,7 @@ from devtools.mattermost_dev import (
     reset_dev_mock_state,
     variant_card_fields,
 )
+from waggle.integrations.mattermost import MMCustomStatus
 from waggle.models.outgoing_post import ChannelType
 from waggle.services import mm_targets_service
 from waggle.services.unread_service import mention_count, unread_count
@@ -1158,3 +1159,13 @@ async def test_the_first_unread_post_of_a_channel_uses_a_custom_emoji() -> None:
     assert [r["emoji_name"] for r in first["metadata"]["reactions"]] == ["partyparrot"]
     assert ":partyparrot:" not in second["message"]
     assert "partyparrot" not in {r["emoji_name"] for r in second["metadata"].get("reactions", [])}
+
+
+async def test_custom_status_stays_until_cleared() -> None:
+    client = DevMockMattermostClient()
+    reset_dev_mock_state()
+    assert await client.get_custom_status() is None
+    await client.set_custom_status("house", "Thuis")
+    assert await client.get_custom_status() == MMCustomStatus("house", "Thuis")
+    await client.clear_custom_status()
+    assert await client.get_custom_status() is None

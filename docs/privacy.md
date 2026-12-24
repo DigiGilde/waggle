@@ -46,6 +46,8 @@ through HKDF (`security.md`, "HKDF domain separation").
 | Drafts and scheduled messages: text | `outgoing_posts.content` | Encrypted |
 | Drafts and scheduled messages: where they go | `outgoing_posts` | Plain: channel, team and DM display names, Mattermost ids |
 | Attachments of drafts, scheduled and sent messages | Volume (`data_dir`) | Content encrypted; file name, type and size plain (in `outgoing_posts.files`, a sidecar `.meta.json` and the file name on disk) |
+| Planned Mattermost statuses: text | `planned_statuses.text` | Encrypted |
+| Planned Mattermost statuses: emoji, begin and end | `planned_statuses` | Plain |
 | The user's placement of channels in the Postvak | `triage_rules` | Plain (ids only) |
 | Preferences, including the retention choice | `settings` | Plain |
 | Account and session events: sign-in, connecting an account (with the Mattermost username), export and import, sent attachments (with channel or post id), cleanup actions | `audit_events` | Plain, with a pseudonymous origin marker (HMAC) instead of an IP address |
@@ -91,8 +93,8 @@ them (`security.md`, "Mattermost data that passes through the backend").
 ## Recipients
 
 - **The Mattermost server** the user connected: Waggle reads from it and
-  posts to it on the user's behalf, including scheduled messages sent later
-  without the user present. Waggle does not restrict which server: a user can
+  posts to it on the user's behalf, including scheduled messages sent and
+  planned statuses set later without the user present. Waggle does not restrict which server: a user can
   enter any URL, so where the data goes depends on that choice.
 - **The identity provider** (Keycloak): sign-in, session revalidation and
   back-channel logout.
@@ -107,14 +109,16 @@ and the page loads nothing from another origin (its CSP allows `'self'` only).
 |---|---|---|
 | Sent, cancelled and failed messages, with attachments | User's choice: 30, 90, 180 or 365 days, or never. 90 for new accounts; off for accounts that existed before 25 July 2026 until the user picks a period | Daily `retention_sweep` |
 | Completed and read cards without a note, whose Mattermost unsave is done | Same choice | Daily `retention_sweep` |
+| Planned statuses | Until they end and are cleared in Mattermost, are replaced or the user removes them. One that could not be set stays until the user removes it | The planner |
 | Drafts, scheduled messages, open cards, cards with a note, and completed cards whose Mattermost unsave failed | Until the user sends, completes or deletes them | Nothing automatic |
 | Attachments no message refers to | 7 days | Daily orphan sweep |
 | Audit events | 90 days; use of a system utility 180 days | Nightly `audit_purge` |
 | Sync logs | 90 days | Nightly `audit_purge` |
 | Login sessions | Until idle longer than the session cookie lives | Hourly `session_purge` |
 
-Disconnecting a Mattermost account removes its cards, messages and channel
-placements; deleting the Waggle account removes everything of that user,
+Disconnecting a Mattermost account removes its cards, messages, planned
+statuses and channel placements, but not a status Mattermost already shows;
+deleting the Waggle account removes everything of that user,
 except audit events. Those run out their own period with `user_id` cleared but
 still carry a shortened user id (in the deletion event), the Mattermost
 username and the origin marker, so they stay attributable. Attachment files of removed messages go with the orphan sweep, within
@@ -137,14 +141,16 @@ Deleted data also remains in the platform's backups until those expire.
   `WAGGLE_SECRET_KEY`, which sits beside the database in the same environment,
   can read everything.
 - **Readable metadata**: the destination of a draft or scheduled message is
-  plain, so the database shows who a user writes to, if not what.
+  plain, so the database shows who a user writes to, if not what. So are the
+  emoji and the period of a planned status, and an emoji with dates can point
+  at sick leave.
 - **Acting on the user's behalf**: a scheduled message is posted later through
-  the user's own token, without them present.
+  the user's own token, without them present. So is a planned status.
 - **Employees as data subjects**: the audit log records per employee when they
   sign in, export and send attachments. Its purpose is security; using it to
   monitor performance or behaviour falls outside that purpose.
 - **Data subject rights**: a user exports their own data in the app (JSON,
-  optionally encrypted, without attachments) and deletes their own account
+  optionally encrypted, without attachments and planned statuses) and deletes their own account
   there. An unencrypted export leaves the managed environment.
 - **Status of the product**: see the README. Waggle has not been assessed
   against BIO2, penetration tested, or tested against WCAG, and no DPIA has

@@ -246,7 +246,12 @@ async def _build_mm_client_for_row(op_id: uuid.UUID, secret: str) -> MattermostC
             )
         ).scalar_one_or_none()
 
-    if account is None or account.status != AccountStatus.OK:
+    return build_client_for_account(account, secret) if account else None
+
+
+def build_client_for_account(account: ConnectedAccount, secret: str) -> MattermostClient | None:
+    """None and _ClientUnavailableError mean what _build_mm_client_for_row says."""
+    if account.status != AccountStatus.OK:
         return None
     factory = client_factory()
     if factory is not None:
@@ -865,6 +870,7 @@ __all__ = [
     "PER_CARD_SEND_GAP_SECONDS",
     "SCHEDULED_TICK_SECONDS",
     "FileMissingOnDiskError",
+    "build_client_for_account",
     "recover_interrupted_sends",
     "run_one_tick",
     "scheduled_loop",

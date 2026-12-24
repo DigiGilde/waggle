@@ -76,6 +76,7 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
     from .crypto import (
         CARD_CONTENT_DOMAIN,
         OUTGOING_CONTENT_DOMAIN,
+        PLANNED_STATUS_DOMAIN,
         decrypt_oidc_token,
         decrypt_token,
         encrypt_oidc_token,
@@ -141,6 +142,7 @@ async def _rotate_keys_async(from_key: str, to_key: str) -> None:
         for table, columns, domain in (
             ("cards", ("source_data", "notes"), CARD_CONTENT_DOMAIN),
             ("outgoing_posts", ("content",), OUTGOING_CONTENT_DOMAIN),
+            ("planned_statuses", ("text",), PLANNED_STATUS_DOMAIN),
         ):
             clause = sa.table(
                 table,

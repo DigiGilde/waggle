@@ -370,8 +370,14 @@ async def test_rotate_keys_re_encrypts_content_columns(session, user_id):
 
     import sqlalchemy as sa
 
-    from waggle.crypto import CARD_CONTENT_DOMAIN, OUTGOING_CONTENT_DOMAIN, fernet_for_domain
-    from waggle.models import Card, OutgoingPost
+    from waggle.crypto import (
+        CARD_CONTENT_DOMAIN,
+        OUTGOING_CONTENT_DOMAIN,
+        PLANNED_STATUS_DOMAIN,
+        fernet_for_domain,
+    )
+    from waggle.models import Card, ConnectedAccount, OutgoingPost, PlannedStatus
+    from waggle.models.base import utcnow
 
     # The ORM seeds under the process key, so that key is the rotation source.
     old_key = os.environ["WAGGLE_SECRET_KEY"]
@@ -389,6 +395,23 @@ async def test_rotate_keys_re_encrypts_content_columns(session, user_id):
     session.add(
         OutgoingPost(user_id=user_id, card_id=card.id, state="draft", content="concept", files=[])
     )
+    account = ConnectedAccount(
+        user_id=user_id,
+        provider="mattermost",
+        base_url="https://chat.example.com",
+        token_encrypted=b"",
+    )
+    session.add(account)
+    await session.flush()
+    session.add(
+        PlannedStatus(
+            user_id=user_id,
+            account_id=account.id,
+            emoji="palm_tree",
+            text="vakantie",
+            starts_at=utcnow(),
+        )
+    )
     await session.commit()
 
     await _rotate_keys_async(old_key, new_key)
@@ -403,6 +426,11 @@ async def test_rotate_keys_re_encrypts_content_columns(session, user_id):
     blob = (await session.execute(sa.select(out.c.content))).scalar_one()
     out_f = fernet_for_domain(OUTGOING_CONTENT_DOMAIN, new_key)
     assert out_f.decrypt(bytes(blob)).decode() == "concept"
+
+    planned = sa.table("planned_statuses", sa.column("text", sa.LargeBinary()))
+    blob = (await session.execute(sa.select(planned.c.text))).scalar_one()
+    status_f = fernet_for_domain(PLANNED_STATUS_DOMAIN, new_key)
+    assert status_f.decrypt(bytes(blob)).decode() == "vakantie"
 
     # Idempotent: a second run probes with --to and skips everything.
     await _rotate_keys_async(old_key, new_key)

@@ -673,6 +673,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/custom-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Custom Statuses
+         * @description The custom status each linked server shows right now, read live.
+         *
+         *     One entry per server, also when it could not be read: `problem` then says
+         *     why, and `status` says nothing. Rate limit: 60/minute.
+         */
+        get: operations["list_custom_statuses_api_custom_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/custom-status/{account_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Clear Custom Status
+         * @description Clear the status a server shows now, whoever set it. 204, no body.
+         *
+         *     What is planned for later stays planned. 401 when the linked token no
+         *     longer works, 502 when Mattermost cannot be reached, 503 while the server
+         *     runs with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+         */
+        delete: operations["clear_custom_status_api_custom_status__account_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/drafts": {
         parameters: {
             query?: never;
@@ -1935,6 +1982,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/planned-statuses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Planned Statuses
+         * @description The planned statuses, soonest first, with the one running now and any that failed.
+         *
+         *     A status that has ended goes once Waggle has cleared it in Mattermost, which
+         *     waits while the server cannot be reached. Whether an `active` one is still what
+         *     Mattermost shows is for `GET /api/custom-status` to say.
+         */
+        get: operations["list_planned_statuses_api_planned_statuses_get"];
+        put?: never;
+        /**
+         * Create Planned Statuses
+         * @description Plan a status on one or more linked servers, one row for each.
+         *
+         *     All or nothing: a period that does not fit on one server plans nothing.
+         *     Without `starts_at`, or with one that has passed, the status is set right
+         *     away. Read `state` for how that went: `active`, `scheduled` when Mattermost
+         *     did not answer (in time) and Waggle keeps trying, or `failed`.
+         *
+         *     404 on an account that is not yours, 409 when the period overlaps another
+         *     planned status on that server, 503 for a status that starts now while the
+         *     server runs with `WAGGLE_DRY_RUN=1`. Rate limit: 60/minute.
+         */
+        post: operations["create_planned_statuses_api_planned_statuses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/planned-statuses/{status_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Planned Status
+         * @description Change a planned status. The body replaces every field.
+         *
+         *     A failed one is planned again. For one that is running, send `starts_at` as
+         *     it was: the change goes to Mattermost at once, unless the user has set
+         *     something else there since, which answers 409 and leaves that alone. When
+         *     Mattermost does not answer, it comes back as `scheduled` and Waggle keeps trying.
+         *
+         *     Further as for planning one. Rate limit: 60/minute.
+         */
+        put: operations["update_planned_status_api_planned_statuses__status_id__put"];
+        post?: never;
+        /**
+         * Delete Planned Status
+         * @description Cancel a planned status, or remove a failed one from the list. 204, no body.
+         *
+         *     409 for one that is running: clear the status itself instead. Rate limit:
+         *     60/minute.
+         */
+        delete: operations["delete_planned_status_api_planned_statuses__status_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/scheduled-posts": {
         parameters: {
             query?: never;
@@ -2730,6 +2848,27 @@ export interface components {
             dev_users: components["schemas"]["DevUser"][];
         };
         /**
+         * CurrentStatus
+         * @description What one linked server shows right now.
+         */
+        CurrentStatus: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Planned Status Id */
+            planned_status_id: string | null;
+            /** Problem */
+            problem: ("reconnect" | "unreachable") | null;
+            status: components["schemas"]["CustomStatus"] | null;
+        };
+        /** CurrentStatusList */
+        CurrentStatusList: {
+            /** Items */
+            items: components["schemas"]["CurrentStatus"][];
+        };
+        /**
          * CustomEmoji
          * @description A Mattermost custom emoji. The image comes from
          *     `GET /api/mm/emoji/name/{name}`, so only the name leaves the backend.
@@ -2737,6 +2876,15 @@ export interface components {
         CustomEmoji: {
             /** Name */
             name: string;
+        };
+        /** CustomStatus */
+        CustomStatus: {
+            /** Emoji */
+            emoji: string;
+            /** Expires At */
+            expires_at: string | null;
+            /** Text */
+            text: string;
         };
         /** DeleteAccountRequest */
         DeleteAccountRequest: {
@@ -3116,6 +3264,75 @@ export interface components {
             /** Team Ids */
             team_ids?: string[];
         };
+        /** PlannedStatusCreate */
+        PlannedStatusCreate: {
+            /** Account Ids */
+            account_ids: string[];
+            /** Emoji */
+            emoji: string;
+            /** Ends At */
+            ends_at?: string | null;
+            /** Starts At */
+            starts_at?: string | null;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /**
+         * PlannedStatusFields
+         * @description `emoji` is a Mattermost emoji name (`palm_tree`), not the character.
+         */
+        PlannedStatusFields: {
+            /** Emoji */
+            emoji: string;
+            /** Ends At */
+            ends_at?: string | null;
+            /** Starts At */
+            starts_at?: string | null;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
+        /** PlannedStatusList */
+        PlannedStatusList: {
+            /** Items */
+            items: components["schemas"]["PlannedStatusRead"][];
+        };
+        /** PlannedStatusRead */
+        PlannedStatusRead: {
+            /**
+             * Account Id
+             * Format: uuid
+             */
+            account_id: string;
+            /** Emoji */
+            emoji: string;
+            /** Ends At */
+            ends_at: string | null;
+            /** Failure Detail */
+            failure_detail: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Starts At */
+            starts_at: string;
+            state: components["schemas"]["PlannedStatusState"];
+            /** Text */
+            text: string;
+            /** Waiting For */
+            waiting_for: ("reconnect" | "retry") | null;
+        };
+        /**
+         * PlannedStatusState
+         * @enum {string}
+         */
+        PlannedStatusState: "scheduled" | "active" | "failed";
         /**
          * PostvakReaction
          * @description `emoji` is a Mattermost emoji name (`+1`), not the character.
@@ -3968,7 +4185,10 @@ export type ChannelReadRequest = components['schemas']['ChannelReadRequest'];
 export type ChannelReadResponse = components['schemas']['ChannelReadResponse'];
 export type ChannelType = components['schemas']['ChannelType'];
 export type ConfigResponse = components['schemas']['ConfigResponse'];
+export type CurrentStatus = components['schemas']['CurrentStatus'];
+export type CurrentStatusList = components['schemas']['CurrentStatusList'];
 export type CustomEmoji = components['schemas']['CustomEmoji'];
+export type CustomStatus = components['schemas']['CustomStatus'];
 export type DeleteAccountRequest = components['schemas']['DeleteAccountRequest'];
 export type DevUser = components['schemas']['DevUser'];
 export type DraftList = components['schemas']['DraftList'];
@@ -3995,6 +4215,11 @@ export type OutgoingFileUpload = components['schemas']['OutgoingFileUpload'];
 export type OutgoingState = components['schemas']['OutgoingState'];
 export type OutgoingStateCounts = components['schemas']['OutgoingStateCounts'];
 export type PeopleSearchRequest = components['schemas']['PeopleSearchRequest'];
+export type PlannedStatusCreate = components['schemas']['PlannedStatusCreate'];
+export type PlannedStatusFields = components['schemas']['PlannedStatusFields'];
+export type PlannedStatusList = components['schemas']['PlannedStatusList'];
+export type PlannedStatusRead = components['schemas']['PlannedStatusRead'];
+export type PlannedStatusState = components['schemas']['PlannedStatusState'];
 export type PostvakReaction = components['schemas']['PostvakReaction'];
 export type PostvakReactionResponse = components['schemas']['PostvakReactionResponse'];
 export type PostvakReply = components['schemas']['PostvakReply'];
@@ -5014,6 +5239,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConfigResponse"];
+                };
+            };
+        };
+    };
+    list_custom_statuses_api_custom_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CurrentStatusList"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    clear_custom_status_api_custom_status__account_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };
@@ -7131,6 +7439,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_planned_statuses_api_planned_statuses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedStatusList"];
+                };
+            };
+        };
+    };
+    create_planned_statuses_api_planned_statuses_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedStatusCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedStatusList"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    update_planned_status_api_planned_statuses__status_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                status_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlannedStatusFields"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlannedStatusRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
+                };
+            };
+        };
+    };
+    delete_planned_status_api_planned_statuses__status_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                status_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

@@ -279,7 +279,9 @@ What a preview is:
   `staging`: asleep 4 hours after the last deploy, or 4 hours after being
   woken, also while in use. The page then shows a button to wake it. Data
   stays. A scheduled message that falls due while asleep goes out late, after
-  waking. Once the preview is removed it never goes out.
+  waking. Once the preview is removed it never goes out. A planned Mattermost
+  status is set and cleared late in the same way, and one that is still set
+  when the preview is removed stays until you clear it in Mattermost.
 
 GitHub starts no workflow for a PR with a merge conflict, so the label does
 nothing until the conflict is resolved, and closing such a PR leaves its
@@ -650,8 +652,8 @@ One list, run before the first production deploy.
 
 - [ ] **`WAGGLE_DRY_RUN=0`** in production. The Containerfile default is
       `WAGGLE_DRY_RUN=1` as a fail-safe: with it, the container writes **nothing**
-      to Mattermost - scheduled posts, cleanup and reactions are logged but not
-      executed. Note the retention sweep is deliberately exempt and runs either
+      to Mattermost - scheduled posts, planned statuses, cleanup and reactions
+      are not executed. Note the retention sweep is deliberately exempt and runs either
       way, because deleting on privacy grounds is an obligation rather than a
       write to Mattermost.
 - [ ] **`/.well-known/security.txt`**: a 301 redirect to
@@ -735,7 +737,8 @@ first introduction of the non-zero salt):
 3. Run the rotation:
    `uv run waggle rotate-keys --from <old-key> --to <new-key>`
    - Covers account tokens, OIDC tokens and the encrypted content columns
-     (`cards.source_data`, `cards.notes`, `outgoing_posts.content`)
+     (`cards.source_data`, `cards.notes`, `outgoing_posts.content`,
+     `planned_statuses.text`)
    - Idempotent: re-runs are safe
    - Prints a report of re-encrypted vs skipped
 4. Update the Operations Manager UI:

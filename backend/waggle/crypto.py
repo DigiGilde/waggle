@@ -1,6 +1,6 @@
 """Crypto primitives: HKDF-derived keys for token encryption and cookie signing.
 
-The raw `WAGGLE_SECRET_KEY` is never used directly. Nine domains:
+The raw `WAGGLE_SECRET_KEY` is never used directly. Ten domains:
 - `waggle-fernet-v1` -> Fernet key for token encryption (Mattermost tokens at rest)
 - `waggle-cookie-v1` -> key for itsdangerous.TimedSerializer (session-cookie signing)
 - `waggle-oidc-refresh-v1` -> Fernet key for OIDC refresh/access/id tokens at rest
@@ -8,6 +8,7 @@ The raw `WAGGLE_SECRET_KEY` is never used directly. Nine domains:
 - `waggle-parkedfile-v1` -> Fernet key for parked outgoing attachments at rest
 - `waggle-cardcontent-v1` -> Fernet key for cards.source_data + cards.notes at rest
 - `waggle-outgoing-v1` -> Fernet key for outgoing_posts.content at rest
+- `waggle-plannedstatus-v1` -> Fernet key for planned_statuses.text at rest
 - `waggle-iphash-v1` -> HMAC key for the pseudonymous origin marker in audit logs
 - `waggle-cachekey-v1` -> HMAC key for the per-account label-cache scope
 
@@ -30,6 +31,7 @@ OIDC_STATE_DOMAIN = b"waggle-oidc-state-v1"
 PARKED_FILE_DOMAIN = b"waggle-parkedfile-v1"
 CARD_CONTENT_DOMAIN = b"waggle-cardcontent-v1"
 OUTGOING_CONTENT_DOMAIN = b"waggle-outgoing-v1"
+PLANNED_STATUS_DOMAIN = b"waggle-plannedstatus-v1"
 IP_HASH_DOMAIN = b"waggle-iphash-v1"
 CACHE_KEY_DOMAIN = b"waggle-cachekey-v1"
 
