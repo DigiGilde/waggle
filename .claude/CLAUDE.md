@@ -835,14 +835,14 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   Lit elements that do not boot in happy-dom. Test by dispatching a
   `CustomEvent('change', { detail: { value/checked, ... } })` straight at the host
   element - the Vue listener picks up `detail`.
-- **Events do not reliably bubble through an `nldd-*` ancestor in happy-dom**:
-  dispatching on a light-DOM descendant and expecting a listener on the custom
-  element above it to fire is flaky (measured on happy-dom 20.11.1: ~20% failures
-  on a cold vitest cache, with the listener demonstrably attached and the custom
-  element demonstrably an ancestor). Dispatch on the element that carries the
-  handler instead, and say in a comment why. Suspect this first when a test
-  passes on re-run - a cold cache makes it far more likely, so
-  `rm -rf node_modules/.vite` between runs is the way to reproduce.
+- **A Vue listener can miss an event in a test that mounts and dispatches in the
+  same millisecond.** Once one Vue listener has handled the event, Vue skips
+  every later one on its path that was attached in that same millisecond
+  (`e._vts <= invoker.attached`), so the test passes or fails on speed. It
+  happens on a `<div>` as much as on an `nldd-*` element. Dispatch on the
+  element that carries the handler. When the path itself is what you test, mount
+  with `vi.useFakeTimers({ toFake: ['Date'] })` and move the clock on before
+  dispatching.
 - **A misspelled prop *name* is silent; a wrong prop *value* is not.** Measured:
   `rows="5"` where a number is wanted is `TS2322`, while `:notes-mark="true"` on
   a component that declares `notesMarks` produces no diagnostic at all. The
