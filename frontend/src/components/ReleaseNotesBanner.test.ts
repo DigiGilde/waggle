@@ -105,8 +105,6 @@ describe('ReleaseNotesBanner', () => {
     expect(body).not.toContain('eerste');
     const all = wrapper.get('[data-test="release-notes-all"]');
     expect(all.attributes('text')).toBe('Lees wat er eerder nieuw was');
-    // Dispatch on the element carrying the handler: an nldd-* host does not
-    // reliably bubble in happy-dom.
     all.element.dispatchEvent(new Event('click'));
     expect(push).toHaveBeenCalledWith('/nieuw-in-waggle');
   });
@@ -135,8 +133,6 @@ describe('ReleaseNotesBanner', () => {
     await flushPromises();
     const button = wrapper.find('[data-test="release-notes-dismiss"]');
     expect(button.attributes('text')).toBe('Verberg deze informatie');
-    // Dispatch on the element carrying the handler: an nldd-* host does not
-    // reliably bubble in happy-dom.
     button.element.dispatchEvent(new Event('click'));
     expect(putMutate).toHaveBeenCalledWith({ last_seen_release: '2026.8.11' });
   });

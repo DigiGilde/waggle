@@ -238,8 +238,6 @@ describe('the server tabs', () => {
 
   async function chooseTab(wrapper: ReturnType<typeof mountView>, accountId: string) {
     const item = wrapper.find(`nldd-tab-bar-item[data-account-id="${accountId}"]`).element;
-    // Dispatched on the bar itself, which carries the listener: events do not
-    // reliably bubble through an nldd-* ancestor in happy-dom.
     wrapper.find('nldd-tab-bar').element.dispatchEvent(new CustomEvent('tab-change', { detail: { item } }));
     await wrapper.vm.$nextTick();
   }

@@ -65,8 +65,7 @@ function onMenuToggle(e: Event) {
 }
 
 // Plain left click stays inside the SPA; modified clicks (new tab) keep the
-// native link behavior. Listener sits on the item itself: events do not
-// reliably bubble through an nldd-* ancestor in happy-dom.
+// native link behavior.
 function onNavClick(e: MouseEvent) {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
   const path = (e.currentTarget as HTMLElement).getAttribute('href');

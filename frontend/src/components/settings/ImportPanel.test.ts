@@ -263,8 +263,7 @@ describe('ImportPanel', () => {
     expect(recoveryKeyInvalid(wrapper)).toBe(true);
     expect(wrapper.find('nldd-banner[variant="critical"]').exists()).toBe(false);
 
-    // Typing clears the field error. Dispatch on the element that carries the
-    // handler: events do not reliably bubble through an nldd-* ancestor in happy-dom.
+    // Typing clears the field error.
     wrapper.find('nldd-password-field').element.dispatchEvent(
       new CustomEvent('input', { detail: { value: 'nieuwe-code' } }),
     );

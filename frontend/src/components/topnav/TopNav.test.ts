@@ -98,8 +98,6 @@ describe('TopNav header', () => {
     const wrapper = mountTopNav();
     const item = wrapper.find('nldd-menu-item[value="leeslijst"]');
     expect(item.attributes('href')).toBe('/leeslijst');
-    // Dispatch on the item itself: it carries the listener (events do not
-    // reliably bubble through an nldd-* ancestor in happy-dom).
     const event = new MouseEvent('click', { bubbles: true, cancelable: true });
     item.element.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
