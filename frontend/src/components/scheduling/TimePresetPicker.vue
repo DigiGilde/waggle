@@ -11,7 +11,7 @@
   presets - scheduling-only options sit inside the group they apply to, not
   above it. A list of presets, an optional
   clear-action with custom label ("Pop!" vs "Annuleer planning"), and a
-  "Zelf kiezen..." path that swaps in an nldd-time-field and an nldd-date-field.
+  "Zelf kiezen..." path that swaps in an nldd-date-field and an nldd-time-field.
   Two fields rather than one native `datetime-local`: that widget hides the
   popover's submit button while open, leaving no obvious confirm-affordance
   after picking a date.
@@ -435,28 +435,9 @@ onBeforeUnmount(() => {
         >
           <div :class="$style.fields">
             <div :class="$style.field">
-              <span :class="$style.fieldLabel">Tijd</span>
-              <!-- Unlabelled: it only wires the error in as a description. -->
-              <nldd-form-field>
-                <nldd-time-field
-                  accessible-label="Tijd"
-                  size="md"
-                  width="full"
-                  :value="customTime"
-                  :invalid="timeInvalid"
-                  :unmet="timeInvalid && timeErrorId"
-                  @change="onTimeChange"
-                />
-                <nldd-validation-list>
-                  <nldd-validation-item :id="timeErrorId">
-                    {{ timeMessage }}
-                  </nldd-validation-item>
-                </nldd-validation-list>
-              </nldd-form-field>
-            </div>
-            <div :class="$style.field">
               <span :class="$style.fieldLabel">Datum</span>
-              <!-- size=md for the 44px control height (sm is 34px, below the
+              <!-- Unlabelled: it only wires the error in as a description.
+                   size=md for the 44px control height (sm is 34px, below the
                    target-size guidance). Its font comes from
                    --semantics-input-fields-md-text-font, which .field overrides
                    to keep the whole popover on NLDD's 16px tier. -->
@@ -479,6 +460,25 @@ onBeforeUnmount(() => {
                 <nldd-validation-list>
                   <nldd-validation-item :id="dateErrorId">
                     {{ dateError }}
+                  </nldd-validation-item>
+                </nldd-validation-list>
+              </nldd-form-field>
+            </div>
+            <div :class="$style.field">
+              <span :class="$style.fieldLabel">Tijd</span>
+              <nldd-form-field>
+                <nldd-time-field
+                  accessible-label="Tijd"
+                  size="md"
+                  width="full"
+                  :value="customTime"
+                  :invalid="timeInvalid"
+                  :unmet="timeInvalid && timeErrorId"
+                  @change="onTimeChange"
+                />
+                <nldd-validation-list>
+                  <nldd-validation-item :id="timeErrorId">
+                    {{ timeMessage }}
                   </nldd-validation-item>
                 </nldd-validation-list>
               </nldd-form-field>

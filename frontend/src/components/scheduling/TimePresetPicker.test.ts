@@ -234,7 +234,7 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
-  it('renders both Tijd and Datum fields with default 08:00 time', async () => {
+  it('asks for the date first, then the time, which defaults to 08:00', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
       attachTo: document.body,
@@ -253,6 +253,7 @@ describe('TimePresetPicker', () => {
     expect(dateField!.getAttribute('value')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     wrapper.unmount();
+    expect(dateField!.compareDocumentPosition(timeField!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('closes on outside-click but not when clicking the triggerRef element', async () => {
