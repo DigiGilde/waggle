@@ -240,10 +240,9 @@ paragraphs, running explanatory text, form labels and buttons all inherit. The
 correct code is the absence of code.
 
 **Compact control surfaces are the exception, not a general "UI is smaller"
-rule.** It means a floating panel that is not part of the page flow: the plan
-and snooze popover, the emoji picker, the @-mention autocomplete, the link bar.
-A settings panel is not one of these; nor is a card. If you are reaching for
-16px on something that sits in the page, you want content.
+rule.** It means a floating panel we draw ourselves: the emoji picker, the
+@-mention autocomplete, the link bar. An `nldd-popover` keeps NLDD's own size,
+and a settings panel or a card is content.
 
 **Meta is for text that labels other text**: timestamps, counts, channel and
 author names, file sub-labels. Not for anything the user reads as a sentence.
