@@ -884,6 +884,28 @@ test('r focuses the reply editor from inside the already-open card', async ({ pa
   await expect(replyEditor).toContainText('hallo');
 });
 
+// A real key press: a synthetic keydown never becomes the button's click.
+test('Enter and Space on a button in a card use that button, and do not open the card', async ({ page }) => {
+  await login(page);
+  const [cardId] = await seedNieuwCards(page, `enter-${test.info().workerIndex}`, 1);
+  await page.goto('/nog-te-doen');
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  const trigger = card.getByRole('button', { name: 'Bubble up' });
+
+  for (const key of ['Enter', 'Space']) {
+    await trigger.focus();
+    await page.keyboard.press(key);
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator('nldd-window')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  }
+
+  await card.focus();
+  await page.keyboard.press('Enter');
+  await expect(cardModal(page)).toBeVisible();
+});
+
 test('b opens the bubble popover with focus inside it', async ({ page }) => {
   await login(page);
   const tag = `b-${test.info().workerIndex}`;
