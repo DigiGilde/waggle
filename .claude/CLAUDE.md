@@ -403,7 +403,7 @@ frontend/src/
 │   └── nldd/                # Shared NLDD wrappers
 ├── api/                     # TanStack Vue Query hooks + fetch client
 ├── lib/                     # Framework-agnostic logic (markdown, cardIcons, focusSections, mmLinks, ...)
-├── composables/             # Reactive helpers (useSlashFocus, useCardKeyboardNav, useFocusTrap, ...)
+├── composables/             # Reactive helpers (useSlashFocus, useCardKeyboardNav, ...)
 ├── stores/                  # Module-level ref state (focusSections.ts, theme.ts)
 └── types/api.ts             # Shared type defs (Card, ThreadMessage, etc.)
 ```

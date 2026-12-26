@@ -25,7 +25,7 @@ import { copyMmLink } from '../../stores/copyLink';
 import { mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { ACTION_ICON, STAGE_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { menuItemValue } from '../../lib/nlddMenu';
-import { bubblePresets, formatScheduleLabel } from '../../lib/scheduledTime';
+import { bubblePresets, formatScheduleLabel, type CustomMoment } from '../../lib/scheduledTime';
 import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
 import { notificationBus } from '../notifications';
 
@@ -75,6 +75,7 @@ async function run(key: string): Promise<void> {
 }
 
 const showBubblePicker = ref(false);
+const moment = ref<CustomMoment>();
 const bubbleTriggerRef = ref<HTMLElement | null>(null);
 
 async function runBubbleUp(iso: string): Promise<void> {
@@ -161,6 +162,7 @@ function onSelect(e: Event): void {
   </nldd-menu>
   <TimePresetPicker
     v-else
+    v-model:moment="moment"
     :presets="bubblePresets()"
     anchor="below-right"
     submit-label="Plannen"

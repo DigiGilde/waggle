@@ -140,7 +140,7 @@ test.describe('Focus-view', () => {
     await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 
-    const picker = page.locator('[role="dialog"][aria-label="Plannen"]');
+    const picker = page.getByRole('dialog', { name: 'Plannen', exact: true });
     await trigger.click();
     await expect(picker).toBeVisible();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');

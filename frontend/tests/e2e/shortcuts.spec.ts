@@ -996,7 +996,7 @@ test('b opens the bubble popover with focus inside it', async ({ page }) => {
 
   await page.keyboard.press('b');
 
-  const popover = page.locator('[role="dialog"][aria-label="Plannen"]');
+  const popover = page.getByRole('dialog', { name: 'Plannen', exact: true });
   await expect(popover).toBeVisible();
   await expect(popover).toBeFocused();
 
@@ -1005,7 +1005,7 @@ test('b opens the bubble popover with focus inside it', async ({ page }) => {
   await expect(card).toBeFocused();
 });
 
-test('the bubble popover keeps its width on a phone and its rows answer to the arrow keys', async ({ page }) => {
+test('the bubble popover is a bottom sheet on a phone and its rows answer to the arrow keys', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await login(page);
   const tag = `b-phone-${test.info().workerIndex}`;
@@ -1016,14 +1016,17 @@ test('the bubble popover keeps its width on a phone and its rows answer to the a
   await card.focus();
   await page.keyboard.press('b');
 
-  const popover = page.locator('[role="dialog"][aria-label="Plannen"]');
+  const popover = page.getByRole('dialog', { name: 'Plannen', exact: true });
   await expect(popover).toBeFocused();
-  expect((await popover.boundingBox())!.width).toBe(280);
+  await expect.poll(async () => {
+    const box = (await popover.boundingBox())!;
+    return [box.x, box.width, box.y + box.height];
+  }).toEqual([0, 320, 700]);
   await expect.poll(() => isFullyInViewport(page, popover)).toBe(true);
 
   const rows = popover.getByRole('listitem').getByRole('button');
   await expect(popover.getByRole('button', { name: 'Zelf kiezen…' })).toBeVisible();
-  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Tab');
   await expect(rows.first()).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toBeFocused();
@@ -1112,7 +1115,7 @@ test('b on a long open card scrolls the bubble popover into view', async ({ page
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('Regel 1 met genoeg tekst');
 
-  const popover = page.locator('[role="dialog"][aria-label="Plannen"]');
+  const popover = page.getByRole('dialog', { name: 'Plannen', exact: true });
   await page.keyboard.press('b');
   await expect(popover).toBeVisible();
   await expect.poll(() => isFullyInViewport(page, popover)).toBe(true);
@@ -1138,7 +1141,7 @@ test('b on a list card scrolled out of view scrolls the bubble popover into view
   await expect.poll(() => isFullyInViewport(page, first)).toBe(false);
   await expect(first).toBeFocused();
 
-  const popover = page.locator('[role="dialog"][aria-label="Plannen"]');
+  const popover = page.getByRole('dialog', { name: 'Plannen', exact: true });
   await page.keyboard.press('b');
   await expect(popover).toBeVisible();
   await expect.poll(() => isFullyInViewport(page, popover)).toBe(true);

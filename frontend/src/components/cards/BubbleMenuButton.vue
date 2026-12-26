@@ -4,11 +4,11 @@
     - 'icon': compact icon-only button (in card list header row)
 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 import { usePatchCard } from '../../api/hooks';
 import { STAGE_ICON } from '../../lib/cardIcons';
-import { bubblePresets, formatScheduleLabel } from '../../lib/scheduledTime';
+import { bubblePresets, formatScheduleLabel, type CustomMoment } from '../../lib/scheduledTime';
 import TimePresetPicker from '../scheduling/TimePresetPicker.vue';
 import type { Card } from '../../types/api';
 
@@ -30,6 +30,10 @@ const props = withDefaults(defineProps<{
 const patch = usePatchCard();
 const showMenu = ref(false);
 const triggerRef = ref<HTMLElement | null>(null);
+
+const moment = ref<CustomMoment>();
+// The card window keeps this button while it steps to the next card.
+watch(() => props.card.id, () => { moment.value = undefined; });
 
 // 'confirmed' vs 'cancelled' lets a keyboard caller (CardActions' 'b' key)
 // tell "a time was actually set" apart from "the user backed out" - see
@@ -58,9 +62,8 @@ function onPopoverClose() {
   emit('cancelled');
 }
 
-// The trigger button closes the popover itself (TimePresetPicker's own
-// outside-click check deliberately excludes the trigger, so it never sees
-// this click) - route it through the same cancelled path as every other
+// The trigger button closes the popover itself (TimePresetPicker holds back its
+// own close for this click) - route it through the same cancelled path as every other
 // dismissal, or a keyboard caller's confirm callback stays armed forever.
 function toggleMenu() {
   const wasOpen = showMenu.value;
@@ -81,12 +84,10 @@ const clearAction = computed(() =>
 );
 
 // Seam for the 'b' shortcut (CardRow.vue): opens the popover without a click,
-// so useFocusTrap's mount-time snapshot captures whatever already has focus
-// (the card row) rather than this button, which is never itself focused.
+// so focus goes back to whatever has it now (the card row) rather than to this
+// button, which is never itself focused.
 // Only this path scrolls the trigger into view - a mouse click already has
-// it under the cursor. scrollIntoView is synchronous (no smooth-scroll CSS
-// here), so by the time TimePresetPicker mounts and reads the trigger's rect
-// the scroll has already landed.
+// it under the cursor.
 function open() {
   triggerRef.value?.scrollIntoView({ block: 'nearest' });
   showMenu.value = true;
@@ -131,6 +132,7 @@ defineExpose({ open });
     </nldd-tooltip>
     <TimePresetPicker
       v-if="showMenu"
+      v-model:moment="moment"
       :presets="bubblePresets()"
       :anchor="variant === 'icon' ? 'below-right' : 'above'"
       submit-label="Plannen"

@@ -273,8 +273,8 @@ function quickActionHint(action: CardRowQuickAction): string {
 }
 
 // 'b': opens the same popover the card's own "Bubble up..." button opens.
-// BubbleMenuButton.open() never touches focus, and TimePresetPicker's
-// useFocusTrap snapshots document.activeElement on mount - the row, since
+// BubbleMenuButton.open() never touches focus, and TimePresetPicker
+// remembers the focused element on mount - the row, since
 // this runs from its keydown handler - so Escape returns focus to the row,
 // not to the never-focused trigger button.
 const bubbleMenuRef = ref<InstanceType<typeof BubbleMenuButton> | null>(null);

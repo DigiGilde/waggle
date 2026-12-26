@@ -159,8 +159,7 @@ describe('SchedulePopover', () => {
   it('labels the radio group', () => {
     mountPopover();
     const group = panel().querySelector('nldd-radio-button-group')!;
-    const heading = document.getElementById(group.getAttribute('accessible-labeled-by')!);
-    expect(heading?.textContent).toBe('Bestemming');
+    expect(group.closest('nldd-form-field')?.getAttribute('label')).toBe('Bestemming');
     expect(group.querySelectorAll('nldd-radio-button-field')).toHaveLength(2);
   });
 
@@ -233,10 +232,9 @@ describe('SchedulePopover', () => {
     w.unmount();
   });
 
-  it('marks itself modal so single-key shortcuts stop firing underneath', () => {
+  it('counts as an overlay, so single-key shortcuts stop firing underneath', () => {
     mountPopover();
-    expect(panel().getAttribute('aria-modal')).toBe('true');
-    expect(panel().getAttribute('aria-label')).toBe('Bestemming en planning');
+    expect(panel().getAttribute('accessible-label')).toBe('Bestemming en planning');
     expect(isOverlayOpen()).toBe(true);
   });
 
@@ -252,7 +250,7 @@ describe('SchedulePopover', () => {
   it('offers no destination for a new message, which has no thread', () => {
     mountPopover({ options: SCHEDULE_ONLY });
     expect(radios()).toHaveLength(0);
-    expect(panel().textContent).not.toContain('Bestemming');
-    expect(panel().getAttribute('aria-label')).toBe('Plannen');
+    expect(panel().querySelector('[label="Bestemming"]')).toBeNull();
+    expect(panel().getAttribute('accessible-label')).toBe('Plannen');
   });
 });

@@ -21,7 +21,7 @@ function mountButton(props: Record<string, unknown> = {}) {
 // the destination choice on top of the scheduling options.
 function dialogLabels(): string[] {
   return Array.from(document.querySelectorAll('[role="dialog"]')).map(
-    (el) => el.getAttribute('aria-label') ?? '',
+    (el) => el.getAttribute('accessible-label') ?? '',
   );
 }
 
@@ -52,16 +52,15 @@ describe('SendButton', () => {
     expect(w.text()).toContain('Verzend in kanaal');
   });
 
-  it('takes focus into the panel and hands it back to the chevron on Escape', async () => {
+  it('hands focus back to the chevron when the panel closes', async () => {
     const w = mountButton();
     const chevron = w.find('button[aria-haspopup="dialog"]');
     (chevron.element as HTMLElement).focus();
     await chevron.trigger('click');
 
     const popover = document.querySelector<HTMLElement>('[role="dialog"]')!;
-    expect(document.activeElement).toBe(popover);
-
-    popover.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    popover.focus();
+    popover.dispatchEvent(new CustomEvent('close'));
     await w.vm.$nextTick();
     expect(dialogLabels()).toEqual([]);
     expect(document.activeElement).toBe(chevron.element);

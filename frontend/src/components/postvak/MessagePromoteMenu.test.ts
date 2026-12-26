@@ -166,9 +166,7 @@ describe('MessagePromoteMenu', () => {
 
     select(wrapper, 'bubble-up');
     await wrapper.vm.$nextTick();
-    document.querySelector('[role="dialog"]')!.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
-    );
+    document.querySelector('[role="dialog"]')!.dispatchEvent(new CustomEvent('close'));
     await wrapper.vm.$nextTick();
 
     expect(promote.mock.calls).toHaveLength(0);

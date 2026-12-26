@@ -18,7 +18,7 @@ import { useFileDropzone } from '../../composables/useFileDropzone';
 import { useMessageComposer } from '../../composables/useMessageComposer';
 import { useNow } from '../../composables/useNow';
 import { isOverdue } from '../../lib/editHold';
-import { formatScheduleLabel, schedulePresets } from '../../lib/scheduledTime';
+import { formatScheduleLabel, schedulePresets, type CustomMoment } from '../../lib/scheduledTime';
 import type {
   ChannelCandidate,
   ChannelSource,
@@ -49,6 +49,7 @@ const overdue = computed(() =>
   isOverdue({ ...props.post, scheduled_at: scheduledAt.value }, now.value),
 );
 const showTimePicker = ref(false);
+const moment = ref<CustomMoment>();
 const timeTriggerRef = ref<HTMLElement | null>(null);
 
 function pickTime(iso: string): void {
@@ -228,6 +229,7 @@ function discard(): void {
         />
         <TimePresetPicker
           v-if="showTimePicker"
+          v-model:moment="moment"
           :presets="schedulePresets()"
           anchor="below-left"
           dialog-label="Tijdstip wijzigen"
