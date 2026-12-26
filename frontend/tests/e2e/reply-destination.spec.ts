@@ -140,8 +140,15 @@ test('the destination can be reached and picked with the keyboard alone', async 
   await expect(channelOption).toBeChecked();
   await expect(channelOption).toBeFocused();
 
-  // The checked radio is the first stop, so Shift+Tab leaves the panel.
+  // Tab goes round inside the panel, past the checked radio and the list.
   await page.keyboard.press('Shift+Tab');
+  await expect(panel.locator('nldd-list').getByRole('button').first()).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(panel.getByRole('button', { name: 'Zelf kiezen…' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(channelOption).toBeFocused();
+
+  await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(editor.locator('.cm-content')).toBeFocused();
 
@@ -256,7 +263,7 @@ test('a typed date the field rejects shows why, and cannot be planned', async ({
   await expect(plan).toBeEnabled();
 });
 
-test('a typed date survives Tab leaving the panel, and starts over for the next reply', async ({
+test('Tab stays in the panel, and a typed date survives closing it but starts over for the next reply', async ({
   page,
 }) => {
   await login(page);
@@ -278,8 +285,15 @@ test('a typed date survives Tab leaving the panel, and starts over for the next 
   await openFields();
   await dateInput.fill('31-12-2099');
   await dateInput.press('Tab');
-  await panel.getByRole('button', { name: /^Klaarzetten/ }).focus();
+  const plan = panel.getByRole('button', { name: /^Klaarzetten/ });
+  await plan.focus();
   await page.keyboard.press('Tab');
+  await expect(panel.getByRole('radio', { name: 'In de thread' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(plan).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
   await expect(chevron).toBeFocused();
 
