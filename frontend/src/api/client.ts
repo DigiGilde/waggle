@@ -73,6 +73,39 @@ export async function request<T = unknown>(
 }
 
 /**
+ * GET a binary body. Failures throw ApiError with the parsed error body.
+ * `skipAuthRedirect` is a flag or a predicate on that body for a 401 that is
+ * not the Waggle session.
+ */
+export async function requestBlob(
+  path: string,
+  options: { signal?: AbortSignal; skipAuthRedirect?: boolean | ((body: unknown) => boolean) } = {}
+): Promise<Blob> {
+  const response = await fetch(path, {
+    method: 'GET',
+    credentials: 'include',
+    signal: options.signal,
+  });
+
+  if (response.ok) return response.blob();
+
+  const contentType = response.headers.get('content-type') ?? '';
+  const parsed: unknown = contentType.includes('json')
+    ? await response.json().catch(() => null)
+    : null;
+
+  const skip =
+    typeof options.skipAuthRedirect === 'function'
+      ? options.skipAuthRedirect(parsed)
+      : options.skipAuthRedirect;
+  if (response.status === 401 && !skip) {
+    notifyAuthExpired();
+  }
+
+  throw new ApiError(response.status, parsed, formatApiErrorDetail(parsed) ?? `HTTP ${response.status}`);
+}
+
+/**
  * Turn the parsed JSON body of a non-2xx response into a human-readable
  * message. Handles both:
  *   - FastAPI's `{detail: "string"}` shape (HTTPException)

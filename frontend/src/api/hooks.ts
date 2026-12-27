@@ -23,6 +23,8 @@ import {
 } from '../types/api';
 import { clearMentionCache } from '../lib/mentionCache';
 import { clearPersonalLocalStorage } from '../lib/localTraces';
+import { clearPdfPreviewCache } from '../lib/pdfPreviewCache';
+import { documentPreviewAvailable } from '../stores/documentPreview';
 import { api } from './client';
 
 export const qk = {
@@ -45,7 +47,11 @@ export type { MeResponse };
 export function useMe(): UseQueryReturnType<MeResponse, Error> {
   return useQuery({
     queryKey: qk.me,
-    queryFn: () => api.get<MeResponse>('/api/auth/me', { skipAuthRedirect: true }),
+    queryFn: async () => {
+      const me = await api.get<MeResponse>('/api/auth/me', { skipAuthRedirect: true });
+      documentPreviewAvailable.value = me.document_preview === true;
+      return me;
+    },
     retry: false,
     staleTime: 60_000,
   });
@@ -92,6 +98,7 @@ export function useLogout() {
       // wipe persisted personal data too, not just the query cache
       clearMentionCache();
       clearPersonalLocalStorage();
+      clearPdfPreviewCache();
       window.location.href = data?.logout_url ?? '/inloggen';
     },
   });

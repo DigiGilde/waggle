@@ -2,7 +2,8 @@
   Shared attachment-preview block, used by CardRow and QueuedRow. Images render
   as a thumbnail row (click -> parent lightbox via onOpenImages); non-image
   attachments render as a grid of file-cards whose click opens an in-page
-  preview (video/pdf/text), the sandboxed HTML preview, else downloads. Each
+  preview (video/pdf/text, office documents as converted PDF), the sandboxed
+  HTML preview, else downloads. Each
   card also has an explicit download button. The previews are self-contained
   here and Teleported to the open modal (else <body>) so they escape any
   ancestor transform/stacking context.
@@ -14,9 +15,20 @@ import type { LightboxImage } from '../../composables/useImageLightbox';
 export type { LightboxImage };
 export { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
 import { MAX_VISIBLE_ATTACHMENTS } from './attachmentLimits';
+import { MAX_PREVIEW_SOURCE_BYTES, odfIcon, officePreviewKind, pdfPreviewUrl } from './officePreview';
 import { textPreviewKind } from './textPreview';
 
-export type AttachmentKind = 'image' | 'video' | 'html' | 'pdf' | 'markdown' | 'text' | 'other';
+export type AttachmentKind =
+  | 'image'
+  | 'video'
+  | 'html'
+  | 'pdf'
+  | 'markdown'
+  | 'text'
+  | 'document'
+  | 'spreadsheet'
+  | 'presentation'
+  | 'other';
 
 /** Icon per attachment kind. `image` is unreachable in practice - images go to
  *  the thumbnail row, never to the file-card grid - but the map stays total.
@@ -30,6 +42,9 @@ export const ATTACHMENT_ICON: Record<AttachmentKind, string> = {
   pdf: 'file-pdf',
   markdown: 'file-markdown',
   text: 'code-block',
+  document: 'file-text',
+  spreadsheet: 'table',
+  presentation: 'display',
   other: 'file',
 };
 
@@ -39,17 +54,25 @@ export function attachmentKind(att: CardAttachment): AttachmentKind {
   if (mime.startsWith('video/')) return 'video';
   if (mime === 'text/html' || /\.html?$/i.test(att.name || '')) return 'html';
   if (att.kind === 'pdf' || mime === 'application/pdf') return 'pdf';
-  return textPreviewKind(att) ?? 'other';
+  return textPreviewKind(att) ?? officePreviewKind(att) ?? 'other';
+}
+
+/** NLDD has icons of their own for the ODF formats, not for Microsoft's. */
+export function attachmentIcon(att: CardAttachment): string {
+  return odfIcon(att) ?? ATTACHMENT_ICON[attachmentKind(att)];
 }
 </script>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 
+import { canEmbedPdf } from '../../lib/platform';
 import { overlayHost } from '../../stores/overlayHost';
 import { formatFileSize } from '../cards/cardViewUtils';
 import ImageLightbox from '../cards/ImageLightbox.vue';
 import HtmlPreviewModal from './HtmlPreviewModal.vue';
+import OfficePreviewModal from './OfficePreviewModal.vue';
+import { documentPreviewAvailable } from '../../stores/documentPreview';
 import PdfPreviewModal from './PdfPreviewModal.vue';
 import TextPreviewModal from './TextPreviewModal.vue';
 import { codeViewerLanguage } from './textPreview';
@@ -112,6 +135,9 @@ const TYPE_LABELS: Partial<Record<AttachmentKind, string>> = {
   pdf: 'PDF',
   markdown: 'Markdown',
   text: 'Tekst',
+  document: 'Document',
+  spreadsheet: 'Rekenblad',
+  presentation: 'Presentatie',
 };
 
 function fileTypeLabel(att: CardAttachment): string {
@@ -141,7 +167,7 @@ function downloadFile(att: CardAttachment) {
   a.remove();
 }
 
-type Viewer = { mode: 'video' | 'html' | 'pdf' | 'text'; att: CardAttachment } | null;
+type Viewer = { mode: 'video' | 'html' | 'pdf' | 'text' | 'office'; att: CardAttachment } | null;
 const viewer = ref<Viewer>(null);
 
 // Frozen at open time, not `overlayHost` directly: the text preview goes
@@ -155,6 +181,13 @@ function openViewer(mode: NonNullable<Viewer>['mode'], att: CardAttachment) {
 }
 function closeViewer() {
   viewer.value = null;
+}
+
+// Without an in-page frame the card opens the endpoint in a tab, which has no
+// way to say a file is too large; that file downloads instead.
+function officePreviews(att: CardAttachment): boolean {
+  if (!documentPreviewAvailable.value) return false;
+  return canEmbedPdf() || (att.size ?? 0) <= MAX_PREVIEW_SOURCE_BYTES;
 }
 
 function onCardClick(att: CardAttachment) {
@@ -172,6 +205,12 @@ function onCardClick(att: CardAttachment) {
     case 'text':
       openViewer('text', att);
       break;
+    case 'document':
+    case 'presentation':
+      if (!officePreviews(att)) downloadFile(att);
+      else if (canEmbedPdf()) openViewer('office', att);
+      else window.open(pdfPreviewUrl(att.id, att.name || 'bijlage', props.accountId), '_blank', 'noopener,noreferrer');
+      break;
     default:
       downloadFile(att);
   }
@@ -188,6 +227,9 @@ function cardActionHint(att: CardAttachment): string {
       return `${name} previewen`;
     case 'pdf':
       return `${name} openen`;
+    case 'document':
+    case 'presentation':
+      return officePreviews(att) ? `${name} previewen` : `${name} downloaden`;
     default:
       return `${name} downloaden`;
   }
@@ -262,6 +304,7 @@ function cardActionHint(att: CardAttachment): string {
         gap="4"
         vertical-alignment="center"
       >
+        <!-- Enter stops here: CardRow's row handler would open the card instead. -->
         <nldd-button
           :class="$style.fileMain"
           appearance="neutral-base"
@@ -271,11 +314,12 @@ function cardActionHint(att: CardAttachment): string {
           :text="att.name || 'bijlage'"
           :supporting-text="fileSubLabel(att)"
           :accessible-label="cardActionHint(att)"
+          @keydown.enter.stop
           @click.stop="onCardClick(att)"
         >
           <span slot="start-icon">
             <nldd-icon
-              :icon="ATTACHMENT_ICON[attachmentKind(att)]"
+              :icon="attachmentIcon(att)"
               :color="kindColor(att)"
             />
           </span>
@@ -287,6 +331,7 @@ function cardActionHint(att: CardAttachment): string {
           :accessible-label="`${att.name || 'bijlage'} downloaden`"
           :href="fileUrl(att.id, { download: true })"
           download=""
+          @keydown.enter.stop
           @click.stop
         />
       </nldd-container>
@@ -327,6 +372,14 @@ function cardActionHint(att: CardAttachment): string {
         :filename="viewer.att.name"
         :kind="attachmentKind(viewer.att) === 'markdown' ? 'markdown' : 'text'"
         :language="codeViewerLanguage(viewer.att)"
+        :size="viewer.att.size"
+        :on-close="closeViewer"
+      />
+      <OfficePreviewModal
+        v-else-if="viewer?.mode === 'office'"
+        :file-id="viewer.att.id"
+        :account-id="accountId"
+        :filename="viewer.att.name"
         :size="viewer.att.size"
         :on-close="closeViewer"
       />

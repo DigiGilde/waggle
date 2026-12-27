@@ -77,6 +77,7 @@ import { api, ApiError } from './api/client';
 import { qk } from './api/hooks';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage } from './lib/localTraces';
+import { clearPdfPreviewCache } from './lib/pdfPreviewCache';
 import { installDocumentTitle } from './lib/documentTitle';
 import { installStaleBundleRecovery } from './lib/staleBundle';
 
@@ -192,6 +193,7 @@ onAuthExpired(() => {
   // session gone -> drop persisted personal data
   clearMentionCache();
   clearPersonalLocalStorage();
+  clearPdfPreviewCache();
   if (router.currentRoute.value.meta.requiresAuth) {
     window.location.href = '/api/auth/login';
   }

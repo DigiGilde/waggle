@@ -43,6 +43,7 @@ describe('production CSP (containers/frontend/default.conf)', () => {
   const required: [string, string, string][] = [
     ['media-src', "'self'", 'the video lightbox plays /api/mm/file/<id>'],
     ['frame-src', "'self'", 'the HTML attachment preview loads in a sandboxed iframe'],
+    ['frame-src', 'blob:', 'the office-document preview frames the converted PDF as a blob'],
     ['img-src', "'self'", 'attachment thumbnails and avatars come from the byte proxy'],
     ['connect-src', "'self'", 'every API call is same-origin fetch'],
   ];

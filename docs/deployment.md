@@ -54,6 +54,7 @@ PR, and the tag runs `release-and-deploy`.
 | `preview`            | pull request with the label `preview` | build + push, deploy a preview | `:pr-<n>` + `:pr-<n>-<sha>` in `waggle-preview-*` |
 | `publish-and-stage`  | push to `beta`, not a release | build + push, CI, deploy staging | `:latest` + `:<sha>` |
 | `release-tag`        | push to `beta`   | tag a merged release PR           | -                      |
+| `converter`          | change to `containers/converter/`, or by hand | build + contract test, push on `beta`, deploy by hand | `:latest` + `:<sha>` + `:production` |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
 The `:<sha>` tag is set on every push (immutable, traceable). The version is
@@ -204,7 +205,8 @@ job has `needs: [build, release, ci]`, so it only starts after a successful
 build, GitHub release and CI run. It then repeats the forward-only check and
 puts backend + frontend on the `productie` deployment in one atomic
 `zad-actions/deploy@v4` call, gated on the `ZAD_API_KEY` secret (a no-op where
-ZAD is not configured).
+ZAD is not configured). The document converter is not part of it: it has its
+own workflow (see "Service: `converter`").
 
 #### The staging deployment (the `deploy-staging` job)
 
@@ -234,9 +236,12 @@ a release makes it production.
   the frontend's `index.html` with HTTP 200. Set it once:
   `zad service config set publish-on-web --target deployment --deployment <name> --set domain-format=subdomain --set subdomain=<sub> --set base-domain=<domain> --set issuer=letsencrypt`.
   The write replaces the whole document, so send every field.
-- **Components are project-wide**: `backend` and `frontend` serve every
-  deployment, so `zad component update` changes production too. A
-  per-deployment value goes through `zad env set --deployment <name>`.
+- **Component definitions are project-wide**, attachments are per deployment:
+  a deployment runs the components attached to it, each with its own image.
+  `backend` and `frontend` are attached to every deployment, previews included,
+  so `zadctl component update` changes production too. A per-deployment value
+  goes through `zadctl env add -c <component> --deployment <name> KEY=VALUE`
+  (`env set` only changes a key that layer already holds).
 - **`WAGGLE_PUBLIC_HOST` needs no setting**: it is an alias to the platform's
   `$PUBLIC_HOST` (as is `WAGGLE_ALLOWED_ORIGINS`) and follows the deployment's
   hostname. `zad alias list -c backend` shows it; `zad env list` does not.
@@ -328,11 +333,12 @@ checks that before it calls ZAD.
    - The images need no secret: the workflow pushes them to `ghcr.io` with its
      own token (`packages: write`). They have to be public: the
      deploy checks that and stops if they are not.
-2. **Components** `backend` and `frontend` exist in the ZAD project on the
-   deployment from `ZAD_DEPLOYMENT_NAME` (default `productie`), matching what
-   the workflow sends. Otherwise the upsert creates new components instead of
-   updating the existing ones. The image must be public (or set an image pull
-   secret on the deployment).
+2. **Components** `backend` and `frontend` exist in the ZAD project, named as
+   the workflow sends them. The upsert never creates a component: a name the
+   project lacks fails the whole deploy with HTTP 400. One the project has but
+   the deployment (`ZAD_DEPLOYMENT_NAME`, default `productie`) does not run yet
+   gets attached. The image must be public (or set an image pull secret on the
+   deployment).
 3. **Production env** (on the `productie` deployment, Operations Manager UI):
    the real `WAGGLE_SECRET_KEY`, real OIDC, `WAGGLE_DRY_RUN=0`.
    `WAGGLE_ENVIRONMENT` stays on the image default `production`. **Never** set
@@ -430,6 +436,8 @@ Env vars (ZAD injects the marked ones automatically through service binding):
 | `WAGGLE_AUDIT_RETENTION_DAYS` | Retention of `audit_events` in days; default 90. The nightly `audit_purge` loop deletes older rows | Us (only set it if you want to deviate) |
 | `WAGGLE_SYNC_LOG_RETENTION_DAYS` | Retention of `sync_logs` in days; default 90, pruned on the same nightly tick | Us (only set it if you want to deviate) |
 | `WAGGLE_LOG_LEVEL` | Application log level; default `INFO`. Never `DEBUG` in production: the OIDC flow then logs token claims, and volume grows sharply | Us (only set it if you want to deviate) |
+| `WAGGLE_DOCUMENT_CONVERTER_URL` | `http://productie-converter:3000`, on the `productie` deployment only (see "Service: `converter`"). Unset turns the document preview off | Us (`zadctl env add -c backend --deployment productie`) |
+| `WAGGLE_DOCUMENT_CONVERTER_USERNAME` / `_PASSWORD` | The converter's basic-auth credentials. Required in production: with a URL but without both, the preview stays off and the log says so | Us (`zadctl env add -c backend --deployment productie`) |
 | `WAGGLE_DATA_DIR` | Directory for runtime data (parked attachments). Default `./data` -> `/app/data` under `WORKDIR`. Set it equal to the mount path of the volume | Us (only set it for a mount path other than `/app/data`) |
 
 Probes:
@@ -469,6 +477,104 @@ ingress with paths:
 
 - `/api/*` → `waggle-backend`
 - `/` → `waggle-frontend`
+
+### Service: `converter`
+
+Document previews (Word, ODF, PowerPoint) run in a Gotenberg/LibreOffice
+component attached to the `productie` deployment only. Staging does not run it:
+the feature is off there and the cards download. Security reasoning in
+[security.md](security.md#office-document-previews), the decision in
+[WDR-0018](wdr/0018-office-previews-through-a-converter-component.md).
+
+Image: built from `containers/converter/Containerfile` (upstream Gotenberg,
+pinned on tag and digest, all flags in its CMD) by the `converter` workflow
+(`.github/workflows/converter.yaml`) and published as `waggle-converter`.
+Waggle's own deploy jobs do not touch it.
+
+Setting it up, once, in this order. The `zadctl` commands need `ZAD_API_KEY`
+and `ZAD_PROJECT_ID`, and each rolls out what it changes. Step 1 has to be done
+before step 5, the rest follows the order below.
+
+1. **GitHub environment `converter`** (repository Settings), with `beta` as its
+   only deployment branch and the secret `ZAD_API_KEY`, the same key as
+   `productie`. It is separate because `productie` admits release tags only,
+   and the converter rolls out from `beta`. Whoever can merge to `beta` and
+   start a workflow can therefore put a converter in production.
+2. Merge the PR that adds the converter. Its push to `beta` publishes
+   `waggle-converter` to `ghcr.io` and fails while the package is private, as
+   a new one is. Make it public in the package settings and re-run.
+3. Define the component without attaching it to a deployment (attaching needs
+   a pullable image and rolls out at once, step 5 does it), then set its real
+   limits with an update:
+   `zadctl component add converter --port 3000 --cpu-limit 500m --memory-limit 512Mi`
+   and `zadctl component update converter --cpu-limit 1 --memory-limit 1Gi`.
+   The update is what pins them: ZAD's nightly tuner leaves alone only a limit
+   that was changed after creation, and lowers any other to about 1.5 times
+   the observed peak. Gotenberg refuses a conversion before LibreOffice
+   reaches the memory limit, so on a lowered limit ordinary documents come
+   back as "te groot". Check in the portal after the first night that the
+   limit is still `1Gi`.
+   No `publish-on-web` service: without it there is no ingress, only a
+   ClusterIP Service named `<deployment>-<component>`, here
+   `productie-converter`, on port 3000. Set requests `50m` / `256Mi` in the
+   portal, the CLI sets limits only.
+4. On the component, the credentials and the probe:
+   `zadctl env add -c converter GOTENBERG_API_BASIC_AUTH_USERNAME=<user> GOTENBERG_API_BASIC_AUTH_PASSWORD=@<file>`.
+   Without both the container refuses to start. ZAD stores every env value
+   encrypted and never shows it again.
+   `@<file>` reads the value from a file, out of the shell history. Then
+   `zadctl service config set health-check -c converter --set scheme=http --set liveness-path=/health --set readiness-path=/health`.
+   Without it the platform only opens a TCP connection to port 3000. The
+   liveness path also serves the startup probe, and `/health` answers without
+   credentials.
+5. Run the `converter` workflow with "Run workflow" on `beta`. It builds, runs
+   the contract test, scans and publishes, then attaches `converter` to
+   `productie` with that `:<sha>` image, checks that `productie` is healthy and
+   runs it, and tags it `:production` for the nightly scan.
+6. After the release that carries the preview code, point the backend at it,
+   on `productie` only:
+   `zadctl env add -c backend --deployment productie WAGGLE_DOCUMENT_CONVERTER_URL=http://productie-converter:3000 WAGGLE_DOCUMENT_CONVERTER_USERNAME=<user> WAGGLE_DOCUMENT_CONVERTER_PASSWORD=@<file>`,
+   with the credentials from step 4. Until all three are set the preview stays
+   off.
+
+Updating: Dependabot checks every day and opens a PR of its own when Gotenberg
+releases, without the three-day cooldown. Merge it, then run the workflow
+again. Until that run, production and the nightly scan stay on the old image.
+The converter is not part of a Waggle release.
+
+Removing:
+`zadctl env unset -c backend --deployment productie WAGGLE_DOCUMENT_CONVERTER_URL`
+(the feature is off and cards download), then
+`zadctl component delete converter --force` (`--force` because `productie`
+still uses it, and it drops that attachment too). An upsert never removes a
+component.
+
+Memory, measured on Gotenberg 9.16: 8 MiB idle, about 60 MiB after a
+conversion, 232 MiB peak over the contract test, which includes a 20 MB upload
+and a timeout. A campaign of some 330 conversions on Gotenberg 8.39 peaked at
+530 MiB. After an OOM kill ZAD raises the memory limit on its own, a pinned
+one included, at most three times per rollout and never above 4096Mi. Check
+the limit after any such event. The tuner and the pinning are read from the
+platform's source (`RijksICTGilde/RIG-Cluster`, December 2026), not observed
+on the cluster.
+
+There are no replicas: one LibreOffice converts one file at a time
+(`--libreoffice-restart-after=1`, queue of 2), and the backend allows one
+conversion at a time and answers "busy" after waiting 5 s. LibreOffice stops
+after 5 idle minutes. The next preview pays about 2 s of cold start. A
+conversion that runs into the 20 s timeout is cut off, and the next one starts
+on a fresh LibreOffice.
+
+Licences: the published `waggle-converter` image redistributes the pinned
+upstream Gotenberg image: Gotenberg (MIT), LibreOffice (MPL-2.0), Debian
+trixie packages under various licences (including GPL and LGPL) and fonts. The
+licence texts of the Debian packages, LibreOffice's among them, are in the
+image (`/usr/share/doc/*/copyright`), and so are Gotenberg's own MIT text and
+those of its Go modules (`/usr/share/doc/gotenberg`). The corresponding Debian
+sources are available from the Debian archive for that release. Waggle's EUPL-1.2 covers only
+Waggle's own files in the repository (the Containerfile, which adds only a
+`USER` and the CMD, and the contract test), not the upstream software in the
+image.
 
 ### Postgres version
 
@@ -625,7 +731,8 @@ One list, run before the first production deploy.
       second network: 9 means it has a bucket of its own, a low number means
       every client shares the router's address. See
       [zad-platform.md](zad-platform.md) §1.
-- [ ] **Package visibility**: both `ghcr.io` packages set to `Public`. GitHub
+- [ ] **Package visibility**: the `ghcr.io` packages set to `Public`: backend,
+      frontend and, for document previews, `waggle-converter`. GitHub
       creates a package private, and a private one is indistinguishable from a
       missing one to ZAD ("image ontbreekt"). The deploy job asserts this before
       it calls ZAD, so a forgotten flip fails the release rather than
@@ -673,7 +780,10 @@ One list, run before the first production deploy.
 - [ ] Manual accessibility test on the inbox, card detail, composer and
       settings. Automated checks cover 20 to 30 percent of the WCAG success
       criteria; axe alone is not enough.
-- [ ] A published accessibility statement, with a link to it in the app.
+- [ ] A published accessibility statement, with a link to it in the app. It
+      carries the document-preview limitation: a converted PDF does not reflow
+      (WCAG 1.4.10), and "Download" is the accessible route
+      ([WDR-0018](wdr/0018-office-previews-through-a-converter-component.md)).
 
 ### Defaults we can go live with
 

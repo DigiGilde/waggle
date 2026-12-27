@@ -45,6 +45,7 @@ Number files `NNNN-short-slug.md`, sequentially, never reused.
 | [0015](0015-composer-typeaheads-are-nldds.md) | The composer's typeaheads run in nldd-text-editor | Accepted | 2026-10-25 |
 | [0016](0016-nldd-hides-markdown-syntax.md) | The composer hides markdown syntax with NLDD's `syntax="hidden"` | Accepted | 2026-10-27 |
 | [0017](0017-nldd-imports-stay-per-component.md) | NLDD stays imported per component, for size alone | Accepted | 2026-11-14 |
+| [0018](0018-office-previews-through-a-converter-component.md) | Office previews through a converter component, not in the browser | Accepted | 2026-10-30 |
 
 ## Candidates not yet written
 

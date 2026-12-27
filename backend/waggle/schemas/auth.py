@@ -14,7 +14,9 @@ class MeResponse(BaseModel):
 
     Everything below `terms_accepted` is conditional on session state: the
     synthetic dev-session omits `user_id`/`email` when its User row is
-    missing, and `dry_run` is only present when dry-run is on. The handler
+    missing, `dry_run` is only present when dry-run is on, and
+    `document_preview` only when previews are on (a converter URL, and in
+    production both converter credentials too). The handler
     leaves those unset and the route serializes with `exclude_unset`, so an
     absent field stays absent rather than becoming an explicit null.
     """
@@ -27,3 +29,4 @@ class MeResponse(BaseModel):
     user_id: UUID | None = None
     email: str | None = None
     dry_run: bool | None = None
+    document_preview: bool | None = None
