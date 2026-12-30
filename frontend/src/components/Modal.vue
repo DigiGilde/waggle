@@ -164,9 +164,12 @@ function onWindowOpen(e: Event) {
       />
     </header>
 
+    <!-- Cancelling a file picker fires a bubbling `cancel` on its input, which
+         nldd-window takes for Escape on its own dialog. -->
     <div
       ref="bodyRef"
       :class="$style.body"
+      @cancel.stop
     >
       <slot />
     </div>
