@@ -37,13 +37,13 @@ const label = computed(() => {
   return `Toon ${props.replyCount} ${props.replyCount === 1 ? 'antwoord' : 'antwoorden'}`;
 });
 
-// No return annotation: the literal union is what the nldd-icon prop accepts.
-const icon = computed(() => {
-  if (props.failed) return 'arrow-clockwise' as const;
-  return props.expanded ? ('chevron-up-small' as const) : ('chevron-down-small' as const);
-});
-
 const lastReply = computed(() => formatRelative(props.lastReplyAt));
+
+function onFollow(e: Event) {
+  // Cancelled: `following` sets the state, not the button itself.
+  e.preventDefault();
+  if (!props.followBusy) emit('follow', !props.following);
+}
 </script>
 
 <template>
@@ -51,21 +51,16 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
     :class="$style.footer"
     data-testid="thread-footer"
   >
-    <button
-      type="button"
-      :class="$style.action"
-      :aria-expanded="failed ? undefined : expanded"
-      :aria-busy="pending || undefined"
+    <nldd-button
+      :class="$style.toggle"
+      size="xs"
+      appearance="accent-transparent"
+      :start-icon="failed ? 'arrow-clockwise' : expanded ? 'chevron-up-small' : 'chevron-down-small'"
+      :expanded="(!failed && expanded) || undefined"
+      :text="label"
       data-testid="thread-footer-toggle"
       @click="emit('toggle')"
-    >
-      <nldd-icon
-        :icon="icon"
-        size="16"
-        aria-hidden="true"
-      />
-      {{ label }}
-    </button>
+    />
     <span
       v-if="newCount > 0"
       :class="$style.new"
@@ -75,25 +70,18 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
       v-if="lastReply"
       :class="$style.meta"
     >Laatste antwoord {{ lastReply }}</span>
-    <!-- A plain toggle in the same type as the rest of the line: the NLDD
-         toggle button brings a size and a filled state of its own
-         (design-system#363). -->
-    <button
-      type="button"
-      :class="$style.action"
-      :aria-pressed="following"
-      :aria-busy="followBusy || undefined"
-      :aria-label="`Antwoorden volgen, van ${author}`"
+    <nldd-toggle-button
+      :class="$style.follow"
+      size="xs"
+      appearance="accent-transparent"
+      icon="plus"
+      selected-icon="check-mark"
+      text="Antwoorden volgen"
+      :accessible-label="`Antwoorden volgen, van ${author}`"
+      :selected="following || undefined"
       data-testid="thread-footer-follow"
-      @click="!followBusy && emit('follow', !following)"
-    >
-      <nldd-icon
-        :icon="following ? 'check-mark' : 'plus'"
-        size="16"
-        aria-hidden="true"
-      />
-      Antwoorden volgen
-    </button>
+      @change="onFollow"
+    />
   </div>
 </template>
 
@@ -120,17 +108,15 @@ const lastReply = computed(() => formatRelative(props.lastReplyAt));
   margin-top: var(--primitives-space-4);
 }
 
-.action {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-links-color);
-  --context-content-color: var(--semantics-links-color);
-  cursor: pointer;
+/* An xs button pads 4px, the rest of the line 8px. */
+.toggle,
+.follow {
+  margin-left: var(--primitives-space-4);
+  border-radius: var(--semantics-controls-xs-corner-radius);
 }
-.action:hover {
+/* A transparent NLDD button has no hover fill of its own. */
+.toggle:hover,
+.follow:hover {
   background: var(--semantics-buttons-neutral-tinted-background-color);
 }
 

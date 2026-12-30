@@ -18,7 +18,9 @@ const FOCUSABLE_SELECTOR = [
   'textarea:not([disabled]):not([tabindex="-1"])',
   // A custom element is not matched by the light-DOM selectors above, but it is
   // a tab stop: focus retargets to the host and focus() delegates inward.
+  'nldd-button:not([disabled])',
   'nldd-icon-button:not([disabled])',
+  'nldd-toggle-button:not([disabled])',
   '[tabindex]:not([tabindex="-1"])',
 ].join(', ');
 

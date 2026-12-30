@@ -119,7 +119,7 @@ describe('MmSourceBreadcrumb', () => {
     });
     expect(wrapper.text()).toBe('');
     expect(wrapper.find('[data-testid="skeleton"]').exists()).toBe(true);
-    expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-icon-button[popup-type="menu"]').exists()).toBe(false);
   });
 
   it('renders no crumb for a loading card even when the server is known', () => {
@@ -165,17 +165,16 @@ describe('MmSourceBreadcrumb', () => {
       },
       attachTo: document.body,
     });
-    const trigger = wrapper.find('button[aria-haspopup="menu"]');
+    const trigger = wrapper.find('nldd-icon-button[popup-type="menu"]');
     expect(trigger.exists()).toBe(true);
-    // Menu (teleported to body) is closed until the trigger is clicked.
-    expect(document.querySelector('[role="menu"]')).toBeNull();
+    // Teleported to body, and only there once the trigger is first used.
+    expect(document.querySelector('nldd-menu')).toBeNull();
 
-    await trigger.trigger('click');
-    await wrapper.vm.$nextTick();
-    const menu = document.querySelector('[role="menu"]');
-    expect(menu).toBeTruthy();
-    expect(menu!.textContent).toContain('Server A');
-    expect(menu!.textContent).toContain('myteam');
+    await trigger.trigger('pointerdown');
+    const menu = document.querySelector('nldd-menu')!;
+    expect(trigger.attributes('popovertarget')).toBe(menu.id);
+    expect([...menu.querySelectorAll('nldd-menu-item')].map((item) => item.getAttribute('text')))
+      .toEqual(['Server A', 'myteam']);
 
     wrapper.unmount();
   });
@@ -188,6 +187,6 @@ describe('MmSourceBreadcrumb', () => {
         scheme: 'https',
       },
     });
-    expect(wrapper.find('button[aria-haspopup="menu"]').exists()).toBe(false);
+    expect(wrapper.find('nldd-icon-button[popup-type="menu"]').exists()).toBe(false);
   });
 });
