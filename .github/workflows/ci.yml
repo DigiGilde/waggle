@@ -1,8 +1,8 @@
 name: CI
 
+# A push to beta runs this through publish-and-stage.yaml, a tag through
+# release-and-deploy.yaml: both deploy only what passed here.
 "on":
-  push:
-    branches: [beta]
   pull_request:
   workflow_call:
 

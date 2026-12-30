@@ -51,7 +51,7 @@ PR, and the tag runs `release-and-deploy`.
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
-| `publish-and-stage`  | push to `beta`, not a release | build + push, deploy staging | `:latest` + `:<sha>` |
+| `publish-and-stage`  | push to `beta`, not a release | build + push, CI, deploy staging | `:latest` + `:<sha>` |
 | `release-tag`        | push to `beta`   | tag a merged release PR           | -                      |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
@@ -210,6 +210,10 @@ Every push to `beta` that is not a release puts that build on a second,
 long-lived ZAD deployment, so a change can be looked at on the platform before
 a release makes it production.
 
+- It waits for the images **and the full CI suite** (`needs: [decide, build,
+  ci]`), so a build that fails a test never reaches staging. The two run side
+  by side. This is also the only CI run of a push to `beta`; a merged release PR
+  gets its run on the tag.
 - It deploys the **`:<sha>`** image, not `:latest`. The ref then differs on
   every push and ZAD always sees a changed component; a fixed `:latest` ref can
   be treated as a no-op, leaving staging on the previous build while the job
