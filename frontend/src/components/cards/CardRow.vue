@@ -378,10 +378,8 @@ function handleRowClick(e: MouseEvent) {
 }
 
 function onRowKey(e: KeyboardEvent) {
-  if (e.key !== 'Enter') return;
-  if (props.config.openGuard === 'anchor-only') {
-    if (e.target !== e.currentTarget) return;
-  }
+  // Enter on a button or link inside the card belongs to that control.
+  if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
   e.preventDefault();
   handleActivate();
 }
