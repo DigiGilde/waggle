@@ -461,9 +461,11 @@ test('Alt+ArrowDown scrolls the page to keep the moved card in view', async ({
   await movingCard.focus();
   await expect(movingCard).toBeFocused();
   const viewportHeight = page.viewportSize()?.height ?? 0;
+  // A card scrolled flush to an edge can sit a fraction of a pixel past it.
+  const slack = 1;
   const startBox = await movingCard.boundingBox();
-  expect(startBox!.y).toBeGreaterThanOrEqual(0);
-  expect(startBox!.y + startBox!.height).toBeLessThanOrEqual(viewportHeight);
+  expect(startBox!.y).toBeGreaterThanOrEqual(-slack);
+  expect(startBox!.y + startBox!.height).toBeLessThanOrEqual(viewportHeight + slack);
   const lastCard = page.locator(`nldd-card[data-card-id="${before[before.length - 1]}"]`);
   expect((await lastCard.boundingBox())!.y).toBeGreaterThan(viewportHeight);
 
@@ -478,7 +480,7 @@ test('Alt+ArrowDown scrolls the page to keep the moved card in view', async ({
   await expect.poll(async () => {
     const box = await movingCard.boundingBox();
     if (!box) return null;
-    return box.y >= 0 && box.y + box.height <= viewportHeight;
+    return box.y >= -slack && box.y + box.height <= viewportHeight + slack;
   }).toBe(true);
 });
 
