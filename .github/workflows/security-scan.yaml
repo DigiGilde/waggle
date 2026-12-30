@@ -17,6 +17,12 @@ on:
 permissions:
   contents: read
 
+# Only a newer push to the same PR cancels a scan. Any other run is a group of
+# its own, so scans of beta neither cancel nor wait for each other.
+concurrency:
+  group: security-scan-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   python-sca:
     name: Python SCA (pip-audit)
