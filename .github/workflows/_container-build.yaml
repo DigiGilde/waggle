@@ -1,9 +1,12 @@
 # Reusable container build: build both images with buildah, scan them with trivy
 # (the gate), and - only when called with `push: true` - push them to ghcr.io,
 # under the owner of this repository. Called by test-build (push:false),
-# publish-and-stage and release-and-deploy (push:true, and `packages: write`).
+# publish-and-stage, release-and-deploy and preview (push:true, and
+# `packages: write`).
 # Image tags follow the ref: a CalVer tag -> :VERSION, anything else -> :latest,
-# always plus :sha. Local fallback: `just containers-build`.
+# always plus :sha. With `preview-tag` the images go to waggle-preview-<service>
+# as :<preview-tag> and :<preview-tag>-<sha>, away from the released ones.
+# Local fallback: `just containers-build`.
 
 name: _container-build
 
@@ -14,6 +17,10 @@ on:
         description: 'Push the built images to the registry after the scan.'
         type: boolean
         default: false
+      preview-tag:
+        description: 'Tag for a preview build, e.g. pr-12. Empty for every other build.'
+        type: string
+        default: ''
 
 jobs:
   build:
@@ -30,6 +37,8 @@ jobs:
           persist-credentials: false
 
       - name: Compute version + image tags
+        env:
+          PREVIEW_TAG: ${{ inputs.preview-tag }}
         run: |
           # Lower-cased: a GitHub owner may carry capitals, an OCI name may not.
           owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
@@ -45,10 +54,16 @@ jobs:
               PRIMARY_REF="latest"
               ;;
           esac
+          SHA_REF="${GITHUB_SHA}"
+          if [ -n "${PREVIEW_TAG}" ]; then
+            IMAGE="ghcr.io/${owner}/waggle-preview-${{ matrix.service }}"
+            PRIMARY_REF="${PREVIEW_TAG}"
+            SHA_REF="${PREVIEW_TAG}-${GITHUB_SHA}"
+          fi
           {
             echo "WAGGLE_VERSION=${WAGGLE_VERSION}"
             echo "PRIMARY_TAG=${IMAGE}:${PRIMARY_REF}"
-            echo "SHA_TAG=${IMAGE}:${GITHUB_SHA}"
+            echo "SHA_TAG=${IMAGE}:${SHA_REF}"
           } >> "$GITHUB_ENV"
 
       - name: Login to ghcr.io

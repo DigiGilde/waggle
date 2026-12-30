@@ -14,6 +14,15 @@ inputs:
   tag:
     description: Tag of both images.
     required: true
+  image-prefix:
+    description: What the image names start with, before `-backend` and `-frontend`.
+    default: waggle
+  domain-format:
+    description: Host name layout, for a deployment without a domain of its own.
+    default: ''
+  comment-on-pr:
+    description: Whether to put the address in a comment on the pull request.
+    default: 'false'
 
 outputs:
   url:
@@ -27,10 +36,11 @@ runs:
       id: img
       shell: bash
       env:
+        NAME: ${{ inputs.image-prefix }}
         TAG: ${{ inputs.tag }}
       run: |
         set -euo pipefail
-        prefix="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/waggle"
+        prefix="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/${NAME}"
         {
           echo "backend=${prefix}-backend:${TAG}"
           echo "frontend=${prefix}-frontend:${TAG}"
@@ -49,6 +59,8 @@ runs:
         api-key: ${{ inputs.api-key }}
         project-id: ${{ inputs.project-id }}
         deployment-name: ${{ inputs.deployment-name }}
+        domain-format: ${{ inputs.domain-format }}
+        comment-on-pr: ${{ inputs.comment-on-pr }}
         wait-for-ready: 'true'
         health-endpoint: /api/health
         components: |

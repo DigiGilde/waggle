@@ -44,13 +44,14 @@ no Swagger UI.
 ### CI workflows (`.github/workflows/`)
 
 The container build lives in a reusable workflow `_container-build.yaml`
-(`workflow_call`, input `push`), called by three consumers, each with a single
+(`workflow_call`, input `push`), called by four consumers, each with a single
 purpose. The `release-tag` workflow builds nothing: it tags a merged release
 PR, and the tag runs `release-and-deploy`.
 
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
+| `preview`            | pull request with the label `preview` | build + push, deploy a preview | `:pr-<n>` + `:pr-<n>-<sha>` in `waggle-preview-*` |
 | `publish-and-stage`  | push to `beta`, not a release | build + push, CI, deploy staging | `:latest` + `:<sha>` |
 | `release-tag`        | push to `beta`   | tag a merged release PR           | -                      |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
@@ -62,7 +63,8 @@ version is tied to exactly that commit/tag. **Production** deploys happen only
 in `release-and-deploy`, on a tag. Every other push to `beta` deploys to the
 staging deployment; a merged release PR does not, because its tag builds that
 commit and a second build would push a differently versioned image under the
-same `:<sha>`. A pull request never deploys.
+same `:<sha>`. A pull request deploys only as a preview, and only with the
+label `preview` (see [Previews](#previews-the-preview-workflow)).
 
 ### Releasing
 
@@ -196,7 +198,7 @@ deployed for such a tag either.
 ### ZAD auto-deploy (the `deploy` job)
 
 Deploying to **production** happens only on a CalVer tag. A PR runs
-`test-build` and does not deploy; a push to `beta` deploys to the staging
+`test-build` and deploys only as a labelled preview; a push to `beta` deploys to the staging
 deployment (see below). You test locally with `just preview`. The `deploy`
 job has `needs: [build, release, ci]`, so it only starts after a successful
 build, GitHub release and CI run. It then repeats the forward-only check and
@@ -218,10 +220,8 @@ a release makes it production.
   every push and ZAD always sees a changed component; a fixed `:latest` ref can
   be treated as a no-op, leaving staging on the previous build while the job
   reports success.
-- It is **one** deployment, not one per PR. A per-PR deployment needs its own URL
-  in Keycloak's `Valid post logout redirect URIs`, and that list is deliberately
-  exact - no wildcards - so the end-session flow cannot become an open redirect
-  (see the go-live checklist). One fixed URL is configured once.
+- It is **one** deployment with a fixed URL, always on the latest `beta`. To
+  look at one pull request, use a [preview](#previews-the-preview-workflow).
 - Enable it by setting the variable `ZAD_STAGING_DEPLOYMENT_NAME` to the
   deployment name. Unset, the job is a no-op, so nothing is deployed until that
   deployment actually exists.
@@ -243,11 +243,76 @@ a release makes it production.
 - **Use its own base domain**, `rijksapp.dev`, not the production
   `rijksapp.nl`. A domain new to the project needs an approval, and until then
   the deployment stays on the cluster address with the per-component layout.
-- Do not use `clone-from` to copy production: what it copies is undocumented,
-  and at best it is production data.
+- Do not use `clone-from`: it copies the whole database and the volume of the
+  source deployment, not only its settings.
 - It is **not** production-grade: staging runs whatever last landed on
   `beta`, including migrations. Give it its own Postgres, never the production
   one.
+
+#### Previews (the `preview` workflow)
+
+Put the label **`preview`** on a pull request and it gets a ZAD deployment of
+its own, `pr-<number>`. The address appears in a comment on the PR. Every push
+updates it; removing the label or closing the PR removes the deployment, the
+comment and the images. Without the label nothing runs. Pull requests from
+forks and bots never get one. GitHub refuses to delete the last version of a
+package, so the cleanup of the only preview leaves one image per package behind,
+with a warning.
+
+A preview does not wait for the tests: it deploys as soon as both images are
+built and scanned, also when `ci` is still running or red.
+
+What a preview is:
+
+- **Empty.** The workflow does not pass `clone-from`, so ZAD creates a new
+  database and a new volume. Data stays there between pushes; after the preview
+  is removed ZAD keeps it for another 7 days.
+- **Real login.** ZAD gives every deployment its own Keycloak client in the
+  project's realm, with that deployment's address as redirect URI and
+  `post.logout.redirect.uris` set to the same list. Nothing to configure per
+  PR. The back-channel logout URL is not set, so a sign-out from the Keycloak
+  console only reaches a preview at the next session re-check.
+- **Writes to Mattermost for real.** Whoever tests connects an account with
+  their own token, and from then on sending, reacting and completing a card
+  act on Mattermost as they do in production.
+- **Asleep after 4 hours.** The project's sleep-mode matches `pr-*` and
+  `staging`: asleep 4 hours after the last deploy, or 4 hours after being
+  woken, also while in use. The page then shows a button to wake it. Data
+  stays. A scheduled message that falls due while asleep goes out late, after
+  waking. Once the preview is removed it never goes out.
+
+GitHub starts no workflow for a PR with a merge conflict, so the label does
+nothing until the conflict is resolved, and closing such a PR leaves its
+preview behind. So does merging into a branch other than `beta`, which the
+environment refuses. Remove it by hand:
+`zadctl deployment delete pr-<number>`.
+
+Set this up once, in this order:
+
+1. **A key that is not production's.** Values on a component reach every
+   deployment, previews included; a value on a deployment wins. So put
+   `WAGGLE_SECRET_KEY` with its current value on the backend of `productie` and
+   of `staging` first, then give the component `backend` a new key
+   (`uv run waggle generate-secrets`). The other way round leaves production
+   unable to read its own data. Without this step code in a preview can read
+   the key that encrypts production's data and signs its sessions.
+2. **Mark `productie` as "Productie"** in ZAD. Without the marking it counts as
+   development, and the token below could change it.
+3. **A token that cannot reach production**: under "Team", a service account
+   with the role "Developer CI", and a token for it. A token expires, so note the
+   date. The role creates, updates and removes deployments that are not production, `staging` included, and
+   sets no environment variables.
+4. **GitHub environment `preview`** with that token as the secret
+   `ZAD_API_KEY`, and as deployment branches `refs/pull/*/merge` and `beta`
+   (a merged PR is cleaned up on `beta`). Anyone who can push a branch here can
+   change the workflow in their own PR and read this secret, which is why it
+   must not be the project key. Without the secret the workflow fails and says
+   so.
+5. **Variable** `ZAD_PROJECT_ID`, the same one staging uses.
+
+The images need no setup: `waggle-preview-backend` and
+`waggle-preview-frontend` were public from the first push. The deploy job
+checks that before it calls ZAD.
 
 #### One-off ZAD setup
 
