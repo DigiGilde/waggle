@@ -113,9 +113,6 @@ jobs:
     needs: [build, release, ci]
     runs-on: ubuntu-latest
     environment: productie
-    env:
-      # A step's `if:` cannot read the secrets context.
-      HAS_ZAD_KEY: ${{ secrets.ZAD_API_KEY != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -126,39 +123,13 @@ jobs:
       # one was in CI.
       - name: Block downgrade (newest CalVer tag only)
         run: bash scripts/release/assert-newest-calver-tag.sh "$GITHUB_REF_NAME"
-      - name: Image registry and version
-        id: img
-        run: |
-          set -eu
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          echo "ghcr=ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
-
-      - name: Images must be anonymously pullable
-        env:
-          GHCR_REGISTRY: ${{ steps.img.outputs.ghcr }}
-          VERSION: ${{ steps.img.outputs.version }}
-        run: |
-          bash .github/scripts/assert-public-image.sh \
-            "${GHCR_REGISTRY}/waggle-backend:${VERSION}" \
-            "${GHCR_REGISTRY}/waggle-frontend:${VERSION}"
-      # zad-actions runs setup-uv without a version. An exact one skips its
-      # anonymous GitHub API lookup, which hits the shared runner IP's rate limit.
-      - name: Pin uv for zad-actions
-        if: ${{ env.HAS_ZAD_KEY == 'true' }}
-        run: |
-          version="$(bash .github/scripts/uv-version.sh)"
-          printf 'required-version = "==%s"\n' "$version" > uv.toml
+      - name: Image version
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
       - name: Deploy to ZAD (production)
-        if: ${{ env.HAS_ZAD_KEY == 'true' }}
-        uses: RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
+        uses: ./.github/actions/deploy-to-zad
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ vars.ZAD_PROJECT_ID }}
           deployment-name: ${{ vars.ZAD_DEPLOYMENT_NAME || 'productie' }}
-          wait-for-ready: 'true'
-          health-endpoint: /api/health
-          components: |
-            [
-              {"name": "backend", "image": "${{ steps.img.outputs.ghcr }}/waggle-backend:${{ steps.img.outputs.version }}"},
-              {"name": "frontend", "image": "${{ steps.img.outputs.ghcr }}/waggle-frontend:${{ steps.img.outputs.version }}"}
-            ]
+          tag: ${{ steps.version.outputs.version }}
