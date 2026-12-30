@@ -73,7 +73,13 @@ function saveOpenLinksInDesktopApp(e: Event) {
   props.onChange({ open_links_in_desktop_app: val === 'app' });
 }
 
+// NLDD 0.33.0: nldd-checkbox-field passes its inner checkbox's change on beside its own.
+function fromInnerControl(e: Event): boolean {
+  return e.composedPath()[0] !== e.currentTarget;
+}
+
 function saveShortcutsEnabled(e: Event) {
+  if (fromInnerControl(e)) return;
   const ce = e as CustomEvent<{ checked: boolean }>;
   const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? true;
   savingField.value = 'shortcuts';
@@ -82,6 +88,7 @@ function saveShortcutsEnabled(e: Event) {
 }
 
 function saveGroupUnreadByTeam(e: Event) {
+  if (fromInnerControl(e)) return;
   const ce = e as CustomEvent<{ checked: boolean }>;
   const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? false;
   savingField.value = 'teamGroups';
@@ -89,6 +96,7 @@ function saveGroupUnreadByTeam(e: Event) {
 }
 
 function saveSpellcheckEnabled(e: Event) {
+  if (fromInnerControl(e)) return;
   const ce = e as CustomEvent<{ checked: boolean }>;
   const checked = ce.detail?.checked ?? (e.target as HTMLInputElement | null)?.checked ?? true;
   savingField.value = 'spellcheck';
