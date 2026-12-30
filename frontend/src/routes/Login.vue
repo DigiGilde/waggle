@@ -129,24 +129,39 @@ const startDevLogin = async () => {
   gap: var(--primitives-space-4);
   margin: 0;
   color: var(--semantics-content-color);
-  font-size: var(--primitives-font-size-300);
+  /* The header's logo, at the same size on every breakpoint (TopNav). */
+  font: var(--primitives-font-display-3-sm);
 }
 
 .logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: var(--primitives-space-32);
+  height: var(--primitives-space-32);
   background: var(--semantics-links-color);
   color: var(--color-primary-fg);
   border-radius: var(--primitives-corner-radius-sm);
+  /* Size and line height are the wordmark's, so the W and "aggle" share a
+     baseline. White on blue reads thinner than the word, hence the weight. */
   font-weight: var(--primitives-font-weight-display-extra-bold);
 }
 
 .wordmark {
-  font-weight: var(--primitives-font-weight-body-bold);
   letter-spacing: -0.01em;
+}
+
+@media (min-width: 641px) {
+  .title { font: var(--primitives-font-display-3-md); }
+}
+
+@media (min-width: 1008px) {
+  .title { font: var(--primitives-font-display-3-lg); }
+
+  .logo {
+    width: var(--primitives-space-40);
+    height: var(--primitives-space-40);
+  }
 }
 
 .subtitle {
