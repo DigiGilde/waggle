@@ -8,9 +8,9 @@
   The toolbar's `size` propagates to the controls inside it, so it is the only
   place that decides how big they are - do not size them per button. `md` puts
   the action labels at the same 18px as the filename and every control at 44px,
-  the height of Modal.vue's close button. At `sm` the labels measured 16px yet
-  read heavier than the 18px name (475 against 400, in a darker colour), which
-  inverted the hierarchy.
+  the height of the close button at Modal's `close-size="md"`. At `sm` the
+  labels measured 16px yet read heavier than the 18px name (475 against 400, in
+  a darker colour), which inverted the hierarchy.
 -->
 <script setup lang="ts">
 defineProps<{ name: string }>();

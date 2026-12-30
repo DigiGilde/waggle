@@ -47,6 +47,8 @@ const props = withDefaults(
     // itself, so leave it unset there and the window follows the content.
     height?: string;
     closeLabel?: string;
+    // `md` only beside a toolbar of that size in `#header`.
+    closeSize?: 'sm' | 'md';
   }>(),
   {
     labelledby: undefined,
@@ -56,6 +58,7 @@ const props = withDefaults(
     size: 'md',
     height: undefined,
     closeLabel: 'Sluiten',
+    closeSize: 'sm',
   },
 );
 // `open` lets a consumer act *after* nldd-window's own initial-focus
@@ -159,6 +162,7 @@ function onWindowOpen(e: Event) {
         icon="dismiss"
         :accessible-label="closeLabel"
         appearance="neutral-transparent"
+        :size="closeSize"
         :class="$style.close"
         @click="windowRef?.hide?.()"
       />

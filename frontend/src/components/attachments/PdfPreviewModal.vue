@@ -38,6 +38,7 @@ function openInNewTab() {
 <template>
   <Modal
     size="lg"
+    close-size="md"
     height="90vh"
     :style="{
       '--modal-body-padding': '0',
