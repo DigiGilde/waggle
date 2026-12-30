@@ -5,7 +5,7 @@ description = "Waggle — persoonlijk command-centrum voor Mattermost-saved-post
 readme = "README.md"
 requires-python = ">=3.15.3"
 dependencies = [
-    "fastapi==0.168.3",
+    "fastapi==0.169.0",
     # Not uvicorn[standard]: that extra also pulls watchfiles (--reload only),
     # websockets and pyyaml (--log-config *.yaml only), none of which this app
     # uses. uvicorn selects the loop and HTTP parser by import, not by extra.
@@ -23,7 +23,7 @@ dependencies = [
     "slowapi==0.1.10",
     "structlog==26.1.0",
     "python-multipart==0.0.37",
-    "authlib==1.9.12",
+    "authlib==1.10.0",
     "cachetools==8.0.5",
 ]
 
