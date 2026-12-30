@@ -11,7 +11,7 @@ fail=0
 export GIT_CONFIG_COUNT=3
 export GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
 export GIT_CONFIG_KEY_1=tag.gpgSign GIT_CONFIG_VALUE_1=false
-export GIT_CONFIG_KEY_2=init.defaultBranch GIT_CONFIG_VALUE_2=main
+export GIT_CONFIG_KEY_2=init.defaultBranch GIT_CONFIG_VALUE_2=beta
 # check <description> <pass|fail> <command...>
 check() {
   local desc="$1" expect="$2"; shift 2
@@ -314,7 +314,7 @@ check "changelog-frozen passes on this repo's real CHANGELOG.md" \
 
 ROOT="$(pwd)"
 
-SEED_CHANGELOG=$'# Changelog\n\nIntro.\n\n## [v2000.1.1]\n\n### Fixed\n\n- Old.\n\n[unreleased]: https://x.test/r/compare/v2000.1.1...main\n[v2000.1.1]: https://x.test/r/releases/tag/v2000.1.1'
+SEED_CHANGELOG=$'# Changelog\n\nIntro.\n\n## [v2000.1.1]\n\n### Fixed\n\n- Old.\n\n[unreleased]: https://x.test/r/compare/v2000.1.1...beta\n[v2000.1.1]: https://x.test/r/releases/tag/v2000.1.1'
 
 # release-remote.sh: every way of writing the repository's URL counts, a mirror
 # does not.
@@ -433,13 +433,13 @@ decide_is "an edit in the release PR is part of the tagged commit" "$r" "tag v20
 r="$(decide_base)"
 (cd "$r" && git switch -q -c release/v2000.2.2)
 commit_in "$r" "Release v2000.2.2" "$RELEASED"
-(cd "$r" && git switch -q main && git merge -q --no-ff -m "Merge release" release/v2000.2.2)
+(cd "$r" && git switch -q beta && git merge -q --no-ff -m "Merge release" release/v2000.2.2)
 decide_is "a release PR merged with a merge commit is tagged on that merge" "$r" "tag v2000.2.2 $(head_of "$r")"
 
 r="$(decide_base)"
 (cd "$r" && git switch -q -c release/v2000.2.2)
 commit_in "$r" "Release v2000.2.2" "$RELEASED"
-(cd "$r" && git switch -q main)
+(cd "$r" && git switch -q beta)
 commit_in "$r" "merged meanwhile" "" meanwhile.fixed.md
 (cd "$r" && git merge -q --no-ff -m "Merge release" release/v2000.2.2)
 decide_is "a release PR that missed a fragment merged meanwhile fails" "$r" ""
@@ -507,7 +507,7 @@ check "render orders a kind by when each fragment was merged" \
 rm -rf "$tmp"
 
 # A checkout with a bare origin, as a maintainer's has: release-prepare and
-# release-tag both compare main with origin/main.
+# release-tag both compare beta with origin/beta.
 make_checkout() {
   local base="$1"
   git init -q --bare "$base/origin.git"
@@ -527,7 +527,7 @@ make_checkout() {
     printf '#### Concepten\n\nJe antwoord blijft bewaard.\n\n' > changelog.d/reply-drafts.note.md
     printf '#### Bijlagen\n\nBekijk ze direct.\n' > changelog.d/attachments.note.md
     git add -A && git commit -q -m seed && git tag v2000.1.1
-    git push -q origin main --tags
+    git push -q origin beta --tags
   )
 }
 
@@ -550,7 +550,7 @@ make_checkout "$base"
 (
   cd "$base/work"
   git rm -q changelog.d/*.added.md changelog.d/*.internal.md
-  git commit -q -m empty && git push -q origin main
+  git commit -q -m empty && git push -q origin beta
 )
 check "prepare refuses when there are only in-app notes" \
   fail bash -c "cd '$base/work' && RELEASE_DATE=2000.2.2 bash '$RP'"
@@ -562,7 +562,7 @@ make_checkout "$base"
   cd "$base/work"
   git rm -q changelog.d/*.note.md
   printf 'Run the migration check first.\n' > changelog.d/migrate.rollout.md
-  git add -A && git commit -q -m 'no notes, a rollout' && git push -q origin main
+  git add -A && git commit -q -m 'no notes, a rollout' && git push -q origin beta
 )
 out="$(cd "$base/work" && RELEASE_DATE=2000.2.2 bash "$RP" 2>&1)"
 if command grep -q 'Note when rolling out: do the work' <<<"$out"; then
@@ -608,14 +608,14 @@ touch "$w/stray"
 check "prepare refuses uncommitted changes" fail bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
 rm "$w/stray"
 (cd "$w" && git switch -q -c side)
-check "prepare refuses a branch other than main" fail bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
-(cd "$w" && git switch -q main && git branch -q -D side)
+check "prepare refuses a branch other than beta" fail bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
+(cd "$w" && git switch -q beta && git branch -q -D side)
 (cd "$w" && git branch release/v2000.2.2)
 check "prepare refuses when release/<tag> is left from an earlier attempt" \
   fail bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
 (cd "$w" && git branch -q -D release/v2000.2.2)
 
-# A checkout whose origin is a mirror must not fetch the wrong main or push a
+# A checkout whose origin is a mirror must not fetch the wrong beta or push a
 # tag where nothing deploys.
 (cd "$w" && git remote rename origin upstream && git remote add origin https://github.test/someone/mirror)
 check "prepare refuses an origin that is not the repository CHANGELOG.md links to" \
@@ -627,9 +627,9 @@ check "release-remote names the remote given in RELEASE_REMOTE" \
 check "prepare succeeds" pass bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
 check "prepare pushes release/v2000.2.2 to origin" \
   pass test "$(git -C "$base/origin.git" rev-parse -q --verify refs/heads/release/v2000.2.2)" = "$(git -C "$w" rev-parse HEAD)"
-want=$'pr\ncreate\n--base\nmain\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--body\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows.'
+want=$'pr\ncreate\n--base\nbeta\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--body\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows.'
 if [[ "$(cat "$GH_LOG" 2>/dev/null)" == "$want" ]]; then
-  echo "ok   - prepare opens the release PR from release/v2000.2.2 into main"
+  echo "ok   - prepare opens the release PR from release/v2000.2.2 into beta"
 else
   echo "FAIL - prepare called gh unexpectedly:"; diff <(printf '%s\n' "$want") "$GH_LOG"; fail=1
 fi
@@ -638,7 +638,7 @@ check "prepare works on branch release/v2000.2.2" \
 check "prepare commits it as 'Release v2000.2.2'" \
   pass test "$(cd "$w" && git log -1 --format=%s)" = "Release v2000.2.2"
 check "prepare leaves nothing uncommitted" pass test -z "$(cd "$w" && git status --porcelain)"
-want=$'# Changelog\n\nIntro.\n\n## [v2000.2.2]\n\n### Added\n\n- A reply you type is kept as a concept,\n  so reading the message no longer loses it.\n\n### Under the hood\n\n- The release is cut by hand.\n\n## [v2000.1.1]\n\n### Fixed\n\n- Old.\n\n[unreleased]: https://x.test/r/compare/v2000.2.2...main\n[v2000.2.2]: https://x.test/r/releases/tag/v2000.2.2\n[v2000.1.1]: https://x.test/r/releases/tag/v2000.1.1'
+want=$'# Changelog\n\nIntro.\n\n## [v2000.2.2]\n\n### Added\n\n- A reply you type is kept as a concept,\n  so reading the message no longer loses it.\n\n### Under the hood\n\n- The release is cut by hand.\n\n## [v2000.1.1]\n\n### Fixed\n\n- Old.\n\n[unreleased]: https://x.test/r/compare/v2000.2.2...beta\n[v2000.2.2]: https://x.test/r/releases/tag/v2000.2.2\n[v2000.1.1]: https://x.test/r/releases/tag/v2000.1.1'
 if [[ "$(cat "$w/CHANGELOG.md")" == "$want" ]]; then
   echo "ok   - prepare writes the section above the newest version, and its link"
 else
@@ -657,17 +657,17 @@ check "prepare output is what changelog-section reads" \
   pass env "CHANGELOG_FILE=$w/CHANGELOG.md" bash "$C" v2000.2.2
 check "the prepared changelog passes changelog-check" \
   pass bash -c "cd '$w' && bash '$ROOT/scripts/release/changelog-check.sh'"
-check "tag refuses a branch other than main" fail bash -c "cd '$w' && bash '$RT'"
+check "tag refuses a branch other than beta" fail bash -c "cd '$w' && bash '$RT'"
 
-# The release PR is merged: main carries the release commit.
-(cd "$w" && git switch -q main && git merge -q --ff-only release/v2000.2.2 && git push -q origin main)
+# The release PR is merged: beta carries the release commit.
+(cd "$w" && git switch -q beta && git merge -q --ff-only release/v2000.2.2 && git push -q origin beta)
 (cd "$w" && git reset -q --hard HEAD~1)
-check "tag refuses while main is behind origin" fail bash -c "cd '$w' && bash '$RT'"
-(cd "$w" && git reset -q --hard origin/main)
+check "tag refuses while beta is behind origin" fail bash -c "cd '$w' && bash '$RT'"
+(cd "$w" && git reset -q --hard origin/beta)
 release_commit="$(git -C "$w" rev-parse HEAD)"
 # The tag was not set in time, and an ordinary PR merged meanwhile.
 printf 'Merged after the release PR.\n' > "$w/changelog.d/late.fixed.md"
-(cd "$w" && git add -A && git commit -q -m late && git push -q origin main)
+(cd "$w" && git add -A && git commit -q -m late && git push -q origin beta)
 check "tag succeeds after a later merge" pass bash -c "cd '$w' && bash '$RT'"
 check "tag pushes v2000.2.2 to origin" \
   pass git -C "$base/origin.git" rev-parse -q --verify refs/tags/v2000.2.2

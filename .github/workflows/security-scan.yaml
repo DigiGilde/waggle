@@ -5,9 +5,9 @@ name: security-scan
 
 on:
   push:
-    branches: [main]
+    branches: [beta]
   pull_request:
-    branches: [main]
+    branches: [beta]
   schedule:
     # Daily, not weekly: an advisory lands without anything in the repo moving,
     # so the scan goes red on its own. A week of that is a week unseen.

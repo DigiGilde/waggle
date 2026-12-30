@@ -51,15 +51,15 @@ PR, and the tag runs `release-and-deploy`.
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
-| `publish-and-stage`  | push to `main`, not a release | build + push, deploy staging | `:latest` + `:<sha>` |
-| `release-tag`        | push to `main`   | tag a merged release PR           | -                      |
+| `publish-and-stage`  | push to `beta`, not a release | build + push, deploy staging | `:latest` + `:<sha>` |
+| `release-tag`        | push to `beta`   | tag a merged release PR           | -                      |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
 The `:<sha>` tag is set on every push (immutable, traceable). The version is
 injected into the image through the build arg `WAGGLE_VERSION` ->
 `SETUPTOOLS_SCM_PRETEND_VERSION` (the build context has no `.git`), so the
 version is tied to exactly that commit/tag. **Production** deploys happen only
-in `release-and-deploy`, on a tag. Every other push to `main` deploys to the
+in `release-and-deploy`, on a tag. Every other push to `beta` deploys to the
 staging deployment; a merged release PR does not, because its tag builds that
 commit and a second build would push a differently versioned image under the
 same `:<sha>`. A pull request never deploys.
@@ -69,10 +69,10 @@ same `:<sha>`. A pull request never deploys.
 An ordinary merge is not a release. A PR that changes the product says so in
 a fragment in `changelog.d/` (see [changelog.d/README.md](../changelog.d/README.md)),
 and a change users should hear about adds an in-app note there too (kind
-`note`). Both pile up on `main`, which goes to staging, until a maintainer
+`note`). Both pile up on `beta`, which goes to staging, until a maintainer
 releases them:
 
-1. **Prepare**, on a clean `main` that matches `origin/main`:
+1. **Prepare**, on a clean `beta` that matches `origin/beta`:
 
    ```sh
    just release-prepare          # today's tag, or: just release-prepare v2026.10.23
@@ -86,8 +86,8 @@ releases them:
    `scripts/release/release-prepare.sh` turns the changelog fragments into a
    `## [<tag>]` section above the newest version in `CHANGELOG.md`, one
    heading per kind (`changelog-render.sh`), adds the `[<tag>]` reference
-   link and moves the `[unreleased]` comparison (`compare/<tag>...main`, what
-   is on `main` since this release) on to the new tag. It joins the in-app
+   link and moves the `[unreleased]` comparison (`compare/<tag>...beta`, what
+   is on `beta` since this release) on to the new tag. It joins the in-app
    notes into
    `frontend/src/content/releases/<version>.md` (the "Waggle is bijgewerkt"
    banner), deletes all fragments, commits the lot as "Release <tag>" on
@@ -102,10 +102,10 @@ releases them:
    ordinary files on the branch: reword, reorder or merge bullets and notes,
    and push more commits to `release/<tag>` until it reads right.
 
-3. **Merge it. That is the release.** On every push to `main`,
+3. **Merge it. That is the release.** On every push to `beta`,
    `release-tag.yaml` runs `scripts/release/release-decide.sh`. When the
    newest `## [<tag>]` section has no tag yet and is newer than every tag, it
-   finds the **release commit**: walking back along `main` (first parent), the
+   finds the **release commit**: walking back along `beta` (first parent), the
    newest commit that still has that section on top and carries no fragments.
    That is the merged release PR, edits made in it included, whether it landed
    by rebase or with a merge commit. The workflow tags that commit, pushes
@@ -115,7 +115,7 @@ releases them:
    tagging that failed is repaired by the next push, and a PR merged in
    between is neither tagged nor blocks anything: its fragments wait for the
    next release. The decision fails only when no commit qualifies: the release
-   PR itself carried fragments, or a fragment reached `main` before a release
+   PR itself carried fragments, or a fragment reached `beta` before a release
    PR with a merge commit landed on top of it. Prepare the release again then.
    An in-app note is never required; this is only about the changelog text
    matching what ships.
@@ -124,7 +124,7 @@ releases them:
    itself the release commit; a failed decision stages as an ordinary push.
 
 The tag runs `release-and-deploy.yaml`. First `guard` decides whether the tag
-is a release at all: CalVer format, the newest tag, its commit on `main`, a
+is a release at all: CalVer format, the newest tag, its commit on `beta`, a
 non-empty `## [<tag>]` section, no fragments left. Only then do `build`
 (`:VERSION` + `:sha`), `release` (the GitHub release from that section) and
 `ci` run, so a tag that fails pushes no image and creates no release. `deploy`
@@ -133,8 +133,8 @@ landed in the meantime. The release is final from the
 tag on: `changelog-frozen.sh` fails CI on any later edit to a tagged section.
 
 **By hand, as a fallback**: when the `release-tag` workflow could not push
-the tag, `just release-tag` on `main` matching
-`origin/main` does the same with your own push: the same decision, the same
+the tag, `just release-tag` on `beta` matching
+`origin/beta` does the same with your own push: the same decision, the same
 release commit, an annotated tag (signed when `tag.gpgSign` is set). When the tag is there but
 `release-and-deploy` did not start, start it with
 `gh workflow run release-and-deploy.yaml --ref <tag>`.
@@ -172,7 +172,7 @@ exactly: `## [v2026.5.16.1]`.
 
 ### Before the first tag
 
-As long as no `vYYYY.M.D` tag exists, a main build produces
+As long as no `vYYYY.M.D` tag exists, a beta build produces
 `0.0.0.dev0+g<sha>` (hatch-vcs has no tag to count from). That is expected;
 after the first tag it becomes tidy. The `:<sha>` tag always works.
 
@@ -196,7 +196,7 @@ deployed for such a tag either.
 ### ZAD auto-deploy (the `deploy` job)
 
 Deploying to **production** happens only on a CalVer tag. A PR runs
-`test-build` and does not deploy; a push to `main` deploys to the staging
+`test-build` and does not deploy; a push to `beta` deploys to the staging
 deployment (see below). You test locally with `just preview`. The `deploy`
 job has `needs: [build, release, ci]`, so it only starts after a successful
 build, GitHub release and CI run. It then repeats the forward-only check and
@@ -206,7 +206,7 @@ ZAD is not configured).
 
 #### The staging deployment (the `deploy-staging` job)
 
-Every push to `main` that is not a release puts that build on a second,
+Every push to `beta` that is not a release puts that build on a second,
 long-lived ZAD deployment, so a change can be looked at on the platform before
 a release makes it production.
 
@@ -242,13 +242,13 @@ a release makes it production.
 - Do not use `clone-from` to copy production: what it copies is undocumented,
   and at best it is production data.
 - It is **not** production-grade: staging runs whatever last landed on
-  `main`, including migrations. Give it its own Postgres, never the production
+  `beta`, including migrations. Give it its own Postgres, never the production
   one.
 
 #### One-off ZAD setup
 
 1. **GitHub** (repository Settings):
-   - Environments `staging` (deployment branch `main` only) and `productie`
+   - Environments `staging` (deployment branch `beta` only) and `productie`
      (deployment tags `v*` only), each with the secret `ZAD_API_KEY`. Without
      it the deploy step is a no-op.
    - Actions variables `ZAD_PROJECT_ID` and `ZAD_STAGING_DEPLOYMENT_NAME`.
@@ -269,7 +269,7 @@ a release makes it production.
    is a passwordless auth bypass; the backend refuses to boot on
    `production`+synthetic auth, but `development` would switch that very guard
    off. The dev login (`just preview`) is purely local.
-4. **Image cleanup**: every push to `main` adds a `:sha` image and no
+4. **Image cleanup**: every push to `beta` adds a `:sha` image and no
    workflow removes old ones. Delete them by hand on the package page, and keep
    `latest`, the versions and whatever a deployment runs.
 

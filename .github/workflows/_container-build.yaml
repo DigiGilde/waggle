@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # History and tags: a main build is `<lasttag>.dev0+g<sha>`.
+          # History and tags: a beta build is `<lasttag>.dev0+g<sha>`.
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false

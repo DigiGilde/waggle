@@ -28,8 +28,8 @@ if [[ -n "$stray" ]]; then
 fi
 
 newest="$(awk '/^## \[v/ { sub(/^## \[/, ""); sub(/\].*$/, ""); print; exit }' "$changelog")"
-if ! command grep -qE "^\[unreleased\]: .*/compare/${newest//./\\.}\.\.\.main$" "$changelog"; then
-  echo "error: $changelog needs '[unreleased]: <repo>/compare/$newest...main', comparing main with the newest version" >&2
+if ! command grep -qE "^\[unreleased\]: .*/compare/${newest//./\\.}\.\.\.beta$" "$changelog"; then
+  echo "error: $changelog needs '[unreleased]: <repo>/compare/$newest...beta', comparing beta with the newest version" >&2
   fail=1
 fi
 
@@ -41,7 +41,7 @@ if [[ -n "${HEAD_REF:-}" && -n "$newest" ]] \
   && [[ "$HEAD_REF" != "release/$newest" ]]; then
   newest_tag="$(bash "$(dirname "$0")/newest-calver-tag.sh")"
   if [[ -z "$newest_tag" || "$(printf '%s\n%s\n' "$newest" "$newest_tag" | sort -V | tail -n1)" == "$newest" ]]; then
-    echo "error: '## [$newest]' has no tag yet, and merging it would release it; only the release PR from release/$newest may add it (just release-prepare). If it is already on main, its tag is missing: run 'just release-tag'." >&2
+    echo "error: '## [$newest]' has no tag yet, and merging it would release it; only the release PR from release/$newest may add it (just release-prepare). If it is already on beta, its tag is missing: run 'just release-tag'." >&2
     fail=1
   fi
 fi

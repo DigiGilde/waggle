@@ -403,8 +403,8 @@ route, fallback for local dev). See `SECURITY.md` for the disclosure policy.
 
 ## Security scanning in CI
 
-`.github/workflows/security-scan.yaml` runs on push to `main`, on PRs to
-`main`, nightly at 04:00 UTC and on manual dispatch:
+`.github/workflows/security-scan.yaml` runs on push to `beta`, on PRs to
+`beta`, nightly at 04:00 UTC and on manual dispatch:
 
 - `pip-audit`: Python SCA through OSV
 - `bandit`: Python SAST
@@ -420,7 +420,7 @@ the `pre-commit` job of `ci.yml`.
 
 `trivy fs` and `trivy image` fail on a HIGH or CRITICAL finding that has a fix
 (`--ignore-unfixed`). The images are scanned when they are built (PRs, pushes
-to `main`, tags), and the nightly and manual runs scan the newest release's
+to `beta`, tags), and the nightly and manual runs scan the newest release's
 images again (`image-scan`, pulled from `ghcr.io`), so an advisory published
 after a release turns the scan red. A new release clears it.
 

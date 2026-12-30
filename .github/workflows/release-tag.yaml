@@ -1,4 +1,4 @@
-# Tag a merged release PR. On every push to main, release-decide.sh looks at
+# Tag a merged release PR. On every push to beta, release-decide.sh looks at
 # CHANGELOG.md: when its newest '## [<tag>]' section has no tag yet (the PR
 # release-prepare.sh opened was merged), it names that release's commit, and
 # this tags it, pushes the tag and starts release-and-deploy.yaml on it, which
@@ -9,7 +9,7 @@ name: release-tag
 
 on:
   push:
-    branches: [main]
+    branches: [beta]
 
 # Queued, never cancelled: a later run must see the tag of an earlier one, not
 # race it.

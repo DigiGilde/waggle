@@ -1,5 +1,5 @@
 # Release + production deploy on a CalVer tag. Five jobs:
-#   guard   - is this tag a release at all? CalVer, the newest tag, on main, a
+#   guard   - is this tag a release at all? CalVer, the newest tag, on beta, a
 #             CHANGELOG section, no fragments left. Everything else needs it,
 #             so a tag that fails pushes no image and creates no release.
 #   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed to
@@ -11,7 +11,7 @@
 #             during CI) + zad-actions deploy to production, gated on the
 #             ZAD_API_KEY secret of the environment `productie`, which admits
 #             v* tags only (no-op where ZAD isn't configured).
-# Production deploys happen ONLY here (on a tag); main deploys to staging.
+# Production deploys happen ONLY here (on a tag); beta deploys to staging.
 
 name: release-and-deploy
 
@@ -45,13 +45,13 @@ jobs:
         run: bash scripts/release/validate-calver-tag.sh "$TAG_NAME"
       - name: Block downgrade (newest CalVer tag only)
         run: bash scripts/release/assert-newest-calver-tag.sh "$TAG_NAME"
-      - name: Tag must be on main
+      - name: Tag must be on beta
         run: |
           set -euo pipefail
           commit="$(git rev-list -n1 "$TAG_NAME")"
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$commit" origin/main; then
-            echo "Tag ${TAG_NAME} (commit ${commit}) is not on main; only main commits may go to production." >&2
+          git fetch --no-tags origin beta
+          if ! git merge-base --is-ancestor "$commit" origin/beta; then
+            echo "Tag ${TAG_NAME} (commit ${commit}) is not on beta; only beta commits may go to production." >&2
             exit 1
           fi
       # release-decide.sh and release-tag.sh refuse the same; this catches a tag

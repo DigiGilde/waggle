@@ -1936,7 +1936,7 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://github.com/DigiGilde/waggle/compare/v2026.12.22...main
+[unreleased]: https://github.com/DigiGilde/waggle/compare/v2026.12.22...beta
 [v2026.12.22]: https://github.com/DigiGilde/waggle/releases/tag/v2026.12.22
 [v2026.12.7]: https://github.com/DigiGilde/waggle/releases/tag/v2026.12.7
 [v2026.11.15]: https://github.com/DigiGilde/waggle/releases/tag/v2026.11.15
