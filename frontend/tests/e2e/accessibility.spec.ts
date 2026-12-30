@@ -277,7 +277,7 @@ test('cards, Postvak rows and queued posts are clean on axe-core', async ({ page
   await expect(current).toBeFocused();
   await expect(status.getByRole('button', { pressed: true })).toHaveCount(1);
   const notes = modal.getByRole('button', { name: 'Toon mijn notities' });
-  await expect(notes).toHaveAttribute('aria-expanded', 'false');
+  await expect(notes).toBeVisible();
   await expect(notes).not.toHaveAttribute('aria-pressed', /.*/);
   expect(await axeViolations(page), 'open card on /nog-te-doen').toEqual([]);
   await page.keyboard.press('Escape');

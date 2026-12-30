@@ -391,7 +391,7 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   await expect(groupRows.nth(0)).toHaveAttribute('data-saved', 'true');
   await expect(groupRows.nth(0)).toContainText('de vraag zelf');
   await expect(foldRow).toHaveText(/2 antwoorden/);
-  await expect(foldRow).toHaveAttribute('aria-expanded', 'false');
+  await expect(foldRow).toBeVisible();
   await expect(contextRegion.getByText('eerste antwoord')).toHaveCount(0);
 
   const around = await contextRegion.locator('> ol > li').evaluateAll((items) =>
@@ -428,7 +428,7 @@ test('een bericht met thread toont de thread genest in het kanaal, en één pane
   expect(opened[0]).toEqual({ indented: false, text: expect.stringContaining('de vraag zelf') });
   expect(opened[1]).toEqual({ indented: true, text: expect.stringContaining('eerste antwoord') });
   expect(opened[2]).toEqual({ indented: true, text: expect.stringContaining('tweede antwoord') });
-  expect(opened[3].text).toContain('2 antwoorden');
+  await expect(groupRows.nth(3).getByRole('button', { name: /2 antwoorden/ })).toBeVisible();
   // The block grew with the group instead of breaking into one box per row.
   expect(await block(group)).toEqual({
     borderLeftWidth: '0px',

@@ -354,13 +354,12 @@ function openScheduleFromShortcut(): void {
       </span>
     </div>
     <div :class="$style.footer">
-      <button
-        type="button"
-        :class="$style.newReplyBtn"
+      <nldd-button
+        size="sm"
+        appearance="neutral-transparent"
+        text="Zojuist verzonden, start een nieuw antwoord"
         @click="handleNewReply"
-      >
-        Zojuist verzonden, start een nieuw antwoord
-      </button>
+      />
     </div>
   </div>
 
@@ -526,8 +525,7 @@ function openScheduleFromShortcut(): void {
 }
 
 .attachBtn,
-.sendBtn,
-.newReplyBtn {
+.sendBtn {
   display: inline-flex;
   align-items: center;
   gap: var(--primitives-space-4);
@@ -539,8 +537,7 @@ function openScheduleFromShortcut(): void {
   color: var(--semantics-content-secondary-color);
 }
 
-.attachBtn:hover:not(:disabled),
-.newReplyBtn:hover {
+.attachBtn:hover:not(:disabled) {
   background: var(--semantics-buttons-neutral-tinted-background-color);
   color: var(--semantics-content-color);
 }
