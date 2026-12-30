@@ -430,6 +430,8 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   CHANGELOG are in English (see "Language conventions" above).
 - **The default branch is `beta`**, for as long as the product is in beta. There
   is no `main`: branch from `beta` and open every PR against it.
+- **Merging**: with a merge commit, or a squash when the PR's commits do not
+  matter on their own. Rebase is off: on GitHub it drops the signatures.
 - **PR titles**: plain descriptive names, no conventional-commits prefix
   (`feat:`, `fix:`, etc.). No semver automation, and the changelog is built from
   fragments, not from PR titles - a prefix adds nothing and misleads when one PR

@@ -108,7 +108,7 @@ releases them:
    finds the **release commit**: walking back along `beta` (first parent), the
    newest commit that still has that section on top and carries no fragments.
    That is the merged release PR, edits made in it included, whether it landed
-   by rebase or with a merge commit. The workflow tags that commit, pushes
+   as a squash or with a merge commit. The workflow tags that commit, pushes
    the tag and starts `release-and-deploy` on it. Otherwise the route is `none`.
 
    Because it looks for the release commit rather than at the pushed one, a
@@ -116,7 +116,7 @@ releases them:
    between is neither tagged nor blocks anything: its fragments wait for the
    next release. The decision fails only when no commit qualifies: the release
    PR itself carried fragments, or a fragment reached `beta` before a release
-   PR with a merge commit landed on top of it. Prepare the release again then.
+   PR landed on top of it. Prepare the release again then.
    An in-app note is never required; this is only about the changelog text
    matching what ships.
 
@@ -252,6 +252,8 @@ a release makes it production.
 #### One-off ZAD setup
 
 1. **GitHub** (repository Settings):
+   - Merge commits and squash on, rebase off: "Rebase and merge" drops the
+     commit signatures. The ruleset on `beta` allows the same two.
    - Environments `staging` (deployment branch `beta` only) and `productie`
      (deployment tags `v*` only), each with the secret `ZAD_API_KEY`. Without
      it the deploy step is a no-op.
@@ -259,8 +261,8 @@ a release makes it production.
      Optional: `ZAD_DEPLOYMENT_NAME` to override the production deployment
      name (default `productie`).
    - The images need no secret: the workflow pushes them to `ghcr.io` with its
-     own token (`packages: write`). A new package is private at first, so set
-     both to Public once.
+     own token (`packages: write`). They have to be public: the
+     deploy checks that and stops if they are not.
 2. **Components** `backend` and `frontend` exist in the ZAD project on the
    deployment from `ZAD_DEPLOYMENT_NAME` (default `productie`), matching what
    the workflow sends. Otherwise the upsert creates new components instead of
