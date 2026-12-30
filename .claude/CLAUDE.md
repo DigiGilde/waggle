@@ -484,7 +484,7 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   in the same PR**, run from the `release-scripts` job. Offline: a fake
   command on `PATH` stands in for the network
   (`test-scan-release-images.sh`), and stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
-  script that runs only from Renovate or a cron job breaks silently otherwise.
+  script that runs only from a cron job breaks silently otherwise.
 - A release is a PR from `release-prepare.sh`; the `release-tag` workflow (with
   `release-decide.sh`) tags it on merge, `release-tag.sh` by hand. The steps
   and their guards are in `docs/deployment.md`.

@@ -13,10 +13,6 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  # renovate: datasource=github-releases depName=astral-sh/uv
-  UV_VERSION: 0.14.0
-
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
@@ -33,11 +29,7 @@ jobs:
           restore-keys: pre-commit-${{ runner.os }}-
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Sync backend deps (ruff)
         working-directory: backend
@@ -66,31 +58,18 @@ jobs:
     # database. Each xdist worker owns its own schema (tests/conftest.py),
     # so the run is parallel even though there is a single Postgres instance.
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
-        env:
-          POSTGRES_USER: waggle
-          POSTGRES_PASSWORD: waggle
-          POSTGRES_DB: waggle
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U waggle"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Start Postgres
+        working-directory: .
+        run: docker compose -f compose.dev.yaml up -d --wait postgres
+
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Sync deps
         run: uv sync --locked
@@ -203,24 +182,15 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:17@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
-        env:
-          POSTGRES_USER: waggle
-          POSTGRES_PASSWORD: waggle
-          POSTGRES_DB: waggle
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U waggle"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
     defaults:
       run:
         working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Start Postgres
+        working-directory: .
+        run: docker compose -f compose.dev.yaml up -d --wait postgres
 
       - name: Cache Playwright browsers
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
@@ -230,11 +200,7 @@ jobs:
           restore-keys: playwright-${{ runner.os }}-
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Sync backend deps
         working-directory: backend
@@ -276,8 +242,8 @@ jobs:
   release-scripts:
     # Guards the release scripts (scripts/release/) and the CI helpers in
     # .github/scripts/, so a broken changelog-extractor or tag-validator is
-    # caught here, not on a tag push, and a broken Renovate or nightly-scan
-    # helper here, not in someone else's PR or a silent cron run. Also the
+    # caught here, not on a tag push, and a broken nightly-scan
+    # helper here, not in a silent cron run. Also the
     # changelog fragments a PR adds, so a misnamed one fails here.
     # Full history and tags: changelog-frozen.sh compares every released
     # section against the file as it stood at that tag.
@@ -289,11 +255,7 @@ jobs:
           fetch-tags: true
 
       - name: Install uv
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: ${{ env.UV_VERSION }}
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
+        uses: ./.github/actions/setup-uv
 
       - name: Check changelog fragments
         env:
@@ -310,6 +272,5 @@ jobs:
       - name: Run scan-release-images tests
         run: bash .github/scripts/test-scan-release-images.sh
 
-      # 3.15: the Python the nightly scan runs report_scan_failure.py with.
       - name: Run report_scan_failure tests
-        run: uv run --no-project --python 3.15 python -m unittest discover -s .github/scripts -p 'test_*.py' -v
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py' -v

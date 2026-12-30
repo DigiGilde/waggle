@@ -25,9 +25,8 @@ repos:
         exclude: ^frontend/public/redoc\.standalone\.js(\.LICENSE\.txt)?$
 
   # ruff runs from backend/pyproject.toml, not from a second pinned rev here:
-  # the hook version is invisible to Renovate (its pre-commit manager is opt-in
-  # and beta), so a mirror rev freezes while the declared floor moves on, and
-  # the frozen one is the gate. --force-exclude keeps extend-exclude honoured
+  # a mirror rev would move apart from the version in uv.lock, and then the hook
+  # and the project disagree. --force-exclude keeps extend-exclude honoured
   # now that pre-commit passes the filenames explicitly.
   - repo: local
     hooks:

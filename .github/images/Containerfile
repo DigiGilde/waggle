@@ -1,0 +1,5 @@
+# Images CI uses as tools. Never built: this file exists because Dependabot
+# reads FROM lines and no image reference inside a workflow.
+
+# The trivy binary, see .github/actions/setup-trivy.
+FROM ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36

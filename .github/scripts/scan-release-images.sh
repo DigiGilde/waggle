@@ -6,7 +6,7 @@
 # Needs GITHUB_API_URL, GITHUB_REPOSITORY and GHCR_NAMESPACE, and a trivy
 # whose vulnerability DB is already downloaded (--skip-db-update).
 #
-# Runs in the alpine trivy image: POSIX sh, busybox wget, no curl, bash or jq.
+# POSIX sh and wget, so it also runs in the alpine trivy image.
 # Fails closed: a release it cannot resolve, a tag that is not CalVer or an empty
 # namespace is an error, never a pass. Both images are scanned even when the first
 # one fails.

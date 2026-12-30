@@ -424,14 +424,13 @@ to `main`, tags), and the nightly and manual runs scan the newest release's
 images again (`image-scan`, pulled from `ghcr.io`), so an advisory published
 after a release turns the scan red. A new release clears it.
 
-Tool versions are pinned by image digest (`trivy`, `uv`), and `bandit` and
-`pre-commit` through the `ci` group in `uv.lock`. The workflows install `uv`
-with the SHA-pinned `astral-sh/setup-uv` action, at the version in
-`UV_VERSION`. Renovate (the Mend Renovate GitHub App) raises weekly PRs for
-version bumps and picks up `UV_VERSION` and `TRIVY_IMAGE` through
-`# renovate:` markers. It holds a new
-npm or PyPI release back for three days, except for a security fix. Lock file
-maintenance is exempt, so its transitive updates can be fresher than that.
+Tool versions are pinned: `trivy` by image digest in
+`.github/images/Containerfile`, `uv` in `containers/backend/Containerfile`,
+and `bandit` and `pre-commit` through the `ci` group in `uv.lock`. Dependabot
+(`.github/dependabot.yml`) raises weekly PRs for version bumps and daily ones
+for container images. It holds a new release back for three days, except for a
+security fix. Transitive Python dependencies move along with them. Transitive
+npm dependencies move for a security fix only.
 
 ## Parked attachments
 

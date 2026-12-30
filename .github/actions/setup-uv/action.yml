@@ -1,0 +1,15 @@
+name: Set up uv
+description: Install uv at the version containers/backend/Containerfile builds with, cached on backend/uv.lock.
+
+runs:
+  using: composite
+  steps:
+    - name: Read the uv version
+      id: version
+      shell: bash
+      run: echo "version=$(bash .github/scripts/uv-version.sh)" >> "$GITHUB_OUTPUT"
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: ${{ steps.version.outputs.version }}
+        enable-cache: true
+        cache-dependency-glob: backend/uv.lock

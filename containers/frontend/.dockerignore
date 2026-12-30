@@ -33,7 +33,6 @@ compose*.yaml
 .pre-commit-config.yaml
 .gitleaks.toml
 .editorconfig
-renovate.json
 
 # Secrets / local-only env
 .env

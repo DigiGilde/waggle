@@ -21,9 +21,6 @@ jobs:
     strategy:
       matrix:
         service: [backend, frontend]
-    env:
-      # renovate: datasource=docker depName=ghcr.io/aquasecurity/trivy
-      TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -91,14 +88,17 @@ jobs:
           fi
           echo "ok: waggle imports, devtools is absent"
 
+      - name: Install trivy
+        uses: ./.github/actions/setup-trivy
+
       - name: Scan image for vulnerabilities
         # Scans the locally-built image before any push (NeRDS 6.1). Always runs.
         run: |
           set -eu
           tar="${RUNNER_TEMP}/image.tar"
           buildah push "${SHA_TAG}" "docker-archive:${tar}:${SHA_TAG}"
-          docker run --rm -v "${tar}:/image.tar:ro" "${TRIVY_IMAGE}" image \
-            --input /image.tar \
+          trivy image \
+            --input "${tar}" \
             --severity HIGH,CRITICAL \
             --exit-code 1 \
             --ignore-unfixed
