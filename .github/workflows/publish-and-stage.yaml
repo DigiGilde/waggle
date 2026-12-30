@@ -1,6 +1,7 @@
 # On a push to beta that is not itself a release commit (release-decide.sh):
-# build + scan + push the dev images (:latest + :sha), then put the :sha image
-# on the ZAD staging deployment. A merged release PR is skipped: release-tag.yaml
+# build + scan + push the dev images (:latest + :sha) while the full CI suite
+# runs beside it, and only when both pass put the :sha image on the ZAD staging
+# deployment. A merged release PR is skipped: release-tag.yaml
 # tags it and release-and-deploy.yaml builds that commit, so building it here
 # too would push a second, differently versioned image under the same :sha.
 # Why one staging deployment on the sha tag, not one per PR: docs/deployment.md.
@@ -12,8 +13,9 @@ on:
   push:
     branches: [beta]
 
-# Queued, never cancelled: two quick merges must reach staging in order, the
-# newer one last.
+# A running one is never cancelled: two quick merges must reach staging in
+# order, the newer one last. Of several waiting, GitHub keeps only the newest,
+# which contains the others.
 concurrency:
   group: publish-and-stage
   cancel-in-progress: false
@@ -58,8 +60,13 @@ jobs:
     with:
       push: true
 
+  ci:
+    needs: decide
+    if: ${{ needs.decide.outputs.stage == 'true' }}
+    uses: ./.github/workflows/ci.yml
+
   deploy-staging:
-    needs: [decide, build]
+    needs: [decide, build, ci]
     if: ${{ needs.decide.outputs.stage == 'true' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
     runs-on: ubuntu-latest
     environment: staging
