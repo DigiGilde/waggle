@@ -428,6 +428,8 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 - **Language**: commit messages, branch names, PR titles/descriptions and the
   CHANGELOG are in English (see "Language conventions" above).
+- **The default branch is `beta`**, for as long as the product is in beta. There
+  is no `main`: branch from `beta` and open every PR against it.
 - **PR titles**: plain descriptive names, no conventional-commits prefix
   (`feat:`, `fix:`, etc.). No semver automation, and the changelog is built from
   fragments, not from PR titles - a prefix adds nothing and misleads when one PR
@@ -470,7 +472,7 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 - `CHANGELOG.md` uses version headers `## [vYYYY.M.D]`, newest first, with
   reference links at the bottom to the release pages, plus an `[unreleased]`
-  comparison from the newest version to `main`; the next release goes in above
+  comparison from the newest version to `beta`; the next release goes in above
   the newest one. Keep that format - the release scripts and workflow match on
   it exactly, and `changelog-check.sh` fails a stale comparison.
 - On a CalVer tag push, the `release` job in
@@ -771,7 +773,7 @@ WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle \
   what zone a caller meant. Use it for anything parsed from a request body or
   an import bundle, not bare `datetime`. `test_schema_datetime_fields.py` walks
   `waggle.schemas` and fails on a bare `datetime` annotation, so a new field
-  that forgets this does not reach main.
+  that forgets this does not reach beta.
 - **Frontend types come from the backend schema, not from a second
   hand-written copy.** `frontend/src/types/api.generated.ts` is generated from
   the OpenAPI document (`just gen-types`); `frontend/src/types/api.ts` is the
@@ -801,7 +803,7 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   (text/html/lcov/json-summary). Reports in `backend/htmlcov/` and
   `frontend/coverage/`.
 - CI: `.github/workflows/ci.yml` runs tsc+build+pytest on every PR and push
-  to `main`, one `backend-test` job on Postgres with `-n auto`
+  to `beta`, one `backend-test` job on Postgres with `-n auto`
 
 ## Gotchas (session learnings)
 

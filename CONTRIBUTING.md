@@ -73,7 +73,7 @@ The typecheck has to be `vue-tsc` (`npm run typecheck`). Plain `tsc` skips
 `.vue` templates and passes an invalid component prop without complaint.
 
 CI runs pre-commit, pytest (`-n auto`) and the frontend build on every PR and
-on pushes to `main`; see `.github/workflows/ci.yml`.
+on pushes to `beta`; see `.github/workflows/ci.yml`.
 
 ## Code conventions
 

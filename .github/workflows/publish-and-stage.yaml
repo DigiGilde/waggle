@@ -1,4 +1,4 @@
-# On a push to main that is not itself a release commit (release-decide.sh):
+# On a push to beta that is not itself a release commit (release-decide.sh):
 # build + scan + push the dev images (:latest + :sha), then put the :sha image
 # on the ZAD staging deployment. A merged release PR is skipped: release-tag.yaml
 # tags it and release-and-deploy.yaml builds that commit, so building it here
@@ -10,7 +10,7 @@ name: publish-and-stage
 
 on:
   push:
-    branches: [main]
+    branches: [beta]
 
 # Queued, never cancelled: two quick merges must reach staging in order, the
 # newer one last.

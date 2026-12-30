@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the git remote a release goes through: RELEASE_REMOTE, default origin.
 # Fails unless that remote points at the repository CHANGELOG.md links to, so a
-# checkout whose origin is a mirror does not fetch the wrong main or push a tag
+# checkout whose origin is a mirror does not fetch the wrong beta or push a tag
 # where nothing deploys. https, ssh:// and scp-style URLs all compare equal.
 # Run from the repository root.
 set -euo pipefail
