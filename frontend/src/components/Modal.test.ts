@@ -65,6 +65,11 @@ describe('Modal', () => {
     expect(w.emitted('close')).toHaveLength(1);
   });
 
+  it('has a small close button unless a consumer asks for md', () => {
+    expect(mountModal().get('nldd-icon-button').attributes('size')).toBe('sm');
+    expect(mountModal({ closeSize: 'md' }).get('nldd-icon-button').attributes('size')).toBe('md');
+  });
+
   it('closes the window when the close button is pressed', async () => {
     const w = mountModal();
     await w.vm.$nextTick();

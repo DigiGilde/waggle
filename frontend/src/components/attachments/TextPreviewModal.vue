@@ -100,6 +100,7 @@ function onViewChange(e: Event) {
 <template>
   <Modal
     size="lg"
+    close-size="md"
     :accessible-label="`Voorvertoning ${name}`"
     @close="onClose"
   >

@@ -390,6 +390,7 @@ watch(
       <nldd-icon-button
         v-if="sourceLink"
         appearance="neutral-transparent"
+        size="sm"
         icon="square-arrow-right-top"
         :accessible-label="sourceLink.label"
         :href="sourceLink.href"
