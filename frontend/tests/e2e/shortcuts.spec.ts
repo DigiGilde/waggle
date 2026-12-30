@@ -172,8 +172,10 @@ function doeNuCardIds(page: Page) {
  * PreferencesPanel shows "Opslaan..." in a role="status" region while pending.
  */
 function settingsSaved(page: Page) {
+  // Instellingen saves "last_seen_release" on its own, and that answer must not count.
   return page.waitForResponse(
-    (r) => r.url().includes('/api/settings') && r.request().method() === 'PUT' && r.ok(),
+    (r) => r.url().includes('/api/settings') && r.request().method() === 'PUT' && r.ok()
+      && (r.request().postData() ?? '').includes('shortcuts_enabled'),
   );
 }
 
@@ -299,6 +301,79 @@ test('turning off letter shortcuts kills them but leaves arrow-key nav intact', 
     await shortcutsCheckbox(page).click();
     await restored;
     await expect(shortcutsCheckbox(page)).toBeChecked();
+  }
+});
+
+test('letter shortcuts that are off stay off across a reload, before the settings are in', async ({
+  page,
+}) => {
+  await login(page);
+  await page.goto('/nog-te-doen');
+  // Off on the server and in this browser, as after an earlier visit to Instellingen.
+  expect((await page.request.put('/api/settings', { data: { shortcuts_enabled: false } })).ok()).toBe(true);
+  await page.evaluate(() => localStorage.setItem('waggle-shortcuts-enabled', '0'));
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.route('**/api/settings', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await page.goto('/nog-te-doen');
+    await expect(page.getByRole('heading', { level: 1, name: 'Nog te doen' })).toBeVisible();
+    // The stored value, not only the composer: a window that opens late would pass a count of 0.
+    expect(await page.evaluate(() => localStorage.getItem('waggle-shortcuts-enabled'))).toBe('0');
+    await page.keyboard.press('c');
+
+    const settingsGet = page.waitForResponse(
+      (r) => r.url().includes('/api/settings') && r.request().method() === 'GET' && r.ok(),
+    );
+    release();
+    await settingsGet;
+    await expect(page.locator('nldd-window')).toHaveCount(0);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.request.put('/api/settings', { data: { shortcuts_enabled: true } });
+  }
+});
+
+test('letter shortcuts wait for the settings in a browser that has no stored choice', async ({ page }) => {
+  await login(page);
+  await page.evaluate(() => localStorage.removeItem('waggle-shortcuts-enabled'));
+
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await page.route('**/api/settings', async (route) => {
+      if (route.request().method() === 'GET') await held;
+      await route.continue();
+    });
+    await page.goto('/nog-te-doen');
+    await expect(page.getByRole('heading', { level: 1, name: 'Nog te doen' })).toBeVisible();
+
+    await page.keyboard.press('c');
+    await expect(page.locator('nldd-window')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Menu', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Sneltoetsen' }).click();
+    const waiting = page.getByText('zodra je instellingen geladen zijn');
+    await expect(waiting).toBeVisible();
+
+    release();
+    await expect(waiting).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('nldd-window')).toHaveCount(0);
+    await page.keyboard.press('c');
+    await expect(page.locator('nldd-window')).toHaveCount(1);
+  } finally {
+    release();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });
 

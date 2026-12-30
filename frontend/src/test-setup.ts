@@ -12,6 +12,9 @@ if (happyWindow.happyDOM) {
   happyWindow.happyDOM.settings.disableIframePageLoading = true;
 }
 
+// Stands in for the answered settings: with nothing stored the letter shortcuts are off.
+localStorage.setItem('waggle-shortcuts-enabled', '1');
+
 const NLDD_TAGS = [
   'nldd-button', 'nldd-button-group', 'nldd-split-button', 'nldd-icon-button', 'nldd-text-field', 'nldd-password-field',
   'nldd-number-field', 'nldd-date-field', 'nldd-date-picker', 'nldd-time-field', 'nldd-time-picker',

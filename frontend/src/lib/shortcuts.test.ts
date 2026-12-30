@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { nextTick } from 'vue';
 import type { Router } from 'vue-router';
 
 import {
@@ -255,7 +254,19 @@ describe('shortcutsEnabled persistence', () => {
     vi.resetModules();
   });
 
-  it('defaults to enabled for a first-time user with nothing stored', async () => {
+  it('stays off with nothing stored until the settings answer', async () => {
+    const { shortcutsEnabled, shortcutsUnknown, setShortcutsEnabled } = await import('./shortcuts');
+    expect(shortcutsEnabled.value).toBe(false);
+    expect(shortcutsUnknown.value).toBe(true);
+    expect(localStorage.getItem(KEY)).toBeNull();
+
+    setShortcutsEnabled(true);
+    expect(shortcutsEnabled.value).toBe(true);
+    expect(shortcutsUnknown.value).toBe(false);
+  });
+
+  it('starts from a stored "on" without waiting for the settings', async () => {
+    localStorage.setItem(KEY, '1');
     const { shortcutsEnabled } = await import('./shortcuts');
     expect(shortcutsEnabled.value).toBe(true);
   });
@@ -277,7 +288,6 @@ describe('shortcutsEnabled persistence', () => {
   it('persists a change so the next reload starts from it', async () => {
     const { setShortcutsEnabled } = await import('./shortcuts');
     setShortcutsEnabled(false);
-    await nextTick(); // the persisting watcher flushes on the next tick, not synchronously
     expect(localStorage.getItem(KEY)).toBe('0');
   });
 
@@ -288,7 +298,6 @@ describe('shortcutsEnabled persistence', () => {
 
     setShortcutsEnabled(true); // what App.vue's settings watcher does on resolve
     expect(shortcutsEnabled.value).toBe(true);
-    await nextTick();
     expect(localStorage.getItem(KEY)).toBe('1');
   });
 });

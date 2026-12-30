@@ -26,6 +26,8 @@ export async function login(page: Page, opts: { onboarding?: boolean } = {}): Pr
     }
   }
   await page.goto('/nog-te-doen');
+  // Letter shortcuts are off in a new browser until the settings answer.
+  await page.waitForFunction(() => localStorage.getItem('waggle-shortcuts-enabled') !== null);
 }
 
 /**

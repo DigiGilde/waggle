@@ -3,8 +3,11 @@
   listing the app-global shortcuts and the message-editor shortcuts.
 -->
 <script setup lang="ts">
+import { computed } from 'vue';
+
 import {
-  isGroupDead, isRowDead, keyGroupLabel, keyGroupsFor, shortcutsEnabled, SHORTCUTS, type ShortcutDef, type ShortcutGroup,
+  isGroupDead, isRowDead, keyGroupLabel, keyGroupsFor, shortcutsEnabled, shortcutsUnknown, SHORTCUTS,
+  type ShortcutDef, type ShortcutGroup,
 } from '../lib/shortcuts';
 import { useShortcutHelp } from '../stores/shortcutHelp';
 import Modal from './Modal.vue';
@@ -31,15 +34,17 @@ function rowsFor(group: ShortcutGroup): ShortcutDef[] {
   return SHORTCUTS.filter((s) => s.group === group);
 }
 
+const switchedOff = computed(() => !shortcutsEnabled.value && !shortcutsUnknown.value);
+
 // Row-level: dims the label too, only when NO way of pressing it still works.
 function rowDead(s: ShortcutDef): boolean {
-  return !shortcutsEnabled.value && isRowDead(s);
+  return switchedOff.value && isRowDead(s);
 }
 
 // Group-level: a single key group (e.g. the 'k' half of '↓'/'k' alias) can be
 // dead while its row stays alive through another group.
 function groupDead(group: string[]): boolean {
-  return !shortcutsEnabled.value && isGroupDead(group);
+  return switchedOff.value && isGroupDead(group);
 }
 </script>
 
@@ -52,7 +57,14 @@ function groupDead(group: string[]): boolean {
     @close="close"
   >
     <nldd-banner
-      v-if="!shortcutsEnabled"
+      v-if="shortcutsUnknown"
+      variant="accent"
+      size="sm"
+      text="Sneltoetsen met lettertoetsen werken zodra je instellingen geladen zijn."
+      :class="$style.notice"
+    />
+    <nldd-banner
+      v-else-if="switchedOff"
       variant="accent"
       size="sm"
       text="Sneltoetsen met lettertoetsen staan uit. Zet ze aan bij Instellingen > Voorkeuren."
