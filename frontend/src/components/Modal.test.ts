@@ -72,6 +72,14 @@ describe('Modal', () => {
     expect(w.emitted('close')).toHaveLength(1);
   });
 
+  it('keeps a cancelled file picker in the slotted content away from the window', () => {
+    const w = mountModal();
+    let reached = 0;
+    w.get('nldd-window').element.addEventListener('cancel', () => reached++);
+    w.get('.content').element.dispatchEvent(new Event('cancel', { bubbles: true }));
+    expect(reached).toBe(0);
+  });
+
   it('ignores a close event bubbling out of the slotted content', async () => {
     const w = mountModal();
     await w.vm.$nextTick();
