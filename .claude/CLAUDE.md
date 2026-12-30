@@ -474,16 +474,16 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   the newest one. Keep that format - the release scripts and workflow match on
   it exactly, and `changelog-check.sh` fails a stale comparison.
 - On a CalVer tag push, the `release` job in
-  `.forgejo/workflows/release-and-deploy.yaml` automatically creates a Forgejo
+  `.github/workflows/release-and-deploy.yaml` automatically creates a GitHub
   release with the notes from the matching `## [<tag>]` section; the step **fails
   if that section is missing or empty** (and thereby blocks the deploy). The
   release scripts live in `scripts/release/` (CI-only helpers stay in
-  `.forgejo/scripts/`) and are tested in CI via the `release-scripts` job. Token = `forgejo.token` (the documented Forgejo
-  context), no manual token.
-- **A new script under `scripts/` or `.forgejo/scripts/` comes with its tests
-  in the same PR**, run from the `release-scripts` job. Offline: a fake `curl`
-  on `PATH` stands in for the network (`test-refresh-release-sha.sh`), and
-  stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
+  `.github/scripts/`) and are tested in CI via the `release-scripts` job. Token =
+  `github.token`, no manual token.
+- **A new script under `scripts/` or `.github/scripts/` comes with its tests
+  in the same PR**, run from the `release-scripts` job. Offline: a fake
+  command on `PATH` stands in for the network
+  (`test-scan-release-images.sh`), and stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
   script that runs only from Renovate or a cron job breaks silently otherwise.
 - A release is a PR from `release-prepare.sh`; the `release-tag` workflow (with
   `release-decide.sh`) tags it on merge, `release-tag.sh` by hand. The steps
@@ -800,8 +800,8 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - `just coverage` for backend (term/html/xml) + frontend
   (text/html/lcov/json-summary). Reports in `backend/htmlcov/` and
   `frontend/coverage/`.
-- CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every PR and push
-  to `main`, one `backend-test` job on Postgres with `-n 2`
+- CI: `.github/workflows/ci.yml` runs tsc+build+pytest on every PR and push
+  to `main`, one `backend-test` job on Postgres with `-n auto`
 
 ## Gotchas (session learnings)
 
@@ -905,8 +905,6 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - **Frontend bundle cache**: after `npm run build` the browser caches the old
   `index.html` with the old bundle hashes. Hard-refresh (Ctrl/Cmd+Shift+R) or
   DevTools -> Network -> "Disable cache" to actually see the new build.
-- **Forgejo runner label**: use `runs-on: ubuntu-latest` (which matches the
-  runner), not `docker` - the job would sit on `waiting` forever.
 - **Testing login locally**: start the preview with
   `WAGGLE_DEV_SYNTHETIC_AUTH=1` and use the dev-login button, or run the dev
   Keycloak from `compose.dev.yaml` and log in as `sam@example.com` /
@@ -920,7 +918,7 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 ## Open items
 
-The [Forgejo issues](https://code.overheid.nl/robbertbos/waggle/issues) are the
+The [GitHub issues](https://github.com/DigiGilde/waggle/issues) are the
 list. Do not restate it here: a second copy goes stale and nobody notices.
 
 ## Not in scope for v1

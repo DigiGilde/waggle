@@ -150,8 +150,8 @@ The Operations Manager UI pulls images from any OCI registry as long as it is
 publicly reachable; there is no Logius-own-registry requirement.
 
 Waggle publishes to
-`code.overheid.nl/robbert.bos/waggle/waggle-{backend,frontend}` through the
-Logius Forgejo. That works provided the package is public - otherwise the
+`ghcr.io/digigilde/waggle-{backend,frontend}`. That works provided the
+package is public - otherwise the
 Operations Manager UI needs an `imagePullSecret`. Verifying that visibility is a
 line on the go-live checklist in `deployment.md`.
 

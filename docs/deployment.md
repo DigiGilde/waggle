@@ -13,13 +13,12 @@ still open with the Digi Gilde team, are in
 
 - Both images published in a registry ZAD can reach. Production pulls the
   **version-tag image** (see "Release and versioning" below) from `ghcr.io`:
-  - `ghcr.io/robbertbos/waggle-backend:2026.5.12`
-  - `ghcr.io/robbertbos/waggle-frontend:2026.5.12`
+  - `ghcr.io/digigilde/waggle-backend:<version>`
+  - `ghcr.io/digigilde/waggle-frontend:<version>`
 
-  The same images are still pushed to `code.overheid.nl`, but that registry
-  hands anonymous callers a token with an empty scope, so ZAD cannot pull from
-  it. `ghcr.io` does issue an anonymous pull token for a public package, which
-  is the whole reason production points there.
+  ZAD pulls without credentials, so both packages have to be public. Releases
+  up to `v2026.12.22` are at `ghcr.io/robbertbos`, and those images have to
+  stay public while production runs one of them.
 - Postgres service and Keycloak realm configured through the Operations Manager
   UI (self-service; ZAD offers both as platform services within the
   deployment).
@@ -42,7 +41,7 @@ shipped by the frontend container: without a frontend component (a backend
 running on its own, without `WAGGLE_STATIC_DIR`) the page stays blank. There is
 no Swagger UI.
 
-### CI workflows (`.forgejo/workflows/`)
+### CI workflows (`.github/workflows/`)
 
 The container build lives in a reusable workflow `_container-build.yaml`
 (`workflow_call`, input `push`), called by three consumers, each with a single
@@ -94,9 +93,8 @@ releases them:
    banner), deletes all fragments, commits the lot as "Release <tag>" on
    branch `release/<tag>`, and lists the additions that have no in-app note.
    It then pushes the branch and opens the release PR with
-   [`tea`](https://gitea.com/gitea/tea), which needs a login for
-   code.overheid.nl (`tea login add`); without `tea` it refuses before it
-   writes anything.
+   [`gh`](https://cli.github.com), which needs a login for github.com
+   (`gh auth login`); without `gh` it refuses before it writes anything.
    `just changelog-draft` shows the same text beforehand without writing
    anything.
 
@@ -110,8 +108,8 @@ releases them:
    finds the **release commit**: walking back along `main` (first parent), the
    newest commit that still has that section on top and carries no fragments.
    That is the merged release PR, edits made in it included, whether it landed
-   by rebase or with a merge commit. The workflow tags that commit and pushes
-   the tag with the deploy key. Otherwise the route is `none`.
+   by rebase or with a merge commit. The workflow tags that commit, pushes
+   the tag and starts `release-and-deploy` on it. Otherwise the route is `none`.
 
    Because it looks for the release commit rather than at the pushed one, a
    tagging that failed is repaired by the next push, and a PR merged in
@@ -128,16 +126,18 @@ releases them:
 The tag runs `release-and-deploy.yaml`. First `guard` decides whether the tag
 is a release at all: CalVer format, the newest tag, its commit on `main`, a
 non-empty `## [<tag>]` section, no fragments left. Only then do `build`
-(`:VERSION` + `:sha`), `release` (the Forgejo release from that section) and
+(`:VERSION` + `:sha`), `release` (the GitHub release from that section) and
 `ci` run, so a tag that fails pushes no image and creates no release. `deploy`
 to `productie` follows once all three pass, checking again that no newer tag
 landed in the meantime. The release is final from the
 tag on: `changelog-frozen.sh` fails CI on any later edit to a tagged section.
 
-**By hand, as a fallback**: when the `release-tag` workflow cannot push (the
-secret is missing, the run failed), `just release-tag` on `main` matching
+**By hand, as a fallback**: when the `release-tag` workflow could not push
+the tag, `just release-tag` on `main` matching
 `origin/main` does the same with your own push: the same decision, the same
-release commit, an annotated tag (signed when `tag.gpgSign` is set).
+release commit, an annotated tag (signed when `tag.gpgSign` is set). When the tag is there but
+`release-and-deploy` did not start, start it with
+`gh workflow run release-and-deploy.yaml --ref <tag>`.
 
 CI checks every PR with `scripts/release/changelog-check.sh`: a fragment with
 an unknown name or kind fails, and so does an entry or heading written
@@ -155,13 +155,12 @@ PR.
 
 #### What it needs
 
-- A **deploy key with write access** on the repository, its private half in the
-  secret `RELEASE_PUSH_KEY`. The automatic token cannot do this: a tag it
-  pushes starts no workflow. A deploy-key push counts as the repository
-  owner's, so the tag triggers `release-and-deploy`. The key only pushes tags,
-  so branch protection on `main` needs no exception for it.
-- The host key of `code.overheid.nl` in `.forgejo/known_hosts`. The push
-  refuses any other key; if the server's key ever changes, update that file.
+- No secret. `release-tag` pushes the tag with the workflow's own token
+  (`contents: write`). A tag pushed that way starts no workflow, so it then
+  starts `release-and-deploy` through `workflow_dispatch` (`actions: write`),
+  which is exempt from that rule.
+- A ruleset that restricts who may create `v*` tags has to let GitHub Actions
+  through.
 
 ### Multiple builds in one day
 
@@ -177,11 +176,11 @@ As long as no `vYYYY.M.D` tag exists, a main build produces
 `0.0.0.dev0+g<sha>` (hatch-vcs has no tag to count from). That is expected;
 after the first tag it becomes tidy. The `:<sha>` tag always works.
 
-### Release notes and the Forgejo release
+### Release notes and the GitHub release
 
-Pushing a CalVer tag automatically creates a Forgejo release (the `release`
-job, after `guard` and alongside `build`; `deploy` has both as `needs`). The
-notes come from the changelog section whose header is exactly `## [<tag>]`
+Pushing a CalVer tag automatically creates a GitHub release with
+`gh release create` (the `release` job, after `guard` and alongside `build`).
+The notes come from the changelog section whose header is exactly `## [<tag>]`
 (for example `## [v2026.5.12]`). `guard` **fails if that section is missing or
 empty**, so no empty releases come into being, and nothing is built or
 deployed for such a tag either.
@@ -191,19 +190,17 @@ deployed for such a tag either.
   through `scripts/release/test-release-scripts.sh` (job `release-scripts`).
 - **Re-running a failed release**: *re-run* the `release-and-deploy` run for
   that tag (there is no separate manual release workflow any more).
-- Token: the automatic run token (`forgejo.token`) with
-  `permissions: contents: write`. If that does not get release-write on an
-  instance, create an application token (`write:repository`) and set it as a
-  repo secret.
+- Token: the automatic run token (`github.token`) with
+  `permissions: contents: write`.
 
 ### ZAD auto-deploy (the `deploy` job)
 
 Deploying to **production** happens only on a CalVer tag. A PR runs
 `test-build` and does not deploy; a push to `main` deploys to the staging
 deployment (see below). You test locally with `just preview`. The `deploy`
-job has `needs: [build, release]`, so it only starts after a successful build
-and Forgejo release. It then runs a guard (forward-only + tag-on-main) and puts
-backend + frontend on the `productie` deployment in one atomic
+job has `needs: [build, release, ci]`, so it only starts after a successful
+build, GitHub release and CI run. It then repeats the forward-only check and
+puts backend + frontend on the `productie` deployment in one atomic
 `zad-actions/deploy@v4` call, gated on the `ZAD_API_KEY` secret (a no-op where
 ZAD is not configured).
 
@@ -250,14 +247,16 @@ a release makes it production.
 
 #### One-off ZAD setup
 
-1. **Forgejo Actions** (Settings -> Actions): secret `ZAD_API_KEY` + variable
-   `ZAD_PROJECT_ID`. Without these the deploy step is a no-op. Optional: the
-   variable `ZAD_DEPLOYMENT_NAME` to override the deployment name (default
-   `productie`).
-   Also needed for the images ZAD pulls: variable `GHCR_NAMESPACE` (the GitHub
-   owner, e.g. `robbertbos`) and secret `GHCR_WRITE_PACKAGE_TOKEN` (a GitHub
-   token with `write:packages`). Leave either unset and the build stays
-   Forgejo-only, which production can no longer pull from.
+1. **GitHub** (repository Settings):
+   - Environments `staging` (deployment branch `main` only) and `productie`
+     (deployment tags `v*` only), each with the secret `ZAD_API_KEY`. Without
+     it the deploy step is a no-op.
+   - Actions variables `ZAD_PROJECT_ID` and `ZAD_STAGING_DEPLOYMENT_NAME`.
+     Optional: `ZAD_DEPLOYMENT_NAME` to override the production deployment
+     name (default `productie`).
+   - The images need no secret: the workflow pushes them to `ghcr.io` with its
+     own token (`packages: write`). A new package is private at first, so set
+     both to Public once.
 2. **Components** `backend` and `frontend` exist in the ZAD project on the
    deployment from `ZAD_DEPLOYMENT_NAME` (default `productie`), matching what
    the workflow sends. Otherwise the upsert creates new components instead of
@@ -270,10 +269,9 @@ a release makes it production.
    is a passwordless auth bypass; the backend refuses to boot on
    `production`+synthetic auth, but `development` would switch that very guard
    off. The dev login (`just preview`) is purely local.
-4. **Image cleanup**: a Forgejo package cleanup rule (owner Settings ->
-   Packages) on `waggle-backend`/`waggle-frontend`, for example "delete versions
-   older than 30 days, keep `latest` and `v*`". That catches the per-commit
-   `:sha` images without any workflow code.
+4. **Image cleanup**: every push to `main` adds a `:sha` image and no
+   workflow removes old ones. Delete them by hand on the package page, and keep
+   `latest`, the versions and whatever a deployment runs.
 
 ## Migrations that change a column type
 
@@ -453,8 +451,7 @@ reconstruction from this document. ZAD is itself an open-source orchestrator
 on Kubernetes and can be run elsewhere.
 
 What lives outside the repository is the per-environment wiring: the project
-and deployment identifiers, the API key and the registry namespace are Forgejo
-variables and secrets.
+and deployment identifiers and the API key are GitHub variables and secrets.
 
 The platform makes database and file backups, and they can also be triggered
 by hand. Those exports load into any Postgres 17 of the same schema and any
@@ -647,8 +644,7 @@ audit event.
 
 ### Order of work
 
-1. **Image publishing** to `ghcr.io` (and the code.overheid.nl Forgejo registry
-   as the archive copy): works through CI
+1. **Image publishing** to `ghcr.io`: works through CI
 2. **Operations Manager UI** at ZAD: services + env vars. The image paths come
    from the workflow, not from the UI - `zad-actions/deploy` sets them on every
    deploy through its `components` input.

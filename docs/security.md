@@ -403,7 +403,7 @@ route, fallback for local dev). See `SECURITY.md` for the disclosure policy.
 
 ## Security scanning in CI
 
-`.forgejo/workflows/security-scan.yaml` runs on push to `main`, on PRs to
+`.github/workflows/security-scan.yaml` runs on push to `main`, on PRs to
 `main`, nightly at 04:00 UTC and on manual dispatch:
 
 - `pip-audit`: Python SCA through OSV
@@ -425,10 +425,11 @@ images again (`image-scan`, pulled from `ghcr.io`), so an advisory published
 after a release turns the scan red. A new release clears it.
 
 Tool versions are pinned by image digest (`trivy`, `uv`), and `bandit` and
-`pre-commit` through the `ci` group in `uv.lock`. `ci.yml` installs the `uv`
-binary from Astral's mirror first and GitHub second, and verifies it against a
-pinned sha256. Renovate raises weekly PRs for version bumps and picks up
-`UV_VERSION` and `TRIVY_IMAGE` through `# renovate:` markers. It holds a new
+`pre-commit` through the `ci` group in `uv.lock`. The workflows install `uv`
+with the SHA-pinned `astral-sh/setup-uv` action, at the version in
+`UV_VERSION`. Renovate (the Mend Renovate GitHub App) raises weekly PRs for
+version bumps and picks up `UV_VERSION` and `TRIVY_IMAGE` through
+`# renovate:` markers. It holds a new
 npm or PyPI release back for three days, except for a security fix. Lock file
 maintenance is exempt, so its transitive updates can be fresher than that.
 
@@ -726,7 +727,7 @@ leaves the container is ZAD's, and is not described here.
 - `docs/wdr/` - decision records, including the NL GOV OAuth deviation
 - `SECURITY.md` - CVD policy
 - `CONTRIBUTING.md` - secure coding conventions
-- `.forgejo/workflows/security-scan.yaml` - CI scans
+- `.github/workflows/security-scan.yaml` - CI scans
 - `backend/waggle/crypto.py` - all crypto primitives
 - `backend/waggle/integrations/oidc.py` - OIDC validation
 - `containers/frontend/default.conf` - frontend CSP + headers
