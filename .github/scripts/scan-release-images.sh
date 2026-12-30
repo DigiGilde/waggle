@@ -3,7 +3,7 @@
 # _container-build.yaml applies when they are built, so a CVE published after
 # the release is still caught.
 #
-# Needs FORGEJO_SERVER_URL, FORGEJO_REPOSITORY and GHCR_NAMESPACE, and a trivy
+# Needs GITHUB_API_URL, GITHUB_REPOSITORY and GHCR_NAMESPACE, and a trivy
 # whose vulnerability DB is already downloaded (--skip-db-update).
 #
 # Runs in the alpine trivy image: POSIX sh, busybox wget, no curl, bash or jq.
@@ -17,11 +17,11 @@ die() {
   exit 1
 }
 
-[ -n "${FORGEJO_SERVER_URL:-}" ] || die "FORGEJO_SERVER_URL is empty or unset"
-[ -n "${FORGEJO_REPOSITORY:-}" ] || die "FORGEJO_REPOSITORY is empty or unset"
+[ -n "${GITHUB_API_URL:-}" ] || die "GITHUB_API_URL is empty or unset"
+[ -n "${GITHUB_REPOSITORY:-}" ] || die "GITHUB_REPOSITORY is empty or unset"
 [ -n "${GHCR_NAMESPACE:-}" ] || die "GHCR_NAMESPACE is empty or unset, there is no image to scan"
 
-api="${FORGEJO_SERVER_URL}/api/v1/repos/${FORGEJO_REPOSITORY}/releases/latest"
+api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/releases/latest"
 release="$(wget -qO- -T 30 "$api")" || die "cannot fetch the latest release from ${api}"
 
 tag="$(printf '%s\n' "$release" |

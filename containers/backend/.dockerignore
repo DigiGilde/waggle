@@ -30,7 +30,6 @@ compose*.yaml
 *.png
 
 # CI + tooling configs the runtime doesn't need
-.forgejo/
 .github/
 .gitlab/
 .claude/

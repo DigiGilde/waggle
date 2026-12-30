@@ -18,6 +18,9 @@ concurrency:
   group: publish-and-stage
   cancel-in-progress: false
 
+permissions:
+  contents: read
+
 jobs:
   decide:
     runs-on: ubuntu-latest
@@ -31,8 +34,6 @@ jobs:
           persist-credentials: false
       - name: Decide
         id: decide
-        env:
-          FORGEJO_SHA: ${{ forgejo.sha }}
         run: |
           set -euo pipefail
           # A decision that fails is no clean release, so this push stages.
@@ -40,30 +41,31 @@ jobs:
             decision="none -"
           fi
           read -r route _ commit <<<"$decision"
-          if [ "$route" = tag ] && [ "$commit" = "$FORGEJO_SHA" ]; then
+          if [ "$route" = tag ] && [ "$commit" = "$GITHUB_SHA" ]; then
             echo "This push is the release commit; its tag builds it."
-            echo "stage=false" >> "$FORGEJO_OUTPUT"
+            echo "stage=false" >> "$GITHUB_OUTPUT"
           else
-            echo "stage=true" >> "$FORGEJO_OUTPUT"
+            echo "stage=true" >> "$GITHUB_OUTPUT"
           fi
 
   build:
     needs: decide
     if: ${{ needs.decide.outputs.stage == 'true' }}
-    uses: ./.forgejo/workflows/_container-build.yaml
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_container-build.yaml
     with:
       push: true
-    secrets: inherit
 
   deploy-staging:
     needs: [decide, build]
-    # Job-level gate takes vars only; the secrets context is not available here,
-    # so ZAD_API_KEY stays a step condition.
-    if: ${{ needs.decide.outputs.stage == 'true' && vars.GHCR_NAMESPACE != '' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
+    if: ${{ needs.decide.outputs.stage == 'true' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
     runs-on: ubuntu-latest
+    environment: staging
     env:
-      GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
-      FORGEJO_SHA: ${{ forgejo.sha }}
+      # A step's `if:` cannot read the secrets context.
+      HAS_ZAD_KEY: ${{ secrets.ZAD_API_KEY != '' }}
       # renovate: datasource=github-releases depName=astral-sh/uv
       UV_VERSION: 0.14.0
     steps:
@@ -73,26 +75,22 @@ jobs:
       - name: Image registry
         id: img
         run: |
-          set -eu
-          echo "ghcr=ghcr.io/$(printf '%s' "${GHCR_NAMESPACE}" | tr '[:upper:]' '[:lower:]')" >> "$FORGEJO_OUTPUT"
+          echo "ghcr=ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
       - name: Images must be anonymously pullable
         env:
           GHCR_REGISTRY: ${{ steps.img.outputs.ghcr }}
         run: |
-          bash .forgejo/scripts/assert-public-image.sh \
-            "${GHCR_REGISTRY}/waggle-backend:${FORGEJO_SHA}" \
-            "${GHCR_REGISTRY}/waggle-frontend:${FORGEJO_SHA}"
-      - name: Install jq (required by zad-actions/deploy, not preinstalled here)
-        if: ${{ secrets.ZAD_API_KEY != '' }}
-        run: command -v jq >/dev/null || (apt-get update && apt-get install -y jq)
+          bash .github/scripts/assert-public-image.sh \
+            "${GHCR_REGISTRY}/waggle-backend:${GITHUB_SHA}" \
+            "${GHCR_REGISTRY}/waggle-frontend:${GITHUB_SHA}"
       # zad-actions runs setup-uv without a version. An exact one skips its
       # anonymous GitHub API lookup, which hits the shared runner IP's rate limit.
       - name: Pin uv for zad-actions
-        if: ${{ secrets.ZAD_API_KEY != '' }}
+        if: ${{ env.HAS_ZAD_KEY == 'true' }}
         run: printf 'required-version = "==%s"\n' "$UV_VERSION" > uv.toml
       - name: Deploy to ZAD (staging)
-        if: ${{ secrets.ZAD_API_KEY != '' }}
-        uses: https://github.com/RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
+        if: ${{ env.HAS_ZAD_KEY == 'true' }}
+        uses: RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ vars.ZAD_PROJECT_ID }}
@@ -101,6 +99,6 @@ jobs:
           health-endpoint: /api/health
           components: |
             [
-              {"name": "backend", "image": "${{ steps.img.outputs.ghcr }}/waggle-backend:${{ forgejo.sha }}"},
-              {"name": "frontend", "image": "${{ steps.img.outputs.ghcr }}/waggle-frontend:${{ forgejo.sha }}"}
+              {"name": "backend", "image": "${{ steps.img.outputs.ghcr }}/waggle-backend:${{ github.sha }}"},
+              {"name": "frontend", "image": "${{ steps.img.outputs.ghcr }}/waggle-frontend:${{ github.sha }}"}
             ]

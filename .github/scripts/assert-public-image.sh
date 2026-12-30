@@ -43,6 +43,6 @@ for ref in "$@"; do
 done
 
 if (( fail )); then
-  echo "Set the package to Public under github.com/users/<owner>/packages, then re-run." >&2
+  echo "Set the package to Public in its settings (repository page, Packages), then re-run." >&2
 fi
 exit $fail

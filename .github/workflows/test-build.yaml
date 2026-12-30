@@ -6,9 +6,11 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   build:
-    uses: ./.forgejo/workflows/_container-build.yaml
+    uses: ./.github/workflows/_container-build.yaml
     with:
       push: false   # explicit: PR builds + scans, never pushes
-    secrets: inherit

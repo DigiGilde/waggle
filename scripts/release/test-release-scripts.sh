@@ -83,29 +83,29 @@ else
   echo "ok   - v2026.5.12 section has no reference-link lines"
 fi
 
-I=.forgejo/scripts/container-images-notes.sh
-export FORGEJO_SERVER_URL=https://code.overheid.nl
-export FORGEJO_REPOSITORY=robbertbos/waggle
+I=.github/scripts/container-images-notes.sh
+export GITHUB_REPOSITORY=DigiGilde/waggle
 
 check "images accepts v2026.6.16"            pass bash "$I" v2026.6.16
 check "images fails on empty tag"            fail bash "$I"
-check "images fails without server-url env"  fail env -u FORGEJO_SERVER_URL bash "$I" v2026.6.16
+check "images fails without repository env"  fail env -u GITHUB_REPOSITORY bash "$I" v2026.6.16
 
 # Content: the ref-as-link form `[`<ref>`](<package-url>)`, per service - the
-# backticked image ref (strips the leading v) linking to the encoded package URL.
+# backticked image ref (strips the leading v, lowercases the owner) linking to the
+# package page.
 img="$(bash "$I" v2026.6.16)"
 for svc in backend frontend; do
-  if command grep -qF "[\`code.overheid.nl/robbertbos/waggle/waggle-${svc}:2026.6.16\`](https://code.overheid.nl/robbertbos/-/packages/container/waggle%2Fwaggle-${svc}/2026.6.16)" <<<"$img"; then
+  if command grep -qF "[\`ghcr.io/digigilde/waggle-${svc}:2026.6.16\`](https://github.com/DigiGilde/waggle/pkgs/container/waggle-${svc})" <<<"$img"; then
     echo "ok   - images block has ref-as-link for ${svc}"
   else
     echo "FAIL - images block missing ref-as-link for ${svc}"; fail=1
   fi
 done
 
-P=.forgejo/scripts/assert-public-image.sh
+P=.github/scripts/assert-public-image.sh
 
 check "public-image fails on no args"       fail bash "$P"
-check "public-image rejects a non-ghcr ref" fail bash "$P" code.overheid.nl/o/r/waggle-backend:1.0
+check "public-image rejects a non-ghcr ref" fail bash "$P" docker.io/o/waggle-backend:1.0
 check "public-image rejects a ref w/o tag"  fail bash "$P" ghcr.io/owner/waggle-backend
 
 # The pull check against a fake curl standing in for ghcr.io: an anonymous
@@ -322,7 +322,7 @@ RR="$ROOT/scripts/release/release-remote.sh"
 tmp="$(mktemp -d)"
 (
   cd "$tmp" && git init -q
-  printf '%s\n' '[v2000.1.1]: https://code.overheid.nl/robbertbos/waggle/releases/tag/v2000.1.1' > CHANGELOG.md
+  printf '%s\n' '[v2000.1.1]: https://github.com/DigiGilde/waggle/releases/tag/v2000.1.1' > CHANGELOG.md
 )
 remote_is() {
   local desc="$1" url="$2" want="$3"
@@ -330,12 +330,12 @@ remote_is() {
   git -C "$tmp" remote add origin "$url"
   check "release-remote: $desc" "$want" bash -c "cd '$tmp' && bash '$RR'"
 }
-remote_is "https with .git" https://code.overheid.nl/robbertbos/waggle.git pass
-remote_is "ssh with a port" ssh://git@code.overheid.nl:2222/robbertbos/waggle.git pass
-remote_is "scp style" git@code.overheid.nl:robbertbos/waggle.git pass
-remote_is "another case" https://Code.Overheid.nl/RobbertBos/Waggle pass
+remote_is "https with .git" https://github.com/DigiGilde/waggle.git pass
+remote_is "ssh with a port" ssh://git@github.com:22/DigiGilde/waggle.git pass
+remote_is "scp style" git@github.com:DigiGilde/waggle.git pass
+remote_is "another case" https://GitHub.com/digigilde/Waggle pass
 remote_is "a GitHub mirror is refused" https://github.com/robbertbos/waggle.git fail
-remote_is "another repository on the same host is refused" https://code.overheid.nl/robbertbos/other.git fail
+remote_is "another repository on the same host is refused" https://github.com/DigiGilde/other.git fail
 rm -rf "$tmp"
 
 # next-calver-tag.sh: RELEASE_DATE pins today.
@@ -534,16 +534,16 @@ make_checkout() {
 RP="$ROOT/scripts/release/release-prepare.sh"
 RT="$ROOT/scripts/release/release-tag.sh"
 
-# A fake tea stands in for Forgejo: it logs its arguments, one per line, and
-# fails when TEA_FAILS is set.
+# A fake gh stands in for GitHub: it logs its arguments, one per line, and
+# fails when GH_FAILS is set.
 fake="$(mktemp -d)"
-cat > "$fake/tea" <<'EOF'
+cat > "$fake/gh" <<'EOF'
 #!/usr/bin/env bash
-printf '%s\n' "$@" > "$TEA_LOG"
-[[ -z "${TEA_FAILS:-}" ]]
+printf '%s\n' "$@" > "$GH_LOG"
+[[ -z "${GH_FAILS:-}" ]]
 EOF
-chmod +x "$fake/tea"
-export TEA_LOG="$fake/args" PATH="$fake:$PATH"
+chmod +x "$fake/gh"
+export GH_LOG="$fake/args" PATH="$fake:$PATH"
 
 base="$(mktemp -d)"
 make_checkout "$base"
@@ -580,24 +580,24 @@ else
   echo "FAIL - prepare did not name reply-drafts as an addition without a note:"; echo "$out"; fail=1
 fi
 check "prepare says in the PR that there are no in-app notes" \
-  pass command grep -q '^Changelog section for v2000.2.2, built' "$TEA_LOG"
+  pass command grep -q '^Changelog section for v2000.2.2, built' "$GH_LOG"
 check "prepare puts the Note when rolling out in the PR" \
-  pass command grep -q 'Note when rolling out: do the work it describes before merging' "$TEA_LOG"
+  pass command grep -q 'Note when rolling out: do the work it describes before merging' "$GH_LOG"
 rm -rf "$base"
 
 base="$(mktemp -d)"
 make_checkout "$base"
-# Every directory with a tea in it goes, the fake one and a real one alike.
-no_tea="$(tr ':' '\n' <<<"$PATH" | while IFS= read -r d; do [[ -x "$d/tea" ]] || printf '%s:' "$d"; done)"
-check "prepare refuses without tea" \
-  fail env PATH="${no_tea%:}" bash -c "cd '$base/work' && RELEASE_DATE=2000.2.2 bash '$RP'"
-check "prepare refuses without tea before it creates the branch" \
+# Every directory with a gh in it goes, the fake one and a real one alike.
+no_gh="$(tr ':' '\n' <<<"$PATH" | while IFS= read -r d; do [[ -x "$d/gh" ]] || printf '%s:' "$d"; done)"
+check "prepare refuses without gh" \
+  fail env PATH="${no_gh%:}" bash -c "cd '$base/work' && RELEASE_DATE=2000.2.2 bash '$RP'"
+check "prepare refuses without gh before it creates the branch" \
   fail git -C "$base/work" rev-parse -q --verify refs/heads/release/v2000.2.2
-out="$(cd "$base/work" && TEA_FAILS=1 RELEASE_DATE=2000.2.2 bash "$RP" 2>&1)"
-check "prepare fails when tea cannot open the PR" pass test $? -ne 0
-check "prepare has pushed the branch before tea fails" \
+out="$(cd "$base/work" && GH_FAILS=1 RELEASE_DATE=2000.2.2 bash "$RP" 2>&1)"
+check "prepare fails when gh cannot open the PR" pass test $? -ne 0
+check "prepare has pushed the branch before gh fails" \
   pass git -C "$base/origin.git" rev-parse -q --verify refs/heads/release/v2000.2.2
-check "prepare says to open the PR by hand when tea fails" \
+check "prepare says to open the PR by hand when gh fails" \
   pass command grep -q 'open it by hand' <<<"$out"
 rm -rf "$base"
 
@@ -617,21 +617,21 @@ check "prepare refuses when release/<tag> is left from an earlier attempt" \
 
 # A checkout whose origin is a mirror must not fetch the wrong main or push a
 # tag where nothing deploys.
-(cd "$w" && git remote rename origin forgejo && git remote add origin https://github.test/someone/mirror)
+(cd "$w" && git remote rename origin upstream && git remote add origin https://github.test/someone/mirror)
 check "prepare refuses an origin that is not the repository CHANGELOG.md links to" \
   fail bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
 check "release-remote names the remote given in RELEASE_REMOTE" \
-  pass test "$(cd "$w" && RELEASE_REMOTE=forgejo bash "$ROOT/scripts/release/release-remote.sh")" = forgejo
-(cd "$w" && git remote remove origin && git remote rename forgejo origin)
+  pass test "$(cd "$w" && RELEASE_REMOTE=upstream bash "$ROOT/scripts/release/release-remote.sh")" = upstream
+(cd "$w" && git remote remove origin && git remote rename upstream origin)
 
 check "prepare succeeds" pass bash -c "cd '$w' && RELEASE_DATE=2000.2.2 bash '$RP'"
 check "prepare pushes release/v2000.2.2 to origin" \
   pass test "$(git -C "$base/origin.git" rev-parse -q --verify refs/heads/release/v2000.2.2)" = "$(git -C "$w" rev-parse HEAD)"
-want=$'pr\ncreate\n--remote\norigin\n--base\nmain\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--description\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows.'
-if [[ "$(cat "$TEA_LOG" 2>/dev/null)" == "$want" ]]; then
+want=$'pr\ncreate\n--base\nmain\n--head\nrelease/v2000.2.2\n--title\nRelease v2000.2.2\n--body\nChangelog section and in-app note for v2000.2.2, built from the fragments in `changelog.d/`. Merging this releases: the release-tag workflow tags it and production follows.'
+if [[ "$(cat "$GH_LOG" 2>/dev/null)" == "$want" ]]; then
   echo "ok   - prepare opens the release PR from release/v2000.2.2 into main"
 else
-  echo "FAIL - prepare called tea unexpectedly:"; diff <(printf '%s\n' "$want") "$TEA_LOG"; fail=1
+  echo "FAIL - prepare called gh unexpectedly:"; diff <(printf '%s\n' "$want") "$GH_LOG"; fail=1
 fi
 check "prepare works on branch release/v2000.2.2" \
   pass test "$(cd "$w" && git rev-parse --abbrev-ref HEAD)" = release/v2000.2.2

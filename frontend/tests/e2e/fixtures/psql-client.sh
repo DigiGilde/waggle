@@ -3,7 +3,7 @@
 # per-worker database. Sourced, not run: it sets PSQL as an array.
 #
 # Defaults match the dev compose stack (compose.dev.yaml); CI overrides them via
-# env (see the "Install + start Postgres" step in .forgejo/workflows/ci.yml).
+# env (see the `postgres` service in .github/workflows/ci.yml).
 
 : "${PGHOST:=localhost}"
 : "${PGPORT:=5432}"

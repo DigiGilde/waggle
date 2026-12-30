@@ -7,7 +7,7 @@
 # - the in-app notes (changelog.d/*.note.md) are joined into
 #   frontend/src/content/releases/<version>.md;
 # - all fragments are deleted.
-# It pushes the branch and opens the release PR with tea. Its merge is the
+# It pushes the branch and opens the release PR with gh. Its merge is the
 # release: release-tag.yaml tags it (release-tag.sh does the same by hand).
 #
 # $1 is the tag; without it next-calver-tag.sh picks today's. Run from the
@@ -30,7 +30,7 @@ remote="$(bash "$scripts/release-remote.sh")"
 git fetch --quiet "$remote" main --tags
 [[ "$(git rev-parse HEAD)" == "$(git rev-parse "$remote/main")" ]] \
   || die "main here is not $remote/main; pull first"
-command -v tea >/dev/null || die "tea is not installed; it opens the release PR (brew install tea)"
+command -v gh >/dev/null || die "gh is not installed; it opens the release PR (brew install gh)"
 
 tag="${1:-$(bash "$scripts/next-calver-tag.sh")}"
 bash "$scripts/validate-calver-tag.sh" "$tag"
@@ -108,7 +108,7 @@ if command grep -q '\.rollout\.md$' <<<"$changes"; then
 fi
 git push --quiet -u "$remote" "release/$tag" \
   || die "pushing release/$tag to $remote failed; push it and open the PR by hand"
-tea pr create --remote "$remote" --base main --head "release/$tag" \
-  --title "Release $tag" --description "$body" \
+gh pr create --base main --head "release/$tag" \
+  --title "Release $tag" --body "$body" \
   || die "release/$tag is pushed, but opening the PR failed; open it by hand (base main)"
 echo "Merging the PR releases: the release-tag workflow tags it and production follows."

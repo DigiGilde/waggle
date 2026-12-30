@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Offline tests for scan-release-images.sh. Exit 0 if all pass, 1 otherwise.
-# Fake wget (the Forgejo API), curl and trivy sit on PATH; the script runs under
+# Fake wget (the GitHub API), curl and trivy sit on PATH; the script runs under
 # sh, the way the trivy image runs it. SCRIPT_UNDER_TEST and TEST_SH aim the run
 # at another script or shell (dash, busybox).
 set -uo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
-script="${SCRIPT_UNDER_TEST:-.forgejo/scripts/scan-release-images.sh}"
+script="${SCRIPT_UNDER_TEST:-.github/scripts/scan-release-images.sh}"
 script="$(cd "$(dirname "$script")" && pwd)/$(basename "$script")"
 shell="$(command -v "${TEST_SH:-sh}")"
 echo "running $script under $shell"
@@ -61,8 +61,8 @@ base_env=(
   HOME="$work"
   FAKE_LOG_DIR="$work"
   FAKE_API_BODY="$release_json"
-  FORGEJO_SERVER_URL=https://forgejo.example
-  FORGEJO_REPOSITORY=acme/waggle
+  GITHUB_API_URL=https://api.github.example
+  GITHUB_REPOSITORY=acme/waggle
   GHCR_NAMESPACE=acme
 )
 
@@ -138,7 +138,7 @@ check "scans nothing else" scan_count 2
 check "prints the backend ref it scanned" says 'ghcr.io/acme/waggle-backend:2026.11.1'
 check "prints the frontend ref it scanned" says 'ghcr.io/acme/waggle-frontend:2026.11.1'
 check "asks the latest-release endpoint of this repository" \
-  wget_asked_for https://forgejo.example/api/v1/repos/acme/waggle/releases/latest
+  wget_asked_for https://api.github.example/repos/acme/waggle/releases/latest
 check "never reaches for curl" curl_never_ran
 check "uses the build gate with the remote source and the pre-downloaded DB" \
   every_call_has image "--image-src remote" --skip-db-update --no-progress \
@@ -228,28 +228,28 @@ check "no namespace at all: exits non-zero" exits_nonzero
 check "no namespace at all: says so" says 'GHCR_NAMESPACE'
 check "no namespace at all: trivy never runs" trivy_never_ran
 
-echo "# Forgejo context"
-scan_without FORGEJO_SERVER_URL
-check "no server URL: exits non-zero" exits_nonzero
-check "no server URL: says so" says 'FORGEJO_SERVER_URL'
-check "no server URL: asks nobody" wget_never_ran
-check "no server URL: trivy never runs" trivy_never_ran
+echo "# GitHub context"
+scan_without GITHUB_API_URL
+check "no API URL: exits non-zero" exits_nonzero
+check "no API URL: says so" says 'GITHUB_API_URL'
+check "no API URL: asks nobody" wget_never_ran
+check "no API URL: trivy never runs" trivy_never_ran
 
-scan_without FORGEJO_REPOSITORY
+scan_without GITHUB_REPOSITORY
 check "no repository: exits non-zero" exits_nonzero
-check "no repository: says so" says 'FORGEJO_REPOSITORY'
+check "no repository: says so" says 'GITHUB_REPOSITORY'
 check "no repository: asks nobody" wget_never_ran
 check "no repository: trivy never runs" trivy_never_ran
 
-scan FORGEJO_SERVER_URL=
-check "empty server URL: exits non-zero" exits_nonzero
-check "empty server URL: says so" says 'FORGEJO_SERVER_URL'
-check "empty server URL: asks nobody" wget_never_ran
-check "empty server URL: trivy never runs" trivy_never_ran
+scan GITHUB_API_URL=
+check "empty API URL: exits non-zero" exits_nonzero
+check "empty API URL: says so" says 'GITHUB_API_URL'
+check "empty API URL: asks nobody" wget_never_ran
+check "empty API URL: trivy never runs" trivy_never_ran
 
-scan FORGEJO_REPOSITORY=
+scan GITHUB_REPOSITORY=
 check "empty repository: exits non-zero" exits_nonzero
-check "empty repository: says so" says 'FORGEJO_REPOSITORY'
+check "empty repository: says so" says 'GITHUB_REPOSITORY'
 check "empty repository: asks nobody" wget_never_ran
 check "empty repository: trivy never runs" trivy_never_ran
 

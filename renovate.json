@@ -84,17 +84,10 @@
       "groupSlug": "ci"
     },
     {
-      "description": "SHA-pin GitHub Actions (supply-chain hardening). Renovate raises PRs that update both the SHA and the version-comment. The Forgejo runner allows `@<sha>` refs for actions/* mirror (verified with actions/checkout@v4 -> SHA migration). Scoped to `action`: `setup-node`'s `node-version` has no digest, and a pinned dep whose new digest resolves to null is dropped without a warning.",
+      "description": "SHA-pin GitHub Actions (supply-chain hardening). Renovate raises PRs that update both the SHA and the version-comment. Scoped to `action`: `setup-node`'s `node-version` has no digest, and a pinned dep whose new digest resolves to null is dropped without a warning.",
       "matchManagers": ["github-actions"],
       "matchDepTypes": ["action"],
       "pinDigests": true
-    },
-    {
-      "description": "Forgejo's runner emulates GHES, where actions/upload-artifact v4+ uses an unsupported transport. Stay on v3; the github-actions pinDigests rule still keeps the v3 SHA current.",
-      "matchManagers": ["github-actions"],
-      "matchPackageNames": ["actions/upload-artifact"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
     },
     {
       "description": "Digest-pin every container image (Containerfile FROM + COPY --from, compose services). Scoped to the container managers: the pyenv manager (backend/.python-version) also uses datasource docker, but a .python-version file cannot carry a digest - a pinDigest update on it kills the branch with 'update failure'.",
@@ -102,16 +95,6 @@
       "matchDatasources": ["docker"],
       "pinDigests": true,
       "rangeStrategy": "bump"
-    },
-    {
-      "description": "uv release tags drive the download URL only; the trust anchor is a hardcoded sha256 in the workflow. The customManager bumps the version but not the sha, so a postUpgradeTask refreshes the companion *_SHA256 pin into the same PR - CI fails closed otherwise.",
-      "matchDatasources": ["github-releases"],
-      "matchPackageNames": ["astral-sh/uv"],
-      "postUpgradeTasks": {
-        "commands": ["bash .forgejo/scripts/refresh-release-sha.sh {{{depName}}} {{{newVersion}}}"],
-        "fileFilters": [".forgejo/workflows/ci.yml"],
-        "executionMode": "update"
-      }
     },
     {
       "description": "Bundle the runtime/base container images (Containerfile FROM + compose.dev.yaml) into a 'container images' lane. Tag-version bumps only; digests keep their own 'at any time' PR (the digest rule at the top) so a rebuilt base image stays separately visible within a day. Renovate splits majors off into their own '(major)' PR anyway (separateMajorMinor).",
@@ -141,9 +124,9 @@
   ],
   "customManagers": [
     {
-      "description": "Bump the `*_VERSION:` env-vars (uv) that form a release download URL in Forgejo Actions YAML. The version is only the URL path; the workflow verifies the artifact against a hardcoded sha256, which a maintainer must refresh on bump (the install step fails closed otherwise).",
+      "description": "Bump the `*_VERSION:` env-vars (uv) in the workflows, which setup-uv installs.",
       "customType": "regex",
-      "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
+      "managerFilePatterns": ["/\\.github/workflows/.*\\.ya?ml$/"],
       "matchStrings": [
         "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s]+)\\s+[A-Z_]*VERSION:\\s*(?<currentValue>[^\\s]+)"
       ]
@@ -151,7 +134,7 @@
     {
       "description": "Bump the digest-pinned `*_IMAGE:` env-vars (trivy image extracted via buildah in _container-build). Captures tag + @sha256 digest so Renovate keeps both current via the docker datasource.",
       "customType": "regex",
-      "managerFilePatterns": ["/\\.forgejo/workflows/.*\\.ya?ml$/"],
+      "managerFilePatterns": ["/\\.github/workflows/.*\\.ya?ml$/"],
       "datasourceTemplate": "docker",
       "matchStrings": [
         "# renovate: datasource=docker depName=(?<depName>\\S+)\\s+[A-Z_]*IMAGE:\\s*\\S+?:(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[0-9a-f]+)"

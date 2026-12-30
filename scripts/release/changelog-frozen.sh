@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guard against CHANGELOG.md drifting from a release already tagged. The
-# Forgejo release is generated from a tag's section at tag time; an edit to
+# GitHub release is generated from a tag's section at tag time; an edit to
 # that section afterwards leaves the published notes and the file disagreeing
 # with no warning anywhere (found when cutting v2026.8.11: two commits landed
 # under an already-tagged heading instead of Unreleased).

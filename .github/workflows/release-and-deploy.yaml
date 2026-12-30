@@ -3,14 +3,14 @@
 #             CHANGELOG section, no fragments left. Everything else needs it,
 #             so a tag that fails pushes no image and creates no release.
 #   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed to
-#             the Forgejo registry and to ghcr.io.
-#   release - Forgejo release from the changelog section.
+#             ghcr.io.
+#   release - GitHub release from the changelog section.
 #   ci      - reuses ci.yml (full suite incl. e2e) to gate the deploy.
 #   deploy  - needs [build, release, ci], so a failed build, release OR ci blocks
 #             it; then the forward-only check again (a newer tag may have landed
 #             during CI) + zad-actions deploy to production, gated on the
-#             ZAD_API_KEY secret (no-op where ZAD isn't configured).
-#             ZAD pulls from ghcr.io; the Forgejo registry is the archive copy.
+#             ZAD_API_KEY secret of the environment `productie`, which admits
+#             v* tags only (no-op where ZAD isn't configured).
 # Production deploys happen ONLY here (on a tag); main deploys to staging.
 
 name: release-and-deploy
@@ -18,18 +18,29 @@ name: release-and-deploy
 on:
   push:
     tags: ['v[0-9][0-9][0-9][0-9].*']   # CalVer only
+  # release-tag.yaml starts it this way, on the tag it pushed.
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   guard:
     runs-on: ubuntu-latest
     env:
-      TAG_NAME: ${{ forgejo.ref_name }}
+      TAG_NAME: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
+      - name: Started on a tag, not a branch
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "$GITHUB_REF is not a tag; start this with --ref <tag>." >&2
+            exit 1
+          fi
       - name: Validate CalVer tag
         run: bash scripts/release/validate-calver-tag.sh "$TAG_NAME"
       - name: Block downgrade (newest CalVer tag only)
@@ -58,15 +69,16 @@ jobs:
 
   build:
     needs: guard
-    uses: ./.forgejo/workflows/_container-build.yaml
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_container-build.yaml
     with:
       push: true
-    secrets: inherit
 
   ci:
     needs: guard
-    uses: ./.forgejo/workflows/ci.yml
-    secrets: inherit
+    uses: ./.github/workflows/ci.yml
 
   release:
     needs: guard
@@ -74,7 +86,7 @@ jobs:
     permissions:
       contents: write
     env:
-      TAG_NAME: ${{ forgejo.ref_name }}
+      TAG_NAME: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,33 +95,27 @@ jobs:
       - name: Extract changelog section
         run: bash scripts/release/changelog-section.sh "$TAG_NAME" > release-notes.md
       - name: Append container image links
-        env:
-          FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
-          FORGEJO_REPOSITORY: ${{ forgejo.repository }}
         run: |
           printf '\n' >> release-notes.md
-          bash .forgejo/scripts/container-images-notes.sh "$TAG_NAME" >> release-notes.md
+          bash .github/scripts/container-images-notes.sh "$TAG_NAME" >> release-notes.md
       - name: Create or update the release
-        uses: https://code.forgejo.org/actions/forgejo-release@98265452477dafb3f0f27ba9c462c90b18cb44fd # v2.13.4
-        with:
-          direction: upload
-          skip-assets: 'true'
-          override: 'true'
-          url: ${{ forgejo.server_url }}
-          repo: ${{ forgejo.repository }}
-          tag: ${{ forgejo.ref_name }}
-          title: ${{ forgejo.ref_name }}
-          release-notes-file: release-notes.md
-          token: ${{ forgejo.token }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --title "$TAG_NAME" --notes-file release-notes.md
+          else
+            gh release create "$TAG_NAME" --verify-tag --title "$TAG_NAME" --notes-file release-notes.md
+          fi
 
   deploy:
     needs: [build, release, ci]
     runs-on: ubuntu-latest
+    environment: productie
     env:
-      FORGEJO_SERVER_URL: ${{ forgejo.server_url }}
-      FORGEJO_REPOSITORY: ${{ forgejo.repository }}
-      FORGEJO_REF_NAME: ${{ forgejo.ref_name }}
-      GHCR_NAMESPACE: ${{ vars.GHCR_NAMESPACE }}
+      # A step's `if:` cannot read the secrets context.
+      HAS_ZAD_KEY: ${{ secrets.ZAD_API_KEY != '' }}
       # renovate: datasource=github-releases depName=astral-sh/uv
       UV_VERSION: 0.14.0
     steps:
@@ -121,37 +127,30 @@ jobs:
       # Again here, not only in guard: a newer tag may have landed while this
       # one was in CI.
       - name: Block downgrade (newest CalVer tag only)
-        run: bash scripts/release/assert-newest-calver-tag.sh "$FORGEJO_REF_NAME"
+        run: bash scripts/release/assert-newest-calver-tag.sh "$GITHUB_REF_NAME"
       - name: Image registry and version
         id: img
         run: |
           set -eu
-          echo "registry=${FORGEJO_SERVER_URL#*://}/${FORGEJO_REPOSITORY}" >> "$FORGEJO_OUTPUT"
-          echo "version=${FORGEJO_REF_NAME#v}" >> "$FORGEJO_OUTPUT"
-          if [ -n "${GHCR_NAMESPACE:-}" ]; then
-            echo "ghcr=ghcr.io/$(printf '%s' "${GHCR_NAMESPACE}" | tr '[:upper:]' '[:lower:]')" >> "$FORGEJO_OUTPUT"
-          fi
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          echo "ghcr=ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Images must be anonymously pullable
-        if: ${{ vars.GHCR_NAMESPACE != '' }}
         env:
           GHCR_REGISTRY: ${{ steps.img.outputs.ghcr }}
           VERSION: ${{ steps.img.outputs.version }}
         run: |
-          bash .forgejo/scripts/assert-public-image.sh \
+          bash .github/scripts/assert-public-image.sh \
             "${GHCR_REGISTRY}/waggle-backend:${VERSION}" \
             "${GHCR_REGISTRY}/waggle-frontend:${VERSION}"
-      - name: Install jq (required by zad-actions/deploy, not preinstalled here)
-        if: ${{ secrets.ZAD_API_KEY != '' }}
-        run: command -v jq >/dev/null || (apt-get update && apt-get install -y jq)
       # zad-actions runs setup-uv without a version. An exact one skips its
       # anonymous GitHub API lookup, which hits the shared runner IP's rate limit.
       - name: Pin uv for zad-actions
-        if: ${{ secrets.ZAD_API_KEY != '' }}
+        if: ${{ env.HAS_ZAD_KEY == 'true' }}
         run: printf 'required-version = "==%s"\n' "$UV_VERSION" > uv.toml
       - name: Deploy to ZAD (production)
-        if: ${{ secrets.ZAD_API_KEY != '' && vars.GHCR_NAMESPACE != '' }}
-        uses: https://github.com/RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
+        if: ${{ env.HAS_ZAD_KEY == 'true' }}
+        uses: RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
         with:
           api-key: ${{ secrets.ZAD_API_KEY }}
           project-id: ${{ vars.ZAD_PROJECT_ID }}

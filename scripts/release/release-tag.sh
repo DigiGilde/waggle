@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tag the release commit that release-decide.sh finds and push the tag. The tag
-# starts release-and-deploy.yaml, which creates the Forgejo release from that
+# starts release-and-deploy.yaml, which creates the GitHub release from that
 # section and deploys production.
 #
 # The fallback for the workflow release-tag.yaml, which does this on every push
