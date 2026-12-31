@@ -418,5 +418,6 @@ async def delete_account(
 
     clear_session_cookie(response, settings)
     response.headers["Cache-Control"] = "no-store"
+    response.headers["Clear-Site-Data"] = '"cache", "storage"'
 
     return {"account_deleted": True, "logout_url": logout_url}

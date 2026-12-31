@@ -33,6 +33,8 @@ export type DraftOwner =
   | { reply: PostvakReplyDraftTarget; draftId: string | null };
 
 interface SaveCallbacks {
+  /** The save has left the queue: from here on it is a request under way. */
+  onStart: () => void;
   onSuccess: (data: Draft) => void;
   onError: (err: Error) => void;
 }
@@ -44,8 +46,14 @@ function useDraftEndpoint(owner: DraftOwner) {
     return {
       query: useDraft(owner.cardId),
       isPending: save.isPending,
-      save: (content: string, fileRefs: string[], cb: SaveCallbacks) =>
-        save.mutate({ cardId: owner.cardId, content, fileRefs }, cb),
+      save: (content: string, fileRefs: string[], cb: SaveCallbacks) => {
+        cb.onStart();
+        save.mutate({ cardId: owner.cardId, content, fileRefs }, cb);
+      },
+      saveOnLeave: (content: string, fileRefs: string[], cb: SaveCallbacks) => {
+        cb.onStart();
+        save.mutate({ cardId: owner.cardId, content, fileRefs, keepalive: true }, cb);
+      },
       remove: () => del.mutate(owner.cardId),
     };
   }
@@ -75,17 +83,21 @@ function useReplyDraftEndpoint(target: PostvakReplyDraftTarget, draftId: string 
   );
   let queue: Promise<unknown> = Promise.resolve();
 
-  async function write(content: string, fileRefs: string[]): Promise<Draft> {
+  async function write(
+    content: string,
+    fileRefs: string[],
+    keepalive = false,
+  ): Promise<Draft> {
     if (id) {
       try {
-        return await update.mutateAsync({ id, target, content, fileRefs });
+        return await update.mutateAsync({ id, target, content, fileRefs, keepalive });
       } catch (err) {
         // Thrown away elsewhere (Concepten) while still being typed here: what is
         // typed now becomes a new concept rather than being lost.
         if (!(err instanceof ApiError && err.status === 404)) throw err;
       }
     }
-    const created = await create.mutateAsync({ target, content, fileRefs });
+    const created = await create.mutateAsync({ target, content, fileRefs, keepalive });
     id = created.id;
     return created;
   }
@@ -94,7 +106,20 @@ function useReplyDraftEndpoint(target: PostvakReplyDraftTarget, draftId: string 
     query,
     isPending: computed(() => create.isPending.value || update.isPending.value),
     save: (content: string, fileRefs: string[], cb: SaveCallbacks) => {
-      queue = queue.then(() => write(content, fileRefs)).then(cb.onSuccess, cb.onError);
+      queue = queue
+        .then(() => {
+          cb.onStart();
+          return write(content, fileRefs);
+        })
+        .then(cb.onSuccess, cb.onError);
+    },
+    // Past the queue: a page that is going away never sees an earlier save
+    // answer. Behind a first create that leaves a second concept, the newest
+    // of the two complete.
+    saveOnLeave: (content: string, fileRefs: string[], cb: SaveCallbacks) => {
+      cb.onStart();
+      const saved = write(content, fileRefs, true).then(cb.onSuccess, cb.onError);
+      queue = Promise.all([queue, saved]);
     },
     remove: () => {
       queue = queue
@@ -137,11 +162,16 @@ export function useServerDraftSync(
   let lastSavedRefs = '';
   let pending: { content: string; refsKey: string; refs: string[] } | null = null;
 
-  function persistPending(): void {
+  function persistPending(leaving = false): void {
+    debounceRef = null;
     if (pending === null) return;
-    const { content, refsKey, refs } = pending;
-    pending = null;
-    endpoint.save(content, [...refs], {
+    const mine = pending;
+    const { content, refsKey, refs } = mine;
+    const save = leaving ? endpoint.saveOnLeave : endpoint.save;
+    save(content, [...refs], {
+      onStart: () => {
+        if (pending === mine) pending = null;
+      },
       onSuccess: (data) => {
         lastSaved = content;
         lastSavedRefs = refsKey;
@@ -161,10 +191,12 @@ export function useServerDraftSync(
     // A PUT with an incomplete file_refs list deletes the omitted files from disk
     // (upsert_draft reconciles), so always send the FULL current list, and save when
     // either the text or the attachments changed.
-    if (text.value === lastSaved && refsKey === lastSavedRefs) return;
     if (debounceRef !== null) window.clearTimeout(debounceRef);
+    debounceRef = null;
+    pending = null;
+    if (text.value === lastSaved && refsKey === lastSavedRefs) return;
     pending = { content: text.value, refsKey, refs };
-    debounceRef = window.setTimeout(persistPending, DEBOUNCE_MS);
+    debounceRef = window.setTimeout(() => persistPending(), DEBOUNCE_MS);
   }
 
   // On first successful load, if the server has content AND the editor is
@@ -208,7 +240,16 @@ export function useServerDraftSync(
   // Debounced save on every text OR attachment change (after initial load).
   watch([text, fileRefs], scheduleSave);
 
+  // A reload or a closed tab unmounts nothing. Also covers a save that is past
+  // its debounce but still queued behind another.
+  function saveBeforeLeaving(): void {
+    if (debounceRef !== null) window.clearTimeout(debounceRef);
+    persistPending(true);
+  }
+  window.addEventListener('pagehide', saveBeforeLeaving);
+
   onUnmounted(() => {
+    window.removeEventListener('pagehide', saveBeforeLeaving);
     // Flush a still-pending save so a modal close inside the 500ms debounce window
     // does not drop an edit - notably an attachment removal, which would otherwise
     // leave the draft row pointing at bytes already deleted from disk.

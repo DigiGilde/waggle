@@ -3,13 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, ref, type Ref } from 'vue';
 
 import type { Draft, OutgoingFile } from '../types/api';
-import { useDraft, useSaveDraft } from '../api/outgoingPosts';
+import {
+  useCreatePostvakReplyDraft,
+  useDraft,
+  usePostvakReplyDraft,
+  useSaveDraft,
+  useUpdatePostvakReplyDraft,
+} from '../api/outgoingPosts';
 import { useServerDraftSync } from './useServerDraftSync';
 
 vi.mock('../api/outgoingPosts', () => ({
   useDraft: vi.fn(),
   useSaveDraft: vi.fn(),
   useDeleteDraft: vi.fn(() => ({ mutate: vi.fn() })),
+  usePostvakReplyDraft: vi.fn(),
+  useCreatePostvakReplyDraft: vi.fn(),
+  useUpdatePostvakReplyDraft: vi.fn(),
+  useDeletePostvakReplyDraft: vi.fn(() => ({ mutateAsync: vi.fn() })),
 }));
 
 function makeDraft(over: Partial<Draft> = {}): Draft {
@@ -164,5 +174,149 @@ describe('useServerDraftSync', () => {
     // The unmount flush must not resurrect it either.
     wrapper.unmount();
     expect(mutate).not.toHaveBeenCalled();
+  });
+});
+
+describe('useServerDraftSync when the page goes away', () => {
+  const target = {
+    accountId: 'a-1',
+    channelId: 'ch-1',
+    rootId: 'root-1',
+    channelType: null,
+    channelDisplayName: null,
+    teamDisplayName: null,
+  };
+  const create = vi.fn();
+  const update = vi.fn();
+
+  function mountReply(stored: Draft | null) {
+    vi.mocked(usePostvakReplyDraft).mockReturnValue({
+      isLoading: ref(false),
+      data: ref(stored),
+    } as never);
+    vi.mocked(useCreatePostvakReplyDraft).mockReturnValue({
+      mutateAsync: create,
+      isPending: ref(false),
+    } as never);
+    vi.mocked(useUpdatePostvakReplyDraft).mockReturnValue({
+      mutateAsync: update,
+      isPending: ref(false),
+    } as never);
+    const text = ref('');
+    let sync!: ReturnType<typeof useServerDraftSync>;
+    const wrapper = mount(
+      defineComponent({
+        setup() {
+          sync = useServerDraftSync({ reply: target, draftId: null }, text, (c) => {
+            text.value = c;
+          });
+          return () => null;
+        },
+      }),
+    );
+    return { text, wrapper, sync };
+  }
+
+  async function type(text: Ref<string>, value: string): Promise<void> {
+    text.value = value;
+    await flushPromises();
+  }
+
+  function leavePage(): void {
+    window.dispatchEvent(new Event('pagehide'));
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    create.mockResolvedValue(makeDraft({ id: 'd-1' }));
+    update.mockResolvedValue(makeDraft({ id: 'd-1' }));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  });
+
+  it('saves a new reply still inside the debounce, once, in a request that outlives the page', async () => {
+    const { text, wrapper } = mountReply(null);
+    await type(text, 'laatste woorden');
+
+    leavePage();
+    await flushPromises();
+    vi.advanceTimersByTime(600);
+    await flushPromises();
+    wrapper.unmount();
+    await flushPromises();
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0]).toMatchObject({ content: 'laatste woorden', keepalive: true });
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('writes to the concept that is already stored', async () => {
+    const { text, wrapper } = mountReply(makeDraft({ id: 'd-1', content: 'eerste' }));
+    await type(text, 'eerste en tweede');
+
+    leavePage();
+    await flushPromises();
+
+    expect(create).not.toHaveBeenCalled();
+    expect(update.mock.calls.map(([a]) => a)).toMatchObject([
+      { id: 'd-1', content: 'eerste en tweede', keepalive: true },
+    ]);
+    wrapper.unmount();
+  });
+
+  it('does not wait for an earlier save that is still under way', async () => {
+    create.mockReturnValueOnce(new Promise(() => {}));
+    const { text, wrapper } = mountReply(null);
+    await type(text, 'eerste');
+    vi.advanceTimersByTime(600);
+    await flushPromises();
+    // Past its own debounce, but queued behind the first.
+    await type(text, 'eerste en tweede');
+    vi.advanceTimersByTime(600);
+    await flushPromises();
+    expect(create).toHaveBeenCalledTimes(1);
+
+    leavePage();
+    await flushPromises();
+
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][0]).toMatchObject({ content: 'eerste en tweede', keepalive: true });
+    wrapper.unmount();
+  });
+
+  it('drops a save whose text was taken back before it went out', async () => {
+    const { text, wrapper } = mountReply(null);
+    await type(text, 'h');
+    await type(text, '');
+
+    leavePage();
+    vi.advanceTimersByTime(600);
+    await flushPromises();
+    wrapper.unmount();
+    await flushPromises();
+
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing when everything is saved, sent or closed', async () => {
+    const { text, wrapper, sync } = mountReply(null);
+    leavePage();
+    await type(text, 'bewaard');
+    vi.advanceTimersByTime(600);
+    await flushPromises();
+    expect(create).toHaveBeenCalledTimes(1);
+    leavePage();
+
+    await type(text, 'verstuurd');
+    sync.markConsumed();
+    leavePage();
+
+    wrapper.unmount();
+    leavePage();
+    await flushPromises();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(update).not.toHaveBeenCalled();
   });
 });

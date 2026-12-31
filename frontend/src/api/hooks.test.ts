@@ -10,6 +10,7 @@ import {
   useAddReaction,
   useCancelCleanup,
   useChannelContext,
+  useDeleteMe,
   useMarkHintSeen,
   usePatchCard,
   usePostThreads,
@@ -693,5 +694,54 @@ describe('useThread - reactive cardId', () => {
       expect.stringContaining('/api/mm/thread/card-B'),
       expect.anything(),
     );
+  });
+});
+
+describe('useDeleteMe', () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.localStorage.setItem('waggle:draft:reply:card:c1', 'geheime tekst');
+    window.localStorage.setItem('waggle-theme', 'dark');
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    fetchMock.mockReset();
+    window.localStorage.clear();
+  });
+
+  function answer(status: number, body: unknown): QueryClient {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const qc = new QueryClient();
+    qc.setQueryData(qk.cards, makeList([makeCard()]));
+    return qc;
+  }
+
+  it('leaves no local copies behind', async () => {
+    const qc = answer(200, { account_deleted: true, logout_url: null });
+    const remove = withQueryClient(() => useDeleteMe(), qc);
+
+    await remove.mutateAsync({ confirmation: 'sam@example.com' });
+
+    expect(window.localStorage.getItem('waggle:draft:reply:card:c1')).toBeNull();
+    expect(window.localStorage.getItem('waggle-theme')).toBe('dark');
+    expect(qc.getQueryData(qk.cards)).toBeUndefined();
+  });
+
+  it('keeps them when the account was not deleted', async () => {
+    const qc = answer(400, { detail: 'Bevestiging klopt niet' });
+    const remove = withQueryClient(() => useDeleteMe(), qc);
+
+    await expect(remove.mutateAsync({ confirmation: 'x' })).rejects.toBeInstanceOf(ApiError);
+
+    expect(window.localStorage.getItem('waggle:draft:reply:card:c1')).toBe('geheime tekst');
+    expect(qc.getQueryData(qk.cards)).toBeDefined();
   });
 });

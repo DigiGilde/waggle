@@ -1,7 +1,8 @@
 /**
  * Personal localStorage traces that must not outlive the session. UI
- * preferences (theme, section collapse) stay; logout's Clear-Site-Data
- * covers browsers that honour it, this sweep covers the rest and the 401 path.
+ * preferences (theme, section collapse) stay; the
+ * Clear-Site-Data on logout and account deletion covers browsers that honour
+ * it, this sweep covers the rest and the 401 path.
  */
 const SWEEP_PREFIXES = [
   'waggle:draft:reply:',

@@ -554,7 +554,8 @@ replies, and the disk cache would serve them your attachment bytes for a day wit
 any request reaching the server (the cache is keyed on the URL alone). The
 no-store defaults, the one-hour image ceiling and the logout sweep bound that
 exposure; on a machine left without logging out, what remains is bounded by
-the image-cache lifetime, which is why documents never cache at all.
+the image-cache lifetime, which is why documents never cache at all. Deleting
+the account sweeps the same traces and sends the same header as logging out.
 
 Source: `backend/waggle/api/middleware.py`, `backend/waggle/api/mm_avatar.py`,
 `frontend/src/lib/localTraces.ts`, `containers/backend/Containerfile`.

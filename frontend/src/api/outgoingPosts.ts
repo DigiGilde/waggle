@@ -56,16 +56,18 @@ export interface SaveDraftArgs {
   cardId: string;
   content: string;
   fileRefs: string[];
+  keepalive?: boolean;
 }
 
 export function useSaveDraft() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ cardId, content, fileRefs }: SaveDraftArgs) =>
-      api.put<Draft>(`/api/cards/${cardId}/draft`, {
-        content,
-        file_refs: fileRefs,
-      }),
+    mutationFn: ({ cardId, content, fileRefs, keepalive }: SaveDraftArgs) =>
+      api.put<Draft>(
+        `/api/cards/${cardId}/draft`,
+        { content, file_refs: fileRefs },
+        { keepalive },
+      ),
     onSuccess: (data, { cardId }) => {
       qc.setQueryData(outgoingQk.draft(cardId), data);
       // Card drafts also show on the Concepten page.
@@ -131,21 +133,26 @@ function cacheReplyDraft(
 export function useCreatePostvakReplyDraft() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ target, content, fileRefs }: {
+    mutationFn: ({ target, content, fileRefs, keepalive }: {
       target: PostvakReplyDraftTarget;
       content: string;
       fileRefs: string[];
+      keepalive?: boolean;
     }) =>
-      api.post<Draft>('/api/mm/reply-drafts', {
-        account_id: target.accountId,
-        channel_id: target.channelId,
-        root_id: target.rootId,
-        content,
-        file_refs: fileRefs,
-        channel_type: target.channelType,
-        channel_display_name: target.channelDisplayName,
-        team_display_name: target.teamDisplayName,
-      }),
+      api.post<Draft>(
+        '/api/mm/reply-drafts',
+        {
+          account_id: target.accountId,
+          channel_id: target.channelId,
+          root_id: target.rootId,
+          content,
+          file_refs: fileRefs,
+          channel_type: target.channelType,
+          channel_display_name: target.channelDisplayName,
+          team_display_name: target.teamDisplayName,
+        },
+        { keepalive },
+      ),
     onSuccess: (saved, { target }) => {
       cacheReplyDraft(qc, target, saved);
       void qc.invalidateQueries({ queryKey: outgoingQk.drafts });
@@ -156,16 +163,18 @@ export function useCreatePostvakReplyDraft() {
 export function useUpdatePostvakReplyDraft() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, content, fileRefs }: {
+    mutationFn: ({ id, content, fileRefs, keepalive }: {
       id: string;
       target: PostvakReplyDraftTarget;
       content: string;
       fileRefs: string[];
+      keepalive?: boolean;
     }) =>
-      api.put<Draft>(`/api/mm/reply-drafts/${encodeURIComponent(id)}`, {
-        content,
-        file_refs: fileRefs,
-      }),
+      api.put<Draft>(
+        `/api/mm/reply-drafts/${encodeURIComponent(id)}`,
+        { content, file_refs: fileRefs },
+        { keepalive },
+      ),
     onSuccess: (saved, { target }) => {
       cacheReplyDraft(qc, target, saved);
       void qc.invalidateQueries({ queryKey: outgoingQk.drafts });

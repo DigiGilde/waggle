@@ -201,14 +201,14 @@ describe('the concept of a Postvak reply', () => {
       channel_type: 'O',
       channel_display_name: 'Algemeen',
       team_display_name: 'Dev',
-    });
+    }, { keepalive: false });
 
     await type(text, 'nieuw antwoord, langer');
     expect(post).toHaveBeenCalledTimes(1);
     expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-new', {
       content: 'nieuw antwoord, langer',
       file_refs: [],
-    });
+    }, { keepalive: false });
   });
 
   it('writes to the concept it continues rather than starting another', async () => {
@@ -220,7 +220,7 @@ describe('the concept of a Postvak reply', () => {
     await type(text, 'half af, verder');
 
     expect(post).not.toHaveBeenCalled();
-    expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-1', expect.anything());
+    expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-1', expect.anything(), { keepalive: false });
   });
 
   // Two saves one debounce apart, the first still creating: without the queue
@@ -240,7 +240,7 @@ describe('the concept of a Postvak reply', () => {
     finish(saved('d-new'));
     await flushPromises();
     expect(post).toHaveBeenCalledTimes(1);
-    expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-new', expect.objectContaining({ content: 'een twee' }));
+    expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-new', expect.objectContaining({ content: 'een twee' }), { keepalive: false });
   });
 
   it('starts a new concept when the one it was writing to was thrown away elsewhere', async () => {
@@ -252,7 +252,7 @@ describe('the concept of a Postvak reply', () => {
 
     await type(text, 'toch verder');
 
-    expect(post).toHaveBeenCalledWith('/api/mm/reply-drafts', expect.objectContaining({ content: 'toch verder' }));
+    expect(post).toHaveBeenCalledWith('/api/mm/reply-drafts', expect.objectContaining({ content: 'toch verder' }), { keepalive: false });
   });
 
   // Marking the message read closes the row, and the composer with it,
@@ -267,7 +267,7 @@ describe('the concept of a Postvak reply', () => {
     wrapper.unmount();
     await flushPromises();
 
-    expect(post).toHaveBeenCalledWith('/api/mm/reply-drafts', expect.objectContaining({ content: 'net getypt' }));
+    expect(post).toHaveBeenCalledWith('/api/mm/reply-drafts', expect.objectContaining({ content: 'net getypt' }), { keepalive: false });
   });
 
   // Answering another message closes this composer; coming back opens a new
@@ -287,7 +287,7 @@ describe('the concept of a Postvak reply', () => {
 
     await type(again.text, 'half af, verder');
     expect(post).toHaveBeenCalledTimes(1);
-    expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-new', expect.objectContaining({ content: 'half af, verder' }));
+    expect(put).toHaveBeenCalledWith('/api/mm/reply-drafts/d-new', expect.objectContaining({ content: 'half af, verder' }), { keepalive: false });
   });
 
   it('forgets a thrown-away concept, so reopening starts clean', async () => {
@@ -319,7 +319,7 @@ describe('the concept of a Postvak reply', () => {
     await type(text, 'iets nieuws');
 
     expect(put).not.toHaveBeenCalledWith('/api/mm/reply-drafts/d-0', expect.anything());
-    expect(post).toHaveBeenCalledWith('/api/mm/reply-drafts', expect.objectContaining({ content: 'iets nieuws' }));
+    expect(post).toHaveBeenCalledWith('/api/mm/reply-drafts', expect.objectContaining({ content: 'iets nieuws' }), { keepalive: false });
   });
 
   it('deletes the concept it writes to on discard', async () => {
