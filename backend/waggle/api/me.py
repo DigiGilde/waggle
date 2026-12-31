@@ -25,6 +25,7 @@ from ..services import (
 )
 from ..services.import_service import perform_import
 from ..services.outgoing_files import delete_ref
+from ..units import REQUEST_OVERHEAD_BYTES
 from .auth import build_keycloak_end_session_url, get_public_host, limiter
 from .deps import _ip_hash, db_session, settings_dep
 from .problems import Problem, authentication_required, payload_too_large
@@ -196,7 +197,11 @@ async def export_data(
     )
 
 
-@router.post("/import", responses=RATE_LIMITED)
+@router.post(
+    "/import",
+    responses=RATE_LIMITED,
+    max_body_size=MAX_IMPORT_BYTES + REQUEST_OVERHEAD_BYTES,
+)
 @limiter.limit(
     "10/hour",
     exempt_when=lambda: get_settings().environment != "production",

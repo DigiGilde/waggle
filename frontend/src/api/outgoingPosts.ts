@@ -227,7 +227,9 @@ export async function uploadOutgoingFile(file: File): Promise<OutgoingFile> {
     const detail =
       body && typeof body === 'object' && 'detail' in body
         ? String((body as { detail: unknown }).detail)
-        : `HTTP ${r.status}`;
+        : r.status === 413
+          ? 'Dit bestand is te groot.'
+          : `HTTP ${r.status}`;
     throw new ApiError(r.status, body, detail);
   }
   // A 2xx without a usable ref would surface as a "done" chip that silently drops

@@ -63,6 +63,8 @@ from .rate_limits import RATE_LIMITED
 # messages, attachments) and a route-level tag is added to the router's
 # rather than replacing it. Every route below says which group it is in.
 router = APIRouter()
+# Apart from the rest because create_app gives it a request-size limit of its own.
+upload_router = APIRouter()
 
 # Also used by the app-level ENOSPC handler in main.py: a full disk can hit during
 # multipart parsing, before this router's own guard runs.
@@ -1024,7 +1026,7 @@ async def wipe_done(
 # ---------- Outgoing-file uploads -------------------------------------------
 
 
-@router.post(
+@upload_router.post(
     "/outgoing-files",
     status_code=201,
     tags=["attachments"],
@@ -1107,7 +1109,7 @@ async def upload_outgoing_file(
     return OutgoingFileUpload(ref=stored.ref, name=stored.name, mime=stored.mime, size=stored.size)
 
 
-@router.delete("/outgoing-files/{ref}", status_code=204, tags=["attachments"])
+@upload_router.delete("/outgoing-files/{ref}", status_code=204, tags=["attachments"])
 async def delete_outgoing_file(
     ref: str,
     user: Annotated[User, Depends(require_user)],

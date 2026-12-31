@@ -74,7 +74,8 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   }
 
   if (!response.ok) {
-    const msg = isProblemDetail(parsed) ? parsed.title : `HTTP ${response.status}`;
+    const fallback = response.status === 413 ? 'Het bestand is te groot.' : `HTTP ${response.status}`;
+    const msg = isProblemDetail(parsed) ? parsed.title : fallback;
     throw new ApiError(response.status, parsed, msg);
   }
 

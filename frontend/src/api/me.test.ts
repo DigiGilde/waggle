@@ -43,6 +43,13 @@ describe('api/me', () => {
     expect(result.recovery_key).toBe('TEST-KEY');
   });
 
+  it('importData names the problem when a 413 is not problem+json', async () => {
+    vi.spyOn(global, 'fetch').mockResolvedValue(new Response('Content Too Large', { status: 413 }));
+    await expect(
+      importData({ mode: 'merge', bundle: {} } as unknown as Parameters<typeof importData>[0]),
+    ).rejects.toThrow('Het bestand is te groot.');
+  });
+
   it('importData with dryRun=true uses query param', async () => {
     const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({

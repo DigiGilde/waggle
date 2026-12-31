@@ -82,6 +82,16 @@ describe('useFileUpload', () => {
     expect(getResult().files.value[0].error).toContain('groter dan');
   });
 
+  it('names the problem when a 413 carries no detail', async () => {
+    (fetch as ReturnType<typeof vi.fn>).mockResolvedValue(
+      new Response('Content Too Large', { status: 413 }),
+    );
+    const { getResult } = mountHook();
+    getResult().addFile(makeFile('big.zip'));
+    await flushPromises();
+    expect(getResult().files.value[0].error).toBe('Dit bestand is te groot.');
+  });
+
   it('seedDone shows already-parked files as done, skipping refs it already has', () => {
     const { getResult } = mountHook();
     getResult().seedDone([

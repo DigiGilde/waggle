@@ -51,6 +51,7 @@ from .integrations import set_client_factory
 from .logging_config import configure_logging
 from .security_events import log_security_event
 from .sync_runner import lifespan
+from .units import DEFAULT_MAX_REQUEST_BYTES, REQUEST_OVERHEAD_BYTES
 
 STATIC_DIR_ENV = "WAGGLE_STATIC_DIR"
 
@@ -261,7 +262,10 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
 
     # API routers. This parent is the only place the prefix is applied; each
     # router below knows its own path from the prefix onwards and nothing else.
-    api = APIRouter(prefix=API_URL_PREFIX)
+    #
+    # The size limit sits here rather than on the app, where it would wrap the
+    # middleware and its 413 would miss the security headers and the request log.
+    api = APIRouter(prefix=API_URL_PREFIX, max_body_size=DEFAULT_MAX_REQUEST_BYTES)
     api.include_router(health.router)
     # /api/config exists only to drive the dev-login button. It is mounted
     # only when synthetic-auth is enabled, so in production the endpoint is
@@ -298,6 +302,10 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     api.include_router(mentions.router)
     api.include_router(reactions.router)
     api.include_router(outgoing_posts.router)
+    api.include_router(
+        outgoing_posts.upload_router,
+        max_body_size=settings.absolute_max_upload_bytes + REQUEST_OVERHEAD_BYTES,
+    )
     api.include_router(me.router)
     app.include_router(api)
 
