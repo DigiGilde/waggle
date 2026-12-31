@@ -16,7 +16,6 @@ const props = defineProps<{
   tag?: string;
   /** Names the server, for a row without a status that can get one. */
   setLabel?: string;
-  noTooltips?: boolean;
   editLabel: string;
   removeLabel: string;
 }>();
@@ -43,13 +42,16 @@ const name = computed(() => props.text || (props.emoji ?? '').replaceAll('_', ' 
         <p slot="supporting-text">
           {{ line }}
         </p>
-        <nldd-tag
+        <p
           v-if="tag"
           slot="supporting-text"
-          color="warning"
-          size="sm"
-          :text="tag"
-        />
+        >
+          <nldd-tag
+            color="warning"
+            size="sm"
+            :text="tag"
+          />
+        </p>
         <p
           v-if="warning"
           slot="supporting-text"
@@ -58,10 +60,7 @@ const name = computed(() => props.text || (props.emoji ?? '').replaceAll('_', ' 
         </p>
       </nldd-text-cell>
       <nldd-cell>
-        <nldd-tooltip
-          :text="editLabel"
-          :timing="noTooltips ? 'never' : 'delay'"
-        >
+        <nldd-tooltip :text="editLabel">
           <nldd-icon-button
             :icon="ACTION_ICON.edit"
             size="sm"
@@ -73,10 +72,7 @@ const name = computed(() => props.text || (props.emoji ?? '').replaceAll('_', ' 
         </nldd-tooltip>
       </nldd-cell>
       <nldd-cell>
-        <nldd-tooltip
-          :text="removeLabel"
-          :timing="noTooltips ? 'never' : 'delay'"
-        >
+        <nldd-tooltip :text="removeLabel">
           <nldd-icon-button
             :icon="ACTION_ICON.delete"
             size="sm"

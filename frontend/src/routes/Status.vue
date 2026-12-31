@@ -106,11 +106,6 @@ async function onNowSet(): Promise<void> {
   await keepFocus();
 }
 
-/** Closing the dialog gives a row's button its focus back, which would open its
- * tooltip. NLDD 0.34 leaves it closed after a click: remove this with that upgrade. */
-const noTooltips = ref(false);
-watch(dialog, (open) => (noTooltips.value = open !== null), { flush: 'post' });
-
 const planButton = ref<HTMLElement | null>(null);
 
 const heading = ref<HTMLElement | null>(null);
@@ -286,7 +281,6 @@ function dismissFailed(p: PlannedStatusRead): void {
                   :account-id="p.account_id"
                   :line="period(p)"
                   :warning="p.failure_detail ?? undefined"
-                  :no-tooltips="noTooltips"
                   edit-label="Opnieuw instellen"
                   remove-label="Verwijderen"
                   @edit="editPlanned(p)"
@@ -319,7 +313,6 @@ function dismissFailed(p: PlannedStatusRead): void {
                   :account-id="c.account_id"
                   :line="currentLine(c)"
                   :set-label="!c.problem && usable.has(c.account_id) ? labels.get(c.account_id) : undefined"
-                  :no-tooltips="noTooltips"
                   edit-label="Wijzigen"
                   remove-label="Wissen"
                   @edit="editCurrent(c)"
@@ -381,7 +374,6 @@ function dismissFailed(p: PlannedStatusRead): void {
                   :line="period(p)"
                   :warning="p.waiting_for ? WAITING[p.waiting_for] : undefined"
                   :tag="p.waiting_for ? 'Nog niet gezet' : undefined"
-                  :no-tooltips="noTooltips"
                   edit-label="Wijzigen"
                   remove-label="Verwijderen"
                   @edit="editPlanned(p)"

@@ -442,12 +442,8 @@ const doneScheduled = computed(() => result.value?.scheduled ?? { added: 0, skip
                   row-header
                   hyphens
                 >
-                  <!-- A label does not toggle an nldd-checkbox by itself. -->
                   <p>
-                    <label
-                      :for="`apply-${entry.key}`"
-                      @click.prevent="!pending && toggleApplySetting(entry.key, !applySettings.includes(entry.key))"
-                    >{{ settingLabel(entry.key) }}</label>
+                    <label :for="`apply-${entry.key}`">{{ settingLabel(entry.key) }}</label>
                   </p>
                 </nldd-text-cell>
                 <nldd-text-cell

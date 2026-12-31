@@ -203,18 +203,6 @@ describe('Status', () => {
     expect(dialog().props('draft')).toMatchObject({ id: 'p1', beginFixed: true, startsAt: '2020-01-01T08:00:00Z' });
   });
 
-  it('keeps the tooltips shut while the dialog gives the focus back', async () => {
-    current.value = { items: [currentRow()] };
-    const { w, press, dialog } = mountPage();
-    const timing = () => w.find('nldd-tooltip').attributes('timing');
-    expect(timing()).toBe('delay');
-    await press('Wijzigen: Thuis');
-    expect(timing()).toBe('never');
-    dialog().vm.$emit('close');
-    await flushPromises();
-    expect(timing()).toBe('delay');
-  });
-
   it('clears the status, and puts it back on undo', async () => {
     current.value = { items: [currentRow()] };
     const { press } = mountPage();
