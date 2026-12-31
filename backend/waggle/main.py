@@ -8,10 +8,12 @@ from pathlib import Path
 
 import structlog
 from fastapi import APIRouter, FastAPI, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from slowapi.errors import RateLimitExceeded
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -174,10 +176,8 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
     app.state.limiter = auth.limiter
     app.add_exception_handler(RateLimitExceeded, _on_rate_limit)
 
-    # A full disk during multipart parsing surfaces as OSError(ENOSPC) before any
-    # handler runs, so the disk-free guard in store_upload cannot catch it: the
-    # spooled body is already written by then. Answer 507 like that guard does,
-    # instead of the 500 an unhandled OSError would give.
+    # A full disk, answered with the 507 the disk-free guard in store_upload gives
+    # instead of a 500.
     async def _on_disk_full(request: Request, exc: Exception) -> Response:
         if getattr(exc, "errno", None) != errno.ENOSPC:
             raise exc
@@ -187,6 +187,14 @@ def create_app(*, enable_lifespan: bool = True) -> FastAPI:
             content={"detail": outgoing_posts.DISK_FULL_DETAIL},
         )
 
+    # The multipart body is spooled to disk before any handler runs, and FastAPI
+    # turns whatever fails there into a 400 with the original error as its cause.
+    async def _on_http_exception(request: Request, exc: Exception) -> Response:
+        if getattr(exc.__cause__, "errno", None) == errno.ENOSPC:
+            return await _on_disk_full(request, cast(OSError, exc.__cause__))
+        return await http_exception_handler(request, cast(StarletteHTTPException, exc))
+
+    app.add_exception_handler(StarletteHTTPException, _on_http_exception)
     app.add_exception_handler(OSError, _on_disk_full)
 
     # Session middleware for authlib PKCE-state storage during the OIDC login

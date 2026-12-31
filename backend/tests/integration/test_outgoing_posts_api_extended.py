@@ -1267,9 +1267,8 @@ async def test_a_full_disk_answers_507_not_500(
 ) -> None:
     """ENOSPC anywhere in the upload path reads as 507.
 
-    The multipart body is spooled to disk before the handler runs, so an ENOSPC
-    can arrive where store_upload's disk-free guard cannot see it. The app-level
-    handler is what keeps that from being a 500.
+    store_upload's disk-free guard can pass and the write still fail. The
+    app-level handler is what keeps that from being a 500.
     """
     from waggle.services import outgoing_files
 
@@ -1277,6 +1276,28 @@ async def test_a_full_disk_answers_507_not_500(
         raise OSError(errno.ENOSPC, "No space left on device")
 
     monkeypatch.setattr(outgoing_files, "store_upload", raise_enospc)
+
+    resp = await logged_in_client.post(
+        "/api/outgoing-files",
+        files={"file": ("x.bin", b"x" * 10, "application/octet-stream")},
+    )
+    assert resp.status_code == 507
+    assert "opslagruimte" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_a_disk_that_fills_up_while_receiving_answers_507(
+    isolated_data_dir,
+    logged_in_client: AsyncClient,
+    monkeypatch,
+) -> None:
+    """The spooling itself runs out of room, before the handler is reached."""
+    from starlette.datastructures import UploadFile
+
+    async def raise_enospc(self, data):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(UploadFile, "write", raise_enospc)
 
     resp = await logged_in_client.post(
         "/api/outgoing-files",
