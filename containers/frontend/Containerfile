@@ -13,6 +13,10 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
+# Compressed copies for nginx's gzip_static. Fonts and images already are.
+RUN find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' \
+    -o -name '*.svg' -o -name '*.webmanifest' \) -exec gzip -9 -k {} +
+
 # ---- Stage 2: nginx-unprivileged runtime ----
 # alpine-slim is the smallest official variant (~10MB smaller, fewer packages).
 FROM docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7 AS runtime
