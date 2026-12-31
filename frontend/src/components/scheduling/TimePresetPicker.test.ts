@@ -31,13 +31,15 @@ afterEach(() => {
 // directly and unmount after each case to avoid leaking DOM nodes.
 
 /**
- * The two custom-view actions are nldd-buttons, so their label is a `text`
- * attribute on a custom element that does not boot here - not text content.
- * Clicking the host still reaches Vue's @click listener.
+ * An nldd-button or a row of the preset list. Its label is a `text` attribute
+ * on a custom element that does not boot here - not text content. Clicking the
+ * host still reaches Vue's @click listener.
  */
 function actionButton(label: string | RegExp): HTMLElement | undefined {
-  return Array.from(document.querySelectorAll('[role="dialog"] nldd-button')).find((el) => {
-    const text = el.getAttribute('text') ?? '';
+  return Array.from(
+    document.querySelectorAll('[role="dialog"] nldd-button, [role="dialog"] [data-menu-item]'),
+  ).find((el) => {
+    const text = (el.querySelector('nldd-text-cell') ?? el).getAttribute('text') ?? '';
     return typeof label === 'string' ? text === label : label.test(text);
   }) as HTMLElement | undefined;
 }
@@ -50,8 +52,7 @@ describe('TimePresetPicker', () => {
     });
 
     // Find via document since menu is teleported to body.
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    const presetA = buttons.find((b) => b.textContent?.trim() === 'Preset A');
+    const presetA = actionButton('Preset A');
     expect(presetA).toBeTruthy();
     presetA!.click();
     await wrapper.vm.$nextTick();
@@ -61,7 +62,7 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
-  it('moves focus through the preset list with Arrow keys (Down/Up wrap around)', async () => {
+  it('moves into the preset list with an Arrow key, and leaves the keys inside it to nldd-list', async () => {
     const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
     const root = document.querySelector('[role="dialog"]') as HTMLElement;
     const items = Array.from(
@@ -70,19 +71,19 @@ describe('TimePresetPicker', () => {
     // Preset A, Preset B, "Zelf kiezen…".
     expect(items.length).toBe(3);
 
-    const down = () =>
-      root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    const up = () =>
-      root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }));
+    const press = (key: string) =>
+      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
 
-    items[0].focus();
-    down();
-    expect(document.activeElement).toBe(items[1]);
-    down();
-    expect(document.activeElement).toBe(items[2]);
-    down(); // wraps to the first
+    root.dispatchEvent(press('ArrowDown'));
     expect(document.activeElement).toBe(items[0]);
-    up(); // wraps backwards to the last
+    root.focus();
+    root.dispatchEvent(press('ArrowUp'));
+    expect(document.activeElement).toBe(items[2]);
+
+    // The list cancels a key it handled.
+    const handled = press('ArrowDown');
+    handled.preventDefault();
+    root.dispatchEvent(handled);
     expect(document.activeElement).toBe(items[2]);
 
     wrapper.unmount();
@@ -97,13 +98,13 @@ describe('TimePresetPicker', () => {
       props: { presets },
       slots: {
         before:
-          '<label><input type="radio" name="d" value="thread" checked data-test-radio></label>' +
-          '<label><input type="radio" name="d" value="channel"></label>',
+          '<nldd-radio-button-field value="thread" checked tabindex="0" data-test-radio></nldd-radio-button-field>' +
+          '<nldd-radio-button-field value="channel" tabindex="-1"></nldd-radio-button-field>',
       },
       attachTo: document.body,
     });
     const root = document.querySelector('[role="dialog"]') as HTMLElement;
-    const radio = document.querySelector('[data-test-radio]') as HTMLInputElement;
+    const radio = document.querySelector('[data-test-radio]') as HTMLElement;
     radio.focus();
 
     const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
@@ -112,13 +113,13 @@ describe('TimePresetPicker', () => {
     expect(ev.defaultPrevented).toBe(false);
     expect(document.activeElement).toBe(radio);
 
-    // The preset list keeps its roving when focus is not in a control.
+    // An arrow from outside a control still enters the preset list.
     const items = Array.from(
       document.querySelectorAll('[role="dialog"] [data-menu-item]'),
     ) as HTMLElement[];
-    items[0].focus();
+    root.focus();
     root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    expect(document.activeElement).toBe(items[1]);
+    expect(document.activeElement).toBe(items[0]);
 
     wrapper.unmount();
   });
@@ -163,10 +164,7 @@ describe('TimePresetPicker', () => {
   it('keeps focus inside the dialog when stepping back from the custom view', async () => {
     const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
     const root = document.querySelector('[role="dialog"]') as HTMLElement;
-    const buttons = () =>
-      Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-
-    buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    actionButton('Zelf kiezen…')!.click();
     await flushPromises();
     // Step back via "Terug"; the button that had focus is now unmounted.
     actionButton('Terug')!.click();
@@ -202,10 +200,7 @@ describe('TimePresetPicker', () => {
 
   it('Escape on the custom view steps back and still cancels the event', async () => {
     const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
-    const buttons = () =>
-      Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-
-    buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    actionButton('Zelf kiezen…')!.click();
     await flushPromises();
     expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeTruthy();
 
@@ -229,8 +224,7 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
+    const selfChoose = actionButton('Zelf kiezen…');
     expect(selfChoose).toBeTruthy();
     selfChoose!.click();
     await wrapper.vm.$nextTick();
@@ -240,14 +234,13 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
-  it('renders both Tijd and Datum fields with default 08:00 time', async () => {
+  it('asks for the date first, then the time, which defaults to 08:00', async () => {
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
+    const selfChoose = actionButton('Zelf kiezen…');
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
@@ -260,6 +253,7 @@ describe('TimePresetPicker', () => {
     expect(dateField!.getAttribute('value')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     wrapper.unmount();
+    expect(dateField!.compareDocumentPosition(timeField!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('closes on outside-click but not when clicking the triggerRef element', async () => {
@@ -298,9 +292,7 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = () =>
-      Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    buttons().find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    actionButton('Zelf kiezen…')!.click();
     await wrapper.vm.$nextTick();
 
     const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
@@ -339,8 +331,7 @@ describe('TimePresetPicker', () => {
   }
 
   async function openCustom() {
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    actionButton('Zelf kiezen…')!.click();
     await flushPromises();
   }
 
@@ -492,8 +483,7 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
+    const selfChoose = actionButton('Zelf kiezen…');
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
@@ -561,6 +551,27 @@ describe('TimePresetPicker', () => {
     Object.defineProperty(window, 'scrollY', { value: origY, configurable: true });
   });
 
+  it('opens a below-left menu downward from the left edge of its trigger', async () => {
+    const triggerEl = document.createElement('button');
+    triggerEl.getBoundingClientRect = () =>
+      ({ top: 200, bottom: 230, left: 100, right: 240, width: 140, height: 30, x: 100, y: 200, toJSON() {} }) as DOMRect;
+    document.body.appendChild(triggerEl);
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor: 'below-left' as const, triggerRef: triggerEl },
+      attachTo: document.body,
+    });
+    await wrapper.vm.$nextTick();
+
+    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(menu.style.left).toBe('100px');
+    expect(menu.style.right).toBe('');
+    expect(menu.style.top).toBe('234px'); // rect.bottom + GAP(4)
+
+    wrapper.unmount();
+    document.body.removeChild(triggerEl);
+  });
+
   // Regression: a menu opened near the bottom edge ran off-screen and could
   // not be scrolled to (position:fixed). It must flip upward when there is not
   // enough room below and more room above.
@@ -592,7 +603,7 @@ describe('TimePresetPicker', () => {
     document.body.removeChild(triggerEl);
   });
 
-  it('caps the menu height and scrolls when it cannot fully fit either side', async () => {
+  it('covers the trigger when neither side fits, and caps at the window height', async () => {
     const triggerEl = document.createElement('button');
     triggerEl.getBoundingClientRect = () =>
       ({ top: 300, bottom: 330, left: 100, right: 140, width: 40, height: 30, x: 100, y: 300, toJSON() {} }) as DOMRect;
@@ -610,12 +621,48 @@ describe('TimePresetPicker', () => {
     window.dispatchEvent(new Event('resize'));
     await wrapper.vm.$nextTick();
 
-    // spaceAbove = 300-4-8 = 288; menu(500) > 288 -> capped to 288 + scroll.
-    expect(menu.style.maxHeight).toBe('288px');
+    // Opens upward (288px above, 62px below); 500 exceeds the 400px window too,
+    // so it fills the window minus both margins and scrolls.
+    expect(menu.style.top).toBe('8px');
+    expect(menu.style.transform).toBe('');
+    expect(menu.style.maxHeight).toBe('384px');
 
     wrapper.unmount();
     document.body.removeChild(triggerEl);
     Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
+  });
+
+  it('fits again when the panel grows after mount, as NLDD controls render late', async () => {
+    let grow = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          grow = callback;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const triggerEl = document.createElement('button');
+    triggerEl.getBoundingClientRect = () =>
+      ({ top: 500, bottom: 530, left: 100, right: 140, width: 40, height: 30, x: 100, y: 500, toJSON() {} }) as DOMRect;
+    document.body.appendChild(triggerEl);
+
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
+      attachTo: document.body,
+    });
+    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
+    expect(menu.style.top).toBe('534px');
+
+    Object.defineProperty(menu, 'offsetHeight', { value: 400, configurable: true });
+    grow();
+    expect(menu.style.transform).toBe('translateY(-100%)');
+
+    wrapper.unmount();
+    document.body.removeChild(triggerEl);
+    vi.unstubAllGlobals();
   });
 
   // Regression: the capture-phase scroll listener also caught the capped menu's
@@ -638,12 +685,12 @@ describe('TimePresetPicker', () => {
     Object.defineProperty(menu, 'offsetHeight', { value: 500, configurable: true });
     window.dispatchEvent(new Event('resize'));
     await wrapper.vm.$nextTick();
-    expect(menu.style.maxHeight).toBe('288px');
+    expect(menu.style.maxHeight).toBe('384px');
 
     // A fit that ran now would drop the cap, so the cap shows whether it ran.
     Object.defineProperty(menu, 'offsetHeight', { value: 100, configurable: true });
     menu.dispatchEvent(new Event('scroll'));
-    expect(menu.style.maxHeight).toBe('288px');
+    expect(menu.style.maxHeight).toBe('384px');
 
     document.dispatchEvent(new Event('scroll'));
     expect(menu.style.maxHeight).toBe('');
@@ -675,8 +722,7 @@ describe('TimePresetPicker', () => {
       attachTo: document.body,
     });
 
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    const selfChoose = buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…');
+    const selfChoose = actionButton('Zelf kiezen…');
     selfChoose!.click();
     await wrapper.vm.$nextTick();
 
@@ -687,8 +733,7 @@ describe('TimePresetPicker', () => {
 
     // Back to presets view.
     expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeNull();
-    const allButtons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    expect(allButtons.some((b) => b.textContent?.trim() === 'Preset A')).toBe(true);
+    expect(actionButton('Preset A')).toBeTruthy();
     // Menu stays open.
     expect(wrapper.emitted('close')).toBeFalsy();
 
@@ -707,8 +752,7 @@ describe('TimePresetPicker', () => {
     });
     expect(document.querySelector('[role="dialog"] [data-test-before]')).toBeTruthy();
 
-    const buttons = Array.from(document.querySelectorAll('[role="dialog"] button')) as HTMLButtonElement[];
-    buttons.find((b) => b.textContent?.trim() === 'Zelf kiezen…')!.click();
+    actionButton('Zelf kiezen…')!.click();
     await wrapper.vm.$nextTick();
 
     // Still there in the custom view, so a choice made above does not vanish.

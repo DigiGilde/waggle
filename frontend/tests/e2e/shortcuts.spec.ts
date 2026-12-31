@@ -1005,6 +1005,32 @@ test('b opens the bubble popover with focus inside it', async ({ page }) => {
   await expect(card).toBeFocused();
 });
 
+test('the bubble popover keeps its width on a phone and its rows answer to the arrow keys', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await login(page);
+  const tag = `b-phone-${test.info().workerIndex}`;
+  const [cardId] = await seedNieuwCards(page, tag, 1);
+  await page.goto('/nog-te-doen');
+  const card = page.locator(`nldd-card[data-card-id="${cardId}"]`);
+  await expect(card).toBeVisible();
+  await card.focus();
+  await page.keyboard.press('b');
+
+  const popover = page.locator('[role="dialog"][aria-label="Plannen"]');
+  await expect(popover).toBeFocused();
+  expect((await popover.boundingBox())!.width).toBe(280);
+  await expect.poll(() => isFullyInViewport(page, popover)).toBe(true);
+
+  const rows = popover.getByRole('listitem').getByRole('button');
+  await expect(popover.getByRole('button', { name: 'Zelf kiezen…' })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('End');
+  await expect(rows.last()).toBeFocused();
+});
+
 /** Bounding box fully inside the current viewport (both axes). */
 async function isFullyInViewport(page: Page, locator: ReturnType<Page['locator']>): Promise<boolean> {
   const box = await locator.boundingBox();
