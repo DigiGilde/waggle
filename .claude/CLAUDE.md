@@ -210,6 +210,12 @@ in a pane of its own: `window.scrollY` stays 0 there. Use `pageScroller(el)` or
 Playwright test. For the same reason a layout that depends on the width of the
 page takes `@container page-container`, not `@media`.
 
+**More panels go in a second split view**, in the `main` slot of the first:
+`routes/Kanalen.vue`, with `SidePanel.vue` for each. `lib/channelPanes.ts`
+decides which ones show, because `nldd-shell` looks at the outer split view only
+and NLDD hides both sidebars at once, never one. The choice to hide a panel is in
+`stores/hiddenPanels.ts`, and does not count where there is no room for two.
+
 #### The font-family override is a licence control, not a style choice
 
 `tokens.css` sets `--primitives-font-family-sans-serif: system-ui, sans-serif`,

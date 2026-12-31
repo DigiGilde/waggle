@@ -1,8 +1,10 @@
 import type { AccountTarget, AllTargetsState } from '../api/mmCompose';
 
 export interface ChannelGroup {
-  /** `<accountId>:<teamId | 'none' | 'dm'>` */
+  /** `<accountId>:<team>` */
   key: string;
+  /** In the address of its list: the id of a team, 'none' or 'dm'. */
+  team: string;
   kind: 'team' | 'other' | 'direct';
   label: string;
   accountId: string;
@@ -55,6 +57,7 @@ export function groupChannels(
           teams.set(t.team_id, {
             ...account,
             key: `${id}:${t.team_id}`,
+            team: t.team_id,
             kind: 'team',
             label: t.team_display_name,
             teamId: t.team_id,
@@ -66,12 +69,13 @@ export function groupChannels(
 
     const groups = [...teams.values()].sort((a, b) => collator.compare(a.label, b.label));
     groups.push({
-      ...account, key: `${id}:none`, kind: 'other', label: 'Overige kanalen', teamId: null, items: other,
+      ...account, key: `${id}:none`, team: 'none', kind: 'other', label: 'Overige kanalen', teamId: null, items: other,
     });
     for (const g of groups) g.items.sort(byName);
     groups.push({
       ...account,
       key: `${id}:dm`,
+      team: 'dm',
       kind: 'direct',
       label: 'Directe berichten',
       teamId: null,

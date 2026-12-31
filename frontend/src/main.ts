@@ -111,8 +111,9 @@ const routes: RouteRecordRaw[] = [
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
   { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
   { path: '/menu', name: 'menu', component: () => import('./routes/Menu.vue'), meta: { requiresAuth: true, title: 'Menu' } },
-  // A static title: a channel or person's name stays out of the browser history.
-  { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanaal.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },
+  // Static titles: the name of a team, channel or person stays out of the browser history.
+  { path: '/kanalen/:accountId/team/:team', name: 'channel-team', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
+  { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
 ];
 

@@ -200,8 +200,8 @@ for (const route of ROUTES) {
 
     await page.goto(route);
     if (route === '/kanalen') {
-      // Every group starts folded. Open one so its rows are checked too.
-      await page.getByRole('button', { name: 'Directe berichten' }).click();
+      // With a team open, so its rows are checked too.
+      await page.getByRole('link', { name: 'Directe berichten' }).click();
       await expect(page.getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
     }
     if (route === '/kanalen/a1/ch-1') {
@@ -222,18 +222,29 @@ test('/menu on a phone is clean on axe-core\'s full ruleset', async ({ page }) =
   expect(await axeViolations(page)).toEqual([]);
 });
 
+test('the channels of a team on a phone are clean on axe-core\'s full ruleset', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await stubTargets(page);
+  await page.goto('/kanalen/a1/team/dm');
+  await expect(page.getByRole('link', { name: /Noor Bakker/ })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+});
+
 test('/kanalen with two servers and an open team is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);
   await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
   await stubTargets(page, ['Rijksoverheid', 'Gemeente']);
 
   await page.goto('/kanalen');
-  await expect(page.getByRole('tab', { name: 'Gemeente', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Digitale Overheid' }).first().click();
+  await page.getByRole('link', { name: 'Digitale Overheid' }).first().click();
   await expect(page.getByRole('link', { name: /algemeen/ })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 
-  await page.getByRole('tab', { name: 'Gemeente', exact: true }).click();
+  // The panel has room for one tab. NLDD has the others in a menu.
+  await page.getByRole('button', { name: 'Meer tabs' }).click();
+  await page.getByRole('menuitem', { name: 'Gemeente', exact: true }).click();
   await expect(page.getByRole('tabpanel', { name: 'Gemeente' })).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 });

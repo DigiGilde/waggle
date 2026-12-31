@@ -22,7 +22,8 @@ vi.mock('../../composables/useStatusSummary', () => ({
   useStatusSummary: (inView: Ref<boolean>) => computed(() => (inView.value ? '🌴 Vakantie' : undefined)),
 }));
 
-import { hideMenu, setSideBySide } from '../../stores/menuPanel';
+import { hidePanel } from '../../stores/hiddenPanels';
+import { setSideBySide } from '../../stores/menuPanel';
 import MenuPanel from './MenuPanel.vue';
 
 function mountPanel() {
@@ -54,7 +55,7 @@ describe('MenuPanel', () => {
     route.name = 'postvak';
     sendProblems.value = 0;
     setSideBySide(true);
-    hideMenu(false);
+    hidePanel('menu', false);
   });
 
   it('is the panel beside the page', () => {
@@ -87,7 +88,7 @@ describe('MenuPanel', () => {
     expect(panel.findAll('h2').map((h) => h.text())).toEqual(['Overzichten']);
   });
 
-  it.each([['postvak', 'Postvak'], ['channels', 'Kanalen'], ['channel', 'Kanalen']])(
+  it.each([['postvak', 'Postvak'], ['channels', 'Kanalen'], ['channel-team', 'Kanalen'], ['channel', 'Kanalen']])(
     'marks where the reader is (%s)',
     (name, text) => {
       route.name = name;
@@ -134,17 +135,17 @@ describe('MenuPanel', () => {
   it('asks for the status only while it is in view', async () => {
     const panel = mountPanel();
     expect(statusIn(panel).text()).toBe('🌴 Vakantie');
-    hideMenu(true);
+    hidePanel('menu', true);
     await panel.vm.$nextTick();
     expect(statusIn(panel).exists()).toBe(false);
   });
 
   it('can be hidden beside a page only', async () => {
     const panel = mountPanel();
-    expect(panel.get('[data-menu-toggle]').attributes('text')).toBe('Menu verbergen');
+    expect(panel.get('[data-panel-button="menu"]').attributes('text')).toBe('Menu verbergen');
     setSideBySide(false);
     await panel.vm.$nextTick();
-    expect(panel.find('[data-menu-toggle]').exists()).toBe(false);
+    expect(panel.find('[data-panel-button="menu"]').exists()).toBe(false);
   });
 
   describe('as a page of its own', () => {

@@ -13,12 +13,19 @@ vi.mock('./SendProblemsBanner.vue', () => ({
   default: { name: 'SendProblemsBanner', template: '<div class="send-problems-stub" />' },
 }));
 
-import { hideMenu, setSideBySide } from '../stores/menuPanel';
+import { hidePanel, type PanelId } from '../stores/hiddenPanels';
+import { setSideBySide } from '../stores/menuPanel';
 import PageShell from './PageShell.vue';
 
-function mountShell(options: { parent?: { text: string; to: { name: string } }; toolbar?: string } = {}) {
+interface Options {
+  parent?: { text: string; to: { name: string } };
+  hiddenPanels?: PanelId[];
+  toolbar?: string;
+}
+
+function mountShell(options: Options = {}) {
   return mount(PageShell, {
-    props: { title: 'Notities', parent: options.parent },
+    props: { title: 'Notities', parent: options.parent, hiddenPanels: options.hiddenPanels },
     slots: {
       default: '<h1 id="page-title">Notities</h1><p class="content">Inhoud</p>',
       ...(options.toolbar && { toolbar: options.toolbar }),
@@ -28,10 +35,15 @@ function mountShell(options: { parent?: { text: string; to: { name: string } }; 
   });
 }
 
+/** One button for all of them. */
+const shownPanels = (w: ReturnType<typeof mountShell>) =>
+  w.find('[slot="header"] [data-panel-button]').attributes('data-panel-button')?.split(' ');
+const noPanels = (w: ReturnType<typeof mountShell>) => !w.find('[data-panel-button]').exists();
+
 describe('PageShell', () => {
   beforeEach(() => {
     stepUp.mockReset();
-    hideMenu(false);
+    hidePanel('menu', false);
     setSideBySide(true);
   });
   afterEach(() => {
@@ -55,10 +67,16 @@ describe('PageShell', () => {
   it('goes back to the menu, which a wide screen shows beside it', () => {
     const bar = mountShell().get('nldd-top-title-bar');
     expect(bar.attributes('back-text')).toBe('Menu');
-    // NLDD then hides the button while the menu is in view.
+    // NLDD then hides the button.
     expect(bar.attributes('back-in-pane')).toBeUndefined();
     bar.element.dispatchEvent(new CustomEvent('back'));
     expect(stepUp).toHaveBeenCalledExactlyOnceWith({ name: 'menu' });
+  });
+
+  // NLDD goes by the nearest split view, which on Kanalen is not the one with the menu.
+  it('always has the way to the menu where that is not beside it', () => {
+    setSideBySide(false);
+    expect(mountShell().get('nldd-top-title-bar').attributes('back-in-pane')).toBeDefined();
   });
 
   it('goes back to the page it was opened from, on every screen', () => {
@@ -71,10 +89,16 @@ describe('PageShell', () => {
 
   it('offers the menu again while that is hidden', async () => {
     const w = mountShell();
-    expect(w.find('[data-menu-toggle]').exists()).toBe(false);
-    hideMenu(true);
+    expect(noPanels(w)).toBe(true);
+    hidePanel('menu', true);
     await w.vm.$nextTick();
-    expect(w.get('[slot="header"] [data-menu-toggle]').attributes('text')).toBe('Menu tonen');
+    expect(shownPanels(w)).toEqual(['menu']);
+  });
+
+  it('offers just the panels it is told, with other panels beside it', () => {
+    hidePanel('menu', true);
+    expect(noPanels(mountShell({ hiddenPanels: [] }))).toBe(true);
+    expect(shownPanels(mountShell({ hiddenPanels: ['menu', 'teams'] }))).toEqual(['menu', 'teams']);
   });
 
   it('puts the buttons of a page in the bar', () => {

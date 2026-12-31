@@ -42,11 +42,11 @@ export default [
       // ConfirmDialog renders its default slot straight into nldd-modal-dialog
       // and PreviewHeader into nldd-toolbar, so their children are that
       // component's light-DOM children and carry the same native attribute.
-      // An nldd-page is the root of its own component when it fills a pane of
-      // MenuLayout.
+      // An nldd-page, or a split view with more panes, is the root of its own
+      // component when it fills a pane of MenuLayout.
       'vue/no-deprecated-slot-attribute': [
         'error',
-        { ignore: ['nldd-page'], ignoreParents: ['/^nldd-/', 'ConfirmDialog', 'PreviewHeader'] },
+        { ignore: ['nldd-page', 'nldd-navigation-split-view'], ignoreParents: ['/^nldd-/', 'ConfirmDialog', 'PreviewHeader'] },
       ],
       // Allow _-prefixed args + caught errors; Vue/event handlers often
       // declare them for clarity even when unused.

@@ -1,0 +1,17 @@
+<!-- In a panel, to hide it. -->
+<script setup lang="ts">
+import { togglePanel } from '../../lib/togglePanel';
+import { PANEL_NAME, type PanelId } from '../../stores/hiddenPanels';
+
+defineProps<{ panel: PanelId }>();
+</script>
+
+<template>
+  <nldd-icon-button
+    appearance="neutral-transparent"
+    icon="sidebar-left"
+    :text="`${PANEL_NAME[panel]} verbergen`"
+    :data-panel-button="panel"
+    @click="togglePanel(panel, true)"
+  />
+</template>
