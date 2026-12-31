@@ -7,7 +7,7 @@
 import { onScopeDispose, useTemplateRef, watch } from 'vue';
 
 import { useSideBySide } from '../../composables/useSideBySide';
-import { focusTitle } from '../../lib/pageFocus';
+import { focusTitle, PAGE_TITLE_ID } from '../../lib/pageFocus';
 import { menuHidden, setSideBySide } from '../../stores/menuPanel';
 import DevUserSwitcher from './DevUserSwitcher.vue';
 import MenuPanel from './MenuPanel.vue';
@@ -28,9 +28,8 @@ watch(sideBySide, (fits) => {
 
 // The skip link itself goes to the split view, where the menu comes first.
 function focusContent(): void {
-  const first = splitView.value?.querySelector<HTMLElement>(
-    ':scope > [landmarks="page"] > :not([slot])',
-  );
+  const page = document.getElementById(PAGE_TITLE_ID)?.closest('nldd-page');
+  const first = page?.querySelector<HTMLElement>(':scope > :not([slot])');
   first?.setAttribute('tabindex', '-1');
   first?.focus();
 }

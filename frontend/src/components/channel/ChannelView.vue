@@ -5,6 +5,7 @@
 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
+import type { RouteLocationRaw } from 'vue-router';
 
 import { useChannelHistory } from '../../api/channels';
 import { ApiError } from '../../api/client';
@@ -14,6 +15,7 @@ import { useStepUp } from '../../composables/useStepUp';
 import { channelMeta, channelTargetFromPost } from '../../lib/channelLabel';
 import { isSendBusy } from '../../lib/delayedSend';
 import { failureText, relinkText } from '../../lib/mattermostFailure';
+import type { PanelId } from '../../stores/hiddenPanels';
 import ReplyComposer from '../composer/ReplyComposer.vue';
 import { channelMessageKey, channelMessageTarget } from '../composer/replyTarget';
 import { notificationBus } from '../notifications';
@@ -23,6 +25,10 @@ import ChannelMessages from './ChannelMessages.vue';
 const props = defineProps<{
   accountId: string;
   channelId: string;
+  /** Where its back button leads. Not there where that is in view. */
+  parent?: { text: string; to: RouteLocationRaw };
+  /** The hidden panels to bring back from here. */
+  hiddenPanels: PanelId[];
 }>();
 
 const history = useChannelHistory(props.accountId, props.channelId);
@@ -41,7 +47,6 @@ const meta = computed(
     ),
 );
 
-const CHANNELS = { text: 'Kanalen', to: { name: 'channels' } };
 const stepUp = useStepUp();
 
 type Failure = { text: string; supportingText?: string; action: 'retry' | 'channels' | null };
@@ -121,7 +126,8 @@ function onScheduled(): void {
 <template>
   <PageShell
     :title="title"
-    :parent="CHANNELS"
+    :parent="parent"
+    :hidden-panels="hiddenPanels"
   >
     <nldd-title
       size="display-3"
@@ -164,7 +170,7 @@ function onScheduled(): void {
           appearance="secondary"
           text="Alle kanalen"
           data-testid="channel-other"
-          @click="stepUp(CHANNELS.to)"
+          @click="stepUp({ name: 'channels' })"
         />
       </nldd-banner>
       <ChannelMessages

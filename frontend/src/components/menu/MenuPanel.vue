@@ -8,10 +8,11 @@ import { useSendProblems } from '../../composables/useSendProblems';
 import { useStatusSummary } from '../../composables/useStatusSummary';
 import { ACTION_ICON, OVERVIEW_ICON, TRACK_ICON } from '../../lib/cardIcons';
 import { PAGE_TITLE_ID } from '../../lib/pageFocus';
+import { isPlainClick } from '../../lib/plainClick';
 import { menuBesidePage, menuHidden } from '../../stores/menuPanel';
 import { useComposer } from '../../stores/composer';
 import { useShortcutHelp } from '../../stores/shortcutHelp';
-import MenuToggle from './MenuToggle.vue';
+import HidePanelButton from '../panels/HidePanelButton.vue';
 import WaggleBrand from './WaggleBrand.vue';
 
 interface MenuItem {
@@ -53,7 +54,7 @@ const groups = computed<{ label: string; heading?: string; items: MenuItem[] }[]
     label: 'Overzichten',
     heading: 'Overzichten',
     items: [
-      { text: 'Kanalen', icon: OVERVIEW_ICON.channels, routes: ['channels', 'channel'] },
+      { text: 'Kanalen', icon: OVERVIEW_ICON.channels, routes: ['channels', 'channel-team', 'channel'] },
       { text: 'Concepten', icon: OVERVIEW_ICON.drafts, routes: ['drafts'] },
       {
         text: 'Uitgaande post',
@@ -92,7 +93,7 @@ function onClick(e: MouseEvent, item: MenuItem): void {
     item.action();
     return;
   }
-  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+  if (!isPlainClick(e)) return;
   e.preventDefault();
   void router.push({ name: item.routes![0] });
 }
@@ -123,7 +124,10 @@ function onClick(e: MouseEvent, item: MenuItem): void {
         </h1>
         <WaggleBrand />
       </nldd-container>
-      <MenuToggle v-if="menuBesidePage && !menuHidden" />
+      <HidePanelButton
+        v-if="menuBesidePage && !menuHidden"
+        panel="menu"
+      />
     </nldd-container>
     <nldd-container
       layout="stack"

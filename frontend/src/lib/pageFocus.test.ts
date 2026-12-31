@@ -11,7 +11,7 @@ import { installPageFocus, PAGE_TITLE_ID } from './pageFocus';
 
 const page = (path: string) => ({
   path,
-  component: { template: `<div slot="main"><h1 id="${PAGE_TITLE_ID}">${path}</h1><button>Knop</button></div>` },
+  component: { template: `<nldd-page><h1 id="${PAGE_TITLE_ID}">${path}</h1><button>Knop</button></nldd-page>` },
 });
 // As NLDD does it: a field that has not rendered yet waits, and gives up when
 // something else took focus.
@@ -24,7 +24,7 @@ const WithField = defineComponent({
       if (document.activeElement === before) field.value?.focus();
     });
   },
-  template: `<div slot="main"><h1 id="${PAGE_TITLE_ID}">Zoeken</h1><input ref="field"></div>`,
+  template: `<nldd-page><h1 id="${PAGE_TITLE_ID}">Zoeken</h1><input ref="field"></nldd-page>`,
 });
 
 enableAutoUnmount(afterEach);
@@ -53,7 +53,7 @@ describe('installPageFocus', () => {
   beforeEach(async () => {
     mainScroller.mockReturnValue(pane);
     await open('/');
-    mount({ components: { RouterView }, template: '<nav slot="primary-sidebar"><a href="/a">A</a></nav><RouterView />' }, {
+    mount({ components: { RouterView }, template: '<nldd-page><a href="/a">A</a></nldd-page><RouterView />' }, {
       attachTo: document.body,
       global: { plugins: [router] },
     });

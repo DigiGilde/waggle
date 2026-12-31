@@ -120,7 +120,7 @@ function historyState() {
 let history: ReturnType<typeof historyState>;
 
 function mountView(options: { attachTo?: HTMLElement } = {}) {
-  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1' }, ...options });
+  return mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [] }, ...options });
 }
 
 /** A message sent from this channel's own field, as the composer starts one. */
@@ -175,40 +175,28 @@ describe('ChannelView', () => {
     expect(document.title).toBe('Kanaal - Waggle');
   });
 
-  describe('the way back to the list', () => {
+  describe('the way back', () => {
+    const barOf = (props: Partial<InstanceType<typeof ChannelView>['$props']>) =>
+      mount(ChannelView, { props: { accountId: 'a1', channelId: 'c1', hiddenPanels: [], ...props } });
+
     // Dispatched on the bar itself: it carries the listener.
-    function goBack() {
-      mountView().get('nldd-top-title-bar').element.dispatchEvent(new CustomEvent('back'));
-    }
-
-    it('is a step back when the list is where the reader came from', () => {
-      historyEntry.back = '/kanalen';
-      goBack();
-      expect(back).toHaveBeenCalledTimes(1);
-      expect(push).not.toHaveBeenCalled();
-    });
-
-    it.each([null, '/', '/kanalen/a1/c2'])('opens the list when the page before was %s', (previous) => {
-      historyEntry.back = previous;
-      goBack();
-      expect(push).toHaveBeenCalledWith({ name: 'channels' });
-      expect(back).not.toHaveBeenCalled();
-    });
-
-    // The page stays up while the session is checked, and by then the entry is the list's own.
-    it('takes one step for two presses', () => {
-      historyEntry.back = '/kanalen';
-      const bar = mountView().get('nldd-top-title-bar').element;
-      bar.dispatchEvent(new CustomEvent('back'));
-      historyEntry.back = '/';
-      bar.dispatchEvent(new CustomEvent('back'));
-      expect(back).toHaveBeenCalledTimes(1);
-      expect(push).not.toHaveBeenCalled();
+    it('leads to what the channel was picked from', () => {
+      const parent = { text: 'Digitale Overheid', to: { name: 'channel-team' } };
+      const bar = barOf({ parent }).get('nldd-top-title-bar');
+      expect(bar.attributes('back-text')).toBe('Digitale Overheid');
+      bar.element.dispatchEvent(new CustomEvent('back'));
+      expect(push).toHaveBeenCalledExactlyOnceWith(parent.to);
     });
 
     it('stays there for a channel that could not be loaded', () => {
       history.error.value = new ApiError(404, 'not_found', 'weg');
-      expect(mountView().get('nldd-top-title-bar').attributes('back-text')).toBe('Kanalen');
+      const bar = barOf({ parent: { text: 'Kanalen', to: { name: 'channels' } } }).get('nldd-top-title-bar');
+      expect(bar.attributes('back-text')).toBe('Kanalen');
+    });
+
+    it('has the panels that were hidden', () => {
+      const button = barOf({ hiddenPanels: ['teams', 'channels'] }).get('[slot="header"] [data-panel-button]');
+      expect(button.attributes('data-panel-button')).toBe('teams channels');
     });
   });
 

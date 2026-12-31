@@ -9,13 +9,15 @@ vi.mock('./MenuPanel.vue', () => ({
 }));
 vi.mock('./DevUserSwitcher.vue', () => ({ default: { name: 'DevUserSwitcher', template: '<i />' } }));
 
-import { hideMenu, menuBesidePage } from '../../stores/menuPanel';
+import { hidePanel } from '../../stores/hiddenPanels';
+import { menuBesidePage } from '../../stores/menuPanel';
 import MenuLayout from './MenuLayout.vue';
 
 function mountLayout() {
   return mount(MenuLayout, {
     slots: {
-      default: '<div slot="main" landmarks="page"><div slot="header">Balk</div><p>Inhoud</p><p>Meer</p></div>',
+      default:
+        '<nldd-page slot="main"><div slot="header">Balk</div><h1 id="page-title">Inhoud</h1><p>Meer</p></nldd-page>',
     },
     attachTo: document.body,
   });
@@ -26,7 +28,7 @@ enableAutoUnmount(afterEach);
 describe('MenuLayout', () => {
   beforeEach(() => {
     fits.value = true;
-    hideMenu(false);
+    hidePanel('menu', false);
   });
 
   it('has the page beside the menu', () => {
@@ -37,7 +39,7 @@ describe('MenuLayout', () => {
   it('takes the menu out of the way while it is hidden, and only then', async () => {
     const view = mountLayout().get('nldd-navigation-split-view');
     expect(view.attributes('primary-sidebar-as-sheet')).toBeUndefined();
-    hideMenu(true);
+    hidePanel('menu', true);
     await nextTick();
     expect(view.attributes('primary-sidebar-as-sheet')).toBeDefined();
     // On a phone NLDD shows one of the two by itself.
