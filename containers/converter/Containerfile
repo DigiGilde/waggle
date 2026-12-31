@@ -1,0 +1,20 @@
+# Flags, not env vars: a misspelled env name is silently ignored, an unknown
+# flag makes Gotenberg exit 2.
+# Basic auth needs GOTENBERG_API_BASIC_AUTH_USERNAME and _PASSWORD.
+FROM docker.io/gotenberg/gotenberg:9.19.1-libreoffice@sha256:5aeb4cce7728d8770fb6f46d64e585eb63beeeb31f8dd66889db42ba7187039d
+
+# Upstream's own gotenberg user, by number so a runAsNonRoot policy can check it.
+USER 1001
+
+# The body limit is decimal (21MB = 21,000,000 B): the backend sends at most
+# 20 MiB (20,971,520 B) of file plus a small multipart envelope.
+CMD ["gotenberg", \
+     "--api-enable-basic-auth", \
+     "--api-timeout=20s", \
+     "--api-body-limit=21MB", \
+     "--api-disable=chromium,convert,pdf,stages,webhook,download-from", \
+     "--outbound-deny=all", \
+     "--libreoffice-restart-after=1", \
+     "--libreoffice-max-queue-size=2", \
+     "--libreoffice-idle-shutdown-timeout=5m", \
+     "--log-std-format=json"]

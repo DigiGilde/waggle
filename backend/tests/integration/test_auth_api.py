@@ -253,3 +253,73 @@ async def test_me_with_oidc_cookie_includes_dry_run_flag_when_set(
     finally:
         monkeypatch.setenv("WAGGLE_DRY_RUN", "0")
         get_settings.cache_clear()
+
+
+async def test_me_with_oidc_cookie_includes_document_preview_flag_when_configured(
+    app_with_session, oidc_user, oidc_session_for_user, monkeypatch
+) -> None:
+    from httpx import ASGITransport, AsyncClient
+
+    monkeypatch.setenv("WAGGLE_DOCUMENT_CONVERTER_URL", "http://converter:3000")
+    get_settings.cache_clear()
+    try:
+        settings = get_settings()
+        cookie = sign_session(
+            settings.secret_key.get_secret_value(),
+            {"user_id": str(oidc_user.id), "oidc_session_id": str(oidc_session_for_user.id)},
+        )
+        async with AsyncClient(
+            transport=ASGITransport(app=app_with_session),
+            base_url="http://testserver",
+            cookies={"waggle_session": cookie},
+        ) as c:
+            r = await c.get("/api/auth/me")
+        assert r.status_code == 200
+        assert r.json()["document_preview"] is True
+    finally:
+        monkeypatch.delenv("WAGGLE_DOCUMENT_CONVERTER_URL")
+        get_settings.cache_clear()
+
+
+async def test_me_with_synthetic_cookie_includes_document_preview_flag_when_configured(
+    logged_in_client, monkeypatch
+) -> None:
+    monkeypatch.setenv("WAGGLE_DOCUMENT_CONVERTER_URL", "http://converter:3000")
+    get_settings.cache_clear()
+    try:
+        r = await logged_in_client.get("/api/auth/me")
+        assert r.status_code == 200
+        assert r.json()["document_preview"] is True
+    finally:
+        monkeypatch.delenv("WAGGLE_DOCUMENT_CONVERTER_URL")
+        get_settings.cache_clear()
+
+
+async def test_me_leaves_document_preview_out_without_a_converter(logged_in_client) -> None:
+    r = await logged_in_client.get("/api/auth/me")
+    assert r.status_code == 200
+    assert "document_preview" not in r.json()
+
+
+async def test_me_leaves_document_preview_out_when_the_converter_is_not_usable(
+    logged_in_client, monkeypatch
+) -> None:
+    from waggle.services import document_preview
+
+    monkeypatch.setenv("WAGGLE_DOCUMENT_CONVERTER_URL", "http://converter:3000")
+    monkeypatch.setattr(document_preview, "_production_without_credentials_logged", True)
+    real = document_preview.preview_enabled
+    # Production without credentials; the test client itself cannot run as production.
+    monkeypatch.setattr(
+        document_preview,
+        "preview_enabled",
+        lambda settings: real(settings.model_copy(update={"environment": "production"})),
+    )
+    get_settings.cache_clear()
+    try:
+        r = await logged_in_client.get("/api/auth/me")
+        assert r.status_code == 200
+        assert "document_preview" not in r.json()
+    finally:
+        monkeypatch.delenv("WAGGLE_DOCUMENT_CONVERTER_URL")
+        get_settings.cache_clear()

@@ -1,8 +1,16 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import AttachmentPreview, { MAX_VISIBLE_ATTACHMENTS, attachmentKind } from './AttachmentPreview.vue';
+import { clearPdfPreviewCache } from '../../lib/pdfPreviewCache';
+import { documentPreviewAvailable } from '../../stores/documentPreview';
 import type { CardAttachment } from '../../types/api';
+
+const pdfEmbed = vi.hoisted(() => ({ value: true }));
+vi.mock('../../lib/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/platform')>()),
+  canEmbedPdf: () => pdfEmbed.value,
+}));
 
 function makeImages(n: number): CardAttachment[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -295,6 +303,42 @@ describe('AttachmentPreview - file cards', () => {
     wrapper.unmount();
   });
 
+  it('pdf card click opens the in-page viewer where an iframe can show every page', async () => {
+    pdfEmbed.value = true;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(1), accountId: 'a1' },
+      attachTo: document.body,
+    });
+    await wrapper.find('nldd-button').trigger('click');
+    expect(document.querySelector('iframe')?.getAttribute('src')).toBe(
+      '/api/mm/file/pdf0/doc-0.pdf?account_id=a1',
+    );
+    expect(open).not.toHaveBeenCalled();
+    wrapper.unmount();
+    open.mockRestore();
+  });
+
+  // iOS draws only the first page inside an iframe; its own viewer shows them all.
+  it('pdf card click goes straight to a new tab where an iframe cannot', async () => {
+    pdfEmbed.value = false;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(1), accountId: 'a1' },
+      attachTo: document.body,
+    });
+    await wrapper.find('nldd-button').trigger('click');
+    expect(open).toHaveBeenCalledWith(
+      '/api/mm/file/pdf0/doc-0.pdf?account_id=a1',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(document.querySelector('iframe')).toBeNull();
+    wrapper.unmount();
+    open.mockRestore();
+    pdfEmbed.value = true;
+  });
+
   it('markdown card click opens the text preview instead of downloading', async () => {
     vi.stubGlobal(
       'fetch',
@@ -322,6 +366,202 @@ describe('AttachmentPreview - file cards', () => {
     expect(document.querySelector('iframe')).toBeNull();
     wrapper.unmount();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('AttachmentPreview - keyboard', () => {
+  // CardRow opens the card on any Enter inside the row, so Enter on a file
+  // card must not reach it.
+  it('keeps Enter on a file card and on its download link from bubbling', async () => {
+    const outer = vi.fn();
+    document.body.addEventListener('keydown', outer);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: makePdfs(1), accountId: 'a1' },
+      attachTo: document.body,
+    });
+    await wrapper.find('nldd-button').trigger('keydown', { key: 'Enter' });
+    await wrapper.find('nldd-icon-button').trigger('keydown', { key: 'Enter' });
+    expect(outer).not.toHaveBeenCalled();
+    await wrapper.find('nldd-button').trigger('keydown', { key: 'ArrowDown' });
+    expect(outer).toHaveBeenCalledOnce();
+    wrapper.unmount();
+    document.body.removeEventListener('keydown', outer);
+  });
+});
+
+describe('AttachmentPreview - office documents', () => {
+  afterEach(() => {
+    documentPreviewAvailable.value = false;
+    clearPdfPreviewCache();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('classifies Word, ODF, Excel and PowerPoint by extension', () => {
+    const kind = (name: string) =>
+      attachmentKind({ id: 'x', name, mime_type: 'application/octet-stream' });
+    expect(kind('notulen.docx')).toBe('document');
+    expect(kind('OUD.DOC')).toBe('document');
+    expect(kind('brief.odt')).toBe('document');
+    expect(kind('begroting.xlsx')).toBe('spreadsheet');
+    expect(kind('begroting.ods')).toBe('spreadsheet');
+    expect(kind('dia.pptx')).toBe('presentation');
+    expect(kind('dia.odp')).toBe('presentation');
+    expect(kind('archief.zip')).toBe('other');
+  });
+
+  it('labels the card with the kind', () => {
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: [{ id: 'd1', name: 'begroting.ods' }], accountId: 'a1' },
+    });
+    expect(wrapper.find('nldd-button').attributes('supporting-text')).toContain('Rekenblad');
+  });
+
+  it('downloads on click when the deployment has no converter', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: [{ id: 'd1', name: 'notulen.docx' }], accountId: 'a1' },
+      attachTo: document.body,
+    });
+    const button = wrapper.find('nldd-button');
+    expect(button.attributes('accessible-label')).toBe('notulen.docx downloaden');
+    await button.trigger('click');
+    expect(click).toHaveBeenCalledOnce();
+    expect(document.querySelector('iframe')).toBeNull();
+    wrapper.unmount();
+  });
+
+  it('opens the converted PDF in a preview when a converter is available', async () => {
+    documentPreviewAvailable.value = true;
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(new Response(new Blob(['%PDF-1.7'], { type: 'application/pdf' }))),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: [{ id: 'd1', name: 'notulen.docx' }], accountId: 'a1' },
+      attachTo: document.body,
+    });
+    const button = wrapper.find('nldd-button');
+    expect(button.attributes('accessible-label')).toBe('notulen.docx previewen');
+    await button.trigger('click');
+    await flushPromises();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/mm/file/d1/pdf/voorbeeld.pdf?account_id=a1',
+      expect.anything(),
+    );
+    expect(document.querySelector('iframe')?.getAttribute('src')).toMatch(/^blob:/);
+    wrapper.unmount();
+  });
+
+  it('previews presentations too', async () => {
+    documentPreviewAvailable.value = true;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: [{ id: 'p1', name: 'dia.pptx' }], accountId: 'a1' },
+      attachTo: document.body,
+    });
+    const button = wrapper.find('nldd-button');
+    expect(button.attributes('accessible-label')).toBe('dia.pptx previewen');
+    await button.trigger('click');
+    expect(fetch).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
+  it.each(['begroting.xlsx', 'oud.xls', 'cijfers.ods'])(
+    'downloads %s even when a converter is available, and says so',
+    async (name) => {
+      documentPreviewAvailable.value = true;
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+      const wrapper = mount(AttachmentPreview, {
+        props: { attachments: [{ id: 's1', name }], accountId: 'a1' },
+        attachTo: document.body,
+      });
+      expect(wrapper.find('nldd-button').attributes('supporting-text')).toContain('Rekenblad');
+      const button = wrapper.find('nldd-button');
+      expect(button.attributes('accessible-label')).toBe(`${name} downloaden`);
+      await button.trigger('click');
+      expect(click).toHaveBeenCalledOnce();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(document.querySelector('nldd-window')).toBeNull();
+      wrapper.unmount();
+    },
+  );
+
+  it('keeps the spreadsheet icon: ODF has its own, Excel the table glyph', () => {
+    const icon = (name: string) =>
+      mount(AttachmentPreview, { props: { attachments: [{ id: 's1', name }] } })
+        .find('nldd-icon')
+        .attributes('icon');
+    expect(icon('begroting.xlsx')).toBe('table');
+    expect(icon('cijfers.ods')).toBe('file-ods');
+  });
+
+  it('tells the modal the size, so a file above the cap needs no request', async () => {
+    documentPreviewAvailable.value = true;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [{ id: 'd1', name: 'groot.docx', size: 20 * 1024 * 1024 + 1 }],
+        accountId: 'a1',
+      },
+      attachTo: document.body,
+    });
+    await wrapper.find('nldd-button').trigger('click');
+    await flushPromises();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.querySelector('nldd-banner')?.getAttribute('supporting-text')).toBe(
+      'Dit bestand is te groot voor een voorbeeld.',
+    );
+    wrapper.unmount();
+  });
+
+  it('on a phone opens the endpoint in a tab of its own, as a PDF does', async () => {
+    documentPreviewAvailable.value = true;
+    pdfEmbed.value = false;
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const wrapper = mount(AttachmentPreview, {
+      props: { attachments: [{ id: 'd1', name: 'notulen overleg.docx' }], accountId: 'a1' },
+      attachTo: document.body,
+    });
+    const button = wrapper.find('nldd-button');
+    expect(button.attributes('accessible-label')).toBe('notulen overleg.docx previewen');
+    await button.trigger('click');
+    await flushPromises();
+    expect(open).toHaveBeenCalledWith(
+      '/api/mm/file/d1/pdf/notulen%20overleg.pdf?account_id=a1',
+      '_blank',
+      'noopener,noreferrer',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(document.querySelector('nldd-window')).toBeNull();
+    wrapper.unmount();
+    pdfEmbed.value = true;
+  });
+
+  it('on a phone downloads a file above the cap instead', async () => {
+    documentPreviewAvailable.value = true;
+    pdfEmbed.value = false;
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const wrapper = mount(AttachmentPreview, {
+      props: {
+        attachments: [{ id: 'd1', name: 'groot.docx', size: 20 * 1024 * 1024 + 1 }],
+        accountId: 'a1',
+      },
+      attachTo: document.body,
+    });
+    const button = wrapper.find('nldd-button');
+    expect(button.attributes('accessible-label')).toBe('groot.docx downloaden');
+    await button.trigger('click');
+    expect(click).toHaveBeenCalledOnce();
+    expect(open).not.toHaveBeenCalled();
+    wrapper.unmount();
+    pdfEmbed.value = true;
   });
 });
 

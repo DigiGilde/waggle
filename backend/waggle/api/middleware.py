@@ -166,6 +166,8 @@ CSP = (
     "img-src 'self' data: blob:; "
     "style-src 'self' 'unsafe-inline'; "
     "script-src 'self'; "
+    # blob: frames the office-document preview: a PDF the page fetched itself.
+    "frame-src 'self' blob:; "
     "frame-ancestors 'none'; "
     "base-uri 'self'; "
     "form-action 'self'"

@@ -1,0 +1,158 @@
+# Document converter (containers/converter): its own image and its own rollout.
+# A pull request builds and tests, a push to beta also publishes, and a manual
+# run on beta also deploys the converter to production and tags what it deployed
+# :production. Waggle's own images are never touched here.
+
+name: converter
+
+on:
+  pull_request:
+    branches: [beta]
+    paths: &paths
+      - 'containers/converter/**'
+      - '.github/workflows/converter.yaml'
+      - '.github/workflows/_converter-build.yaml'
+  push:
+    branches: [beta]
+    paths: *paths
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# Only a newer push to the same PR cancels a run, never a publish or a rollout.
+concurrency:
+  group: converter-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  branch:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/beta' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "::error::Run this workflow from beta, not from ${GITHUB_REF_NAME}." >&2
+          exit 1
+
+  test:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/_converter-build.yaml
+    with:
+      push: false
+
+  publish:
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/beta' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_converter-build.yaml
+    with:
+      push: true
+
+  deploy:
+    needs: publish
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    # Admits beta only. `productie` holds the same key but admits v* tags only.
+    environment: converter
+    concurrency:
+      group: converter-deploy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DEPLOYMENT: ${{ vars.ZAD_DEPLOYMENT_NAME || 'productie' }}
+    steps:
+      - name: The environment must hold the ZAD key
+        env:
+          ZAD_API_KEY: ${{ secrets.ZAD_API_KEY }}
+        run: |
+          if [ -z "$ZAD_API_KEY" ]; then
+            echo "::error::The environment 'converter' has no secret ZAD_API_KEY. Limit it to the branch beta before you add the key (docs/deployment.md)." >&2
+            exit 1
+          fi
+      # Runs queue for this job in the order their builds finish, not the order
+      # they were started, and an old run can be re-run.
+      - name: No newer converter on beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The API lists at most 300 files, so a full list counts as changed.
+          newer="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...beta" \
+            --jq '(.files | length) >= 300 or any(.files[]; .filename | startswith("containers/converter/"))')"
+          if [ "$newer" != false ]; then
+            echo "::error::beta has a newer converter than ${GITHUB_SHA}. Start a new run instead." >&2
+            exit 1
+          fi
+      - name: Image reference
+        id: img
+        run: |
+          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          echo "image=ghcr.io/${owner}/waggle-converter:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+      # zad-actions/deploy ends every rollout by looking up the public address of a
+      # deployed component and fails without one, and the converter has none. So
+      # the next step judges the rollout itself.
+      - name: Deploy the converter to ZAD
+        id: deploy
+        continue-on-error: true
+        uses: RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: ${{ env.DEPLOYMENT }}
+          fail-on-warnings: 'true'
+          components: |
+            [
+              {"name": "converter", "image": "${{ steps.img.outputs.image }}"}
+            ]
+      - name: Rollout must be healthy
+        shell: bash
+        env:
+          DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          IMAGE: ${{ steps.img.outputs.image }}
+          ZAD_API_KEY: ${{ secrets.ZAD_API_KEY }}
+          ZAD_PROJECT_ID: ${{ vars.ZAD_PROJECT_ID }}
+          NO_COLOR: '1'
+        run: |
+          set -euo pipefail
+          [ "$DEPLOY_OUTCOME" = success ] && exit 0
+          # Where the action installs its zad-cli binary.
+          export PATH="$HOME/.local/bin:$PATH"
+          if ! command -v zad >/dev/null; then
+            echo "::error::The deploy step failed before it installed zad-cli. See its log." >&2
+            exit 1
+          fi
+          # The image is what ZAD wants to run, not what runs. OutOfSync without
+          # errors is, per the API, running with leftovers to clean up, unless a
+          # deviation names the converter itself.
+          # shellcheck disable=SC2016  # $img is jq's
+          check='([.components[] | select(.name == "converter") | .image] == [$img])
+            and ((.pending_rollout.count? // 0) == 0)
+            and (.status == "Healthy" or (.status == "OutOfSync" and (.errors | length) == 0
+              and ([.deviations[]? | select(.resource | contains("converter"))] | length) == 0))'
+          for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if ! doc="$(zad --output json deployment describe "$DEPLOYMENT")"; then
+              echo "::warning::zad deployment describe failed (attempt ${attempt})." >&2
+              echo "$doc" >&2
+            elif jq -e --arg img "$IMAGE" "$check" <<<"$doc" >/dev/null; then
+              echo "${DEPLOYMENT} is healthy and runs ${IMAGE}. The deploy step only failed its public-address lookup."
+              exit 0
+            fi
+            [ "$attempt" = 12 ] || sleep 10
+          done
+          echo "::error::The converter rollout did not end healthy. See the deploy step's log." >&2
+          jq '{status, errors, deviations, pending_rollout, components: [.components[]? | {name, image}]}' <<<"$doc" >&2
+          exit 1
+      - name: Tag the deployed image :production
+        # The nightly scan reads this tag (security-scan.yaml, converter-image).
+        env:
+          IMAGE: ${{ steps.img.outputs.image }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${REGISTRY_PASSWORD}" | \
+            skopeo login --username "${GITHUB_ACTOR}" --password-stdin ghcr.io
+          skopeo copy --all --preserve-digests "docker://${IMAGE}" "docker://${IMAGE%:*}:production"
+          echo "Deployed converter to ${DEPLOYMENT}: ${IMAGE}" | tee -a "$GITHUB_STEP_SUMMARY"

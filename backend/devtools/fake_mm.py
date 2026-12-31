@@ -45,6 +45,12 @@ _ATTACH_KINDS = [
     # Past the frontend's 5 MB render ceiling: the preview may only offer the
     # beginning of this one.
     ("devlog", "sync-archief.log", "text/plain", "k8000"),
+    ("devdocx", "notitie-beleid.docx", "application/octet-stream", ""),
+    ("devodt", "brief.odt", "application/octet-stream", ""),
+    ("devrtf", "memo.rtf", "application/octet-stream", ""),
+    ("devpptx", "presentatie.pptx", "application/octet-stream", ""),
+    ("devodp", "dia-overzicht.odp", "application/octet-stream", ""),
+    ("devxlsx", "begroting.xlsx", "application/octet-stream", ""),
 ]
 _ME = {
     "id": "fake-me",

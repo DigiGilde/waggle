@@ -85,8 +85,50 @@ them (`security.md`, "Mattermost data that passes through the backend").
   identity provider keep their own logs, outside Waggle.
 - **Typed text in URLs**: searches and mention lookups go in a request body,
   so the edge's access log does not record them. The one exception is a PDF
-  preview's filename (`security.md`).
+  preview's filename, in the URL of the tab a phone or tablet opens and of
+  "Nieuw tabblad" (`security.md`). The pod's request line logs that path too.
 - **Passwords**: there is no local login.
+
+## Document previews
+
+A user who opens a Word, ODF or PowerPoint attachment sets this in motion:
+the backend fetches the file from Mattermost with the user's token and sends
+its bytes to the converter component, which returns a PDF. The converter
+receives nothing else: one file named `document.<ext>` (no original name, no
+user, no account), no token. It keeps nothing beyond the request: the upload
+lives in its own temporary directory for the length of the conversion and
+there is no volume. The backend keeps nothing either: the source and the PDF
+exist in memory for that request.
+
+The PDF is held as a blob URL in the browser tab's memory only, never in the
+HTTP cache, capped at 50 MB, so reopening the same file in that tab does not
+convert again. It is dropped when the tab closes, on logout, and when the tab
+finds the Waggle session gone. A linked Mattermost token that died does not
+count. That is per tab: another open tab keeps its own PDFs until it closes or
+finds the session gone itself.
+
+Two log lines, in the pod log. Their own fields hold no file name, id or
+address:
+
+- `document_preview`: `outcome` (`ok`, the problem code, `disconnected`,
+  `http-<status>` or `error`), `ext` (the office extension, or `other`), `size` (a bucket such as `<1m`, not the byte count),
+  `queue_ms`, `convert_ms` and `converter_status` (the converter's HTTP status,
+  if it answered).
+- `office_download`: `ext` and `size` bucket, for a plain download of any of
+  the ten office extensions, spreadsheets included.
+
+Like every line they also carry the request context: `request_id`, `method`,
+`path` and `origin` (the pseudonymous address marker). `path` holds the file id
+and, for the phone tab and "Nieuw tabblad", the file's real name as `.pdf`. The
+in-modal fetch uses `voorbeeld.pdf`. The pod's `request` line for the same call
+logs that path with the pseudonymous user id under the same `request_id`. So
+the lines are pseudonymous, not anonymous: the file id and the name tie a
+preview to a user. They are operational telemetry for running the service, not
+a record of processing, and Waggle does not present them as a Logboek
+Dataverwerkingen.
+
+The converter's own log is the platform's, like the pod's, and lasts as long
+as the platform keeps it.
 
 ## Recipients
 
@@ -97,6 +139,9 @@ them (`security.md`, "Mattermost data that passes through the backend").
 - **The identity provider** (Keycloak): sign-in, session revalidation and
   back-channel logout.
 - **The hosting platform** that runs the pod, the database and the volume.
+- **The document converter**, a component on that same platform, in production
+  only: it receives the bytes of an attachment the user previews (see
+  "Document previews").
 
 Waggle sends data nowhere else: no analytics, no third-party error reporting,
 and the page loads nothing from another origin (its CSP allows `'self'` only).
@@ -145,6 +190,13 @@ Deleted data also remains in the platform's backups until those expire.
 - **Data subject rights**: a user exports their own data in the app (JSON,
   optionally encrypted, without attachments) and deletes their own account
   there. An unencrypted export leaves the managed environment.
+- **The document converter**: a production-only component that receives the
+  bytes of attachments, which can hold special-category data, and runs
+  LibreOffice on untrusted input. Its network egress is narrowed by Gotenberg's
+  deny flag, but the platform does not close it (`security.md`). If it were
+  compromised it would see every later document until the pod restarts. Cover
+  it in the processing register entry and in the processor agreement, next to
+  the platform.
 - **Status of the product**: see the README. Waggle has not been assessed
   against BIO2, penetration tested, or tested against WCAG, and no DPIA has
   been carried out.
@@ -157,7 +209,8 @@ The register entry also needs what only the operator of an instance knows:
 - the legal basis;
 - where the platform, database and volume run, and whether that is inside the
   EEA;
-- the processor agreement with the platform;
+- the processor agreement with the platform, which also has to cover the
+  document converter;
 - who has administrative access to the pod, the database and the secret key;
 - how long the platform keeps backups, the pod's log and the ingress log
   (which holds raw client addresses);

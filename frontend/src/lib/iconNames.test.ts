@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { ATTACHMENT_ICON } from '../components/attachments/AttachmentPreview.vue';
+import { ODF_ICONS } from '../components/attachments/officePreview';
 
 import {
   FORMAT_ITEMS,
@@ -107,6 +108,7 @@ describe('icon names resolve in the NLDD registry', () => {
     ['OUTBOX_SECTION_ICON', OUTBOX_SECTION_ICON],
     ['PANEL_ICON', PANEL_ICON],
     ['ATTACHMENT_ICON', ATTACHMENT_ICON],
+    ['ODF_ICONS', ODF_ICONS],
     ['TOOLBAR_ICONS', TOOLBAR_ICONS],
   ])('%s maps every concept to a real icon', (label, map) => {
     const dead = Object.entries(map).filter(([, name]) => !known.has(name));

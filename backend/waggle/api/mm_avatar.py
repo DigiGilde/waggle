@@ -5,23 +5,32 @@ Proxies avatars/files via the linked MM token so the frontend never has to.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from collections.abc import Callable, Coroutine
+from dataclasses import dataclass
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote, unquote
 
 import httpx
+import structlog
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from slowapi.errors import RateLimitExceeded
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from ..config import Settings
+from ..config import API_URL_PREFIX, Settings
 from ..crypto import decrypt_token
 from ..integrations.mattermost import MattermostError, MattermostTokenInvalidError
 from ..mm_ids import MM_ID_PATTERN
 from ..models import ConnectedAccount, User
 from ..schemas.emoji import CustomEmoji
 from ..security import mm_api_base_url, validate_base_url_safe
+from ..services import document_preview
 from .auth import limiter
 from .deps import (
     db_session,
@@ -31,7 +40,10 @@ from .deps import (
     settings_dep,
 )
 from .mm_shared import map_mm_errors
+from .problems import PROBLEM_BASE, Problem
 from .rate_limits import RATE_LIMITED
+
+log = structlog.get_logger(__name__)
 
 router = APIRouter(prefix="/mm", tags=["mattermost"])
 
@@ -412,6 +424,10 @@ async def mm_file(
             r.raise_for_status()
 
     content_type = r.headers.get("content-type", "application/octet-stream").split(";")[0].strip()
+    upstream_filename = _extract_upstream_filename(r.headers)
+    office_ext = document_preview.office_extension(upstream_filename)
+    if office_ext:
+        log.info("office_download", ext=office_ext, size=_size_bucket(len(r.content)))
 
     # Only inline raster images are worth a browser cache; other attachment
     # bytes must not outlive the session on disk.
@@ -443,7 +459,6 @@ async def mm_file(
     # Inline-safe MIMEs (incl. video/audio) render/stream in a tab; everything
     # else is forced to download. ?disposition=attachment lets the UI download
     # an otherwise-inline type (used by the card's download button).
-    upstream_filename = _extract_upstream_filename(r.headers)
     force_attachment = disposition == "attachment"
     headers["Content-Disposition"] = _content_disposition(
         content_type, upstream_filename, force_attachment=force_attachment
@@ -490,6 +505,299 @@ async def mm_file_named(
         disposition=disposition,
         preview=preview,
     )
+
+
+# One worker per pod, so these are the whole backend's. A fetch slot is held
+# until the converter slot is taken: sources in memory <= fetch slots + 1.
+_FETCH_SLOTS = asyncio.Semaphore(2)
+_CONVERT_SLOT = asyncio.Semaphore(1)
+_SLOT_WAIT_SECONDS = 5.0
+# One preview per user, so one user's slow server can hold one fetch slot at most.
+_PREVIEWS_IN_FLIGHT: set[uuid.UUID] = set()
+# httpx times each read on its own; a server that trickles the file would hold the slot.
+_PREVIEW_SOURCE_DEADLINE_SECONDS = 20.0
+_CLIENT_GONE = 499
+
+_SIZE_BUCKETS = (
+    (100 * 1024, "<100k"),
+    (1024 * 1024, "<1m"),
+    (5 * 1024 * 1024, "<5m"),
+    (20 * 1024 * 1024 + 1, "<=20m"),
+)
+
+
+def _size_bucket(size: int | None) -> str:
+    if size is None:
+        return "-"
+    for limit, label in _SIZE_BUCKETS:
+        if size < limit:
+            return label
+    return ">20m"
+
+
+def _ms_since(started: float) -> int:
+    return round((monotonic() - started) * 1000)
+
+
+@dataclass
+class _PreviewTrace:
+    outcome: str = "error"
+    ext: str = "-"
+    size: int | None = None
+    queue_ms: int = 0
+    convert_ms: int = 0
+    converter_status: int | None = None
+    filename: str | None = None
+
+
+def _preview_problem(exc: document_preview.PreviewError) -> Problem:
+    return Problem(
+        status=exc.status_code,
+        type_uri=f"{PROBLEM_BASE}/document-preview/{exc.code}",
+        title=document_preview.PROBLEM_TITLE,
+        detail=exc.message,
+    )
+
+
+def _is_navigation(request: Request) -> bool:
+    return request.headers.get("sec-fetch-dest") == "document"
+
+
+def _error_page(status_code: int, message: str, download_url: str | None = None) -> Response:
+    return Response(
+        content=document_preview.error_page(message, download_url),
+        status_code=status_code,
+        media_type="text/html; charset=utf-8",
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+def _preview_error_page(
+    exc: HTTPException, file_id: str, account_id: uuid.UUID, filename: str
+) -> Response:
+    download_url = None
+    if isinstance(exc, Problem):
+        message = document_preview.PreviewError(exc.type.rsplit("/", 1)[1]).message
+        download_url = (
+            f"{API_URL_PREFIX}/mm/file/{file_id}/{quote(filename, safe='')}"
+            f"?account_id={account_id}&disposition=attachment"
+        )
+    elif exc.status_code == 404:
+        message = document_preview.FILE_GONE_MESSAGE
+    else:
+        message = document_preview.GENERIC_MESSAGE
+    return _error_page(exc.status_code, message, download_url)
+
+
+class _PreviewRoute(APIRoute):
+    """The Dutch page also for what fails before the handler runs: the session,
+    the query and the rate limit."""
+
+    def get_route_handler(self) -> Callable[[Request], Coroutine[Any, Any, Response]]:
+        handler = super().get_route_handler()
+
+        async def preview_route_handler(request: Request) -> Response:
+            try:
+                return await handler(request)
+            except (StarletteHTTPException, RequestValidationError) as exc:
+                if not _is_navigation(request):
+                    raise
+                if isinstance(exc, RateLimitExceeded):
+                    # The app's handler logs the refusal; only the body differs.
+                    await request.app.exception_handlers[RateLimitExceeded](request, exc)
+                    return _error_page(429, document_preview.MESSAGES["rate-limited"])
+                if isinstance(exc, RequestValidationError):
+                    return _error_page(422, document_preview.GENERIC_MESSAGE)
+                if exc.status_code == 401:
+                    return _error_page(401, document_preview.SIGNED_OUT_MESSAGE)
+                return _error_page(exc.status_code, document_preview.GENERIC_MESSAGE)
+
+        return preview_route_handler
+
+
+async def _fetch_preview_source(
+    base_url: str, token: str, file_id: str, trace: _PreviewTrace
+) -> tuple[str, bytes]:
+    limit = document_preview.MAX_SOURCE_BYTES
+    async with (
+        _make_http_client(base_url, token, 30.0) as client,
+        # A compressed body is decoded a whole chunk at a time, before the size check sees it.
+        client.stream("GET", f"/files/{file_id}", headers={"Accept-Encoding": "identity"}) as r,
+    ):
+        if r.status_code == 401:
+            raise HTTPException(status_code=401, detail="token invalid")
+        if r.status_code == 404:
+            raise HTTPException(status_code=404, detail="file not found")
+        encodings = {e.lower() for e in r.headers.get_list("content-encoding", split_commas=True)}
+        if r.status_code != 200 or encodings - {"identity"}:
+            raise HTTPException(status_code=502, detail="mattermost error")
+        trace.filename = _extract_upstream_filename(r.headers)
+        trace.ext = document_preview.office_extension(trace.filename) or "other"
+        extension = document_preview.convertible_extension(trace.filename)
+        if extension is None:
+            raise document_preview.PreviewError("not-supported")
+        declared = r.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > limit:
+            trace.size = int(declared)
+            raise document_preview.PreviewError("too-large")
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in r.aiter_bytes():
+            size += len(chunk)
+            if size > limit:
+                trace.size = size
+                raise document_preview.PreviewError("too-large")
+            chunks.append(chunk)
+        trace.size = size
+    return extension, b"".join(chunks)
+
+
+@limiter.limit("20/minute")
+async def mm_file_pdf_preview(
+    request: Request,
+    file_id: str,
+    display_name: str,
+    account_id: uuid.UUID,
+    user: Annotated[User, Depends(require_user)],
+    session: Annotated[AsyncSession, Depends(db_session)],
+    settings: Annotated[Settings, Depends(settings_dep)],
+) -> Response:
+    """A Word, ODF or PowerPoint attachment converted to PDF.
+
+    The bytes come through the same token-scoped proxy as `/file/{file_id}`,
+    pass a content check, and go to the document converter; the PDF comes back
+    inline and `no-store`, and nothing is kept. `display_name` is cosmetic, as
+    on the named file route: it names the PDF when it opens in a tab of its own.
+
+    A preview that cannot be made is `application/problem+json`, typed
+    `/problems/document-preview/<code>`; a tab of its own (`Sec-Fetch-Dest:
+    document`) gets its errors as a short Dutch HTML page with the same status.
+
+    Rate limit: 20/minute. A conversion costs real CPU, unlike a byte proxy.
+    """
+    trace = _PreviewTrace()
+    try:
+        return await _pdf_preview(request, file_id, account_id, user, session, settings, trace)
+    except HTTPException as exc:
+        trace.outcome = (
+            exc.type.rsplit("/", 1)[1] if isinstance(exc, Problem) else f"http-{exc.status_code}"
+        )
+        if _is_navigation(request):
+            return _preview_error_page(exc, file_id, account_id, trace.filename or display_name)
+        raise
+    finally:
+        log.info(
+            "document_preview",
+            outcome=trace.outcome,
+            ext=trace.ext,
+            size=_size_bucket(trace.size),
+            queue_ms=trace.queue_ms,
+            convert_ms=trace.convert_ms,
+            converter_status=trace.converter_status,
+        )
+
+
+router.add_api_route(
+    "/file/{file_id}/pdf/{display_name}",
+    mm_file_pdf_preview,
+    methods=["GET"],
+    responses=RATE_LIMITED,
+    route_class_override=_PreviewRoute,
+)
+
+
+async def _pdf_preview(
+    request: Request,
+    file_id: str,
+    account_id: uuid.UUID,
+    user: User,
+    session: AsyncSession,
+    settings: Settings,
+    trace: _PreviewTrace,
+) -> Response:
+    if not file_id.isalnum() or len(file_id) > 32:
+        raise HTTPException(status_code=400, detail="invalid file_id")
+    try:
+        if not document_preview.preview_enabled(settings):
+            raise document_preview.PreviewError("not-available")
+        base_url, token = await _require_mm_account(session, settings, user.id, account_id)
+        if user.id in _PREVIEWS_IN_FLIGHT:
+            raise document_preview.PreviewError("busy")
+        _PREVIEWS_IN_FLIGHT.add(user.id)
+        try:
+            pdf = await _convert_in_slots(request, base_url, token, file_id, settings, trace)
+        finally:
+            _PREVIEWS_IN_FLIGHT.discard(user.id)
+    except document_preview.PreviewError as exc:
+        trace.converter_status = exc.converter_status
+        raise _preview_problem(exc) from None
+
+    if pdf is None:
+        trace.outcome = "disconnected"
+        return Response(status_code=_CLIENT_GONE)
+    trace.outcome = "ok"
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": _content_disposition(
+                "application/pdf", document_preview.pdf_filename(trace.filename or "")
+            ),
+        },
+    )
+
+
+async def _take_slot(slot: asyncio.Semaphore, trace: _PreviewTrace) -> None:
+    started = monotonic()
+    try:
+        async with asyncio.timeout(_SLOT_WAIT_SECONDS):
+            await slot.acquire()
+    except TimeoutError:
+        raise document_preview.PreviewError("busy") from None
+    finally:
+        trace.queue_ms += _ms_since(started)
+
+
+async def _convert_in_slots(
+    request: Request,
+    base_url: str,
+    token: str,
+    file_id: str,
+    settings: Settings,
+    trace: _PreviewTrace,
+) -> bytes | None:
+    """The PDF, or None when the client left first."""
+    await _take_slot(_FETCH_SLOTS, trace)
+    fetch_slot_held = True
+    try:
+        if await request.is_disconnected():
+            return None
+        try:
+            async with asyncio.timeout(_PREVIEW_SOURCE_DEADLINE_SECONDS):
+                extension, content = await _fetch_preview_source(base_url, token, file_id, trace)
+        except (httpx.RequestError, TimeoutError):
+            raise HTTPException(status_code=502, detail="mattermost unreachable") from None
+        upload_ext = await asyncio.to_thread(document_preview.upload_extension, extension, content)
+        await _take_slot(_CONVERT_SLOT, trace)
+        _FETCH_SLOTS.release()
+        fetch_slot_held = False
+        try:
+            if await request.is_disconnected():
+                return None
+            started = monotonic()
+            try:
+                pdf = await document_preview.convert_to_pdf(content, upload_ext, settings)
+            finally:
+                trace.convert_ms = _ms_since(started)
+        finally:
+            _CONVERT_SLOT.release()
+    finally:
+        if fetch_slot_held:
+            _FETCH_SLOTS.release()
+    trace.converter_status = 200
+    return pdf
 
 
 @router.get("/emoji/custom", response_model=list[CustomEmoji], responses=RATE_LIMITED)

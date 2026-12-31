@@ -110,7 +110,8 @@ updates:
   # The production images. Daily: a rebuilt base image carries OS security
   # patches that no advisory announces.
   - package-ecosystem: docker
-    directories: ["/containers/*"]
+    # The contract layer pins the same Python as the backend.
+    directories: ["/containers/backend", "/containers/frontend", "/containers/converter/contract"]
     schedule:
       interval: daily
       time: "05:00"
@@ -120,3 +121,15 @@ updates:
     groups:
       containers:
         patterns: ["*"]
+
+  # The document converter, on its own and without a cooldown: a LibreOffice fix
+  # should not wait. Merging publishes the image, a manual run of the `converter`
+  # workflow puts it in production.
+  - package-ecosystem: docker
+    directory: /containers/converter
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    cooldown:
+      exclude: ["*"]

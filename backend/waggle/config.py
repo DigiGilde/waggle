@@ -70,6 +70,11 @@ class Settings(BaseSettings):
     # target MM server's MaxFileSize, which a user-controlled server can inflate;
     # the dynamic value may only lower this cap, never raise it.
     absolute_max_upload_bytes: int = 200 * 1024 * 1024
+    # Gotenberg converter for document previews. Empty URL turns them off.
+    # Production needs both credentials.
+    document_converter_url: str = ""
+    document_converter_username: str = ""
+    document_converter_password: SecretStr = SecretStr("")
     mattermost_base_url: str = "https://digilab.overheid.nl/chat/api/v4"
     cookie_name_base: str = "waggle_session"
     oidc_state_cookie_name_base: str = "waggle_oidc_state"

@@ -1087,6 +1087,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mm/file/{file_id}/pdf/{display_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Mm File Pdf Preview
+         * @description A Word, ODF or PowerPoint attachment converted to PDF.
+         *
+         *     The bytes come through the same token-scoped proxy as `/file/{file_id}`,
+         *     pass a content check, and go to the document converter; the PDF comes back
+         *     inline and `no-store`, and nothing is kept. `display_name` is cosmetic, as
+         *     on the named file route: it names the PDF when it opens in a tab of its own.
+         *
+         *     A preview that cannot be made is `application/problem+json`, typed
+         *     `/problems/document-preview/<code>`; a tab of its own (`Sec-Fetch-Dest:
+         *     document`) gets its errors as a short Dutch HTML page with the same status.
+         *
+         *     Rate limit: 20/minute. A conversion costs real CPU, unlike a byte proxy.
+         */
+        get: operations["mm_file_pdf_preview_api_mm_file__file_id__pdf__display_name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/mm/file/{file_id}/{display_name}": {
         parameters: {
             query?: never;
@@ -2852,13 +2883,17 @@ export interface components {
          *
          *     Everything below `terms_accepted` is conditional on session state: the
          *     synthetic dev-session omits `user_id`/`email` when its User row is
-         *     missing, and `dry_run` is only present when dry-run is on. The handler
+         *     missing, `dry_run` is only present when dry-run is on, and
+         *     `document_preview` only when previews are on (a converter URL, and in
+         *     production both converter credentials too). The handler
          *     leaves those unset and the route serializes with `exclude_unset`, so an
          *     absent field stays absent rather than becoming an explicit null.
          */
         MeResponse: {
             /** Authenticated */
             authenticated: boolean;
+            /** Document Preview */
+            document_preview?: boolean | null;
             /** Dry Run */
             dry_run?: boolean | null;
             /** Email */
@@ -5620,6 +5655,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mm_file_pdf_preview_api_mm_file__file_id__pdf__display_name__get: {
+        parameters: {
+            query: {
+                account_id: string;
+            };
+            header?: never;
+            path: {
+                file_id: string;
+                display_name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many requests. The budget is counted per authenticated user, and per client IP for a request that carries no session cookie. Wait `Retry-After` seconds before retrying. Every response from a rate-limited operation carries `X-RateLimit-Remaining`, so a client can slow down before it arrives here. */
+            429: {
+                headers: {
+                    /** @description Seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    /** @description Requests allowed in one window. */
+                    "X-RateLimit-Limit"?: number;
+                    /** @description Requests left in the current window. */
+                    "X-RateLimit-Remaining"?: number;
+                    /** @description Unix timestamp at which the window resets. */
+                    "X-RateLimit-Reset"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitExceededResponse"];
                 };
             };
         };

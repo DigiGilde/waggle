@@ -54,7 +54,7 @@ from ..security_events import (
     audit_throttle,
     log_security_event,
 )
-from ..services import audit_service, auth_service, oidc_jti_service
+from ..services import audit_service, auth_service, document_preview, oidc_jti_service
 from .deps import (
     _ip_hash,
     db_session,
@@ -555,6 +555,15 @@ def _maybe_renew_session_cookie(
     )
 
 
+def _feature_flags(settings: Settings) -> dict[str, Any]:
+    flags: dict[str, Any] = {}
+    if settings.dry_run:
+        flags["dry_run"] = True
+    if document_preview.preview_enabled(settings):
+        flags["document_preview"] = True
+    return flags
+
+
 @router.get("/me", response_model_exclude_unset=True)
 async def me(
     session: Annotated[AsyncSession, Depends(db_session)],
@@ -608,8 +617,7 @@ async def me(
         if synth_user is not None:
             extra["user_id"] = synth_user.id
             extra["email"] = synth_user.email
-        if settings.dry_run:
-            extra["dry_run"] = True
+        extra |= _feature_flags(settings)
         _maybe_renew_session_cookie(response, settings, payload, signed_at)
         return MeResponse(
             authenticated=True,
@@ -641,7 +649,7 @@ async def me(
         )
     await enforce_session_revalidation(oidc_session, settings)
 
-    extra = {"dry_run": True} if settings.dry_run else {}
+    extra = _feature_flags(settings)
     _maybe_renew_session_cookie(response, settings, payload, signed_at)
     return MeResponse(
         authenticated=True,

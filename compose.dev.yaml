@@ -9,6 +9,8 @@
 # Services:
 #   - keycloak (port 8082): OIDC provider with the waggle-dev realm pre-loaded
 #   - postgres (port 5432): same engine ZAD will run; primary dev DB target
+#   - converter (port 3000, profile converter): Gotenberg with the production flags.
+#     `podman compose -f compose.dev.yaml --profile converter up -d`
 #
 # Set KC_HOSTNAME via shell env when accessing Keycloak from outside the
 # loopback (proxied dev-host, container in another network namespace, etc).
@@ -22,6 +24,11 @@
 #   WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle
 # This is required: there is no fallback database. The test suite uses the
 # same DSN and gives each checkout-and-xdist-worker pair its own schema.
+#
+# Backend points at the converter (optional, files download without it) via:
+#   WAGGLE_DOCUMENT_CONVERTER_URL=http://localhost:3000
+#   WAGGLE_DOCUMENT_CONVERTER_USERNAME=waggle
+#   WAGGLE_DOCUMENT_CONVERTER_PASSWORD=waggle-dev
 #
 # Admin console: http://${KC_HOSTNAME:-localhost}:${KC_PORT:-8082}/admin/master/console/
 # Realm discovery: http://${KC_HOSTNAME:-localhost}:${KC_PORT:-8082}/realms/waggle-dev/.well-known/openid-configuration
@@ -75,6 +82,21 @@ services:
       timeout: 3s
       retries: 10
       start_period: 5s
+
+  # The image carries every hardening flag in its CMD. Basic auth is one of
+  # them, and Gotenberg refuses to start without these two variables.
+  converter:
+    build:
+      context: containers/converter
+      dockerfile: Containerfile
+    image: localhost/waggle-converter:dev
+    container_name: waggle-converter-dev
+    environment:
+      GOTENBERG_API_BASIC_AUTH_USERNAME: waggle
+      GOTENBERG_API_BASIC_AUTH_PASSWORD: waggle-dev
+    ports:
+      - "127.0.0.1:${CONVERTER_PORT:-3000}:3000"
+    profiles: [converter]
 
 volumes:
   waggle-keycloak-data:

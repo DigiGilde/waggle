@@ -319,6 +319,11 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
   });
 
   test('pdf-kaart: klik opent een in-page pdf-preview (geen sandbox)', async ({ page }) => {
+    // Headless Chromium may have no PDF viewer, which makes canEmbedPdf() false.
+    await page.addInitScript(() => {
+      Object.defineProperty(Object.getPrototypeOf(navigator), 'pdfViewerEnabled', { get: () => true });
+    });
+    await page.goto('/nog-te-doen');
     const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
     await expect(card).toBeVisible();
     await card.getByRole('button', { name: /notulen\.pdf openen/i }).click();
@@ -357,6 +362,9 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
   test('a file in a queued post: download, preview and the row each do their own thing', async ({
     page,
   }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Object.getPrototypeOf(navigator), 'pdfViewerEnabled', { get: () => true });
+    });
     await page.goto('/uitgaande-post');
     const row = page.locator('nldd-card', { hasText: QUEUED_REPLY });
     await expect(row).toBeVisible();
@@ -386,6 +394,9 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
   // a file drawn as one would light up the row's focus ring as well.
   // data-action-focused is the attribute NLDD's card draws that ring from.
   test('a file in a queued post takes keyboard focus without the row', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(Object.getPrototypeOf(navigator), 'pdfViewerEnabled', { get: () => true });
+    });
     await page.goto('/uitgaande-post');
     const row = page.locator('nldd-card', { hasText: QUEUED_REPLY });
     await expect(row).toBeVisible();
@@ -407,6 +418,32 @@ test.describe('AttachmentPreview multi-attachment rendering', () => {
     await page.keyboard.press('Tab');
     await expect(row.getByRole('link', { name: /notulen\.pdf downloaden/i })).toBeFocused();
     await expect(row).not.toHaveAttribute('data-action-focused');
+  });
+
+  // iOS shows only the first page of a PDF in an iframe, so there the tap skips
+  // the preview and hands the file to the system viewer in a new tab.
+  test('pdf-kaart op een iPhone: klik opent de pdf direct in een nieuw tabblad', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.addInitScript(() => {
+      const nav = Object.getPrototypeOf(navigator);
+      Object.defineProperty(nav, 'platform', { get: () => 'iPhone' });
+      Object.defineProperty(nav, 'maxTouchPoints', { get: () => 5 });
+      Object.defineProperty(nav, 'pdfViewerEnabled', { get: () => true });
+      const opened: string[] = [];
+      (window as unknown as { __opened: string[] }).__opened = opened;
+      window.open = (url) => {
+        opened.push(String(url));
+        return null;
+      };
+    });
+    await page.goto('/nog-te-doen');
+    const card = page.locator(`nldd-card[data-card-id="${dbId('media')}"]`);
+    await expect(card).toBeVisible();
+    await card.getByRole('button', { name: /notulen\.pdf openen/i }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __opened: string[] }).__opened))
+      .toEqual([expect.stringMatching(/\/api\/mm\/file\/media-pdf\/notulen\.pdf/)]);
+    await expect(page.locator('nldd-window[accessible-label^="PDF-voorvertoning"]')).toHaveCount(0);
   });
 
   test('smalle viewport (500x900): kaart heeft geen horizontal-overflow', async ({ page }) => {
