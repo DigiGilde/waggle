@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, ref, useId } from 'vue';
 
 import { type MmScheme, parseMmLinks } from '../../lib/mmLinks';
 import { overlayHost } from '../../stores/overlayHost';
@@ -39,69 +39,11 @@ const hiddenLevels = computed<{ label: string; url: string | null }[]>(() => {
   return out;
 });
 
-// Lightweight anchored dropdown, mirroring BubbleMenuButton/TimePresetPicker:
-// teleported to <body> (escapes the card's overflow clip), position:fixed just
-// below the trigger with a small gap, and always anchored — never a bottom
-// sheet. Closes on outside-click / Escape.
-const showLevels = ref(false);
-const triggerRef = ref<HTMLElement | null>(null);
-const menuRef = ref<HTMLElement | null>(null);
-
-function applyMenuPos() {
-  const menu = menuRef.value;
-  const trigger = triggerRef.value;
-  if (!menu || !trigger) return;
-  const r = trigger.getBoundingClientRect();
-  const GAP = 6;
-  const vw = window.innerWidth;
-  const width = menu.offsetWidth || 200;
-  let left = r.left;
-  if (left + width > vw - 8) left = Math.max(8, vw - width - 8);
-  // position:fixed -> viewport coords (no scroll offset). CSP-strict: set via
-  // the DOM API, not :style, which would emit a blocked inline style attribute.
-  menu.style.setProperty('top', `${r.bottom + GAP}px`);
-  menu.style.setProperty('left', `${left}px`);
-}
-
-function onDocPointer(e: Event) {
-  const t = e.target as Node;
-  if (menuRef.value?.contains(t) || triggerRef.value?.contains(t)) return;
-  showLevels.value = false;
-}
-function onDocKey(e: KeyboardEvent) {
-  if (e.key !== 'Escape' || !showLevels.value) return;
-  // Consume the keypress entirely: preventDefault stops the browser's native
-  // "Esc closes the topmost <dialog>" default action (this menu usually lives
-  // inside CardDetailsModal), stopPropagation stops it reaching ancestor
-  // listeners (e.g. the modal's own Escape handler).
-  e.preventDefault();
-  e.stopPropagation();
-  showLevels.value = false;
-}
-
-function addListeners() {
-  document.addEventListener('mousedown', onDocPointer);
-  document.addEventListener('keydown', onDocKey);
-  window.addEventListener('resize', applyMenuPos);
-  window.addEventListener('scroll', applyMenuPos, true);
-}
-function removeListeners() {
-  document.removeEventListener('mousedown', onDocPointer);
-  document.removeEventListener('keydown', onDocKey);
-  window.removeEventListener('resize', applyMenuPos);
-  window.removeEventListener('scroll', applyMenuPos, true);
-}
-
-watch(showLevels, async (open) => {
-  if (open) {
-    await nextTick();
-    applyMenuPos();
-    addListeners();
-  } else {
-    removeListeners();
-  }
-});
-onBeforeUnmount(removeListeners);
+// Mounted on first use: there is one breadcrumb per card, and only a narrow
+// screen shows the trigger. Teleported, or arrow keys in the menu would also
+// move between cards.
+const levelsMenuId = useId();
+const levelsMounted = ref(false);
 </script>
 
 <template>
@@ -117,55 +59,36 @@ onBeforeUnmount(removeListeners);
     <!-- Narrow screens: collapse server/team behind a "…" dropdown. Hidden on
          desktop via CSS. -->
     <template v-if="hiddenLevels.length">
-      <nldd-tooltip text="Toon volledig bron-pad">
-        <button
-          ref="triggerRef"
-          type="button"
-          :class="$style.moreCrumb"
-          :aria-expanded="showLevels"
-          aria-haspopup="menu"
-          aria-label="Toon volledig bron-pad"
-          @click.stop="showLevels = !showLevels"
-          @pointerdown.stop
-        >
-          <nldd-icon
-            icon="ellipsis"
-            size="16"
-            aria-hidden="true"
-          />
-        </button>
-      </nldd-tooltip>
+      <nldd-icon-button
+        :class="$style.moreCrumb"
+        size="xs"
+        appearance="neutral-transparent"
+        icon="ellipsis"
+        accessible-label="Toon volledig bron-pad"
+        popup-type="menu"
+        :popovertarget="levelsMounted ? levelsMenuId : undefined"
+        @focusin="levelsMounted = true"
+        @pointerdown.stop="levelsMounted = true"
+        @click.stop
+      />
       <span
         :class="[$style.crumbSep, $style.moreSep]"
         aria-hidden="true"
       >&gt;</span>
       <Teleport :to="overlayHost">
-        <div
-          v-if="showLevels"
-          ref="menuRef"
-          :class="$style.levelsMenu"
-          role="menu"
+        <nldd-menu
+          v-if="levelsMounted"
+          :id="levelsMenuId"
         >
-          <template
+          <nldd-menu-item
             v-for="lvl in hiddenLevels"
             :key="lvl.label"
-          >
-            <a
-              v-if="lvl.url"
-              :href="lvl.url"
-              target="_blank"
-              rel="noopener noreferrer"
-              :class="$style.levelLink"
-              role="menuitem"
-              @click.stop="showLevels = false"
-            >{{ lvl.label }}</a>
-            <span
-              v-else
-              :class="$style.levelLink"
-              role="menuitem"
-            >{{ lvl.label }}</span>
-          </template>
-        </div>
+            :text="lvl.label"
+            :href="lvl.url ?? undefined"
+            :target="lvl.url && !lvl.url.startsWith('mattermost:') ? '_blank' : undefined"
+            :disabled="!lvl.url || undefined"
+          />
+        </nldd-menu>
       </Teleport>
     </template>
 
@@ -285,52 +208,11 @@ onBeforeUnmount(removeListeners);
 .moreCrumb,
 .moreSep { display: none; }
 
-/* Teleported anchored dropdown (top-layer-ish via fixed + high z-index). */
-.levelsMenu {
-  position: fixed;
-  z-index: 1000;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: var(--primitives-area-160);
-  max-width: calc(100vw - var(--primitives-space-16) * 2);
-  padding: var(--primitives-space-4);
-  /* Frame as nldd-menu draws one: radius + shadow, no border. */
-  background: var(--semantics-surfaces-base-background-color);
-  border-radius: var(--semantics-overlays-corner-radius);
-  box-shadow: var(--semantics-overlays-box-shadow);
-}
-.levelLink {
-  display: block;
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-content-color);
-  text-decoration: none;
-  font-size: var(--primitives-font-size-80);
-  white-space: nowrap;
-}
-.levelLink:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-links-color);
-}
-
 /* Narrow screens: hide the inline leading crumbs, show the "…" trigger. */
 @media (max-width: 700px) {
   .leading { display: none; }
   .channel { max-width: min(9rem, 32vw); }
-  .moreCrumb {
-    display: inline-flex;
-    align-items: center;
-    vertical-align: middle;
-    border: 0;
-    background: transparent;
-    color: var(--semantics-content-secondary-color);
-    --context-content-color: var(--semantics-content-secondary-color);
-    cursor: pointer;
-    padding: 0 2px;
-    border-radius: var(--primitives-corner-radius-xs);
-  }
-  .moreCrumb:hover { color: var(--semantics-links-color); --context-content-color: var(--semantics-links-color); }
+  .moreCrumb { display: inline-block; vertical-align: middle; }
   .moreSep { display: inline; }
 }
 </style>

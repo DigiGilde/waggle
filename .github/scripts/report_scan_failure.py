@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Open or update the issue that tracks a failed nightly security scan.
 
-Forgejo's issue API takes label *ids*, not names, so the fixed title below is
-the dedupe key: one open issue, a comment per further failure.
+The fixed title below is the dedupe key: one open issue, a comment per further
+failure.
 """
 
 import json
@@ -13,21 +13,21 @@ import urllib.parse
 import urllib.request
 
 TITLE = "Nightly security scan is failing"
-PAGE_LIMIT = 50
+PAGE_LIMIT = 100
 MAX_PAGES = 10
 
 
 def api(path: str, payload: dict | None = None) -> object:
-    base = os.environ["FORGEJO_SERVER_URL"].rstrip("/")
-    repo = os.environ["FORGEJO_REPOSITORY"]
+    base = os.environ["GITHUB_API_URL"].rstrip("/")
+    repo = os.environ["GITHUB_REPOSITORY"]
     request = urllib.request.Request(
-        f"{base}/api/v1/repos/{repo}/{path}",
+        f"{base}/repos/{repo}/{path}",
         data=json.dumps(payload).encode() if payload is not None else None,
         method="POST" if payload is not None else "GET",
         headers={
-            "Authorization": f"token {os.environ['FORGEJO_TOKEN']}",
+            "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
             "Content-Type": "application/json",
-            "Accept": "application/json",
+            "Accept": "application/vnd.github+json",
         },
     )
     with urllib.request.urlopen(request, timeout=30) as response:
@@ -35,20 +35,20 @@ def api(path: str, payload: dict | None = None) -> object:
 
 
 def find_open_issue() -> int | None:
-    """Exact title match over the open issues, not the `q` search.
+    """Exact title match over the open issues, not the search API.
 
-    `q` also matches bodies and comments, which would find this issue's own
-    wording quoted somewhere else.
+    Search also matches bodies and comments, which would find this issue's own
+    wording quoted somewhere else. The list holds pull requests too.
     """
     for page in range(1, MAX_PAGES + 1):
         query = urllib.parse.urlencode(
-            {"state": "open", "type": "issues", "limit": PAGE_LIMIT, "page": page}
+            {"state": "open", "per_page": PAGE_LIMIT, "page": page}
         )
         issues = api(f"issues?{query}")
         if not issues:
             return None
         for issue in issues:
-            if issue["title"] == TITLE:
+            if issue["title"] == TITLE and "pull_request" not in issue:
                 return issue["number"]
         if len(issues) < PAGE_LIMIT:
             return None
@@ -58,8 +58,8 @@ def find_open_issue() -> int | None:
 def main() -> int:
     results = os.environ.get("RESULTS", "").split()
     failed = [r.split("=", 1)[0] for r in results if r.endswith("=failure")]
-    server = os.environ["FORGEJO_SERVER_URL"].rstrip("/")
-    repo = os.environ["FORGEJO_REPOSITORY"]
+    server = os.environ["GITHUB_SERVER_URL"].rstrip("/")
+    repo = os.environ["GITHUB_REPOSITORY"]
     image_note = (
         "`trivy-image` scans the images of the newest release, which do not "
         "change after it ships: a finding there clears with a new release, "
@@ -93,6 +93,6 @@ if __name__ == "__main__":
         sys.exit(main())
     except urllib.error.HTTPError as error:
         print(
-            f"Forgejo API {error.code}: {error.read().decode()[:500]}", file=sys.stderr
+            f"GitHub API {error.code}: {error.read().decode()[:500]}", file=sys.stderr
         )
         sys.exit(1)

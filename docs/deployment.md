@@ -13,13 +13,12 @@ still open with the Digi Gilde team, are in
 
 - Both images published in a registry ZAD can reach. Production pulls the
   **version-tag image** (see "Release and versioning" below) from `ghcr.io`:
-  - `ghcr.io/robbertbos/waggle-backend:2026.5.12`
-  - `ghcr.io/robbertbos/waggle-frontend:2026.5.12`
+  - `ghcr.io/digigilde/waggle-backend:<version>`
+  - `ghcr.io/digigilde/waggle-frontend:<version>`
 
-  The same images are still pushed to `code.overheid.nl`, but that registry
-  hands anonymous callers a token with an empty scope, so ZAD cannot pull from
-  it. `ghcr.io` does issue an anonymous pull token for a public package, which
-  is the whole reason production points there.
+  ZAD pulls without credentials, so both packages have to be public. Releases
+  up to `v2026.12.22` are at `ghcr.io/robbertbos`, and those images have to
+  stay public while production runs one of them.
 - Postgres service and Keycloak realm configured through the Operations Manager
   UI (self-service; ZAD offers both as platform services within the
   deployment).
@@ -42,38 +41,40 @@ shipped by the frontend container: without a frontend component (a backend
 running on its own, without `WAGGLE_STATIC_DIR`) the page stays blank. There is
 no Swagger UI.
 
-### CI workflows (`.forgejo/workflows/`)
+### CI workflows (`.github/workflows/`)
 
 The container build lives in a reusable workflow `_container-build.yaml`
-(`workflow_call`, input `push`), called by three consumers, each with a single
+(`workflow_call`, input `push`), called by four consumers, each with a single
 purpose. The `release-tag` workflow builds nothing: it tags a merged release
 PR, and the tag runs `release-and-deploy`.
 
 | Workflow             | Trigger          | Does                              | Image tags             |
 | -------------------- | ---------------- | --------------------------------- | ---------------------- |
 | `test-build`         | pull request     | build + trivy gate, **no push**   | -                      |
-| `publish-and-stage`  | push to `main`, not a release | build + push, deploy staging | `:latest` + `:<sha>` |
-| `release-tag`        | push to `main`   | tag a merged release PR           | -                      |
+| `preview`            | pull request with the label `preview` | build + push, deploy a preview | `:pr-<n>` + `:pr-<n>-<sha>` in `waggle-preview-*` |
+| `publish-and-stage`  | push to `beta`, not a release | build + push, CI, deploy staging | `:latest` + `:<sha>` |
+| `release-tag`        | push to `beta`   | tag a merged release PR           | -                      |
 | `release-and-deploy` | CalVer tag `vX`  | build + push, release, deploy     | `:<version>` + `:<sha>` |
 
 The `:<sha>` tag is set on every push (immutable, traceable). The version is
 injected into the image through the build arg `WAGGLE_VERSION` ->
 `SETUPTOOLS_SCM_PRETEND_VERSION` (the build context has no `.git`), so the
 version is tied to exactly that commit/tag. **Production** deploys happen only
-in `release-and-deploy`, on a tag. Every other push to `main` deploys to the
+in `release-and-deploy`, on a tag. Every other push to `beta` deploys to the
 staging deployment; a merged release PR does not, because its tag builds that
 commit and a second build would push a differently versioned image under the
-same `:<sha>`. A pull request never deploys.
+same `:<sha>`. A pull request deploys only as a preview, and only with the
+label `preview` (see [Previews](#previews-the-preview-workflow)).
 
 ### Releasing
 
 An ordinary merge is not a release. A PR that changes the product says so in
 a fragment in `changelog.d/` (see [changelog.d/README.md](../changelog.d/README.md)),
 and a change users should hear about adds an in-app note there too (kind
-`note`). Both pile up on `main`, which goes to staging, until a maintainer
+`note`). Both pile up on `beta`, which goes to staging, until a maintainer
 releases them:
 
-1. **Prepare**, on a clean `main` that matches `origin/main`:
+1. **Prepare**, on a clean `beta` that matches `origin/beta`:
 
    ```sh
    just release-prepare          # today's tag, or: just release-prepare v2026.10.23
@@ -87,16 +88,15 @@ releases them:
    `scripts/release/release-prepare.sh` turns the changelog fragments into a
    `## [<tag>]` section above the newest version in `CHANGELOG.md`, one
    heading per kind (`changelog-render.sh`), adds the `[<tag>]` reference
-   link and moves the `[unreleased]` comparison (`compare/<tag>...main`, what
-   is on `main` since this release) on to the new tag. It joins the in-app
+   link and moves the `[unreleased]` comparison (`compare/<tag>...beta`, what
+   is on `beta` since this release) on to the new tag. It joins the in-app
    notes into
    `frontend/src/content/releases/<version>.md` (the "Waggle is bijgewerkt"
    banner), deletes all fragments, commits the lot as "Release <tag>" on
    branch `release/<tag>`, and lists the additions that have no in-app note.
    It then pushes the branch and opens the release PR with
-   [`tea`](https://gitea.com/gitea/tea), which needs a login for
-   code.overheid.nl (`tea login add`); without `tea` it refuses before it
-   writes anything.
+   [`gh`](https://cli.github.com), which needs a login for github.com
+   (`gh auth login`); without `gh` it refuses before it writes anything.
    `just changelog-draft` shows the same text beforehand without writing
    anything.
 
@@ -104,21 +104,21 @@ releases them:
    ordinary files on the branch: reword, reorder or merge bullets and notes,
    and push more commits to `release/<tag>` until it reads right.
 
-3. **Merge it. That is the release.** On every push to `main`,
+3. **Merge it. That is the release.** On every push to `beta`,
    `release-tag.yaml` runs `scripts/release/release-decide.sh`. When the
    newest `## [<tag>]` section has no tag yet and is newer than every tag, it
-   finds the **release commit**: walking back along `main` (first parent), the
+   finds the **release commit**: walking back along `beta` (first parent), the
    newest commit that still has that section on top and carries no fragments.
    That is the merged release PR, edits made in it included, whether it landed
-   by rebase or with a merge commit. The workflow tags that commit and pushes
-   the tag with the deploy key. Otherwise the route is `none`.
+   as a squash or with a merge commit. The workflow tags that commit, pushes
+   the tag and starts `release-and-deploy` on it. Otherwise the route is `none`.
 
    Because it looks for the release commit rather than at the pushed one, a
    tagging that failed is repaired by the next push, and a PR merged in
    between is neither tagged nor blocks anything: its fragments wait for the
    next release. The decision fails only when no commit qualifies: the release
-   PR itself carried fragments, or a fragment reached `main` before a release
-   PR with a merge commit landed on top of it. Prepare the release again then.
+   PR itself carried fragments, or a fragment reached `beta` before a release
+   PR landed on top of it. Prepare the release again then.
    An in-app note is never required; this is only about the changelog text
    matching what ships.
 
@@ -126,18 +126,20 @@ releases them:
    itself the release commit; a failed decision stages as an ordinary push.
 
 The tag runs `release-and-deploy.yaml`. First `guard` decides whether the tag
-is a release at all: CalVer format, the newest tag, its commit on `main`, a
+is a release at all: CalVer format, the newest tag, its commit on `beta`, a
 non-empty `## [<tag>]` section, no fragments left. Only then do `build`
-(`:VERSION` + `:sha`), `release` (the Forgejo release from that section) and
+(`:VERSION` + `:sha`), `release` (the GitHub release from that section) and
 `ci` run, so a tag that fails pushes no image and creates no release. `deploy`
 to `productie` follows once all three pass, checking again that no newer tag
 landed in the meantime. The release is final from the
 tag on: `changelog-frozen.sh` fails CI on any later edit to a tagged section.
 
-**By hand, as a fallback**: when the `release-tag` workflow cannot push (the
-secret is missing, the run failed), `just release-tag` on `main` matching
-`origin/main` does the same with your own push: the same decision, the same
-release commit, an annotated tag (signed when `tag.gpgSign` is set).
+**By hand, as a fallback**: when the `release-tag` workflow could not push
+the tag, `just release-tag` on `beta` matching
+`origin/beta` does the same with your own push: the same decision, the same
+release commit, an annotated tag (signed when `tag.gpgSign` is set). When the tag is there but
+`release-and-deploy` did not start, start it with
+`gh workflow run release-and-deploy.yaml --ref <tag>`.
 
 CI checks every PR with `scripts/release/changelog-check.sh`: a fragment with
 an unknown name or kind fails, and so does an entry or heading written
@@ -155,13 +157,12 @@ PR.
 
 #### What it needs
 
-- A **deploy key with write access** on the repository, its private half in the
-  secret `RELEASE_PUSH_KEY`. The automatic token cannot do this: a tag it
-  pushes starts no workflow. A deploy-key push counts as the repository
-  owner's, so the tag triggers `release-and-deploy`. The key only pushes tags,
-  so branch protection on `main` needs no exception for it.
-- The host key of `code.overheid.nl` in `.forgejo/known_hosts`. The push
-  refuses any other key; if the server's key ever changes, update that file.
+- No secret. `release-tag` pushes the tag with the workflow's own token
+  (`contents: write`). A tag pushed that way starts no workflow, so it then
+  starts `release-and-deploy` through `workflow_dispatch` (`actions: write`),
+  which is exempt from that rule.
+- A ruleset that restricts who may create `v*` tags has to let GitHub Actions
+  through.
 
 ### Multiple builds in one day
 
@@ -173,15 +174,15 @@ exactly: `## [v2026.5.16.1]`.
 
 ### Before the first tag
 
-As long as no `vYYYY.M.D` tag exists, a main build produces
+As long as no `vYYYY.M.D` tag exists, a beta build produces
 `0.0.0.dev0+g<sha>` (hatch-vcs has no tag to count from). That is expected;
 after the first tag it becomes tidy. The `:<sha>` tag always works.
 
-### Release notes and the Forgejo release
+### Release notes and the GitHub release
 
-Pushing a CalVer tag automatically creates a Forgejo release (the `release`
-job, after `guard` and alongside `build`; `deploy` has both as `needs`). The
-notes come from the changelog section whose header is exactly `## [<tag>]`
+Pushing a CalVer tag automatically creates a GitHub release with
+`gh release create` (the `release` job, after `guard` and alongside `build`).
+The notes come from the changelog section whose header is exactly `## [<tag>]`
 (for example `## [v2026.5.12]`). `guard` **fails if that section is missing or
 empty**, so no empty releases come into being, and nothing is built or
 deployed for such a tag either.
@@ -191,36 +192,36 @@ deployed for such a tag either.
   through `scripts/release/test-release-scripts.sh` (job `release-scripts`).
 - **Re-running a failed release**: *re-run* the `release-and-deploy` run for
   that tag (there is no separate manual release workflow any more).
-- Token: the automatic run token (`forgejo.token`) with
-  `permissions: contents: write`. If that does not get release-write on an
-  instance, create an application token (`write:repository`) and set it as a
-  repo secret.
+- Token: the automatic run token (`github.token`) with
+  `permissions: contents: write`.
 
 ### ZAD auto-deploy (the `deploy` job)
 
 Deploying to **production** happens only on a CalVer tag. A PR runs
-`test-build` and does not deploy; a push to `main` deploys to the staging
+`test-build` and deploys only as a labelled preview; a push to `beta` deploys to the staging
 deployment (see below). You test locally with `just preview`. The `deploy`
-job has `needs: [build, release]`, so it only starts after a successful build
-and Forgejo release. It then runs a guard (forward-only + tag-on-main) and puts
-backend + frontend on the `productie` deployment in one atomic
+job has `needs: [build, release, ci]`, so it only starts after a successful
+build, GitHub release and CI run. It then repeats the forward-only check and
+puts backend + frontend on the `productie` deployment in one atomic
 `zad-actions/deploy@v4` call, gated on the `ZAD_API_KEY` secret (a no-op where
 ZAD is not configured).
 
 #### The staging deployment (the `deploy-staging` job)
 
-Every push to `main` that is not a release puts that build on a second,
+Every push to `beta` that is not a release puts that build on a second,
 long-lived ZAD deployment, so a change can be looked at on the platform before
 a release makes it production.
 
+- It waits for the images **and the full CI suite** (`needs: [decide, build,
+  ci]`), so a build that fails a test never reaches staging. The two run side
+  by side. This is also the only CI run of a push to `beta`; a merged release PR
+  gets its run on the tag.
 - It deploys the **`:<sha>`** image, not `:latest`. The ref then differs on
   every push and ZAD always sees a changed component; a fixed `:latest` ref can
   be treated as a no-op, leaving staging on the previous build while the job
   reports success.
-- It is **one** deployment, not one per PR. A per-PR deployment needs its own URL
-  in Keycloak's `Valid post logout redirect URIs`, and that list is deliberately
-  exact - no wildcards - so the end-session flow cannot become an open redirect
-  (see the go-live checklist). One fixed URL is configured once.
+- It is **one** deployment with a fixed URL, always on the latest `beta`. To
+  look at one pull request, use a [preview](#previews-the-preview-workflow).
 - Enable it by setting the variable `ZAD_STAGING_DEPLOYMENT_NAME` to the
   deployment name. Unset, the job is a no-op, so nothing is deployed until that
   deployment actually exists.
@@ -242,22 +243,91 @@ a release makes it production.
 - **Use its own base domain**, `rijksapp.dev`, not the production
   `rijksapp.nl`. A domain new to the project needs an approval, and until then
   the deployment stays on the cluster address with the per-component layout.
-- Do not use `clone-from` to copy production: what it copies is undocumented,
-  and at best it is production data.
+- Do not use `clone-from`: it copies the whole database and the volume of the
+  source deployment, not only its settings.
 - It is **not** production-grade: staging runs whatever last landed on
-  `main`, including migrations. Give it its own Postgres, never the production
+  `beta`, including migrations. Give it its own Postgres, never the production
   one.
+
+#### Previews (the `preview` workflow)
+
+Put the label **`preview`** on a pull request and it gets a ZAD deployment of
+its own, `pr-<number>`. The address appears in a comment on the PR. Every push
+updates it; removing the label or closing the PR removes the deployment, the
+comment and the images. Without the label nothing runs. Pull requests from
+forks and bots never get one. GitHub refuses to delete the last version of a
+package, so the cleanup of the only preview leaves one image per package behind,
+with a warning.
+
+A preview does not wait for the tests: it deploys as soon as both images are
+built and scanned, also when `ci` is still running or red.
+
+What a preview is:
+
+- **Empty.** The workflow does not pass `clone-from`, so ZAD creates a new
+  database and a new volume. Data stays there between pushes; after the preview
+  is removed ZAD keeps it for another 7 days.
+- **Real login.** ZAD gives every deployment its own Keycloak client in the
+  project's realm, with that deployment's address as redirect URI and
+  `post.logout.redirect.uris` set to the same list. Nothing to configure per
+  PR. The back-channel logout URL is not set, so a sign-out from the Keycloak
+  console only reaches a preview at the next session re-check.
+- **Writes to Mattermost for real.** Whoever tests connects an account with
+  their own token, and from then on sending, reacting and completing a card
+  act on Mattermost as they do in production.
+- **Asleep after 4 hours.** The project's sleep-mode matches `pr-*` and
+  `staging`: asleep 4 hours after the last deploy, or 4 hours after being
+  woken, also while in use. The page then shows a button to wake it. Data
+  stays. A scheduled message that falls due while asleep goes out late, after
+  waking. Once the preview is removed it never goes out.
+
+GitHub starts no workflow for a PR with a merge conflict, so the label does
+nothing until the conflict is resolved, and closing such a PR leaves its
+preview behind. So does merging into a branch other than `beta`, which the
+environment refuses. Remove it by hand:
+`zadctl deployment delete pr-<number>`.
+
+Set this up once, in this order:
+
+1. **A key that is not production's.** Values on a component reach every
+   deployment, previews included; a value on a deployment wins. So put
+   `WAGGLE_SECRET_KEY` with its current value on the backend of `productie` and
+   of `staging` first, then give the component `backend` a new key
+   (`uv run waggle generate-secrets`). The other way round leaves production
+   unable to read its own data. Without this step code in a preview can read
+   the key that encrypts production's data and signs its sessions.
+2. **Mark `productie` as "Productie"** in ZAD. Without the marking it counts as
+   development, and the token below could change it.
+3. **A token that cannot reach production**: under "Team", a service account
+   with the role "Developer CI", and a token for it. A token expires, so note the
+   date. The role creates, updates and removes deployments that are not production, `staging` included, and
+   sets no environment variables.
+4. **GitHub environment `preview`** with that token as the secret
+   `ZAD_API_KEY`, and as deployment branches `refs/pull/*/merge` and `beta`
+   (a merged PR is cleaned up on `beta`). Anyone who can push a branch here can
+   change the workflow in their own PR and read this secret, which is why it
+   must not be the project key. Without the secret the workflow fails and says
+   so.
+5. **Variable** `ZAD_PROJECT_ID`, the same one staging uses.
+
+The images need no setup: `waggle-preview-backend` and
+`waggle-preview-frontend` were public from the first push. The deploy job
+checks that before it calls ZAD.
 
 #### One-off ZAD setup
 
-1. **Forgejo Actions** (Settings -> Actions): secret `ZAD_API_KEY` + variable
-   `ZAD_PROJECT_ID`. Without these the deploy step is a no-op. Optional: the
-   variable `ZAD_DEPLOYMENT_NAME` to override the deployment name (default
-   `productie`).
-   Also needed for the images ZAD pulls: variable `GHCR_NAMESPACE` (the GitHub
-   owner, e.g. `robbertbos`) and secret `GHCR_WRITE_PACKAGE_TOKEN` (a GitHub
-   token with `write:packages`). Leave either unset and the build stays
-   Forgejo-only, which production can no longer pull from.
+1. **GitHub** (repository Settings):
+   - Merge commits and squash on, rebase off: "Rebase and merge" drops the
+     commit signatures. The ruleset on `beta` allows the same two.
+   - Environments `staging` (deployment branch `beta` only) and `productie`
+     (deployment tags `v*` only), each with the secret `ZAD_API_KEY`. Without
+     it the deploy step is a no-op.
+   - Actions variables `ZAD_PROJECT_ID` and `ZAD_STAGING_DEPLOYMENT_NAME`.
+     Optional: `ZAD_DEPLOYMENT_NAME` to override the production deployment
+     name (default `productie`).
+   - The images need no secret: the workflow pushes them to `ghcr.io` with its
+     own token (`packages: write`). They have to be public: the
+     deploy checks that and stops if they are not.
 2. **Components** `backend` and `frontend` exist in the ZAD project on the
    deployment from `ZAD_DEPLOYMENT_NAME` (default `productie`), matching what
    the workflow sends. Otherwise the upsert creates new components instead of
@@ -270,10 +340,9 @@ a release makes it production.
    is a passwordless auth bypass; the backend refuses to boot on
    `production`+synthetic auth, but `development` would switch that very guard
    off. The dev login (`just preview`) is purely local.
-4. **Image cleanup**: a Forgejo package cleanup rule (owner Settings ->
-   Packages) on `waggle-backend`/`waggle-frontend`, for example "delete versions
-   older than 30 days, keep `latest` and `v*`". That catches the per-commit
-   `:sha` images without any workflow code.
+4. **Image cleanup**: every push to `beta` adds a `:sha` image and no
+   workflow removes old ones. Delete them by hand on the package page, and keep
+   `latest`, the versions and whatever a deployment runs.
 
 ## Migrations that change a column type
 
@@ -453,8 +522,7 @@ reconstruction from this document. ZAD is itself an open-source orchestrator
 on Kubernetes and can be run elsewhere.
 
 What lives outside the repository is the per-environment wiring: the project
-and deployment identifiers, the API key and the registry namespace are Forgejo
-variables and secrets.
+and deployment identifiers and the API key are GitHub variables and secrets.
 
 The platform makes database and file backups, and they can also be triggered
 by hand. Those exports load into any Postgres 17 of the same schema and any
@@ -647,8 +715,7 @@ audit event.
 
 ### Order of work
 
-1. **Image publishing** to `ghcr.io` (and the code.overheid.nl Forgejo registry
-   as the archive copy): works through CI
+1. **Image publishing** to `ghcr.io`: works through CI
 2. **Operations Manager UI** at ZAD: services + env vars. The image paths come
    from the workflow, not from the UI - `zad-actions/deploy` sets them on every
    deploy through its `components` input.

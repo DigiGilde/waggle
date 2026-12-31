@@ -167,12 +167,6 @@ function hasFailed(group: TimelineGroup): boolean {
   return !group.own && group.expanded && opened.value.failed.has(group.rootId);
 }
 
-// No return annotation: the literal union is what the nldd-icon prop accepts.
-function foldIcon(group: TimelineGroup) {
-  if (hasFailed(group)) return 'arrow-clockwise' as const;
-  return group.expanded ? ('chevron-up-small' as const) : ('chevron-down-small' as const);
-}
-
 function foldLabel(group: TimelineGroup): string {
   if (isPending(group)) return 'Antwoorden laden...';
   if (hasFailed(group)) return 'Opnieuw proberen';
@@ -253,8 +247,8 @@ const itemProps = computed(() => ({
 }));
 
 const scrollRef = ref<HTMLElement | null>(null);
-const earlierRef = ref<HTMLButtonElement | null>(null);
-const laterRef = ref<HTMLButtonElement | null>(null);
+const earlierRef = ref<HTMLElement | null>(null);
+const laterRef = ref<HTMLElement | null>(null);
 const live = ref('');
 let hasScrolled = false;
 
@@ -419,21 +413,15 @@ function afterLoad(
           De antwoorden op dit bericht konden niet worden geladen.
         </p>
 
-        <button
+        <nldd-button
           v-if="!threadMode && hasPreviousPage"
           ref="earlierRef"
-          type="button"
-          :class="$style.moreBtn"
-          :aria-busy="isFetchingPreviousPage"
+          appearance="accent-transparent"
+          width="full"
+          start-icon="chevron-up-small"
+          :text="isFetchingPreviousPage ? 'Eerdere berichten laden...' : 'Toon eerdere berichten'"
           @click="loadEarlier"
-        >
-          <nldd-icon
-            icon="chevron-up-small"
-            size="16"
-            aria-hidden="true"
-          />
-          {{ isFetchingPreviousPage ? 'Eerdere berichten laden...' : 'Toon eerdere berichten' }}
-        </button>
+        />
 
         <ol
           :class="$style.list"
@@ -481,45 +469,30 @@ function afterLoad(
                 </li>
 
                 <li v-if="group.collapse">
-                  <button
-                    type="button"
-                    :class="$style.collapseBtn"
-                    :aria-expanded="hasFailed(group) ? undefined : group.expanded"
-                    :aria-busy="isPending(group)"
+                  <!-- A failed row retries instead of folding. -->
+                  <nldd-button
+                    size="sm"
+                    appearance="accent-transparent"
+                    :start-icon="hasFailed(group) ? 'arrow-clockwise' : group.expanded ? 'chevron-up-small' : 'chevron-down-small'"
+                    :text="foldLabel(group)"
+                    :expanded="(!hasFailed(group) && group.expanded) || undefined"
                     @click="onFold(group)"
-                  >
-                    <!-- Direction of the action, like the load-more buttons: the
-                         label is a verb, so a disclosure caret would contradict it.
-                         A failed row retries instead of folding, so it points
-                         nowhere. -->
-                    <nldd-icon
-                      :icon="foldIcon(group)"
-                      size="16"
-                      aria-hidden="true"
-                    />
-                    {{ foldLabel(group) }}
-                  </button>
+                  />
                 </li>
               </ol>
             </li>
           </template>
         </ol>
 
-        <button
+        <nldd-button
           v-if="!threadMode && hasNextPage"
           ref="laterRef"
-          type="button"
-          :class="$style.moreBtn"
-          :aria-busy="isFetchingNextPage"
+          appearance="accent-transparent"
+          width="full"
+          start-icon="chevron-down-small"
+          :text="isFetchingNextPage ? 'Latere berichten laden...' : 'Toon latere berichten'"
           @click="loadLater"
-        >
-          <nldd-icon
-            icon="chevron-down-small"
-            size="16"
-            aria-hidden="true"
-          />
-          {{ isFetchingNextPage ? 'Latere berichten laden...' : 'Toon latere berichten' }}
-        </button>
+        />
       </div>
 
       <!-- Lightbox -->
@@ -574,50 +547,6 @@ function afterLoad(
    saved message keeps its ring, which is what marks it on a tinted ground. */
 .group li {
   background: transparent;
-}
-
-/* Between the root and the replies it stands for, as its own row. */
-.collapseBtn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-4);
-  margin-left: var(--primitives-space-12);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-links-color);
-  --context-content-color: var(--semantics-links-color);
-  cursor: pointer;
-}
-.collapseBtn:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-
-/* MessageItem drops the reply indent below 640px; the collapse row follows it. */
-@media (max-width: 640px) {
-  .collapseBtn {
-    margin-left: 0;
-  }
-}
-
-.moreBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--primitives-space-4);
-  width: 100%;
-  padding: var(--primitives-space-8);
-  border-radius: var(--primitives-corner-radius-xs);
-  color: var(--semantics-links-color);
-  --context-content-color: var(--semantics-links-color);
-  cursor: pointer;
-}
-.moreBtn:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-.moreBtn[aria-busy='true'] {
-  color: var(--semantics-content-secondary-color);
-  --context-content-color: var(--semantics-content-secondary-color);
-  cursor: default;
 }
 
 .loadError {

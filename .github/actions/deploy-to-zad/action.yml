@@ -1,0 +1,70 @@
+name: Deploy to ZAD
+description: Put the backend and frontend images of one build on a ZAD deployment, in one atomic call. Without an API key it only checks the images.
+
+inputs:
+  api-key:
+    description: ZAD API key, from the secret of the job's environment.
+    required: true
+  project-id:
+    description: ZAD project.
+    required: true
+  deployment-name:
+    description: ZAD deployment, created when it does not exist.
+    required: true
+  tag:
+    description: Tag of both images.
+    required: true
+  image-prefix:
+    description: What the image names start with, before `-backend` and `-frontend`.
+    default: waggle
+  domain-format:
+    description: Host name layout, for a deployment without a domain of its own.
+    default: ''
+  comment-on-pr:
+    description: Whether to put the address in a comment on the pull request.
+    default: 'false'
+
+outputs:
+  url:
+    description: Address of the deployment.
+    value: ${{ steps.deploy.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Image refs
+      id: img
+      shell: bash
+      env:
+        NAME: ${{ inputs.image-prefix }}
+        TAG: ${{ inputs.tag }}
+      run: |
+        set -euo pipefail
+        prefix="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/${NAME}"
+        {
+          echo "backend=${prefix}-backend:${TAG}"
+          echo "frontend=${prefix}-frontend:${TAG}"
+        } >> "$GITHUB_OUTPUT"
+    - name: Images must be anonymously pullable
+      shell: bash
+      env:
+        BACKEND: ${{ steps.img.outputs.backend }}
+        FRONTEND: ${{ steps.img.outputs.frontend }}
+      run: bash .github/scripts/assert-public-image.sh "$BACKEND" "$FRONTEND"
+    - name: Deploy
+      id: deploy
+      if: ${{ inputs.api-key != '' }}
+      uses: RijksICTGilde/zad-actions/deploy@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
+      with:
+        api-key: ${{ inputs.api-key }}
+        project-id: ${{ inputs.project-id }}
+        deployment-name: ${{ inputs.deployment-name }}
+        domain-format: ${{ inputs.domain-format }}
+        comment-on-pr: ${{ inputs.comment-on-pr }}
+        wait-for-ready: 'true'
+        health-endpoint: /api/health
+        components: |
+          [
+            {"name": "backend", "image": "${{ steps.img.outputs.backend }}"},
+            {"name": "frontend", "image": "${{ steps.img.outputs.frontend }}"}
+          ]

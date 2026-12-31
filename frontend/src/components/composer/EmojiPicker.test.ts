@@ -20,6 +20,11 @@ function customLabels(wrapper: ReturnType<typeof mountPicker>): string[] {
   return wrapper.findAll('[data-custom-emoji]').map((b) => b.attributes('aria-label') ?? '');
 }
 
+// nldd-search-field is a stub here: it reports a new value in `detail`.
+function search(wrapper: ReturnType<typeof mountPicker>, value: string) {
+  return wrapper.get('nldd-search-field').trigger('input', { detail: { value } });
+}
+
 beforeEach(() => {
   get.mockReset();
   get.mockResolvedValue([{ name: 'waggle' }, { name: 'shipit' }, { name: 'partyparrot' }]);
@@ -62,11 +67,11 @@ describe('EmojiPicker custom emoji', () => {
     const wrapper = mountPicker('acc-1');
     await flushPromises();
 
-    await wrapper.get('input').setValue('ship');
+    await search(wrapper, 'ship');
     expect(customLabels(wrapper)).toEqual(['shipit']);
-    await wrapper.get('input').setValue('Party');
+    await search(wrapper, 'Party');
     expect(customLabels(wrapper)).toEqual(['partyparrot']);
-    await wrapper.get('input').setValue('waggle');
+    await search(wrapper, 'waggle');
     expect(customLabels(wrapper)).toEqual(['waggle']);
     await flushPromises();
 
@@ -76,7 +81,7 @@ describe('EmojiPicker custom emoji', () => {
   it('ranks a custom prefix hit among the unicode prefix hits', async () => {
     const wrapper = mountPicker('acc-1');
     await flushPromises();
-    await wrapper.get('input').setValue('par');
+    await search(wrapper, 'par');
 
     const labels = wrapper.findAll('[role="option"]').map((b) => b.attributes('aria-label'));
     const at = labels.indexOf('partyparrot');
@@ -86,10 +91,10 @@ describe('EmojiPicker custom emoji', () => {
   it('says so when neither kind matches', async () => {
     const wrapper = mountPicker('acc-1');
     await flushPromises();
-    await wrapper.get('input').setValue('qqqqq');
+    await search(wrapper, 'qqqqq');
     expect(wrapper.text()).toContain('Geen resultaten');
 
-    await wrapper.get('input').setValue('waggle');
+    await search(wrapper, 'waggle');
     expect(wrapper.text()).not.toContain('Geen resultaten');
   });
 

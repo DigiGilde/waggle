@@ -1,0 +1,125 @@
+# Reusable container build: build both images with buildah, scan them with trivy
+# (the gate), and - only when called with `push: true` - push them to ghcr.io,
+# under the owner of this repository. Called by test-build (push:false),
+# publish-and-stage, release-and-deploy and preview (push:true, and
+# `packages: write`).
+# Image tags follow the ref: a CalVer tag -> :VERSION, anything else -> :latest,
+# always plus :sha. With `preview-tag` the images go to waggle-preview-<service>
+# as :<preview-tag> and :<preview-tag>-<sha>, away from the released ones.
+# Local fallback: `just containers-build`.
+
+name: _container-build
+
+on:
+  workflow_call:
+    inputs:
+      push:
+        description: 'Push the built images to the registry after the scan.'
+        type: boolean
+        default: false
+      preview-tag:
+        description: 'Tag for a preview build, e.g. pr-12. Empty for every other build.'
+        type: string
+        default: ''
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [backend, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # History and tags: a beta build is `<lasttag>.dev0+g<sha>`.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Compute version + image tags
+        env:
+          PREVIEW_TAG: ${{ inputs.preview-tag }}
+        run: |
+          # Lower-cased: a GitHub owner may carry capitals, an OCI name may not.
+          owner="$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')"
+          IMAGE="ghcr.io/${owner}/waggle-${{ matrix.service }}"
+          case "${GITHUB_REF_NAME}" in
+            v[0-9]*)
+              WAGGLE_VERSION="${GITHUB_REF_NAME#v}"
+              PRIMARY_REF="${WAGGLE_VERSION}"
+              ;;
+            *)
+              LAST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
+              WAGGLE_VERSION="${LAST_TAG#v}.dev0+g$(git rev-parse --short=12 HEAD)"
+              PRIMARY_REF="latest"
+              ;;
+          esac
+          SHA_REF="${GITHUB_SHA}"
+          if [ -n "${PREVIEW_TAG}" ]; then
+            IMAGE="ghcr.io/${owner}/waggle-preview-${{ matrix.service }}"
+            PRIMARY_REF="${PREVIEW_TAG}"
+            SHA_REF="${PREVIEW_TAG}-${GITHUB_SHA}"
+          fi
+          {
+            echo "WAGGLE_VERSION=${WAGGLE_VERSION}"
+            echo "PRIMARY_TAG=${IMAGE}:${PRIMARY_REF}"
+            echo "SHA_TAG=${IMAGE}:${SHA_REF}"
+          } >> "$GITHUB_ENV"
+
+      - name: Login to ghcr.io
+        # Only when pushing (test-build calls with push:false and skips this).
+        if: ${{ inputs.push }}
+        run: |
+          echo "${REGISTRY_PASSWORD}" | \
+            buildah login --username "${GITHUB_ACTOR}" --password-stdin ghcr.io
+        env:
+          REGISTRY_PASSWORD: ${{ github.token }}
+
+      - name: Build image
+        # --format docker keeps HEALTHCHECK (OCI drops it).
+        # --ignorefile: per-service .dockerignore isn't auto-applied for a root context.
+        run: |
+          set -eu
+          buildah bud \
+            --format docker \
+            --build-arg "WAGGLE_VERSION=${WAGGLE_VERSION}" \
+            --ignorefile "containers/${{ matrix.service }}/.dockerignore" \
+            --file "containers/${{ matrix.service }}/Containerfile" \
+            --tag "${PRIMARY_TAG}" --tag "${SHA_TAG}" \
+            .
+
+      - name: Verify the image ships no dev-only code
+        # The waggle import is the self-test: without it a broken PATH would make
+        # the devtools import fail for the wrong reason and read as a pass.
+        if: ${{ matrix.service == 'backend' }}
+        run: |
+          set -eu
+          ctr="$(buildah from "${SHA_TAG}")"
+          trap 'buildah rm "$ctr" >/dev/null 2>&1 || true' EXIT
+          buildah run "$ctr" -- python -c "import waggle"
+          if buildah run "$ctr" -- python -c "import devtools" 2>/dev/null; then
+            echo "FAIL: devtools is importable in the production image" >&2
+            exit 1
+          fi
+          echo "ok: waggle imports, devtools is absent"
+
+      - name: Install trivy
+        uses: ./.github/actions/setup-trivy
+
+      - name: Scan image for vulnerabilities
+        # Scans the locally-built image before any push (NeRDS 6.1). Always runs.
+        run: |
+          set -eu
+          tar="${RUNNER_TEMP}/image.tar"
+          buildah push "${SHA_TAG}" "docker-archive:${tar}:${SHA_TAG}"
+          trivy image \
+            --input "${tar}" \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed
+
+      - name: Push images (sha + primary tag)
+        if: ${{ inputs.push }}
+        run: |
+          buildah push "${SHA_TAG}"
+          buildah push "${PRIMARY_TAG}"

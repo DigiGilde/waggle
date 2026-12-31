@@ -1,0 +1,122 @@
+# Majors come in a group of their own, so a breaking one never holds up the
+# rest. Direct dependencies are pinned exactly and move only as a named line.
+#
+# Dependabot reads no image or version inside a workflow. Such a pin belongs in
+# a Containerfile (.github/images) or in compose.dev.yaml, and the workflow
+# reads it from there.
+#
+# Indirect npm packages move for a security fix only: Dependabot has no other
+# update for them.
+#
+# The cooldown holds a fresh release back for three days. Security updates have
+# none.
+version: 2
+
+# What only CI and the dev stack use: one pull request over all of it.
+multi-ecosystem-groups:
+  tooling:
+    schedule:
+      interval: weekly
+      day: friday
+      time: "05:00"
+      timezone: Europe/Amsterdam
+
+updates:
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule:
+      interval: weekly
+      day: friday
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 10
+    versioning-strategy: increase
+    groups:
+      # Ships visual changes in patch releases: its own pull request, to look at.
+      nldd:
+        patterns: ["@nldd/design-system"]
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      npm-major:
+        patterns: ["*"]
+        update-types: [major]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    ignore:
+      # TypeScript 7 drops `typescript/lib/tsc`, which vue-tsc resolves, and
+      # typescript-eslint peers on <6.1.0. legacy-peer-deps hides it at install.
+      - dependency-name: typescript
+        versions: [">=7"]
+
+  - package-ecosystem: uv
+    directory: /backend
+    schedule:
+      interval: weekly
+      day: friday
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    cooldown:
+      default-days: 3
+    # Transitive dependencies too: they exist only in uv.lock.
+    allow:
+      - dependency-type: all
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      python-major:
+        patterns: ["*"]
+        update-types: [major]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directories: ["/", "/.github/actions/*"]
+    multi-ecosystem-group: tooling
+    patterns: ["*"]
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: pre-commit
+    directory: /
+    multi-ecosystem-group: tooling
+    patterns: ["*"]
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: docker
+    directory: /.github/images
+    multi-ecosystem-group: tooling
+    patterns: ["*"]
+    cooldown:
+      default-days: 3
+
+  - package-ecosystem: docker-compose
+    directory: /
+    multi-ecosystem-group: tooling
+    patterns: ["*"]
+    cooldown:
+      default-days: 3
+    ignore:
+      # Production runs Postgres 17.
+      - dependency-name: postgres
+        versions: [">=18"]
+
+  # The production images. Daily: a rebuilt base image carries OS security
+  # patches that no advisory announces.
+  - package-ecosystem: docker
+    directories: ["/containers/*"]
+    schedule:
+      interval: daily
+      time: "05:00"
+      timezone: Europe/Amsterdam
+    cooldown:
+      default-days: 3
+    groups:
+      containers:
+        patterns: ["*"]

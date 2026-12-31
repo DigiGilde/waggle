@@ -57,7 +57,8 @@ const emit = defineEmits<{
 }>();
 
 // Overflow groups, collapsed one at a time as the composer narrows (progressive
-// overflow): insert first, then block, then the extra marks.
+// overflow): insert first, then quote/codeblock, nesting, the lists and the extra
+// marks.
 const MARK_KEYS = new Set(['strike', 'code']);
 const OVERFLOW_MARKS = OVERFLOW_FORMAT_ITEMS.filter((i) => MARK_KEYS.has(i.key));
 const OVERFLOW_BLOCKS = OVERFLOW_FORMAT_ITEMS.filter((i) => !MARK_KEYS.has(i.key));
@@ -295,8 +296,8 @@ onBeforeUnmount(() => {
       />
     </span>
 
-    <!-- Inline group: lists (opsomming, genummerd, takenlijst) | citaat, codeblok -->
-    <span :class="$style.iBlock">
+    <!-- Inline group: lists (opsomming, genummerd, takenlijst) -->
+    <span :class="$style.iLists">
       <span
         :class="$style.divider"
         aria-hidden="true"
@@ -324,6 +325,10 @@ onBeforeUnmount(() => {
         :disabled="!editor"
         @click="toggleTodo"
       />
+    </span>
+
+    <!-- Inline group: nesting. Not in the menu: it only moves an existing item. -->
+    <span :class="$style.iNesting">
       <!-- Disabled where the element says nesting is impossible - the first
            item of a list cannot nest, and a plain line has nothing to nest. -->
       <nldd-icon-button
@@ -346,6 +351,10 @@ onBeforeUnmount(() => {
         :disabled="!editor || !canOutdent"
         @click="outdent"
       />
+    </span>
+
+    <!-- Inline group: citaat, codeblok -->
+    <span :class="$style.iQuote">
       <span
         :class="$style.divider"
         aria-hidden="true"
@@ -439,13 +448,13 @@ onBeforeUnmount(() => {
           <nldd-menu-item
             v-for="item in OVERFLOW_LIST_BLOCKS"
             :key="item.key"
-            :class="$style.mBlock"
+            :class="$style.mLists"
             :value="item.key"
             :text="item.label"
             :icon="item.icon"
           />
           <nldd-menu-item
-            :class="$style.mBlock"
+            :class="$style.mLists"
             value="todo"
             text="Takenlijst"
             icon="checkbox-list"
@@ -453,7 +462,7 @@ onBeforeUnmount(() => {
           <nldd-menu-item
             v-for="item in OVERFLOW_OTHER_BLOCKS"
             :key="item.key"
-            :class="$style.mBlock"
+            :class="$style.mQuote"
             :value="item.key"
             :text="item.label"
             :icon="item.icon"
@@ -494,12 +503,15 @@ onBeforeUnmount(() => {
    places. The menu dividers appear only when both adjacent groups are present. */
 .iPrimary,
 .iMarks,
-.iBlock,
+.iLists,
+.iNesting,
+.iQuote,
 .iInsert { display: contents; }
 .moreWrap { display: none; }
 .mPrimary,
 .mMarks,
-.mBlock,
+.mLists,
+.mQuote,
 .mInsert,
 .dBlock,
 .dInsert { display: none; }
@@ -514,8 +526,10 @@ onBeforeUnmount(() => {
      set                        .vPlain   .vNotes
      everything                   640px     675px
      minus insert                 560px     630px
-     minus insert + block         295px     365px
-     minus insert + block + marks 225px     225px
+     and minus quote              480px     550px
+     and minus nesting            410px     480px
+     and minus lists              295px     365px
+     and minus marks              225px     225px
      Paragraaf and Meer only      ~145px    ~145px
 
    Two scales because the notes editor swaps the paperclip for underline and
@@ -538,19 +552,37 @@ onBeforeUnmount(() => {
   .vNotes .moreWrap { display: inline-flex; align-items: center; }
 }
 
-/* Step 2: + block group -> menu */
+/* Step 2: + quote, code block -> menu */
 @container composer (max-width: 570px) {
-  .vPlain .iBlock { display: none; }
-  .vPlain .mBlock,
+  .vPlain .iQuote { display: none; }
+  .vPlain .mQuote,
   .vPlain .dInsert { display: block; }
 }
 @container composer (max-width: 642px) {
-  .vNotes .iBlock { display: none; }
-  .vNotes .mBlock,
+  .vNotes .iQuote { display: none; }
+  .vNotes .mQuote,
   .vNotes .dInsert { display: block; }
 }
 
-/* Step 3: + extra marks -> menu (only Paragraaf, vet, cursief stay inline) */
+/* Step 3: + nesting, which has no menu item */
+@container composer (max-width: 490px) {
+  .vPlain .iNesting { display: none; }
+}
+@container composer (max-width: 560px) {
+  .vNotes .iNesting { display: none; }
+}
+
+/* Step 4: + lists -> menu */
+@container composer (max-width: 420px) {
+  .vPlain .iLists { display: none; }
+  .vPlain .mLists { display: block; }
+}
+@container composer (max-width: 490px) {
+  .vNotes .iLists { display: none; }
+  .vNotes .mLists { display: block; }
+}
+
+/* Step 5: + extra marks -> menu (only Paragraaf, vet, cursief stay inline) */
 @container composer (max-width: 308px) {
   .vPlain .iMarks { display: none; }
   .vPlain .mMarks,
@@ -562,9 +594,10 @@ onBeforeUnmount(() => {
   .vNotes .dBlock { display: block; }
 }
 
-/* Step 4: + vet, cursief -> menu. A phone: only Paragraaf and Meer stay, so the
-   toolbar keeps one line next to the send button. */
-@container composer (max-width: 228px) {
+/* Step 6: + vet, cursief -> menu. A phone: only Paragraaf and Meer stay, so the
+   toolbar keeps one line next to the send button. 17px over the measured width,
+   because "Paragraaf" is wider in the system font of Linux than on a Mac. */
+@container composer (max-width: 242px) {
   .vPlain .iPrimary,
   .vNotes .iPrimary { display: none; }
   .vPlain .mPrimary,

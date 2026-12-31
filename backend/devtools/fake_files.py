@@ -183,7 +183,7 @@ _Voorbeeldbijlage van fake-mm (id: {seed})._
 
 Aanwezig: **Sam**, **Noor** en een `bot`. Dit bestand bestaat om de
 tekst-voorvertoning te bekijken: koppen, lijsten, een tabel, een codeblok en een
-[link naar de repo](https://code.overheid.nl/robbertbos/waggle).
+[link naar de repo](https://github.com/DigiGilde/waggle).
 
 ## Besluiten
 

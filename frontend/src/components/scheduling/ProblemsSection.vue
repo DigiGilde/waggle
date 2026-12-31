@@ -55,14 +55,13 @@ const { open, isOpening } = useOpenStoppedPost((cardId) => emit('openCard', card
         aria-hidden="true"
       />
       <span :class="$style.title">Verzendproblemen ({{ posts.length }})</span>
-      <button
-        type="button"
-        :class="$style.wipeBtn"
-        :disabled="wipe.isPending.value"
+      <nldd-button
+        size="sm"
+        appearance="secondary"
+        text="Gelezen, verberg"
+        :disabled="wipe.isPending.value || undefined"
         @click="wipe.mutate()"
-      >
-        Gelezen, verberg
-      </button>
+      />
     </header>
     <ul :class="$style.list">
       <li
@@ -113,23 +112,6 @@ const { open, isOpening } = useOpenStoppedPost((cardId) => emit('openCard', card
   font-weight: var(--primitives-font-weight-body-bold);
   color: var(--semantics-content-color);
   flex: 1;
-}
-
-.wipeBtn {
-  background: transparent;
-  border: 1px solid var(--semantics-dividers-color);
-  color: var(--semantics-content-color);
-  padding: var(--primitives-space-4) var(--primitives-space-8);
-  border-radius: var(--primitives-corner-radius-xs);
-}
-
-.wipeBtn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-}
-
-.wipeBtn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }
 
 .list {

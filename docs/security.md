@@ -403,8 +403,8 @@ route, fallback for local dev). See `SECURITY.md` for the disclosure policy.
 
 ## Security scanning in CI
 
-`.forgejo/workflows/security-scan.yaml` runs on push to `main`, on PRs to
-`main`, nightly at 04:00 UTC and on manual dispatch:
+`.github/workflows/security-scan.yaml` runs on push to `beta`, on PRs to
+`beta`, nightly at 04:00 UTC and on manual dispatch:
 
 - `pip-audit`: Python SCA through OSV
 - `bandit`: Python SAST
@@ -420,17 +420,17 @@ the `pre-commit` job of `ci.yml`.
 
 `trivy fs` and `trivy image` fail on a HIGH or CRITICAL finding that has a fix
 (`--ignore-unfixed`). The images are scanned when they are built (PRs, pushes
-to `main`, tags), and the nightly and manual runs scan the newest release's
+to `beta`, tags), and the nightly and manual runs scan the newest release's
 images again (`image-scan`, pulled from `ghcr.io`), so an advisory published
 after a release turns the scan red. A new release clears it.
 
-Tool versions are pinned by image digest (`trivy`, `uv`), and `bandit` and
-`pre-commit` through the `ci` group in `uv.lock`. `ci.yml` installs the `uv`
-binary from Astral's mirror first and GitHub second, and verifies it against a
-pinned sha256. Renovate raises weekly PRs for version bumps and picks up
-`UV_VERSION` and `TRIVY_IMAGE` through `# renovate:` markers. It holds a new
-npm or PyPI release back for three days, except for a security fix. Lock file
-maintenance is exempt, so its transitive updates can be fresher than that.
+Tool versions are pinned: `trivy` by image digest in
+`.github/images/Containerfile`, `uv` in `containers/backend/Containerfile`,
+and `bandit` and `pre-commit` through the `ci` group in `uv.lock`. Dependabot
+(`.github/dependabot.yml`) raises weekly PRs for version bumps and daily ones
+for container images. It holds a new release back for three days, except for a
+security fix. Transitive Python dependencies move along with them. Transitive
+npm dependencies move for a security fix only.
 
 ## Parked attachments
 
@@ -726,7 +726,7 @@ leaves the container is ZAD's, and is not described here.
 - `docs/wdr/` - decision records, including the NL GOV OAuth deviation
 - `SECURITY.md` - CVD policy
 - `CONTRIBUTING.md` - secure coding conventions
-- `.forgejo/workflows/security-scan.yaml` - CI scans
+- `.github/workflows/security-scan.yaml` - CI scans
 - `backend/waggle/crypto.py` - all crypto primitives
 - `backend/waggle/integrations/oidc.py` - OIDC validation
 - `containers/frontend/default.conf` - frontend CSP + headers

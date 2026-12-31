@@ -379,10 +379,8 @@ function handleRowClick(e: MouseEvent) {
 }
 
 function onRowKey(e: KeyboardEvent) {
-  if (e.key !== 'Enter') return;
-  if (props.config.openGuard === 'anchor-only') {
-    if (e.target !== e.currentTarget) return;
-  }
+  // Enter on a button or link inside the card belongs to that control.
+  if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
   e.preventDefault();
   handleActivate();
 }
@@ -875,15 +873,16 @@ const stateTag = computed(() => {
           :class="$style.loadingBody"
         >{{ bodyPlaceholder }}</p>
 
-        <button
+        <nldd-button
           v-if="cardContent && (clamped || expanded)"
-          type="button"
           :class="$style.rowMore"
-          :aria-expanded="expanded"
+          size="sm"
+          appearance="neutral-tinted"
+          :end-icon="expanded ? 'chevron-up-small' : 'chevron-down-small'"
+          :text="expanded ? 'Inklappen' : 'Meer lezen'"
+          :expanded="expanded || undefined"
           @click.stop="toggleExpanded"
-        >
-          {{ expanded ? 'Inklappen ↑' : 'Meer lezen ↓' }}
-        </button>
+        />
       </template>
 
       <OwnContentBlock
@@ -1131,20 +1130,8 @@ const stateTag = computed(() => {
 .rowBodyExpanded { max-height: none; overflow: visible; }
 
 .rowMore {
-  /* Disclosure toggle (Toon meer/minder), like the other collapse toggles. */
-  cursor: pointer;
   align-self: center;
-  background: var(--semantics-surfaces-tinted-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  padding: var(--primitives-space-4) var(--primitives-space-16);
-  font-weight: var(--primitives-font-weight-body-medium);
-  color: var(--semantics-content-color);
-  border-radius: var(--primitives-corner-radius-sm);
   margin-top: var(--primitives-space-8);
-}
-.rowMore:hover {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  color: var(--semantics-links-color);
 }
 
 .stateTag { flex-shrink: 0; }

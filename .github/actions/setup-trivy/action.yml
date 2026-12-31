@@ -1,0 +1,21 @@
+name: Set up trivy
+description: Install the trivy binary from the image pinned in .github/images/Containerfile.
+
+runs:
+  using: composite
+  steps:
+    - name: Install trivy
+      shell: bash
+      run: |
+        set -euo pipefail
+        ref="$(sed -n 's#^FROM \(ghcr\.io/aquasecurity/trivy:.*@sha256:[0-9a-f]*\)$#\1#p' .github/images/Containerfile)"
+        if [ -z "$ref" ]; then
+          echo "no digest-pinned trivy image in .github/images/Containerfile" >&2
+          exit 1
+        fi
+        ctr="$(docker create "$ref")"
+        mkdir -p "$RUNNER_TEMP/trivy"
+        docker cp "$ctr:/usr/local/bin/trivy" "$RUNNER_TEMP/trivy/trivy"
+        docker rm "$ctr" > /dev/null
+        echo "$RUNNER_TEMP/trivy" >> "$GITHUB_PATH"
+        "$RUNNER_TEMP/trivy/trivy" --version

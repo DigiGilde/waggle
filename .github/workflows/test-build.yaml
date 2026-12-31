@@ -4,11 +4,17 @@ name: test-build
 
 on:
   pull_request:
-    branches: [main]
+    branches: [beta]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    uses: ./.forgejo/workflows/_container-build.yaml
+    uses: ./.github/workflows/_container-build.yaml
     with:
       push: false   # explicit: PR builds + scans, never pushes
-    secrets: inherit

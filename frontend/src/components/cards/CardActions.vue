@@ -137,6 +137,12 @@ function returnToTodo() {
   patch.mutate({ id: props.card.id, track: 'todo', completed_at: null });
 }
 
+const trackSwitch = computed(() =>
+  isReadingList.value
+    ? { text: 'Verplaats naar Nog te doen', icon: TRACK_ICON.todo, run: returnToTodo }
+    : { text: 'Verplaats naar leeslijst', icon: TRACK_ICON.reading_list, run: moveToReadingList },
+);
+
 // ---------------------------------------------------------------------------
 // Keyboard shortcuts (CardDetailsModal's v/l/d/w/b keys). Each wraps the same
 // mutation as the matching button, plus a 5s undo notification. run* returns false -
@@ -390,53 +396,29 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
     <!-- Action row: view-toggles + track-switch (last). -->
     <div :class="$style.section">
       <div :class="$style.sectionTitle">Actie</div>
-      <div :class="$style.btnGroup">
-        <button
-          type="button"
-          :class="$style.btn"
-          :aria-expanded="showNotes"
+      <nldd-container
+        layout="wrap"
+        gap="8"
+      >
+        <nldd-button
+          appearance="neutral-base"
+          :start-icon="OVERVIEW_ICON.notes"
+          :text="showNotes ? 'Verberg mijn notities' : 'Toon mijn notities'"
+          :expanded="showNotes || undefined"
           @click="onToggleNotes"
-        >
-          <nldd-icon
-            :icon="OVERVIEW_ICON.notes"
-            size="16"
-            aria-hidden="true"
+        />
+        <!-- The key is in the name by hand: the tooltip's description stops at the nldd-button host. -->
+        <nldd-tooltip :shortcut="shortcutFor('kaart.switchTrack')">
+          <nldd-button
+            appearance="neutral-base"
+            :start-icon="trackSwitch.icon"
+            :text="trackSwitch.text"
+            :accessible-label="[trackSwitch.text, shortcutFor('kaart.switchTrack')].filter(Boolean).join(' ')"
+            :disabled="patch.isPending.value || undefined"
+            @click="trackSwitch.run"
           />
-          {{ showNotes ? 'Verberg mijn notities' : 'Toon mijn notities' }}
-        </button>
-        <nldd-tooltip
-          v-if="!isReadingList"
-          :shortcut="shortcutFor('kaart.switchTrack')"
-        >
-          <button
-            type="button"
-            :class="$style.btn"
-            :disabled="patch.isPending.value"
-            @click="moveToReadingList"
-          >
-            <nldd-icon
-              :icon="TRACK_ICON.reading_list"
-              size="16"
-            /> Verplaats naar leeslijst
-          </button>
         </nldd-tooltip>
-        <nldd-tooltip
-          v-else
-          :shortcut="shortcutFor('kaart.switchTrack')"
-        >
-          <button
-            type="button"
-            :class="$style.btn"
-            :disabled="patch.isPending.value"
-            @click="returnToTodo"
-          >
-            <nldd-icon
-              :icon="TRACK_ICON.todo"
-              size="16"
-            /> Verplaats naar Nog te doen
-          </button>
-        </nldd-tooltip>
-      </div>
+      </nldd-container>
     </div>
   </div>
 </template>
@@ -463,28 +445,4 @@ defineExpose({ runComplete, runBacklog, runDoeNu, runSwitchTrack, runOpenBubble 
      name a row of buttons, so they are not meta and not secondary. */
   font-weight: var(--primitives-font-weight-body-bold);
 }
-
-.btnGroup {
-  display: flex;
-  gap: var(--primitives-space-8);
-  flex-wrap: wrap;
-  align-items: center;
-}
-
-.btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--primitives-space-8);
-  background: var(--semantics-surfaces-base-background-color);
-  border: 1px solid var(--semantics-dividers-color);
-  color: var(--semantics-content-color);
-  padding: var(--primitives-space-8) var(--primitives-space-12);
-  border-radius: var(--primitives-corner-radius-sm);
-  transition: background var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default), border-color var(--primitives-transition-duration-fast) var(--primitives-transition-easing-default);
-}
-.btn:hover:not(:disabled) {
-  background: var(--semantics-buttons-neutral-tinted-background-color);
-  border-color: var(--semantics-dividers-color);
-}
-.btn:disabled { opacity: 0.5; cursor: not-allowed; }
 </style>

@@ -1,0 +1,135 @@
+# Release + production deploy on a CalVer tag. Five jobs:
+#   guard   - is this tag a release at all? CalVer, the newest tag, on beta, a
+#             CHANGELOG section, no fragments left. Everything else needs it,
+#             so a tag that fails pushes no image and creates no release.
+#   build   - reusable _container-build (push:true) -> :VERSION + :sha pushed to
+#             ghcr.io.
+#   release - GitHub release from the changelog section.
+#   ci      - reuses ci.yml (full suite incl. e2e) to gate the deploy.
+#   deploy  - needs [build, release, ci], so a failed build, release OR ci blocks
+#             it; then the forward-only check again (a newer tag may have landed
+#             during CI) + zad-actions deploy to production, gated on the
+#             ZAD_API_KEY secret of the environment `productie`, which admits
+#             v* tags only (no-op where ZAD isn't configured).
+# Production deploys happen ONLY here (on a tag); beta deploys to staging.
+
+name: release-and-deploy
+
+on:
+  push:
+    tags: ['v[0-9][0-9][0-9][0-9].*']   # CalVer only
+  # release-tag.yaml starts it this way, on the tag it pushed.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    env:
+      TAG_NAME: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Started on a tag, not a branch
+        run: |
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "$GITHUB_REF is not a tag; start this with --ref <tag>." >&2
+            exit 1
+          fi
+      - name: Validate CalVer tag
+        run: bash scripts/release/validate-calver-tag.sh "$TAG_NAME"
+      - name: Block downgrade (newest CalVer tag only)
+        run: bash scripts/release/assert-newest-calver-tag.sh "$TAG_NAME"
+      - name: Tag must be on beta
+        run: |
+          set -euo pipefail
+          commit="$(git rev-list -n1 "$TAG_NAME")"
+          git fetch --no-tags origin beta
+          if ! git merge-base --is-ancestor "$commit" origin/beta; then
+            echo "Tag ${TAG_NAME} (commit ${commit}) is not on beta; only beta commits may go to production." >&2
+            exit 1
+          fi
+      # release-decide.sh and release-tag.sh refuse the same; this catches a tag
+      # pushed any other way.
+      - name: Nothing merged since the release was prepared
+        run: |
+          left="$(find changelog.d -type f -name '*.md' ! -path 'changelog.d/README.md' 2>/dev/null || true)"
+          if [ -n "$left" ]; then
+            printf '%s\n' "$left" >&2
+            echo "$TAG_NAME is on a commit with fragments still in changelog.d/: changes merged after this release was prepared. They are not in its CHANGELOG section, so they would reach production unmentioned. Prepare a new release that includes them (just release-prepare)." >&2
+            exit 1
+          fi
+      - name: A CHANGELOG section for this tag
+        run: bash scripts/release/changelog-section.sh "$TAG_NAME" > /dev/null
+
+  build:
+    needs: guard
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_container-build.yaml
+    with:
+      push: true
+
+  ci:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: guard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG_NAME: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Extract changelog section
+        run: bash scripts/release/changelog-section.sh "$TAG_NAME" > release-notes.md
+      - name: Append container image links
+        run: |
+          printf '\n' >> release-notes.md
+          bash .github/scripts/container-images-notes.sh "$TAG_NAME" >> release-notes.md
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release edit "$TAG_NAME" --title "$TAG_NAME" --notes-file release-notes.md
+          else
+            gh release create "$TAG_NAME" --verify-tag --title "$TAG_NAME" --notes-file release-notes.md
+          fi
+
+  deploy:
+    needs: [build, release, ci]
+    runs-on: ubuntu-latest
+    environment: productie
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      # Again here, not only in guard: a newer tag may have landed while this
+      # one was in CI.
+      - name: Block downgrade (newest CalVer tag only)
+        run: bash scripts/release/assert-newest-calver-tag.sh "$GITHUB_REF_NAME"
+      - name: Image version
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: Deploy to ZAD (production)
+        uses: ./.github/actions/deploy-to-zad
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: ${{ vars.ZAD_DEPLOYMENT_NAME || 'productie' }}
+          tag: ${{ steps.version.outputs.version }}

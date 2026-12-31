@@ -30,7 +30,6 @@ compose*.yaml
 *.png
 
 # CI + tooling configs the runtime doesn't need
-.forgejo/
 .github/
 .gitlab/
 .claude/
@@ -39,7 +38,6 @@ compose*.yaml
 .pre-commit-config.yaml
 .gitleaks.toml
 .editorconfig
-renovate.json
 
 # Secrets / local-only env
 .env

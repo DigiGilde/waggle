@@ -428,6 +428,10 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 - **Language**: commit messages, branch names, PR titles/descriptions and the
   CHANGELOG are in English (see "Language conventions" above).
+- **The default branch is `beta`**, for as long as the product is in beta. There
+  is no `main`: branch from `beta` and open every PR against it.
+- **Merging**: with a merge commit, or a squash when the PR's commits do not
+  matter on their own. Rebase is off: on GitHub it drops the signatures.
 - **PR titles**: plain descriptive names, no conventional-commits prefix
   (`feat:`, `fix:`, etc.). No semver automation, and the changelog is built from
   fragments, not from PR titles - a prefix adds nothing and misleads when one PR
@@ -470,21 +474,21 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 
 - `CHANGELOG.md` uses version headers `## [vYYYY.M.D]`, newest first, with
   reference links at the bottom to the release pages, plus an `[unreleased]`
-  comparison from the newest version to `main`; the next release goes in above
+  comparison from the newest version to `beta`; the next release goes in above
   the newest one. Keep that format - the release scripts and workflow match on
   it exactly, and `changelog-check.sh` fails a stale comparison.
 - On a CalVer tag push, the `release` job in
-  `.forgejo/workflows/release-and-deploy.yaml` automatically creates a Forgejo
+  `.github/workflows/release-and-deploy.yaml` automatically creates a GitHub
   release with the notes from the matching `## [<tag>]` section; the step **fails
   if that section is missing or empty** (and thereby blocks the deploy). The
   release scripts live in `scripts/release/` (CI-only helpers stay in
-  `.forgejo/scripts/`) and are tested in CI via the `release-scripts` job. Token = `forgejo.token` (the documented Forgejo
-  context), no manual token.
-- **A new script under `scripts/` or `.forgejo/scripts/` comes with its tests
-  in the same PR**, run from the `release-scripts` job. Offline: a fake `curl`
-  on `PATH` stands in for the network (`test-refresh-release-sha.sh`), and
-  stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
-  script that runs only from Renovate or a cron job breaks silently otherwise.
+  `.github/scripts/`) and are tested in CI via the `release-scripts` job. Token =
+  `github.token`, no manual token.
+- **A new script under `scripts/` or `.github/scripts/` comes with its tests
+  in the same PR**, run from the `release-scripts` job. Offline: a fake
+  command on `PATH` stands in for the network
+  (`test-scan-release-images.sh`), and stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
+  script that runs only from a cron job breaks silently otherwise.
 - A release is a PR from `release-prepare.sh`; the `release-tag` workflow (with
   `release-decide.sh`) tags it on merge, `release-tag.sh` by hand. The steps
   and their guards are in `docs/deployment.md`.
@@ -771,7 +775,7 @@ WAGGLE_DATABASE_URL=postgresql+asyncpg://waggle:waggle@localhost:5432/waggle \
   what zone a caller meant. Use it for anything parsed from a request body or
   an import bundle, not bare `datetime`. `test_schema_datetime_fields.py` walks
   `waggle.schemas` and fails on a bare `datetime` annotation, so a new field
-  that forgets this does not reach main.
+  that forgets this does not reach beta.
 - **Frontend types come from the backend schema, not from a second
   hand-written copy.** `frontend/src/types/api.generated.ts` is generated from
   the OpenAPI document (`just gen-types`); `frontend/src/types/api.ts` is the
@@ -800,8 +804,8 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - `just coverage` for backend (term/html/xml) + frontend
   (text/html/lcov/json-summary). Reports in `backend/htmlcov/` and
   `frontend/coverage/`.
-- CI: `.forgejo/workflows/ci.yml` runs tsc+build+pytest on every PR and push
-  to `main`, one `backend-test` job on Postgres with `-n 2`
+- CI: `.github/workflows/ci.yml` runs tsc+build+pytest on every PR and push
+  to `beta`, one `backend-test` job on Postgres with `-n auto`
 
 ## Gotchas (session learnings)
 
@@ -835,14 +839,14 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
   Lit elements that do not boot in happy-dom. Test by dispatching a
   `CustomEvent('change', { detail: { value/checked, ... } })` straight at the host
   element - the Vue listener picks up `detail`.
-- **Events do not reliably bubble through an `nldd-*` ancestor in happy-dom**:
-  dispatching on a light-DOM descendant and expecting a listener on the custom
-  element above it to fire is flaky (measured on happy-dom 20.11.1: ~20% failures
-  on a cold vitest cache, with the listener demonstrably attached and the custom
-  element demonstrably an ancestor). Dispatch on the element that carries the
-  handler instead, and say in a comment why. Suspect this first when a test
-  passes on re-run - a cold cache makes it far more likely, so
-  `rm -rf node_modules/.vite` between runs is the way to reproduce.
+- **A Vue listener can miss an event in a test that mounts and dispatches in the
+  same millisecond.** Once one Vue listener has handled the event, Vue skips
+  every later one on its path that was attached in that same millisecond
+  (`e._vts <= invoker.attached`), so the test passes or fails on speed. It
+  happens on a `<div>` as much as on an `nldd-*` element. Dispatch on the
+  element that carries the handler. When the path itself is what you test, mount
+  with `vi.useFakeTimers({ toFake: ['Date'] })` and move the clock on before
+  dispatching.
 - **A misspelled prop *name* is silent; a wrong prop *value* is not.** Measured:
   `rows="5"` where a number is wanted is `TS2322`, while `:notes-mark="true"` on
   a component that declares `notesMarks` produces no diagnostic at all. The
@@ -905,8 +909,6 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 - **Frontend bundle cache**: after `npm run build` the browser caches the old
   `index.html` with the old bundle hashes. Hard-refresh (Ctrl/Cmd+Shift+R) or
   DevTools -> Network -> "Disable cache" to actually see the new build.
-- **Forgejo runner label**: use `runs-on: ubuntu-latest` (which matches the
-  runner), not `docker` - the job would sit on `waiting` forever.
 - **Testing login locally**: start the preview with
   `WAGGLE_DEV_SYNTHETIC_AUTH=1` and use the dev-login button, or run the dev
   Keycloak from `compose.dev.yaml` and log in as `sam@example.com` /
@@ -920,7 +922,7 @@ columns and `before - 1` for ascending ones. `renumber_column_if_needed` in
 
 ## Open items
 
-The [Forgejo issues](https://code.overheid.nl/robbertbos/waggle/issues) are the
+The [GitHub issues](https://github.com/DigiGilde/waggle/issues) are the
 list. Do not restate it here: a second copy goes stale and nobody notices.
 
 ## Not in scope for v1

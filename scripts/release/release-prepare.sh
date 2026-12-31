@@ -7,11 +7,11 @@
 # - the in-app notes (changelog.d/*.note.md) are joined into
 #   frontend/src/content/releases/<version>.md;
 # - all fragments are deleted.
-# It pushes the branch and opens the release PR with tea. Its merge is the
+# It pushes the branch and opens the release PR with gh. Its merge is the
 # release: release-tag.yaml tags it (release-tag.sh does the same by hand).
 #
 # $1 is the tag; without it next-calver-tag.sh picks today's. Run from the
-# repository root, on a clean main that matches the release remote
+# repository root, on a clean beta that matches the release remote
 # (release-remote.sh: origin, or RELEASE_REMOTE).
 set -euo pipefail
 
@@ -25,12 +25,12 @@ die() {
 }
 
 [[ -z "$(git status --porcelain)" ]] || die "there are uncommitted changes"
-[[ "$(git rev-parse --abbrev-ref HEAD)" == main ]] || die "a release is prepared from main"
+[[ "$(git rev-parse --abbrev-ref HEAD)" == beta ]] || die "a release is prepared from beta"
 remote="$(bash "$scripts/release-remote.sh")"
-git fetch --quiet "$remote" main --tags
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse "$remote/main")" ]] \
-  || die "main here is not $remote/main; pull first"
-command -v tea >/dev/null || die "tea is not installed; it opens the release PR (brew install tea)"
+git fetch --quiet "$remote" beta --tags
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse "$remote/beta")" ]] \
+  || die "beta here is not $remote/beta; pull first"
+command -v gh >/dev/null || die "gh is not installed; it opens the release PR (brew install gh)"
 
 tag="${1:-$(bash "$scripts/next-calver-tag.sh")}"
 bash "$scripts/validate-calver-tag.sh" "$tag"
@@ -70,7 +70,7 @@ SECTION="$section" awk '
   !done && /^## \[v/ { print ENVIRON["SECTION"]; print ""; done = 1 }
   { print }
 ' "$changelog" | awk -v tag="$tag" -v url="$repo_url" '
-  /^\[unreleased\]: / { print "[unreleased]: " url "/compare/" tag "...main"; next }
+  /^\[unreleased\]: / { print "[unreleased]: " url "/compare/" tag "...beta"; next }
   !done && /^\[v[^]]*\]: / { print "[" tag "]: " url "/releases/tag/" tag; done = 1 }
   { print }
 ' > "$tmp"
@@ -108,7 +108,7 @@ if command grep -q '\.rollout\.md$' <<<"$changes"; then
 fi
 git push --quiet -u "$remote" "release/$tag" \
   || die "pushing release/$tag to $remote failed; push it and open the PR by hand"
-tea pr create --remote "$remote" --base main --head "release/$tag" \
-  --title "Release $tag" --description "$body" \
-  || die "release/$tag is pushed, but opening the PR failed; open it by hand (base main)"
+gh pr create --base beta --head "release/$tag" \
+  --title "Release $tag" --body "$body" \
+  || die "release/$tag is pushed, but opening the PR failed; open it by hand (base beta)"
 echo "Merging the PR releases: the release-tag workflow tags it and production follows."

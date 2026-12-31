@@ -14,13 +14,14 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 import report_scan_failure as mod
 
-BASE = "https://forgejo.example/"
+BASE = "https://github.example/"
 REPO = "owner/waggle"
-API = f"https://forgejo.example/api/v1/repos/{REPO}"
+API = f"https://api.github.example/repos/{REPO}"
 ENV = {
-    "FORGEJO_SERVER_URL": BASE,
-    "FORGEJO_REPOSITORY": REPO,
-    "FORGEJO_TOKEN": "s3cret",
+    "GITHUB_SERVER_URL": BASE,
+    "GITHUB_API_URL": "https://api.github.example/",
+    "GITHUB_REPOSITORY": REPO,
+    "GITHUB_TOKEN": "s3cret",
     "RESULTS": "pip-audit=failure bandit=success npm-audit=failure",
 }
 
@@ -94,9 +95,9 @@ class ReportScanFailureTest(unittest.TestCase):
         self.assertIn("pip-audit, npm-audit", post["payload"]["body"])
         self.assertNotIn("bandit", post["payload"]["body"])
         self.assertIn(
-            f"https://forgejo.example/{REPO}/actions", post["payload"]["body"]
+            f"https://github.example/{REPO}/actions", post["payload"]["body"]
         )
-        self.assertEqual(post["auth"], "token s3cret")
+        self.assertEqual(post["auth"], "Bearer s3cret")
 
     def test_body_says_see_the_run_without_failures(self):
         fake = FakeApi()
@@ -129,8 +130,15 @@ class ReportScanFailureTest(unittest.TestCase):
         (get,) = fake.gets()
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(get["url"]).query)
         self.assertEqual(query["state"], ["open"])
-        self.assertEqual(query["type"], ["issues"])
+        self.assertEqual(query["per_page"], [str(mod.PAGE_LIMIT)])
         self.assertNotIn("q", query)
+
+    def test_pull_request_with_the_title_does_not_count(self):
+        pull = {**issue(8, mod.TITLE), "pull_request": {}}
+        fake = FakeApi(lambda page: [pull])
+        self.run_main(fake)
+        (post,) = fake.posts()
+        self.assertEqual(post["url"], f"{API}/issues")
 
     def test_finds_match_on_second_page(self):
         fake = FakeApi(

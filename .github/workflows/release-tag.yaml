@@ -1,0 +1,82 @@
+# Tag a merged release PR. On every push to beta, release-decide.sh looks at
+# CHANGELOG.md: when its newest '## [<tag>]' section has no tag yet (the PR
+# release-prepare.sh opened was merged), it names that release's commit, and
+# this tags it, pushes the tag and starts release-and-deploy.yaml on it, which
+# builds and deploys production. Because the decision looks for the release
+# commit, a later push repairs a tagging that failed. `just release-tag` does the
+# same by hand.
+name: release-tag
+
+on:
+  push:
+    branches: [beta]
+
+# Queued, never cancelled: a later run must see the tag of an earlier one, not
+# race it.
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      RELEASE_BOT_NAME: Waggle Release Bot
+      RELEASE_BOT_EMAIL: release-bot@waggle.rijksapp.nl
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          decision="$(bash scripts/release/release-decide.sh)"
+          read -r route tag commit <<<"$decision"
+          {
+            echo "route=$route"
+            echo "tag=$tag"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+          case "$route" in
+            tag) echo "Tagging $tag on its release commit $commit." ;;
+            none) echo "Nothing to tag." ;;
+          esac
+      # The tag goes on the release commit release-decide.sh found: this push's
+      # commit, unless an earlier tagging failed. A later merge is not part of
+      # the release, and its fragments wait for the next one.
+      - name: Tag and push
+        if: ${{ steps.decide.outputs.route == 'tag' }}
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+          COMMIT: ${{ steps.decide.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "$RELEASE_BOT_NAME"
+          git config user.email "$RELEASE_BOT_EMAIL"
+          git tag -a "$TAG" -m "$TAG" "$COMMIT"
+          gh auth setup-git
+          git push "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "refs/tags/$TAG"
+      # A tag pushed with the workflow's own token starts no workflow. A
+      # workflow_dispatch does. The tag exists by now, so no later push repairs
+      # this step: re-run it with the command it prints.
+      - name: Start release-and-deploy on the tag
+        if: ${{ steps.decide.outputs.route == 'tag' }}
+        env:
+          TAG: ${{ steps.decide.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh workflow run release-and-deploy.yaml --ref "$TAG"; then
+            echo "$TAG is pushed but release-and-deploy did not start. Run: gh workflow run release-and-deploy.yaml --ref $TAG" >&2
+            exit 1
+          fi

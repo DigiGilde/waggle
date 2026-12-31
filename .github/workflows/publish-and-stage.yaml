@@ -1,0 +1,83 @@
+# On a push to beta that is not itself a release commit (release-decide.sh):
+# build + scan + push the dev images (:latest + :sha) while the full CI suite
+# runs beside it, and only when both pass put the :sha image on the ZAD staging
+# deployment. A merged release PR is skipped: release-tag.yaml
+# tags it and release-and-deploy.yaml builds that commit, so building it here
+# too would push a second, differently versioned image under the same :sha.
+# Why one staging deployment on the sha tag, not one per PR: docs/deployment.md.
+#
+# No-op until ZAD_STAGING_DEPLOYMENT_NAME names an existing ZAD deployment.
+name: publish-and-stage
+
+on:
+  push:
+    branches: [beta]
+
+# A running one is never cancelled: two quick merges must reach staging in
+# order, the newer one last. Of several waiting, GitHub keeps only the newest,
+# which contains the others.
+concurrency:
+  group: publish-and-stage
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  decide:
+    runs-on: ubuntu-latest
+    outputs:
+      stage: ${{ steps.decide.outputs.stage }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        run: |
+          set -euo pipefail
+          # A decision that fails is no clean release, so this push stages.
+          if ! decision="$(bash scripts/release/release-decide.sh)"; then
+            decision="none -"
+          fi
+          read -r route _ commit <<<"$decision"
+          if [ "$route" = tag ] && [ "$commit" = "$GITHUB_SHA" ]; then
+            echo "This push is the release commit; its tag builds it."
+            echo "stage=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "stage=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: decide
+    if: ${{ needs.decide.outputs.stage == 'true' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_container-build.yaml
+    with:
+      push: true
+
+  ci:
+    needs: decide
+    if: ${{ needs.decide.outputs.stage == 'true' }}
+    uses: ./.github/workflows/ci.yml
+
+  deploy-staging:
+    needs: [decide, build, ci]
+    if: ${{ needs.decide.outputs.stage == 'true' && vars.ZAD_STAGING_DEPLOYMENT_NAME != '' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Deploy to ZAD (staging)
+        uses: ./.github/actions/deploy-to-zad
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: ${{ vars.ZAD_STAGING_DEPLOYMENT_NAME }}
+          tag: ${{ github.sha }}

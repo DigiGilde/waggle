@@ -387,9 +387,9 @@ describe('CardDetailsModal per-card state on step (fix round 1)', () => {
     await Promise.resolve();
 
     // Two toggle buttons exist (channel context, thread); target the thread
-    // one specifically rather than the first button[aria-expanded].
+    // one specifically rather than the first one.
     const threadButton = () =>
-      wrapper.findAll('button[aria-expanded]').find((b) => b.text().includes('thread'))!;
+      wrapper.findAll('nldd-button').find((b) => b.attributes('text')?.includes('thread'))!;
 
     await threadButton().trigger('click');
     expect(wrapper.find('[data-testid="thread-view"]').exists()).toBe(true);
@@ -397,7 +397,7 @@ describe('CardDetailsModal per-card state on step (fix round 1)', () => {
     await step(wrapper, makeCard('card-3', {}, makeContent({ reply_count: 2 })));
 
     expect(wrapper.find('[data-testid="thread-view"]').exists()).toBe(false);
-    expect(threadButton().attributes('aria-expanded')).toBe('false');
+    expect(threadButton().attributes('expanded')).toBeUndefined();
 
     wrapper.unmount();
     listWrapper.unmount();
@@ -567,8 +567,8 @@ describe('CardDetailsModal keeps the message while a panel is still loading', ()
 
   async function openContext(wrapper: ReturnType<typeof mount>) {
     const btn = wrapper
-      .findAll('button')
-      .find((b) => b.text().includes('Toon eerdere en latere berichten'));
+      .findAll('nldd-button')
+      .find((b) => b.attributes('text') === 'Toon eerdere en latere berichten');
     await btn!.trigger('click');
   }
 

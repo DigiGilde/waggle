@@ -65,11 +65,24 @@ describe('Modal', () => {
     expect(w.emitted('close')).toHaveLength(1);
   });
 
+  it('has a small close button unless a consumer asks for md', () => {
+    expect(mountModal().get('nldd-icon-button').attributes('size')).toBe('sm');
+    expect(mountModal({ closeSize: 'md' }).get('nldd-icon-button').attributes('size')).toBe('md');
+  });
+
   it('closes the window when the close button is pressed', async () => {
     const w = mountModal();
     await w.vm.$nextTick();
     await w.get('nldd-icon-button').trigger('click');
     expect(w.emitted('close')).toHaveLength(1);
+  });
+
+  it('keeps a cancelled file picker in the slotted content away from the window', () => {
+    const w = mountModal();
+    let reached = 0;
+    w.get('nldd-window').element.addEventListener('cancel', () => reached++);
+    w.get('.content').element.dispatchEvent(new Event('cancel', { bubbles: true }));
+    expect(reached).toBe(0);
   });
 
   it('ignores a close event bubbling out of the slotted content', async () => {

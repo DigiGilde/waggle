@@ -208,17 +208,32 @@ describe('CardActions status row', () => {
 describe('CardActions notes toggle', () => {
   // The label already says what a click does; aria-pressed would contradict it.
   it.each([
-    [false, 'Toon mijn notities', 'false'],
+    [false, 'Toon mijn notities', undefined],
     [true, 'Verberg mijn notities', 'true'],
   ])('with showNotes=%s reads "%s", expanded=%s, never pressed', (showNotes, label, expanded) => {
     const w = mount(CardActions, {
       props: { card: mkCard(), showNotes, onToggleNotes: vi.fn() },
       global: { config: { compilerOptions: { isCustomElement: (t: string) => t.startsWith('nldd-') } } },
     });
-    const btn = w.findAll('button').find((b) => b.text() === label);
+    const btn = w.findAll('nldd-button').find((b) => b.attributes('text') === label);
     expect(btn).toBeDefined();
-    expect(btn!.attributes('aria-expanded')).toBe(expanded);
+    // `expandable` would draw a chevron that points down in both states.
+    expect(btn!.attributes('expandable')).toBeUndefined();
+    expect(btn!.attributes('expanded')).toBe(expanded);
     expect(btn!.attributes('aria-pressed')).toBeUndefined();
+  });
+});
+
+describe('CardActions track switch', () => {
+  it.each([
+    ['todo', 'Verplaats naar leeslijst', { track: 'reading_list' }],
+    ['reading_list', 'Verplaats naar Nog te doen', { track: 'todo' }],
+  ] as const)('from %s offers "%s"', async (track, label, patch) => {
+    const { w } = mountActions(mkCard({ track }));
+    const btn = w.get(`nldd-button[text="${label}"]`);
+    expect(btn.attributes('accessible-label')).toBe(`${label} W`);
+    await btn.trigger('click');
+    expect(patchMutate.mock.calls[0][0]).toMatchObject(patch);
   });
 });
 
@@ -227,7 +242,7 @@ describe('CardActions channel-context toggle', () => {
   // thread" - this guards against it drifting back into the action row.
   it('is never rendered here', () => {
     const { w } = mountActions(mkCard());
-    expect(w.findAll('button').map((b) => b.text())).not.toContain(
+    expect(w.findAll('nldd-button').map((b) => b.attributes('text'))).not.toContain(
       'Toon eerdere en latere berichten',
     );
   });

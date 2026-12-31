@@ -1,0 +1,116 @@
+# A preview on ZAD for a pull request that carries the label `preview`: its own
+# deployment `pr-<number>`, updated on every push and removed when the label
+# goes or the PR closes. Forks and bots never get one.
+#
+# Deliberately no `clone-from`: ZAD then copies the whole database and the
+# volume of the source deployment. A preview starts empty instead.
+#
+# The key comes from the environment `preview`; see docs/deployment.md,
+# "Previews".
+name: preview
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled, closed]
+
+# An event about another label does no work, so it gets a group of its own and
+# cannot cancel a run that does.
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}-${{ (github.event.action == 'labeled' || github.event.action == 'unlabeled') && github.event.label.name != 'preview' && github.run_id || 'shared' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'preview') &&
+      (
+        github.event.action == 'opened' ||
+        github.event.action == 'reopened' ||
+        github.event.action == 'synchronize' ||
+        (github.event.action == 'labeled' && github.event.label.name == 'preview')
+      )
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/_container-build.yaml
+    with:
+      push: true
+      preview-tag: pr-${{ github.event.pull_request.number }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    environment:
+      name: preview
+      url: ${{ steps.zad.outputs.url }}
+    steps:
+      - name: The environment must have a ZAD key
+        env:
+          HAS_ZAD_KEY: ${{ secrets.ZAD_API_KEY != '' }}
+        run: |
+          if [[ "$HAS_ZAD_KEY" != 'true' ]]; then
+            echo "::error::No preview: the environment 'preview' has no secret ZAD_API_KEY. See docs/deployment.md, \"Previews\"."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Deploy to ZAD (preview)
+        id: zad
+        uses: ./.github/actions/deploy-to-zad
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: pr-${{ github.event.pull_request.number }}
+          image-prefix: waggle-preview
+          tag: pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          # One hostname for both components (WDR-0002). The platform default is
+          # one per component, where /api/* gets index.html with HTTP 200.
+          domain-format: deployment-project
+          comment-on-pr: 'true'
+
+  cleanup:
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (
+        (github.event.action == 'unlabeled' && github.event.label.name == 'preview') ||
+        (github.event.action == 'closed' &&
+         contains(github.event.pull_request.labels.*.name, 'preview'))
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
+    environment: preview
+    steps:
+      - name: Remove the ZAD deployment, the PR comment and the images
+        id: cleanup
+        uses: RijksICTGilde/zad-actions/cleanup@2c99d4ac120597e1184450241d6948d148fad0fe # v4.5.2
+        with:
+          api-key: ${{ secrets.ZAD_API_KEY }}
+          project-id: ${{ vars.ZAD_PROJECT_ID }}
+          deployment-name: pr-${{ github.event.pull_request.number }}
+          delete-container: 'true'
+          # Without a tag: pr-<number> and pr-<number>-*.
+          containers: |
+            [
+              {"org": "${{ github.repository_owner }}", "name": "waggle-preview-backend"},
+              {"org": "${{ github.repository_owner }}", "name": "waggle-preview-frontend"}
+            ]
+      # Not `fail-on-error`: GitHub refuses to delete the last version of a
+      # package, so that would fail every cleanup of the only preview.
+      - name: The ZAD deployment must be gone
+        if: ${{ steps.cleanup.outputs.zad-delete-reason == 'error' }}
+        run: |
+          echo "::error::The ZAD deployment could not be deleted, see the previous step."
+          exit 1

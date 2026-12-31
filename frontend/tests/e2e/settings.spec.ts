@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Page, Request } from '@playwright/test';
 
 import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
@@ -62,6 +62,31 @@ test.describe('Settings', () => {
     // Reload to confirm the setting was persisted.
     await page.reload();
     await expect(page.getByRole('radio', { name: '1 uur' })).toBeChecked();
+  });
+
+  test('a checkbox saves once per click', async ({ page }) => {
+    await login(page);
+    await page.goto('/instellingen');
+
+    // The page saves other settings of its own, such as the release note seen.
+    const isThisSave = (r: Request) =>
+      r.url().includes('/api/settings') && r.method() === 'PUT'
+      && (r.postData() ?? '').includes('spellcheck_enabled');
+    const puts: string[] = [];
+    page.on('request', (r) => {
+      if (isThisSave(r)) puts.push(r.postData() ?? '');
+    });
+    const box = page.getByRole('checkbox', { name: 'Spellingscontrole bij typen' });
+    const before = await box.isChecked();
+    try {
+      const saved = page.waitForResponse((r) => isThisSave(r.request()) && r.ok());
+      await box.click();
+      await saved;
+      // A second save would have left in the same task as the first.
+      expect(puts).toEqual([JSON.stringify({ spellcheck_enabled: !before })]);
+    } finally {
+      await page.request.put('/api/settings', { data: { spellcheck_enabled: before } });
+    }
   });
 
   test('thema-voorkeur toepast data-theme attribuut', async ({ page }) => {

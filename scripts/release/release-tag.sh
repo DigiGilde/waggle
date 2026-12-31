@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Tag the release commit that release-decide.sh finds and push the tag. The tag
-# starts release-and-deploy.yaml, which creates the Forgejo release from that
+# starts release-and-deploy.yaml, which creates the GitHub release from that
 # section and deploys production.
 #
 # The fallback for the workflow release-tag.yaml, which does this on every push
-# to main. It also works after later merges: those are not part of the release
-# and are not tagged. Run from the repository root, on main matching the
+# to beta. It also works after later merges: those are not part of the release
+# and are not tagged. Run from the repository root, on beta matching the
 # release remote (release-remote.sh: origin, or RELEASE_REMOTE). The tag is
 # annotated, so it is signed when tag.gpgSign is set.
 set -euo pipefail
@@ -17,11 +17,11 @@ die() {
   exit 1
 }
 
-[[ "$(git rev-parse --abbrev-ref HEAD)" == main ]] || die "a release is tagged on main"
+[[ "$(git rev-parse --abbrev-ref HEAD)" == beta ]] || die "a release is tagged on beta"
 remote="$(bash "$scripts/release-remote.sh")"
-git fetch --quiet "$remote" main --tags
-[[ "$(git rev-parse HEAD)" == "$(git rev-parse "$remote/main")" ]] \
-  || die "main here is not $remote/main; pull first"
+git fetch --quiet "$remote" beta --tags
+[[ "$(git rev-parse HEAD)" == "$(git rev-parse "$remote/beta")" ]] \
+  || die "beta here is not $remote/beta; pull first"
 
 decision="$(bash "$scripts/release-decide.sh")"
 read -r route tag commit <<<"$decision"

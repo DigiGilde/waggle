@@ -294,6 +294,30 @@ describe('CardRow failed unsave', () => {
     expect(retry).toHaveBeenCalledWith('card-1');
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  it('opens on Enter on the card itself, and leaves Enter on a button inside it to that button', () => {
+    const onOpen = vi.fn();
+    const wrapper = mount(CardRow, {
+      props: {
+        card: { ...makeCard(makeSourceData()), cleanup_status: 'failed' },
+        config: todoCardRowConfig,
+        content: makeLookup(),
+        onOpen,
+      },
+    });
+    const pressEnter = (el: Element) => {
+      const e = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+      el.dispatchEvent(e);
+      return e;
+    };
+
+    // A prevented keydown never becomes the button's click.
+    expect(pressEnter(wrapper.get('nldd-button[slot="actions"]').element).defaultPrevented).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+
+    pressEnter(wrapper.get('[data-card-id]').element);
+    expect(onOpen).toHaveBeenCalledTimes(1);
+  });
 });
 
 // The message is fetched, so a row has three states, not one: waiting for the
@@ -509,7 +533,7 @@ describe('CardRow content states', () => {
   it('tombstones the reading-list variant as well, without a "Meer lezen" toggle', () => {
     const wrapper = mountWith(null, readingListCardRowConfig);
     expect(wrapper.text()).toContain('Bericht is niet meer beschikbaar in Mattermost');
-    expect(wrapper.text()).not.toContain('Meer lezen');
+    expect(wrapper.find('nldd-button[text="Meer lezen"]').exists()).toBe(false);
   });
 });
 

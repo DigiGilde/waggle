@@ -72,7 +72,7 @@ async function footerRows(page: Page): Promise<number> {
   });
 }
 
-test('the inline composer toolbar stays on one row at every width', async ({ page }) => {
+async function openInlineComposer(page: Page): Promise<void> {
   await page.route('**/api/accounts', (route) => route.fulfill({ json: { accounts: [account()] } }));
   await page.route('**/api/mm/unread?*', (route) =>
     route.fulfill({ json: { items: [row()] } }),
@@ -114,6 +114,10 @@ test('the inline composer toolbar stays on one row at every width', async ({ pag
   await expect.poll(() => bar.evaluate((el) => getComputedStyle(el).opacity)).toBe('1');
   await bar.getByTestId('message-action-reply').click();
   await expect(page.locator('.composer-toolbar-slot')).toBeVisible();
+}
+
+test('the inline composer toolbar stays on one row at every width', async ({ page }) => {
+  await openInlineComposer(page);
 
   // A phone keeps one row too: Paragraaf and Meer, next to the send button.
   // Only at 320px does the send button take a line of its own.
@@ -122,4 +126,25 @@ test('the inline composer toolbar stays on one row at every width', async ({ pag
     await expect.poll(() => toolbarRows(page), { timeout: 5_000 }).toBe(1);
     if (width >= 360) await expect.poll(() => footerRows(page), { timeout: 5_000 }).toBe(1);
   }
+});
+
+// The send button grows from "Verzend" to "Verzend in kanaal" while you look at
+// the toolbar, so one step must not take a whole row of buttons with it.
+test('the toolbar gives up a few buttons at a time as it narrows', async ({ page }) => {
+  await openInlineComposer(page);
+  const visibleButtons = () =>
+    page
+      .locator('.composer-toolbar-slot nldd-icon-button')
+      .evaluateAll((els) => els.filter((el) => (el as HTMLElement).offsetWidth > 0).length);
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  let previous = await visibleButtons();
+  for (let width = 1000; width >= 360; width -= 10) {
+    await page.setViewportSize({ width, height: 900 });
+    const count = await visibleButtons();
+    expect(previous - count, `buttons lost at ${width}px`).toBeLessThanOrEqual(3);
+    expect(await toolbarRows(page), `rows at ${width}px`).toBe(1);
+    previous = count;
+  }
+  expect(previous).toBe(1);
 });
