@@ -14,9 +14,9 @@ const overlay = useSearchOverlay();
 const fieldRef = ref<HTMLElement | null>(null);
 
 watch(
-  () => overlay.isOpen.value,
-  async (open) => {
-    if (!open) return;
+  overlay.openings,
+  async () => {
+    if (!overlay.isOpen.value) return;
     await nextTick();
     fieldRef.value?.focus();
   },
@@ -64,12 +64,17 @@ function onKeyDown(e: KeyboardEvent) {
 <style module>
 .row {
   position: sticky;
-  top: 0;
+  top: var(--context-inset-top, 0);
   z-index: 2;
   display: flex;
   align-items: center;
   gap: var(--primitives-space-8);
   padding-block: var(--primitives-space-8);
   background: var(--semantics-surfaces-base-background-color);
+}
+
+/* A pane is padded by the height of its bar, and sticky counts from there. */
+:global(nldd-shell[data-scroll='nested']) .row {
+  top: 0;
 }
 </style>

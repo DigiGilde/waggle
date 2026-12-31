@@ -65,13 +65,7 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
   default: { name: 'RetentionIntroBanner', template: '<div />' },
 }));
 
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: {
-    name: 'TopNav',
-    props: ['showSearch'],
-    template: '<div />',
-  },
-}));
+vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {

@@ -1,0 +1,175 @@
+import { enableAutoUnmount, mount, RouterLinkStub } from '@vue/test-utils';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { computed, reactive, ref, type Ref } from 'vue';
+
+const { push, logoutMutate, openComposer, openShortcutHelp } = vi.hoisted(() => ({
+  push: vi.fn(),
+  logoutMutate: vi.fn(),
+  openComposer: vi.fn(),
+  openShortcutHelp: vi.fn(),
+}));
+const route = reactive({ name: 'postvak' });
+vi.mock('vue-router', () => ({
+  useRoute: () => route,
+  useRouter: () => ({ push, resolve: ({ name }: { name: string }) => ({ href: `/${name}` }) }),
+}));
+vi.mock('../../api/hooks', () => ({ useLogout: () => ({ mutate: logoutMutate }) }));
+vi.mock('../../stores/composer', () => ({ useComposer: () => ({ open: openComposer }) }));
+vi.mock('../../stores/shortcutHelp', () => ({ useShortcutHelp: () => ({ open: openShortcutHelp }) }));
+const sendProblems = ref(0);
+vi.mock('../../composables/useSendProblems', () => ({ useSendProblems: () => ({ count: sendProblems }) }));
+vi.mock('../../composables/useStatusSummary', () => ({
+  useStatusSummary: (inView: Ref<boolean>) => computed(() => (inView.value ? '🌴 Vakantie' : undefined)),
+}));
+
+import { hideMenu, setSideBySide } from '../../stores/menuPanel';
+import MenuPanel from './MenuPanel.vue';
+
+function mountPanel() {
+  return mount(MenuPanel, { global: { stubs: { RouterLink: RouterLinkStub } } });
+}
+
+type Panel = ReturnType<typeof mountPanel>;
+
+function itemOf(panel: Panel, text: string) {
+  return panel.findAll('nldd-list-item').find((item) => item.get('nldd-text-cell').attributes('text') === text)!;
+}
+
+const detailsOf = (panel: Panel, text: string) =>
+  itemOf(panel, text).get('nldd-text-cell').attributes('supporting-text');
+const statusIn = (panel: Panel) => itemOf(panel, 'Status').find('p');
+
+/** On the item itself: it carries the listener. */
+function click(panel: Panel, text: string, init: MouseEventInit = {}): MouseEvent {
+  const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+  itemOf(panel, text).element.dispatchEvent(event);
+  return event;
+}
+
+enableAutoUnmount(afterEach);
+
+describe('MenuPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    route.name = 'postvak';
+    sendProblems.value = 0;
+    setSideBySide(true);
+    hideMenu(false);
+  });
+
+  it('is the panel beside the page', () => {
+    const page = mountPanel().get('nldd-page');
+    expect(page.attributes('slot')).toBe('primary-sidebar');
+    expect(page.attributes('accessible-label')).toBe('Menu');
+    expect(page.attributes('landmarks')).toBe('auto');
+  });
+
+  it('renders the wordmark as a home link named after the visible text', () => {
+    const brand = mountPanel().findComponent(RouterLinkStub);
+    expect(brand.props('to')).toBe('/');
+    expect(brand.attributes('aria-label')).toBe('Waggle, naar Postvak');
+  });
+
+  it('lists every page, the overviews under a heading', () => {
+    const panel = mountPanel();
+    const lists = panel.findAll('nldd-list').map((list) => ({
+      label: list.attributes('accessible-label'),
+      items: list.findAll('nldd-text-cell[text]').map((cell) => cell.attributes('text')),
+    }));
+    expect(lists).toEqual([
+      { label: 'Menu', items: ['Postvak', 'Nog te doen', 'Meelezen', 'Leeslijst'] },
+      { label: 'Overzichten', items: ['Kanalen', 'Concepten', 'Uitgaande post', 'Notities'] },
+      {
+        label: 'Instellingen en uitleg',
+        items: ['Status', 'Instellingen', 'Sneltoetsen', 'Nieuw in Waggle', 'Voorwaarden', 'Uitloggen'],
+      },
+    ]);
+    expect(panel.findAll('h2').map((h) => h.text())).toEqual(['Overzichten']);
+  });
+
+  it.each([['postvak', 'Postvak'], ['channels', 'Kanalen'], ['channel', 'Kanalen']])(
+    'marks where the reader is (%s)',
+    (name, text) => {
+      route.name = name;
+      const current = mountPanel().findAll('nldd-list-item[current]');
+      expect(current.map((item) => item.get('nldd-text-cell').attributes('text'))).toEqual([text]);
+    },
+  );
+
+  it('opens a page without leaving the app', () => {
+    const panel = mountPanel();
+    expect(itemOf(panel, 'Leeslijst').attributes('href')).toBe('/reading-list');
+    expect(click(panel, 'Leeslijst').defaultPrevented).toBe(true);
+    expect(push).toHaveBeenCalledExactlyOnceWith({ name: 'reading-list' });
+  });
+
+  it.each([{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])(
+    'leaves a click that asks for a new tab to the link (%o)',
+    (init) => {
+      expect(click(mountPanel(), 'Leeslijst', init).defaultPrevented).toBe(false);
+      expect(push).not.toHaveBeenCalled();
+    },
+  );
+
+  it('starts a message', async () => {
+    await mountPanel().get('[data-testid="menu-compose"]').trigger('click');
+    expect(openComposer).toHaveBeenCalledOnce();
+  });
+
+  it.each([['Sneltoetsen', openShortcutHelp], ['Uitloggen', logoutMutate]])('has a button for %s', (text, action) => {
+    const panel = mountPanel();
+    expect(itemOf(panel, text).attributes('href')).toBeUndefined();
+    expect(itemOf(panel, text).attributes('button')).toBeDefined();
+    click(panel, text);
+    expect(action).toHaveBeenCalledOnce();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('counts the messages that did not go out', () => {
+    expect(detailsOf(mountPanel(), 'Uitgaande post')).toBeUndefined();
+    sendProblems.value = 2;
+    expect(detailsOf(mountPanel(), 'Uitgaande post')).toBe('2 niet verzonden');
+  });
+
+  it('asks for the status only while it is in view', async () => {
+    const panel = mountPanel();
+    expect(statusIn(panel).text()).toBe('🌴 Vakantie');
+    hideMenu(true);
+    await panel.vm.$nextTick();
+    expect(statusIn(panel).exists()).toBe(false);
+  });
+
+  it('can be hidden beside a page only', async () => {
+    const panel = mountPanel();
+    expect(panel.get('[data-menu-toggle]').attributes('text')).toBe('Menu verbergen');
+    setSideBySide(false);
+    await panel.vm.$nextTick();
+    expect(panel.find('[data-menu-toggle]').exists()).toBe(false);
+  });
+
+  describe('as a page of its own', () => {
+    beforeEach(() => {
+      route.name = 'menu';
+      setSideBySide(false);
+    });
+
+    it('is the main page, with a heading', () => {
+      const panel = mountPanel();
+      expect(panel.get('nldd-page').attributes('landmarks')).toBe('page');
+      expect(panel.get('h1').text()).toBe('Menu');
+    });
+
+    it('names the status', () => {
+      expect(statusIn(mountPanel()).text()).toBe('🌴 Vakantie');
+    });
+
+    // The page beside it is on its way to the Postvak, which has the h1.
+    it('leaves both to the page once there is room for one', async () => {
+      const panel = mountPanel();
+      setSideBySide(true);
+      await panel.vm.$nextTick();
+      expect(panel.get('nldd-page').attributes('landmarks')).toBe('auto');
+      expect(panel.find('h1').exists()).toBe(false);
+    });
+  });
+});

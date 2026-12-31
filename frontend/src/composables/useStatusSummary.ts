@@ -4,10 +4,11 @@ import { computed, type ComputedRef, type Ref } from 'vue';
 import { useCurrentStatuses, usePlannedStatuses } from '../api/statuses';
 import { emojiFromMattermostName, isCustomEmojiName } from '../lib/emojiLookup';
 
-const MAX_CHARS = 20;
+/** Every server is asked, and the menu is always there. */
+const REFRESH_MS = 5 * 60_000;
 
 export function useStatusSummary(enabled: Ref<boolean>): ComputedRef<string | undefined> {
-  const current = useCurrentStatuses(enabled);
+  const current = useCurrentStatuses(enabled, REFRESH_MS);
   const planned = usePlannedStatuses(enabled);
   return computed(() => {
     const failed = (planned.data.value?.items ?? []).filter((p) => p.state === 'failed').length;
@@ -16,8 +17,6 @@ export function useStatusSummary(enabled: Ref<boolean>): ComputedRef<string | un
     if (!status) return undefined;
     // An image does not fit in a menu item's text.
     const glyph = status.emoji && !isCustomEmojiName(status.emoji) ? emojiFromMattermostName(status.emoji) : '';
-    const chars = [...status.text];
-    const text = chars.length > MAX_CHARS ? `${chars.slice(0, MAX_CHARS).join('').trimEnd()}…` : status.text;
-    return `${glyph} ${text}`.trim() || 'Ingesteld';
+    return `${glyph} ${status.text}`.trim() || 'Ingesteld';
   });
 }

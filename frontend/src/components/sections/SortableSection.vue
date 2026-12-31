@@ -8,6 +8,7 @@ const ItemSlot = (p: { node: unknown }) => p.node as VNodeChild;
 import { getFocusableWithin } from '../../composables/useCardKeyboardNav';
 import { announce, useSectionDnd } from '../../composables/useSortable';
 import { shortcutsEnabled } from '../../lib/shortcuts';
+import { pageView } from '../../lib/scrollport';
 import Hint from '../hints/Hint.vue';
 
 const REORDER_DEBOUNCE_MS = 500;
@@ -195,8 +196,9 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
   requestAnimationFrame(() => {
     if (!card.isConnected) return;
     const box = card.getBoundingClientRect();
-    if (box.top < 0) card.scrollIntoView({ block: 'start' });
-    else if (box.bottom > window.innerHeight) card.scrollIntoView({ block: 'end' });
+    const view = pageView(card);
+    if (box.top < view.top) card.scrollIntoView({ block: 'start' });
+    else if (box.bottom > view.bottom) card.scrollIntoView({ block: 'end' });
   });
 
   // Only reclaim focus if it was actually lost - never steal it from

@@ -10,6 +10,7 @@ import os from 'os';
 import path from 'path';
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { findCardIdBySourceId, login } from './fixtures/login';
+import { scrollPageTo, scrollTop } from './fixtures/page';
 import { letTypeaheadTakeKeys } from './fixtures/typeahead';
 
 /**
@@ -666,7 +667,7 @@ test('link, bijlage and emoji stay reachable at every composer width', async ({ 
  * the page's scroll offset too low - invisible on any card long enough to
  * scroll.
  *
- * It only shows up on a scrolled page, so the assertion on scrollY is part of
+ * It only shows up on a scrolled page, so the assertion on the scroll offset is part of
  * the test: without it this proves nothing. Verified by reverting the fix -
  * the list then lands at y=753 in a 720px viewport.
  */
@@ -675,8 +676,8 @@ test('the emoji list and the picker stay on screen when the page is scrolled', a
   const dialog = await seedCardAndOpenComposer(page, 'popup-place');
   const editor = dialog.locator('waggle-text-editor[accessible-label="Antwoord"]');
 
-  await page.evaluate(() => window.scrollTo(0, 400));
-  const scrolled = await page.evaluate(() => Math.round(window.scrollY));
+  await scrollPageTo(page, 400);
+  const scrolled = Math.round(await scrollTop(page));
   expect(scrolled, 'the page did not scroll, so this test cannot see the bug').toBeGreaterThan(0);
 
   const onScreen = (sel: string) =>

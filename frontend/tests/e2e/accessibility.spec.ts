@@ -212,6 +212,16 @@ for (const route of ROUTES) {
   });
 }
 
+// Wide, every route above has the menu beside it. On a phone it is a page.
+test('/menu on a phone is clean on axe-core\'s full ruleset', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });
+  await page.goto('/menu');
+  await expect(page.getByRole('link', { name: 'Leeslijst' })).toBeVisible();
+  expect(await axeViolations(page)).toEqual([]);
+});
+
 test('/kanalen with two servers and an open team is clean on axe-core\'s full ruleset', async ({ page }) => {
   await login(page);
   await page.addInitScript({ path: 'node_modules/axe-core/axe.min.js' });

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { centerInScrollport, holdPosition, scrollParent } from './scrollport';
+import { centerInScrollport, holdPosition, mainScroller, pageScroller, pageView, scrollParent } from './scrollport';
 
 /** happy-dom has no layout, so scrollHeight/clientHeight are defined by hand. */
 function box(
@@ -181,5 +181,70 @@ describe('holdPosition', () => {
     await frame();
 
     expect(port.scrollTop).toBe(260);
+  });
+
+  it('scrolls the pane of the page when nothing around the element scrolls', () => {
+    const pane = box('div');
+    const page = Object.assign(document.createElement('nldd-page'), { scrollTarget: pane });
+    let top = 300;
+    const anchor = scrolled(pane, () => top);
+    page.append(anchor);
+    document.body.append(page);
+
+    const restore = holdPosition(() => anchor);
+    top = 750;
+    restore();
+
+    expect(pane.scrollTop).toBe(450);
+  });
+});
+
+describe('pageScroller', () => {
+  it('is what the page around the element says scrolls', () => {
+    const pane = box('div');
+    const page = Object.assign(document.createElement('nldd-page'), { scrollTarget: pane });
+    const el = document.createElement('p');
+    page.append(el);
+    expect(pageScroller(el)).toBe(pane);
+  });
+
+  it('is the document for a page that says nothing, and without a page', () => {
+    const page = document.createElement('nldd-page');
+    const el = document.createElement('p');
+    page.append(el);
+    expect(pageScroller(el)).toBe(document.documentElement);
+    expect(pageScroller(document.createElement('p'))).toBe(document.documentElement);
+    expect(pageScroller(null)).toBe(document.documentElement);
+  });
+});
+
+describe('mainScroller', () => {
+  it('is what scrolls the main page, not the panel beside it', () => {
+    const pane = box('div');
+    const panel = Object.assign(document.createElement('nldd-page'), { scrollTarget: box('div') });
+    const page = Object.assign(document.createElement('nldd-page'), { scrollTarget: pane });
+    page.setAttribute('landmarks', 'page');
+    document.body.append(panel, page);
+    expect(mainScroller()).toBe(pane);
+  });
+
+  it('is the document on a page outside the menu', () => {
+    expect(mainScroller()).toBe(document.documentElement);
+  });
+});
+
+describe('pageView', () => {
+  it('starts below the bar of the page', () => {
+    const page = document.createElement('nldd-page');
+    const bar = document.createElement('div');
+    bar.slot = 'header';
+    bar.getBoundingClientRect = () => ({ bottom: 74 }) as DOMRect;
+    const el = document.createElement('p');
+    page.append(bar, el);
+    expect(pageView(el)).toEqual({ top: 74, bottom: window.innerHeight });
+  });
+
+  it('is the whole window without a bar', () => {
+    expect(pageView(document.createElement('p'))).toEqual({ top: 0, bottom: window.innerHeight });
   });
 });

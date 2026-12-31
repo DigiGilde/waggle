@@ -4,7 +4,6 @@ import { watchEffect } from 'vue';
 import { usePutSettings, useSettings } from '../api/hooks';
 import PageShell from '../components/PageShell.vue';
 import SafeMarkdown from '../components/SafeMarkdown.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import {
   groupByDate,
   loadReleaseNotes,
@@ -32,10 +31,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Nieuw in Waggle">
     <div class="page-column">
       <nldd-container
         layout="stack"
@@ -44,7 +40,7 @@ watchEffect(() => {
         padding-bottom="24"
       >
         <nldd-title size="display-3">
-          <h1>Nieuw in Waggle</h1>
+          <h1 id="page-title">Nieuw in Waggle</h1>
         </nldd-title>
         <p>Wat er in elke versie van Waggle is veranderd, de nieuwste bovenaan.</p>
         <SafeMarkdown

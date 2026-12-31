@@ -17,7 +17,7 @@ import { unreadQk, useUnreadThreadPosts } from '../../api/unread';
 import { useStreamMessages } from '../../composables/useStreamMessages';
 import { useThreadChoices } from '../../composables/useThreadChoices';
 import { refElement } from '../../lib/refElement';
-import { holdPosition } from '../../lib/scrollport';
+import { holdPosition, pageScroller } from '../../lib/scrollport';
 import { buildEntries, footerRootIds, shownReplies } from '../../lib/threadBlocks';
 import { formatDateTime } from '../../lib/timeFormat';
 import type { StreamGroup } from '../../lib/unreadStream';
@@ -61,8 +61,8 @@ const listRef = ref<HTMLElement | null>(null);
 const endRef = ref<HTMLElement | null>(null);
 
 function nearEnd(): boolean {
-  const page = document.documentElement;
-  return window.innerHeight + window.scrollY >= page.scrollHeight - NEAR_END_PX;
+  const page = pageScroller(endRef.value);
+  return page.scrollTop + page.clientHeight >= page.scrollHeight - NEAR_END_PX;
 }
 
 function scrollToEnd(framesLeft = SETTLE_FRAMES): void {

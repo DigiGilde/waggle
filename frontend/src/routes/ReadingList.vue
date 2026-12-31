@@ -9,9 +9,9 @@ import { useCardsContent } from '../api/cardContent';
 import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
+import SearchButton from '../components/cards/SearchButton.vue';
 import PageShell from '../components/PageShell.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import { readingListCardListConfig } from '../components/cards/cardListConfig';
 
 // See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
@@ -41,15 +41,15 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="true" />
+  <PageShell title="Leeslijst">
+    <template #toolbar>
+      <SearchButton />
     </template>
     <nldd-title
       size="display-3"
       class="page-column"
     >
-      <h1>Leeslijst</h1>
+      <h1 id="page-title">Leeslijst</h1>
     </nldd-title>
     <RetentionIntroBanner />
     <nldd-activity-indicator

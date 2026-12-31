@@ -4,7 +4,6 @@ import { computed } from 'vue';
 import { useMe } from '../api/hooks';
 import PageShell from '../components/PageShell.vue';
 import TermsText from '../components/TermsText.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import { formatDateLong } from '../lib/timeFormat';
 
 const me = useMe();
@@ -15,10 +14,7 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Voorwaarden">
     <div class="page-column">
       <nldd-container
         layout="stack"
@@ -27,7 +23,7 @@ const acceptedOn = computed(() => formatDateLong(me.data.value?.terms_accepted_a
         padding-bottom="24"
       >
         <nldd-title size="display-3">
-          <h1>Voorwaarden</h1>
+          <h1 id="page-title">Voorwaarden</h1>
         </nldd-title>
         <p>
           <template v-if="acceptedOn">

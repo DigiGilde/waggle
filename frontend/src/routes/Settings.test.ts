@@ -27,7 +27,7 @@ vi.mock('../components/settings/AccountDeletePanel.vue', () => ({ default: { tem
 vi.mock('../components/settings/ExportPanel.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/settings/HiddenChannelsPanel.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/settings/ImportPanel.vue', () => ({ default: { template: '<div />' } }));
-vi.mock('../components/topnav/TopNav.vue', () => ({ default: { template: '<nav />' } }));
+vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 import * as hooks from '../api/hooks';
 import Settings from './Settings.vue';

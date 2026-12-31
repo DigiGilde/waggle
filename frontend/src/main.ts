@@ -37,6 +37,7 @@ import '@nldd/design-system/list';
 import '@nldd/design-system/list-item';
 import '@nldd/design-system/menu';
 import '@nldd/design-system/modal-dialog';
+import '@nldd/design-system/navigation-split-view';
 import '@nldd/design-system/notification';
 import '@nldd/design-system/page';
 import '@nldd/design-system/password-field';
@@ -85,14 +86,16 @@ import { makeAuthGuard, rememberReturnTo } from './lib/authGuard';
 import { clearMentionCache } from './lib/mentionCache';
 import { clearPersonalLocalStorage, reloadWhenRestoredAfterSweep } from './lib/localTraces';
 import { installDocumentTitle } from './lib/documentTitle';
-import { whenTallEnough } from './lib/restoreScroll';
+import { installPageFocus } from './lib/pageFocus';
 import { preloadEditor } from './lib/preloadEditor';
+import { rememberScroll, restoreScroll } from './lib/restoreScroll';
+import { mainScroller } from './lib/scrollport';
 import { installStaleBundleRecovery } from './lib/staleBundle';
 
 const routes: RouteRecordRaw[] = [
   { path: '/inloggen', name: 'login', component: () => import('./routes/Login.vue'), meta: { title: 'Inloggen' } },
   { path: '/account-verwijderd', name: 'account-deleted', component: () => import('./routes/AccountVerwijderd.vue'), meta: { title: 'Account verwijderd' } },
-  { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, title: 'Welkom' } },
+  { path: '/welkom', name: 'welkom', component: () => import('./routes/Welkom.vue'), meta: { requiresAuth: true, hasMenu: false, title: 'Welkom' } },
   { path: '/nog-te-doen', name: 'nog-te-doen', component: () => import('./routes/NogTeDoen.vue'), meta: { requiresAuth: true, title: 'Nog te doen' } },
   { path: '/leeslijst', name: 'reading-list', component: () => import('./routes/ReadingList.vue'), meta: { requiresAuth: true, title: 'Leeslijst' } },
   { path: '/concept-berichten', name: 'drafts', component: () => import('./routes/ConceptBerichten.vue'), meta: { requiresAuth: true, title: 'Concepten' } },
@@ -107,6 +110,7 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: 'postvak', component: () => import('./routes/Postvak.vue'), meta: { requiresAuth: true, title: 'Postvak' } },
   { path: '/meelezen', name: 'meelezen', component: () => import('./routes/Meelezen.vue'), meta: { requiresAuth: true, title: 'Meelezen' } },
   { path: '/kanalen', name: 'channels', component: () => import('./routes/Kanalen.vue'), meta: { requiresAuth: true, title: 'Kanalen' } },
+  { path: '/menu', name: 'menu', component: () => import('./routes/Menu.vue'), meta: { requiresAuth: true, title: 'Menu' } },
   // A static title: a channel or person's name stays out of the browser history.
   { path: '/kanalen/:accountId/:channelId', name: 'channel', component: () => import('./routes/Kanaal.vue'), meta: { requiresAuth: true, title: 'Kanaal' } },
   { path: '/:pathMatch(.*)*', redirect: '/' },
@@ -115,15 +119,13 @@ const routes: RouteRecordRaw[] = [
 const router = createRouter({
   history: createWebHistory(),
   routes,
-  // Start every navigation at the top; restore the prior position on
-  // browser back/forward. Without this, scrolling the todo list then opening
-  // settings leaves you scrolled down.
-  async scrollBehavior(to, _from, savedPosition) {
+  // Start every navigation at the top, and return to the prior position on
+  // browser back/forward. `saved` only says which of the two this is.
+  async scrollBehavior(to, _from, saved): Promise<false> {
     // The channel page places itself, at its newest message.
-    if (!savedPosition || to.name === 'channel') return { top: 0 };
-    if (savedPosition.top === 0) return savedPosition;
-    const again = await whenTallEnough(savedPosition, () => router.currentRoute.value === to);
-    return again ? savedPosition : false;
+    if (saved && to.name !== 'channel') await restoreScroll(() => router.currentRoute.value === to);
+    else mainScroller().scrollTop = 0;
+    return false;
   },
 });
 
@@ -134,6 +136,8 @@ router.beforeEach(makeAuthGuard(() => void queryClient.invalidateQueries({ query
 
 installDocumentTitle(router);
 preloadEditor(router, queryClient);
+rememberScroll(router);
+installPageFocus(router);
 
 // Initialize theme (reads localStorage / system preference, applies dataset.theme)
 useTheme();

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 
+import { pageScroller } from '../../lib/scrollport';
+
 type Placement = 'auto' | 'top' | 'bottom' | 'left' | 'right';
 
 defineOptions({ name: 'Hint' });
@@ -50,7 +52,7 @@ function reveal(callout: Element) {
   el.scrollIntoView({ block: 'center' });
   setTimeout(() => {
     const rest = overflow(callout);
-    if (rest) (scroller(el) ?? window).scrollBy({ top: rest });
+    if (rest) (scroller(el) ?? pageScroller(el)).scrollBy({ top: rest });
   }, 100);
 }
 
@@ -67,7 +69,7 @@ watch(
       if (!callout) return;
 
       const { top } = callout.getBoundingClientRect();
-      if (top + window.scrollY < FOLD_MARGIN && props.placement === 'top') {
+      if (top + pageScroller(host.value).scrollTop < FOLD_MARGIN && props.placement === 'top') {
         flipped.value = true;
         return;
       }

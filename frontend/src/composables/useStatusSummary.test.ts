@@ -3,8 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const current = ref();
 const planned = ref();
+let refreshMs: number | undefined;
 vi.mock('../api/statuses', () => ({
-  useCurrentStatuses: () => ({ data: current }),
+  useCurrentStatuses: (_enabled: unknown, ms?: number) => {
+    refreshMs = ms;
+    return { data: current };
+  },
   usePlannedStatuses: () => ({ data: planned }),
 }));
 
@@ -21,15 +25,17 @@ describe('useStatusSummary', () => {
     planned.value = undefined;
   });
 
+  it('asks the servers less often than the status page does', () => {
+    expect(refreshMs).toBe(300_000);
+  });
+
   it('says nothing without a status', () => {
     expect(summary.value).toBeUndefined();
   });
 
-  it('shows the emoji and the text, cut to fit', () => {
+  it('shows the emoji and the text', () => {
     show('palm_tree', 'Vakantie');
     expect(summary.value).toBe('🌴 Vakantie');
-    show('palm_tree', 'Vrij tot en met maandag 4 januari');
-    expect(summary.value).toBe('🌴 Vrij tot en met maan…');
   });
 
   it('leaves out an emoji that is an image', () => {

@@ -42,7 +42,10 @@ vi.mock('../../api/hooks', () => ({
   useSettings: () => ({ data: ref({ open_links_in_desktop_app: false }) }),
 }));
 vi.mock('../../api/mentions', () => ({ useResolvedMentions }));
-vi.mock('../../lib/scrollport', () => ({ holdPosition }));
+vi.mock('../../lib/scrollport', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/scrollport')>()),
+  holdPosition,
+}));
 // Tested on its own. Here it shows which link a message hands it.
 vi.mock('../postvak/MessagePromoteMenu.vue', () => ({
   default: {
@@ -372,13 +375,10 @@ describe('ChannelMessages', () => {
   });
 
   describe('the newest message', () => {
-    function pageAt(scrollY: number): void {
-      vi.stubGlobal('innerHeight', 800);
-      vi.stubGlobal('scrollY', scrollY);
-      Object.defineProperty(document.documentElement, 'scrollHeight', {
-        configurable: true,
-        value: 3000,
-      });
+    function pageAt(scrollTop: number): void {
+      for (const [name, value] of Object.entries({ scrollTop, clientHeight: 800, scrollHeight: 3000 })) {
+        Object.defineProperty(document.documentElement, name, { configurable: true, value });
+      }
     }
 
     it('is where a channel opens', () => {

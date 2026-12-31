@@ -18,7 +18,6 @@ import OverzichtShell from '../components/overzicht/OverzichtShell.vue';
 import OwnContentBlock from '../components/overzicht/OwnContentBlock.vue';
 import PageShell from '../components/PageShell.vue';
 import { notificationBus } from '../components/notifications';
-import TopNav from '../components/topnav/TopNav.vue';
 import { serverCrumbFor, type ServerCrumb } from '../composables/useAccountBadge';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import { OVERVIEW_ICON } from '../lib/cardIcons';
@@ -225,10 +224,7 @@ function discardRow(r: DraftRow): void {
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Concepten">
     <OverzichtShell
       title="Concepten"
       cards-open-on-enter

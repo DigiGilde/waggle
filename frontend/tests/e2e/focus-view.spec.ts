@@ -161,7 +161,7 @@ test.describe('Focus-view', () => {
     await doeNu.click();
     await expect(doeNu).toHaveAttribute('aria-expanded', 'false');
 
-    // Search-veld zit verborgen in de TopNav-dropdown; activeer via "/" -shortcut.
+    // Het zoekveld komt pas tevoorschijn met "/".
     await page.keyboard.press('/');
     const search = page.getByRole('searchbox', { name: /zoeken/i });
     await expect(search).toBeFocused();

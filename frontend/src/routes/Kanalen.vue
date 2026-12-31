@@ -19,7 +19,6 @@ import { initials } from '../components/cards/cardViewUtils';
 import PageShell from '../components/PageShell.vue';
 import ServerFailureBanner from '../components/ServerFailureBanner.vue';
 import ServerTabs from '../components/ServerTabs.vue';
-import TopNav from '../components/topnav/TopNav.vue';
 import { useServerTabs } from '../composables/useServerTabs';
 import { CHANNEL_KIND_ICON, channelKindIcon } from '../lib/cardIcons';
 import { groupChannels, type ChannelGroup } from '../lib/channelGroups';
@@ -241,15 +240,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <PageShell>
-    <template #nav>
-      <TopNav :show-search="false" />
-    </template>
+  <PageShell title="Kanalen">
     <nldd-title
       size="display-3"
       class="page-column"
     >
-      <h1>Kanalen</h1>
+      <h1 id="page-title">Kanalen</h1>
     </nldd-title>
 
     <nldd-container

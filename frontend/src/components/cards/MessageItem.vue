@@ -228,6 +228,8 @@ function lightboxImages(): LightboxImage[] {
   flex-wrap: wrap;
   gap: var(--primitives-space-8);
   margin-top: var(--primitives-space-4);
+  /* What AttachmentPreview lifts still passes under the bar of the page. */
+  isolation: isolate;
 }
 
 .reactionBarWrap {
