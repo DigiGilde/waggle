@@ -228,6 +228,16 @@ check "no namespace at all: exits non-zero" exits_nonzero
 check "no namespace at all: says so" says 'GHCR_NAMESPACE'
 check "no namespace at all: trivy never runs" trivy_never_ran
 
+echo "# the release from before the move to GitHub"
+scan 'FAKE_API_BODY={"tag_name":"v2026.12.22"}'
+check "v2026.12.22: scans the backend at robbertbos" scanned ghcr.io/robbertbos/waggle-backend:2026.12.22
+check "v2026.12.22: scans the frontend at robbertbos" scanned ghcr.io/robbertbos/waggle-frontend:2026.12.22
+check "v2026.12.22: scans nothing else" scan_count 2
+for tag in v2026.12.22.1 v2026.12.31; do
+  scan "FAKE_API_BODY={\"tag_name\":\"$tag\"}"
+  check "$tag: back to the namespace" scanned "ghcr.io/acme/waggle-backend:${tag#v}"
+done
+
 echo "# GitHub context"
 scan_without GITHUB_API_URL
 check "no API URL: exits non-zero" exits_nonzero

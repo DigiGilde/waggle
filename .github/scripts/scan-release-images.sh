@@ -35,6 +35,8 @@ printf '%s\n' "$tag" | grep -Eq '^v[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}(\.[0-9]+)?$'
 version="${tag#v}"
 # Lower-cased: a GitHub owner may carry capitals, an OCI name may not.
 owner="$(printf '%s' "$GHCR_NAMESPACE" | tr '[:upper:]' '[:lower:]')"
+# The last release from before the move to DigiGilde, never republished there.
+[ "$version" != 2026.12.22 ] || owner=robbertbos
 
 status=0
 for service in backend frontend; do
