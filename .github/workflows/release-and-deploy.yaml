@@ -19,7 +19,7 @@ name: release-and-deploy
 on:
   push:
     tags: ['v[0-9][0-9][0-9][0-9].*']   # CalVer only
-  # release-tag.yaml starts it this way, on the tag it pushed.
+  # By hand, for a tag whose push did not start it: --ref <tag>.
   workflow_dispatch:
 
 permissions:
@@ -55,7 +55,7 @@ jobs:
             echo "Tag ${TAG_NAME} (commit ${commit}) is not on beta; only beta commits may go to production." >&2
             exit 1
           fi
-      # release-decide.sh and release-tag.sh refuse the same; these two catch a
+      # release-decide.sh refuses the same; these two catch a
       # tag pushed any other way.
       - name: Nothing merged since the release was prepared
         run: bash scripts/release/release-base.sh HEAD

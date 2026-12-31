@@ -57,9 +57,9 @@ changelog-draft:
 release-prepare *tag:
     bash scripts/release/release-prepare.sh {{tag}}
 
-# Fallback for the release-tag workflow: on beta, push the tag of a merged release PR
+# Run the release-tag workflow again, for a merged release PR that has no tag
 release-tag:
-    bash scripts/release/release-tag.sh
+    gh workflow run release-tag.yaml --ref beta
 
 # --- Admin ---
 admin-generate-secrets:
