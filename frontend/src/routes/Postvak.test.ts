@@ -4,9 +4,7 @@ import { describe, it, expect, vi } from 'vitest';
 
 import type { PostvakRowData } from '../api/unread';
 
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', props: ['showSearch'], template: '<div />' },
-}));
+vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 vi.mock('../components/ReleaseNotesBanner.vue', () => ({
   default: { name: 'ReleaseNotesBanner', template: '<div />' },

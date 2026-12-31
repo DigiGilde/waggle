@@ -19,7 +19,6 @@ const started = ref(false);
 const query = (data: unknown) => ({ data, isLoading: ref(false), isError, refetch });
 
 vi.mock('../components/PageShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
-vi.mock('../components/topnav/TopNav.vue', () => ({ default: { template: '<div />' } }));
 vi.mock('../components/status/StatusDialog.vue', () => ({
   default: { name: 'StatusDialog', props: ['draft', 'accounts'], emits: ['close'], template: '<div />' },
 }));

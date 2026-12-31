@@ -11,6 +11,7 @@ import type {
   ThreadPostsResponse,
 } from '../../src/types/api';
 import { login } from './fixtures/login';
+import { scrollPageBy, scrollPageTo, scrollTop } from './fixtures/page';
 import { expect, test } from './fixtures/stack';
 
 const PAGE_SIZE = 30;
@@ -192,8 +193,8 @@ test.describe('on a phone', () => {
     await page.goto('/kanalen/a1/ch-1');
     await settledTop(post(page, 'm45'));
     // Reading back, then away with a shortcut and back.
-    await page.evaluate(() => window.scrollTo(0, Math.round(window.scrollY / 2)));
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(200);
+    await scrollPageTo(page, Math.round((await scrollTop(page)) / 2));
+    expect(await scrollTop(page)).toBeGreaterThan(200);
     await page.keyboard.press('g');
     await page.keyboard.press('l');
     await expect(page).toHaveURL(/\/leeslijst$/);
@@ -504,7 +505,7 @@ test.describe('on a wide screen', () => {
     const target = await focusTop();
     await page.keyboard.press('Tab');
     // Behind the bar, yet inside the window: the browser sees no reason to scroll.
-    await page.evaluate((top) => window.scrollBy({ top: top - 8, behavior: 'instant' }), target);
+    await scrollPageBy(page, target - 8);
     const bar = (await page.locator('nldd-top-title-bar').boundingBox())!;
     expect(await focusTop()).toBeLessThan(bar.y + bar.height + 200);
 

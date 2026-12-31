@@ -200,7 +200,15 @@ native `<dialog>`, whose UA `color: CanvasText` beats the inherited colour, so
 looks deletable and is not.
 
 The status bars sit above the shell, not in an `nldd-bar-split-view`: that
-component pins its bars while the document scrolls, and ours scroll away.
+component pins its bars while the document scrolls, and ours scroll away with it
+on a narrow screen.
+
+**The document is not always what scrolls.** From 969px on `MenuLayout.vue` has
+the menu beside the page, in an `nldd-navigation-split-view`, and each scrolls
+in a pane of its own: `window.scrollY` stays 0 there. Use `pageScroller(el)` or
+`mainScroller()` (`lib/scrollport.ts`), and `e2e/fixtures/page.ts` in a
+Playwright test. For the same reason a layout that depends on the width of the
+page takes `@container page-container`, not `@media`.
 
 #### The font-family override is a licence control, not a style choice
 

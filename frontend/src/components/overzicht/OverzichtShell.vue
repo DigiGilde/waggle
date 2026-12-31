@@ -24,7 +24,7 @@ withDefaults(
 <template>
   <div :class="['page-column', $style.body]">
     <nldd-title size="display-3">
-      <h1>{{ title }}</h1>
+      <h1 id="page-title">{{ title }}</h1>
     </nldd-title>
 
     <nldd-activity-indicator

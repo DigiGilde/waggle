@@ -2,12 +2,12 @@ import { expect, test } from './fixtures/stack';
 import { login } from './fixtures/login';
 
 /**
- * WCAG 2.2 SC 2.4.1 (Bypass Blocks): TopNav repeats on every authenticated
+ * WCAG 2.2 SC 2.4.1 (Bypass Blocks): the menu repeats on every authenticated
  * route, so a keyboard user must be able to jump past it to the content.
  *
  * nldd-skip-link renders its control in the shadow root, hidden at opacity 0
- * until it holds focus. Without href it focuses the first rendered element
- * after it, which nldd-page slots into its own <main>.
+ * until it holds focus. MenuLayout sends it to the content of the page, which
+ * nldd-page slots into its own <main>.
  */
 
 const inMain = () => {
@@ -17,6 +17,7 @@ const inMain = () => {
 
 const ROUTES = [
   '/',
+  '/meelezen',
   '/leeslijst',
   '/kanalen',
   '/concept-berichten',
@@ -36,8 +37,8 @@ test.describe('skip link', () => {
     await page.locator('main').waitFor();
 
     const control = page.locator('nldd-skip-link').first();
-    // Something above the nav could contribute a stop, so do not require the
-    // skip link to be the very first one - only that it comes before the nav.
+    // Something above the menu could contribute a stop, so do not require the
+    // skip link to be the very first one - only that it comes before the menu.
     let stops = 0;
     while (stops < 3) {
       await page.keyboard.press('Tab');
@@ -69,7 +70,7 @@ test.describe('skip link', () => {
     expect(await page.evaluate(inMain)).toBe(true);
   });
 
-  test('every route with a nav has content in main for the skip link', async ({ page }) => {
+  test('every route with a menu has content in main for the skip link', async ({ page }) => {
     await login(page);
 
     for (const route of ROUTES) {

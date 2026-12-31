@@ -26,7 +26,7 @@ enableAutoUnmount(afterEach);
 
 function mountPage() {
   return mount(NieuwInWaggle, {
-    global: { stubs: { PageShell: { template: '<div><slot /></div>' }, TopNav: true } },
+    global: { stubs: { PageShell: { template: '<div><slot /></div>' } } },
   });
 }
 

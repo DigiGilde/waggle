@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { RouterView } from 'vue-router';
+import { RouterView, useRoute } from 'vue-router';
 import { onMounted, onUnmounted, watch } from 'vue';
 import { useQueryClient } from '@tanstack/vue-query';
 import { useSettings, qk } from './api/hooks';
@@ -12,6 +12,9 @@ import DryRunStatusBar from './components/DryRunStatusBar.vue';
 import ComposeOverlay from './components/composer/ComposeOverlay.vue';
 import ShortcutHelp from './components/ShortcutHelp.vue';
 import CopyLinkDialog from './components/CopyLinkDialog.vue';
+import MenuLayout from './components/menu/MenuLayout.vue';
+
+const route = useRoute();
 
 // Sync theme from server settings to local state on first load.
 const settings = useSettings();
@@ -65,7 +68,10 @@ onUnmounted(() => {
   <BackendStatusBanner />
   <DryRunStatusBar />
   <nldd-shell>
-    <RouterView />
+    <MenuLayout v-if="route.meta.requiresAuth && route.meta.hasMenu !== false">
+      <RouterView />
+    </MenuLayout>
+    <RouterView v-else />
   </nldd-shell>
   <ComposeOverlay
     :open="composerOpen"

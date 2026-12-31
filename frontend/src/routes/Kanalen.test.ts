@@ -14,9 +14,6 @@ const { useAllTargets, push, historyState } = vi.hoisted(() => ({
 vi.mock('../components/PageShell.vue', () => ({
   default: { name: 'PageShell', template: '<div><slot /></div>' },
 }));
-vi.mock('../components/topnav/TopNav.vue', () => ({
-  default: { name: 'TopNav', template: '<div />' },
-}));
 vi.mock('../api/mmCompose', () => ({ useAllTargets }));
 vi.mock('vue-router', async () => {
   const actual = await vi.importActual<typeof import('vue-router')>('vue-router');

@@ -23,8 +23,11 @@ vi.mock('vue-router', () => ({
     back,
     resolve: () => ({ href: '/kanalen' }),
     options: { history: { state: historyEntry } },
+    afterEach: () => () => {},
+    onError: () => () => {},
   }),
 }));
+vi.mock('../PageBanners.vue', () => ({ default: { name: 'PageBanners', template: '<div />' } }));
 vi.mock('./ChannelMessages.vue', () => ({
   default: {
     name: 'ChannelMessages',

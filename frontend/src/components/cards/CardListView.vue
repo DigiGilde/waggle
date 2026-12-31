@@ -9,10 +9,10 @@ import { useSectionReorder } from '../../composables/useSectionReorder';
 import { useSectionCollapseState } from '../../stores/sectionCollapseState';
 import type { Card } from '../../types/api';
 import ProblemsSection from '../scheduling/ProblemsSection.vue';
-import SearchRow from '../topnav/SearchRow.vue';
 import SortableSection from '../sections/SortableSection.vue';
 import CardContentError from './CardContentError.vue';
 import CardRow from './CardRow.vue';
+import SearchRow from './SearchRow.vue';
 import {
   cardMatchesQuery,
   selectProblemPosts,

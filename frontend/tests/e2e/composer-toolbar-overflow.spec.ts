@@ -139,7 +139,7 @@ test('the toolbar gives up a few buttons at a time as it narrows', async ({ page
 
   await page.setViewportSize({ width: 1280, height: 900 });
   let previous = await visibleButtons();
-  for (let width = 1000; width >= 360; width -= 10) {
+  for (let width = 1270; width >= 360; width -= 10) {
     await page.setViewportSize({ width, height: 900 });
     const count = await visibleButtons();
     expect(previous - count, `buttons lost at ${width}px`).toBeLessThanOrEqual(3);

@@ -50,6 +50,23 @@ export function centerInScrollport(anchor: HTMLElement, framesLeft = RETRY_FRAME
   });
 }
 
+/** What scrolls the page `el` is on: the pane of its nldd-page, or the document. */
+export function pageScroller(el: Element | null): Element {
+  const page = el?.closest<HTMLElement & { scrollTarget?: Element }>('nldd-page');
+  return page?.scrollTarget ?? document.documentElement;
+}
+
+/** What scrolls the page on screen. */
+export function mainScroller(): Element {
+  return pageScroller(document.querySelector('nldd-page[landmarks="page"]'));
+}
+
+/** Where in the window the page of `el` shows, below its bar. */
+export function pageView(el: Element): { top: number; bottom: number } {
+  const bar = el.closest('nldd-page')?.querySelector(':scope > [slot="header"]');
+  return { top: bar?.getBoundingClientRect().bottom ?? 0, bottom: window.innerHeight };
+}
+
 /** How many frames a held position is re-asserted: web components inside the
  *  new content upgrade and grow after the first paint. */
 const HOLD_FRAMES = 10;
@@ -69,9 +86,8 @@ export function holdPosition(find: () => Element | null): () => void {
     if (top === undefined || !el) return;
     const delta = el.getBoundingClientRect().top - top;
     if (Math.abs(delta) >= 1) {
-      const scroller = scrollParent(el as HTMLElement);
-      if (scroller) scroller.scrollTop += delta;
-      else window.scrollBy(0, delta);
+      const scroller = scrollParent(el as HTMLElement) ?? pageScroller(el);
+      scroller.scrollTop += delta;
     }
     cancelAnimationFrame(frame);
     if (framesLeft > 0) frame = requestAnimationFrame(() => restore(framesLeft - 1));

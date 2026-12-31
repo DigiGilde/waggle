@@ -24,13 +24,13 @@ const statusKeys = {
   planned: ['status', 'planned'] as const,
 };
 
-export function useCurrentStatuses(enabled: MaybeRefOrGetter<boolean> = true) {
+export function useCurrentStatuses(enabled: MaybeRefOrGetter<boolean> = true, refreshMs = REFRESH_MS) {
   return useQuery({
     queryKey: statusKeys.current,
     queryFn: () => api.get<CurrentStatusList>('/api/custom-status'),
     enabled: () => toValue(enabled),
     staleTime: 15_000,
-    refetchInterval: REFRESH_MS,
+    refetchInterval: refreshMs,
   });
 }
 
