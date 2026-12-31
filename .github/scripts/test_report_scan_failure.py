@@ -114,6 +114,24 @@ class ReportScanFailureTest(unittest.TestCase):
         self.run_main(fake)
         self.assertNotIn("new release", fake.posts()[0]["payload"]["body"])
 
+    def test_converter_image_failure_names_the_converter_workflow(self):
+        fake = FakeApi()
+        self.run_main(fake, RESULTS="pip-audit=success converter-image=failure")
+        body = fake.posts()[0]["payload"]["body"]
+        self.assertIn("run of the `converter` workflow", body)
+        self.assertIn("`waggle-converter:production`", body)
+        self.assertNotIn(":latest", body)
+        self.assertNotIn("new release", body)
+
+    def test_passed_or_skipped_converter_image_adds_no_converter_note(self):
+        for result in ("success", "skipped"):
+            with self.subTest(result=result):
+                fake = FakeApi()
+                results = f"pip-audit=failure converter-image={result}"
+                self.run_main(fake, RESULTS=results)
+                body = fake.posts()[0]["payload"]["body"]
+                self.assertNotIn("`converter` workflow", body)
+
     def test_comments_on_existing_open_issue(self):
         fake = FakeApi(lambda page: [issue(3), issue(7, mod.TITLE)])
         self.run_main(fake)

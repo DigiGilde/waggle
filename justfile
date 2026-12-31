@@ -88,6 +88,24 @@ containers-build:
     podman build -f containers/backend/Containerfile -t waggle-backend:dev .
     podman build -f containers/frontend/Containerfile -t waggle-frontend:dev .
 
+# Build the document converter and run its contract test inside it (the egress
+# checks need the converter's own loopback). Published on a free local port.
+converter-contract:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    podman build -t waggle-converter:dev containers/converter
+    podman build -t waggle-converter-contract:dev --build-arg CONVERTER=localhost/waggle-converter:dev \
+      containers/converter/contract
+    name="waggle-converter-contract-$$"
+    podman run -d --rm --name "$name" -p 127.0.0.1::3000 \
+      -e GOTENBERG_API_BASIC_AUTH_USERNAME=contract \
+      -e "GOTENBERG_API_BASIC_AUTH_PASSWORD=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" \
+      -v "$PWD/containers/converter/contract:/contract:ro,Z" \
+      waggle-converter-contract:dev >/dev/null
+    trap 'podman rm -f "$name" >/dev/null' EXIT
+    echo "converter on http://$(podman port "$name" 3000)"
+    podman exec "$name" /opt/python/bin/python3 /contract/contract_test.py || { podman logs --tail 50 "$name"; exit 1; }
+
 # --- Utilities ---
 urls:
     @echo "Backend API:      http://localhost:8000"

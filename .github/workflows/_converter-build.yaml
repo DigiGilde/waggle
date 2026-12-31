@@ -1,0 +1,92 @@
+# Reusable build of the document converter (containers/converter): build, contract
+# test, trivy gate, and with `push: true` a push to ghcr.io as :latest + :<sha>.
+# Called by converter.yaml, which only gives the pushing call `packages: write`.
+# Local: `just converter-contract`.
+
+name: _converter-build
+
+on:
+  workflow_call:
+    inputs:
+      push:
+        description: 'Push the image after the contract test and the scan.'
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Image tags
+        run: |
+          # Lower-cased: a GitHub owner may carry capitals, an OCI name may not.
+          image="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/waggle-converter"
+          {
+            echo "SHA_TAG=${image}:${GITHUB_SHA}"
+            echo "LATEST_TAG=${image}:latest"
+          } >> "$GITHUB_ENV"
+
+      - name: Build image
+        run: |
+          buildah bud \
+            --format docker \
+            --file containers/converter/Containerfile \
+            --tag "${SHA_TAG}" --tag "${LATEST_TAG}" \
+            containers/converter
+
+      - name: Contract test
+        # Runs the image's own CMD inside the image, so it tests exactly the
+        # shipped flags, and the egress canary shares LibreOffice's loopback.
+        # The image has no Python: a local layer on top of it, never pushed,
+        # brings one for the test.
+        run: |
+          set -euo pipefail
+          mapfile -t image_cmd < <(buildah inspect --type image \
+            --format '{{range .OCIv1.Config.Cmd}}{{println .}}{{end}}' "${SHA_TAG}")
+          buildah bud \
+            --build-arg CONVERTER="${SHA_TAG}" \
+            --tag localhost/waggle-converter-contract \
+            containers/converter/contract
+          ctr="$(buildah from localhost/waggle-converter-contract)"
+          trap 'buildah rm "$ctr" >/dev/null 2>&1 || true' EXIT
+          buildah config \
+            --env GOTENBERG_API_BASIC_AUTH_USERNAME=contract \
+            --env "GOTENBERG_API_BASIC_AUTH_PASSWORD=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')" \
+            "$ctr"
+          buildah run -v "${PWD}/containers/converter/contract:/contract:ro" "$ctr" -- \
+            /opt/python/bin/python3 /contract/contract_test.py -- "${image_cmd[@]}"
+
+      - name: Install trivy
+        uses: ./.github/actions/setup-trivy
+
+      - name: Scan image for vulnerabilities
+        # Gates on fixable CRITICAL only: Waggle cannot fix a finding in this
+        # image itself. security-scan.yaml scans it nightly for HIGH as well.
+        run: |
+          set -eu
+          tar="${RUNNER_TEMP}/converter.tar"
+          buildah push "${SHA_TAG}" "docker-archive:${tar}:${SHA_TAG}"
+          trivy image \
+            --input "${tar}" \
+            --severity CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed
+
+      - name: Push image (sha + latest)
+        if: ${{ inputs.push }}
+        env:
+          REGISTRY_PASSWORD: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "${REGISTRY_PASSWORD}" | \
+            buildah login --username "${GITHUB_ACTOR}" --password-stdin ghcr.io
+          buildah push "${SHA_TAG}"
+          buildah push "${LATEST_TAG}"
+
+      - name: Image must be anonymously pullable
+        if: ${{ inputs.push }}
+        run: bash .github/scripts/assert-public-image.sh "${SHA_TAG}"

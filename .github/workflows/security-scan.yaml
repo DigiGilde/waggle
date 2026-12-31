@@ -157,9 +157,56 @@ jobs:
             sbom.spdx.json
             sbom.cyclonedx.json
 
+  converter-image:
+    name: Converter image scan (trivy)
+    # Scans what production runs, not this commit: LibreOffice and its base
+    # collect advisories on their own.
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install trivy
+        uses: ./.github/actions/setup-trivy
+      - name: Download vulnerability DBs
+        # A failed DB download exits 1, the same code as a finding, so it gets its own retried step.
+        # The Java DB too: upstream shipped a JAR (pdftk-java) in 8.x and may again.
+        run: |
+          for attempt in 1 2 3; do
+            trivy image --download-db-only --no-progress &&
+              trivy image --download-java-db-only --no-progress && exit 0
+            [ "$attempt" = 3 ] && exit 1
+            sleep $((attempt * 15))
+          done
+      - name: Trivy image scan
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(printf '%s' "${GITHUB_REPOSITORY_OWNER}" | tr '[:upper:]' '[:lower:]')/waggle-converter"
+          # converter.yaml tags :production after each rollout. Until the first one
+          # there is none, and :latest is the closest thing to it.
+          if probe="$(skopeo inspect --raw "docker://${image}:production" 2>&1)"; then
+            tag=production
+          elif grep -q 'manifest unknown' <<<"$probe"; then
+            tag=latest
+            echo "::warning::waggle-converter:production does not exist yet (no converter rollout so far). Scanning :latest instead."
+          else
+            echo "Could not look up waggle-converter:production: ${probe}" >&2
+            exit 1
+          fi
+          echo "Scanning ${image}:${tag}"
+          trivy image "${image}:${tag}" \
+            --image-src remote \
+            --no-progress \
+            --severity HIGH,CRITICAL \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --skip-db-update \
+            --skip-java-db-update
+
   report:
     name: Report a failed nightly scan
-    needs: [python-sca, python-sast, js-sca, fs-scan, image-scan, sbom]
+    needs: [python-sca, python-sast, js-sca, fs-scan, image-scan, sbom, converter-image]
     # A cron run posts no commit status and opens no PR, so a red nightly scan
     # is invisible until someone pushes. This is the only place it surfaces.
     if: ${{ failure() && github.event_name == 'schedule' }}
@@ -181,5 +228,6 @@ jobs:
             trivy-fs=${{ needs.fs-scan.result }}
             trivy-image=${{ needs.image-scan.result }}
             sbom=${{ needs.sbom.result }}
+            converter-image=${{ needs.converter-image.result }}
         # The fixed title is the dedupe key: one issue, a comment per further failure.
         run: python3 .github/scripts/report_scan_failure.py
