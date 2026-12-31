@@ -7,6 +7,80 @@ Quoted strings in `"..."` are the literal Dutch labels in the interface.
 What is merged but not yet released is in [changelog.d/](changelog.d/README.md),
 and the code since the last release in [this comparison][unreleased].
 
+## [v2026.12.31]
+
+### Added
+
+- A "Status" page to set your Mattermost custom status, emoji and text, now or
+  for a planned period: whole days, or with a time. Also shows the status each
+  server has now. Waggle clears the status at its end, unless you set another one
+  by hand in between. The end is not shown in Mattermost.
+- "Kopieer link" sits next to every button that opens Mattermost, and copies a
+  web link you can send to someone else. When the browser refuses to copy, the
+  link is shown so you can select it.
+- A link can open one concept: `/concept-berichten?bericht=<id>`. It survives
+  signing in, so it also works from another app.
+
+### Improved
+
+- Warnings and errors at login, on "Welkom", in the import, on a server in
+  Instellingen and on a card whose unsave failed now look like every other
+  notice in Waggle.
+- The logo is better balanced: the W fills its block as in the browser icon and
+  is as large as "aggle", on the login page as well as in the header.
+- The formatting toolbar moves its buttons into the "..." menu a few at a time as
+  it narrows. Choosing "In kanaal" as the destination could hide seven at once.
+- The search bar, the emoji search and the link field are NLDD fields. "Sluiten"
+  closes the search bar, the cross only clears it. On a phone the link field has a
+  line of its own.
+- More buttons and checkboxes come from NLDD, with its size, colours and focus
+  ring: in the lists and the Postvak, in an open card, on an attachment and on
+  an enlarged image or video, and in the import preview. On a phone, the "…" in
+  front of a channel name opens an NLDD menu, and the arrows stay visible on top
+  of a white image.
+- The buttons at the top right of a window are smaller, the same size as
+  the other icon buttons.
+- The planning panel is now NLDD's popover, a bottom sheet on a phone, with NLDD's
+  radio buttons, checkboxes and list of times. Tab stops at that list once and
+  the arrow keys walk it. "Zelf kiezen…" asks for the date first, then the
+  time, and keeps what you typed when you open it again.
+
+### Fixed
+
+- A checkbox in Instellingen saved twice on every click. It now saves once.
+- Enter on a button or link inside a card in "Nog te doen" now activates that control instead of opening the card.
+- Letter shortcuts you switched off no longer come back on after a reload
+  for as long as the settings take to load. In a new browser they start
+  once the settings are in.
+- Cancelling the file picker while adding an attachment closed the whole
+  window. It now stays open, with your text in it.
+- Deleting your account now also clears what the browser kept: drafts of card
+  replies, recent mentions and channels, and cached images. Only logging out
+  did that.
+- A reply you were typing in the Postvak or Meelezen is kept when the page
+  reloads within half a second of your last key.
+- When the server's disk fills up while an attachment is still coming in, you
+  now see that there is too little room, instead of a parsing error.
+- The profile card of someone mentioned in a direct message no longer offers
+  "Open in Mattermost": that link went nowhere.
+
+### Under the hood
+
+- Notifications are raised with NLDD's own `NLDDNotification.show()` instead of
+  elements Waggle built itself.
+- Waggle lives at `github.com/DigiGilde/waggle`: CI runs on GitHub Actions, and new images are published as `ghcr.io/digigilde/waggle-backend` and `waggle-frontend`. The default branch is `beta` for as long as the product is in beta.
+- A pull request with the label `preview` gets its own deployment on ZAD, with
+  an empty database, until the label goes or the pull request closes.
+- API requests have a size limit: 5 MB by default, with more room for
+  attachments and for importing your data.
+- Every page stands in NLDD's `nldd-shell` and `nldd-page`, which now set the
+  background, font, text colour and landmarks. The cards on the login and
+  "Account verwijderd" pages sit a little higher.
+- Dependencies move on: FastAPI 0.169.0, Authlib 1.10.0, marked 18.4.4,
+  DOMPurify 3.5.2, vue-router 5.7.7 and Vite 8.4.6 among them, plus refreshed
+  base images and security updates for ws, minimatch, glob and js-yaml in the
+  build tools.
+
 ## [v2026.12.22]
 
 ### Fixed
@@ -1936,7 +2010,8 @@ workspace; there are no roles or admin tooling.
 - Postgres in production, SQLite for local development.
 - Installable as a progressive web app (PWA).
 
-[unreleased]: https://github.com/DigiGilde/waggle/compare/v2026.12.22...beta
+[unreleased]: https://github.com/DigiGilde/waggle/compare/v2026.12.31...beta
+[v2026.12.31]: https://github.com/DigiGilde/waggle/releases/tag/v2026.12.31
 [v2026.12.22]: https://github.com/DigiGilde/waggle/releases/tag/v2026.12.22
 [v2026.12.7]: https://github.com/DigiGilde/waggle/releases/tag/v2026.12.7
 [v2026.11.15]: https://github.com/DigiGilde/waggle/releases/tag/v2026.11.15
