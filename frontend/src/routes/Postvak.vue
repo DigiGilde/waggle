@@ -48,10 +48,6 @@ function onStepClose() {
 
 <template>
   <PageShell title="Postvak">
-    <SkipTourButton
-      v-if="tourRunning"
-      @skip="endTour"
-    />
     <Hint
       :active="introHintActive"
       text="Postvak"
@@ -77,6 +73,10 @@ function onStepClose() {
       :done-hint-active="doneHintActive"
       @row-hint-close="onStepClose"
       @done-hint-close="onStepClose"
+    />
+    <SkipTourButton
+      v-if="tourRunning"
+      @skip="endTour"
     />
   </PageShell>
 </template>

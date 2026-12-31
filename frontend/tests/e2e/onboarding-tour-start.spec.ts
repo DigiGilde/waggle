@@ -13,6 +13,7 @@ import { expect, test } from './fixtures/stack';
 
 import { ensureCardContentStub } from './fixtures/cardContent';
 import { login } from './fixtures/login';
+import { mainPage } from './fixtures/page';
 
 const ACCOUNTS_DELAY_MS = 1500;
 
@@ -116,6 +117,26 @@ test.describe('Onboarding-rondleiding', () => {
     // Hand the worker's shared user back with the tour seen: a spec that logs in
     // with the default options relies on login() having done that, and a running
     // tour adds a demo card and swallows clicks.
+    await markSeen(page, ['hint.inbox-tour.v1']);
+  });
+
+  test('heeft de knop om over te slaan midden op de pagina, niet midden op het scherm', async ({ page }) => {
+    await login(page, { onboarding: true });
+    await seedTodoCard(page);
+    await unseeTourOnly(page);
+    await page.setViewportSize({ width: 1219, height: 800 });
+    await page.goto('/nog-te-doen');
+
+    // Beside the panels, the middle of the screen is where a callout can lie on it.
+    const skip = page.getByRole('button', { name: 'Rondleiding overslaan' });
+    await expect(skip).toBeVisible({ timeout: 15_000 });
+    const button = (await skip.boundingBox())!;
+    const pane = (await mainPage(page).boundingBox())!;
+    expect(button.x + button.width / 2).toBeCloseTo(pane.x + pane.width / 2, 0);
+    expect(button.y + button.height).toBeLessThan(800);
+
+    await skip.click();
+    await expect(skip).toHaveCount(0);
     await markSeen(page, ['hint.inbox-tour.v1']);
   });
 
