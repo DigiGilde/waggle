@@ -82,6 +82,8 @@ export function mentionUrl(
     const plIdx = parts.indexOf('pl');
     if (plIdx < 1) return null;
     const team = parts[plIdx - 1];
+    // A direct message's permalink has no team, and `_redirect` only knows `pl`.
+    if (team === '_redirect') return null;
     const subpath = parts.slice(0, plIdx - 1).join('/');
     const base = subpath ? `${scheme}://${u.host}/${subpath}` : `${scheme}://${u.host}`;
     return `${base}/${team}/messages/@${encodeURIComponent(username)}`;

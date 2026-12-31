@@ -48,13 +48,13 @@ export function isOverlayOpen(): boolean {
 }
 
 /**
- * Whether a hand-rolled, non-stack overlay (the image lightbox, a
- * time-picker) is currently rendered - for a caller that is itself already
- * inside an open Modal (so isOverlayOpen() above is unconditionally true) and
- * needs to know if something ELSE is layered above it. The DOM query alone
- * is the right tool here: it cannot see a Modal's own shadow-DOM dialog (see
- * isOverlayOpen's comment), only a light-DOM overlay like ImageLightbox's.
+ * Whether something is layered above the open Modal the caller itself sits in
+ * (so isOverlayOpen() above is unconditionally true): a second dialog on the
+ * stack, or a hand-rolled overlay that is not on it (the image lightbox, a
+ * time-picker). The DOM query sees only the latter, not a Modal's own
+ * shadow-DOM dialog (see isOverlayOpen's comment).
  */
 export function isNestedOverlayOpen(): boolean {
-  return document.querySelector('[aria-modal="true"]') !== null;
+  return stack.value.length > 1
+    || document.querySelector('[aria-modal="true"]') !== null;
 }

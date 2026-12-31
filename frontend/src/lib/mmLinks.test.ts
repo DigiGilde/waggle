@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { mmAvatarUrl, mmSchemeFor, parseMmLinks, postPermalink, toMmUrl } from './mmLinks';
+import { mentionUrl, mmAvatarUrl, mmSchemeFor, parseMmLinks, postPermalink, toMmUrl } from './mmLinks';
 import type { MattermostSourceData } from '../types/api';
 
 describe('mmSchemeFor', () => {
@@ -145,6 +145,18 @@ describe('postPermalink', () => {
   it('is null without a server or a post', () => {
     expect(postPermalink(null, 'rijk', 'p1')).toBeNull();
     expect(postPermalink('https://mm.example.org/api/v4', 'rijk', '')).toBeNull();
+  });
+});
+
+describe('mentionUrl', () => {
+  it('opens the conversation in the team of the message', () => {
+    expect(mentionUrl('https://mm.example.org/chat/rijk/pl/p1', 'sam', 'https')).toBe(
+      'https://mm.example.org/chat/rijk/messages/@sam',
+    );
+  });
+
+  it('is null for a message without a team, which has no team to open it in', () => {
+    expect(mentionUrl('https://mm.example.org/_redirect/pl/p1', 'sam', 'https')).toBeNull();
   });
 });
 

@@ -776,6 +776,36 @@ test('m opens the focused message in Mattermost, not the row\'s first one', asyn
   expect(page.url()).toBe(here);
 });
 
+test('the menu of a message copies its link', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await stubAccounts(page);
+  await stubUnread(page, [row()]);
+  await page.route('**/api/mm/unread/channels/ch-1/posts*', (route) =>
+    route.fulfill({
+      json: {
+        channel_id: 'ch-1',
+        unread_count: 1,
+        unread_post_ids: ['p1'],
+        messages: [message('p1', 5)],
+        has_earlier: false,
+        current_user: currentUser(),
+      },
+    }),
+  );
+
+  await login(page);
+  await page.goto('/');
+  await page.getByRole('button', { name: /^algemeen,/ }).click();
+  await page
+    .locator('li[data-post-id="p1"]')
+    .getByRole('button', { name: /^Meer acties voor het bericht/ })
+    .press('Enter');
+  await page.getByRole('menuitem', { name: 'Kopieer link' }).click();
+
+  await expect(page.getByText('Link gekopieerd')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://mm.example.com/rijk/pl/p1');
+});
+
 test('"Tot hier gelezen" names the oldest post that was never actually seen', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 400 });
   await stubAccounts(page);

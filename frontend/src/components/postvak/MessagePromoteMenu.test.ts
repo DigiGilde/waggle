@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const { promote, settings } = vi.hoisted(() => ({ promote: vi.fn(), settings: { desktopApp: false } }));
 
 vi.mock('../../api/promote', () => ({ usePromotePost: () => ({ mutateAsync: promote }) }));
+vi.mock('../../stores/copyLink', () => ({ copyMmLink: vi.fn() }));
 vi.mock('../notifications', () => ({ notificationBus: { add: vi.fn() } }));
 // The "Openen in Mattermost" item reads the desktop-app preference.
 vi.mock('../../api/hooks', () => ({
   useSettings: () => ({ data: ref({ open_links_in_desktop_app: settings.desktopApp }) }),
 }));
 
+import { copyMmLink } from '../../stores/copyLink';
 import { notificationBus } from '../notifications';
 
 import MessagePromoteMenu from './MessagePromoteMenu.vue';
@@ -81,6 +83,21 @@ describe('MessagePromoteMenu', () => {
     expect(item.attributes('href')).toBe('mattermost://mm.example.org/rijk/pl/p1');
     expect(item.attributes('target')).toBeUndefined();
     app.unmount();
+  });
+
+  it('copies the link without putting the message on a list', () => {
+    const wrapper = mount(MessagePromoteMenu, { props });
+
+    select(wrapper, 'copy-link');
+    expect(copyMmLink).toHaveBeenCalledExactlyOnceWith(props.permalink);
+    expect(promote).not.toHaveBeenCalled();
+  });
+
+  it('offers neither link when there is no permalink', () => {
+    const wrapper = mount(MessagePromoteMenu, { props: { ...props, permalink: null } });
+
+    expect(wrapper.find('[data-testid="message-open-mm"]').exists()).toBe(false);
+    expect(wrapper.find('[value="copy-link"]').exists()).toBe(false);
   });
 
   it('sends a stage with the task list and none with the reading list', async () => {

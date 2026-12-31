@@ -38,6 +38,7 @@ export const ACTION_ICON = {
   edit: 'pencil',
   resend: 'arrow-clockwise',
   delete: 'trash',
+  copyLink: 'link',
 } as const;
 
 /** The overview pages (menu items and their routes), plus the per-card

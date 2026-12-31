@@ -12,6 +12,7 @@ import { createShortcutDispatcher } from '../../lib/shortcuts';
 import { _resetStatusNotificationForTests, undoLatest } from '../../lib/statusNotification';
 import { _resetNotificationsForTests, useNotificationList } from '../notifications';
 import { useCardKeyboardNav } from '../../composables/useCardKeyboardNav';
+import { copyMmLink } from '../../stores/copyLink';
 import { _resetReplyFocusForTests, consumeReplyFocus } from '../../stores/replyFocus';
 
 vi.mock('../../api/hooks', () => ({
@@ -36,6 +37,7 @@ const { bubbleMenuOpen } = vi.hoisted(() => ({ bubbleMenuOpen: vi.fn() }));
 vi.mock('./BubbleMenuButton.vue', () => ({
   default: { name: 'BubbleMenuButton', template: '<div />', methods: { open: bubbleMenuOpen } },
 }));
+vi.mock('../../stores/copyLink', () => ({ copyMmLink: vi.fn() }));
 vi.mock('./MmSourceBreadcrumb.vue', () => ({
   default: {
     name: 'MmSourceBreadcrumb',
@@ -901,6 +903,18 @@ describe('CardRow keyboard action bridge (cardActionBridge)', () => {
   it('labels the Mattermost link with the key that opens it', () => {
     const { wrapper } = mountFocused(cardWithId('hint-mm'), todoCardRowConfig);
     expect(wrapper.get('nldd-icon-button[data-mm-open]').attributes('shortcut')).toBe('M');
+  });
+
+  it.each([
+    ['todo', todoCardRowConfig],
+    ['reading-list', readingListCardRowConfig],
+  ])('copies the link on a %s card without opening the card', async (_name, config) => {
+    const onOpen = vi.fn();
+    const { wrapper } = mountFocused(cardWithId('copy-link'), config, onOpen);
+
+    await wrapper.get('[data-testid="card-copy-link"]').trigger('click');
+    expect(copyMmLink).toHaveBeenLastCalledWith(expect.stringMatching(/^https:.*\/pl\//));
+    expect(onOpen).not.toHaveBeenCalled();
   });
 
   it('"v" runs the same mutation the Voltooi button runs, and shows the undo notification', async () => {

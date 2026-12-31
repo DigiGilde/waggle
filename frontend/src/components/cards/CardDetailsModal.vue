@@ -14,12 +14,13 @@ import { useImageLightbox } from '../../composables/useImageLightbox';
 import { useMessageMentions } from '../../composables/useMessageMentions';
 import { announce } from '../../composables/useSortable';
 import { cardBodyPlaceholder } from '../../lib/cardBodyPlaceholder';
-import { PANEL_ICON } from '../../lib/cardIcons';
+import { ACTION_ICON, PANEL_ICON } from '../../lib/cardIcons';
 import { channelTargetFromContent, channelTargetParts } from '../../lib/channelLabel';
 import { isEditableTarget } from '../../lib/editableTarget';
 import { mmAvatarUrl, mmSchemeFor, toMmUrl } from '../../lib/mmLinks';
 import { shortcutKey, shortcutsEnabled } from '../../lib/shortcuts';
 import { undoLatest } from '../../lib/statusNotification';
+import { copyMmLink } from '../../stores/copyLink';
 import { consumeReplyFocus } from '../../stores/replyFocus';
 import { isNestedOverlayOpen } from '../../stores/overlayHost';
 import type { Card, OutgoingDestination } from '../../types/api';
@@ -395,6 +396,15 @@ watch(
         :accessible-label="sourceLink.label"
         :href="sourceLink.href"
         :target="sourceLink.newTab ? '_blank' : undefined"
+      />
+      <nldd-icon-button
+        v-if="sourceLink"
+        appearance="neutral-transparent"
+        size="sm"
+        :icon="ACTION_ICON.copyLink"
+        accessible-label="Kopieer link"
+        data-testid="modal-copy-link"
+        @click="copyMmLink(sourceLink.href)"
       />
     </template>
 

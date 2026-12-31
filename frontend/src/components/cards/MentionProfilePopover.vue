@@ -13,6 +13,7 @@ import { ACTION_ICON } from '../../lib/cardIcons';
 import type { ResolvedMention } from '../../lib/mentions';
 import { mmAvatarUrl } from '../../lib/mmLinks';
 import { useComposer } from '../../stores/composer';
+import { copyMmLink } from '../../stores/copyLink';
 import { initials } from './cardViewUtils';
 
 const props = defineProps<{
@@ -39,6 +40,11 @@ function writeMessage() {
     username: props.user.username,
     avatarVersion: props.user.avatarVersion,
   });
+  emit('close');
+}
+
+function copyLink() {
+  void copyMmLink(props.user.url);
   emit('close');
 }
 
@@ -137,6 +143,16 @@ onBeforeUnmount(() => {
           text="Open in Mattermost"
           :href="user.url"
           target="_blank"
+        />
+        <nldd-button
+          v-if="user.url"
+          size="sm"
+          appearance="secondary"
+          width="full"
+          :start-icon="ACTION_ICON.copyLink"
+          text="Kopieer link"
+          data-testid="mention-copy-link"
+          @click="copyLink"
         />
       </div>
     </div>
