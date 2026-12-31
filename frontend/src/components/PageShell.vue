@@ -5,15 +5,16 @@ import SendProblemsBanner from './SendProblemsBanner.vue';
 </script>
 
 <template>
-  <div class="page-shell">
-    <nldd-skip-link text="Direct naar de inhoud">
+  <nldd-page>
+    <nldd-skip-link
+      slot="header"
+      text="Direct naar de inhoud"
+    >
       <slot name="nav" />
     </nldd-skip-link>
-    <main>
-      <MmStatusBanner />
-      <SendProblemsBanner />
-      <ReleaseNotesBanner />
-      <slot />
-    </main>
-  </div>
+    <MmStatusBanner />
+    <SendProblemsBanner />
+    <ReleaseNotesBanner />
+    <slot />
+  </nldd-page>
 </template>

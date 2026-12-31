@@ -6,13 +6,15 @@ import { login } from './fixtures/login';
  * route, so a keyboard user must be able to jump past it to the content.
  *
  * nldd-skip-link renders its control in the shadow root, hidden at opacity 0
- * until it holds focus. Without href it focuses its own nextElementSibling,
- * which is why <main> has to stay directly after the wrapper.
+ * until it holds focus. Without href it focuses the first rendered element
+ * after it, which nldd-page slots into its own <main>.
  */
 
-// /welkom is left out on purpose: it renders nldd-page, whose <main> lives in
-// the component's shadow root, so the wrapper's next sibling is the slotted
-// content instead.
+const inMain = () => {
+  const el = document.activeElement;
+  return el !== document.body && el?.assignedSlot?.closest('main') != null;
+};
+
 const ROUTES = [
   '/',
   '/leeslijst',
@@ -62,20 +64,17 @@ test.describe('skip link', () => {
 
     await page.keyboard.press('Enter');
 
-    const landedOnMain = await page.evaluate(() => document.activeElement?.tagName);
-    expect(landedOnMain).toBe('MAIN');
+    expect(await page.evaluate(inMain)).toBe(true);
   });
 
-  test('every route with a nav puts main straight after the skip link', async ({ page }) => {
+  test('every route with a nav has content in main for the skip link', async ({ page }) => {
     await login(page);
 
     for (const route of ROUTES) {
       await page.goto(route);
       await page.locator('main').waitFor();
-      const nextTag = await page.evaluate(
-        () => document.querySelector('nldd-skip-link')?.nextElementSibling?.tagName,
-      );
-      expect(nextTag, `route ${route}`).toBe('MAIN');
+      await page.locator('nldd-skip-link').locator('button').first().press('Enter');
+      expect(await page.evaluate(inMain), `route ${route}`).toBe(true);
     }
   });
 });

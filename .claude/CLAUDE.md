@@ -251,23 +251,18 @@ author names, file sub-labels. Not for anything the user reads as a sentence.
 Headings still use raw size primitives in a few places; `nldd-title` is the
 intended home for them.
 
-#### Two rules that look deletable and are not
+#### The page frame is NLDD's: no font, colour or background of our own
 
-`base.css` sets the document font:
+`App.vue` puts `nldd-shell` around the router view, and every route renders an
+`nldd-page` in it (`PageShell.vue`, or the route itself). That pair sets the
+background, the minimum height, the landmarks, and through
+`html:has(nldd-shell) body` in NLDD's `document-reset.css` the document font
+(18px / 1.5) and content colour. Without the shell the app falls back to Times
+at 16px; `document-typography.spec.ts` guards that. Do not add a `body` rule or
+a page background.
 
-```css
-body { font: var(--primitives-font-body-md-regular-snug); }
-```
-
-This is the only thing putting the app on 18px. Since 0.8.75 NLDD *does* ship
-document typography, in `document-reset.css` - but it is scoped to
-`html:has(nldd-shell) body`, and Waggle does not use that shell. So the rule
-never matches here and `base.css` is still carrying it alone. Delete this line
-and every "no font-size rule" element falls back to the UA default (measured on
-the built bundle: Times at 16px, line-height normal).
-
-Note the preset is `-snug` (1.5), not `-flat` (1.125): flat is NLDD's
-single-line input-field preset, and it was on the whole document until #181.
+The status bars sit above the shell, not in an `nldd-bar-split-view`: that
+component pins its bars while the document scrolls, and ours scroll away.
 
 Inline code takes NLDD's own size, `--semantics-code-inline-font-size` (0.85em,
 what `rich-text.css` uses too). Monospace faces carry a larger x-height and a
@@ -336,20 +331,15 @@ Two things the skill does not cover, because they are about our code:
 
 - **The content colour inherits; do not restate it.** NLDD's content colour is
   `var(--semantics-content-color)`, `oklch(0.348 0.02 257.4)`, and it is not pure
-  black. But you do not need a colour rule to get it: `base.css` sets it on
+  black. But you do not need a colour rule to get it: `nldd-shell` puts it on
   `body` and every element inherits. Measured on a `<p>` whose only rule is
   `margin: 0` - it resolves to the token, not to `rgb(0,0,0)`.
 
-  NLDD does supply this, in the same `html:has(nldd-shell) body` rule that
-  carries the document font - and that rule does not match Waggle. So the `color`
-  line on `body` is load-bearing for exactly the same reason the `font` line is
-  (see "Two rules that look deletable and are not").
-
   **A dialog is the one exception.** `nldd-window` and `nldd-modal-dialog` hold
   a native `<dialog>`, whose UA `color: CanvasText` beats the inherited token,
-  so `nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it - a
-  third load-bearing rule that reads like the dead CSS above. The font is
-  unaffected. Both are asserted in `document-typography.spec.ts`.
+  so `nldd-window > *, nldd-modal-dialog > *` in `base.css` restates it. That
+  rule looks deletable and is not. The font is unaffected. Both are asserted in
+  `document-typography.spec.ts`.
 
   Reach for `--semantics-content-secondary-color` only for text that labels other
   text: timestamps, counts, channel and author names, file sub-labels. Not for a

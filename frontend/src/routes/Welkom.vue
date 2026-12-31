@@ -25,7 +25,7 @@ async function handleAccept() {
 </script>
 
 <template>
-  <nldd-page :class="[$style.page, 'full-vh']">
+  <nldd-page>
     <nldd-skip-link
       slot="header"
       text="Direct naar de inhoud"
@@ -87,10 +87,6 @@ async function handleAccept() {
 </template>
 
 <style module>
-.page {
-  background: var(--semantics-surfaces-base-background-color);
-}
-
 .welkomTitle {
   /* nldd-title resets slotted children with `text-align: start !important`, so
      text-align never reaches the h1. Shrink the host to its content and centre

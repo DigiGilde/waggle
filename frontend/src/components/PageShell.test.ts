@@ -35,30 +35,23 @@ describe('PageShell', () => {
     expect(skip.find('.nav-stub').exists()).toBe(true);
   });
 
-  it('renders the page content in a main landmark', () => {
+  // nldd-page renders its header slot as the banner and the rest as <main>.
+  it('puts the nav in the page header and the content outside it', () => {
     const w = mountShell();
-    expect(w.get('main').find('.content').exists()).toBe(true);
+    const page = w.get('nldd-page');
+    expect(page.get('nldd-skip-link').attributes('slot')).toBe('header');
+    expect(page.get('.content').element.closest('[slot="header"]')).toBeNull();
   });
 
-  it('puts the release notes banner above the page content, inside main', () => {
-    const w = mountShell();
-    const main = w.get('main').element.innerHTML;
-    expect(main).toContain('release-notes-stub');
-    expect(main.indexOf('release-notes-stub')).toBeLessThan(main.indexOf('Inhoud'));
+  it('puts the release notes banner above the page content', () => {
+    const page = mountShell().get('nldd-page').element.innerHTML;
+    expect(page).toContain('release-notes-stub');
+    expect(page.indexOf('release-notes-stub')).toBeLessThan(page.indexOf('Inhoud'));
   });
 
   it('puts the send-problems status above the page content on every page', () => {
-    const main = mountShell().get('main').element.innerHTML;
-    expect(main.indexOf('send-problems-stub')).toBeGreaterThanOrEqual(0);
-    expect(main.indexOf('send-problems-stub')).toBeLessThan(main.indexOf('Inhoud'));
-  });
-
-  // Load-bearing: without href, nldd-skip-link focuses its own
-  // nextElementSibling. Anything between the wrapper and <main> would take
-  // the focus instead and the skip link would stop bypassing the nav.
-  it('keeps main as the next sibling of the skip link', () => {
-    const w = mountShell();
-    const skip = w.get('nldd-skip-link').element;
-    expect(skip.nextElementSibling?.tagName).toBe('MAIN');
+    const page = mountShell().get('nldd-page').element.innerHTML;
+    expect(page.indexOf('send-problems-stub')).toBeGreaterThanOrEqual(0);
+    expect(page.indexOf('send-problems-stub')).toBeLessThan(page.indexOf('Inhoud'));
   });
 });
