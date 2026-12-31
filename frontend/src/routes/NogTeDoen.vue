@@ -150,10 +150,6 @@ function onStepClose() {
     >
       <h1 id="page-title">Nog te doen</h1>
     </nldd-title>
-    <SkipTourButton
-      v-if="tourRunning"
-      @skip="endTour(false)"
-    />
     <RetentionIntroBanner />
     <nldd-activity-indicator
       v-if="cards.isLoading.value"
@@ -183,6 +179,10 @@ function onStepClose() {
       @close="closeCard"
       @tour-close="onStepClose"
       @step="openCard"
+    />
+    <SkipTourButton
+      v-if="tourRunning"
+      @skip="endTour(false)"
     />
   </PageShell>
 </template>
