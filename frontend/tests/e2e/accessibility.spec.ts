@@ -32,6 +32,7 @@ const ROUTES = [
   '/kanalen',
   '/kanalen/a1/ch-1',
   '/nog-te-doen',
+  '/nog-te-doen/voltooid',
   '/leeslijst',
   '/concept-berichten',
   '/uitgaande-post',

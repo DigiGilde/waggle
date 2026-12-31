@@ -19,6 +19,8 @@ export interface SortableSectionProps {
   icon?: unknown; // VNode / component - rendered via slot instead
   count: number;
   open: boolean;
+  /** False where the page is about this section alone, and has its name as title. */
+  hasHeading?: boolean;
   onToggle: () => void;
   /** When true, enable DnD with verticalListSortingStrategy. */
   sortable: boolean;
@@ -45,7 +47,7 @@ export interface SortableSectionProps {
   hintSupportingText?: string;
 }
 
-const props = defineProps<SortableSectionProps>();
+const props = withDefaults(defineProps<SortableSectionProps>(), { hasHeading: true });
 
 const emit = defineEmits<{ hintClose: [reason: string] }>();
 
@@ -217,7 +219,10 @@ async function keepCardInViewAfterMove(id: string, previouslyFocused: HTMLElemen
     :aria-label="label"
     :aria-describedby="visibleOrder.length ? 'card-open-hint' : undefined"
   >
-    <div :class="$style.header">
+    <div
+      v-if="hasHeading"
+      :class="$style.header"
+    >
       <Hint
         :active="!!hintActive"
         :text="hintText ?? ''"

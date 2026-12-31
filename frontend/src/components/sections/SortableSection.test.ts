@@ -51,6 +51,18 @@ describe('SortableSection', () => {
     expect(empty.find('section').attributes('aria-describedby')).toBeUndefined();
   });
 
+  it('has no heading to fold it with where the page is about this section', () => {
+    const wrapper = mount(SortableSection, {
+      props: {
+        sectionId: 's', label: 'Backlog', count: 1, open: true, hasHeading: false,
+        onToggle: vi.fn(), sortable: false, cardIds: ['a'], renderItem: (id: string) => id,
+      },
+    });
+    expect(wrapper.find('button').exists()).toBe(false);
+    expect(wrapper.get('section').attributes('aria-label')).toBe('Backlog');
+    expect(wrapper.findAll('[data-card-id]')).toHaveLength(1);
+  });
+
   it('rendert items als open=true', () => {
     const wrapper = mount(SortableSection, {
       props: {

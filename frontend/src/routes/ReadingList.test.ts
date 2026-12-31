@@ -1,18 +1,17 @@
-import { ref, computed } from 'vue';
+import { ref, computed, reactive } from 'vue';
 import { mount } from '@vue/test-utils';
 import { describe, it, expect, vi } from 'vitest';
 
-// PageShell mounts it; it has its own test and its own hook needs.
-vi.mock('../components/ReleaseNotesBanner.vue', () => ({
-  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+vi.mock('../components/cards/CategoryPanes.vue', () => ({
+  default: {
+    name: 'CategoryPanes',
+    props: ['title', 'icon', 'config', 'category', 'cards', 'completedTotal'],
+    template: '<div><slot name="toolbar" /><slot /></div>',
+  },
 }));
 
-vi.mock('../components/MmStatusBanner.vue', () => ({
-  default: { name: 'MmStatusBanner', template: '<div />' },
-}));
-vi.mock('../components/SendProblemsBanner.vue', () => ({
-  default: { name: 'SendProblemsBanner', template: '<div />' },
-}));
+const route = reactive<{ params: { category?: string } }>({ params: {} });
+vi.mock('vue-router', () => ({ useRoute: () => route }));
 
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: vi.fn(() => ({})),
@@ -44,16 +43,15 @@ vi.mock('../api/cardContent', async () => {
   };
 });
 
+const closeCard = vi.hoisted(() => vi.fn());
 vi.mock('../composables/useSelectedCard', () => ({
   useSelectedCard: vi.fn(() => ({
     selectedId: ref(null),
     selected: computed(() => null),
     open: vi.fn(),
-    close: vi.fn(),
+    close: closeCard,
   })),
 }));
-
-vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
 
 vi.mock('../components/RetentionIntroBanner.vue', () => ({
   default: { name: 'RetentionIntroBanner', template: '<div />' },
@@ -62,7 +60,7 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {
     name: 'CardListView',
-    props: ['cards', 'content', 'config'],
+    props: ['cards', 'content', 'config', 'category'],
     emits: ['openCard'],
     template: '<div />',
   },
@@ -76,15 +74,24 @@ vi.mock('../components/cards/CardDetailsModal.vue', () => ({
 
 vi.mock('../components/cards/cardListConfig', () => ({
   readingListCardListConfig: {},
+  sectionBySlug: (_: unknown, slug?: string) => slug && { slug },
 }));
 
 import ReadingList from './ReadingList.vue';
 
 describe('ReadingList', () => {
-  it('renders the page title as the only h1', () => {
+  it('shows the category in the address, or all of them', async () => {
     const wrapper = mount(ReadingList);
-    const h1 = wrapper.findAll('h1');
-    expect(h1.length).toBe(1);
-    expect(h1[0].text()).toBe('Leeslijst');
+    const panes = wrapper.findComponent({ name: 'CategoryPanes' });
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    expect(panes.props()).toMatchObject({ title: 'Leeslijst', category: undefined, cards: [] });
+    expect(list.props('category')).toBeUndefined();
+    expect(closeCard).not.toHaveBeenCalled();
+
+    route.params = { category: 'gelezen' };
+    await wrapper.vm.$nextTick();
+    expect(panes.props('category')).toEqual({ slug: 'gelezen' });
+    expect(list.props('category')).toEqual({ slug: 'gelezen' });
+    expect(closeCard).toHaveBeenCalledOnce();
   });
 });

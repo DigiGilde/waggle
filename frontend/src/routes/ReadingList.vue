@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { defineAsyncComponent, watch } from 'vue';
+import { computed, defineAsyncComponent, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
-
-import { computed } from 'vue';
 
 import { useReadingList } from '../api/hooks';
 import { useCardsContent } from '../api/cardContent';
@@ -10,15 +9,19 @@ import { prefetchMentionsForCards } from '../api/mentions';
 import { useSelectedCard } from '../composables/useSelectedCard';
 import CardListView from '../components/cards/CardListView.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
-import PageShell from '../components/PageShell.vue';
+import CategoryPanes from '../components/cards/CategoryPanes.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
-import { readingListCardListConfig } from '../components/cards/cardListConfig';
+import { readingListCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
+import { TRACK_ICON } from '../lib/cardIcons';
 
 // See NogTeDoen.vue: modal is async-loaded so CodeMirror stays out of the
 // eagerly-loaded shared chunk.
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );
+
+const route = useRoute();
+const category = computed(() => sectionBySlug(readingListCardListConfig, route.params.category));
 
 const { data, isLoading } = useReadingList();
 
@@ -38,19 +41,21 @@ watch(
 const { selected, open: openCard, close: closeCard } = useSelectedCard(
   () => data.value?.items ?? [],
 );
+// Back leaves the card too, as it does when it leads to another page.
+watch(category, closeCard);
 </script>
 
 <template>
-  <PageShell title="Leeslijst">
+  <CategoryPanes
+    title="Leeslijst"
+    :icon="TRACK_ICON.reading_list"
+    :config="readingListCardListConfig"
+    :category="category"
+    :cards="data?.items"
+  >
     <template #toolbar>
       <SearchButton />
     </template>
-    <nldd-title
-      size="display-3"
-      class="page-column"
-    >
-      <h1 id="page-title">Leeslijst</h1>
-    </nldd-title>
     <RetentionIntroBanner />
     <nldd-activity-indicator
       v-if="isLoading"
@@ -62,6 +67,7 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
       :cards="data?.items ?? []"
       :content="cardContent"
       :config="readingListCardListConfig"
+      :category="category"
       @open-card="openCard"
     />
     <CardDetailsModal
@@ -70,5 +76,5 @@ const { selected, open: openCard, close: closeCard } = useSelectedCard(
       @close="closeCard"
       @step="openCard"
     />
-  </PageShell>
+  </CategoryPanes>
 </template>

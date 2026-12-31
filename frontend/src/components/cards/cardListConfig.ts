@@ -109,6 +109,8 @@ export interface CardRowConfig {
 export interface CardSectionDef {
   kind: 'cards';
   key: string;
+  /** What stands for it in the address. */
+  slug: string;
   label: string;
   icon: string;
   sortable: boolean;
@@ -142,6 +144,11 @@ export interface CardListViewConfig {
   rowConfig: CardRowConfig;
   searchPlaceholder: string;
   searchLabel: string;
+}
+
+/** The section an address names. Without one, or with one that is not there, all of them show. */
+export function sectionBySlug(config: CardListViewConfig, slug: unknown): CardSectionDef | undefined {
+  return config.sections.find((s): s is CardSectionDef => s.kind === 'cards' && s.slug === slug);
 }
 
 // ---------------------------------------------------------------------------
@@ -322,6 +329,7 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'doe-nu',
+      slug: 'doe-nu',
       label: 'Doe nu',
       icon: STAGE_ICON['doe-nu'],
       sortable: true,
@@ -331,6 +339,7 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'nieuw',
+      slug: 'nieuw',
       label: 'Nieuw',
       icon: STAGE_ICON.nieuw,
       sortable: false,
@@ -340,6 +349,7 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'backlog',
+      slug: 'backlog',
       label: 'Backlog',
       icon: STAGE_ICON.backlog,
       sortable: true,
@@ -349,6 +359,7 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'bubble-up',
+      slug: 'bubble-up',
       label: 'Bubble up in de toekomst',
       icon: STAGE_ICON['bubble-up'],
       sortable: false,
@@ -358,6 +369,7 @@ export const nogTeDoenCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'voltooid',
+      slug: 'voltooid',
       label: 'Voltooid',
       icon: STAGE_ICON.voltooid,
       sortable: false,
@@ -396,6 +408,7 @@ export const readingListCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'leeslijst-ongelezen',
+      slug: 'nog-te-lezen',
       label: 'Nog te lezen',
       icon: STAGE_ICON.ongelezen,
       sortable: true,
@@ -406,6 +419,7 @@ export const readingListCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'leeslijst-bubble',
+      slug: 'bubble-up',
       label: 'Bubble up in de toekomst',
       icon: STAGE_ICON['bubble-up'],
       sortable: false,
@@ -415,6 +429,7 @@ export const readingListCardListConfig: CardListViewConfig = {
     {
       kind: 'cards',
       key: 'leeslijst-gelezen',
+      slug: 'gelezen',
       label: 'Gelezen',
       icon: STAGE_ICON.gelezen,
       sortable: false,

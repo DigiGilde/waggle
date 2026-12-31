@@ -27,6 +27,8 @@ const props = defineProps<{
   /** Live message payload for every card on this page (see api/cardContent). */
   content: CardContentLookup;
   config: CardListViewConfig;
+  /** Shows only this section, open and without its heading: the page has its name. */
+  category?: CardSectionDef;
   /** Server-side total for a `countFromTotal` section (e.g. capped Voltooid). */
   completedTotal?: number;
   sectionHintActive?: boolean;
@@ -121,13 +123,21 @@ const partitioned = computed(() => {
 // A section the search itself opened collapses again when it is cleared, so
 // mounting its hidden rows would only add a mount and unmount per search.
 function sectionCardIds(def: CardSectionDef): string[] {
-  const openedBySearch = !!preSearchSnapshot.value && !preSearchSnapshot.value[def.key];
+  const openedBySearch = !props.category && !!preSearchSnapshot.value && !preSearchSnapshot.value[def.key];
   return def.pick(openedBySearch ? partitioned.value : partitionedAll.value).map((c) => c.id);
 }
 
+const sections = computed(() => (props.category ? [props.category] : props.config.sections));
 const cardSectionDefs = computed(() =>
-  props.config.sections.filter((s): s is CardSectionDef => s.kind === 'cards'),
+  sections.value.filter((s): s is CardSectionDef => s.kind === 'cards'),
 );
+function emptyText(def: CardSectionDef): string {
+  if (!query.value) return def.emptyText;
+  return def.emptyTextSearching ?? (props.category ? 'Geen items gevonden voor deze zoekterm.' : def.emptyText);
+}
+function isOpen(def: CardSectionDef): boolean {
+  return def === props.category || open[def.key];
+}
 
 const firstCardSection = computed(() =>
   cardSectionDefs.value.find((d) => d.pick(partitioned.value).length > 0),
@@ -168,8 +178,8 @@ const problemPosts = computed(() =>
 // Search auto-expand (todo only)
 // ---------------------------------------------------------------------------
 
-watch([query, partitioned] as const, ([q]) => {
-  if (!props.config.searchExpand || !q) return;
+watch([query, partitioned, () => props.category] as const, ([q, , category]) => {
+  if (!props.config.searchExpand || !q || category) return;
   for (const def of cardSectionDefs.value) {
     const cards = def.pick(partitioned.value);
     if (cards.length > 0 && !open[def.key]) {
@@ -184,10 +194,7 @@ watch([query, partitioned] as const, ([q]) => {
 
 const isCompletelyEmpty = computed(() => {
   if (!props.config.emptyState) return false;
-  return (
-    cardSectionDefs.value.every((def) => def.pick(partitioned.value).length === 0)
-    && !query.value
-  );
+  return props.cards.length === 0 && !query.value;
 });
 
 // ---------------------------------------------------------------------------
@@ -199,7 +206,7 @@ const patch = usePatchCard();
 
 function getGroups() {
   return cardSectionDefs.value
-    .filter((def) => open[def.key])
+    .filter(isOpen)
     .map((def) => ({ cardIds: def.pick(partitioned.value).map((c) => c.id) }));
 }
 
@@ -208,7 +215,7 @@ const { updateGetGroups } = useCardKeyboardNav({
   getGroups,
 });
 
-watch([partitioned, open] as const, () => {
+watch([partitioned, open, cardSectionDefs] as const, () => {
   updateGetGroups(getGroups);
 });
 
@@ -250,8 +257,8 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
     <SearchRow
       :value="query"
       :on-change="(v: string) => { input = v; }"
-      :placeholder="config.searchPlaceholder"
-      :label="config.searchLabel"
+      :placeholder="category ? `Zoek in &quot;${category.label}&quot;...` : config.searchPlaceholder"
+      :label="category ? `Zoeken in &quot;${category.label}&quot;` : config.searchLabel"
     />
 
     <div
@@ -271,7 +278,7 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
 
           <!-- Always-first: problems section -->
           <template
-            v-for="sectionDef in config.sections"
+            v-for="sectionDef in sections"
             :key="sectionDef.kind === 'cards' ? sectionDef.key : sectionDef.kind"
           >
             <template v-if="sectionDef.kind === 'problems'">
@@ -290,14 +297,15 @@ function renderCard(sectionCards: Card[], hideStateTag = false) {
                   :section-id="sectionDef.key"
                   :label="sectionDef.label"
                   :count="sectionCount(sectionDef)"
-                  :open="open[sectionDef.key]"
+                  :open="isOpen(sectionDef)"
+                  :has-heading="sectionDef !== category"
                   :on-toggle="() => collapseState.toggle(sectionDef.key)"
                   :sortable="sectionDef.sortable"
                   :card-ids="sectionCardIds(sectionDef)"
                   :hidden-ids="hiddenIds"
                   :render-item="renderCard(sectionDef.pick(partitionedAll), sectionDef.labelNamesState)"
                   :on-reorder="sectionDef.sortable ? (e) => handleReorder(sectionDef.pick(partitioned), e) : undefined"
-                  :empty-text="(query && sectionDef.emptyTextSearching) ? sectionDef.emptyTextSearching : sectionDef.emptyText"
+                  :empty-text="emptyText(sectionDef)"
                   :hint-active="!!sectionHintActive && sectionDef.key === hintSectionKey"
                   hint-text="Secties"
                   :hint-supporting-text="`Hier groepeer je berichten, zodat je focus kan houden op het werk.\nSleep berichten omhoog als je ze meer urgentie wilt geven.\nSecties kun je in en uitklappen.`"
