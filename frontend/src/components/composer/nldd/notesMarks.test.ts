@@ -20,7 +20,7 @@ import {
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }));
 afterEach(() => vi.useRealTimers());
 
-/** Same language config as nldd-text-editor uses, so the tree matches. */
+/** Same language config as nldd-rich-text-editor uses, so the tree matches. */
 function stateFor(doc: string, anchor = doc.length, head = anchor, readOnly = false) {
   return EditorState.create({
     doc,

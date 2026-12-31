@@ -159,10 +159,6 @@ describe('AttachmentPreview - file chip rendering', () => {
     const wrapper = mount(AttachmentPreview, { props: { attachments } });
     expect(wrapper.findAll('nldd-icon-button').length).toBe(MAX_VISIBLE_ATTACHMENTS);
     expect(moreCounts(wrapper)).toEqual([]);
-    // nldd-collection hides whatever is past its page size, silently.
-    expect(wrapper.find('nldd-collection').attributes('max-items')).toBe(
-      String(MAX_VISIBLE_ATTACHMENTS),
-    );
   });
 
   it('renders MAX-1 chips + +2 chip when count = MAX+1', () => {

@@ -1,5 +1,5 @@
-/** The composer's @-mention, ~channel and :shortcode lists for nldd-text-editor's typeahead. */
-import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/text-editor';
+/** The composer's @-mention, ~channel and :shortcode lists for nldd-rich-text-editor's typeahead. */
+import type { Typeahead, TypeaheadCandidate } from '@nldd/design-system/rich-text-editor';
 
 import { getAllEmojiEntries, searchEmojiWithCustom, type EmojiEntry } from '../../../lib/emojiLookup';
 import { mmAvatarUrl } from '../../../lib/mmLinks';
