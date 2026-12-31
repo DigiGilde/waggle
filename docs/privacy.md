@@ -70,6 +70,8 @@ space is small enough to try every address. Treat it as personal data.
 In the browser, `localStorage` holds a local copy of a card reply's draft and
 the recent mention, channel and emoji lists. Logout and session expiry clear
 them (`security.md`, "Mattermost data that passes through the backend").
+`sessionStorage` keeps the link to one draft while someone who opened it signed
+out signs in, and drops it at the first page after that.
 
 ## What Waggle does not store
 
