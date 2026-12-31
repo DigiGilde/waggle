@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import CardListView from './CardListView.vue';
-import { nogTeDoenCardListConfig } from './cardListConfig';
+import { nogTeDoenCardListConfig, readingListCardListConfig, sectionBySlug } from './cardListConfig';
 import type { CardContentLookup } from '../../api/cardContent';
 import type { Card } from '../../types/api';
 import { resetSectionCollapseState } from '../../stores/sectionCollapseState';
@@ -27,7 +27,7 @@ vi.mock('../../composables/useSectionReorder', () => ({
 vi.mock('../sections/SortableSection.vue', () => ({
   default: {
     name: 'SortableSection',
-    props: ['sectionId', 'cardIds', 'hiddenIds', 'renderItem', 'open', 'hintActive'],
+    props: ['sectionId', 'cardIds', 'hiddenIds', 'renderItem', 'open', 'hasHeading', 'emptyText', 'hintActive'],
     setup(p: { cardIds: string[]; renderItem: (id: string, pos: number, size: number) => unknown; open: boolean }) {
       return () =>
         h(
@@ -292,5 +292,85 @@ describe('CardListView search', () => {
     await search(wrapper, 'zoekwoord');
     expect(section().props('open')).toBe(true);
     expect(section().props('cardIds')).toEqual(['hit']);
+  });
+});
+
+describe('CardListView with one category', () => {
+  const category = sectionBySlug(nogTeDoenCardListConfig, 'voltooid')!;
+  const cards = [makeCard(), makeCard({ id: 'c2', completed_at: '2026-01-02T00:00:00Z' })];
+
+  beforeEach(() => {
+    localStorage.clear();
+    resetSectionCollapseState();
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function mountView(props: Record<string, unknown> = {}) {
+    return mount(CardListView, {
+      props: { cards, config: nogTeDoenCardListConfig, content: lookup, category, ...props },
+    });
+  }
+  type View = ReturnType<typeof mountView>;
+  const sections = (view: View) => view.findAllComponents({ name: 'SortableSection' }).map((s) => s.props());
+  async function search(view: View, term: string) {
+    view.getComponent({ name: 'SearchRow' }).props('onChange')(term);
+    await vi.advanceTimersByTimeAsync(200);
+  }
+
+  it('shows just that one, open and without a heading, also when it is folded among the others', () => {
+    const view = mountView();
+    expect(sections(view)).toMatchObject([
+      { sectionId: 'voltooid', cardIds: ['c2'], open: true, hasHeading: false, emptyText: 'Nog niks voltooid.' },
+    ]);
+    expect(view.findAllComponents({ name: 'CardRow' })).toHaveLength(1);
+    expect(view.findComponent({ name: 'ProblemsSection' }).exists()).toBe(false);
+  });
+
+  it('shows all of them again without one, folded as they were', async () => {
+    const view = mountView();
+    await view.setProps({ category: undefined });
+    expect(sections(view).map((s) => [s.sectionId, s.open, s.hasHeading])).toContainEqual(['voltooid', false, true]);
+    expect(view.findComponent({ name: 'ProblemsSection' }).exists()).toBe(true);
+  });
+
+  it('searches in that one, and says so', async () => {
+    const view = mountView();
+    const field = view.getComponent({ name: 'SearchRow' });
+    expect(field.props()).toMatchObject({ placeholder: 'Zoek in "Voltooid"...', label: 'Zoeken in "Voltooid"' });
+    await search(view, 'komt nergens voor');
+    expect(sections(view)).toMatchObject([
+      { cardIds: ['c2'], hiddenIds: new Set(['c1', 'c2']), emptyText: 'Geen items gevonden voor deze zoekterm.' },
+    ]);
+  });
+
+  const isOpenIn = (view: View) => sections(view).find((s) => s.sectionId === 'voltooid')!.open;
+
+  it('goes on with the search among all of them, and folds them again after it', async () => {
+    const view = mountView();
+    await search(view, 'algemeen');
+    await view.setProps({ category: undefined });
+    expect(isOpenIn(view)).toBe(true);
+    await search(view, '');
+    expect(isOpenIn(view)).toBe(false);
+  });
+
+  it('stays folded among the others when the page is left during a search in it', async () => {
+    const view = mountView();
+    await search(view, 'algemeen');
+    view.unmount();
+    expect(isOpenIn(mountView({ category: undefined }))).toBe(false);
+  });
+
+  it('says that the whole list is empty, not just this part of it', () => {
+    const view = mountView({
+      cards: [],
+      config: readingListCardListConfig,
+      category: sectionBySlug(readingListCardListConfig, 'gelezen'),
+    });
+    expect(sections(view)).toEqual([]);
+    expect(view.get('nldd-inline-dialog').attributes('text')).toBe('Nog niks in je leeslijst');
   });
 });

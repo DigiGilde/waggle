@@ -19,11 +19,8 @@ import { groupChannels } from '../lib/channelGroups';
 import { channelPanes } from '../lib/channelPanes';
 import { teamRoute } from '../lib/channelRows';
 import { hidePanel, isPanelHidden, type PanelId } from '../stores/hiddenPanels';
-import { menuBesidePage, menuHidden } from '../stores/menuPanel';
+import { menuBesidePage, widthBesideMenu } from '../stores/menuPanel';
 import { useSearchOverlay } from '../stores/searchOverlay';
-
-/** With the line beside it. */
-const MENU_PX = 249;
 
 const route = useRoute();
 const router = useRouter();
@@ -63,10 +60,7 @@ const channelLimit = computed({
 });
 
 const splitView = useTemplateRef<HTMLElement>('splitView');
-const width = useWidth(
-  splitView,
-  document.documentElement.clientWidth - (menuBesidePage.value && !menuHidden.value ? MENU_PX : 0),
-);
+const width = useWidth(splitView, widthBesideMenu());
 function panesWith(isHidden: (panel: PanelId) => boolean) {
   return channelPanes({
     width: width.value,

@@ -1,26 +1,20 @@
-import { ref, computed } from 'vue';
-import { mount } from '@vue/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { ref, computed, reactive } from 'vue';
+import { enableAutoUnmount, mount } from '@vue/test-utils';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
-// PageShell mounts it; it has its own test and its own hook needs.
-vi.mock('../components/ReleaseNotesBanner.vue', () => ({
-  default: { name: 'ReleaseNotesBanner', template: '<div />' },
+vi.mock('../components/cards/CategoryPanes.vue', () => ({
+  default: {
+    name: 'CategoryPanes',
+    props: ['title', 'icon', 'config', 'category', 'cards', 'completedTotal'],
+    template: '<div><slot name="toolbar" /><slot /></div>',
+  },
 }));
 
-vi.mock('../components/MmStatusBanner.vue', () => ({
-  default: { name: 'MmStatusBanner', template: '<div />' },
-}));
-vi.mock('../components/SendProblemsBanner.vue', () => ({
-  default: { name: 'SendProblemsBanner', template: '<div />' },
-}));
+const route = reactive<{ params: { category?: string } }>({ params: {} });
+vi.mock('vue-router', () => ({ useRoute: () => route }));
 
 vi.mock('@tanstack/vue-query', () => ({
   useQueryClient: vi.fn(() => ({})),
-}));
-
-vi.mock('vue-router', () => ({
-  useRoute: vi.fn(() => ({ query: {} })),
-  useRouter: vi.fn(() => ({ replace: vi.fn() })),
 }));
 
 vi.mock('../api/hooks', () => ({
@@ -65,12 +59,10 @@ vi.mock('../components/RetentionIntroBanner.vue', () => ({
   default: { name: 'RetentionIntroBanner', template: '<div />' },
 }));
 
-vi.mock('../composables/useStepUp', () => ({ useStepUp: () => vi.fn() }));
-
 vi.mock('../components/cards/CardListView.vue', () => ({
   default: {
     name: 'CardListView',
-    props: ['cards', 'contextCards', 'content', 'config', 'sectionHintActive', 'actionsHintActive', 'rowHintActive'],
+    props: ['cards', 'contextCards', 'content', 'config', 'category', 'sectionHintActive', 'actionsHintActive', 'rowHintActive'],
     emits: ['openCard', 'sectionHintClose', 'actionsHintClose', 'rowHintClose'],
     template: '<div />',
   },
@@ -89,6 +81,7 @@ vi.mock('../components/cards/CardDetailsModal.vue', () => ({
 
 vi.mock('../components/cards/cardListConfig', () => ({
   nogTeDoenCardListConfig: {},
+  sectionBySlug: (_: unknown, slug?: string) => slug && { slug },
 }));
 
 import * as hooks from '../api/hooks';
@@ -123,16 +116,21 @@ function makeCard(overrides: Partial<Card> = {}): Card {
   };
 }
 
+enableAutoUnmount(afterEach);
+
 describe('NogTeDoen tour state-machine', () => {
   const dismiss = vi.fn();
   const openCard = vi.fn();
+  const closeCard = vi.fn(() => { selectedCard.value = null; });
   let selectedCard: ReturnType<typeof ref<Card | null>>;
   let accountsPending: ReturnType<typeof ref<boolean>>;
   let mePending: ReturnType<typeof ref<boolean>>;
 
   beforeEach(() => {
+    route.params = {};
     dismiss.mockClear();
     openCard.mockClear();
+    closeCard.mockClear();
     selectedCard = ref<Card | null>(null);
     accountsPending = ref(false);
     mePending = ref(false);
@@ -169,7 +167,7 @@ describe('NogTeDoen tour state-machine', () => {
       selectedId: ref(null),
       selected: selectedCard,
       open: openCard,
-      close: vi.fn(),
+      close: closeCard,
     } as unknown as ReturnType<typeof selectedCardComposable.useSelectedCard>);
   });
 
@@ -249,10 +247,39 @@ describe('NogTeDoen tour state-machine', () => {
     expect(list.props('cards')).toHaveLength(2);
   });
 
-  it('renders the page title as the only h1', () => {
+  it('waits while the page shows one category, and goes on after that', async () => {
     const wrapper = mount(NogTeDoen);
-    const h1 = wrapper.findAll('h1');
-    expect(h1.length).toBe(1);
-    expect(h1[0].text()).toBe('Nog te doen');
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    route.params = { category: 'backlog' };
+    await wrapper.vm.$nextTick();
+    expect(list.props()).toMatchObject({ category: { slug: 'backlog' }, sectionHintActive: false });
+    expect(list.props('cards')).toHaveLength(1);
+    expect(wrapper.findComponent({ name: 'SkipTourButton' }).exists()).toBe(false);
+
+    route.params = { category: '' };
+    await wrapper.vm.$nextTick();
+    expect(list.props('sectionHintActive')).toBe(true);
+  });
+
+  it('closes the card on the way to another category, and goes on before that card', async () => {
+    const wrapper = mount(NogTeDoen);
+    const list = wrapper.findComponent({ name: 'CardListView' });
+    selectedCard.value = makeCard({ id: 'mine' });
+    await wrapper.vm.$nextTick();
+    expect(closeCard).not.toHaveBeenCalled();
+
+    route.params = { category: 'backlog' };
+    await wrapper.vm.$nextTick();
+    expect(closeCard).toHaveBeenCalledOnce();
+    route.params = {};
+    await wrapper.vm.$nextTick();
+    expect(list.props('rowHintActive')).toBe(true);
+  });
+
+  it('gives the panel what it counts', () => {
+    const panes = mount(NogTeDoen).findComponent({ name: 'CategoryPanes' });
+    expect(panes.props()).toMatchObject({ title: 'Nog te doen', category: undefined, completedTotal: 0 });
+    // Without the card of the tour, which no category shows.
+    expect(panes.props('cards')).toHaveLength(1);
   });
 });

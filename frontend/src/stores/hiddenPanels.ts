@@ -7,6 +7,7 @@ export const PANEL_NAME = {
   menu: 'Menu',
   teams: 'Teams',
   channels: 'Kanalen',
+  categories: 'Categorieën',
 } as const;
 
 export type PanelId = keyof typeof PANEL_NAME;

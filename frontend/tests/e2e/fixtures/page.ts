@@ -2,13 +2,13 @@ import type { JSHandle, Locator, Page } from '@playwright/test';
 
 /** The menu: a panel beside the page, or a page of its own on a narrow screen. */
 export function menu(page: Page): Locator {
-  // The teams on Kanalen are a primary sidebar too, further on.
+  // A page can have a primary sidebar too, further on.
   return page.locator('nldd-page[slot="primary-sidebar"]').first();
 }
 
 /** The panel of a page between the menu and the page itself, by its button. */
-export function panel(page: Page, name: 'Teams' | 'Kanalen'): Locator {
-  const place = name === 'Teams' ? 'primary-sidebar' : 'secondary-sidebar';
+export function panel(page: Page, name: 'Teams' | 'Kanalen' | 'Categorieën'): Locator {
+  const place = name === 'Kanalen' ? 'secondary-sidebar' : 'primary-sidebar';
   return page.locator(`nldd-navigation-split-view[slot="main"] > nldd-page[slot="${place}"]`);
 }
 
