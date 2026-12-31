@@ -546,8 +546,8 @@ check "render orders a kind by when each fragment was merged" \
   pass test "$(cd "$tmp" && bash "$CR" v1 | command grep '^- ')" = $'- Merged first.\n- Merged second.\n- Not committed.'
 rm -rf "$tmp"
 
-# A checkout with a bare origin, as a maintainer's has: release-prepare and
-# release-tag both compare beta with origin/beta.
+# A checkout with a bare origin, as a maintainer's has: release-prepare compares
+# beta with origin/beta.
 make_checkout() {
   local base="$1"
   git init -q --bare "$base/origin.git"
@@ -572,7 +572,6 @@ make_checkout() {
 }
 
 RP="$ROOT/scripts/release/release-prepare.sh"
-RT="$ROOT/scripts/release/release-tag.sh"
 
 # A fake gh stands in for GitHub: it logs its arguments, one per line, and
 # fails when GH_FAILS is set.
@@ -699,23 +698,18 @@ check "prepare output is what changelog-section reads" \
   pass env "CHANGELOG_FILE=$w/CHANGELOG.md" bash "$C" v2000.2.2
 check "the prepared changelog passes changelog-check" \
   pass bash -c "cd '$w' && bash '$ROOT/scripts/release/changelog-check.sh'"
-check "tag refuses a branch other than beta" fail bash -c "cd '$w' && bash '$RT'"
 
 # The release PR is merged: beta carries the release commit.
 (cd "$w" && git switch -q beta && git merge -q --ff-only release/v2000.2.2 && git push -q origin beta)
-(cd "$w" && git reset -q --hard HEAD~1)
-check "tag refuses while beta is behind origin" fail bash -c "cd '$w' && bash '$RT'"
-(cd "$w" && git reset -q --hard origin/beta)
 release_commit="$(git -C "$w" rev-parse HEAD)"
 # The tag was not set in time, and an ordinary PR merged meanwhile.
 printf 'Merged after the release PR.\n' > "$w/changelog.d/late.fixed.md"
 (cd "$w" && git add -A && git commit -q -m late && git push -q origin beta)
-check "tag succeeds after a later merge" pass bash -c "cd '$w' && bash '$RT'"
-check "tag pushes v2000.2.2 to origin" \
-  pass git -C "$base/origin.git" rev-parse -q --verify refs/tags/v2000.2.2
-check "tag puts v2000.2.2 on the release commit, not on the later merge" \
-  pass test "$(git -C "$base/origin.git" rev-list -n1 v2000.2.2)" = "$release_commit"
-check "tag refuses a release that is already tagged" fail bash -c "cd '$w' && bash '$RT'"
+check "decide puts a prepared release on its own commit, not on the later merge" \
+  pass test "$(cd "$w" && bash "$D")" = "tag v2000.2.2 $release_commit"
+(cd "$w" && git tag v2000.2.2)
+check "decide has nothing left to tag after that" \
+  pass test "$(cd "$w" && bash "$D")" = "none -"
 rm -rf "$base"
 
 # A PR without a fragment lands while the release PR is open: the release stops,
@@ -731,7 +725,7 @@ squash_release() {
 }
 (cd "$w" && git switch -q beta && git commit -q --allow-empty -m "Slipped in (#7)" && git push -q origin beta)
 squash_release 8
-check "tag refuses a release that something slipped into" fail bash -c "cd '$w' && bash '$RT'"
+check "decide refuses a prepared release that something slipped into" fail bash -c "cd '$w' && bash '$D'"
 check "prepare refuses another tag for the stopped release" \
   fail bash -c "cd '$w' && RELEASE_DATE=2000.2.3 bash '$RP' v2000.2.3"
 check "prepare offers the stopped release again" pass bash -c "cd '$w' && RELEASE_DATE=2000.2.3 bash '$RP'"
@@ -741,9 +735,8 @@ check "prepare names in the PR what slipped in" pass command grep -qxF -- '- Sli
 squash_release 9
 check "prepare refuses while the release only needs its tag" \
   fail bash -c "cd '$w' && RELEASE_DATE=2000.2.3 bash '$RP'"
-check "tag accepts the release that was prepared again" pass bash -c "cd '$w' && bash '$RT'"
-check "tag puts it on the second release PR" \
-  pass test "$(git -C "$base/origin.git" rev-list -n1 v2000.2.2)" = "$(git -C "$w" rev-parse HEAD)"
+check "decide puts the release that was prepared again on its second PR" \
+  pass test "$(cd "$w" && bash "$D")" = "tag v2000.2.2 $(git -C "$w" rev-parse HEAD)"
 rm -rf "$base" "$fake"
 
 # changelog-check.sh

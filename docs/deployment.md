@@ -80,7 +80,7 @@ releases them:
    just release-prepare          # today's tag, or: just release-prepare v2026.10.23
    ```
 
-   Both `release-prepare` and `release-tag` go through `origin`, and refuse
+   `release-prepare` goes through `origin`, and refuses
    unless it points at the repository `CHANGELOG.md` links to
    (`release-remote.sh`). In a checkout where that remote has another name, set
    `RELEASE_REMOTE=<name>`.
@@ -119,8 +119,8 @@ releases them:
    newest commit that still has that section on top, carries no fragments and
    landed directly on the commit in `.release-base` (`release-base.sh`).
    That is the merged release PR, edits made in it included, whether it landed
-   as a squash or with a merge commit. The workflow tags that commit, pushes
-   the tag and starts `release-and-deploy` on it. Otherwise the route is `none`.
+   as a squash or with a merge commit. The workflow tags that commit and pushes
+   the tag, which starts `release-and-deploy`. Otherwise the route is `none`.
 
    Because it looks for the release commit rather than at the pushed one, a
    tagging that failed is repaired by the next push, and a PR merged in
@@ -147,10 +147,9 @@ to `productie` follows once all three pass, checking again that no newer tag
 landed in the meantime. The release is final from the
 tag on: `changelog-frozen.sh` fails CI on any later edit to a tagged section.
 
-**By hand, as a fallback**: when the `release-tag` workflow could not push
-the tag, `just release-tag` on `beta` matching
-`origin/beta` does the same with your own push: the same decision, the same
-release commit, an annotated tag (signed when `tag.gpgSign` is set). When the tag is there but
+**When tagging failed**: fix the cause and run `just release-tag`, which starts
+the `release-tag` workflow again on `beta`. Pushing the tag yourself does not
+work: only the release App may create one. When the tag is there but
 `release-and-deploy` did not start, start it with
 `gh workflow run release-and-deploy.yaml --ref <tag>`.
 
@@ -168,14 +167,50 @@ the release: a migration that is not rolling-safe, a check query to run
 against production first. Do the work it describes before merging the release
 PR.
 
-#### What it needs
+#### Who may create a release tag
 
-- No secret. `release-tag` pushes the tag with the workflow's own token
-  (`contents: write`). A tag pushed that way starts no workflow, so it then
-  starts `release-and-deploy` through `workflow_dispatch` (`actions: write`),
-  which is exempt from that rule.
-- A ruleset that restricts who may create `v*` tags has to let GitHub Actions
-  through.
+Only a GitHub App of our own, `digigilde-waggle-release`. A person with write
+access cannot create a `v*` tag, and nobody can move or delete one. The App's
+key is in the environment `release`, which admits only `beta`, so using it
+takes a merged PR with green checks. An App and not `GITHUB_TOKEN`: a ruleset
+can name an App as its exception, and a tag it pushes starts
+`release-and-deploy`. Toon releases the same way.
+
+Set up once, by an owner of the organisation:
+
+1. [Create the App](https://github.com/organizations/DigiGilde/settings/apps/new):
+   name `digigilde-waggle-release`, homepage the repository, *Webhook* off,
+   *Repository permissions*: *Contents: Read and write* and nothing else, *Only
+   on this account*. Note its App ID and Client ID, and generate a private key.
+2. Install it on the organisation, with *Only select repositories*: `waggle`.
+3. Create the environment `release`, for `beta` only, with the key in it:
+
+   ```sh
+   R=DigiGilde/waggle
+   gh api -X PUT repos/$R/environments/release \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/$R/environments/release/deployment-branch-policies -f name=beta -f type=branch
+   gh variable set RELEASE_APP_CLIENT_ID --env release --repo $R --body '<client id>'
+   gh secret set RELEASE_APP_PRIVATE_KEY --env release --repo $R < <the downloaded .pem>
+   ```
+
+   Then move the `.pem` to the Trash.
+4. Reserve the tags for the App, in a ruleset of its own. The existing "release
+   tags fixed" (no moving, no deleting) keeps an empty bypass list, so it binds
+   the App too:
+
+   ```sh
+   gh api -X POST repos/$R/rulesets --input - <<'JSON'
+   {"name": "release tags", "target": "tag", "enforcement": "active",
+    "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
+    "bypass_actors": [{"actor_id": <app id>, "actor_type": "Integration", "bypass_mode": "always"}],
+    "rules": [{"type": "creation"}]}
+   JSON
+   ```
+
+If the App is ever unusable while a release has to go out, an administrator can
+disable the ruleset "release tags" for a moment.
 
 ### Multiple builds in one day
 

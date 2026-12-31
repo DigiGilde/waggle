@@ -10,7 +10,7 @@
 # - changelog.d/.release-base records the beta commit this was prepared from, so
 #   that a PR merged before the release PR stops the release (release-base.sh).
 # It pushes the branch and opens the release PR with gh. Its merge is the
-# release: release-tag.yaml tags it (release-tag.sh does the same by hand).
+# release: release-tag.yaml tags it.
 #
 # When such a PR stopped a merged release and left no fragments, this prepares
 # the same tag again from the current beta and lists what was merged in the PR.

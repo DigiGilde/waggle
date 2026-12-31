@@ -447,8 +447,8 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
 - **An ordinary merge is not a release.** It goes to staging only. Robbert
   releases with `just release-prepare`, which opens a "Release <tag>" PR built
   from the fragments; merging that PR is the release (the `release-tag`
-  workflow tags it and production follows). `just release-tag` is the same
-  step by hand, for when the workflow fails. Do not run either, or merge a
+  workflow tags it and production follows). `just release-tag`
+  starts that workflow again, for when it fails. Do not run either, or merge a
   release PR, unless asked. See
   `docs/deployment.md#releasing`.
 - **A change that makes the release undeployable gets a `rollout` fragment**:
@@ -480,7 +480,7 @@ in `backend/alembic/versions/`; `sync_runner._ensure_schema()` applies
   (`test-scan-release-images.sh`), and stdlib Python gets a `test_<name>.py` that `unittest discover` picks up. A
   script that runs only from a cron job breaks silently otherwise.
 - A release is a PR from `release-prepare.sh`; the `release-tag` workflow (with
-  `release-decide.sh`) tags it on merge, `release-tag.sh` by hand. The steps
+  `release-decide.sh`) tags it on merge, as the only actor allowed to. The steps
   and their guards are in `docs/deployment.md`.
 
 ## Decision records
