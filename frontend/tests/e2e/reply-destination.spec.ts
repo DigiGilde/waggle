@@ -140,7 +140,7 @@ test('the destination can be reached and picked with the keyboard alone', async 
   await expect(channelOption).toBeChecked();
   await expect(channelOption).toBeFocused();
 
-  // The focus trap wraps around the checked radio, not the first one.
+  // Tab goes round inside the panel, past the checked radio and the list.
   await page.keyboard.press('Shift+Tab');
   await expect(panel.locator('nldd-list').getByRole('button').first()).toBeFocused();
   await page.keyboard.press('End');
@@ -150,6 +150,7 @@ test('the destination can be reached and picked with the keyboard alone', async 
 
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
+  await expect(editor.locator('.cm-content')).toBeFocused();
 
   const channelPrimary = dialog.getByRole('button', { name: 'Verzend in kanaal' });
   await expect(channelPrimary).toBeVisible();
@@ -262,6 +263,56 @@ test('a typed date the field rejects shows why, and cannot be planned', async ({
   await expect(plan).toBeEnabled();
 });
 
+test('Tab stays in the panel, and a typed date survives closing it but starts over for the next reply', async ({
+  page,
+}) => {
+  await login(page);
+  await page.route('**/api/cards/*/reply', (route) =>
+    route.fulfill({ json: { post_id: 'e2e-post-reply-kept', created_at: Date.now() } }));
+  const dialog = await seedCardAndOpenComposer(page, 'kept-date');
+  const content = dialog.locator('waggle-text-editor[accessible-label="Antwoord"] .cm-content');
+  await content.click();
+  await page.keyboard.type('later');
+  const chevron = dialog.getByRole('button', { name: 'Bestemming en planning' });
+  const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
+  const dateInput = panel.locator('nldd-date-field').locator('input').first();
+  const openFields = async () => {
+    await chevron.click();
+    await panel.getByRole('button', { name: 'Zelf kiezen…' }).click();
+    await expect(dateInput).toBeVisible();
+  };
+
+  await openFields();
+  await dateInput.fill('31-12-2099');
+  await dateInput.press('Tab');
+  const plan = panel.getByRole('button', { name: /^Klaarzetten/ });
+  await plan.focus();
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('radio', { name: 'In de thread' })).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(plan).toBeFocused();
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  await expect(chevron).toBeFocused();
+
+  await openFields();
+  await expect(dateInput).toHaveValue('31-12-2099');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+
+  await dialog.getByRole('button', { name: 'Verzend', exact: true }).click();
+  await dialog
+    .getByRole('button', { name: 'Zojuist verzonden, start een nieuw antwoord' })
+    .click();
+  await content.click();
+  await page.keyboard.type('nog iets');
+  await openFields();
+  await expect(dateInput).not.toHaveValue('31-12-2099');
+});
+
 test('a time already past today shows why, also when today is picked second', async ({ page }) => {
   const today = await pinClockToWednesday(page, 12);
   await login(page);
@@ -303,8 +354,6 @@ test('a time already past today shows why, also when today is picked second', as
 test('a panel too tall for the window keeps its scroll, so "Zelf kiezen…" stays reachable', async ({
   page,
 }) => {
-  // The panel may cover its trigger, so only a window shorter than the panel
-  // itself caps it and makes it scroll.
   await page.setViewportSize({ width: 1280, height: 400 });
   await pinClockToWednesday(page, 7);
   await login(page);
@@ -315,11 +364,11 @@ test('a panel too tall for the window keeps its scroll, so "Zelf kiezen…" stay
   const panel = page.getByRole('dialog', { name: 'Bestemming en planning' });
   await expect(panel.getByRole('button', { name: 'Vandaag 08:00' })).toBeVisible();
 
-  const scroll = await panel.evaluate(async (el: HTMLElement) => {
+  const scroll = await panel.evaluate(async (host: HTMLElement) => {
+    const el = host.shadowRoot!.querySelector('.popover__scroller')!;
     el.scrollTop = el.scrollHeight;
     const set = el.scrollTop;
-    // The scroll event, and with it the listener that used to reset this, fires
-    // on the next frame.
+    // A listener that reset this would run on the next frame.
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return { set, after: el.scrollTop };
   });

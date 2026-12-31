@@ -39,12 +39,13 @@ export function overlayHostElement(): HTMLElement {
  * Whether any modal owns the keyboard, for the single-key shortcut guards.
  *
  * The DOM query stays as a fallback: it still catches the surfaces this store
- * knows nothing about - any hand-rolled `aria-modal` overlay. It cannot see
+ * knows nothing about - any hand-rolled `aria-modal` overlay, or a
+ * popover marked `data-overlay`. It cannot see
  * into a shadow root, which is exactly why the stack exists.
  */
 export function isOverlayOpen(): boolean {
   return stack.value.length > 0
-    || document.querySelector('[aria-modal="true"], dialog[open]') !== null;
+    || document.querySelector('[aria-modal="true"], [data-overlay], dialog[open]') !== null;
 }
 
 /**
@@ -56,5 +57,5 @@ export function isOverlayOpen(): boolean {
  */
 export function isNestedOverlayOpen(): boolean {
   return stack.value.length > 1
-    || document.querySelector('[aria-modal="true"]') !== null;
+    || document.querySelector('[aria-modal="true"], [data-overlay]') !== null;
 }

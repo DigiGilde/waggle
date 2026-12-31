@@ -1,9 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { defineComponent } from 'vue';
 
 import TimePresetPicker from './TimePresetPicker.vue';
 import type { TimePreset } from '../../lib/scheduledTime';
-import { isOverlayOpen } from '../../stores/overlayHost';
+import { isNestedOverlayOpen, isOverlayOpen } from '../../stores/overlayHost';
 
 const presets: TimePreset[] = [
   { key: 'a', label: 'Preset A', iso: '2026-05-01T09:00:00.000Z' },
@@ -62,105 +63,6 @@ describe('TimePresetPicker', () => {
     wrapper.unmount();
   });
 
-  it('moves into the preset list with an Arrow key, and leaves the keys inside it to nldd-list', async () => {
-    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
-    const root = document.querySelector('[role="dialog"]') as HTMLElement;
-    const items = Array.from(
-      document.querySelectorAll('[role="dialog"] [data-menu-item]'),
-    ) as HTMLElement[];
-    // Preset A, Preset B, "Zelf kiezen…".
-    expect(items.length).toBe(3);
-
-    const press = (key: string) =>
-      new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-
-    root.dispatchEvent(press('ArrowDown'));
-    expect(document.activeElement).toBe(items[0]);
-    root.focus();
-    root.dispatchEvent(press('ArrowUp'));
-    expect(document.activeElement).toBe(items[2]);
-
-    // The list cancels a key it handled.
-    const handled = press('ArrowDown');
-    handled.preventDefault();
-    root.dispatchEvent(handled);
-    expect(document.activeElement).toBe(items[2]);
-
-    wrapper.unmount();
-  });
-
-  it('leaves Arrow keys to a form control in the before slot', async () => {
-    // The destination radios live in #before and share one name, so Tab only
-    // ever reaches the checked one - arrows are the sole native way to pick the
-    // other. Roving over the presets would cancel them and steal the focus,
-    // leaving the choice unreachable by keyboard (WCAG 2.1.1).
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets },
-      slots: {
-        before:
-          '<nldd-radio-button-field value="thread" checked tabindex="0" data-test-radio></nldd-radio-button-field>' +
-          '<nldd-radio-button-field value="channel" tabindex="-1"></nldd-radio-button-field>',
-      },
-      attachTo: document.body,
-    });
-    const root = document.querySelector('[role="dialog"]') as HTMLElement;
-    const radio = document.querySelector('[data-test-radio]') as HTMLElement;
-    radio.focus();
-
-    const ev = new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true });
-    radio.dispatchEvent(ev);
-
-    expect(ev.defaultPrevented).toBe(false);
-    expect(document.activeElement).toBe(radio);
-
-    // An arrow from outside a control still enters the preset list.
-    const items = Array.from(
-      document.querySelectorAll('[role="dialog"] [data-menu-item]'),
-    ) as HTMLElement[];
-    root.focus();
-    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
-    expect(document.activeElement).toBe(items[0]);
-
-    wrapper.unmount();
-  });
-
-  it('closes on Escape when in presets view (handled on the popover root)', async () => {
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets },
-      attachTo: document.body,
-    });
-    // Escape is now caught on the popover root, not on document: dispatch it there.
-    const root = document.querySelector('[role="dialog"]')!;
-    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(wrapper.emitted('close')).toBeTruthy();
-
-    wrapper.unmount();
-  });
-
-  it('is a dialog (not a menu) and returns focus to the trigger on close', async () => {
-    const trigger = document.createElement('button');
-    document.body.appendChild(trigger);
-    trigger.focus();
-    expect(document.activeElement).toBe(trigger);
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, triggerRef: trigger },
-      attachTo: document.body,
-    });
-    // Focus entered the dialog on open (the trap focuses the root).
-    const root = document.querySelector('[role="dialog"]') as HTMLElement;
-    expect(root).toBeTruthy();
-    expect(root.getAttribute('aria-label')).toBe('Plannen');
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-    expect(document.activeElement).toBe(root);
-
-    wrapper.unmount();
-    // Focus is restored to the trigger the popover was opened from.
-    expect(document.activeElement).toBe(trigger);
-    document.body.removeChild(trigger);
-  });
-
   it('keeps focus inside the dialog when stepping back from the custom view', async () => {
     const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
     const root = document.querySelector('[role="dialog"]') as HTMLElement;
@@ -171,30 +73,8 @@ describe('TimePresetPicker', () => {
     await flushPromises();
 
     // Focus is pulled back onto the dialog, not lost to <body> (which would
-    // defeat the trap and Escape). Without the fix, activeElement is <body>.
+    // put Tab and Escape out of reach). Without the fix, activeElement is <body>.
     expect(document.activeElement).toBe(root);
-    wrapper.unmount();
-  });
-
-  it('Escape on the dialog closes it without reaching a document listener', async () => {
-    const docSpy = vi.fn();
-    document.addEventListener('keydown', docSpy);
-    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
-
-    const root = document.querySelector('[role="dialog"]')!;
-    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    root.dispatchEvent(ev);
-    await wrapper.vm.$nextTick();
-
-    expect(wrapper.emitted('close')).toBeTruthy();
-    // stopPropagation keeps the surrounding modal's document Escape listener from
-    // also firing - one Escape closes one layer.
-    expect(docSpy).not.toHaveBeenCalled();
-    // A native <dialog> around the popover (the card modal) ignores
-    // stopPropagation on its close request; only a cancelled keydown keeps it open.
-    expect(ev.defaultPrevented).toBe(true);
-
-    document.removeEventListener('keydown', docSpy);
     wrapper.unmount();
   });
 
@@ -252,34 +132,8 @@ describe('TimePresetPicker', () => {
     expect(timeField!.getAttribute('value')).toBe('08:00');
     expect(dateField!.getAttribute('value')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
-    wrapper.unmount();
     expect(dateField!.compareDocumentPosition(timeField!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
 
-  it('closes on outside-click but not when clicking the triggerRef element', async () => {
-    const triggerEl = document.createElement('button');
-    triggerEl.textContent = 'trigger';
-    document.body.appendChild(triggerEl);
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-
-    // Click on the trigger - should NOT emit close.
-    triggerEl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(wrapper.emitted('close')).toBeFalsy();
-
-    // Click somewhere outside the menu - should emit close.
-    const outside = document.createElement('div');
-    document.body.appendChild(outside);
-    outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(wrapper.emitted('close')).toBeTruthy();
-
-    document.body.removeChild(triggerEl);
-    document.body.removeChild(outside);
     wrapper.unmount();
   });
 
@@ -518,205 +372,8 @@ describe('TimePresetPicker', () => {
     document.body.removeChild(container);
   });
 
-  // Regression: the menu is position:fixed, so it must be placed at the
-  // trigger's VIEWPORT rect (getBoundingClientRect), never offset by
-  // window.scrollY/scrollX. Adding the scroll offset put the menu off-screen
-  // whenever the page was scrolled (e.g. a long card in the detail modal).
-  it('positions the above-menu at the trigger viewport rect, ignoring page scroll', async () => {
-    const triggerEl = document.createElement('button');
-    triggerEl.getBoundingClientRect = () =>
-      ({ top: 200, bottom: 230, left: 100, right: 140, width: 40, height: 30, x: 100, y: 200, toJSON() {} }) as DOMRect;
-    document.body.appendChild(triggerEl);
-
-    const origX = window.scrollX;
-    const origY = window.scrollY;
-    Object.defineProperty(window, 'scrollX', { value: 0, configurable: true });
-    Object.defineProperty(window, 'scrollY', { value: 500, configurable: true });
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, anchor: 'above' as const, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-    await wrapper.vm.$nextTick();
-
-    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
-    expect(menu).toBeTruthy();
-    // top = rect.top - GAP(4) = 196px. With the bug it was 200 + 500 = 696px.
-    expect(menu.style.top).toBe('196px');
-    expect(menu.style.left).toBe('100px');
-
-    wrapper.unmount();
-    document.body.removeChild(triggerEl);
-    Object.defineProperty(window, 'scrollX', { value: origX, configurable: true });
-    Object.defineProperty(window, 'scrollY', { value: origY, configurable: true });
-  });
-
-  it('opens a below-left menu downward from the left edge of its trigger', async () => {
-    const triggerEl = document.createElement('button');
-    triggerEl.getBoundingClientRect = () =>
-      ({ top: 200, bottom: 230, left: 100, right: 240, width: 140, height: 30, x: 100, y: 200, toJSON() {} }) as DOMRect;
-    document.body.appendChild(triggerEl);
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, anchor: 'below-left' as const, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-    await wrapper.vm.$nextTick();
-
-    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
-    expect(menu.style.left).toBe('100px');
-    expect(menu.style.right).toBe('');
-    expect(menu.style.top).toBe('234px'); // rect.bottom + GAP(4)
-
-    wrapper.unmount();
-    document.body.removeChild(triggerEl);
-  });
-
-  // Regression: a menu opened near the bottom edge ran off-screen and could
-  // not be scrolled to (position:fixed). It must flip upward when there is not
-  // enough room below and more room above.
-  it('flips a below-right menu upward when it would overflow the bottom', async () => {
-    const triggerEl = document.createElement('button');
-    triggerEl.getBoundingClientRect = () =>
-      ({ top: 700, bottom: 730, left: 100, right: 140, width: 40, height: 30, x: 100, y: 700, toJSON() {} }) as DOMRect;
-    document.body.appendChild(triggerEl);
-    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-    await wrapper.vm.$nextTick();
-
-    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
-    // jsdom computes no layout (offsetHeight === 0); force a tall menu so the
-    // viewport-fit logic has something to flip.
-    Object.defineProperty(menu, 'offsetHeight', { value: 400, configurable: true });
-    window.dispatchEvent(new Event('resize')); // re-runs reposition()
-    await wrapper.vm.$nextTick();
-
-    // spaceBelow ~26px < menu(400); spaceAbove ~688px -> opens upward.
-    expect(menu.style.transform).toBe('translateY(-100%)');
-    expect(menu.style.top).toBe('696px'); // rect.top - GAP(4)
-
-    wrapper.unmount();
-    document.body.removeChild(triggerEl);
-  });
-
-  it('covers the trigger when neither side fits, and caps at the window height', async () => {
-    const triggerEl = document.createElement('button');
-    triggerEl.getBoundingClientRect = () =>
-      ({ top: 300, bottom: 330, left: 100, right: 140, width: 40, height: 30, x: 100, y: 300, toJSON() {} }) as DOMRect;
-    document.body.appendChild(triggerEl);
-    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-    await wrapper.vm.$nextTick();
-
-    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
-    Object.defineProperty(menu, 'offsetHeight', { value: 500, configurable: true });
-    window.dispatchEvent(new Event('resize'));
-    await wrapper.vm.$nextTick();
-
-    // Opens upward (288px above, 62px below); 500 exceeds the 400px window too,
-    // so it fills the window minus both margins and scrolls.
-    expect(menu.style.top).toBe('8px');
-    expect(menu.style.transform).toBe('');
-    expect(menu.style.maxHeight).toBe('384px');
-
-    wrapper.unmount();
-    document.body.removeChild(triggerEl);
-    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
-  });
-
-  it('fits again when the panel grows after mount, as NLDD controls render late', async () => {
-    let grow = () => {};
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        constructor(callback: () => void) {
-          grow = callback;
-        }
-        observe() {}
-        disconnect() {}
-      },
-    );
-    const triggerEl = document.createElement('button');
-    triggerEl.getBoundingClientRect = () =>
-      ({ top: 500, bottom: 530, left: 100, right: 140, width: 40, height: 30, x: 100, y: 500, toJSON() {} }) as DOMRect;
-    document.body.appendChild(triggerEl);
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
-    expect(menu.style.top).toBe('534px');
-
-    Object.defineProperty(menu, 'offsetHeight', { value: 400, configurable: true });
-    grow();
-    expect(menu.style.transform).toBe('translateY(-100%)');
-
-    wrapper.unmount();
-    document.body.removeChild(triggerEl);
-    vi.unstubAllGlobals();
-  });
-
-  // Regression: the capture-phase scroll listener also caught the capped menu's
-  // own scroll, and reposition() clears max-height first, which snapped the
-  // menu back to its top: the last items could not be scrolled to.
-  it('lets a capped menu scroll without re-running the fit, but still follows the page', async () => {
-    const triggerEl = document.createElement('button');
-    triggerEl.getBoundingClientRect = () =>
-      ({ top: 300, bottom: 330, left: 100, right: 140, width: 40, height: 30, x: 100, y: 300, toJSON() {} }) as DOMRect;
-    document.body.appendChild(triggerEl);
-    Object.defineProperty(window, 'innerHeight', { value: 400, configurable: true });
-
-    const wrapper = mount(TimePresetPicker, {
-      props: { presets, anchor: 'below-right' as const, triggerRef: triggerEl },
-      attachTo: document.body,
-    });
-    await wrapper.vm.$nextTick();
-
-    const menu = document.querySelector('[role="dialog"]') as HTMLElement;
-    Object.defineProperty(menu, 'offsetHeight', { value: 500, configurable: true });
-    window.dispatchEvent(new Event('resize'));
-    await wrapper.vm.$nextTick();
-    expect(menu.style.maxHeight).toBe('384px');
-
-    // A fit that ran now would drop the cap, so the cap shows whether it ran.
-    Object.defineProperty(menu, 'offsetHeight', { value: 100, configurable: true });
-    menu.dispatchEvent(new Event('scroll'));
-    expect(menu.style.maxHeight).toBe('384px');
-
-    document.dispatchEvent(new Event('scroll'));
-    expect(menu.style.maxHeight).toBe('');
-
-    wrapper.unmount();
-    document.body.removeChild(triggerEl);
-    Object.defineProperty(window, 'innerHeight', { value: 768, configurable: true });
-  });
-
-  // Pins the fix for the 'b' shortcut hazard: opening this popover from a
-  // card row moves focus outside the row's DOM, so isOverlayOpen()'s stack
-  // does not see it - but aria-modal="true" on the root feeds its DOM-query
-  // fallback, so document-level shortcuts (including a second 'b'/'v'/'c')
-  // stay blocked for as long as the popover is mounted.
-  it('counts as an open overlay via aria-modal, blocking document-level shortcuts while open', async () => {
-    expect(isOverlayOpen()).toBe(false);
-    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
-    const root = document.querySelector('[role="dialog"]') as HTMLElement;
-    expect(root.getAttribute('aria-modal')).toBe('true');
-    expect(isOverlayOpen()).toBe(true);
-
-    wrapper.unmount();
-    expect(isOverlayOpen()).toBe(false);
-  });
-
   it('Escape inside the date input goes back to presets without closing the menu', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
     const wrapper = mount(TimePresetPicker, {
       props: { presets },
       attachTo: document.body,
@@ -727,9 +384,12 @@ describe('TimePresetPicker', () => {
     await wrapper.vm.$nextTick();
 
     expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeTruthy();
+    // Vue drops an event another listener already saw in the millisecond this
+    // one was attached, so the clock has to move on after the mount.
+    vi.setSystemTime(Date.now() + 1000);
     const dateField = document.querySelector('[role="dialog"] nldd-date-field') as HTMLElement;
     dateField.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    await wrapper.vm.$nextTick();
+    await flushPromises();
 
     // Back to presets view.
     expect(document.querySelector('[role="dialog"] nldd-date-field')).toBeNull();
@@ -738,6 +398,7 @@ describe('TimePresetPicker', () => {
     expect(wrapper.emitted('close')).toBeFalsy();
 
     wrapper.unmount();
+    vi.useRealTimers();
   });
 
   it('renders the before slot in both views, and nothing when it is not passed', async () => {
@@ -781,5 +442,224 @@ describe('TimePresetPicker', () => {
     expect(group!.querySelector('[data-menu-item]')).toBeTruthy();
 
     wrapper.unmount();
+  });
+
+  // nldd-popover does the positioning, the outside click, Escape and the focus
+  // itself; the stub does none of it, so these tests fire its `close`.
+  const popover = () =>
+    document.querySelector('nldd-popover') as HTMLElement & { anchorElement: Element | null; open: boolean };
+  const firePopoverClose = () => popover().dispatchEvent(new CustomEvent('close'));
+  const pointer = (type: string, target: EventTarget) =>
+    target.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
+
+  it.each([
+    ['above', 'top-start'],
+    ['below-left', 'bottom-start'],
+    ['below-right', 'bottom-end'],
+  ] as const)('opens an nldd-popover on its trigger, %s as %s', async (anchor, placement) => {
+    const trigger = document.createElement('button');
+    const wrapper = mount(TimePresetPicker, {
+      props: { presets, anchor, triggerRef: trigger },
+      attachTo: document.body,
+    });
+    expect(popover().open).toBe(true);
+    expect(popover().anchorElement).toBe(trigger);
+    expect(popover().getAttribute('role')).toBe('dialog');
+    expect(popover().getAttribute('accessible-label')).toBe('Plannen');
+    expect(popover().getAttribute('placement')).toBe(placement);
+
+    const other = document.createElement('button');
+    await wrapper.setProps({ triggerRef: other });
+    expect(popover().anchorElement).toBe(other);
+    await wrapper.setProps({ triggerRef: null });
+    expect(popover().anchorElement).toBeNull();
+    wrapper.unmount();
+  });
+
+  it('reports the close of the popover', () => {
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    firePopoverClose();
+    expect(wrapper.emitted('close')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it('leaves Escape in the presets view to the popover', () => {
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    const ev = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    popover().dispatchEvent(ev);
+    expect(ev.defaultPrevented).toBe(false);
+    wrapper.unmount();
+  });
+
+  describe('pressing the trigger while open', () => {
+    let trigger: HTMLElement;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      trigger = document.createElement('button');
+      document.body.appendChild(trigger);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      trigger.remove();
+    });
+    const open = () =>
+      mount(TimePresetPicker, { props: { presets, triggerRef: trigger }, attachTo: document.body });
+
+    it('holds the close back for a late click, so the parent toggle does not reopen it', async () => {
+      const parent = mount(defineComponent({
+        components: { TimePresetPicker },
+        data: () => ({ shown: true, presets, trigger }),
+        template: '<TimePresetPicker v-if="shown" :presets="presets" :trigger-ref="trigger" @close="shown = false" />',
+      }), { attachTo: document.body });
+      trigger.addEventListener('click', () => { parent.vm.shown = !parent.vm.shown; });
+      pointer('pointerdown', trigger);
+      firePopoverClose();
+      pointer('pointerup', trigger);
+      vi.advanceTimersByTime(300);
+      expect(parent.vm.shown).toBe(true);
+      trigger.click();
+      await parent.vm.$nextTick();
+      vi.runAllTimers();
+      expect(parent.vm.shown).toBe(false);
+      parent.unmount();
+    });
+
+    it('closes by itself on a trigger that does not toggle', () => {
+      const wrapper = open();
+      pointer('pointerdown', trigger);
+      pointer('pointerup', trigger);
+      trigger.click();
+      vi.runAllTimers();
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it('still closes when the press slid off the trigger', () => {
+      const wrapper = open();
+      pointer('pointerdown', trigger);
+      firePopoverClose();
+      pointer('pointerup', document.body);
+      expect(wrapper.emitted('close')).toBeUndefined();
+      vi.runAllTimers();
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      wrapper.unmount();
+    });
+
+    it('reports nothing when the popover stayed open', () => {
+      const wrapper = open();
+      pointer('pointerdown', trigger);
+      pointer('pointercancel', trigger);
+      vi.runAllTimers();
+      expect(wrapper.emitted('close')).toBeUndefined();
+      wrapper.unmount();
+    });
+
+    it('reports a press anywhere else right away', () => {
+      const wrapper = open();
+      pointer('pointerdown', document.body);
+      firePopoverClose();
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      pointer('pointerup', document.body);
+      vi.runAllTimers();
+      expect(wrapper.emitted('close')).toHaveLength(1);
+      wrapper.unmount();
+    });
+  });
+
+  it('hands focus back when it is removed while open, unless the user moved it', () => {
+    const before = document.createElement('button');
+    const elsewhere = document.createElement('input');
+    document.body.append(before, elsewhere);
+
+    before.focus();
+    const first = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    popover().focus();
+    first.unmount();
+    expect(document.activeElement).toBe(before);
+
+    const second = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    elsewhere.focus();
+    second.unmount();
+    expect(document.activeElement).toBe(elsewhere);
+
+    // Opened from a menu item that is gone by now: the trigger takes it.
+    elsewhere.blur();
+    const third = mount(TimePresetPicker, {
+      props: { presets, triggerRef: before },
+      attachTo: document.body,
+    });
+    popover().focus();
+    third.unmount();
+    expect(document.activeElement).toBe(before);
+
+    before.remove();
+    elsewhere.remove();
+  });
+
+  it('leaves a plain button announced as opening a dialog, and an nldd-button alone', () => {
+    for (const [tag, expected] of [['button', 'dialog'], ['nldd-button', null]] as const) {
+      const trigger = document.createElement(tag);
+      const wrapper = mount(TimePresetPicker, {
+        props: { presets, triggerRef: trigger },
+        attachTo: document.body,
+      });
+      wrapper.unmount();
+      expect(trigger.getAttribute('aria-haspopup')).toBe(expected);
+      expect(trigger.getAttribute('aria-expanded')).toBe(expected && 'false');
+    }
+  });
+
+  it('counts as an open overlay, so document-level shortcuts stop firing underneath', () => {
+    expect(isOverlayOpen()).toBe(false);
+    expect(isNestedOverlayOpen()).toBe(false);
+    const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+    expect(isOverlayOpen()).toBe(true);
+    expect(isNestedOverlayOpen()).toBe(true);
+    wrapper.unmount();
+    expect(isOverlayOpen()).toBe(false);
+  });
+
+  describe('the typed date and time', () => {
+    const field = (tag: string) => document.querySelector(`nldd-${tag}-field`) as HTMLElement;
+
+    it('goes to the parent on each good entry, and comes back through `moment`', async () => {
+      const wrapper = mount(TimePresetPicker, { props: { presets }, attachTo: document.body });
+      await openCustom();
+      commitField(field('date'), '2099-12-31', '');
+      commitField(field('time'), '16:45', '');
+      // A rejected entry reads '' and must not wipe the last good one.
+      commitField(field('time'), '', 'Vul een tijd in als uu:mm');
+      expect(wrapper.emitted('update:moment')).toEqual([
+        [{ date: '2099-12-31', time: '08:00' }],
+        [{ date: '2099-12-31', time: '16:45' }],
+      ]);
+      wrapper.unmount();
+
+      const again = mount(TimePresetPicker, {
+        props: { presets, moment: { date: '2099-12-31', time: '16:45' } },
+        attachTo: document.body,
+      });
+      await openCustom();
+      expect(field('date').getAttribute('value')).toBe('2099-12-31');
+      expect(field('time').getAttribute('value')).toBe('16:45');
+      again.unmount();
+    });
+
+    it('is dropped once a time is picked, and on the clear action', () => {
+      const onClick = vi.fn();
+      const wrapper = mount(TimePresetPicker, {
+        props: {
+          presets,
+          moment: { date: '2099-12-31', time: '16:45' },
+          clearAction: { label: 'Pop!', onClick },
+        },
+        attachTo: document.body,
+      });
+      actionButton('Preset A')!.click();
+      actionButton('Pop!')!.click();
+      expect(onClick).toHaveBeenCalledOnce();
+      expect(wrapper.emitted('update:moment')).toEqual([[undefined], [undefined]]);
+      wrapper.unmount();
+    });
   });
 });

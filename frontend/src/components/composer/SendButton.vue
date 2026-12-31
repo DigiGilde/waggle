@@ -19,6 +19,7 @@ import type { ChannelTarget } from '../../lib/channelLabel';
 import { shortcutFor } from '../../lib/shortcuts';
 import type { OutgoingDestination } from '../../types/api';
 import { SCHEDULE_ONLY, type ReplyScheduleOptions } from './replyTarget';
+import type { CustomMoment } from '../../lib/scheduledTime';
 import SchedulePopover from '../scheduling/SchedulePopover.vue';
 
 export interface SendButtonProps {
@@ -55,6 +56,7 @@ const emit = defineEmits<{
 }>();
 
 const showMenu = ref(false);
+const moment = ref<CustomMoment>();
 const chevronRef = ref<HTMLElement | null>(null);
 
 function onChevronClick() {
@@ -74,6 +76,7 @@ defineExpose({ openSchedule });
 
 function handleSend() {
   showMenu.value = false;
+  moment.value = undefined;
   props.onSend();
 }
 
@@ -134,6 +137,7 @@ const primaryLabel = computed(() => {
     </nldd-tooltip>
     <SchedulePopover
       v-if="showMenu"
+      v-model:moment="moment"
       anchor="below-right"
       :options="options"
       :destination="destination"

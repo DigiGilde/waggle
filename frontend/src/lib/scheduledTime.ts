@@ -66,6 +66,12 @@ export function formatTimeUntil(iso: string, now: Date = new Date()): string {
   return formatScheduleLabel(iso);
 }
 
+/** Local `yyyy-mm-dd` and `hh:mm`, as the date and time fields hold them. */
+export interface CustomMoment {
+  date: string;
+  time: string;
+}
+
 export interface TimePreset {
   key: string;
   label: string;

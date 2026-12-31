@@ -82,38 +82,10 @@ describe('BubbleMenuButton', () => {
     wrapper.unmount();
   });
 
-  it('closes the menu on outside-click', async () => {
-    // Mount in a parent div to simulate outside clicks
-    const wrapper = mount({
-      template: `
-        <div>
-          <BubbleMenuButton :card="card" variant="full" />
-          <button id="outside">outside</button>
-        </div>
-      `,
-      components: { BubbleMenuButton },
-      data() { return { card: mockCard }; },
-    }, { attachTo: document.body, ...makeWrapper() });
-
-    const trigger = wrapper.find('nldd-button');
-    await trigger.trigger('click');
-    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
-
-    // Click the outside button - TimePresetPicker handles outside-click itself
-    // We can only verify the menu is present right now; outside-click relies
-    // on the document-level listener in TimePresetPicker which isn't easily
-    // triggered in happy-dom. Verify the trigger button itself closes the menu.
-    await trigger.trigger('click');
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-
-    wrapper.unmount();
-  });
-
   // Seam for the 'b' shortcut (CardRow.vue): open() is called while the card
-  // row - not this button - has focus, so useFocusTrap's mount-time snapshot
-  // must capture the row, not the never-focused trigger, and restore focus
-  // there on close.
-  it('exposed open() moves focus into the dialog and Escape returns it to whatever had focus before', async () => {
+  // row - not this button - has focus, so the picker's mount-time snapshot must
+  // capture the row, not the never-focused trigger, and restore focus there.
+  it('exposed open() opens the dialog, and closing it returns focus to whatever had it before', async () => {
     const cardRowStandIn = document.createElement('button');
     cardRowStandIn.textContent = 'card row';
     document.body.appendChild(cardRowStandIn);
@@ -132,9 +104,9 @@ describe('BubbleMenuButton', () => {
 
     const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
     expect(dialog).toBeTruthy();
-    expect(document.activeElement).toBe(dialog);
+    dialog.focus();
 
-    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    dialog.dispatchEvent(new CustomEvent('close'));
     await wrapper.vm.$nextTick();
 
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -172,6 +144,28 @@ describe('BubbleMenuButton', () => {
   // from "the user backed out" via these two emits - every path that ends
   // the popover interaction has to map to exactly one of them, or a stale
   // confirm callback stays armed.
+  describe('the date and time typed under "Zelf kiezen…"', () => {
+    it('survive a close, but not another card', async () => {
+      const wrapper = mount(BubbleMenuButton, {
+        props: { card: mockCard, variant: 'full' },
+        attachTo: document.body,
+        ...makeWrapper(),
+      });
+      const trigger = wrapper.find('nldd-button');
+      const picker = () => wrapper.findComponent(TimePresetPicker);
+      const moment = { date: '2099-12-31', time: '16:45' };
+      await trigger.trigger('click');
+      picker().vm.$emit('update:moment', moment);
+      await trigger.trigger('click');
+      await trigger.trigger('click');
+      expect(picker().props('moment')).toEqual(moment);
+
+      await wrapper.setProps({ card: { ...mockCard, id: 'card-2' } });
+      expect(picker().props('moment')).toBeUndefined();
+      wrapper.unmount();
+    });
+  });
+
   describe('confirmed/cancelled emits', () => {
     it('emits confirmed when a preset is picked', async () => {
       const wrapper = mount(BubbleMenuButton, {
@@ -230,7 +224,7 @@ describe('BubbleMenuButton', () => {
       wrapper.unmount();
     });
 
-    it('emits cancelled on Escape', async () => {
+    it('emits cancelled when the popover closes itself', async () => {
       const wrapper = mount(BubbleMenuButton, {
         props: { card: mockCard, variant: 'full' },
         attachTo: document.body,
@@ -239,7 +233,7 @@ describe('BubbleMenuButton', () => {
       await wrapper.find('nldd-button').trigger('click');
 
       const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
-      dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      dialog.dispatchEvent(new CustomEvent('close'));
       await wrapper.vm.$nextTick();
 
       expect(wrapper.emitted('cancelled')).toHaveLength(1);
@@ -247,24 +241,6 @@ describe('BubbleMenuButton', () => {
       wrapper.unmount();
     });
 
-    it('emits cancelled on outside-click', async () => {
-      const outside = document.createElement('button');
-      document.body.appendChild(outside);
-      const wrapper = mount(BubbleMenuButton, {
-        props: { card: mockCard, variant: 'full' },
-        attachTo: document.body,
-        ...makeWrapper(),
-      });
-      await wrapper.find('nldd-button').trigger('click');
-
-      outside.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-      await wrapper.vm.$nextTick();
-
-      expect(wrapper.emitted('cancelled')).toHaveLength(1);
-
-      wrapper.unmount();
-      outside.remove();
-    });
   });
 });
 
@@ -365,11 +341,6 @@ describe('BubbleMenuButton full variant', () => {
     expect(picker.props('triggerRef')).toBe(host.element);
     expect(picker.props('anchor')).toBe('above');
 
-    host.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
-    expect(wrapper.emitted('cancelled')).toBeUndefined();
-
     wrapper.unmount();
   });
 
@@ -446,7 +417,7 @@ describe('BubbleMenuButton icon variant', () => {
     wrapper.unmount();
   });
 
-  it('anchors the picker below-right to the host, and a mousedown on it is not an outside click', async () => {
+  it('anchors the picker below-right to the host', async () => {
     const wrapper = mount(BubbleMenuButton, {
       props: { card: mockCard, variant: 'icon' },
       attachTo: document.body,
@@ -458,11 +429,6 @@ describe('BubbleMenuButton icon variant', () => {
     const picker = wrapper.findComponent(TimePresetPicker);
     expect(picker.props('triggerRef')).toBe(host.element);
     expect(picker.props('anchor')).toBe('below-right');
-
-    host.element.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    await wrapper.vm.$nextTick();
-    expect(document.querySelector('[role="dialog"]')).toBeTruthy();
-    expect(wrapper.emitted('cancelled')).toBeUndefined();
 
     wrapper.unmount();
   });

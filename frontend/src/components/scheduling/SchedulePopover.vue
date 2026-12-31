@@ -29,7 +29,7 @@ import { ref, computed, useId, watch } from 'vue';
 
 import { channelTargetParts, type ChannelTarget } from '../../lib/channelLabel';
 import type { ReplyScheduleOptions } from '../composer/replyTarget';
-import { schedulePresets } from '../../lib/scheduledTime';
+import { schedulePresets, type CustomMoment } from '../../lib/scheduledTime';
 import type { OutgoingDestination } from '../../types/api';
 import TimePresetPicker from './TimePresetPicker.vue';
 
@@ -38,7 +38,7 @@ export interface SchedulePopoverProps {
   anchor?: 'above' | 'below-right';
   /** Which options this surface can honour; the rest is not drawn. */
   options: ReplyScheduleOptions;
-  /** Trigger element to exclude from outside-click detection. */
+  /** Element the popover hangs off. */
   triggerRef?: HTMLElement | null;
   /** Where the message lands. Owned by the parent so it resets per compose. */
   destination?: OutgoingDestination;
@@ -47,6 +47,8 @@ export interface SchedulePopoverProps {
   /** Complete the card after sending. Owned by the parent: it applies to the
    * immediate send as well, and resets per compose. */
   markDoneOnSend?: boolean;
+  /** Date and time typed earlier. Owned by the parent, which outlives the panel. */
+  moment?: CustomMoment;
 }
 
 const props = withDefaults(defineProps<SchedulePopoverProps>(), {
@@ -60,13 +62,13 @@ const emit = defineEmits<{
   schedule: [args: { iso: string; abortOnThreadChange: boolean; markCardDoneOnSend: boolean }];
   'update:destination': [destination: OutgoingDestination];
   'update:markDoneOnSend': [markDoneOnSend: boolean];
+  'update:moment': [moment: CustomMoment | undefined];
   close: [];
 }>();
 
 const abortOnChange = ref(false);
 
 const groupName = useId();
-const headingId = useId();
 
 /** A channel post has no thread to watch, so abort-on-change cannot apply. */
 const channelDestination = computed(
@@ -121,6 +123,8 @@ const completionLabel = computed(() =>
     :trigger-ref="triggerRef"
     :dialog-label="options.destination ? 'Bestemming en planning' : 'Plannen'"
     :group-label="options.destination ? 'Inplannen' : undefined"
+    :moment="moment"
+    @update:moment="(m) => emit('update:moment', m)"
     @select="handleSelect"
     @close="emit('close')"
   >
@@ -128,33 +132,30 @@ const completionLabel = computed(() =>
       v-if="options.destination || options.completion"
       #before
     >
-      <template v-if="options.destination">
-        <p
-          :id="headingId"
-          :class="$style.heading"
-        >Bestemming</p>
-        <nldd-form-field :help-text="channelTarget ? undefined : 'Deze kaart heeft geen kanaal'">
-          <nldd-radio-button-group
-            :name="groupName"
-            :accessible-labeled-by="headingId"
-            @change="onDestination"
-          >
-            <nldd-radio-button-field
-              value="thread"
-              label="In de thread"
-              :checked="destination === 'thread' || undefined"
-            />
-            <nldd-radio-button-field
-              value="channel"
-              :label="channelLabel"
-              :disabled="!channelTarget || undefined"
-              :checked="destination === 'channel' || undefined"
-            />
-          </nldd-radio-button-group>
-        </nldd-form-field>
-      </template>
+      <nldd-form-field
+        v-if="options.destination"
+        label="Bestemming"
+        :help-text="channelTarget ? undefined : 'Deze kaart heeft geen kanaal'"
+      >
+        <nldd-radio-button-group
+          :name="groupName"
+          @change="onDestination"
+        >
+          <nldd-radio-button-field
+            value="thread"
+            label="In de thread"
+            :checked="destination === 'thread' || undefined"
+          />
+          <nldd-radio-button-field
+            value="channel"
+            :label="channelLabel"
+            :disabled="!channelTarget || undefined"
+            :checked="destination === 'channel' || undefined"
+          />
+        </nldd-radio-button-group>
+      </nldd-form-field>
       <template v-if="options.completion">
-        <nldd-divider :class="$style.divider" />
+        <nldd-divider v-if="options.destination" />
         <nldd-checkbox-field
           :label="completionLabel"
           :checked="markDoneOnSend || undefined"
@@ -178,16 +179,3 @@ const completionLabel = computed(() =>
     </template>
   </TimePresetPicker>
 </template>
-
-<style module>
-.heading {
-  margin: 0;
-  color: var(--semantics-content-secondary-color);
-  font-size: var(--primitives-font-size-70);
-}
-
-/* Out of the slot's inset, as wide as the panel's own dividers. */
-.divider {
-  margin-inline: calc(var(--primitives-space-16) * -1);
-}
-</style>

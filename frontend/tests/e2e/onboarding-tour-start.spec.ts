@@ -199,7 +199,7 @@ test.describe('Onboarding-rondleiding', () => {
     const box = await card.getByRole('button', { name: 'Bubble up' }).boundingBox();
     if (!box) throw new Error('no bubble-up button on the seeded card');
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    const picker = page.locator('[role="dialog"][aria-modal="true"]');
+    const picker = page.getByRole('dialog', { name: 'Plannen', exact: true });
     await expect(picker).toBeVisible();
 
     // That click lands beside the step. Putting it straight back lifted it over the
