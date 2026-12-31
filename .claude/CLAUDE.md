@@ -215,6 +215,9 @@ page takes `@container page-container`, not `@media`.
 decides which ones show, because `nldd-shell` looks at the outer split view only
 and NLDD hides both sidebars at once, never one. The choice to hide a panel is in
 `stores/hiddenPanels.ts`, and does not count where there is no room for two.
+`components/cards/CategoryPanes.vue` does the same for a page with cards. A page
+that shows cards needs 721px beside its panels: the narrow layout of a card
+follows the width of the window (`max-width: 700px`), not that of the pane.
 
 #### The font-family override is a licence control, not a style choice
 

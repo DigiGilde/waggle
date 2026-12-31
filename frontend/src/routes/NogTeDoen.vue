@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { useQueryClient } from '@tanstack/vue-query';
 
 import { useAccounts, useCards, useMe, useReadingList } from '../api/hooks';
@@ -9,11 +10,12 @@ import { useSelectedCard } from '../composables/useSelectedCard';
 import { useHint } from '../composables/useHint';
 import EmptyState from '../components/cards/EmptyState.vue';
 import CardListView from '../components/cards/CardListView.vue';
-import PageShell from '../components/PageShell.vue';
+import CategoryPanes from '../components/cards/CategoryPanes.vue';
 import RetentionIntroBanner from '../components/RetentionIntroBanner.vue';
 import SearchButton from '../components/cards/SearchButton.vue';
 import SkipTourButton from '../components/hints/SkipTourButton.vue';
-import { nogTeDoenCardListConfig } from '../components/cards/cardListConfig';
+import { nogTeDoenCardListConfig, sectionBySlug } from '../components/cards/cardListConfig';
+import { TRACK_ICON } from '../lib/cardIcons';
 import { ONBOARDING_CARD_ID, buildOnboardingCard } from '../lib/onboardingCard';
 import { mainScroller } from '../lib/scrollport';
 
@@ -23,6 +25,9 @@ import { mainScroller } from '../lib/scrollport';
 const CardDetailsModal = defineAsyncComponent(
   () => import('../components/cards/CardDetailsModal.vue'),
 );
+
+const route = useRoute();
+const category = computed(() => sectionBySlug(nogTeDoenCardListConfig, route.params.category));
 
 const cards = useCards();
 // Reading-list cards aren't sectioned in the focus-view, but their data is
@@ -73,8 +78,9 @@ const tourStep = ref(1);
 // `tour.active` already waits for.
 const layersSettled = computed(() => !me.isPending.value && !accounts.isPending.value);
 
+// It explains the sections, so it waits while the page shows just one.
 const tourRunning = computed(
-  () => tour.active.value && hasCards.value && layersSettled.value,
+  () => tour.active.value && hasCards.value && layersSettled.value && !category.value,
 );
 const sectionHintActive = computed(() => tourRunning.value && tourStep.value === 1);
 const actionsHintActive = computed(() => tourRunning.value && tourStep.value === 2);
@@ -109,6 +115,14 @@ watch(selected, (card) => {
   else if (!card && tourStep.value >= 4) tourStep.value = 3;
 });
 
+// Back leaves the card too, as it does when it leads to another page. The step
+// before the card is where the tour goes on. At once: the demo card goes from
+// the list with the tour, and an open card that is not in it gets fetched.
+watch(category, () => {
+  closeCard();
+  if (tourStep.value >= 4) tourStep.value = 3;
+}, { flush: 'sync' });
+
 // Completing scrolls you back to the top; skipping leaves the page where it is.
 // Either way the demo card and its modal go away.
 function endTour(scrollUp: boolean) {
@@ -137,19 +151,20 @@ function onStepClose() {
 </script>
 
 <template>
-  <PageShell title="Nog te doen">
+  <CategoryPanes
+    title="Nog te doen"
+    :icon="TRACK_ICON.todo"
+    :config="nogTeDoenCardListConfig"
+    :category="category"
+    :cards="cards.data.value?.items"
+    :completed-total="completedTotal"
+  >
     <template
       v-if="!cards.isLoading.value && hasCards"
       #toolbar
     >
       <SearchButton />
     </template>
-    <nldd-title
-      size="display-3"
-      class="page-column"
-    >
-      <h1 id="page-title">Nog te doen</h1>
-    </nldd-title>
     <RetentionIntroBanner />
     <nldd-activity-indicator
       v-if="cards.isLoading.value"
@@ -164,6 +179,7 @@ function onStepClose() {
       :context-cards="readingList.data.value?.items ?? []"
       :content="cardContent"
       :config="nogTeDoenCardListConfig"
+      :category="category"
       :section-hint-active="sectionHintActive"
       :actions-hint-active="actionsHintActive"
       :row-hint-active="rowHintActive"
@@ -184,5 +200,5 @@ function onStepClose() {
       v-if="tourRunning"
       @skip="endTour(false)"
     />
-  </PageShell>
+  </CategoryPanes>
 </template>
